@@ -23,7 +23,7 @@ import {
 import { recordTiming } from "./support/perf"
 
 test.skip(!STRIPE_ENABLED, "Stripe test mode not available (E2E_STRIPE != 1)")
-test.describe.configure({ mode: "serial" })
+// Not serial: each journey uses its own cart, so one failure must not hide the others.
 
 for (const locale of ["nl", "de"] as Locale[]) {
   test(`@stripe ${locale}: browse, add, pay with 4242, verified paid order`, async ({

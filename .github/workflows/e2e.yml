@@ -64,8 +64,8 @@ jobs:
           if [ -z "$KEY" ]; then
             echo "::notice title=Stripe E2E skipped::Secret STRIPE_TEST_SECRET_KEY is not available (fork or not added yet). The e2e job is SKIPPED, not passed."
             echo "stripe=false" >> "$GITHUB_OUTPUT"
-          elif [[ "$KEY" != sk_test_* ]]; then
-            echo "::error title=Not a test key::STRIPE_TEST_SECRET_KEY must be a Stripe TEST key (sk_test_...). Live keys are never allowed."
+          elif [[ "$KEY" != sk_test_* && "$KEY" != rk_test_* ]]; then
+            echo "::error title=Not a test key::STRIPE_TEST_SECRET_KEY must be a Stripe TEST key (sk_test_... or a restricted rk_test_...). Live keys are never allowed."
             exit 1
           else
             echo "stripe=true" >> "$GITHUB_OUTPUT"
@@ -165,6 +165,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      # Install before any secret reaches $GITHUB_ENV, so dependency install
+      # scripts never see them (security review E-01).
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Generate CI-only secrets (random per run, masked)
         run: |
           for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD; do
@@ -195,9 +200,6 @@ jobs:
           fi
           echo "::add-mask::$whsec"
           echo "STRIPE_WEBHOOK_SECRET=$whsec" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       - name: Migrate and seed the demo store
         env:

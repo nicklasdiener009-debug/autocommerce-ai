@@ -14,8 +14,6 @@ import { recordTiming } from "./support/perf"
 
 const N = 10
 
-test.describe.configure({ mode: "serial" })
-
 test("perf: catalogue, product and cart-add response times", async () => {
   test.setTimeout(120_000)
   const rid = await regionId("nl")
