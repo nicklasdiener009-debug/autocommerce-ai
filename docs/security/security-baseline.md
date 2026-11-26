@@ -74,7 +74,7 @@ Interim controls: PR-only process, owner or CEO merges under D-019 (green CI, re
 ## Third parties
 - Each supplier, SaaS, ad platform and AI provider is approved by the owner before use (cost, data shared, location, terms), recorded in the register, and given least-privilege access.
 - Share the minimum data; contracts/DPA for processors of PII; review security posture before integrating; webhook and API inputs validated and authenticated.
-- Dependencies: minimal, pinned, scanned (Dependabot now; language audit after stack approval); GitHub Actions pinned to SHAs as follow-up ([ci-cd](../engineering/ci-cd.md)).
+- Dependencies: minimal, pinned, scanned (Dependabot now; language audit after stack approval); GitHub Actions pinned to commit SHAs and container images by digest ([ci-cd](../engineering/ci-cd.md)).
 - Offboarding: revoke access and keys when a third party is dropped.
 
 ## Platform security fundamentals (stack approved, D-010; controls specified per product prompt)
@@ -106,3 +106,4 @@ Authentication and session design (owner approval required, per constitution), a
 - 2026-11-26 PROMPT-001 CEO (review fixes): approval claim removed, CI state, D-011, gitleaks job, table fix (L-7).
 - 2026-11-26 CEO (PROMPT-001 close): platform-fundamentals heading updated for the approved stack; controls still to be specified per product prompt.
 - 2026-11-26 CEO: interim controls updated for D-019.
+- 2026-11-26 CEO: GitHub Actions now pinned to commit SHAs (A-005).
