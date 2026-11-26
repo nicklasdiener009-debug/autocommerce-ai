@@ -3,7 +3,9 @@
 # Always Free Ampere A1 VM (linux/arm64). Only Caddy publishes ports; every
 # other service is reachable only on the internal Docker network.
 # Secrets come from ./staging.env on the VM (chmod 600, never committed);
-# variable names are listed in the design doc.
+# variable names are listed in the design doc. DATABASE_URL must end in
+# ?sslmode=disable (internal Postgres without TLS; Medusa enables TLS for any
+# host other than localhost).
 name: autocommerce-staging
 
 x-backend: &backend

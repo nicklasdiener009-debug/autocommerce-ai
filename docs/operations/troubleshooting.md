@@ -37,10 +37,11 @@ Symptom: storefront shows its error state on every page; `curl localhost:9000/he
 ## Database unavailable
 Symptom: backend logs `ECONNREFUSED`, `password authentication failed`, `too many connections`, or requests return `500` with `KnexTimeoutError`.
 1. `docker compose ps postgres` shows `healthy`? If not, `docker compose logs --tail 50 postgres`.
-2. `DATABASE_URL` host is right for where the backend runs: `127.0.0.1` for a backend on the host, the service name `postgres` for a backend inside the compose network.
-3. Credentials: the local password is the throwaway `local-dev-only`; on staging it comes from `secrets/postgres_password` and must match the password inside `DATABASE_URL`.
-4. Disk full (`No space left on device` in the Postgres log): `df -h`, `docker system df`. Free space before restarting; never delete the data volume to "fix" it.
-5. Connection exhaustion: `docker compose exec postgres psql -U autocommerce -c "select count(*) from pg_stat_activity"`; restart the backend before raising `max_connections`.
+2. `Could not connect to the database ... SSL configuration issue` (10 s timeout) with a container hostname such as `postgres`: Medusa enables TLS for every host except `localhost`/`127.0.0.1`. Append `?sslmode=disable` to `DATABASE_URL` for a Postgres on the internal Docker network.
+3. `DATABASE_URL` host is right for where the backend runs: `127.0.0.1` for a backend on the host, the service name `postgres` for a backend inside the compose network.
+4. Credentials: the local password is the throwaway `local-dev-only`; on staging it comes from `secrets/postgres_password` and must match the password inside `DATABASE_URL`.
+5. Disk full (`No space left on device` in the Postgres log): `df -h`, `docker system df`. Free space before restarting; never delete the data volume to "fix" it.
+6. Connection exhaustion: `docker compose exec postgres psql -U autocommerce -c "select count(*) from pg_stat_activity"`; restart the backend before raising `max_connections`.
 
 ## Redis unavailable
 Symptom: backend logs `ECONNREFUSED ...:6379` or `MaxRetriesPerRequestError`; checkout hangs; events and workflow steps stop (Redis carries the event bus, workflow engine and locks when `REDIS_URL` is set).
@@ -99,3 +100,4 @@ Symptom: storefront pages render the error state; backend is healthy on its own.
 
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04).
+- 2026-11-26 PROMPT-002 AG-002-04: Postgres `sslmode=disable` case added from the Arm run.

@@ -36,15 +36,15 @@ Internet ──443/80──▶ Caddy (TLS, reverse proxy)
 ## 3. Resource budget (12 GB, 2 OCPUs)
 | Service | `mem_limit` | Measured idle RSS (amd64, 2026-11-26) | Notes |
 |---|---|---|---|
-| backend (server) | 2 GB | 352 MiB | grows with traffic and admin use |
-| worker | 1.5 GB | 298 MiB | workflow and event processing |
-| storefront | 1 GB | 58 MiB | Next.js `next start`; rendering spikes |
-| postgres | 2 GB (`shm_size` 256 MB) | not measured (apt Postgres used) | `shared_buffers` 512 MB, `max_connections` 50 |
-| redis | 512 MB (`maxmemory` 384 MB, `noeviction`, AOF on) | not measured | eviction would silently drop workflow data |
+| backend (server) | 2 GB | 352 MiB (arm64: 359 MiB) | grows with traffic and admin use |
+| worker | 1.5 GB | 298 MiB (arm64: 315 MiB) | workflow and event processing |
+| storefront | 1 GB | 58 MiB (arm64: 49 MiB) | Next.js `next start`; rendering spikes |
+| postgres | 2 GB (`shm_size` 256 MB) | not measured (apt Postgres used) | arm64 idle 50 MiB; `shared_buffers` 512 MB, `max_connections` 50 |
+| redis | 512 MB (`maxmemory` 384 MB, `noeviction`, AOF on) | arm64 idle 11 MiB | eviction would silently drop workflow data |
 | caddy | 128 MB | not measured | |
 | **Total limits** | **7.1 GB** | | leaves ~4.9 GB for the OS, Docker, page cache and an on-VM image build |
 
-Idle figures come from the amd64 cloud run; the Arm figures go in [arm-compatibility.md](arm-compatibility.md). CPU is shared; no CPU limits are set at first, because 2 OCPUs leave no room to split. A 4 GB swap file is added as a safety net against OOM during image builds.
+Idle figures come from the amd64 cloud run and the arm64 run on the owner's Mac ([arm-compatibility.md](arm-compatibility.md)). CPU is shared; no CPU limits are set at first, because 2 OCPUs leave no room to split. A 4 GB swap file is added as a safety net against OOM during image builds.
 
 Disk: one 100 GB boot volume (OS, Docker images, volumes) within the 200 GB free total, leaving room for a second volume later. Postgres data on a named volume; if it outgrows the boot volume, move it to a separate free block volume.
 
@@ -77,6 +77,7 @@ Idle reclamation risk: a quiet staging VM can fall below all three 20 % threshol
 
 ## 6. Environment and secrets
 - One file `staging.env` on the VM, owned by the deploy user, `chmod 600`, never committed, never in an image. A copy is kept only in the owner's password manager. Postgres password in `secrets/postgres_password` (`chmod 600`), mounted as a Compose secret.
+- `DATABASE_URL` points at the compose service and must end in `?sslmode=disable` (`postgres://autocommerce:<password>@postgres:5432/autocommerce?sslmode=disable`): Medusa 2.23.0 enables TLS for any host other than localhost, and this Postgres is reachable only on the internal Docker network, without TLS (found in the Arm run, [arm-compatibility](arm-compatibility.md#5-results)).
 - Variable names (values never written down anywhere else): `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `STRIPE_TEST_SECRET_KEY` (must start `sk_test_`; live keys refused by the backend), `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `MEDUSA_DISABLE_TELEMETRY=true`, `NEXT_TELEMETRY_DISABLED=1`, plus the R2 backup credentials `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` in a separate `backup.env` used only by the backup job.
 - Secrets generated on the VM (`openssl rand -hex 32`), rotated on suspicion and at least yearly ([security baseline](../security/security-baseline.md#secrets-management)).
 - Staging uses Stripe TEST mode only (contract principle 4). A separate webhook endpoint secret is created in the Stripe dashboard for the staging URL.
@@ -143,3 +144,4 @@ For the later deployment prompt. Every item needs evidence (command output or li
 
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04). Design only, nothing deployed.
+- 2026-11-26 PROMPT-002 AG-002-04: arm64 idle memory and the `sslmode=disable` requirement added.

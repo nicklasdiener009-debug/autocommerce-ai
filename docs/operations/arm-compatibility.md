@@ -11,7 +11,7 @@ Evidence that the approved stack builds and runs on 64-bit Arm (`arm64`/`aarch64
 | Run | Host | CPU arch | OS | Containers | State |
 |---|---|---|---|---|---|
 | A: cloud baseline | Claude cloud session | x86_64 (amd64) | Ubuntu 24.04 | Docker 29.9.3, Compose 5.7.1 | done 2026-11-26 |
-| B: Apple Silicon | owner's Mac via Remote Control | arm64 | macOS | Docker Linux VM, `linux/arm64` | **PENDING**: waiting for the owner to approve the Remote Control session |
+| B: Apple Silicon | owner's Mac (Apple M5, 16 GB) via Remote Control | arm64 | macOS 26.6 | Docker 29.9.3, Linux VM `linux/arm64`, 10 CPUs, 7.7 GiB | done 2026-11-26 (containers only, see limitations) |
 | C: Oracle Ampere A1 | not created | aarch64 | Ubuntu 24.04 (planned) | native | future deployment prompt |
 
 ## 2. Versions
@@ -27,9 +27,9 @@ Evidence that the approved stack builds and runs on 64-bit Arm (`arm64`/`aarch64
 ## 3. Images
 | Image | Base | Multi-arch | User | Size (run A, amd64) |
 |---|---|---|---|---|
-| backend ([Dockerfile](../../apps/backend/Dockerfile)) | `node:26.13.1-bookworm-slim` | yes (official base is multi-arch; no arch-specific steps) | `node` (uid 1000) | 1.27 GB |
-| storefront ([Dockerfile](../../apps/storefront/Dockerfile)) | `node:26.13.1-bookworm-slim` | yes | `node` (uid 1000) | 0.99 GB |
-| `postgres:17-alpine`, `redis:7-alpine` | official | yes (official images publish `linux/arm64/v8`) | image default | pulled in run B |
+| backend ([Dockerfile](../../apps/backend/Dockerfile)) | `node:26.13.1-bookworm-slim` | yes, built natively for arm64 in run B | `node` (uid 1000) | 1.27 GB amd64, 1.28 GB arm64 |
+| storefront ([Dockerfile](../../apps/storefront/Dockerfile)) | `node:26.13.1-bookworm-slim` | yes, built natively for arm64 in run B | `node` (uid 1000) | 0.99 GB amd64 and arm64 |
+| `postgres:17-alpine`, `redis:7-alpine` | official | yes (official images publish `linux/arm64/v8`) | image default | run B: both `linux/arm64`, `uname -m` = `aarch64` |
 
 Why Debian slim, not Alpine: the native dependencies (`@swc/core`, `esbuild`, `sharp`, `msgpackr-extract`) ship prebuilt `linux-arm64-gnu` binaries; on musl several would need fallbacks or rebuilds. Image size is acceptable for one VM; trimming (for example dropping the admin build dev dependencies) is later work.
 
@@ -48,7 +48,24 @@ docker run -d -p 127.0.0.1:8000:8000 autocommerce-storefront:test
 curl -s localhost:9000/health; curl -s -o /dev/null -w '%{http_code}' localhost:8000/
 docker inspect -f '{{.Name}} {{.State.Health.Status}}' <containers>; docker stats --no-stream
 ```
-Run B (Mac) uses the same commands with `--platform linux/arm64` and no mirror or CA arguments, plus the native steps: `uname -m`, `node -p process.arch`, `pnpm install --frozen-lockfile`, `pnpm check`, `db:migrate`, seed (once T-002-01 lands), `medusa build` + start from `.medusa/server`, `/health`, a catalogue request, Next.js build + start.
+Run B (Mac). Node.js is not installed on the owner's Mac and git there has no GitHub login, so the owner downloaded the branch ZIP (`claude/project-thread-7vzmpy` at 1a091b4) and everything ran in Linux arm64 containers; nothing was installed on macOS. Other local containers held ports 5432/6379/8000, so Postgres and Redis ran on a private Docker network and the apps used host ports 19000/18000:
+```
+docker network create acarm
+docker run -d --name acpg --network acarm --platform linux/arm64 -e POSTGRES_USER=autocommerce \
+  -e POSTGRES_PASSWORD=local-dev-only -e POSTGRES_DB=autocommerce postgres:17-alpine
+docker run -d --name acrd --network acarm --platform linux/arm64 redis:7-alpine
+# workspace install and checks on linux/arm64 (in place of native macOS steps)
+docker run --rm --platform linux/arm64 -v "$PWD":/src:ro node:26.13.1-bookworm-slim bash -c \
+  'cp -a /src /w && cd /w && npm i -g pnpm@10.28.0 && pnpm install --frozen-lockfile && pnpm check'
+docker build --platform linux/arm64 -f apps/backend/Dockerfile -t ac-backend:arm64 .
+docker build --platform linux/arm64 -f apps/storefront/Dockerfile -t ac-storefront:arm64 .
+# DATABASE_URL=postgres://autocommerce:local-dev-only@acpg:5432/autocommerce?sslmode=disable
+docker run --rm --network acarm --env-file be.env ac-backend:arm64 npx --no-install medusa db:migrate
+docker run -d --name acbe --network acarm --env-file be.env -p 127.0.0.1:19000:9000 ac-backend:arm64
+docker run -d --name acwk --network acarm --env-file be.env -e MEDUSA_WORKER_MODE=worker \
+  -e DISABLE_MEDUSA_ADMIN=true ac-backend:arm64
+docker run -d --name acsf --network acarm -p 127.0.0.1:18000:8000 ac-storefront:arm64
+```
 
 ## 5. Results
 Run A (amd64 baseline, 2026-11-26):
@@ -63,19 +80,37 @@ Run A (amd64 baseline, 2026-11-26):
 | Idle memory (`docker stats`) | backend 352 MiB, worker 298 MiB, storefront 58 MiB; CPU ~0 % idle |
 | Non-root | both images run as uid 1000 |
 
-Run B (Apple Silicon): **PENDING**. Filled in from the Remote Control session's output when the owner approves it.
+Run B (Apple Silicon M5, Linux arm64 containers, 2026-11-26):
+| Check | Result | Time |
+|---|---|---|
+| `postgres:17-alpine`, `redis:7-alpine` | both `linux/arm64`, `uname -m` `aarch64`; `pg_isready` accepting connections; Redis `PONG` | ~6 s |
+| `pnpm install --frozen-lockfile` (Node v26.13.1 arm64, pnpm 10.28.0) | pass; linux-arm64 prebuilt natives present: sharp + libvips, `@swc/core`, `@next/swc`, rolldown, tailwind oxide, lightningcss, turbo, unrs-resolver, msgpackr-extract; build scripts of msgpackr-extract and protobufjs skipped as expected | 14 s |
+| `pnpm check` | exit 0 (format, lint, typecheck, tests, both builds; Turbo "2 successful, 2 total") | 9.5 s |
+| Backend image build (`linux/arm64`) | pass, 1.28 GB | 50 s |
+| Storefront image build (`linux/arm64`) | pass, 0.99 GB | 30 s |
+| `medusa db:migrate` from the image | **fail** without `?sslmode=disable` ("Could not connect to the database ... SSL configuration issue", 10 s timeout); **pass** with it ("Migration scripts completed") | 4 s |
+| Seed | not run: `seed:demo` does not exist yet (T-002-01) | |
+| Server | `/health` `OK`, `/app` 200, `/store/products` 400 (expected without publishable key) | |
+| Worker | healthy | |
+| Storefront | `/` 200 | |
+| Docker health after 70 s | backend, worker, storefront all `healthy`, 0 restarts; `uname -m` `aarch64`, uid 1000 | |
+| Idle memory (`docker stats`) | backend 359 MiB, worker 315 MiB, storefront 49 MiB, Postgres 50 MiB, Redis 11 MiB; all < 1 % CPU | |
+
+SSL finding: Medusa 2.23.0 turns on TLS for Postgres unless the URL contains `localhost`, `127.0.0.1` or `sslmode=disable` (`@medusajs/utils/dist/modules-sdk/load-module-database-config.js`). Run A used `127.0.0.1`, so it never showed. Any container-to-container URL (`@postgres:5432`, `@acpg:5432`) to a Postgres without TLS needs `?sslmode=disable`. The staging design sets it (internal Docker network only).
 
 ## 6. Limitations
-- No Arm result yet (run B pending). Run A proves the Dockerfiles, not Arm.
+- Run B ran in Linux arm64 containers only. The native macOS steps (`darwin-arm64` `pnpm install`, `medusa start`, `next start` on the host) were not run, because Node.js is not installed on the owner's Mac and installing it was not needed for the goal (the staging VM runs Linux containers too).
 - Run A used apt Postgres 16 and Redis 7.0 on the host, not the 17-alpine/7-alpine images (Docker Hub rate limit).
-- No seed or catalogue request yet: the demo seed is T-002-01's work and had not landed when this was written.
+- No seed or catalogue request with data yet: the demo seed is T-002-01's work and had not landed (the catalogue route answered 400 without a publishable key, as expected).
+- Run B used the branch ZIP at 1a091b4, not a git clone (no GitHub login on the Mac).
 - No load test; memory figures are idle only.
 - Apple Silicon (run B) differs from Ampere A1 in CPU model, core count, memory, kernel and host OS; macOS runs Linux containers inside a VM.
 
 ## 7. Remaining risks
-- R-014 stays open until run C on the Ampere VM passes. Run B reduces it to "Ampere-specific" issues (kernel, page size, CPU features), which are unlikely for Node.js and the official images but unproven.
+- R-014 is **reduced, not closed**: the stack installs, checks, builds and runs on Linux arm64 (run B). It stays open until run C on the Ampere VM passes. Run B reduces it to "Ampere-specific" issues (kernel, page size, CPU features), which are unlikely for Node.js and the official images but unproven.
 - Native modules without arm64 prebuilds would fail `pnpm install` on Arm; run B checks the current set. New dependencies need the same check.
 - 12 GB on the Always Free VM (current Oracle limit, see the staging design) leaves limited headroom for an on-VM image build alongside the running stack.
 
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04) with run A; run B pending Remote Control approval.
+- 2026-11-26 PROMPT-002 AG-002-04: run B results added (owner's Mac, Linux arm64 containers); `sslmode=disable` finding.
