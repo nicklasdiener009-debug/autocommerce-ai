@@ -12,7 +12,7 @@ import {
   setFirstLineQuantity,
   startCheckout,
 } from "./support/shop"
-import { cancelOnStripe, payWithCard } from "./support/stripe"
+import { cancelOnStripe, hasCardField, payWithCard } from "./support/stripe"
 import {
   expectCartGone,
   expectNeverPaid,
@@ -180,7 +180,10 @@ test("@stripe nl: changing the cart after checkout start leaves no payable old s
 
   // The old session must no longer accept a card (expired by the backend).
   await page.goto(first.stripeUrl)
-  await expect(page.locator("#cardNumber")).toHaveCount(0, { timeout: 15_000 })
+  expect(
+    await hasCardField(page, 15_000),
+    "expired Checkout Session offers no card form"
+  ).toBe(false)
   await expectNeverPaid(second.ref, second.token, 5_000)
 
   // The new session pays for the new cart total.
