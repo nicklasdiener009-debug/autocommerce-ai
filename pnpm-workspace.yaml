@@ -1,0 +1,12 @@
+packages:
+  - "apps/*"
+
+# Repo-level pnpm settings live here because .npmrc is git-ignored.
+autoInstallPeers: true
+
+# Only these packages may run install scripts (pnpm 10 blocks the rest).
+onlyBuiltDependencies:
+  - "@medusajs/telemetry"
+  - "@swc/core"
+  - "esbuild"
+  - "sharp"

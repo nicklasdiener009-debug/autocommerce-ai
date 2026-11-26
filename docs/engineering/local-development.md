@@ -3,12 +3,15 @@
 Status: proposed
 Owner: GitHub/DevOps (AG-001-02)
 
-Stack-neutral setup. The product stack is not approved (D-010), so there is nothing to build or run besides repository tooling.
+Setup for the approved stack (D-010): a TypeScript monorepo with a Medusa v2 backend (`apps/backend`) and a Next.js storefront (`apps/storefront`), using local PostgreSQL and Redis in Docker. The apps are foundation skeletons with **no product features**. Every command below was run from a fresh clone on 2026-11-26 (see [Stack setup](#stack-setup-d-010)).
 
 ## Prerequisites
 - Git 2.30+
 - Python 3.11+ (standard library only; no `pip install` needed for tooling)
-- Optional: Docker, only to run actionlint locally ([ci-cd](ci-cd.md))
+- Node.js **26.13.1** (pinned in `.nvmrc`; `engines` allows `>=26.13.0 <27`). Use nvm (`nvm install && nvm use`) or a download from nodejs.org
+- pnpm **10.28.0** (pinned in `package.json` `packageManager`). Node 26 no longer ships Corepack, so install pnpm with `npm install -g pnpm@10.28.0`
+- Docker with Compose v2, for local Postgres and Redis (and to run actionlint/gitleaks locally, [ci-cd](ci-cd.md))
+- `openssl` (or any random generator) for local secrets
 
 ## Get the code
 ```
@@ -33,15 +36,77 @@ python3 -m unittest discover -s scripts/tests -v      # tooling tests
 Run both before every commit that touches docs or scripts. They are exactly what CI runs.
 
 ## Environment and secrets
-No environment variables are required now. When the stack arrives, a committed `.env.example` lists variable **names** only; real `.env` files are git-ignored. Never paste secrets into commands, issues or logs.
+Each app has a committed `.env.example` with **placeholders only**: `apps/backend/.env.example` and `apps/storefront/.env.example`. Copy it to `.env` (backend) or `.env.local` (storefront); real env files are git-ignored. The Postgres password in `docker-compose.yml` and the backend example (`local-dev-only`) is a throwaway value for a container bound to 127.0.0.1. It must never be reused anywhere else. Generate `JWT_SECRET`, `COOKIE_SECRET` and `AUTH_MFA_ENCRYPTION_KEY` locally (commands below). Never paste secrets into commands, issues or logs.
 
 ## Troubleshooting
 - `python3: command not found` or version < 3.11: install Python 3.11+.
 - `check_docs.py` link errors: fix the relative link or add the missing document; do not delete the check.
 - Line-ending noise: `.gitattributes` normalises to LF; configure your editor with `.editorconfig`.
+- `ERR_PNPM_UNSUPPORTED_ENGINE` or Node version errors: switch to Node 26.13.1 (`nvm use`).
+- Port 5432/6379/9000/8000 in use: stop the other service, or change the host port in `docker-compose.yml` together with `DATABASE_URL`/`REDIS_URL`.
+- `db:migrate` cannot connect: check `pnpm services:up` finished healthy and that `DATABASE_URL` matches the compose values.
+- `create-medusa-app` or `next dev` fails on telemetry hosts behind a strict proxy: set the telemetry variables above.
 
-## Pending stack approval (D-010)
-Runtime install, dependency install, database/queue containers, seed data, running the apps, hot reload, debugging and per-module test commands will be documented here after the owner approves the stack ([options](../architecture/technology-stack-evaluation.md)).
+## Stack setup (D-010)
+
+### 1. Install dependencies
+```
+nvm install && nvm use                 # or put Node 26.13.1 on PATH another way
+npm install -g pnpm@10.28.0
+pnpm install --frozen-lockfile
+```
+pnpm prints "Ignored build scripts: msgpackr-extract, protobufjs". This is expected: only the packages listed under `onlyBuiltDependencies` in `pnpm-workspace.yaml` may run install scripts. The two skipped ones are optional and the apps work without them.
+
+### 2. Start Postgres and Redis
+```
+pnpm services:up                       # docker compose up -d --wait (postgres:17-alpine, redis:7-alpine)
+```
+Data persists in the `postgres-data` volume. `pnpm services:down` stops the containers; `docker compose down -v` also deletes the local data.
+
+### 3. Configure and migrate the backend
+```
+cp apps/backend/.env.example apps/backend/.env
+for k in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY; do
+  sed -i "s/^$k=.*/$k=$(openssl rand -hex 32)/" apps/backend/.env
+done
+pnpm --filter @autocommerce/backend db:migrate
+```
+On macOS use `sed -i ''` instead of `sed -i`.
+
+### 4. Run the apps
+```
+pnpm dev                               # both apps via Turborepo
+```
+| App | URL | Check |
+|---|---|---|
+| Backend health | http://localhost:9000/health | returns `OK` |
+| Medusa Admin | http://localhost:9000/app | admin login page |
+| Store API | http://localhost:9000/store/products | `400` without a publishable API key (expected: store routes are scoped to a sales channel key) |
+| Storefront | http://localhost:8000 | default Next.js page |
+
+To create a local admin user: `pnpm --filter @autocommerce/backend exec medusa user -e <email> -p <password>` (local only).
+
+**Worker mode.** `MEDUSA_WORKER_MODE` selects `shared` (default: API and background work in one process), `server` or `worker`. Production runs `server` and `worker` as two processes (ADR-0002). To try this locally:
+```
+cd apps/backend
+MEDUSA_WORKER_MODE=server npx medusa develop
+MEDUSA_WORKER_MODE=worker PORT=9001 DISABLE_MEDUSA_ADMIN=true npx medusa develop   # second terminal
+```
+**Redis.** When `REDIS_URL` is set, `medusa-config.ts` uses the Redis event bus, workflow engine and locking modules, which Medusa labels "for production". Without it, Medusa falls back to its in-memory modules, which are for development only.
+
+### 5. Checks (same as CI)
+```
+pnpm format:check    # Prettier (pnpm format to fix)
+pnpm lint            # ESLint per app
+pnpm typecheck       # tsc --noEmit (storefront runs next typegen first)
+pnpm test            # Jest unit tests (backend), Vitest (storefront)
+pnpm build           # medusa build + next build
+pnpm check           # all of the above in order
+```
+Backend integration tests (`pnpm --filter @autocommerce/backend test:integration:http`) need the database running. None exist yet.
+
+### Telemetry
+Medusa, Next.js and Turborepo collect anonymous telemetry by default. Set `MEDUSA_DISABLE_TELEMETRY=true`, `NEXT_TELEMETRY_DISABLED=1` and `TURBO_TELEMETRY_DISABLED=1` (CI does).
 
 ## Coverage
 | Requirement | Heading |
@@ -50,7 +115,8 @@ Runtime install, dependency install, database/queue containers, seed data, runni
 | Branches | Branches and worktrees |
 | Run checks | Run the checks |
 | Env/secrets | Environment and secrets |
-| Stack part | Pending stack approval (D-010) |
+| Stack part | Stack setup (D-010) |
 
 ## Change log
 - 2026-11-26 Claude Code workflow validation (T-001-06): no content change.
+- 2026-11-26 T-001-07 (AG-001-07): stack setup for the approved stack (D-010): prerequisites, install, services, backend config and migration, running apps, worker mode, checks, troubleshooting. Commands verified from a fresh clone.

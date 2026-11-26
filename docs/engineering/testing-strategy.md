@@ -44,8 +44,17 @@ python3 -m unittest discover -s scripts/tests -v
 ```
 Both run in CI ([ci-cd](ci-cd.md)) once CI has run. Local setup: [local-development](local-development.md).
 
-## Pending stack approval (D-010)
-Test frameworks, runner commands, coverage tool, mutation/property tools, browser/e2e tool, test containers and the per-module commands will be added after the owner approves the stack. Options: [technology-stack-evaluation.md](../architecture/technology-stack-evaluation.md).
+## Stack test tooling (D-010)
+| Level | Tool | Where | Command |
+|---|---|---|---|
+| Backend unit | Jest 29 + SWC (Medusa's default setup) | `apps/backend/src/**/__tests__/*.unit.spec.ts` | `pnpm --filter @autocommerce/backend test:unit` |
+| Backend module integration | Jest + `@medusajs/test-utils` | `apps/backend/src/modules/*/__tests__/` | `pnpm --filter @autocommerce/backend test:integration:modules` (needs Postgres) |
+| Backend HTTP integration | Jest + `@medusajs/test-utils` | `apps/backend/integration-tests/http/*.spec.ts` | `pnpm --filter @autocommerce/backend test:integration:http` (needs Postgres) |
+| Storefront unit | Vitest | `apps/storefront/__tests__/*.test.ts` | `pnpm --filter @autocommerce/storefront test` |
+| End-to-end | Playwright (pre-installed in Claude Code cloud sessions) | `tests/e2e/` (created with the first real flow) | added with the first user-facing feature |
+| All unit tests | Turborepo | root | `pnpm test` |
+
+State on 2026-11-26: one trivial foundation test per app proves the runners work. There are no product tests because there is no product code. Integration tests run against the local Docker Postgres; test containers are not used, to save CI minutes. Integration tests join CI once the first module has them, as a separate job with a Postgres service container. Coverage tooling (`jest --coverage`, `vitest --coverage`) is enabled per module when its risk class from the table above applies. Mutation and property testing are not adopted yet.
 
 ## Coverage
 | Requirement | Heading |
@@ -54,4 +63,7 @@ Test frameworks, runner commands, coverage tool, mutation/property tools, browse
 | Risk-based coverage targets | Coverage targets by risk |
 | Test rules (determinism, data, fakes, AI) | Rules |
 | Commands now | Current commands |
-| Stack-specific tooling | Pending stack approval (D-010) |
+| Stack-specific tooling | Stack test tooling (D-010) |
+
+## Change log
+- 2026-11-26 T-001-07 (AG-001-07): replaced "Pending stack approval (D-010)" with the stack test tooling and commands.

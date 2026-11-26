@@ -8,3 +8,17 @@ updates:
       prefix: "chore"
     labels:
       - "dependencies"
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      medusa:
+        patterns: ["@medusajs/*"]
+      nextjs:
+        patterns: ["next", "eslint-config-next", "react", "react-dom"]
+    commit-message:
+      prefix: "chore"
+    labels:
+      - "dependencies"

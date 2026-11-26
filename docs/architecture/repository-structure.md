@@ -1,6 +1,6 @@
 # Repository structure
 
-Status: proposed
+Status: authoritative
 Owner: CTO / Architect (AG-001-03)
 Topic: repository-structure
 Prompt: PROMPT-001 §5.1 · Task: T-001-03 · Date: 2026-11-26
@@ -33,9 +33,28 @@ autocommerce-ai/
 | `scripts/` | Small, dependency-free tooling that CI runs (`python3 scripts/check_docs.py`) |
 | `.github/` | Review process and CI configuration |
 
-## 2. Proposed structure after stack approval
+## 2. Stack structure (created 2026-11-26, T-001-07)
 
-The proposal assumes the recommended stack (TypeScript monorepo: Medusa v2 backend, Next.js storefront, pnpm + Turborepo). Directories appear only when the first real code for them is written.
+The owner approved the stack (D-010). These files exist now, as a skeleton without product features:
+
+```text
+autocommerce-ai/
+├── package.json  pnpm-workspace.yaml  pnpm-lock.yaml  turbo.json  .nvmrc
+├── docker-compose.yml                local Postgres 17 + Redis 7 (127.0.0.1 only)
+├── apps/
+│   ├── backend/                      Medusa 2.23.0 (create-medusa-app; demo seed and example routes removed)
+│   │   ├── medusa-config.ts          Redis modules when REDIS_URL is set; MEDUSA_WORKER_MODE
+│   │   ├── .env.example              placeholders only
+│   │   └── src/                      Medusa layout with README stubs + one foundation unit test
+│   └── storefront/                   Next.js 16.4.6 (create-next-app default page) + Vitest
+└── .github/workflows/stack-ci.yml
+```
+
+`packages/`, `infrastructure/` and `tests/e2e/` from the target structure below are **not created yet**. Each appears with its first real content: shared code, the VM bootstrap at Phase 1, and the first end-to-end flow respectively.
+
+## 3. Target structure
+
+Target layout for the approved stack (TypeScript monorepo: Medusa v2 backend, Next.js storefront, pnpm + Turborepo). Directories appear only when the first real code for them is written.
 
 ```text
 autocommerce-ai/
@@ -90,3 +109,7 @@ autocommerce-ai/
 - Apps may import from `packages/`; packages never import from apps.
 - A module never imports another module's internals or tables; it uses the service interface or events.
 - Every new top-level directory needs a line in this document.
+
+## Change log
+- 2026-11-26 T-001-03: structure now + proposed structure.
+- 2026-11-26 T-001-07: section 2 records the created stack skeleton; status authoritative after D-010.
