@@ -1,9 +1,21 @@
 # PROMPT-001 final report: Project Foundation
 
-Status: final (awaiting owner review of PR #1)
+Status: final (merged to main 2026-11-26; see Addendum)
 Owner: CEO (CEO-001)
 
 Date: 2026-11-26. The primary execution record is the [PROMPT-001 checklist](https://claude.ai/artifact/8z6q15svS8KnCnmritPxhE). This report links to it and does not replace it. Repository state is branch `claude/project-thread-lpughg`, PR #1 to `main` (draft, unmerged). Every claim below was observed by the CEO unless it is marked as agent-reported or GUESS.
+
+## Addendum: state after the report (2026-11-26, 12:31 UTC)
+
+Sections A, D, J, M and N describe the state at 01:11 UTC. The following happened afterwards:
+
+- **PR #1 merged.** The CEO merged it at 01:15 UTC as `50e1fd1`, after the owner wrote "i allow you to merge" in the approvals thread. R-133 is VERIFIED, so the checklist now has 74 of 79 rows verified.
+- **D-018 (B-002):** the old project-folder org copy stays a read-only archive. It is deleted when PROMPT-002 starts, and the owner has already approved that deletion. Merged in PR #6.
+- **D-019:** standing owner permission for the CEO to merge PRs. The conditions are: merge commit only, CI green on the PR head, review and CEO acceptance done, never merge past a failing check, and report each merge to the owner. It amends D-011 and was merged in PR #6.
+- **A-005 and A-008 done:** GitHub Actions are pinned to commit SHAs and pnpm/action-setup is on v6 (PR #7). Dependabot bumps #2, #3 and #4 were also merged. This closes security finding M-1.
+- **UPDATE STATUS redesigned at the owner's request (PR #8).** One press now sends the request to Claude through an artifact comment. The owner's first press at 01:27 UTC reached the CEO session within 5 s and became reconciliation rec-5, with no status changes.
+- **Still open:** B-003, three free GitHub settings that only the owner can switch on: auto-delete head branches, Dependabot alerts and Dependabot security updates. Also still open are R-081 (running services not reproduced by the CEO) and risk R-014 (Arm runtime untested).
+
 
 ## A. Executive summary
 
