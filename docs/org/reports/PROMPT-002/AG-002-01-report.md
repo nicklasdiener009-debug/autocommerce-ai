@@ -65,7 +65,7 @@ Prompt: PROMPT-002 · Task: T-002-01 · Brief: [AG-002-01-brief.md](AG-002-01-br
 
 13. **Recommended next steps:** Run the CI integration job and the Stripe E2E on this branch; decide on the stricter delete behaviour and the `payment_pending` 409 (contract wording); remove `dump.rdb` from `main`.
 
-14. **Git branch and commit reference:** branch `claude/project-thread-b4gv4s`, commit COMMIT_PLACEHOLDER (based on `main` 886ea24).
+14. **Git branch and commit reference:** branch `claude/project-thread-b4gv4s`, implementation commit 9ecab33 (based on `main` 886ea24); this report line is updated in the following commit.
 
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-01: created.
