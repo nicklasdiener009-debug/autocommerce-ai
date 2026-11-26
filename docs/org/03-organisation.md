@@ -46,6 +46,10 @@ Read-only. Re-run tests, read diffs, check acceptance criteria, security and com
 - Typical prompt: 1 CEO + 1–4 implementers + 1 reviewer. More only with independent work streams.
 - Close agents on acceptance. Record them in registers/agents.md.
 
+## Parallel threads per prompt (owner rule D-015, 2026-11-26)
+At intake every owner prompt is split, without asking, into one CEO thread plus one thread per independent workstream, as many as the prompt allows. The CEO thread owns the checklist, the default branch, merges and the completion gate. Workstream threads each get their own branch and file paths and report to the CEO thread. Work that depends on an unmet dependency (e.g. an approval) starts when it clears.
+
 ## Change log
 - 2026-11-25 created (PROMPT-000).
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: added 'Parallel threads per prompt' (D-015), ported from the project-folder copy.

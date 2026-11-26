@@ -36,7 +36,7 @@ Target set once protection is available: `docs`, `tooling-tests`, `workflow-lint
 `secrets` runs gitleaks from its official Docker image (`zricethezav/gitleaks`, MIT licence, free) against the full git history (`fetch-depth: 0`, `--redact`). It replaces GitHub secret scanning, which is paid for private repositories. Locally: `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 detect --source /repo --redact`.
 
 ## Choice: actionlint
-Run through its official Docker image on the GitHub-hosted runner (Docker is preinstalled): no download script, no extra action, version pinned in the command (`1.7.7`). Pinning the image by digest is a follow-up with the SHA pinning. Locally: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7`. First executed on GitHub on 2026-11-26 (PR #1): passed. Pin by digest is open (security review M-2); Dependabot does not see images in `run:` steps, so check the version by hand monthly.
+Run through its official Docker image on the GitHub-hosted runner (Docker is preinstalled): no download script, no extra action, version pinned in the command (`1.7.7`). Pinning the image by digest is a follow-up with the SHA pinning. Locally: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7`. First executed on GitHub on 2026-11-26 (PR #1): passed. Pinned by digest since 2026-11-26 (digest taken from the CI pull log of run 45730667273; security review M-2 closed). Dependabot does not see images in `run:` steps, so check the actionlint and gitleaks versions by hand monthly.
 
 ## Failure handling
 1. A red check blocks merging by process now, by protection later.
@@ -82,4 +82,5 @@ No deploy exists. When the stack is approved: build once, promote the same artef
 
 ## Change log
 - 2026-11-26 PROMPT-001 CEO (review fixes): CI state after first run; action versions; secrets job.
+- 2026-11-26 PROMPT-001 CEO: actionlint and gitleaks images pinned by digest.
 - 2026-11-26 T-001-07 (AG-001-07): stack CI (`stack-ci.yml`), stage table, triggers and path filters, npm Dependabot, free-minutes budget.

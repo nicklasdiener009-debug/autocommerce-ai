@@ -19,8 +19,10 @@ Owner: CEO
 | C-004 | future | C future | Generate the checklist seed from the prompt text automatically | Faster setup | RECORDED |
 | C-005 | future | C future | Add `Topic:` lines to governing docs so the duplicate-authoritative check has data | Review F-15 | RECORDED |
 | C-006 | future | C future | Create a `task` issue label or drop it from the template | Review F-17 | RECORDED |
+| A-007 | PROMPT-001 | A safe | Write record timestamps from `date -u`, never estimated | Two timestamps were written ahead of the clock and corrected | DONE (update-status.md) |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 improvements.
 - 2026-11-26 PROMPT-001 CEO: C-005, C-006; A-004 done.
+- 2026-11-26 PROMPT-001 CEO: A-007.
