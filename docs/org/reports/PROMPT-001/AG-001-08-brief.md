@@ -1,0 +1,7 @@
+# Agent brief — AG-001-08 (verification spike for the approved stack)
+Prompt: PROMPT-001 · Task: T-001-08 · Permission: R0 research + C1 on one file; push only this task branch
+Context: docs/architecture/technology-stack-evaluation.md §10 (V-1..V-11) and §11, ADR-0001, D-010/D-013/D-014 in docs/org/registers/decisions.md, on branch origin/claude/project-thread-lpughg.
+
+Task: verify each claim V-1..V-11 against reality: primary docs, licences, current versions and free-tier limits (cite URL + access date), and, where it can be done for free in your container, a throwaway install in a scratch directory OUTSIDE the repo (e.g. boot Medusa v2 with Postgres/Redis in docker, check per-storefront customer scoping for V-11). Record PASS / FAIL / BLOCKED (with reason) and evidence per item; flag any result that changes the approved stack as an owner decision (do not change the decision yourself).
+Deliverable: docs/architecture/verification-spike.md only (Status: record, Owner: CTO). Do not create code in the repo; a separate thread builds the skeleton in parallel.
+Branch task/T-001-08-verification-spike from origin/claude/project-thread-lpughg. Before pushing run `python3 scripts/check_docs.py`. Push the branch, open no PR, and message the CEO thread (cmsg_01GasNrCX24jtmKHuZNigkKMDy9zaLUp8m7i2qxuKk2Zfq) with the 14-item report. Free only: no sign-ups, no paid services, no real credentials.

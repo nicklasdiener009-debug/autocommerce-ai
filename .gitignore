@@ -1,0 +1,60 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python caches (repo tooling is Python stdlib only)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Secrets and local environment: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+*.secret
+.envrc
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+.npmrc
+.pypirc
+.netrc
+credentials.json
+service-account*.json
+*.tfstate*
+.terraform/
+*.kubeconfig
+
+# Node / Next.js / Medusa (approved stack, D-010)
+node_modules/
+.next/
+.medusa/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# Build output, logs, temp
+dist/
+build/
+coverage/
+*.log
+tmp/
+.tmp/
+
+# Local Claude Code state
+.claude/settings.local.json
