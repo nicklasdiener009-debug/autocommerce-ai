@@ -96,7 +96,10 @@ export async function hideCompletedCart(
 
 /**
  * Store clients may not create payment collections or sessions; only the
- * checkout start route does, server-side.
+ * checkout start route does, server-side. The same guard blocks
+ * `POST /store/carts/:id/complete`: only the verified Stripe webhook completes
+ * a cart (code review AG6-02; with an async method Medusa would otherwise
+ * complete it into an unpaid order).
  */
 export function blockStorePaymentCreation(
   _req: MedusaRequest,

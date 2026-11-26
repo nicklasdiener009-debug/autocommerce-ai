@@ -14,10 +14,36 @@ import { maskEmail, statusRateLimiter } from "../../../order-status"
 /**
  * GET /store/ac/orders/:order_ref/status (first-shopping-journey.md section 7).
  * Header x-ac-order-token. Unknown ref, missing token and wrong token all give
- * the same 404.
+ * the same 404. `needs_attention`: Stripe captured the payment but no order
+ * exists after PAYMENT_UNRECONCILED_MINUTES (AG6-01).
  */
 
-type State = "pending" | "paid" | "failed" | "expired" | "canceled"
+type State =
+  "pending" | "paid" | "failed" | "expired" | "canceled" | "needs_attention"
+
+/**
+ * Minutes after Stripe's capture without an order before the status becomes
+ * `needs_attention` and `payment.unreconciled` is logged (code review AG6-01).
+ * Read per request; PAYMENT_UNRECONCILED_MINUTES, default 10.
+ */
+export function unreconciledAfterSeconds(): number {
+  const raw = process.env.PAYMENT_UNRECONCILED_MINUTES
+  const minutes = raw === undefined || raw === "" ? 10 : Number(raw)
+  return Math.max(0, Number.isFinite(minutes) ? minutes : 10) * 60
+}
+
+/**
+ * When the payment was made: the PaymentIntent is created when the customer
+ * confirms on the hosted page; fall back to the Checkout Session itself.
+ */
+function paidAtSeconds(cs: any): number | null {
+  const pi = cs?.payment_intent
+  const created =
+    pi && typeof pi === "object" && typeof pi.created === "number"
+      ? pi.created
+      : cs?.created
+  return typeof created === "number" ? created : null
+}
 
 type Query = {
   graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
@@ -152,6 +178,24 @@ async function stateWithoutOrder(
       session_id: session.id,
       amount_cents: session.data?.amount_cents,
     })
+    if (outcome === "captured") {
+      // Paid at Stripe but no order: normally the webhook is still being
+      // processed. If that lasts too long the cart could not be completed
+      // (e.g. stock ran out): a person must handle it (no automatic refund).
+      const paidAt = paidAtSeconds(cs)
+      const now = Math.floor(Date.now() / 1000)
+      if (paidAt !== null && now - paidAt >= unreconciledAfterSeconds()) {
+        logger.warn(
+          formatLog("order-status", "payment.unreconciled", {
+            cart_id: cartId,
+            payment_session_id: session.id,
+            checkout_session_id: checkoutSessionId,
+          })
+        )
+        return "needs_attention"
+      }
+      return "pending"
+    }
     switch (outcome) {
       case "canceled":
         return "expired"
@@ -159,7 +203,6 @@ async function stateWithoutOrder(
       case "error":
         return "failed"
       default:
-        // captured but no order yet: the webhook is still being processed
         return "pending"
     }
   } catch (e) {

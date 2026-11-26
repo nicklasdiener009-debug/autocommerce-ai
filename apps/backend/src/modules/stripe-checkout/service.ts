@@ -38,6 +38,7 @@ import {
   type CheckoutOutcome,
 } from "./webhook"
 import { formatLog } from "./log"
+import { paymentInFlight, paymentPendingError } from "./errors"
 
 /**
  * Stripe-hosted Checkout payment provider (first-shopping-journey.md section 6).
@@ -373,20 +374,11 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     if (session.status === "expired") {
       return
     }
-    const pi = session.payment_intent
-    const asyncFailed =
-      session.payment_status === "unpaid" &&
-      typeof pi === "object" &&
-      pi !== null &&
-      (pi.status === "requires_payment_method" || pi.status === "canceled")
-    if (asyncFailed) {
+    if (!paymentInFlight(session)) {
       return
     }
     this.warn("checkout_session.already_complete", fields)
-    throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
-      "A payment for this cart is already being confirmed"
-    )
+    throw paymentPendingError()
   }
 
   async cancelPayment(input: CancelPaymentInput): Promise<CancelPaymentOutput> {

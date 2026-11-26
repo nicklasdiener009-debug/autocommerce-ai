@@ -394,6 +394,22 @@ medusaIntegrationTestRunner({
         expect(ps.status).toBe(404)
         expect(stripe.calls).toHaveLength(0)
       })
+
+      it("blocks store cart completion; only the webhook completes carts (AG6-02)", async () => {
+        const s = await startedCart()
+        // Async method: complete + unpaid would authorize as pending.
+        stripe.markAsyncFailed(s.csId)
+        Object.assign(stripe.mustGet(s.csId), { payment_status: "unpaid" })
+        stripe.paymentIntents.get(
+          stripe.mustGet(s.csId).payment_intent!
+        )!.status = "processing"
+        const res = await post(`/store/carts/${s.cartId}/complete`)
+        expect(res.status).toBe(404)
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        const fresh = await readyCart()
+        expect((await post(`/store/carts/${fresh}/complete`)).status).toBe(404)
+        expect(await ordersForCart(container, fresh)).toHaveLength(0)
+      })
     })
 
     describe("checkout start validation codes", () => {
@@ -625,6 +641,33 @@ medusaIntegrationTestRunner({
         expect((await start(await readyCart())).status).toBe(200)
       })
 
+      it("start answers 409 payment_pending when the paid session would be replaced (AG6-06)", async () => {
+        const cartId = await readyCart()
+        const first = await start(cartId)
+        const ps = await currentSession(cartId)
+        stripe.markPaid(ps.data.checkout_session_id)
+        // Change the total without the store API (which refuses), so start
+        // has to refresh the payment collection and delete the paid session.
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "cart",
+          fields: ["items.id"],
+          filters: { id: cartId },
+        })
+        const lineId = (data[0] as any).items[0].id as string
+        await container
+          .resolve(Modules.CART)
+          .updateLineItems(lineId, { quantity: 3 })
+        const res = await start(cartId)
+        expect(res.status).toBe(409)
+        expect(res.data.code).toBe("payment_pending")
+        expect(res.data.access_token).toBeUndefined()
+        expect((await currentSession(cartId)).id).toBe(ps.id)
+        expect(
+          (await status(first.data.order_ref, first.data.access_token)).status
+        ).toBe(200)
+      })
+
       it("refuses to replace a session that Stripe already shows as paid", async () => {
         const cartId = await readyCart()
         await start(cartId)
@@ -672,6 +715,61 @@ medusaIntegrationTestRunner({
     }
 
     describe("webhook", () => {
+      it("paid but not completable becomes needs_attention after the threshold (AG6-01)", async () => {
+        const s = await startedCart()
+        // Stock race: the item sells out between start and payment, so
+        // Medusa cannot complete the cart after capture.
+        const inventory = container.resolve(Modules.INVENTORY)
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "product_variant",
+          fields: ["inventory_items.inventory_item_id"],
+          filters: { sku: "DEMO-MUG-STD" },
+        })
+        const itemId = (data[0] as any).inventory_items[0].inventory_item_id
+        await inventory.updateInventoryLevels([
+          {
+            inventory_item_id: itemId,
+            location_id: seed.stock_location_id,
+            stocked_quantity: 0,
+          },
+        ])
+        const session = stripe.markPaid(s.csId)
+        const { payload, header } = signedEvent(
+          "checkout.session.completed",
+          session
+        )
+        expect((await deliver(payload, header)).status).toBe(200)
+        await new Promise((r) => setTimeout(r, 4000))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+
+        // Within the default 10 minutes: still pending, nothing logged.
+        expect((await status(s.orderRef, s.token)).data).toEqual({
+          state: "pending",
+        })
+        expect(logs.some((l) => l.includes("payment.unreconciled"))).toBe(false)
+
+        const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
+        process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+        try {
+          const st = await status(s.orderRef, s.token)
+          expect(st.status).toBe(200)
+          expect(st.data).toEqual({ state: "needs_attention" })
+        } finally {
+          if (previous === undefined) {
+            delete process.env.PAYMENT_UNRECONCILED_MINUTES
+          } else {
+            process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+          }
+        }
+        const line = logs.find((l) => l.includes("payment.unreconciled"))
+        expect(line).toBeDefined()
+        expect(line).toContain(s.cartId)
+        expect(line).not.toContain(TEST_EMAIL)
+        expect(line).not.toContain(s.token)
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+      })
+
       it("a signed checkout.session.completed creates exactly one paid order", async () => {
         const s = await paidOrder()
         expect(await ordersForCart(container, s.cartId)).toHaveLength(1)

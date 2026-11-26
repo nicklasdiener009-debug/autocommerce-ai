@@ -136,6 +136,7 @@ Add to `apps/backend/.env` (names in `.env.example`; never commit values):
 | `STOREFRONT_URL` | `http://localhost:8000`, used for the Stripe success and cancel URLs |
 | `STATUS_RATE_LIMIT` | Optional. Failed order status lookups per minute per client IP before `429` (default 30) |
 | `START_RATE_LIMIT` | Optional. Checkout start calls per minute per cart before `429` (default 10) |
+| `PAYMENT_UNRECONCILED_MINUTES` | Optional. Minutes after Stripe captured a payment with still no order before the status route answers `needs_attention` and logs `payment.unreconciled` (default 10) |
 
 ### Seed and reset
 ```
@@ -168,6 +169,8 @@ Both limits are simple in-process fixed windows (contract section 7); counters a
 
 Other hardening from the security review: failed event-bus jobs are removed from Redis (`removeOnFail`), so a webhook payload does not stay there after its last retry; the order access token is rotated only after the start call reused or created its session; each amount update of a payment session gets its own Stripe idempotency key.
 
+From the code review (AG-002-06): `POST /store/carts/:id/complete` is blocked for store clients (`404`), so only the verified webhook completes carts; the start route checks Stripe itself and answers `409 { code: "payment_pending" }` before replacing a session that is paid or processing; a captured payment whose cart cannot be completed (for example stock ran out) shows `needs_attention` after `PAYMENT_UNRECONCILED_MINUTES` and logs `payment.unreconciled` with identifiers only. Handle it by hand in the Stripe test dashboard; nothing is refunded automatically.
+
 ### Health
 `GET /health` returns `200 OK` when the HTTP server is up (Medusa built-in, no auth, no database check). Use it for process liveness only.
 
@@ -186,3 +189,4 @@ Other hardening from the security review: failed event-bus jobs are removed from
 - 2026-11-26 T-001-07 (AG-001-07): stack setup for the approved stack (D-010): prerequisites, install, services, backend config and migration, running apps, worker mode, checks, troubleshooting. Commands verified from a fresh clone.
 - 2026-11-26 PROMPT-002 AG-002-01: first shopping journey backend: Stripe env names, seed and reset, local webhook testing with signed fixtures, integration tests, status rate limit, health.
 - 2026-11-26 PROMPT-002 AG-002-01: security review B-01..B-05: rate limits (failed status lookups, per-cart start), `removeOnFail`, token rotation order.
+- 2026-11-26 PROMPT-002 AG-002-01: code review AG6-01/02/05/06: cart completion blocked, `payment_pending` pre-check, `needs_attention`, `PAYMENT_UNRECONCILED_MINUTES`.
