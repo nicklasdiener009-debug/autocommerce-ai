@@ -33,7 +33,14 @@ No scheduled polling. Reconciliation runs on: owner button, owner message, agent
 - The page tells the owner the request is saved and that typing "update status" in the prompt thread starts it at once.
 - Evidence paths now refer to the repository (docs/org/, scripts/org/checklist_progress.py).
 
+## PROMPT-001 finding (rec-2, 2026-11-26)
+- The owner's presses returned `failed to fire trigger: the requested resource was not found`: the prompt's scheduled task is project-scoped and the owner's connector cannot see it. The CEO's own fire works.
+- Second wake path (page v2): "Send update status to Claude" opens the artifact comment composer; a comment sent to Claude wakes the session watching the artifact. Untested from the owner's view.
+- Timestamps in reconciliation records come from `date -u` at write time, never from an estimate (two records were stamped ahead of the clock in PROMPT-000 and PROMPT-001 and then corrected).
+- Page source: [../checklist/prompt-001.html](../checklist/prompt-001.html).
+
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: PROMPT-001 design change section (A-006).
 - 2026-11-26 PROMPT-001 CEO (review fixes): trigger sentence points to per-prompt tasks (F-04).
+- 2026-11-26 PROMPT-001 CEO: rec-2 finding, comment wake path, timestamp rule.
