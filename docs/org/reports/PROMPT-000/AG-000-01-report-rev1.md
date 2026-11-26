@@ -1,5 +1,8 @@
 # Completion report — AG-000-01 revision 1 (verbatim)
 
+Status: record
+Owner: CEO
+
 Usage: cost USD 0.2778, duration 28362 ms, turns 5, output tokens 5068
 
 1. **Assignment**
@@ -53,3 +56,6 @@ Usage: cost USD 0.2778, duration 28362 ms, turns 5, output tokens 5068
 13. **Recommended next steps**
     - Re-review.
     - Commit the two files, excluding `__pycache__`.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

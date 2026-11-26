@@ -1,5 +1,8 @@
 # Final report — PROMPT-000: Multi-Agent Organisation
 
+Status: record
+Owner: CEO
+
 Date: 2026-11-25 (UTC). CEO: CEO-000 (this project thread, claude-opus-5-5).
 Checklist (primary artifact): https://claude.ai/artifact/3vMxns6CKTUSa4EEGMsH5m
 Knowledge system: /mnt/project-files/autocommerce/org/README.md
@@ -74,3 +77,6 @@ No CTO agent was created: no architecture decision existed in this prompt, so cr
 ## Addendum (2026-11-25 23:10 UTC)
 - The owner approved PROMPT-000 by decision card at 23:03 UTC.
 - The owner connected GitHub. Repository nicklasdiener009-debug/autocommerce-ai is attached with push access and cloned, and contains only a README. R-032 has moved from BLOCKED to IN PROGRESS. CI and branch protection are the first tasks of PROMPT-001.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

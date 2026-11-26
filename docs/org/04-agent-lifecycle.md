@@ -1,5 +1,8 @@
 # Agent lifecycle
 
+Status: authoritative
+Owner: CEO
+
 ## A. Creation
 1. Allocate ID: AG-<prompt>-<nn> (e.g. AG-000-01). Add a row to registers/agents.md.
 2. Write the brief from templates/agent-brief.md: role, task, deliverables, acceptance criteria, context files (paths only), interfaces, tools and permission level, dependencies, model and effort, report format, restrictions.
@@ -27,3 +30,6 @@ Record result in registers/tasks.md, update checklist evidence, record decisions
 ## Checklist requirement statuses (prompt checklists)
 NOT STARTED · IN PROGRESS · WAITING FOR DEPENDENCY · WAITING FOR REVIEW · REVISION REQUIRED · COMPLETED · VERIFIED · BLOCKED · NOT APPLICABLE (reason required).
 COMPLETED = implemented. VERIFIED = CEO checked it against its criteria with evidence. An agent's statement alone never yields VERIFIED.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

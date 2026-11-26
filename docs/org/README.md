@@ -1,5 +1,8 @@
 # AutoCommerce AI — Organisation Knowledge System (authoritative)
 
+Status: authoritative
+Owner: CEO
+
 This folder is the single source of truth for how the AutoCommerce AI development organisation works.
 Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 03-organisation.md).
 
@@ -24,7 +27,7 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | procedures/failure-recovery.md | Crashes, context handover, conflicts |
 | templates/ | Agent brief, completion report, final report, CLAUDE.md for future repos |
 | registers/ | Decisions, tasks, agents, risks, improvements, prompts, contracts, architecture, audit log |
-| tools/ | Scripts the CEO uses (checklist_progress.py) |
+| scripts/org/ (repo root) | Scripts the CEO uses (checklist_progress.py) |
 | reports/ | Final reports per prompt and agent completion reports |
 | prompts/ | Verbatim copy of each owner prompt |
 
@@ -35,3 +38,4 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 
 ## Change log
 - 2026-11-25 Created during PROMPT-000 (CEO).
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

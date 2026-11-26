@@ -1,5 +1,8 @@
 # Organisation
 
+Status: authoritative
+Owner: CEO
+
 ## Shape
 The org chart is a catalogue of roles. A role becomes an agent only when a task needs it; most roles are dormant at any time.
 
@@ -45,3 +48,4 @@ Read-only. Re-run tests, read diffs, check acceptance criteria, security and com
 
 ## Change log
 - 2026-11-25 created (PROMPT-000).
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

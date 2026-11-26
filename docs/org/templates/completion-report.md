@@ -1,4 +1,8 @@
 # Completion report — <AGENT-ID>
+
+Status: authoritative
+Owner: CEO
+
 1. Assignment:
 2. Work completed:
 3. Files created:
@@ -12,3 +16,6 @@
 11. Dependencies:
 12. Confidence and limitations:
 13. Recommended next steps:
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

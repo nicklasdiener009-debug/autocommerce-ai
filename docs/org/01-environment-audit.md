@@ -1,5 +1,8 @@
 # Environment audit (PROMPT-000, 2026-11-25)
 
+Status: record
+Owner: CEO
+
 Every line below was checked by a command or tool call in this session unless marked GUESS.
 
 ## Facts observed
@@ -43,3 +46,6 @@ Legend: N = native, I = through an integration or extra tool, B = buildable in t
 ## Honesty notes
 - Subagents are genuinely separate model calls with their own contexts, but they run inside the CEO's session and container. They are not visible to the owner as separate chats.
 - Org-chart roles (CTO, specialists) are role briefs given to these agents; there is no standing always-on agent per role. Agents exist only while they work (see 03-organisation.md).
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

@@ -1,5 +1,8 @@
 # Completion report — AG-000-01 (verbatim from Claude Code CLI)
 
+Status: record
+Owner: CEO
+
 Usage reported by CLI: model claude-sonnet-5-5, cost USD 0.1819 (list basis), duration 42098 ms, turns 9, output tokens 7373, cache-read input tokens 299486
 
 1. **Assignment**
@@ -57,3 +60,6 @@ Usage reported by CLI: model claude-sonnet-5-5, cost USD 0.1819 (list basis), du
     - Have QA or the coordinator run `python3 tools/checklist_progress.py <file>` on a real checklist JSON and check the exit codes in a shell.
     - Add `__pycache__` to `.gitignore` if the repo has none.
     - Review, then commit.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

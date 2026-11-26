@@ -7,9 +7,12 @@ import sys
 import tempfile
 import unittest
 
-import checklist_progress as cp
+_ORG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "org")
+sys.path.insert(0, _ORG_DIR)
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checklist_progress.py")
+import checklist_progress as cp  # noqa: E402
+
+SCRIPT = os.path.join(_ORG_DIR, "checklist_progress.py")
 
 
 def items(*statuses):

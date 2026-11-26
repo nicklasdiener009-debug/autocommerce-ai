@@ -1,5 +1,8 @@
 # Verification, revision and the completion gate
 
+Status: authoritative
+Owner: CEO
+
 ## Review of a submitted task
 1. Checklist item -> WAITING FOR REVIEW.
 2. CEO inspects real files/diff; runs tests itself.
@@ -16,3 +19,6 @@ For implementation tasks the CEO may keep acceptance tests the implementer does 
 ## Prompt completion gate
 Verdicts: READY FOR NEXT PROMPT · READY WITH DISCLOSED EXCEPTIONS · NOT READY · OWNER DECISION REQUIRED.
 Check: all mandatory items VERIFIED or justified NOT APPLICABLE; deliverables exist; tests pass; significant findings resolved; no critical blocker; docs updated; next prompt's dependencies met; stable state. The verdict and its reasons go into the final report and the checklist `meta.gate`.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

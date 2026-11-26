@@ -1,5 +1,8 @@
 # Model, effort and tool routing
 
+Status: authoritative
+Owner: CEO
+
 Available models (Anthropic only): haiku (fast, cheap), sonnet (strong coding, mid cost), opus (high reasoning), fable (most capable, most expensive). The CEO thread runs on opus.
 
 ## Routing table
@@ -36,3 +39,6 @@ Never pass --dangerously-skip-permissions. For a revision, resume the same CLI s
 
 ## Usage tracking
 Record per agent in registers/agents.md: model, tokens and duration when the tool reports them, revisions, outcome. Write "n/a" when not reported. Never estimate silently.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

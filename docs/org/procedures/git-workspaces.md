@@ -1,5 +1,8 @@
 # Git and workspace coordination
 
+Status: authoritative
+Owner: CEO
+
 Current state: no remote repository (GitHub not connected). Local git only, inside the ephemeral container; anything to keep is copied to /mnt/project-files.
 
 ## Rules (apply from the moment a repo is attached)
@@ -11,3 +14,6 @@ Current state: no remote repository (GitHub not connected). Local git only, insi
 - Recovery: never force-push shared branches; tag before risky merges.
 - CI (to be set up in PROMPT-001): lint, type check, unit tests on every PR.
 - Owner approval needed to create the repository, push the first time, and merge to main.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

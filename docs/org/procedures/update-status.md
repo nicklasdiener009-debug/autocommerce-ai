@@ -1,5 +1,8 @@
 # UPDATE STATUS — reconciliation procedure
 
+Status: authoritative
+Owner: CEO
+
 Trigger: the owner presses UPDATE STATUS on a prompt checklist artifact. The page (1) writes a request document `reconcile_requests/<timestamp>` to the checklist db, and (2) fires the scheduled task trig_01943uxKNkDFXBjQt7dAMeSN ("AutoCommerce UPDATE STATUS reconciliation") through the Claude Code Remote connector with the Prompt ID as text. The task wakes the CEO session of that prompt. If the connector call is unavailable to the viewer, the page says so and the request document stays queued; the CEO processes queued requests at its next turn, and the owner can also type "update status" in the thread.
 
 The page never changes statuses by itself. Only this procedure does.
@@ -9,10 +12,10 @@ The page never changes statuses by itself. Only this procedure does.
 2. Read reports/<prompt>/ for agent completion reports newer than the last reconciliation.
 3. Read registers/tasks.md rows for the prompt.
 4. Check files and git: existence and mtime of every deliverable path named in evidence; `git log`/`git status` in any repo or worktree named. Skip files unchanged since the last reconciliation (compare mtime with meta.last_reconciled_at).
-5. Re-run the tests named in evidence when their inputs changed since they last passed (tools/checklist_progress.py and other test commands are listed in the evidence field).
+5. Re-run the tests named in evidence when their inputs changed since they last passed (scripts/org/checklist_progress.py and other test commands are listed in the evidence field).
 6. For each requirement: confirm evidence exists and still holds; downgrade VERIFIED to REVISION REQUIRED if evidence broke; upgrade COMPLETED to VERIFIED only after own check.
 7. Flag missing evidence and conflicts in `review_notes`; add a `history` entry for every status change.
-8. Recompute progress with tools/checklist_progress.py on the exported reqs (the page shows the same numbers computed live).
+8. Recompute progress with scripts/org/checklist_progress.py on the exported reqs (the page shows the same numbers computed live).
 9. Record blockers.
 10. Write `reconciliations/<timestamp>` {requested_at, finished_at, changed: [...], summary, blockers} and update `meta.last_reconciled_at`; mark the request doc processed.
 11. Post a 3–6 line status summary to the prompt thread.
@@ -23,3 +26,6 @@ No scheduled polling. Reconciliation runs on: owner button, owner message, agent
 ## Practical notes
 - ArtifactData `file_path` writes must use files on local disk (the scratchpad), not /mnt/project-files (network mount fails the approval check).
 - Checklist artifact for PROMPT-000: https://claude.ai/artifact/3vMxns6CKTUSa4EEGMsH5m
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

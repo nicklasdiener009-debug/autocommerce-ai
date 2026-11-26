@@ -1,4 +1,8 @@
 # Agent brief — <AGENT-ID> (<role>)
+
+Status: authoritative
+Owner: CEO
+
 Prompt: <PROMPT-ID> · Task: <TASK-ID> · Model: <model> · Effort: <effort> · Permission level: <R0|R1|C1|I1>
 
 ## Task
@@ -30,3 +34,6 @@ No secrets, no network writes, no pushes, no deletions outside your paths, do no
 
 ## Report
 End with a report in exactly the format of templates/completion-report.md.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

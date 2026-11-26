@@ -1,4 +1,8 @@
 # Agent brief — AG-000-01 (QA/Tools developer)
+
+Status: record
+Owner: CEO
+
 Prompt: PROMPT-000 (demonstration) · Task: T-000-01 · Mechanism: Claude Code CLI, headless · Model: sonnet · Permission level: C1 (worktree only)
 
 ## Task
@@ -37,3 +41,6 @@ No network, no secrets, no deletions.
 ## Report
 Finish with a report in exactly this format (13 numbered sections):
 1. Assignment 2. Work completed 3. Files created 4. Files modified 5. Important decisions 6. Tests performed (exact commands) 7. Test results 8. Known defects 9. Remaining work 10. Risks 11. Dependencies 12. Confidence and limitations 13. Recommended next steps
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

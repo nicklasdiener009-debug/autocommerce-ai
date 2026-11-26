@@ -1,5 +1,8 @@
 # Project Constitution — AutoCommerce AI
 
+Status: authoritative
+Owner: CEO
+
 ## Objective
 Build the AutoCommerce AI platform through a coordinated organisation of AI agents directed by the CEO under the owner's authority. Phase 0 (PROMPT-000) establishes the organisation only; no product code until the owner approves it.
 
@@ -43,3 +46,4 @@ The CEO and coordinator may open, close (resolve), reopen, split and link projec
 
 ## Change log
 - 2026-11-25 v1 created (PROMPT-000). Changing this file requires owner approval (D-001).
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

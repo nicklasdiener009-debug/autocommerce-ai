@@ -1,4 +1,8 @@
 # Decision register
+
+Status: authoritative
+Owner: CEO
+
 | ID | Date | Decision | Reason | Alternatives | Consequences | Owner | Approval to change |
 |---|---|---|---|---|---|---|---|
 | D-001 | 2026-11-25 | Constitution and approval matrix (02-constitution.md) | Owner requires clear escalation rules | none | Changes need owner approval | Owner/CEO | Owner |
@@ -10,3 +14,6 @@
 | D-007 | 2026-11-26 | All owner approvals are collected in one dedicated approvals thread | Owner request | decision cards in each prompt thread | Prompt threads route approval asks via the coordinator/approvals thread | Owner | Owner |
 | D-008 | 2026-11-26 | Standing owner authorisation to open, close, expand and link threads freely | Owner message in PROMPT-000 thread | ask each time | No approval needed for thread management | Owner | Owner |
 | D-009 | 2026-11-26 | Owner allows as many agents/threads/sessions as is efficient | Owner message | ask per agent | CEO sizes the team by efficiency (05-model-routing.md) without asking | Owner | Owner |
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

@@ -1,5 +1,8 @@
 # Permissions and security
 
+Status: authoritative
+Owner: CEO
+
 | Level | May | May not |
 |---|---|---|
 | R0 Research | Read approved files, web search | Write files, run state-changing commands |
@@ -18,3 +21,6 @@ Never in prompts, files here, artifacts, memory or logs. Use environment secrets
 
 ## Audit log
 Important actions go to registers/audit-log.md: time (UTC), actor, action, target, approval reference.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

@@ -1,4 +1,8 @@
 # Completion report — AG-000-02 (independent reviewer, subagent, model haiku, read-only)
+
+Status: record
+Owner: CEO
+
 Usage reported by harness: 58,308 tokens, 5 tool uses, 49.2 s. Cost: n/a (not reported for subagents).
 Verdict: REVISION REQUIRED (small).
 Findings (CEO reproduction status in brackets):
@@ -14,3 +18,6 @@ Findings (CEO reproduction status in brackets):
 - F11 NIT duplicate isinstance check [resolved by rewrite]
 Security: no defect found (read-only open, no eval/shell).
 Full original text: delivered to CEO session as the subagent's final message on 2026-11-25; summarised here faithfully.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

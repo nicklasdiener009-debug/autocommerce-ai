@@ -1,6 +1,9 @@
 # CLAUDE.md — AutoCommerce AI repository (copy to repo root in PROMPT-001)
-- Source of truth for process: /mnt/project-files/autocommerce/org/README.md. Read 02-constitution.md and procedures/git-workspaces.md before changing code.
+- Source of truth for process: docs/org/README.md. Read docs/org/02-constitution.md and docs/org/procedures/git-workspaces.md before changing code.
 - Work only in the paths your brief names, on branch task/<TASK-ID>-<slug>.
 - Run before reporting: <lint cmd> && <typecheck cmd> && <test cmd>   (filled in by PROMPT-001)
 - Never: push, deploy, delete data, add paid services, change auth or shared schemas, without CEO instruction that cites owner approval.
 - Finish with the report in templates/completion-report.md.
+
+## Change log
+- 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
