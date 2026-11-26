@@ -1,0 +1,200 @@
+// Dutch (nl-NL) storefront strings.
+// review: needed (hand-written for PROMPT-002; no native-speaker review recorded yet)
+import type { Dictionary } from "./types"
+
+export const nl: Dictionary = {
+  meta: {
+    siteName: "AutoCommerce Demo",
+    homeTitle: "AutoCommerce Demo – Nederland",
+    homeDescription:
+      "Demowinkel van AutoCommerce. Geen echte bestellingen, alleen testbetalingen.",
+    cartTitle: "Winkelwagen",
+    checkoutTitle: "Afrekenen",
+    orderTitle: "Je bestelling",
+  },
+  chooser: {
+    title: "Kies je winkel",
+    intro: "Prijzen in euro, bezorging alleen binnen het gekozen land.",
+    enter: "Naar de winkel voor Nederland",
+    market: "Nederland · Nederlands",
+    suggested: "Voorgesteld op basis van je browsertaal",
+  },
+  banner: {
+    text: "Demowinkel: er worden geen echte bestellingen verwerkt en alleen testbetalingen geaccepteerd.",
+  },
+  nav: {
+    skipToContent: "Naar de inhoud",
+    primary: "Hoofdmenu",
+    home: "Winkel",
+    cart: "Winkelwagen",
+    language: "Taal en land",
+    languageCurrent: "Nederlands (Nederland)",
+    switchTo: "Wissel naar {language}",
+    ownLanguageName: "Nederlands",
+  },
+  footer: {
+    demoNote:
+      "Dit is een demowinkel. Producten zijn fictief en er wordt niets verzonden.",
+    pricesNote: "Alle prijzen in euro, inclusief btw (testconfiguratie).",
+  },
+  states: {
+    loading: "Bezig met laden…",
+    backendUnavailable:
+      "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",
+    retry: "Opnieuw proberen",
+  },
+  catalogue: {
+    heading: "Alle producten",
+    intro: "Ontdek onze demoproducten. Betalen gaat alleen in testmodus.",
+    empty: "Er zijn op dit moment geen producten beschikbaar.",
+    viewProduct: "Bekijk {title}",
+    fromPrice: "vanaf {price}",
+    soldOut: "Uitverkocht",
+    priceUnavailable: "Prijs niet beschikbaar",
+  },
+  product: {
+    addToCart: "In winkelwagen",
+    adding: "Wordt toegevoegd…",
+    added: "Toegevoegd aan je winkelwagen.",
+    viewCart: "Bekijk winkelwagen",
+    unavailable: "Niet beschikbaar",
+    unavailableHint:
+      "Deze variant is op dit moment niet op voorraad en kan niet worden besteld.",
+    inStock: "Op voorraad",
+    chooseOption: "Kies {option}",
+    optionLegend: "{option}",
+    quantity: "Aantal",
+    inclVat: "incl. btw",
+    backToCatalogue: "Terug naar alle producten",
+    imageAlt: "Afbeelding van {title}",
+    addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
+  },
+  cart: {
+    title: "Winkelwagen",
+    empty: "Je winkelwagen is leeg.",
+    emptyCta: "Verder winkelen",
+    product: "Product",
+    unitPrice: "Prijs per stuk",
+    quantity: "Aantal",
+    lineTotal: "Totaal",
+    quantityFor: "Aantal voor {title}",
+    updateQuantity: "Aantal bijwerken",
+    remove: "Verwijderen",
+    removeItem: "{title} verwijderen",
+    summary: "Overzicht",
+    subtotal: "Subtotaal",
+    shipping: "Verzendkosten",
+    shippingAtCheckout: "Bij het afrekenen",
+    tax: "Waarvan btw",
+    total: "Totaal",
+    inclVatNote: "Prijzen inclusief btw (testconfiguratie).",
+    checkout: "Afrekenen",
+    continueShopping: "Verder winkelen",
+    resetNotice:
+      "Je vorige winkelwagen is niet meer beschikbaar. We zijn een nieuwe, lege winkelwagen voor je gestart.",
+    updateError:
+      "De winkelwagen kon niet worden bijgewerkt. Probeer het opnieuw.",
+    maxQuantityHint: "Maximaal {max} per product.",
+  },
+  checkout: {
+    title: "Afrekenen",
+    intro:
+      "Vul je gegevens in. Daarna ga je naar de beveiligde betaalpagina van Stripe (testmodus).",
+    contactLegend: "Contactgegevens",
+    addressLegend: "Bezorgadres",
+    email: "E-mailadres",
+    emailHint: "Bijvoorbeeld naam@voorbeeld.nl",
+    firstName: "Voornaam",
+    lastName: "Achternaam",
+    address1: "Straat en huisnummer",
+    address2: "Adresregel 2",
+    optional: "optioneel",
+    postalCode: "Postcode",
+    postalCodeHint: "Vier cijfers en twee letters, bijvoorbeeld 1234 AB",
+    city: "Plaats",
+    country: "Land",
+    countryName: "Nederland",
+    countryFixedHint:
+      "In deze winkel bezorgen we alleen in Nederland. Wissel van land via de taalkeuze bovenaan.",
+    billingNote: "Het factuuradres is gelijk aan het bezorgadres.",
+    submit: "Doorgaan naar betalen",
+    submitting: "Even geduld…",
+    summary: "Je bestelling",
+    shippingMethod: "Verzending",
+    testPaymentNote:
+      "Testmodus: er wordt geen echt geld afgeschreven. Gebruik een testkaart van Stripe.",
+    emptyCart: "Je winkelwagen is leeg. Voeg eerst een product toe.",
+    errorSummary: "Controleer de gemarkeerde velden.",
+    errors: {
+      required: "Dit veld is verplicht.",
+      invalid_email: "Vul een geldig e-mailadres in.",
+      invalid_postal_code:
+        "Vul een geldige Nederlandse postcode in, bijvoorbeeld 1234 AB.",
+      invalid_cart:
+        "Je winkelwagen is niet meer geldig. Ga terug naar de winkelwagen en probeer het opnieuw.",
+      cart_completed: "Deze winkelwagen is al afgerekend.",
+      missing_field: "Er ontbreken gegevens. Vul alle verplichte velden in.",
+      invalid_address: "Het adres is onvolledig of ongeldig.",
+      unsupported_country: "In dit land kunnen we niet bezorgen.",
+      item_unavailable:
+        "Een of meer producten zijn niet meer beschikbaar. Pas je winkelwagen aan.",
+      no_shipping_method:
+        "Er is geen verzendmethode beschikbaar. Probeer het later opnieuw.",
+      generic: "Er is iets misgegaan. Probeer het opnieuw.",
+      backend_unavailable:
+        "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",
+    },
+  },
+  payment: {
+    pendingTitle: "Betaling wordt bevestigd",
+    pendingText:
+      "We wachten op de bevestiging van je betaling. Deze pagina wordt automatisch bijgewerkt.",
+    pendingStalled:
+      "De bevestiging duurt langer dan verwacht. Controleer het later opnieuw; er wordt niets dubbel afgeschreven.",
+    checkAgain: "Opnieuw controleren",
+    checking: "Bezig met controleren…",
+    paidTitle: "Bedankt voor je bestelling",
+    paidText:
+      "Je betaling is bevestigd. Dit is een testbestelling; er wordt niets verzonden.",
+    orderNumber: "Bestelnummer",
+    orderDate: "Besteldatum",
+    shipTo: "Bezorgen aan",
+    email: "E-mailadres",
+    bookmarkHint:
+      "Bewaar deze pagina als bladwijzer om je bestelling later terug te zien in deze browser.",
+    failedTitle: "Betaling mislukt",
+    failedText:
+      "Je betaling is niet gelukt. Er is niets afgeschreven. Je kunt het opnieuw proberen vanuit je winkelwagen.",
+    expiredTitle: "Betaalsessie verlopen",
+    expiredText:
+      "De betaalsessie is verlopen. Er is niets afgeschreven. Start het afrekenen opnieuw vanuit je winkelwagen.",
+    canceledTitle: "Betaling geannuleerd",
+    canceledText: "De betaling is geannuleerd. Er is niets afgeschreven.",
+    noAccessTitle: "Bestelling niet gevonden",
+    noAccessText:
+      "Open deze pagina in de browser waarmee je hebt besteld. Om je gegevens te beschermen tonen we hier niets.",
+    backToCart: "Naar de winkelwagen",
+    backToShop: "Terug naar de winkel",
+    items: "Artikelen",
+  },
+  countries: {
+    nl: "Nederland",
+    de: "Duitsland",
+  },
+  cancelled: {
+    title: "Betaling afgebroken",
+    text: "Je hebt het betalen afgebroken. Er is niets afgeschreven en je winkelwagen is bewaard.",
+    backToCart: "Terug naar de winkelwagen",
+  },
+  notFound: {
+    title: "Pagina niet gevonden",
+    text: "Deze pagina of dit product bestaat niet (meer).",
+    backHome: "Naar de winkel",
+  },
+  error: {
+    title: "Er is iets misgegaan",
+    text: "Er is een onverwachte fout opgetreden. Probeer het opnieuw.",
+    retry: "Opnieuw proberen",
+    backHome: "Naar de winkel",
+  },
+}

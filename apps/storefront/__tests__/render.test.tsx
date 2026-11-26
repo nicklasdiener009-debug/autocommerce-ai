@@ -1,0 +1,263 @@
+// Rendering of page states with fixtures (no backend): empty, notices,
+// unavailable, errors and every payment state.
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  usePathname: () => "/nl",
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock("@/lib/actions", () => ({
+  startCheckoutAction: vi.fn(),
+  addToCartAction: vi.fn(),
+}))
+
+import { CartContents } from "@/components/CartContents"
+import { CheckoutFormView } from "@/components/CheckoutForm"
+import { PaymentStatus } from "@/components/PaymentStatus"
+import { ProductGrid } from "@/components/ProductGrid"
+import { ProductPurchase } from "@/components/ProductPurchase"
+import { LoadingState, StatusMessage } from "@/components/StatusMessage"
+import { de } from "@/i18n/de"
+import { nl } from "@/i18n/nl"
+import { toCartView } from "@/lib/cart"
+import { toProductView } from "@/lib/catalogue"
+import { emptyCheckoutState } from "@/lib/checkout-form"
+import { cartFixture, mugProduct, orderFixture, shirtProduct } from "./fixtures"
+
+const noop = async () => {}
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/ /g, " ")
+
+describe("loading and messages", () => {
+  it("announces loading politely and errors as alerts", () => {
+    expect(
+      renderToStaticMarkup(<LoadingState label={nl.states.loading} />)
+    ).toContain('role="status"')
+    expect(
+      renderToStaticMarkup(
+        <StatusMessage tone="error">
+          {de.states.backendUnavailable}
+        </StatusMessage>
+      )
+    ).toContain('role="alert"')
+  })
+})
+
+describe("catalogue", () => {
+  it("renders the empty state", () => {
+    const html = renderToStaticMarkup(
+      <ProductGrid locale="nl" dict={nl} products={[]} />
+    )
+    expect(html).toContain(nl.catalogue.empty)
+  })
+
+  it("renders products with backend prices and a sold-out badge", () => {
+    const soldOut = toProductView({
+      ...mugProduct,
+      id: "prod_cap",
+      handle: "demo-cap",
+      variants: [{ ...mugProduct.variants![0], inventory_quantity: 0 }],
+    })!
+    const html = text(
+      renderToStaticMarkup(
+        <ProductGrid
+          locale="de"
+          dict={de}
+          products={[toProductView(shirtProduct)!, soldOut]}
+        />
+      )
+    )
+    expect(html).toContain("ab 20,00 €")
+    expect(html).toContain(de.catalogue.soldOut)
+  })
+})
+
+describe("product purchase", () => {
+  it("shows an unavailable variant as not orderable", () => {
+    const view = toProductView({
+      ...mugProduct,
+      variants: [{ ...mugProduct.variants![0], inventory_quantity: 0 }],
+    })!
+    const html = renderToStaticMarkup(
+      <ProductPurchase locale="nl" product={view} text={nl.product} />
+    )
+    expect(html).toContain(nl.product.unavailableHint)
+    expect(html).toMatch(
+      /<button[^>]*disabled=""[^>]*data-testid="add-to-cart"/
+    )
+  })
+
+  it("enables add to cart for an available variant", () => {
+    const html = renderToStaticMarkup(
+      <ProductPurchase
+        locale="de"
+        product={toProductView(shirtProduct)!}
+        text={de.product}
+      />
+    )
+    expect(html).toContain(de.product.inStock)
+    expect(html).toContain('value="variant_m_blue"')
+    expect(html).not.toMatch(
+      /<button[^>]*disabled=""[^>]*data-testid="add-to-cart"/
+    )
+  })
+})
+
+describe("cart", () => {
+  it("renders the empty cart with the reset notice", () => {
+    const html = renderToStaticMarkup(
+      <CartContents
+        locale="nl"
+        dict={nl}
+        cart={null}
+        notice="reset"
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(html).toContain(nl.cart.empty)
+    expect(html).toContain(nl.cart.resetNotice)
+  })
+
+  it("renders lines and the backend total unchanged", () => {
+    const markup = renderToStaticMarkup(
+      <CartContents
+        locale="nl"
+        dict={nl}
+        cart={toCartView(cartFixture)}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    const html = text(markup)
+    expect(html).toContain("Mok")
+    expect(html).toContain("€ 25,01")
+    expect(html).toContain(nl.cart.shippingAtCheckout)
+    expect(markup).toContain('aria-label="Mok verwijderen"')
+  })
+
+  it("renders the update error", () => {
+    const html = renderToStaticMarkup(
+      <CartContents
+        locale="de"
+        dict={de}
+        cart={toCartView(cartFixture)}
+        notice="update_error"
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(html).toContain(de.cart.updateError)
+  })
+})
+
+describe("checkout form", () => {
+  it("renders labelled fields, the fixed country and no error initially", () => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="de"
+        text={de.checkout}
+        state={emptyCheckoutState}
+        pending={false}
+        action={noop}
+      />
+    )
+    for (const id of [
+      "email",
+      "first_name",
+      "last_name",
+      "address_1",
+      "address_2",
+      "postal_code",
+      "city",
+    ]) {
+      expect(html).toContain(`for="checkout-${id}"`)
+    }
+    expect(html).toContain('value="Deutschland"')
+    expect(html).toContain('pattern="[0-9]{5}"')
+    expect(html).not.toContain('role="alert"')
+  })
+
+  it("shows field errors and backend error codes", () => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="nl"
+        text={nl.checkout}
+        state={{
+          values: { email: "x" },
+          fieldErrors: { email: "invalid_email" },
+          formError: "item_unavailable",
+        }}
+        pending={false}
+        action={noop}
+      />
+    )
+    expect(html).toContain(nl.checkout.errors.invalid_email)
+    expect(html).toContain(nl.checkout.errors.item_unavailable)
+    expect(html).toContain('aria-invalid="true"')
+    expect(html).toContain(
+      'aria-describedby="checkout-email-hint checkout-email-error"'
+    )
+  })
+
+  it("disables submit while pending", () => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="nl"
+        text={nl.checkout}
+        state={emptyCheckoutState}
+        pending
+        action={noop}
+      />
+    )
+    expect(html).toContain(nl.checkout.submitting)
+  })
+})
+
+describe("payment states", () => {
+  it.each(["pending", "failed", "expired", "canceled", "no_access"] as const)(
+    "renders %s without order data",
+    (view) => {
+      const html = renderToStaticMarkup(
+        <PaymentStatus locale="nl" dict={nl} view={view} order={orderFixture} />
+      )
+      expect(html).toContain(`data-state="${view}"`)
+      expect(html).toContain(`data-testid="order-state"`)
+      expect(html).not.toContain("order-confirmation")
+      expect(html).not.toContain("Utrecht")
+    }
+  )
+
+  it("renders the paid confirmation from the backend order", () => {
+    const html = text(
+      renderToStaticMarkup(
+        <PaymentStatus
+          locale="de"
+          dict={de}
+          view="paid"
+          order={orderFixture}
+          orderLink="/de/order/x"
+        />
+      )
+    )
+    expect(html).toContain(de.payment.paidTitle)
+    expect(html).toContain("#1001")
+    expect(html).toContain("t***@example.com")
+    expect(html).toContain("Test Klant, Utrecht, Niederlande")
+    expect(html).toContain("25,00 €")
+  })
+
+  it("starts the pending poller in its polling phase", () => {
+    const html = renderToStaticMarkup(
+      <PaymentStatus locale="de" dict={de} view="pending" />
+    )
+    expect(html).toContain('data-poll-phase="polling"')
+    expect(html).toContain(de.payment.pendingText)
+  })
+})
