@@ -1,0 +1,901 @@
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  applyTestEnv,
+  FIXTURE_PORT,
+  NL_ADDRESS,
+  ordersForCart,
+  signedEvent,
+  TEST_EMAIL,
+  waitFor,
+  WEBHOOK_PATH,
+} from "../helpers"
+import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
+import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
+
+/**
+ * Integration tests for the first shopping journey backend
+ * (first-shopping-journey.md section 10). Real Postgres and Redis; Stripe is
+ * replaced by a local FIXTURE server and locally signed webhook events, so
+ * these prove our code, not Stripe. Real Stripe test mode runs in CI E2E.
+ */
+
+applyTestEnv()
+jest.setTimeout(120 * 1000)
+
+const stripe = new StripeFixtureServer()
+
+beforeAll(async () => {
+  await stripe.start(FIXTURE_PORT)
+})
+afterAll(async () => {
+  await stripe.stop()
+})
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let seed: SeedResult
+    let container: MedusaContainer
+    const logs: string[] = []
+
+    const store = () => ({
+      headers: { "x-publishable-api-key": seed.publishable_key },
+    })
+    const ok = { validateStatus: () => true }
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      api.get(path, { ...ok, headers: { ...store().headers, ...headers } })
+    const post = (
+      path: string,
+      body: unknown = {},
+      headers: Record<string, string> = {}
+    ) =>
+      api.post(path, body, {
+        ...ok,
+        headers: { ...store().headers, ...headers },
+      })
+
+    const deliver = (payload: string, header?: string) =>
+      api.post(WEBHOOK_PATH, payload, {
+        ...ok,
+        headers: {
+          "content-type": "application/json",
+          ...(header ? { "stripe-signature": header } : {}),
+        },
+        transformRequest: [(d: unknown) => d],
+      })
+
+    async function variantId(sku: string) {
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "product_variant",
+        fields: ["id"],
+        filters: { sku },
+      })
+      return data[0].id as string
+    }
+
+    async function newCart(country: "nl" | "de" = "nl") {
+      const res = await post("/store/carts", {
+        region_id: seed.region_ids[country],
+      })
+      expect(res.status).toBe(200)
+      return res.data.cart.id as string
+    }
+
+    /** A cart that passes every start-route rule. */
+    async function readyCart(sku = "DEMO-MUG-STD", quantity = 2) {
+      const cartId = await newCart("nl")
+      const add = await post(`/store/carts/${cartId}/line-items`, {
+        variant_id: await variantId(sku),
+        quantity,
+      })
+      expect(add.status).toBe(200)
+      const upd = await post(`/store/carts/${cartId}`, {
+        email: TEST_EMAIL,
+        shipping_address: NL_ADDRESS,
+        billing_address: NL_ADDRESS,
+      })
+      expect(upd.status).toBe(200)
+      const opts = await get(`/store/shipping-options?cart_id=${cartId}`)
+      expect(opts.status).toBe(200)
+      const option = opts.data.shipping_options[0]
+      const sm = await post(`/store/carts/${cartId}/shipping-methods`, {
+        option_id: option.id,
+      })
+      expect(sm.status).toBe(200)
+      return cartId
+    }
+
+    async function start(cartId: string) {
+      return post(`/store/ac/checkout/${cartId}/start`)
+    }
+
+    async function currentSession(cartId: string) {
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "cart",
+        fields: [
+          "payment_collection.payment_sessions.id",
+          "payment_collection.payment_sessions.data",
+          "payment_collection.payment_sessions.amount",
+        ],
+        filters: { id: cartId },
+      })
+      return data[0]?.payment_collection?.payment_sessions?.[0] as any
+    }
+
+    async function status(orderRef: string, token?: string) {
+      return get(
+        `/store/ac/orders/${orderRef}/status`,
+        token ? { "x-ac-order-token": token } : {}
+      )
+    }
+
+    beforeAll(async () => {
+      container = getContainer()
+      seed = await seedDemo(container)
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as any
+      for (const level of ["info", "warn", "error", "debug"]) {
+        const original = logger[level].bind(logger)
+        logger[level] = (...args: unknown[]) => {
+          logs.push(
+            args
+              .map((a) => (typeof a === "string" ? a : JSON.stringify(a)))
+              .join(" ")
+          )
+          return original(...args)
+        }
+      }
+    })
+
+    beforeEach(() => {
+      stripe.reset()
+      logs.length = 0
+    })
+
+    describe("seed", () => {
+      it("runs twice with no duplicates", async () => {
+        const again = await seedDemo(container)
+        expect(again.created).toEqual({})
+        expect(again.publishable_key).toBe(seed.publishable_key)
+        const product = container.resolve(Modules.PRODUCT)
+        const region = container.resolve(Modules.REGION)
+        const sc = container.resolve(Modules.SALES_CHANNEL)
+        const keys = container.resolve(Modules.API_KEY)
+        const fulfillment = container.resolve(Modules.FULFILLMENT)
+        expect(
+          await product.listProducts({ handle: seed.product_handles })
+        ).toHaveLength(8)
+        expect(
+          await region.listRegions({
+            name: ["Nederland", "Deutschland"],
+          } as never)
+        ).toHaveLength(2)
+        expect(
+          await sc.listSalesChannels({ name: "AutoCommerce Demo" })
+        ).toHaveLength(1)
+        expect(
+          (
+            await keys.listApiKeys({ title: "AutoCommerce Demo storefront" })
+          ).filter((k) => !k.revoked_at)
+        ).toHaveLength(1)
+        expect(
+          await fulfillment.listShippingOptions({
+            name: "Demo shipping (test only)",
+          })
+        ).toHaveLength(2)
+        const translation = container.resolve(Modules.TRANSLATION) as any
+        const all = await translation.listTranslations({}, { take: null })
+        const keysSeen = new Set(
+          all.map((t: any) => `${t.reference_id}|${t.locale_code}`)
+        )
+        expect(keysSeen.size).toBe(all.length)
+      })
+    })
+
+    describe("checkout start", () => {
+      it("creates a Checkout Session bound to the Medusa session and amount", async () => {
+        const cartId = await readyCart()
+        const res = await start(cartId)
+        expect(res.status).toBe(200)
+        expect(Object.keys(res.data).sort()).toEqual([
+          "access_token",
+          "checkout_url",
+          "order_ref",
+        ])
+        expect(res.data.order_ref).toMatch(/^[A-Za-z0-9_-]{22}$/)
+        expect(res.data.access_token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+        const ps = await currentSession(cartId)
+        const cs = stripe.mustGet(ps.data.checkout_session_id)
+        expect(res.data.checkout_url).toBe(cs.url)
+        expect(cs.metadata).toEqual({
+          session_id: ps.id,
+          amount_cents: "2590",
+          order_ref: res.data.order_ref,
+        })
+        expect(cs.amount_total).toBe(2590)
+        expect(cs.currency).toBe("eur")
+        expect(cs.locale).toBe("nl")
+        expect(cs.client_reference_id).toBe(res.data.order_ref)
+        expect(cs.success_url).toBe(
+          `http://localhost:8000/nl/checkout/return?ref=${res.data.order_ref}`
+        )
+        expect(cs.success_url).not.toContain(cartId)
+        const minutes = (cs.expires_at - Date.now() / 1000) / 60
+        expect(minutes).toBeGreaterThan(30)
+        expect(minutes).toBeLessThanOrEqual(31.1)
+        expect(ps.data.email).toBeUndefined()
+        const create = stripe.calls.find(
+          (c) => c.path === "/v1/checkout/sessions"
+        )
+        expect(create?.idempotencyKey).toBe(`ac-checkout:${ps.id}:2590`)
+      })
+    })
+
+    describe("catalogue visibility", () => {
+      it("never shows the draft product and translates by exact locale", async () => {
+        const nl = await get(
+          `/store/products?region_id=${seed.region_ids.nl}&limit=50`,
+          {
+            "x-medusa-locale": "nl-NL",
+          }
+        )
+        expect(nl.status).toBe(200)
+        const handles = nl.data.products.map((p: any) => p.handle)
+        expect(handles).not.toContain("demo-poster")
+        expect(handles.sort()).toEqual(
+          seed.product_handles.filter((h) => h !== "demo-poster").sort()
+        )
+        expect(
+          nl.data.products.find((p: any) => p.handle === "demo-mug").title
+        ).toBe("Demo-mok")
+        const de = await get(
+          `/store/products?handle=demo-mug&region_id=${seed.region_ids.de}`,
+          {
+            "x-medusa-locale": "de-DE",
+          }
+        )
+        expect(de.data.products[0].title).toBe("Demo-Tasse")
+        const draft = await get(`/store/products?handle=demo-poster`)
+        expect(draft.data.products).toHaveLength(0)
+      })
+
+      it("rejects out-of-stock, draft and unpriced variants", async () => {
+        const cartId = await newCart()
+        const oos = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-TEE-L-WHT"),
+          quantity: 1,
+        })
+        expect(oos.status).toBeGreaterThanOrEqual(400)
+
+        const draft = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-POSTER-STD"),
+          quantity: 1,
+        })
+        expect(draft.status).toBeGreaterThanOrEqual(400)
+
+        const { createProductsWorkflow } =
+          await import("@medusajs/medusa/core-flows")
+        await createProductsWorkflow(container).run({
+          input: {
+            products: [
+              {
+                title: "Unpriced",
+                handle: "test-unpriced",
+                status: "published",
+                sales_channels: [{ id: seed.sales_channel_id }],
+                options: [{ title: "A", values: ["a"] }],
+                variants: [
+                  {
+                    title: "a",
+                    sku: "TEST-UNPRICED",
+                    manage_inventory: false,
+                    options: { A: "a" },
+                    prices: [],
+                  },
+                ],
+              },
+            ],
+          },
+        })
+        const unpriced = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("TEST-UNPRICED"),
+          quantity: 1,
+        })
+        expect(unpriced.status).toBeGreaterThanOrEqual(400)
+        const cart = await get(`/store/carts/${cartId}`)
+        expect(cart.data.cart.items).toHaveLength(0)
+      })
+    })
+
+    describe("cart hardening", () => {
+      it("ignores or rejects a price in the request body", async () => {
+        const cartId = await newCart()
+        const res = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-MUG-STD"),
+          quantity: 1,
+          unit_price: 0.01,
+        })
+        const cart = await get(`/store/carts/${cartId}`)
+        if (res.status === 200) {
+          expect(cart.data.cart.items[0].unit_price).toBe(12.95)
+        } else {
+          expect(res.status).toBe(400)
+          expect(cart.data.cart.items).toHaveLength(0)
+        }
+      })
+
+      it("rejects metadata in cart and line-item bodies", async () => {
+        const create = await post("/store/carts", {
+          region_id: seed.region_ids.nl,
+          metadata: { x: 1 },
+        })
+        expect(create.status).toBe(400)
+        expect(create.data.code).toBe("metadata_not_allowed")
+        const cartId = await newCart()
+        const upd = await post(`/store/carts/${cartId}`, {
+          metadata: { ac: "x" },
+        })
+        expect(upd.status).toBe(400)
+        const nested = await post(`/store/carts/${cartId}`, {
+          shipping_address: { ...NL_ADDRESS, metadata: { a: 1 } },
+        })
+        expect(nested.status).toBe(400)
+        const line = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-MUG-STD"),
+          quantity: 1,
+          metadata: { a: 1 },
+        })
+        expect(line.status).toBe(400)
+      })
+
+      it("enforces 1 to 10 per line", async () => {
+        const cartId = await newCart()
+        const vid = await variantId("DEMO-MUG-STD")
+        for (const quantity of [0, 11, 1.5, "2", -1]) {
+          const res = await post(`/store/carts/${cartId}/line-items`, {
+            variant_id: vid,
+            quantity,
+          })
+          expect(res.status).toBe(400)
+        }
+        const eleven = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: vid,
+          quantity: 11,
+        })
+        expect(eleven.data.code).toBe("invalid_quantity")
+        expect(
+          (await get(`/store/carts/${cartId}`)).data.cart.items
+        ).toHaveLength(0)
+        expect(
+          (
+            await post(`/store/carts/${cartId}/line-items`, {
+              variant_id: vid,
+              quantity: 10,
+            })
+          ).status
+        ).toBe(200)
+      })
+
+      it("blocks store payment collection and session creation", async () => {
+        const cartId = await readyCart()
+        const pc = await post("/store/payment-collections", { cart_id: cartId })
+        expect(pc.status).toBe(404)
+        const ps = await post(
+          "/store/payment-collections/pay_col_x/payment-sessions",
+          {
+            provider_id: "pp_stripe-checkout_stripe-checkout",
+            data: { checkout_session_id: "cs_test_foreign" },
+          }
+        )
+        expect(ps.status).toBe(404)
+        expect(stripe.calls).toHaveLength(0)
+      })
+    })
+
+    describe("checkout start validation codes", () => {
+      async function expectCode(cartId: string, code: string) {
+        const res = await start(cartId)
+        expect({ status: res.status, code: res.data.code }).toEqual({
+          status: 400,
+          code,
+        })
+        expect(JSON.stringify(res.data)).not.toMatch(/at .*\.(ts|js):\d+/)
+      }
+
+      it("invalid_cart for unknown, malformed and empty carts", async () => {
+        await expectCode("cart_01ZZZZZZZZZZZZZZZZZZZZZZZZ", "invalid_cart")
+        await expectCode("not-a-cart", "invalid_cart")
+        await expectCode(await newCart(), "invalid_cart")
+      })
+
+      it("missing_field, invalid_email, invalid_address, unsupported_country", async () => {
+        const cartModule = container.resolve(Modules.CART)
+        const cartId = await newCart()
+        await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-MUG-STD"),
+          quantity: 1,
+        })
+        await expectCode(cartId, "missing_field")
+        await cartModule.updateCarts(cartId, { email: "not-an-email" })
+        await expectCode(cartId, "invalid_email")
+        await post(`/store/carts/${cartId}`, {
+          email: TEST_EMAIL,
+          shipping_address: { ...NL_ADDRESS, city: "" },
+          billing_address: NL_ADDRESS,
+        })
+        await expectCode(cartId, "missing_field")
+        await post(`/store/carts/${cartId}`, {
+          shipping_address: { ...NL_ADDRESS, postal_code: "ABCDE" },
+          billing_address: { ...NL_ADDRESS, postal_code: "ABCDE" },
+        })
+        await expectCode(cartId, "invalid_address")
+        const cart = await cartModule.retrieveCart(cartId, {
+          relations: ["shipping_address", "billing_address"],
+        })
+        await cartModule.updateAddresses([
+          {
+            id: cart.shipping_address!.id,
+            country_code: "de",
+            postal_code: "10115",
+          },
+          {
+            id: cart.billing_address!.id,
+            country_code: "de",
+            postal_code: "10115",
+          },
+        ])
+        await expectCode(cartId, "unsupported_country")
+        await cartModule.updateAddresses([
+          {
+            id: cart.shipping_address!.id,
+            country_code: "nl",
+            postal_code: "1011 AB",
+          },
+          {
+            id: cart.billing_address!.id,
+            country_code: "nl",
+            postal_code: "1011 AB",
+            city: "Utrecht",
+          },
+        ])
+        await expectCode(cartId, "invalid_address")
+      })
+
+      it("item_unavailable and no_shipping_method", async () => {
+        const cartId = await newCart()
+        await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-MUG-STD"),
+          quantity: 2,
+        })
+        await post(`/store/carts/${cartId}`, {
+          email: TEST_EMAIL,
+          shipping_address: NL_ADDRESS,
+          billing_address: NL_ADDRESS,
+        })
+        await expectCode(cartId, "no_shipping_method")
+        const opts = await get(`/store/shipping-options?cart_id=${cartId}`)
+        await post(`/store/carts/${cartId}/shipping-methods`, {
+          option_id: opts.data.shipping_options[0].id,
+        })
+        const inventory = container.resolve(Modules.INVENTORY)
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "product_variant",
+          fields: ["inventory_items.inventory_item_id"],
+          filters: { sku: "DEMO-MUG-STD" },
+        })
+        const itemId = (data[0] as any).inventory_items[0].inventory_item_id
+        await inventory.updateInventoryLevels([
+          {
+            inventory_item_id: itemId,
+            location_id: seed.stock_location_id,
+            stocked_quantity: 1,
+          },
+        ])
+        await expectCode(cartId, "item_unavailable")
+        await inventory.updateInventoryLevels([
+          {
+            inventory_item_id: itemId,
+            location_id: seed.stock_location_id,
+            stocked_quantity: 50,
+          },
+        ])
+        const product = container.resolve(Modules.PRODUCT)
+        const [mug] = await product.listProducts({ handle: "demo-mug" })
+        await product.updateProducts(mug.id, { status: "draft" })
+        await expectCode(cartId, "item_unavailable")
+      })
+
+      it("cart_completed after the order exists", async () => {
+        const { cartId, orderRef, token } = await paidOrder()
+        const res = await start(cartId)
+        expect(res.data.code).toBe("cart_completed")
+        expect((await status(orderRef, token)).data.state).toBe("paid")
+      })
+    })
+
+    describe("checkout start reuse and cart changes", () => {
+      it("reuses the open session on a repeat call and rotates the token", async () => {
+        const cartId = await readyCart()
+        const first = await start(cartId)
+        const second = await start(cartId)
+        expect(second.data.checkout_url).toBe(first.data.checkout_url)
+        expect(second.data.order_ref).toBe(first.data.order_ref)
+        expect(second.data.access_token).not.toBe(first.data.access_token)
+        expect(
+          stripe.calls.filter((c) => c.path === "/v1/checkout/sessions")
+        ).toHaveLength(1)
+        expect(
+          (await status(first.data.order_ref, first.data.access_token)).status
+        ).toBe(404)
+        expect(
+          (await status(second.data.order_ref, second.data.access_token)).data
+            .state
+        ).toBe("pending")
+      })
+
+      it("expires the old Checkout Session when the cart changes; a late paid webhook is orphaned", async () => {
+        const cartId = await readyCart()
+        const first = await start(cartId)
+        const oldPs = await currentSession(cartId)
+        const oldCs = oldPs.data.checkout_session_id
+        await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-CAP-STD"),
+          quantity: 1,
+        })
+        expect(
+          stripe.calls.some(
+            (c) => c.path === `/v1/checkout/sessions/${oldCs}/expire`
+          )
+        ).toBe(true)
+        expect(stripe.mustGet(oldCs).status).toBe("expired")
+        const st = await status(first.data.order_ref, first.data.access_token)
+        expect(st.data.state).toBe("canceled")
+
+        // A paid event for the deleted session (e.g. a race): logged, no order.
+        const paid = {
+          ...stripe.mustGet(oldCs),
+          status: "complete" as const,
+          payment_status: "paid" as const,
+        }
+        const { payload, header } = signedEvent(
+          "checkout.session.completed",
+          paid
+        )
+        const res = await deliver(payload, header)
+        expect(res.status).toBe(200)
+        expect(logs.some((l) => l.includes("payment.orphaned"))).toBe(true)
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(await ordersForCart(container, cartId)).toHaveLength(0)
+
+        const second = await start(cartId)
+        expect(second.status).toBe(200)
+        expect(second.data.checkout_url).not.toBe(first.data.checkout_url)
+        expect(
+          stripe.mustGet(
+            (await currentSession(cartId)).data.checkout_session_id
+          ).amount_total
+        ).toBe(2590 + 1700)
+      })
+
+      it("a failed start leaves the previous token valid (B-03)", async () => {
+        const cartId = await readyCart()
+        const first = await start(cartId)
+        expect(first.status).toBe(200)
+        // Cart change: the old Checkout Session is expired and its Medusa
+        // session deleted, so the next start must create a new one.
+        await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-CAP-STD"),
+          quantity: 1,
+        })
+        stripe.failCreates = 1
+        const failed = await start(cartId)
+        expect(failed.status).toBeGreaterThanOrEqual(400)
+        expect(failed.data.access_token).toBeUndefined()
+        const still = await status(
+          first.data.order_ref,
+          first.data.access_token
+        )
+        expect(still.status).toBe(200)
+
+        const second = await start(cartId)
+        expect(second.status).toBe(200)
+        expect(second.data.order_ref).toBe(first.data.order_ref)
+        expect(
+          (await status(first.data.order_ref, first.data.access_token)).status
+        ).toBe(404)
+        expect(
+          (await status(second.data.order_ref, second.data.access_token)).status
+        ).toBe(200)
+      })
+
+      it("throttles start per cart: the 11th call in a minute is 429 (B-04)", async () => {
+        const cartId = await readyCart()
+        for (let i = 0; i < 10; i++) {
+          expect((await start(cartId)).status).toBe(200)
+        }
+        const over = await start(cartId)
+        expect(over.status).toBe(429)
+        expect(over.data.code).toBe("rate_limited")
+        // Another cart is not affected.
+        expect((await start(await readyCart())).status).toBe(200)
+      })
+
+      it("refuses to replace a session that Stripe already shows as paid", async () => {
+        const cartId = await readyCart()
+        await start(cartId)
+        const ps = await currentSession(cartId)
+        stripe.markPaid(ps.data.checkout_session_id)
+        const add = await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-CAP-STD"),
+          quantity: 1,
+        })
+        expect(add.status).toBeGreaterThanOrEqual(400)
+        expect((await currentSession(cartId)).id).toBe(ps.id)
+      })
+    })
+
+    async function startedCart() {
+      const cartId = await readyCart()
+      const res = await start(cartId)
+      expect(res.status).toBe(200)
+      const ps = await currentSession(cartId)
+      return {
+        cartId,
+        orderRef: res.data.order_ref as string,
+        token: res.data.access_token as string,
+        ps,
+        csId: ps.data.checkout_session_id as string,
+      }
+    }
+
+    async function paidOrder() {
+      const s = await startedCart()
+      const session = stripe.markPaid(s.csId)
+      const { payload, header } = signedEvent(
+        "checkout.session.completed",
+        session
+      )
+      const res = await deliver(payload, header)
+      expect(res.status).toBe(200)
+      await waitFor(
+        async () => (await ordersForCart(container, s.cartId)).length > 0
+      )
+      await waitFor(
+        async () => (await status(s.orderRef, s.token)).data.state === "paid"
+      )
+      return s
+    }
+
+    describe("webhook", () => {
+      it("a signed checkout.session.completed creates exactly one paid order", async () => {
+        const s = await paidOrder()
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(1)
+        const st = await status(s.orderRef, s.token)
+        expect(st.status).toBe(200)
+        expect(st.data.state).toBe("paid")
+        const order = st.data.order
+        expect(order.total).toBe(25.9)
+        expect(order.currency_code).toBe("eur")
+        expect(order.email).toBe("g***@example.com")
+        expect(order.items[0]).toMatchObject({
+          quantity: 2,
+          unit_price: 12.95,
+          total: 25.9,
+        })
+        expect(order.shipping_address).toEqual({
+          name: "Testa Klant",
+          city: "Amsterdam",
+          country_code: "nl",
+        })
+        expect(JSON.stringify(st.data)).not.toContain("Teststraat")
+        expect(JSON.stringify(st.data)).not.toContain(TEST_EMAIL)
+        expect(order.tax_total).toBeGreaterThan(0)
+        // processed event recorded
+        const oa = container.resolve(ORDER_ACCESS_MODULE) as any
+        expect(await oa.listProcessedStripeEvents({})).toHaveLength(1)
+      })
+
+      it("duplicate and concurrent deliveries still make one order", async () => {
+        const s = await startedCart()
+        const session = stripe.markPaid(s.csId)
+        const completed = signedEvent("checkout.session.completed", session)
+        const asyncOk = signedEvent(
+          "checkout.session.async_payment_succeeded",
+          session
+        )
+        const results = await Promise.all([
+          ...Array.from({ length: 5 }, () =>
+            deliver(completed.payload, completed.header)
+          ),
+          deliver(asyncOk.payload, asyncOk.header),
+          deliver(asyncOk.payload, asyncOk.header),
+        ])
+        expect(results.every((r) => r.status === 200)).toBe(true)
+        expect(results.filter((r) => r.data?.duplicate === true)).toHaveLength(
+          5
+        )
+        await waitFor(
+          async () => (await status(s.orderRef, s.token)).data.state === "paid"
+        )
+        await new Promise((r) => setTimeout(r, 1500))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(1)
+        // a later redelivery is acknowledged and ignored
+        const again = await deliver(completed.payload, completed.header)
+        expect(again.data.duplicate).toBe(true)
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(1)
+      })
+
+      it("bad or missing signature is 400 and changes nothing", async () => {
+        const s = await startedCart()
+        const session = stripe.markPaid(s.csId)
+        const good = signedEvent("checkout.session.completed", session)
+        const forged = signedEvent("checkout.session.completed", session, {
+          secret: "whsec_wrong",
+        })
+        expect((await deliver(forged.payload, forged.header)).status).toBe(400)
+        expect((await deliver(good.payload)).status).toBe(400)
+        expect(
+          (await deliver(good.payload.replace("2590", "1"), good.header)).status
+        ).toBe(400)
+        const old = signedEvent("checkout.session.completed", session, {
+          timestamp: Math.floor(Date.now() / 1000) - 600,
+        })
+        expect((await deliver(old.payload, old.header)).status).toBe(400)
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        const oa = container.resolve(ORDER_ACCESS_MODULE) as any
+        expect(await oa.listProcessedStripeEvents({})).toHaveLength(0)
+        expect((await status(s.orderRef, s.token)).data.state).toBe("pending")
+        // the genuine event still works afterwards
+        expect((await deliver(good.payload, good.header)).status).toBe(200)
+        await waitFor(
+          async () => (await ordersForCart(container, s.cartId)).length === 1
+        )
+      })
+
+      it("amount mismatch is never paid", async () => {
+        const s = await startedCart()
+        // Stripe-side mismatch: amount_total differs from metadata.amount_cents
+        const tampered = {
+          ...stripe.mustGet(s.csId),
+          status: "complete" as const,
+          payment_status: "paid" as const,
+          amount_total: 1,
+        }
+        const e1 = signedEvent("checkout.session.completed", tampered)
+        expect((await deliver(e1.payload, e1.header)).status).toBe(200)
+        // Medusa-side mismatch: consistent metadata, but not the Medusa amount
+        const other = {
+          ...tampered,
+          amount_total: 100,
+          metadata: { ...tampered.metadata, amount_cents: "100" },
+        }
+        const e2 = signedEvent("checkout.session.completed", other)
+        expect((await deliver(e2.payload, e2.header)).status).toBe(200)
+        // livemode event
+        const live = signedEvent("checkout.session.completed", {
+          ...tampered,
+          amount_total: 2590,
+          livemode: true,
+        })
+        expect((await deliver(live.payload, live.header)).status).toBe(200)
+        await new Promise((r) => setTimeout(r, 1500))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        expect(logs.some((l) => l.includes("payment.amount_mismatch"))).toBe(
+          true
+        )
+        expect((await status(s.orderRef, s.token)).data.state).toBe("pending")
+      })
+
+      it("failed and expired are never paid", async () => {
+        const a = await startedCart()
+        const failed = stripe.markAsyncFailed(a.csId)
+        const ef = signedEvent("checkout.session.async_payment_failed", failed)
+        expect((await deliver(ef.payload, ef.header)).status).toBe(200)
+
+        const b = await startedCart()
+        stripe.markExpired(b.csId)
+        const ee = signedEvent(
+          "checkout.session.expired",
+          stripe.mustGet(b.csId)
+        )
+        expect((await deliver(ee.payload, ee.header)).status).toBe(200)
+
+        await new Promise((r) => setTimeout(r, 1500))
+        expect(await ordersForCart(container, a.cartId)).toHaveLength(0)
+        expect(await ordersForCart(container, b.cartId)).toHaveLength(0)
+        expect((await status(a.orderRef, a.token)).data).toEqual({
+          state: "failed",
+        })
+        expect((await status(b.orderRef, b.token)).data).toEqual({
+          state: "expired",
+        })
+      })
+
+      it("logs carry identifiers only", async () => {
+        await paidOrder()
+        const joined = logs.join("\n")
+        expect(joined).toContain("webhook.accepted")
+        for (const secretish of [
+          TEST_EMAIL,
+          "Teststraat",
+          "1011 AB",
+          "Klant",
+          "sk_test_fixture",
+          "whsec_fixture",
+          "access_token",
+        ]) {
+          expect(joined).not.toContain(secretish)
+        }
+      })
+    })
+
+    describe("guest order access", () => {
+      it("status route: unknown ref, missing and wrong token are the same 404", async () => {
+        const s = await startedCart()
+        const responses = [
+          await status(s.orderRef),
+          await status(s.orderRef, "x".repeat(43)),
+          await status("AAAAAAAAAAAAAAAAAAAAAA", s.token),
+          await status("not-a-ref", s.token),
+        ]
+        for (const r of responses) {
+          expect(r.status).toBe(404)
+          expect(r.data).toEqual(responses[0].data)
+        }
+        expect((await status(s.orderRef, s.token)).data).toEqual({
+          state: "pending",
+        })
+        const noKey = await api.get(`/store/ac/orders/${s.orderRef}/status`, {
+          ...ok,
+          headers: { "x-ac-order-token": s.token },
+        })
+        expect(noKey.status).toBeGreaterThanOrEqual(400)
+      })
+
+      it("blocks guest GET /store/orders/:id and hides completed carts", async () => {
+        const s = await paidOrder()
+        const [link] = await ordersForCart(container, s.cartId)
+        const order = await get(`/store/orders/${link.order_id}`)
+        expect(order.status).toBe(401)
+        expect(JSON.stringify(order.data)).not.toContain(TEST_EMAIL)
+        const cart = await get(`/store/carts/${s.cartId}`)
+        expect(cart.status).toBe(404)
+        const upd = await post(`/store/carts/${s.cartId}`, {
+          email: "x@example.com",
+        })
+        expect(upd.status).toBe(404)
+        const items = await post(`/store/carts/${s.cartId}/line-items`, {
+          variant_id: await variantId("DEMO-MUG-STD"),
+          quantity: 1,
+        })
+        expect(items.status).toBe(404)
+      })
+
+      // Keep this test last: the status limiter is per process and per IP,
+      // so later failed lookups in the same minute would get 429.
+      it("limits only failed lookups per IP; a valid token is never throttled (B-01)", async () => {
+        const s = await startedCart()
+        const limit = 30
+        const results: number[] = []
+        for (let i = 0; i <= limit; i++) {
+          results.push((await status(s.orderRef, "x".repeat(43))).status)
+        }
+        // Earlier tests may already have used part of this minute's budget.
+        const first429 = results.indexOf(429)
+        expect(first429).toBeGreaterThan(0)
+        expect(results.slice(0, first429).every((c) => c === 404)).toBe(true)
+        expect(results.slice(first429).every((c) => c === 429)).toBe(true)
+        for (let i = 0; i < limit + 5; i++) {
+          const ok = await status(s.orderRef, s.token)
+          expect(ok.status).toBe(200)
+        }
+      })
+    })
+  },
+})

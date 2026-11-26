@@ -38,7 +38,7 @@ Store API used by the storefront (standard Medusa, header `x-publishable-api-key
 
 ## 4. Cart contract
 Standard Medusa Store API:
-- `POST /store/carts` `{ region_id, sales_channel_id }` creates a cart.
+- `POST /store/carts` `{ region_id, locale }` creates a cart; Medusa takes the sales channel from the publishable key.
 - `POST /store/carts/:id/line-items` `{ variant_id, quantity }` (1 to 10 per line; backend enforces).
 - `POST /store/carts/:id/line-items/:line_id` `{ quantity }`, `DELETE /store/carts/:id/line-items/:line_id`.
 - `POST /store/carts/:id` `{ region_id }` when the customer switches locale/market; `{ email, shipping_address, billing_address }` for checkout details.
@@ -58,7 +58,7 @@ Custom route (the one checkout entry point, see section 9):
 - Validates on the backend (zod): cart exists and is not completed; region is a supported market; email valid; address complete; country equals region country; at least one item; every item variant exists, is published, in stock and priced; a shipping method is selected.
 - Creates or reuses the cart's payment collection and a payment session for provider `pp_stripe-checkout_stripe-checkout` using Medusa's standard workflows.
 - Creates or reuses an order-access record in the custom `order_access` module (section 9; not reachable through any store API): `cart_id`, `order_ref` (opaque, 16 random bytes base64url, used in URLs), `token_hash` (SHA-256 of a fresh 32-byte base64url token). Returns `{ checkout_url, order_ref, access_token }`. A repeat call for the same cart returns the existing open Checkout Session URL if its amount still matches, otherwise expires it and creates a new one (no duplicate payable sessions).
-- Errors: `400 { code, message }` with codes `invalid_cart`, `cart_completed`, `missing_field`, `invalid_email`, `invalid_address`, `unsupported_country`, `item_unavailable`, `no_shipping_method`. No stack traces.
+- Errors: `400 { code, message }` with codes `invalid_cart`, `cart_completed`, `missing_field`, `invalid_email`, `invalid_address`, `unsupported_country`, `item_unavailable`, `no_shipping_method`; `409 { code: "payment_pending" }` when Stripe already shows the current session paid or processing (the session is never replaced then). Per-cart throttle. No stack traces.
 
 The storefront stores `access_token` in an httpOnly cookie `ac_order_<order_ref>` (path `/`, 30 days) and redirects the browser to `checkout_url`.
 
@@ -68,7 +68,7 @@ Provider: custom Medusa payment module provider `stripe-checkout` (identifier `s
 - Data flow: Medusa passes the provider only `{ amount, currency_code, data, context: { idempotency_key, ... } }` (no cart, email or locale). The start route therefore puts `cart_id`, `order_ref`, `email`, `locale` into the payment session `data`; the provider adds `amount_cents` (integer, string arithmetic from the BigNumber) and the Medusa session ID.
 - `initiatePayment`: creates a Checkout Session, `mode=payment`, `currency=eur`, one line item "AutoCommerce demo order" with `unit_amount` = `amount_cents`, `metadata` = `{ session_id, amount_cents, order_ref }`, `client_reference_id` = `order_ref`, `customer_email`, `locale` = `nl` or `de`, `success_url` = `${STOREFRONT_URL}/<locale>/checkout/return?ref=<order_ref>`, `cancel_url` = `${STOREFRONT_URL}/<locale>/checkout/cancelled?ref=<order_ref>`, `expires_at` = now + 31 min (Stripe minimum is 30), default payment methods. Stripe idempotency key = Medusa session ID + amount.
 - `authorizePayment` / `getPaymentStatus`: retrieve the Checkout Session and require `metadata.session_id` = this Medusa session, `amount_total` = `metadata.amount_cents` = the Medusa amount, `currency=eur`, `livemode=false`; any mismatch is an error, never a capture. Mapping: `status=complete` + `payment_status=paid` is captured; `complete` + `unpaid` is `pending_authorization` (async methods); `open` is pending; `expired` is canceled; `no_payment_required` is never captured.
-- `deletePayment` / `cancelPayment`: expire the Checkout Session (`stripe.checkout.sessions.expire`), so a cart change that recreates sessions leaves no payable orphan. A paid webhook for a session Medusa no longer has logs `payment.orphaned` (manual handling) and changes nothing.
+- `deletePayment` / `cancelPayment`: refuse when Stripe shows the session paid or processing (so a cart change cannot orphan a real payment); otherwise expire the Checkout Session (`stripe.checkout.sessions.expire`), so a cart change that recreates sessions leaves no payable orphan. A paid webhook for a session Medusa no longer has logs `payment.orphaned` (manual handling) and changes nothing.
 - `refundPayment`: throws and logs `payment.refund_required`. No refunds are automated (owner prompt section 5.2). If Medusa's compensation after capture (e.g. stock ran out before completion) needs a refund, the order stays unpaid in our status route and the case is handled manually in the Stripe test dashboard. See market-and-checkout-rules.md.
 - `getWebhookActionAndData` (receives only the raw payload and headers): verifies `stripe-signature` with `STRIPE_WEBHOOK_SECRET` via `stripe.webhooks.constructEvent(rawBody, ...)`. Because the ingress middleware already enforced Stripe's default 300 s tolerance, this second check (in the worker, after Medusa's 5 s delay and up to 3 retries) uses a 3,600 s tolerance; a test covers a delayed retry. Mapping:
   - `checkout.session.completed` with `payment_status=paid`, and `checkout.session.async_payment_succeeded`: `captured`, with `session_id` from metadata and `amount` = `amount_total` converted back to major units, only if `amount_total` = `metadata.amount_cents`, `currency=eur`, `livemode=false`; otherwise log `payment.amount_mismatch` and return `not_supported`.
@@ -82,7 +82,7 @@ Environment (names only, values never committed): `STRIPE_TEST_SECRET_KEY` (must
 
 ## 7. Order status and guest order access
 `GET /store/ac/orders/:order_ref/status` with header `x-ac-order-token: <access_token>` (publishable key required).
-- Looks up the `order_access` record by `order_ref` and compares SHA-256 of the token with `token_hash` in constant time; unknown ref, missing or wrong token all return the same `404` (no oracle). Rate-limited per IP (simple in-process limiter is enough for this slice; documented).
+- Looks up the `order_access` record by `order_ref` and compares SHA-256 of the token with `token_hash` in constant time; unknown ref, missing or wrong token all return the same `404` (no oracle). Only failed lookups are rate-limited per IP (all customers reach the backend through the storefront server's IP, so a per-IP limit on every request would let one abuser block everyone; security review B-01). Status `canceled` means the cart changed after checkout start and no session remains.
 - Returns `{ state, order? }` where `state` is `pending` (no verified payment yet), `paid` (order exists and its payment is captured), `failed`, `expired` or `canceled`. `order` is present only when `paid`: `display_id`, created date, items (title, variant title, quantity, unit price, line total), subtotal, shipping total, tax total, total, currency, shipping address (name, city, country only), and the email masked as `a***@example.com`.
 - Medusa's built-in `GET /store/orders/:id` is unauthenticated in 2.23.0 (checked in `dist/api/store/orders/middlewares.js`). Add middleware so it requires an authenticated customer, which guests never have; guests use only the token route. Order IDs never appear in URLs.
 
@@ -92,7 +92,7 @@ Storefront pages:
 - `/<locale>/order/<order_ref>` is the bookmarkable confirmation (same token check). Without the cookie it shows "open this page from the browser you ordered with" (no data).
 
 ## 8. Localisation
-- Next.js App Router with a `[locale]` segment: `nl`, `de`. `/` shows a market chooser; it may pre-select from `Accept-Language` but never redirects by IP. The choice is kept in cookie `ac_locale`. A language switcher on every page keeps the current path (product handle) and the cart (cart region updated through the backend).
+- Next.js App Router with a `[locale]` segment: `nl`, `de`. `/` shows a market chooser; it may pre-select from `Accept-Language` but never redirects by IP. The choice is kept in cookie `ac_locale`. A language switcher on every page keeps the current path (product handle) and the cart (cart region updated through the backend); it is a form POST to `/switch-market` answered with 303 (full page load).
 - UI strings in typed dictionaries `apps/storefront/i18n/{nl,de}.ts` with one shared key type, so a missing key fails `tsc`. Translations are written by hand for this slice and marked `review: needed` in the dictionary header until a native-speaker review is recorded.
 - Money: `Intl.NumberFormat(locale, { style: "currency", currency: "EUR" })` on backend amounts only.
 
@@ -118,3 +118,4 @@ Anything else custom needs a CEO change to this table first.
 ## Change log
 - 2026-11-26 PROMPT-002 CEO: created (Phase 2 contracts).
 - 2026-11-26 PROMPT-002 CEO: v2 after independent contract review AG-002-06a (13 findings): order_access module replaces cart.metadata (critical F1), opaque order_ref in URLs, store-API hardening, session binding in authorize, expire on delete, refund throws, amount via metadata, failed/expired via Stripe retrieve, status mapping, tolerance, Translation Module facts, 31-minute expiry.
+- 2026-11-26 PROMPT-002 CEO: v2.1: payment_pending 409, delete refuses paid sessions, cart creation without sales_channel_id, failed-lookup rate limit (security review B-01), locale switch POST.
