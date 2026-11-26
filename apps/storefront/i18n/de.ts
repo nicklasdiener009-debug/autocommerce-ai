@@ -1,0 +1,207 @@
+// German (de-DE) storefront strings.
+// review: needed (hand-written for PROMPT-002; no native-speaker review recorded yet)
+import type { Dictionary } from "./types"
+
+export const de: Dictionary = {
+  meta: {
+    siteName: "AutoCommerce Demo",
+    homeTitle: "AutoCommerce Demo – Deutschland",
+    homeDescription:
+      "Demoshop von AutoCommerce. Keine echten Bestellungen, nur Testzahlungen.",
+    cartTitle: "Warenkorb",
+    checkoutTitle: "Kasse",
+    orderTitle: "Deine Bestellung",
+  },
+  chooser: {
+    title: "Wähle deinen Shop",
+    intro: "Preise in Euro, Lieferung nur innerhalb des gewählten Landes.",
+    enter: "Zum Shop für Deutschland",
+    market: "Deutschland · Deutsch",
+    suggested: "Vorgeschlagen anhand deiner Browsersprache",
+  },
+  banner: {
+    text: "Demoshop: Es werden keine echten Bestellungen bearbeitet und nur Testzahlungen akzeptiert.",
+  },
+  nav: {
+    skipToContent: "Zum Inhalt springen",
+    primary: "Hauptmenü",
+    home: "Shop",
+    cart: "Warenkorb",
+    language: "Sprache und Land",
+    languageCurrent: "Deutsch (Deutschland)",
+    switchTo: "Wechseln zu {language}",
+    ownLanguageName: "Deutsch",
+  },
+  footer: {
+    demoNote:
+      "Dies ist ein Demoshop. Die Produkte sind fiktiv und es wird nichts versendet.",
+    pricesNote: "Alle Preise in Euro, inklusive MwSt. (Testkonfiguration).",
+  },
+  states: {
+    loading: "Wird geladen …",
+    backendUnavailable:
+      "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",
+    retry: "Erneut versuchen",
+  },
+  catalogue: {
+    heading: "Alle Produkte",
+    intro: "Entdecke unsere Demoprodukte. Bezahlt wird nur im Testmodus.",
+    empty: "Zurzeit sind keine Produkte verfügbar.",
+    fromPrice: "ab {price}",
+    soldOut: "Ausverkauft",
+    priceUnavailable: "Preis nicht verfügbar",
+  },
+  product: {
+    addToCart: "In den Warenkorb",
+    adding: "Wird hinzugefügt …",
+    added: "Zum Warenkorb hinzugefügt.",
+    viewCart: "Zum Warenkorb",
+    unavailable: "Nicht verfügbar",
+    unavailableHint:
+      "Diese Variante ist derzeit nicht auf Lager und kann nicht bestellt werden.",
+    inStock: "Auf Lager",
+    chooseOption: "{option} wählen",
+    optionLegend: "{option}",
+    quantity: "Menge",
+    inclVat: "inkl. MwSt.",
+    backToCatalogue: "Zurück zu allen Produkten",
+    imageAlt: "Bild von {title}",
+    addError:
+      "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
+  },
+  cart: {
+    title: "Warenkorb",
+    empty: "Dein Warenkorb ist leer.",
+    emptyCta: "Weiter einkaufen",
+    product: "Produkt",
+    unitPrice: "Stückpreis",
+    quantity: "Menge",
+    lineTotal: "Summe",
+    quantityFor: "Menge für {title}",
+    updateQuantity: "Menge aktualisieren",
+    remove: "Entfernen",
+    removeItem: "{title} entfernen",
+    summary: "Übersicht",
+    subtotal: "Zwischensumme",
+    shipping: "Versand",
+    shippingAtCheckout: "An der Kasse",
+    tax: "Enthaltene MwSt.",
+    total: "Gesamtsumme",
+    inclVatNote: "Preise inklusive MwSt. (Testkonfiguration).",
+    checkout: "Zur Kasse",
+    continueShopping: "Weiter einkaufen",
+    resetNotice:
+      "Dein vorheriger Warenkorb ist nicht mehr verfügbar. Wir haben einen neuen, leeren Warenkorb für dich angelegt.",
+    updateError:
+      "Der Warenkorb konnte nicht aktualisiert werden. Bitte versuche es erneut.",
+    maxQuantityHint: "Höchstens {max} pro Produkt.",
+  },
+  checkout: {
+    title: "Kasse",
+    intro:
+      "Gib deine Daten ein. Danach geht es weiter zur sicheren Bezahlseite von Stripe (Testmodus).",
+    contactLegend: "Kontaktdaten",
+    addressLegend: "Lieferadresse",
+    email: "E-Mail-Adresse",
+    emailHint: "Zum Beispiel name@beispiel.de",
+    firstName: "Vorname",
+    lastName: "Nachname",
+    address1: "Straße und Hausnummer",
+    address2: "Adresszusatz",
+    optional: "optional",
+    postalCode: "Postleitzahl",
+    postalCodeHint: "Fünf Ziffern, zum Beispiel 10115",
+    city: "Ort",
+    country: "Land",
+    countryName: "Deutschland",
+    countryFixedHint:
+      "Dieser Shop liefert nur innerhalb Deutschlands. Das Land kannst du oben über die Sprachauswahl wechseln.",
+    billingNote: "Die Rechnungsadresse entspricht der Lieferadresse.",
+    submit: "Weiter zur Zahlung",
+    submitting: "Einen Moment …",
+    summary: "Deine Bestellung",
+    shippingMethod: "Versand",
+    testPaymentNote:
+      "Testmodus: Es wird kein echtes Geld abgebucht. Verwende eine Testkarte von Stripe.",
+    emptyCart: "Dein Warenkorb ist leer. Lege zuerst ein Produkt hinein.",
+    errorSummary: "Bitte prüfe die markierten Felder.",
+    errors: {
+      required: "Dieses Feld ist erforderlich.",
+      invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
+      invalid_postal_code:
+        "Bitte gib eine gültige deutsche Postleitzahl ein, zum Beispiel 10115.",
+      invalid_cart:
+        "Dein Warenkorb ist nicht mehr gültig. Gehe zurück zum Warenkorb und versuche es erneut.",
+      cart_completed: "Dieser Warenkorb wurde bereits bezahlt.",
+      missing_field: "Es fehlen Angaben. Bitte fülle alle Pflichtfelder aus.",
+      invalid_address: "Die Adresse ist unvollständig oder ungültig.",
+      unsupported_country: "In dieses Land können wir nicht liefern.",
+      item_unavailable:
+        "Mindestens ein Produkt ist nicht mehr verfügbar. Bitte passe deinen Warenkorb an.",
+      no_shipping_method:
+        "Es ist keine Versandart verfügbar. Bitte versuche es später erneut.",
+      rate_limited:
+        "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
+      payment_pending:
+        "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
+      generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+      backend_unavailable:
+        "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",
+    },
+  },
+  payment: {
+    pendingTitle: "Zahlung wird bestätigt",
+    pendingText:
+      "Wir warten auf die Bestätigung deiner Zahlung. Diese Seite aktualisiert sich automatisch.",
+    pendingStalled:
+      "Die Bestätigung dauert länger als erwartet. Prüfe es später erneut; es wird nichts doppelt abgebucht.",
+    checkAgain: "Erneut prüfen",
+    checking: "Wird geprüft …",
+    paidTitle: "Vielen Dank für deine Bestellung",
+    paidText:
+      "Deine Zahlung ist bestätigt. Dies ist eine Testbestellung; es wird nichts versendet.",
+    orderNumber: "Bestellnummer",
+    orderDate: "Bestelldatum",
+    shipTo: "Lieferung an",
+    email: "E-Mail-Adresse",
+    bookmarkHint:
+      "Speichere diese Seite als Lesezeichen, um deine Bestellung später in diesem Browser wiederzufinden.",
+    failedTitle: "Zahlung fehlgeschlagen",
+    failedText:
+      "Deine Zahlung ist nicht gelungen. Es wurde nichts abgebucht. Du kannst es über deinen Warenkorb erneut versuchen.",
+    expiredTitle: "Zahlungssitzung abgelaufen",
+    expiredText:
+      "Die Zahlungssitzung ist abgelaufen. Es wurde nichts abgebucht. Starte den Bezahlvorgang erneut über deinen Warenkorb.",
+    canceledTitle: "Zahlung storniert",
+    canceledText: "Die Zahlung wurde storniert. Es wurde nichts abgebucht.",
+    unavailableTitle: "Status vorübergehend nicht verfügbar",
+    unavailableText:
+      "Wir können den Status deiner Bestellung gerade nicht abrufen. Deine Bestellung und Zahlung gehen nicht verloren; bitte versuche es gleich erneut.",
+    noAccessTitle: "Bestellung nicht gefunden",
+    noAccessText:
+      "Öffne diese Seite in dem Browser, mit dem du bestellt hast. Zum Schutz deiner Daten zeigen wir hier nichts an.",
+    backToCart: "Zum Warenkorb",
+    backToShop: "Zurück zum Shop",
+    items: "Artikel",
+  },
+  countries: {
+    nl: "Niederlande",
+    de: "Deutschland",
+  },
+  cancelled: {
+    title: "Zahlung abgebrochen",
+    text: "Du hast die Zahlung abgebrochen. Es wurde nichts abgebucht und dein Warenkorb bleibt erhalten.",
+    backToCart: "Zurück zum Warenkorb",
+  },
+  notFound: {
+    title: "Seite nicht gefunden",
+    text: "Diese Seite oder dieses Produkt gibt es nicht (mehr).",
+    backHome: "Zum Shop",
+  },
+  error: {
+    title: "Etwas ist schiefgelaufen",
+    text: "Ein unerwarteter Fehler ist aufgetreten. Bitte versuche es erneut.",
+    retry: "Erneut versuchen",
+    backHome: "Zum Shop",
+  },
+}

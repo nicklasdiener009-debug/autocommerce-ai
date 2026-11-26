@@ -1,0 +1,27 @@
+.switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-left: 1px solid var(--border);
+  padding-left: 0.75rem;
+}
+
+.current {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.option {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.option:hover {
+  border-color: var(--accent);
+}

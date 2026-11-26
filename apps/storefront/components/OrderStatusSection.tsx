@@ -1,0 +1,48 @@
+import type { Locale } from "@/i18n/config"
+import type { Dictionary } from "@/i18n/types"
+import type { OrderPageData } from "@/lib/order-page"
+import { ForgetStaleCart } from "./ForgetStaleCart"
+import { PaymentStatus } from "./PaymentStatus"
+import { RetryButton } from "./RetryButton"
+import { StatusMessage } from "./StatusMessage"
+
+export function OrderStatusSection({
+  locale,
+  dict,
+  data,
+  showOrderLink,
+}: {
+  locale: Locale
+  dict: Dictionary
+  data: OrderPageData
+  showOrderLink: boolean
+}) {
+  if (data.kind === "unavailable") {
+    return (
+      <section data-state="unavailable" data-testid="status-unavailable">
+        <h1>{dict.payment.unavailableTitle}</h1>
+        <StatusMessage tone="warning" testId="backend-unavailable">
+          <p>{dict.payment.unavailableText}</p>
+        </StatusMessage>
+        <RetryButton
+          label={dict.states.retry}
+          busyLabel={dict.payment.checking}
+        />
+      </section>
+    )
+  }
+  return (
+    <>
+      {data.view === "paid" ? <ForgetStaleCart /> : null}
+      <PaymentStatus
+        locale={locale}
+        dict={dict}
+        view={data.view}
+        order={data.order}
+        orderLink={
+          showOrderLink && data.ref ? `/${locale}/order/${data.ref}` : undefined
+        }
+      />
+    </>
+  )
+}
