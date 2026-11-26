@@ -58,3 +58,6 @@ tmp/
 
 # Local Claude Code state
 .claude/settings.local.json
+
+# Local Redis snapshots (redis-server started in the repo directory)
+*.rdb
