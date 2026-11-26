@@ -1,0 +1,313 @@
+name: E2E
+
+# Proves the first shopping journey with real services (PROMPT-002, T-002-03):
+# backend integration tests on Postgres + Redis service containers, then the
+# Playwright journeys against a built backend and storefront with real Stripe
+# TEST mode, webhooks forwarded by the Stripe CLI (D-020).
+# Without the STRIPE_TEST_SECRET_KEY secret (forks, or before the owner adds
+# it) the e2e job is skipped with a notice; a skipped job is never a pass.
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "turbo.json"
+      - ".nvmrc"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "turbo.json"
+      - ".nvmrc"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MEDUSA_DISABLE_TELEMETRY: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+  STRIPE_CLI_TELEMETRY_OPTOUT: "1"
+  # Stripe CLI release asset, pinned by version and SHA-256 (from the
+  # release's stripe-linux-checksums.txt, checked 2026-11-26).
+  STRIPE_CLI_VERSION: "1.55.15"
+  STRIPE_CLI_SHA256: "c9210819dfd19b5e077a0617af7a6eaffd8fb7295477f764d84eeee39f4e7e45"
+
+jobs:
+  gate:
+    name: stripe-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      stripe: ${{ steps.check.outputs.stripe }}
+    steps:
+      - name: Check that the Stripe TEST key secret exists (value never printed)
+        id: check
+        env:
+          KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then present=yes; else present=no; fi
+          echo "STRIPE_TEST_SECRET_KEY present: $present"
+          echo "STRIPE_TEST_SECRET_KEY present: $present" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$KEY" ]; then
+            echo "::notice title=Stripe E2E skipped::Secret STRIPE_TEST_SECRET_KEY is not available (fork or not added yet). The e2e job is SKIPPED, not passed."
+            echo "stripe=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$KEY" != sk_test_* ]]; then
+            echo "::error title=Not a test key::STRIPE_TEST_SECRET_KEY must be a Stripe TEST key (sk_test_...). Live keys are never allowed."
+            exit 1
+          else
+            echo "stripe=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  backend-integration:
+    name: backend-integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      # @medusajs/test-utils creates and drops its own temporary databases.
+      DB_HOST: localhost
+      DB_USERNAME: postgres
+      DB_PASSWORD: ci-only-postgres
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pnpm (version from package.json packageManager)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Backend module integration tests
+        run: pnpm --filter @autocommerce/backend test:integration:modules
+      - name: Backend HTTP integration tests
+        run: pnpm --filter @autocommerce/backend test:integration:http
+
+  e2e:
+    name: e2e
+    needs: gate
+    if: needs.gate.outputs.stripe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: autocommerce
+          POSTGRES_PASSWORD: ci-only-postgres
+          POSTGRES_DB: autocommerce
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U autocommerce" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      CI: "true"
+      DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
+      REDIS_URL: redis://localhost:6379
+      MEDUSA_WORKER_MODE: shared
+      # The E2E run needs no admin UI; the Admin API still works.
+      DISABLE_MEDUSA_ADMIN: "true"
+      STORE_CORS: http://localhost:8000
+      ADMIN_CORS: http://localhost:9000
+      AUTH_CORS: http://localhost:9000,http://localhost:8000
+      STOREFRONT_URL: http://localhost:8000
+      MEDUSA_BACKEND_URL: http://localhost:9000
+      NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
+      E2E_BACKEND_URL: http://localhost:9000
+      E2E_STOREFRONT_URL: http://localhost:8000
+      E2E_ADMIN_EMAIL: ci-admin@example.test
+      E2E_STRIPE: "1"
+    steps:
+      - name: Record job start
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pnpm (version from package.json packageManager)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Generate CI-only secrets (random per run, masked)
+        run: |
+          for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Install Stripe CLI (pinned version, checksum verified)
+        run: |
+          asset="stripe_${STRIPE_CLI_VERSION}_linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/stripe/stripe-cli/releases/download/v${STRIPE_CLI_VERSION}/${asset}"
+          echo "${STRIPE_CLI_SHA256}  $RUNNER_TEMP/$asset" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/stripe-cli"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/stripe-cli" stripe
+          echo "$RUNNER_TEMP/stripe-cli" >> "$GITHUB_PATH"
+
+      - name: Get the webhook signing secret for stripe listen (masked)
+        env:
+          STRIPE_API_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          stripe version
+          whsec="$(stripe listen --print-secret)"
+          if [[ "$whsec" != whsec_* ]]; then
+            echo "::error::stripe listen did not return a webhook signing secret"
+            exit 1
+          fi
+          echo "::add-mask::$whsec"
+          echo "STRIPE_WEBHOOK_SECRET=$whsec" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Migrate and seed the demo store
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          pnpm --filter @autocommerce/backend db:migrate
+          pnpm --filter @autocommerce/backend seed:demo
+          pnpm --filter @autocommerce/backend exec medusa user -e "$E2E_ADMIN_EMAIL" -p "$E2E_ADMIN_PASSWORD"
+
+      - name: Build backend
+        run: pnpm --filter @autocommerce/backend build
+
+      - name: Start backend and measure startup time
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          start_ms=$(date +%s%3N)
+          nohup pnpm --filter @autocommerce/backend start > "$RUNNER_TEMP/logs/backend.log" 2>&1 &
+          for _ in $(seq 1 240); do
+            if curl -fsS http://localhost:9000/health > /dev/null 2>&1; then
+              ms=$(( $(date +%s%3N) - start_ms ))
+              echo "BACKEND_STARTUP_MS=$ms" >> "$GITHUB_ENV"
+              echo "Backend healthy after ${ms} ms"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "::error::backend did not become healthy within 120 s"
+          tail -n 80 "$RUNNER_TEMP/logs/backend.log"
+          exit 1
+
+      - name: Forward Stripe webhooks to the backend
+        env:
+          STRIPE_API_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          nohup stripe listen \
+            --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired \
+            --forward-to localhost:9000/hooks/payment/stripe-checkout_stripe-checkout \
+            > "$RUNNER_TEMP/logs/stripe-listen.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            grep -q "Ready!" "$RUNNER_TEMP/logs/stripe-listen.log" && { echo "stripe listen ready"; exit 0; }
+            sleep 1
+          done
+          echo "::error::stripe listen did not become ready"
+          exit 1
+
+      - name: Read the seeded publishable key
+        run: |
+          key="$(node apps/storefront/e2e/ci/publishable-key.mjs)"
+          echo "::add-mask::$key"
+          echo "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
+          echo "E2E_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Build storefront (route sizes recorded)
+        run: |
+          pnpm --filter @autocommerce/storefront build 2>&1 | tee "$RUNNER_TEMP/logs/storefront-build.log"
+          du -sk apps/storefront/.next/static | awk '{print "STOREFRONT_STATIC_KB="$1}' >> "$GITHUB_ENV"
+
+      - name: Start storefront
+        run: |
+          nohup pnpm --filter @autocommerce/storefront start > "$RUNNER_TEMP/logs/storefront.log" 2>&1 &
+          for _ in $(seq 1 120); do
+            curl -fsS -o /dev/null http://localhost:8000/ && { echo "storefront up"; exit 0; }
+            sleep 0.5
+          done
+          echo "::error::storefront did not start"
+          tail -n 80 "$RUNNER_TEMP/logs/storefront.log"
+          exit 1
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @autocommerce/storefront exec playwright install --with-deps chromium
+
+      - name: Run Playwright (desktop + mobile, real Stripe test mode)
+        run: pnpm --filter @autocommerce/storefront e2e
+
+      - name: Performance and minutes summary
+        if: always()
+        run: |
+          {
+            echo "## E2E performance baseline (x86 GitHub-hosted runner, CI numbers)"
+            echo ""
+            echo "- Backend startup to healthy: ${BACKEND_STARTUP_MS:-n/a} ms"
+            echo "- Storefront .next/static size: ${STOREFRONT_STATIC_KB:-n/a} KB"
+            echo "- e2e job wall time so far: $(( ($(date +%s) - JOB_STARTED) / 60 )) min $(( ($(date +%s) - JOB_STARTED) % 60 )) s"
+            echo ""
+            node apps/storefront/e2e/ci/perf-summary.mjs apps/storefront/e2e/results/perf.jsonl
+            echo ""
+            echo "### Storefront route sizes (next build)"
+            echo '```'
+            sed -n '/Route (app)/,$p' "$RUNNER_TEMP/logs/storefront-build.log" 2>/dev/null | head -n 60 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Redact logs before upload
+        if: always()
+        run: |
+          sed -i -E 's/whsec_[A-Za-z0-9]+/whsec_REDACTED/g; s/sk_(test|live)_[A-Za-z0-9]+/sk_\1_REDACTED/g; s/rk_(test|live)_[A-Za-z0-9]+/rk_\1_REDACTED/g; s/pk_[A-Za-z0-9]{20,}/pk_REDACTED/g' \
+            "$RUNNER_TEMP"/logs/*.log 2>/dev/null || true
+
+      - name: Upload Playwright report, traces, perf samples and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            apps/storefront/e2e/report
+            apps/storefront/e2e/results
+            ${{ runner.temp }}/logs

@@ -51,10 +51,29 @@ Both run in CI ([ci-cd](ci-cd.md)) once CI has run. Local setup: [local-developm
 | Backend module integration | Jest + `@medusajs/test-utils` | `apps/backend/src/modules/*/__tests__/` | `pnpm --filter @autocommerce/backend test:integration:modules` (needs Postgres) |
 | Backend HTTP integration | Jest + `@medusajs/test-utils` | `apps/backend/integration-tests/http/*.spec.ts` | `pnpm --filter @autocommerce/backend test:integration:http` (needs Postgres) |
 | Storefront unit | Vitest | `apps/storefront/__tests__/*.test.ts` | `pnpm --filter @autocommerce/storefront test` |
-| End-to-end | Playwright (pre-installed in Claude Code cloud sessions) | `tests/e2e/` (created with the first real flow) | added with the first user-facing feature |
+| End-to-end | Playwright 1.63.0 + `@axe-core/playwright` 4.14.1 | `apps/storefront/e2e/` (config `apps/storefront/playwright.config.ts`) | `pnpm --filter @autocommerce/storefront e2e` (needs running backend and storefront, see below) |
 | All unit tests | Turborepo | root | `pnpm test` |
 
 State on 2026-11-26: one trivial foundation test per app proves the runners work. There are no product tests because there is no product code. Integration tests run against the local Docker Postgres; test containers are not used, to save CI minutes. Integration tests join CI once the first module has them, as a separate job with a Postgres service container. Coverage tooling (`jest --coverage`, `vitest --coverage`) is enabled per module when its risk class from the table above applies. Mutation and property testing are not adopted yet.
+
+## End-to-end suite (PROMPT-002, T-002-03)
+The suite proves the first shopping journey ([contract](../architecture/first-shopping-journey.md)) against a real backend, storefront, Postgres, Redis and Stripe TEST mode.
+
+| File | What it proves |
+|---|---|
+| `e2e/checkout.stripe.spec.ts` | NL and DE: browse, add, quantity 2, pay with 4242 4242 4242 4242 on checkout.stripe.com, `paid` from the status route (webhook-made order), items, quantity and EUR total equal the backend cart, refresh stays paid, wrong token and another browser see nothing, completed cart 404. Cancel keeps the cart and is never paid. Declined card 4000 0000 0000 0002 never paid. Success URL before payment shows pending. A cart change after checkout start leaves the old Checkout Session unpayable. |
+| `e2e/storefront.spec.ts` | Locale switch keeps the product page and the cart (backend region moves), empty cart, backend validation errors, axe scan (WCAG 2.1 A/AA, no serious or critical violations) of chooser, catalogue, product, cart and checkout pages. Runs on desktop and on a mobile viewport (Pixel 7). |
+| `e2e/perf.spec.ts` | Performance samples for [performance-baseline](../operations/performance-baseline.md). |
+| `e2e/support/testids.ts` | The `data-testid` names the storefront provides (one list). |
+
+Every "not paid" assertion reads the backend status route `GET /store/ac/orders/:order_ref/status`, not only the UI. The `@stripe` tests skip themselves unless `E2E_STRIPE=1`; Playwright reports them as skipped. No retries (`retries: 0`): a flaky payment test gets a task.
+
+**In CI:** `.github/workflows/e2e.yml` ([ci-cd](ci-cd.md#e2e-workflow-prompt-002)). **Locally**, without Stripe (the cloud container cannot reach api.stripe.com, D-020): start Postgres and Redis ([local development](local-development.md)), then migrate, seed and start the backend and build and start the storefront, then
+```
+cd apps/storefront
+E2E_PUBLISHABLE_KEY=<seeded pk_ token> pnpm e2e        # @stripe tests skipped
+```
+With your own Stripe TEST key on a machine that can reach Stripe: run `stripe listen --forward-to localhost:9000/hooks/payment/stripe-checkout_stripe-checkout`, give the printed `whsec_` to the backend as `STRIPE_WEBHOOK_SECRET`, start it with `STRIPE_TEST_SECRET_KEY`, and run with `E2E_STRIPE=1`. Results land in `e2e/results/` and `e2e/report/` (git-ignored); `pnpm e2e:report` opens the HTML report. In Claude Code cloud sessions Playwright's Chromium is pre-installed; elsewhere run `pnpm exec playwright install chromium` once.
 
 ## Coverage
 | Requirement | Heading |
@@ -66,4 +85,5 @@ State on 2026-11-26: one trivial foundation test per app proves the runners work
 | Stack-specific tooling | Stack test tooling (D-010) |
 
 ## Change log
+- 2026-11-26 T-002-03 (AG-002-03): Playwright E2E suite, how to run it locally and in CI.
 - 2026-11-26 T-001-07 (AG-001-07): replaced "Pending stack approval (D-010)" with the stack test tooling and commands.
