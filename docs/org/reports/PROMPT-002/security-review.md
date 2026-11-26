@@ -166,8 +166,24 @@ Storefront checks on `4777ab4`: `vitest run` 77 tests passed, `pnpm run typechec
 
 **D-04 (Low, new in #19): Redis now runs as root inside its container.** `docker-compose.staging.yml` replaces the image entrypoint with `sh -c`, which skips the official image's `docker-entrypoint.sh`. That script is what drops privileges to the `redis` user. The password is also visible in the process arguments (`ps` on the host). Fix: keep the entrypoint and run `exec docker-entrypoint.sh redis-server --requirepass "$(cat /run/secrets/redis_password)" ...`, or write the `requirepass` line into a config file read at start. Internal network only, so not blocking.
 
+## 8. Review of PR #21 (code-review fixes AG6-01, -02, -05, -06), head `6d1f33d`
+Verdict: **no critical, high or medium security finding; no security objection to merging.** One Low must ship in the same release (N-01).
+
+Checked:
+- **AG6-02** `POST /store/carts/:id/complete` gives 404 to store clients (`src/api/middlewares.ts`); carts are completed only by the webhook's internal workflow. This closes a path where a store client could complete a cart with an async payment into an unpaid order. Test passes.
+- **AG6-06 extra Stripe retrieve in start** (`assertNoPaymentInFlight`). It runs only after the publishable key, cart-ID pattern, per-cart throttle (B-04), cart lock and full cart validation, and only for the cart's own `cs_` IDs (normally one). It fails closed: if Stripe cannot be reached, start fails and no session is replaced. The 409 `payment_pending` tells only the holder of the cart ID that a payment exists, which that holder already knows. The extra Stripe load is bounded by the per-cart limit; many carts can still multiply it, as before (accepted residual of B-04).
+- **AG6-01 `needs_attention`**. It is reachable only after the token check (unknown ref and wrong token still give the same 404, and failures still count toward the per-IP limit). It returns no order data, only the state. The threshold is computed from Stripe's PaymentIntent `created` time, not from client input. No new oracle or timing difference for unauthenticated callers.
+- **AG6-05**: comment only.
+
+**N-01 (Low, ship with #21): the storefront shows `needs_attention` as "no access".** `apps/storefront/lib/payment-state.ts` `paymentView` maps unknown states to `no_access`. A customer who was charged but has no order is therefore told to "open this page from the browser you ordered with", which hides the charge and invites repeat payment attempts. Fix: add `needs_attention` to `PaymentView` and the dictionaries ("we received your payment, we are checking your order; nothing to do, we will contact you"), and keep it out of the 2 s poller.
+
+**N-02 (Info): `payment.unreconciled` is logged on every status request.** That means every 2 s while a page polls, plus manual refreshes, so one stuck order makes many identical warnings. For alerting, log once per payment session (for example a flag in the order_access record). The line also adds `cart_id` to the log fields; it is an identifier, not personal data, but contract section 6 lists the allowed log fields and should name it.
+
+Tests on `6d1f33d` (local, Node 22, Postgres 16, Redis): backend unit 8 suites, 84 passed; HTTP integration 29 passed, including the three new AG6-01, AG6-02 and AG6-06 tests.
+
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-05: round 1 (storefront #15, E2E #13, Docker/staging #12).
 - 2026-11-26 PROMPT-002 AG-002-05: backend #16 reviewed (B-01 to B-07), verdict and fix list updated.
 - 2026-11-26 PROMPT-002 AG-002-05: re-review of #15 `4777ab4` (6 fixed) and #19 `dd5fb3f` (3 fixed, new Low D-04); #16 fixes pending.
 - 2026-11-26 PROMPT-002 AG-002-05: re-review of #16 `f98b7f2`: B-01 to B-05 fixed. All Medium findings are now closed.
+- 2026-11-26 PROMPT-002 AG-002-05: review of PR #21 `6d1f33d` (no blocking finding; N-01 Low, N-02 Info).
