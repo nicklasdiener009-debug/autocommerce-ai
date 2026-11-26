@@ -3,7 +3,7 @@
 // storefront, so they run in the same E2E workflow job.
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
-import { T } from "./support/testids"
+import { T, tid } from "./support/testids"
 import { addProductFromCatalogue, openCart, productPath } from "./support/shop"
 import { cartCookies, getCart, regionId } from "./support/backend"
 
@@ -27,11 +27,11 @@ test("locale switch on a product page keeps the page and the cart", async ({
   const { cartId } = await cartCookies(page.context())
   expect((await getCart(cartId)).region_id).toBe(await regionId("nl"))
 
-  await page.getByTestId(T.localeSwitch("de")).click()
+  await tid(page, T.localeSwitch("de")).click()
   await expect(page).toHaveURL(
     new RegExp(`${productPath("de", product.handle)}$`)
   )
-  await expect(page.getByTestId(T.cartCount)).toHaveText("1")
+  await expect(tid(page, T.cartCount)).toHaveText("1")
   await expect(page.locator("html")).toHaveAttribute("lang", /^de/)
 
   const after = await cartCookies(page.context())
@@ -46,8 +46,8 @@ test("locale switch on a product page keeps the page and the cart", async ({
 
 test("empty cart shows the empty state", async ({ page }) => {
   await page.goto("/de/cart")
-  await expect(page.getByTestId(T.cartEmpty)).toBeVisible()
-  await expect(page.getByTestId(T.checkoutButton)).toHaveCount(0)
+  await expect(tid(page, T.cartEmpty)).toBeVisible()
+  await expect(tid(page, T.checkoutButton)).toHaveCount(0)
 })
 
 test("accessibility: key pages have no serious or critical axe violations", async ({
@@ -61,7 +61,7 @@ test("accessibility: key pages have no serious or critical axe violations", asyn
   await expectNoSeriousA11yIssues(page, "catalogue nl")
   await openCart(page)
   await expectNoSeriousA11yIssues(page, "cart")
-  await page.getByTestId(T.checkoutButton).click()
+  await tid(page, T.checkoutButton).click()
   await expect(page.locator('[name="email"]')).toBeVisible()
   await expectNoSeriousA11yIssues(page, "checkout details")
   await page.goto("/de")
@@ -73,9 +73,9 @@ test("checkout form: backend validation errors are shown, no redirect", async ({
 }) => {
   await addProductFromCatalogue(page, "de")
   await openCart(page)
-  await page.getByTestId(T.checkoutButton).click()
+  await tid(page, T.checkoutButton).click()
   await page.locator('[name="email"]').fill("not-an-email")
-  await page.getByTestId(T.checkoutSubmit).click()
-  await expect(page.getByTestId(T.checkoutError).first()).toBeVisible()
+  await tid(page, T.checkoutSubmit).click()
+  await expect(tid(page, T.checkoutError).first()).toBeVisible()
   await expect(page).not.toHaveURL(/checkout\.stripe\.com/)
 })

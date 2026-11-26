@@ -5,7 +5,7 @@
 // asserted against the backend status route, not only the UI.
 import { expect, test } from "@playwright/test"
 import { CARDS, STRIPE_ENABLED, type Locale } from "./support/env"
-import { T } from "./support/testids"
+import { T, tid } from "./support/testids"
 import {
   addProductFromCatalogue,
   openCart,
@@ -56,7 +56,7 @@ for (const locale of ["nl", "de"] as Locale[]) {
     expect(page.url(), "cart ID never appears in a URL").not.toContain(cartId)
 
     // The page polls the backend; the webhook (via stripe listen) makes it paid.
-    await expect(page.getByTestId(T.orderState)).toHaveAttribute(
+    await expect(tid(page, T.orderState)).toHaveAttribute(
       "data-state",
       "paid",
       { timeout: 70_000 }
@@ -69,21 +69,18 @@ for (const locale of ["nl", "de"] as Locale[]) {
     expect(order.total).toBe(cart.total)
     expect(order.email).not.toBe(email)
     expect(order.email).toMatch(/^.\*\*\*@example\.com$/)
-    await expect(page.getByTestId(T.orderDisplayId)).toContainText(
+    await expect(tid(page, T.orderDisplayId)).toContainText(
       String(order.display_id)
     )
-    await expect(page.getByTestId(T.orderLine)).toHaveCount(1)
+    await expect(tid(page, T.orderLine)).toHaveCount(1)
 
     // A refresh just shows the current backend state.
     await page.reload()
-    await expect(page.getByTestId(T.orderState)).toHaveAttribute(
-      "data-state",
-      "paid"
-    )
+    await expect(tid(page, T.orderState)).toHaveAttribute("data-state", "paid")
 
     // Bookmarkable order page works in this browser.
     await page.goto(`/${locale}/order/${ref}`)
-    await expect(page.getByTestId(T.orderDisplayId)).toContainText(
+    await expect(tid(page, T.orderDisplayId)).toContainText(
       String(order.display_id)
     )
 
@@ -94,8 +91,8 @@ for (const locale of ["nl", "de"] as Locale[]) {
     const stranger = await browser.newContext()
     const other = await stranger.newPage()
     await other.goto(`/${locale}/order/${ref}`)
-    await expect(other.getByTestId(T.orderDisplayId)).toHaveCount(0)
-    await expect(other.getByTestId(T.orderLine)).toHaveCount(0)
+    await expect(tid(other, T.orderDisplayId)).toHaveCount(0)
+    await expect(tid(other, T.orderLine)).toHaveCount(0)
     await stranger.close()
 
     // The cart was completed into the order: the store API no longer serves it.
@@ -116,7 +113,7 @@ test("@stripe nl: cancel on Stripe keeps the cart and is never paid", async ({
       url.pathname === "/nl/checkout/cancelled" &&
       url.searchParams.get("ref") === ref
   )
-  await expect(page.getByTestId(T.checkoutCancelled)).toBeVisible()
+  await expect(tid(page, T.checkoutCancelled)).toBeVisible()
 
   const state = await expectNeverPaid(ref, token, 5_000)
   expect(["pending", "canceled", "expired"]).toContain(state)
@@ -124,8 +121,8 @@ test("@stripe nl: cancel on Stripe keeps the cart and is never paid", async ({
   expect(cart.completed_at).toBeNull()
   expect(cart.items).toHaveLength(1)
 
-  await page.getByTestId(T.backToCart).click()
-  await expect(page.getByTestId(T.cartLine)).toHaveCount(1)
+  await tid(page, T.backToCart).click()
+  await expect(tid(page, T.cartLine)).toHaveCount(1)
 })
 
 test("@stripe de: declined card 4000 0000 0000 0002 is never paid", async ({
@@ -155,11 +152,11 @@ test("@stripe nl: success URL opened before any payment shows pending", async ({
   // URL alone must prove nothing.
   const early = await context.newPage()
   await early.goto(`/nl/checkout/return?ref=${encodeURIComponent(ref)}`)
-  await expect(early.getByTestId(T.orderState)).toHaveAttribute(
+  await expect(tid(early, T.orderState)).toHaveAttribute(
     "data-state",
     "pending"
   )
-  await expect(early.getByTestId(T.orderDisplayId)).toHaveCount(0)
+  await expect(tid(early, T.orderDisplayId)).toHaveCount(0)
   await expectNeverPaid(ref, token, 5_000)
 })
 

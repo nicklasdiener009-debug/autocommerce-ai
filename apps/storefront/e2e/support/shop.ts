@@ -1,7 +1,7 @@
 // Customer actions in the storefront, written against the contract and the
 // test ids in testids.ts.
 import { expect, type Page } from "@playwright/test"
-import { FIELDS, T } from "./testids"
+import { FIELDS, T, tid } from "./testids"
 import { MARKETS, type Locale } from "./env"
 import {
   cartCookies,
@@ -17,9 +17,9 @@ export const productPath = (locale: Locale, handle: string) =>
 export async function chooseMarket(page: Page, locale: Locale) {
   await page.goto("/")
   await expect(page).toHaveURL(/\/$/)
-  await page.getByTestId(T.marketLink(locale)).click()
+  await tid(page, T.marketLink(locale)).click()
   await expect(page).toHaveURL(new RegExp(`/${locale}(/|$)`))
-  await expect(page.getByTestId(T.demoBanner)).toBeVisible()
+  await expect(tid(page, T.demoBanner)).toBeVisible()
 }
 
 /** Browses to a purchasable product from the catalogue and adds it. */
@@ -29,35 +29,33 @@ export async function addProductFromCatalogue(
 ): Promise<DemoProduct> {
   const product = await purchasableProduct(locale)
   await chooseMarket(page, locale)
-  const card = page
-    .getByTestId(T.productCard)
-    .filter({ hasText: product.title })
+  const card = tid(page, T.productCard).filter({ hasText: product.title })
   await expect(card.first(), `catalogue lists ${product.handle}`).toBeVisible()
   await card.first().click()
   await expect(page).toHaveURL(
     new RegExp(`${productPath(locale, product.handle)}$`)
   )
-  await expect(page.getByTestId(T.productTitle)).toHaveText(product.title)
-  await expect(page.getByTestId(T.productPrice)).toContainText("€")
-  await page.getByTestId(T.addToCart).click()
-  await expect(page.getByTestId(T.cartCount)).toHaveText("1")
+  await expect(tid(page, T.productTitle)).toHaveText(product.title)
+  await expect(tid(page, T.productPrice)).toContainText("€")
+  await tid(page, T.addToCart).click()
+  await expect(tid(page, T.cartCount)).toHaveText("1")
   return product
 }
 
 export async function openCart(page: Page) {
-  await page.getByTestId(T.cartLink).click()
-  await expect(page.getByTestId(T.cartLine).first()).toBeVisible()
+  await tid(page, T.cartLink).click()
+  await expect(tid(page, T.cartLine).first()).toBeVisible()
 }
 
 export async function setFirstLineQuantity(page: Page, quantity: number) {
-  const q = page.getByTestId(T.cartLineQuantity).first()
+  const q = tid(page, T.cartLineQuantity).first()
   const tag = await q.evaluate((el) => el.tagName.toLowerCase())
   if (tag === "select") await q.selectOption(String(quantity))
   else {
     await q.fill(String(quantity))
     await q.press("Enter")
   }
-  await expect(page.getByTestId(T.cartCount)).toHaveText(String(quantity))
+  await expect(tid(page, T.cartCount)).toHaveText(String(quantity))
 }
 
 /**
@@ -66,7 +64,7 @@ export async function setFirstLineQuantity(page: Page, quantity: number) {
  * (from the new or rewritten `ac_order_<order_ref>` cookie) and the Stripe URL.
  */
 export async function startCheckout(page: Page, locale: Locale) {
-  await page.getByTestId(T.checkoutButton).click()
+  await tid(page, T.checkoutButton).click()
   const m = MARKETS[locale]
   const values: Record<(typeof FIELDS)[number], string> = {
     email: `e2e+${locale}-${Date.now()}@example.com`,
@@ -78,11 +76,11 @@ export async function startCheckout(page: Page, locale: Locale) {
   }
   for (const name of FIELDS)
     await page.locator(`[name="${name}"]`).fill(values[name])
-  const shipping = page.getByTestId(T.shippingOption)
+  const shipping = tid(page, T.shippingOption)
   if ((await shipping.count()) > 0) await shipping.first().check()
   const { cartId } = await cartCookies(page.context())
   const before = await orderCookies(page.context())
-  await page.getByTestId(T.checkoutSubmit).click()
+  await tid(page, T.checkoutSubmit).click()
   await page.waitForURL(/^https:\/\/checkout\.stripe\.com\//, {
     timeout: 30_000,
   })
