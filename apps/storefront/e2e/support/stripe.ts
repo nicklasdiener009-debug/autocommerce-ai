@@ -95,6 +95,13 @@ async function describeStripePage(page: Page, when: string) {
   console.log(`[stripe-page] ${when} ${JSON.stringify(frames)}`)
 }
 
+/** True if `selector` is visible in `frame`; never waits longer than `ms`. */
+function visibleIn(frame: Frame, selector: string, ms = 1_000) {
+  return withTimeout(ms, frame.locator(selector).first().isVisible()).catch(
+    () => false
+  )
+}
+
 /** First frame (main page or iframe) where `selector` is visible, polling until `timeoutMs`. */
 async function findInFrames(
   page: Page,
@@ -104,17 +111,25 @@ async function findInFrames(
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
     for (const frame of page.frames()) {
-      const loc = frame.locator(selector).first()
-      if (await loc.isVisible().catch(() => false)) return loc
+      if (frame.isDetached()) continue
+      if (await visibleIn(frame, selector))
+        return frame.locator(selector).first()
     }
-    await page.waitForTimeout(500)
+    await new Promise((r) => setTimeout(r, 500))
   }
   return null
 }
 
+/** Logs how long each payment step took, so a slow step is visible in CI. */
+function stepTimer() {
+  const t0 = Date.now()
+  return (step: string) =>
+    console.log(`[stripe-step] ${step} at ${Date.now() - t0} ms`)
+}
+
 async function fillIn(frame: Frame, selector: string, value: string) {
-  const loc = frame.locator(selector).first()
-  if (await loc.isVisible().catch(() => false)) await loc.fill(value)
+  if (await visibleIn(frame, selector))
+    await frame.locator(selector).first().fill(value, { timeout: 5_000 })
 }
 
 async function cardFrame(page: Page): Promise<Frame> {
@@ -134,46 +149,74 @@ async function cardFrame(page: Page): Promise<Frame> {
   }
   // Locator -> its frame: re-find the frame that owns a visible number field.
   for (const frame of page.frames())
-    if (
-      await frame
-        .locator(FIELD.number)
-        .first()
-        .isVisible()
-        .catch(() => false)
-    )
+    if (!frame.isDetached() && (await visibleIn(frame, FIELD.number)))
       return frame
   throw new Error("Stripe Checkout: card frame vanished")
 }
 
+async function findSubmit(
+  frames: Frame[],
+  timeoutMs: number
+): Promise<Locator | null> {
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    for (const f of frames)
+      if (await visibleIn(f, SUBMIT)) return f.locator(SUBMIT).first()
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  return null
+}
+
 export async function payWithCard(page: Page, cardNumber: string) {
   await expect(page).toHaveURL(/checkout\.stripe\.com/)
+  const step = stepTimer()
   const frame = await cardFrame(page)
-  await frame.locator(FIELD.number).first().fill(cardNumber)
-  await frame.locator(FIELD.expiry).first().fill("12 / 34")
-  await frame.locator(FIELD.cvc).first().fill("123")
-  // Name and postal code may live in the card frame or in another frame.
-  for (const f of page.frames()) {
+  step("card-frame")
+  const opts = { timeout: 10_000 }
+  await frame.locator(FIELD.number).first().fill(cardNumber, opts)
+  await frame.locator(FIELD.expiry).first().fill("12 / 34", opts)
+  await frame.locator(FIELD.cvc).first().fill("123", opts)
+  step("card-filled")
+  // Name and postal code live in the card frame (custom_checkout) or, on
+  // older layouts, on the main page. Only those two frames are touched, so a
+  // captcha or other third-party frame can never stall the payment.
+  const targets =
+    frame === page.mainFrame() ? [frame] : [frame, page.mainFrame()]
+  for (const f of targets) {
     await fillIn(f, FIELD.name, "Test Kunde")
     await fillIn(f, FIELD.postal, "10115")
   }
+  step("billing-filled")
   // Never opt in to Link (saving the card with a phone number). Stripe
   // pre-ticks it and then blocks payment until a phone number is entered.
-  for (const f of page.frames()) {
+  for (const f of targets) {
     const optIn = f
       .locator('input[name="linkOptIn"], #enableStripePass')
       .first()
-    if (await optIn.isChecked().catch(() => false)) {
-      await optIn.uncheck({ force: true })
+    const checked = await withTimeout(1_000, optIn.isChecked()).catch(
+      () => false
+    )
+    if (checked) {
+      await optIn
+        .uncheck({ force: true, timeout: 5_000 })
+        .catch((e: Error) =>
+          console.log(
+            `[stripe-step] link untick failed: ${e.message.split("\n")[0]}`
+          )
+        )
     }
   }
-  const submit = await findInFrames(page, SUBMIT, 10_000)
+  step("link-unticked")
+  const submit = await findSubmit(targets, 10_000)
   if (!submit) {
     await describeStripePage(page, "no-submit")
     throw new Error(
       "Stripe Checkout: pay button not found (see [stripe-page] log line)"
     )
   }
-  await submit.click()
+  step("submit-found")
+  await submit.click({ timeout: 10_000 })
+  step("submit-clicked")
   // Diagnostics only (no assertion: a declined card must stay on Stripe).
   const left = await page
     .waitForURL((u) => !u.hostname.endsWith("stripe.com"), { timeout: 20_000 })
@@ -208,13 +251,14 @@ export async function expectCardDeclined(page: Page) {
   const end = Date.now() + 30_000
   while (Date.now() < end) {
     for (const frame of page.frames()) {
-      const texts = await frame
-        .locator('[role="alert"]')
-        .allTextContents()
-        .catch(() => [] as string[])
+      if (frame.isDetached()) continue
+      const texts = await withTimeout(
+        2_000,
+        frame.locator('[role="alert"]').allTextContents()
+      ).catch(() => [] as string[])
       if (texts.some((t) => declined.test(t))) return
     }
-    await page.waitForTimeout(1_000)
+    await new Promise((r) => setTimeout(r, 1_000))
   }
   await describeStripePage(page, "no-decline-message")
   throw new Error("Stripe Checkout: no card-declined message shown")
