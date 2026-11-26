@@ -52,10 +52,10 @@ flowchart LR
 |---|---|---|
 | Technology stack | [ADR-0001](adr/ADR-0001-technology-stack.md) | **Approved 2026-11-26** |
 | Architecture style (modular monolith) | [ADR-0002](adr/ADR-0002-architecture-style.md) | **Approved 2026-11-26** |
-| AI usage budget (runtime Claude API cannot be free) | [stack evaluation §11](technology-stack-evaluation.md#11-questions-for-the-owner) | Open question |
-| Target markets and currency | [stack evaluation §11](technology-stack-evaluation.md#11-questions-for-the-owner) | Open question |
-| Customer accounts shared or per storefront | [blueprint §8](initial-system-blueprint.md#8-storefront-isolation) | Open question |
-| Free self-managed VM for the first live store | [stack evaluation §6](technology-stack-evaluation.md#6-cost-under-the-free-only-rule) | Open question |
+| AI usage budget (runtime Claude API cannot be free) | [stack evaluation §11](technology-stack-evaluation.md#11-questions-for-the-owner) | Decided: $0 until first revenue |
+| Target markets and currency | [stack evaluation §11](technology-stack-evaluation.md#11-questions-for-the-owner) | Decided: NL + DE, EUR |
+| Customer accounts shared or per storefront | [blueprint §8](initial-system-blueprint.md#8-storefront-isolation) | Decided: separate per store |
+| Free self-managed VM for the first live store | [stack evaluation §6](technology-stack-evaluation.md#6-cost-under-the-free-only-rule) | Decided: yes, with daily R2 backups |
 
 ## 4. Future capabilities
 

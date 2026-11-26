@@ -2,6 +2,7 @@
 
 Status: proposed
 Owner: CTO / Architect (AG-001-03)
+Note: stack and architecture style approved 2026-11-26 (ADR-0001, ADR-0002); this blueprint's details remain proposals.
 Topic: system-blueprint
 Prompt: PROMPT-001 §11 · Task: T-001-03 · Date: 2026-11-26
 
@@ -202,7 +203,7 @@ sequenceDiagram
 | Research candidates, scores and decisions | Prices and promotions (price lists per channel/region) |
 | AI runs, prompt versions, budgets | Copy, SEO text, images selection, translations |
 | Orders and payments (tagged with the sales channel) | Domain, theme, navigation, legal pages, email templates |
-| Customer records (scope per question 5 to the owner) | Ad accounts and campaigns, marketing schedules |
+| Customer records: stored once in the backend, but **scoped to one storefront** (decision 2026-11-26) | Ad accounts and campaigns, marketing schedules |
 | Analytics base data | Storefront-level KPIs and reports |
 
 ## 8. Storefront isolation
@@ -212,7 +213,7 @@ All storefronts belong to one business, so isolation is **logical**, not multi-t
 - Each storefront maps to exactly one Medusa **sales channel** and one **publishable API key**. The Store API only returns products, prices and carts for that channel.
 - The storefront app resolves the domain to a storefront record. An unknown domain gets a 404, never a default store.
 - Admin users see all storefronts. Integration keys (e.g. one ad account) are scoped to their storefront in the `advertising` module.
-- Customer accounts: either shared (one account across stores) or isolated per storefront. This is owner question 5 and must be decided before customer accounts are built.
+- Customer accounts: **separate per storefront** (decided 2026-11-26 on owner delegation). The same person registering in two stores gets two accounts, and a store never shows another store's customers or orders. The data model keeps a storefront reference on each customer, so linking accounts later stays possible. Medusa support for this is verification item V-11 in the stack evaluation.
 - Tests: every storefront config gets an automated smoke test (home, product, cart) so one store's change cannot silently break another.
 
 ## 9. Failure handling
@@ -274,7 +275,8 @@ flowchart LR
 
 ## 12. Open points
 
-- Customer account scope across storefronts (owner question 5).
+- First markets are the Netherlands and Germany, in EUR, with EU VAT and GDPR from day one (decided 2026-11-26). Tax handling and the GDPR data-subject processes still need a design.
+- AI budget is $0 until the first revenue, so research and evaluation need a rules/heuristics path that works without Claude.
 - Which suppliers, marketplaces and ad platforms come first; each needs an adapter design and a credential-handling review.
 - Approval thresholds (refund amount, daily ad spend, AI budget) need owner values.
 - Recovery time and data-loss targets for the single-VM phase.

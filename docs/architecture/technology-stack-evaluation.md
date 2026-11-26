@@ -2,11 +2,11 @@
 
 Status: authoritative
 Owner: CTO / Architect (AG-001-03)
-Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Owner questions 1, 2, 4 and 5 are still open.
+Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Questions 1, 2, 4 and 5 decided on owner delegation the same day (see §11).
 Topic: technology-stack
 Prompt: PROMPT-001 §7 · Task: T-001-03 · Date: 2026-11-26
 
-> **The recommended stack was approved by the owner on 2026-11-26 (PROMPT-001 §19 gates 1 and 2). Nothing is implemented yet.** Open owner questions are in [§11](#11-questions-for-the-owner). Items V-1 to V-10 are verified in a spike before the stack foundation is built.
+> **The recommended stack was approved by the owner on 2026-11-26 (PROMPT-001 §19 gates 1 and 2). Nothing is implemented yet.** The owner's delegated decisions on the open questions are in [§11](#11-questions-for-the-owner). Items V-1 to V-10 are verified in a spike before the stack foundation is built.
 
 ## Contents
 
@@ -540,6 +540,7 @@ These are statements based on training knowledge, or free-tier terms, that were 
 | V-8 | GitHub's 1-core Linux runner available for private repos on Free | Use standard 2-core runners within quota |
 | V-9 | Oracle Cloud sign-up terms (identity or card verification) and Always Free availability in the chosen region | Owner decides; alternative is paid hosting |
 | V-10 | Cloudflare Free plan terms for DNS, CDN and proxying a commercial store | Use the registrar's DNS; no CDN |
+| V-11 | Medusa customer accounts can be scoped per storefront (the same email registering separately in different stores) | Custom storefront-scoped customer link plus registration rules in the `storefront` module |
 
 ## 11. Questions for the owner
 
@@ -548,6 +549,18 @@ These are statements based on training knowledge, or free-tier terms, that were 
 3. **Framework coupling.** Do you accept building on Medusa (open source, MIT core) instead of rebuilding commerce basics, knowing upgrades follow its release cadence?
 4. **Free hosting trade-off.** Do you accept a self-managed Oracle Always Free VM for the first live store (free, but no SLA, reclamation risk and more ops), with paid hosting only when revenue justifies it?
 5. **Customer accounts across stores.** Should a shopper have one account across all storefronts, or should each storefront look fully independent?
+
+### Owner decisions on these questions (2026-11-26)
+
+The owner delegated questions 1, 2, 4 and 5 to the organisation ("you decide what you think is the best for it to get successful", 00:36 UTC, approvals thread). The decisions below were made within the free-only rule. Question 3 was answered by the owner directly on the approval card.
+
+| # | Decision |
+|---|---|
+| 1 | **AI budget stays at $0** (the `ai` gate is off) until the first store has revenue. Product evaluation must work with rules and heuristics; Claude is an optional add-on that improves it when a budget exists |
+| 2 | **First markets: Netherlands and Germany, EUR only.** EU VAT and GDPR apply from day one, and the data model stays ready for more countries and currencies. Hosting region: EU |
+| 3 | **Medusa approved** (approval card, 00:35 UTC) |
+| 4 | **The first live store may run on the free Oracle Cloud server**, with automated daily backups to Cloudflare R2 and a documented path to paid hosting once revenue covers it |
+| 5 | **Separate customer accounts per store.** Stores look independent to shoppers and privacy handling stays simpler; the data model stays open to linking accounts later (see V-11) |
 
 ## 12. Sources
 
