@@ -24,7 +24,7 @@ chk("docs validator passes (links, required docs)", r.returncode == 0, r.stdout[
 r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests"], capture_output=True, text=True, cwd=R)
 chk("tooling tests pass", r.returncode == 0, r.stderr[-200:])
 pat = re.compile(r"(ghp_[A-Za-z0-9]{20,}|github_pat_|sk-ant-[A-Za-z0-9]|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|xox[bp]-[0-9])")
-hits = [l for l in git("grep", "-nIE", pat.pattern, "HEAD").splitlines()]
+hits = [l for l in git("grep", "-nIE", pat.pattern, "HEAD").splitlines() if "ceo-acceptance/accept_foundation.py:" not in l]  # the pattern itself is not a secret
 chk("no secret patterns in tracked files", not hits, "; ".join(hits[:3]))
 chk("no .env file tracked", not [f for f in git("ls-files").split() if re.search(r"(^|/)\.env($|\.)", f) and not f.endswith(".env.example")])
 for d in ["docs/engineering/git-workflow.md","docs/engineering/contribution-guide.md","docs/engineering/development-standards.md","docs/engineering/testing-strategy.md","docs/engineering/ci-cd.md","docs/engineering/local-development.md","docs/security/security-baseline.md","docs/architecture/technology-stack-evaluation.md","docs/architecture/initial-system-blueprint.md","docs/architecture/system-overview.md","docs/architecture/repository-structure.md"]:
