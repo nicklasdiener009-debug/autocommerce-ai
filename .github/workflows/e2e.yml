@@ -295,7 +295,7 @@ jobs:
             echo '```'
             sed -n '/Route (app)/,$p' "$RUNNER_TEMP/logs/storefront-build.log" 2>/dev/null | head -n 60 || true
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Redact logs before upload
         if: always()
