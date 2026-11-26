@@ -115,7 +115,9 @@ So Medusa gives one registered account per email across all stores. This also le
 
 ## 3. Owner decisions raised
 
-These change an approved or delegated decision, so they go to the owner. The spike does not change them.
+These change an approved or delegated decision, so they went to the owner's approvals thread. The spike did not change them.
+
+**Outcome (2026-11-26 00:53 UTC):** decided in the approvals thread under the owner's delegation for stack questions (00:36 UTC); the owner may override. OD-1: option A (guest checkout only for the first stores; store-scoped accounts later), replacing D-014 #5. OD-2: option A (accept current Medusa releases; never set a Medusa licence key or enable Enterprise features; build our own audit log). The CEO records them in the decision register.
 
 **OD-1. Customer accounts per store (D-014 #5, V-11 FAIL).**
 
