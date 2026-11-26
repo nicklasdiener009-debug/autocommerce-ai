@@ -17,39 +17,58 @@ const CARD_CHOICES = [
 
 /** Prints what Stripe's page offers, so selector drift is diagnosable from the CI log. */
 async function describeStripePage(page: Page) {
-  const info = await page.evaluate(() => {
-    const visible = (el: Element) => {
-      const r = (el as HTMLElement).getBoundingClientRect()
-      return r.width > 0 && r.height > 0
-    }
-    const pick = (sel: string, f: (el: Element) => string) =>
-      Array.from(document.querySelectorAll(sel))
-        .filter(visible)
-        .map(f)
-        .slice(0, 60)
-    return {
-      url: location.href.replace(/#.*$/, "#…"),
-      inputs: pick(
-        "input, select",
-        (el) =>
-          `${el.tagName.toLowerCase()}#${el.id}[name=${el.getAttribute("name")}][type=${el.getAttribute("type")}]`
-      ),
-      testids: pick(
-        "[data-testid]",
-        (el) => el.getAttribute("data-testid") ?? ""
-      ),
-      buttons: pick("button", (el) =>
-        (el.textContent ?? "").trim().slice(0, 40)
-      ),
-      iframes: Array.from(document.querySelectorAll("iframe")).map(
-        (f) => (f.getAttribute("src") ?? "").split("?")[0]
-      ),
-    }
-  })
+  const info = await withTimeout(
+    5_000,
+    page.evaluate(() => {
+      const visible = (el: Element) => {
+        const r = (el as HTMLElement).getBoundingClientRect()
+        return r.width > 0 && r.height > 0
+      }
+      const pick = (sel: string, f: (el: Element) => string) =>
+        Array.from(document.querySelectorAll(sel))
+          .filter(visible)
+          .map(f)
+          .slice(0, 60)
+      return {
+        url: location.href.replace(/#.*$/, "#…"),
+        inputs: pick(
+          "input, select",
+          (el) =>
+            `${el.tagName.toLowerCase()}#${el.id}[name=${el.getAttribute("name")}][type=${el.getAttribute("type")}]`
+        ),
+        testids: pick(
+          "[data-testid]",
+          (el) => el.getAttribute("data-testid") ?? ""
+        ),
+        buttons: pick("button", (el) =>
+          (el.textContent ?? "").trim().slice(0, 40)
+        ),
+        iframes: Array.from(document.querySelectorAll("iframe")).map(
+          (f) => (f.getAttribute("src") ?? "").split("?")[0]
+        ),
+      }
+    })
+  ).catch((e: Error) => ({ error: e.message }))
   console.log(`[stripe-page] ${JSON.stringify(info)}`)
 }
 
+function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`timeout ${ms} ms`)), ms)
+    ),
+  ])
+}
+
 async function revealCardFields(page: Page) {
+  // Log what Stripe offers up front (bounded), so CI shows it even if a
+  // later step times out.
+  await page
+    .waitForLoadState("domcontentloaded", { timeout: 15_000 })
+    .catch(() => {})
+  await page.waitForTimeout(2_000)
+  await describeStripePage(page)
   const card = page.locator("#cardNumber")
   // Wait (bounded) for the card field or any card choice to render. Note:
   // isVisible() does not wait, and networkidle never settles on Stripe's page.
