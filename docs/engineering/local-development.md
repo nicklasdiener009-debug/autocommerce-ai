@@ -51,3 +51,6 @@ Runtime install, dependency install, database/queue containers, seed data, runni
 | Run checks | Run the checks |
 | Env/secrets | Environment and secrets |
 | Stack part | Pending stack approval (D-010) |
+
+## Change log
+- 2026-11-26 Claude Code workflow validation (T-001-06): no content change.
