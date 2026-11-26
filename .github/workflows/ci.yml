@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Lint workflows with actionlint (official docker image)
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 -color
 
   secrets:
     name: secrets
@@ -62,4 +62,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Scan full history for secrets with gitleaks (official docker image)
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 detect --source /repo --redact --verbose
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4@sha256:75bdb2b2f4db213cde0b8295f13a88d6b333091bbfbf3012a4e083d00d31caba detect --source /repo --redact --verbose
