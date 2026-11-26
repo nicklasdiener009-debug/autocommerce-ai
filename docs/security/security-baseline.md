@@ -77,7 +77,7 @@ Interim controls: PR-only process, owner merges, only the CEO pushes, to `claude
 - Dependencies: minimal, pinned, scanned (Dependabot now; language audit after stack approval); GitHub Actions pinned to SHAs as follow-up ([ci-cd](../engineering/ci-cd.md)).
 - Offboarding: revoke access and keys when a third party is dropped.
 
-## Platform security fundamentals (pending stack approval, D-010)
+## Platform security fundamentals (stack approved, D-010; controls specified per product prompt)
 Authentication and session design (owner approval required, per constitution), authorisation model, input validation and output encoding, CSRF/XSS/SQLi protections, rate limiting, security headers, dependency and container scanning, backup and recovery, environment separation, and tooling choices are specified after the stack decision ([options](../architecture/technology-stack-evaluation.md)).
 
 ## Incident response
@@ -104,3 +104,4 @@ Authentication and session design (owner approval required, per constitution), a
 
 ## Change log
 - 2026-11-26 PROMPT-001 CEO (review fixes): approval claim removed, CI state, D-011, gitleaks job, table fix (L-7).
+- 2026-11-26 CEO (PROMPT-001 close): platform-fundamentals heading updated for the approved stack; controls still to be specified per product prompt.

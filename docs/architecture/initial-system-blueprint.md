@@ -6,7 +6,7 @@ Note: stack and architecture style approved 2026-11-26 (ADR-0001, ADR-0002); thi
 Topic: system-blueprint
 Prompt: PROMPT-001 §11 · Task: T-001-03 · Date: 2026-11-26
 
-> **Proposal only. Nothing here is implemented or approved.** It assumes the stack recommended in [technology-stack-evaluation.md](technology-stack-evaluation.md) (awaiting owner approval). The architecture style is proposed in [ADR-0002](adr/ADR-0002-architecture-style.md). Material commitments need owner approval (PROMPT-001 §19 gate 2).
+> **Proposal. Only the stack ([ADR-0001](adr/ADR-0001-technology-stack.md), D-010) and the modular-monolith style ([ADR-0002](adr/ADR-0002-architecture-style.md), D-013) are approved.** Component details below are proposals, and none is implemented beyond the empty skeleton in `apps/`. Guest checkout only for first stores (D-016) overrides any per-store account design below. Material commitments need owner approval (PROMPT-001 §19 gate 2).
 
 ## Contents
 
@@ -280,3 +280,6 @@ flowchart LR
 - Which suppliers, marketplaces and ad platforms come first; each needs an adapter design and a credential-handling review.
 - Approval thresholds (refund amount, daily ad spend, AI budget) need owner values.
 - Recovery time and data-loss targets for the single-VM phase.
+
+## Change log
+- 2026-11-26 CEO (PROMPT-001 close): banner updated for D-010, D-013, D-016; no design change.

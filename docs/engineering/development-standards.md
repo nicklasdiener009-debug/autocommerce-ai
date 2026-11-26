@@ -3,7 +3,7 @@
 Status: proposed
 Owner: CTO role (stack-neutral rules by AG-001-02)
 
-Stack-neutral rules that apply to every change. Language- and framework-specific tooling is pending the stack decision.
+Stack-neutral rules that apply to every change, followed by the tooling for the approved stack (D-010).
 
 ## Principles
 1. Smallest sufficient change; no speculative features or abstractions.
@@ -66,3 +66,4 @@ Applies to the approved stack ([ADR-0001](../architecture/adr/ADR-0001-technolog
 
 ## Change log
 - 2026-11-26 T-001-07 (AG-001-07): replaced "Pending stack approval (D-010)" with the stack tooling for the approved stack.
+- 2026-11-26 CEO (PROMPT-001 close): intro updated; tooling section is no longer pending.
