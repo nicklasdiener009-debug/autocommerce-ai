@@ -115,7 +115,7 @@ pnpm --filter @autocommerce/storefront test     # Vitest: dictionaries, routing,
 ```
 - `NEXT_PUBLIC_MEDUSA_BACKEND_URL` and `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` are read only by server code, but Next.js inlines them at build time: set them before `next build`.
 - Without a reachable backend every page still renders and shows "shop not reachable" instead of data.
-- Cookies (`ac_cart`, `ac_locale`, `ac_order_<order_ref>`) are httpOnly and `Secure` in production builds; browsers accept `Secure` cookies on `http://localhost`.
+- Cookies (`ac_cart`, `ac_locale`, `ac_order_<order_ref>`, at most 5, indexed by `ac_orders`) are httpOnly and `Secure` in production builds; browsers accept `Secure` cookies on `http://localhost`.
 - UI strings live in `apps/storefront/i18n/{nl,de}.ts` (one shared type; a missing key fails `pnpm typecheck`). Placeholder images are `apps/storefront/public/demo/*.svg` (mug, t-shirt, tote-bag, notebook, water-bottle, cap, socks, poster); seed products reference them as `/demo/<name>.svg`.
 - With Cache Components, pages you navigated away from stay in the DOM hidden by React Activity. In Playwright use `getByRole` or `.filter({ visible: true })`.
 

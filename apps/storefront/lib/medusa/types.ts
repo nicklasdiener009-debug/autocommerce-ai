@@ -103,6 +103,7 @@ export type CheckoutErrorCode =
   | "unsupported_country"
   | "item_unavailable"
   | "no_shipping_method"
+  | "payment_pending"
 
 export interface CheckoutStartResponse {
   checkout_url: string

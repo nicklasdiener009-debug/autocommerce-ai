@@ -1,7 +1,7 @@
 // Server-side data access for pages and actions. All calls go to the standard
 // Medusa Store API or the two custom checkout routes (contract sections 3-7).
 import { localeTag, marketCountry, type Locale } from "@/i18n/config"
-import { storeFetch } from "./medusa/client"
+import { BackendUnavailableError, storeFetch } from "./medusa/client"
 import type {
   CheckoutStartResponse,
   CheckoutStatusResponse,
@@ -189,7 +189,21 @@ export async function getOrderStatus(
     `/store/ac/orders/${encodeURIComponent(orderRef)}/status`,
     { headers: { "x-ac-order-token": token } }
   )
-  return res.ok ? res.data : null
+  return statusResult(res.status, res.data)
+}
+
+/**
+ * Only a 404 means "no access" (unknown ref, missing or wrong token). A 429 or
+ * any other failure is temporary and must never hide a customer's order, so
+ * it raises BackendUnavailableError ("try again"). 5xx already raised.
+ */
+export function statusResult(
+  httpStatus: number,
+  data: CheckoutStatusResponse | null
+): CheckoutStatusResponse | null {
+  if (httpStatus === 404) return null
+  if (httpStatus >= 200 && httpStatus < 300 && data) return data
+  throw new BackendUnavailableError(httpStatus)
 }
 
 /** Product and variant titles in the current locale for the cart's lines. */

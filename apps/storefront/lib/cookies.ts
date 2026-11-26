@@ -48,3 +48,24 @@ export function orderCookieOptions() {
 export function localeCookieOptions() {
   return { ...baseCookieOptions(), maxAge: 60 * 60 * 24 * 365 }
 }
+
+/** Index of order refs with a token cookie, oldest first (S-03). */
+export const ORDER_INDEX_COOKIE = "ac_orders"
+export const MAX_ORDER_COOKIES = 5
+
+/**
+ * Add `ref` as the newest entry of the order index and return which refs
+ * fall out, so their `ac_order_<ref>` cookies can be deleted.
+ */
+export function rememberOrderRef(
+  index: string | undefined,
+  ref: string,
+  max = MAX_ORDER_COOKIES
+): { index: string; evict: string[] } {
+  const refs = (index ?? "")
+    .split(".")
+    .filter((entry) => isValidOrderRef(entry) && entry !== ref)
+  refs.push(ref)
+  const evict = refs.slice(0, Math.max(0, refs.length - max))
+  return { index: refs.slice(evict.length).join("."), evict }
+}

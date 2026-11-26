@@ -9,12 +9,14 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock("@/lib/actions", () => ({
+  forgetStaleCartAction: vi.fn(),
   startCheckoutAction: vi.fn(),
   addToCartAction: vi.fn(),
 }))
 
 import { CartContents } from "@/components/CartContents"
 import { CheckoutFormView } from "@/components/CheckoutForm"
+import { OrderStatusSection } from "@/components/OrderStatusSection"
 import { PaymentStatus } from "@/components/PaymentStatus"
 import { ProductGrid } from "@/components/ProductGrid"
 import { ProductPurchase } from "@/components/ProductPurchase"
@@ -259,5 +261,22 @@ describe("payment states", () => {
     )
     expect(html).toContain('data-poll-phase="polling"')
     expect(html).toContain(de.payment.pendingText)
+  })
+})
+
+describe("status temporarily unavailable (B-01)", () => {
+  it("offers a retry instead of hiding the order", () => {
+    const html = renderToStaticMarkup(
+      <OrderStatusSection
+        locale="nl"
+        dict={nl}
+        data={{ kind: "unavailable" }}
+        showOrderLink
+      />
+    )
+    expect(html).toContain('data-state="unavailable"')
+    expect(html).toContain(nl.payment.unavailableText)
+    expect(html).toContain('data-testid="status-retry"')
+    expect(html).not.toContain(nl.payment.noAccessTitle)
   })
 })

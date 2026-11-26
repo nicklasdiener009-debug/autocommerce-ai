@@ -127,6 +127,7 @@ export interface Dictionary {
       unsupported_country: string
       item_unavailable: string
       no_shipping_method: string
+      payment_pending: string
       generic: string
       backend_unavailable: string
     }
@@ -151,6 +152,8 @@ export interface Dictionary {
     canceledTitle: string
     canceledText: string
     noAccessTitle: string
+    unavailableTitle: string
+    unavailableText: string
     noAccessText: string
     backToCart: string
     backToShop: string
