@@ -1,0 +1,26 @@
+R-005 audit classes: PASS (01-environment-audit.md)
+R-006 owner actions: PASS (01-environment-audit.md)
+R-007 departments: PASS (03-organisation.md)
+R-008 CEO/CTO: PASS (03-organisation.md)
+R-009 routing: FAIL missing ['Simple'] (05-model-routing.md)
+R-010 brief fields: PASS (templates/agent-brief.md)
+R-012 13 sections: PASS (templates/completion-report.md)
+R-013 statuses: PASS (04-agent-lifecycle.md)
+R-014 constitution: PASS (02-constitution.md)
+R-016 decision cols: PASS (registers/decisions.md)
+R-018 authority: PASS (README.md)
+R-028 verification: PASS (procedures/verification.md)
+R-030 cost: PASS (05-model-routing.md)
+R-033 security: PASS (procedures/security.md)
+R-034 disagreement: PASS (02-constitution.md)
+R-035 recovery: PASS (procedures/failure-recovery.md)
+R-036 gate: PASS (procedures/verification.md)
+R-037 report A-K: PASS (templates/final-report.md)
+R-064 CLAUDE.md: PASS (templates/CLAUDE.md.template)
+R-017/R-015 exists: registers/agents.md: PASS
+R-017/R-015 exists: registers/contracts.md: PASS
+R-017/R-015 exists: registers/risks.md: PASS
+R-017/R-015 exists: registers/prompts.md: PASS
+R-017/R-015 exists: registers/architecture.md: PASS
+R-017/R-015 exists: registers/improvements.md: PASS
+R-017/R-015 exists: registers/tasks.md: PASS
