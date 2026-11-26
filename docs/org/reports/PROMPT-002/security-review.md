@@ -142,6 +142,25 @@ Passed: non-root images (`USER node`), multi-stage builds, no secrets in layers 
 - B-01 reproduction is reasoned from the code (limiter, shared caller IP, storefront mapping), not executed end to end. Not run: storefront and backend together, the E2E workflow (needs the owner's Stripe key; cloud sessions cannot reach `api.stripe.com`), container builds. S-01 reproduction is written from the config, not from a captured response.
 - Free tools only: `pnpm audit`, Node, manual review.
 
+## 7. Re-review of fixes (2026-11-26)
+| Finding | PR @ head | Result | Evidence |
+|---|---|---|---|
+| S-01 security headers | #15 @ `4777ab4` | **fixed** | `next.config.ts` `headers()` for `/:path*`; `next start` answered `/nl` with CSP `frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` |
+| B-01 storefront part | #15 @ `4777ab4` | **fixed** | `lib/store.ts` `statusResult`: only 404 is "no access"; 429 and other errors raise `BackendUnavailableError`, shown as "temporarily unavailable" with a retry button |
+| B-06 `payment_pending` | #15 @ `4777ab4` | **fixed** | code in `KNOWN_CODES` and `CheckoutErrorCode`, NL/DE strings (typed dictionaries, `tsc` passes) |
+| S-02 `line_id` validation | #15 @ `4777ab4` | **fixed** | `lib/ids.ts` `readId` pattern used for `variant_id` and `line_id` |
+| S-03 order cookies pile up | #15 @ `4777ab4` | **fixed** | index cookie `ac_orders`, at most 5 tokens, oldest deleted (`lib/cookies.ts` `rememberOrderRef`). Trade-off: the 6th-oldest order page then needs the e-mail route later |
+| S-04 POST without Origin | #15 @ `4777ab4` | **fixed** | `lib/same-origin.ts`: needs matching `Origin` or `Sec-Fetch-Site: same-origin`; checked locally, no headers gives 403, `Sec-Fetch-Site: same-origin` gives 303 |
+| D-01 storefront env | #19 @ `dd5fb3f` | **fixed** | storefront uses `./storefront.env` (public values only) |
+| D-02 digest pins | #19 @ `dd5fb3f` | **fixed** | node, caddy, postgres, redis pinned by multi-arch digest |
+| D-03 Redis password | #19 @ `dd5fb3f` | **fixed, with new Low D-04** | `--requirepass` from Compose secret `redis_password`; health check authenticates |
+| B-01 backend part, B-02 to B-05 | #16 @ `d2ccdd0` | **not fixed yet** | head only merged `main` (dump.rdb removal); no change to `src/` since `428d259` |
+
+Storefront checks on `4777ab4`: `vitest run` 77 tests passed, `pnpm run typecheck` passed, `next build` passed (Node 22 locally).
+
+**D-04 (Low, new in #19): Redis now runs as root inside its container.** `docker-compose.staging.yml` replaces the image entrypoint with `sh -c`, which skips the official image's `docker-entrypoint.sh`. That script is what drops privileges to the `redis` user. The password is also visible in the process arguments (`ps` on the host). Fix: keep the entrypoint and run `exec docker-entrypoint.sh redis-server --requirepass "$(cat /run/secrets/redis_password)" ...`, or write the `requirepass` line into a config file read at start. Internal network only, so not blocking.
+
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-05: round 1 (storefront #15, E2E #13, Docker/staging #12).
 - 2026-11-26 PROMPT-002 AG-002-05: backend #16 reviewed (B-01 to B-07), verdict and fix list updated.
+- 2026-11-26 PROMPT-002 AG-002-05: re-review of #15 `4777ab4` (6 fixed) and #19 `dd5fb3f` (3 fixed, new Low D-04); #16 fixes pending.
