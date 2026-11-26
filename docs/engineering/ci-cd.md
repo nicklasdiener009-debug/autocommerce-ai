@@ -79,7 +79,7 @@ No deploy exists. When the stack is approved: build once, promote the same artef
 
 Without the secret (forks; before the owner added it) the `e2e` job is **skipped** and the gate posts a notice; a skipped job never counts as passed. The Stripe key is given only to the steps that need it (Stripe CLI, migrate/seed, backend start), never to the whole job, so dependency install scripts never see it. JWT, cookie and CI admin secrets are random per run and masked. Pull requests from forks get no secrets (GitHub default), so their Stripe job skips.
 
-Free minutes: see [performance-baseline](../operations/performance-baseline.md#actions-minutes) (GUESS until the first run).
+Free minutes: see [performance-baseline](../operations/performance-baseline.md#actions-minutes) (measured: about 10 billed minutes per E2E run).
 
 ## Coverage
 | Requirement | Heading |
@@ -97,5 +97,5 @@ Free minutes: see [performance-baseline](../operations/performance-baseline.md#a
 - 2026-11-26 PROMPT-001 CEO (review fixes): CI state after first run; action versions; secrets job.
 - 2026-11-26 PROMPT-001 CEO: actionlint and gitleaks images pinned by digest.
 - 2026-11-26 CEO: actions bumped to current majors (PRs #2-#5) and pinned to commit SHAs (A-005, A-008).
-- 2026-11-26 T-002-03 (AG-002-03): E2E workflow (integration tests, Stripe-gated Playwright), stage table.
+- 2026-11-26 T-002-03 (AG-002-03): E2E workflow (integration tests, Stripe-gated Playwright), stage table; measured E2E minutes.
 - 2026-11-26 T-001-07 (AG-001-07): stack CI (`stack-ci.yml`), stage table, triggers and path filters, npm Dependabot, free-minutes budget.

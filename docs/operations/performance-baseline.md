@@ -20,25 +20,45 @@ The first measured numbers for the PROMPT-002 shopping journey. **All numbers ar
 Each sample is one JSON line in `apps/storefront/e2e/results/perf.jsonl`; the workflow prints min/p50/p95/max per metric (`e2e/ci/perf-summary.mjs`) in the job summary and uploads the raw file in the `e2e-results` artifact (7 days).
 
 ## Baseline values
-State on 2026-11-26: **not measured yet.** The suite and workflow exist, but the backend (T-002-01) and storefront (T-002-02) they exercise have not landed on `main`, so no E2E run has produced numbers. Values below are filled from the first green E2E run on `main` and linked to that run; until then every cell is pending. A locally observed number (cloud container, x86, not CI): the PROMPT-001 skeleton backend became healthy about 4.1 s after `medusa start` (Medusa reported ready in 2.3 s), with no custom modules; on the CI runner the same skeleton took 5,225 ms (run 45826218398). Neither is a baseline.
+Measured in E2E run [45880990616](https://github.com/nicklasdiener009-debug/autocommerce-ai/actions/runs/45880990616) on 2026-11-26 (PR #13 head `d616d18`: `main` with the backend and storefront merged, plus this suite). 17 of 17 tests passed, with real Stripe TEST mode. The run before it ([45879860157](https://github.com/nicklasdiener009-debug/autocommerce-ai/actions/runs/45879860157), head `59600ec`) passed 17 of 17 too, with a backend startup of 3,754 ms. Samples are few (n = 5 or 10), so p95 is close to the maximum.
 
-| Metric | p50 ms | p95 ms | Run |
+| Metric | n | p50 ms | p95 ms |
 |---|---|---|---|
-| Catalogue list | pending | pending | pending |
-| Product by handle | pending | pending | pending |
-| Cart create | pending | pending | pending |
-| Cart add line | pending | pending | pending |
-| Checkout start (incl. Stripe API) | pending | pending | pending |
-| Checkout submit to Stripe page | pending | pending | pending |
-| Storefront TTFB `/nl` | pending | pending | pending |
-| Backend startup to healthy | pending | n/a | pending |
-| Storefront `.next/static` size | pending (KB) | n/a | pending |
+| Catalogue list | 10 | 33.0 | 56.6 |
+| Product by handle | 10 | 26.8 | 76.1 |
+| Cart create | 10 | 56.4 | 91.7 |
+| Cart add line | 10 | 107.6 | 122.9 |
+| Checkout start (incl. Stripe API) | 5 | 314.9 | 341.1 |
+| Checkout submit to Stripe page, NL | 1 | 5,016 | n/a |
+| Checkout submit to Stripe page, DE | 1 | 4,289 | n/a |
+| Storefront TTFB `/nl` | 5 | 2.4 | 3.3 |
+| Storefront TTFB `/de` | 5 | 2.7 | 12.5 |
+| Storefront TTFB product page | 5 | 2.6 | 3.3 |
+| Storefront load `/nl` | 5 | 151.2 | 179.8 |
+| Storefront load product page | 5 | 136.9 | 174.1 |
+| Backend startup to healthy | 1 | 3,108 | n/a |
+| Storefront `.next/static` size | 1 | 744 KB | n/a |
+
+Reading the numbers:
+- TTFB is tiny because the pages are partially prerendered (Next.js `cacheComponents`). The static shell is served at once and the catalogue data streams in afterwards, so "load" is the better user-facing number.
+- Checkout submit to Stripe page is a browser measurement. It includes the backend start call (about 315 ms), the redirect and loading Stripe's hosted page from the internet, so most of it is Stripe's page weight, not ours.
+- `/` (2.7 ms TTFB, 36 ms load) is the market chooser, not a shop page.
 
 ## Actions minutes
-The private repo on GitHub Free has about 2,000 Linux minutes a month ([ci-cd](../engineering/ci-cd.md)). **GUESS** until the first run: the `e2e` job takes 10 to 15 minutes (install, Playwright Chromium, two builds, 17 tests with real Stripe pages), `backend-integration` 3 to 5, `stripe-gate` under 1. The job summary prints the measured `e2e` wall time; this section is updated with it. At about 20 minutes per triggering push, 40 to 60 pushes touching `apps/**` per month fit in the quota next to the other workflows.
+The private repo on GitHub Free has about 2,000 Linux minutes a month ([ci-cd](../engineering/ci-cd.md)). Measured from the job timestamps of run [45880990616](https://github.com/nicklasdiener009-debug/autocommerce-ai/actions/runs/45880990616). GitHub bills each job rounded up to the whole minute.
+
+| Job | Wall time | Billed minutes |
+|---|---|---|
+| `e2e` | 5 min 40 s (Playwright 3.5 min of it) | 6 |
+| `backend-integration` (runs in parallel) | 2 min 20 s | 3 |
+| `stripe-gate` | 2 s | 1 |
+| **E2E workflow total** | about 6 min elapsed | **10** |
+
+Run 45879860157 used 7 + 3 + 1 = 11 billed minutes. A push that touches `apps/**` also starts CI and Stack CI (together about 3 to 4 billed minutes), so it costs about 14 minutes in all. That allows about 140 such pushes a month inside the quota, before the minutes other workflows use.
 
 ## When to re-measure
-After the first green E2E run on `main`, then whenever a PR changes Medusa, Next.js, the seed or the checkout path. A p95 regression above 50 % against this table gets a task (not a CI failure: shared runners vary too much for hard thresholds).
+Whenever a PR changes Medusa, Next.js, the seed or the checkout path. A p95 regression above 50 % against this table gets a task (not a CI failure: shared runners vary too much for hard thresholds).
 
 ## Change log
 - 2026-11-26 T-002-03 (AG-002-03): created; method and pending table.
+- 2026-11-26 T-002-03 (AG-002-03): first measured values and Actions minutes from E2E run 45880990616.
