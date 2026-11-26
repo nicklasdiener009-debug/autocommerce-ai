@@ -43,6 +43,20 @@ Interim controls: PR-only process, owner or CEO merges under D-019 (green CI, re
 - Support access, export and deletion requests (GDPR-style); retention schedule; data processing agreements with processors. Legal/compliance questions escalate to the owner.
 - Access to PII is role-based, logged and reviewed.
 
+### PROMPT-002 guest checkout: personal data inventory (test store)
+This describes the test-only first shopping journey ([contract](../architecture/first-shopping-journey.md)). It is a technical record, not a GDPR compliance claim; privacy policy, retention period and processor agreements need owner and professional review ([market-and-checkout-rules.md](../architecture/market-and-checkout-rules.md)).
+
+| Data | Why | Where stored | Who can access | Protection | Retention |
+|---|---|---|---|---|---|
+| Email | Order contact; Stripe receipt | Medusa Postgres (cart, order); Stripe (`customer_email`, processor) | Admin users; Stripe account owner | Store API never returns completed carts; guest order view masks it (`a***@example.com`); not logged | UNRESOLVED (owner) |
+| First and last name, address line(s), postal code, city, country | Delivery address (test only, nothing is shipped) | Medusa Postgres | Admin users | Same as email; guest order view shows name, city, country only | UNRESOLVED (owner) |
+| Order-access token | Guest order lookup | Browser httpOnly cookie (token); `order_access` table (SHA-256 hash only) | Nobody can read the token from the server | Constant-time compare, same 404 for every failure, failed lookups rate-limited | 30-day cookie; table row kept with the order |
+| Cart ID | Cart continuity | httpOnly cookie `ac_cart`; never in URLs | Storefront server | Opaque Medusa ID | 30-day cookie |
+| Card data | Payment | Stripe only (hosted Checkout) | Stripe | Never touches our servers | Stripe's policy |
+| Stripe webhook payloads (contain email/address) | Payment verification | Redis job data while queued | Backend process | Not logged; failed jobs removed (`removeOnFail`, finding B-02) | Minutes; UNRESOLVED for completed jobs (check Medusa defaults before staging) |
+
+Not collected: phone, date of birth, account password, IP-based location. Logs carry Stripe event ID, event type, payment session ID and `order_ref` only.
+
 ## Orders (platform)
 - Order state changes only through the defined state machine; every change audit-logged with actor (human, service or agent) and reason.
 - Server-side price, stock and discount validation; never trust client-provided totals.
@@ -107,3 +121,4 @@ Authentication and session design (owner approval required, per constitution), a
 - 2026-11-26 CEO (PROMPT-001 close): platform-fundamentals heading updated for the approved stack; controls still to be specified per product prompt.
 - 2026-11-26 CEO: interim controls updated for D-019.
 - 2026-11-26 CEO: GitHub Actions now pinned to commit SHAs (A-005).
+- 2026-11-26 PROMPT-002 CEO: guest checkout personal data inventory (R-052).

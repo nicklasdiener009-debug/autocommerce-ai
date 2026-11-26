@@ -134,7 +134,8 @@ Add to `apps/backend/.env` (names in `.env.example`; never commit values):
 | `STRIPE_TEST_SECRET_KEY` | Stripe TEST secret key (`sk_test_...`). Optional for browsing; required to start checkout. In CI it comes from the Actions secret of the same name |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` printed by `stripe listen` (see below). Without it every webhook is answered `400` |
 | `STOREFRONT_URL` | `http://localhost:8000`, used for the Stripe success and cancel URLs |
-| `STATUS_RATE_LIMIT` | Optional. Order status requests per minute per client IP (default 120) |
+| `STATUS_RATE_LIMIT` | Optional. Failed order status lookups per minute per client IP before `429` (default 30) |
+| `START_RATE_LIMIT` | Optional. Checkout start calls per minute per cart before `429` (default 10) |
 
 ### Seed and reset
 ```
@@ -160,8 +161,12 @@ pnpm --filter @autocommerce/backend test:integration:http
 ```
 The runner creates its own temporary database (the DB user needs `CREATEDB`). The tests start a local Stripe **fixture** server on port `12111 + JEST_WORKER_ID` and set fixture-only environment values (`integration-tests/helpers.ts`); `STRIPE_FIXTURE_API_URL` is honoured only when `NODE_ENV=test` and only for localhost. CI command: the same, with Postgres and Redis service containers.
 
-### Order status rate limit
-`GET /store/ac/orders/:order_ref/status` uses a simple in-process fixed-window limiter (contract section 7). Counters are per process and reset on restart. Behind a reverse proxy `req.ip` is the proxy's address unless trust-proxy is configured, and the storefront calls the route server-side, so all its visitors share the storefront server's bucket; the default of 120 per minute leaves room for that in this slice.
+### Rate limits
+Both limits are simple in-process fixed windows (contract section 7); counters are per process and reset on restart. Over the limit the answer is `429 { code: "rate_limited" }`.
+- `GET /store/ac/orders/:order_ref/status` counts only **failed** lookups (unknown ref, missing or wrong token) per client IP, so a valid token is never throttled. This matters because the storefront calls the route server-side: behind it every visitor has the storefront server's IP.
+- `POST /store/ac/checkout/:cart_id/start` is limited per cart, since each call may create a Stripe Checkout Session.
+
+Other hardening from the security review: failed event-bus jobs are removed from Redis (`removeOnFail`), so a webhook payload does not stay there after its last retry; the order access token is rotated only after the start call reused or created its session; each amount update of a payment session gets its own Stripe idempotency key.
 
 ### Health
 `GET /health` returns `200 OK` when the HTTP server is up (Medusa built-in, no auth, no database check). Use it for process liveness only.
@@ -180,3 +185,4 @@ The runner creates its own temporary database (the DB user needs `CREATEDB`). Th
 - 2026-11-26 T-002-02 (AG-002-02): storefront section (env, commands, cookies, dictionaries, placeholder images, Activity note).
 - 2026-11-26 T-001-07 (AG-001-07): stack setup for the approved stack (D-010): prerequisites, install, services, backend config and migration, running apps, worker mode, checks, troubleshooting. Commands verified from a fresh clone.
 - 2026-11-26 PROMPT-002 AG-002-01: first shopping journey backend: Stripe env names, seed and reset, local webhook testing with signed fixtures, integration tests, status rate limit, health.
+- 2026-11-26 PROMPT-002 AG-002-01: security review B-01..B-05: rate limits (failed status lookups, per-cart start), `removeOnFail`, token rotation order.

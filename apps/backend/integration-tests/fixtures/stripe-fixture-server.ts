@@ -59,6 +59,8 @@ export class StripeFixtureServer {
     { id: string; object: "payment_intent"; status: string }
   >()
   readonly calls: FixtureCall[] = []
+  /** Number of upcoming Checkout Session creates to reject with a 400. */
+  failCreates = 0
   private readonly idempotent = new Map<string, string>()
   private server?: http.Server
 
@@ -80,6 +82,7 @@ export class StripeFixtureServer {
     this.paymentIntents.clear()
     this.calls.length = 0
     this.idempotent.clear()
+    this.failCreates = 0
   }
 
   /** Simulates the customer paying on the hosted page. */
@@ -176,6 +179,10 @@ export class StripeFixtureServer {
       const expand = [...asList(q.expand), ...asList(b.expand)].map(String)
 
       if (req.method === "POST" && url.pathname === "/v1/checkout/sessions") {
+        if (this.failCreates > 0) {
+          this.failCreates -= 1
+          return this.error(res, 400, "fixture: create rejected")
+        }
         if (idempotencyKey && this.idempotent.has(idempotencyKey)) {
           return this.send(
             res,

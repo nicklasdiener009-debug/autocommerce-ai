@@ -488,7 +488,7 @@ medusaIntegrationTestRunner({
           fields: ["inventory_items.inventory_item_id"],
           filters: { sku: "DEMO-MUG-STD" },
         })
-        const itemId = data[0].inventory_items[0].inventory_item_id
+        const itemId = (data[0] as any).inventory_items[0].inventory_item_id
         await inventory.updateInventoryLevels([
           {
             inventory_item_id: itemId,
@@ -580,6 +580,49 @@ medusaIntegrationTestRunner({
             (await currentSession(cartId)).data.checkout_session_id
           ).amount_total
         ).toBe(2590 + 1700)
+      })
+
+      it("a failed start leaves the previous token valid (B-03)", async () => {
+        const cartId = await readyCart()
+        const first = await start(cartId)
+        expect(first.status).toBe(200)
+        // Cart change: the old Checkout Session is expired and its Medusa
+        // session deleted, so the next start must create a new one.
+        await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-CAP-STD"),
+          quantity: 1,
+        })
+        stripe.failCreates = 1
+        const failed = await start(cartId)
+        expect(failed.status).toBeGreaterThanOrEqual(400)
+        expect(failed.data.access_token).toBeUndefined()
+        const still = await status(
+          first.data.order_ref,
+          first.data.access_token
+        )
+        expect(still.status).toBe(200)
+
+        const second = await start(cartId)
+        expect(second.status).toBe(200)
+        expect(second.data.order_ref).toBe(first.data.order_ref)
+        expect(
+          (await status(first.data.order_ref, first.data.access_token)).status
+        ).toBe(404)
+        expect(
+          (await status(second.data.order_ref, second.data.access_token)).status
+        ).toBe(200)
+      })
+
+      it("throttles start per cart: the 11th call in a minute is 429 (B-04)", async () => {
+        const cartId = await readyCart()
+        for (let i = 0; i < 10; i++) {
+          expect((await start(cartId)).status).toBe(200)
+        }
+        const over = await start(cartId)
+        expect(over.status).toBe(429)
+        expect(over.data.code).toBe("rate_limited")
+        // Another cart is not affected.
+        expect((await start(await readyCart())).status).toBe(200)
       })
 
       it("refuses to replace a session that Stripe already shows as paid", async () => {
@@ -832,6 +875,26 @@ medusaIntegrationTestRunner({
           quantity: 1,
         })
         expect(items.status).toBe(404)
+      })
+
+      // Keep this test last: the status limiter is per process and per IP,
+      // so later failed lookups in the same minute would get 429.
+      it("limits only failed lookups per IP; a valid token is never throttled (B-01)", async () => {
+        const s = await startedCart()
+        const limit = 30
+        const results: number[] = []
+        for (let i = 0; i <= limit; i++) {
+          results.push((await status(s.orderRef, "x".repeat(43))).status)
+        }
+        // Earlier tests may already have used part of this minute's budget.
+        const first429 = results.indexOf(429)
+        expect(first429).toBeGreaterThan(0)
+        expect(results.slice(0, first429).every((c) => c === 404)).toBe(true)
+        expect(results.slice(first429).every((c) => c === 429)).toBe(true)
+        for (let i = 0; i < limit + 5; i++) {
+          const ok = await status(s.orderRef, s.token)
+          expect(ok.status).toBe(200)
+        }
       })
     })
   },

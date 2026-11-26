@@ -136,8 +136,11 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     locale: "nl" | "de"
     email?: string
     cents: number
+    /** 0 on initiatePayment, +1 on every updatePayment (B-05). */
+    revision?: number
   }): Promise<CheckoutSessionData> {
     const { sessionId, orderRef, locale, email, cents } = input
+    const revision = input.revision ?? 0
     const expiresAt =
       Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60
     const base = this.storefrontUrl()
@@ -172,7 +175,14 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
         cancel_url: `${base}/${locale}/checkout/cancelled?${query}`,
         expires_at: expiresAt,
       },
-      { idempotencyKey: `ac-checkout:${sessionId}:${cents}` }
+      {
+        // Session ID + amount (contract); updates add the revision so an
+        // amount going A -> B -> A never replays the first, expired session.
+        idempotencyKey:
+          revision > 0
+            ? `ac-checkout:${sessionId}:${cents}:r${revision}`
+            : `ac-checkout:${sessionId}:${cents}`,
+      }
     )
 
     if (!session.url || session.livemode !== false) {
@@ -452,14 +462,16 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
         "Invalid session data"
       )
     }
+    const revision = (Number(data.revision) || 0) + 1
     const sessionData = await this.createCheckoutSession({
       sessionId: String(data.session_id),
       orderRef: String(data.order_ref),
       locale,
       cents,
+      revision,
     })
     return {
-      data: { ...data, ...sessionData },
+      data: { ...data, ...sessionData, revision },
       status: PaymentSessionStatus.PENDING,
     }
   }
