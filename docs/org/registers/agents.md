@@ -9,10 +9,14 @@ Owner: CEO
 | AG-000-01 | QA/Tools developer | Claude Code CLI headless, worktree /home/user/wt/T-000-01 | sonnet | T-000-01 | CLOSED | run 1: $0.1819, 42.1 s, 7,373 out tok; rev 1: $0.2778, 28.4 s (CLI-reported, list price) | 1 | ACCEPTED after 1 revision |
 | AG-000-02 | Independent reviewer | Subagent (Agent tool), read-only | haiku | Review T-000-01 | CLOSED | 58,308 tokens, 49.2 s; cost n/a | 0 | Found 1 major + 4 minor defects, all reproduced by CEO |
 | CEO-001 | CEO | Project thread session (PROMPT-001) | claude-opus-5-5 | PROMPT-001 | ACTIVE | n/a | – | – |
-| AG-001-01 | Claude Code Engineer (org migration + docs validator) | Claude Code CLI headless, worktree /home/user/wt/T-001-01 | sonnet | T-001-01 | CLOSED | run 1: $0.13, 19 s, blocked (git calls needed approval, nothing written); run 2: $0.55, 154 s, 23,699 out tok (CLI-reported) | 1 re-dispatch | ACCEPTED (CEO verified 32 sha256 matches, 49 tests pass) |
+| AG-001-01 | Claude Code Engineer (org migration + docs validator) | Claude Code CLI headless, worktree /home/user/wt/T-001-01 | sonnet | T-001-01 | CLOSED | run 1: $0.13, 19 s, blocked (git calls needed approval, nothing written); run 2: $0.55, 154 s, 23,699 out tok; rev 1 (--resume): $0.71, 44 s (CLI-reported) | 1 re-dispatch + 1 revision | ACCEPTED (CEO verified 32 sha256 matches; 58 tests pass) |
 | AG-001-02 | GitHub/DevOps + Claude Code Engineer (eng docs, CLAUDE.md, CI) | Claude Code CLI headless, worktree /home/user/wt/T-001-02 | sonnet | T-001-02 | CLOSED | $0.57, 179 s, 26,273 out tok (CLI-reported) | 0 | COMPLETED, awaiting independent review (git commit done by CEO) |
-| AG-001-03 | CTO / Architect (stack evaluation, blueprint) | Project thread "Evaluate the AutoCommerce technology stack" | thread default model (coordinator did not set one) | T-001-03 | ACTIVE | n/a | – | – |
+| AG-001-03 | CTO / Architect (stack evaluation, blueprint) | Project thread "Evaluate the AutoCommerce technology stack" | thread default model (coordinator did not set one) | T-001-03 | ACTIVE | n/a | 0 | Delivered 7 docs; owner approved D-010/D-013 |
+| AG-001-04 | Security engineer (independent review) | Project thread "Review AutoCommerce foundation security" | thread default model | T-001-04 | CLOSED | n/a | 0 | 0 critical, 0 high, 3 medium, 9 low; CEO fixed or recorded all |
+| AG-001-05 | Independent reviewer | Subagent (Agent tool), read-only | opus (implementers were sonnet) | T-001-05 | CLOSED | 127,013 tokens, 251 s; cost n/a | 0 | ACCEPT WITH MINOR FOLLOW-UP, 17 findings, CEO reproduced F-02, F-06, F-10..F-14 by reading/tests |
+| AG-001-06 | Claude Code workflow validation | Claude Code CLI headless, worktree /home/user/wt/T-001-06 | haiku | T-001-06 | CLOSED | $0.011, 27 s, 4,961 out tok (CLI-reported) | 0 | 8 of 8 steps evidenced; found the 13 vs 14 report-item inconsistency |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 agents.
+- 2026-11-26 PROMPT-001 CEO: added AG-001-04..06, AG-001-01 revision.

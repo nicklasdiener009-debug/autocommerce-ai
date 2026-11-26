@@ -3,7 +3,7 @@
 Status: authoritative
 Owner: CEO
 
-Trigger: the owner presses UPDATE STATUS on a prompt checklist artifact. The page (1) writes a request document `reconcile_requests/<timestamp>` to the checklist db, and (2) fires the scheduled task trig_01943uxKNkDFXBjQt7dAMeSN ("AutoCommerce UPDATE STATUS reconciliation") through the Claude Code Remote connector with the Prompt ID as text. The task wakes the CEO session of that prompt. If the connector call is unavailable to the viewer, the page says so and the request document stays queued; the CEO processes queued requests at its next turn, and the owner can also type "update status" in the thread.
+Trigger: the owner presses UPDATE STATUS on a prompt checklist artifact. The page (1) writes a request document `reconcile_requests/<timestamp>` to the checklist db, and (2) fires that prompt's scheduled task (PROMPT-000: trig_01943uxKNkDFXBjQt7dAMeSN; PROMPT-001: trig_01Vwg3H7TEaNNLXVgS4Lsdx4, see the design change below) through the Claude Code Remote connector with the Prompt ID as text. The task wakes the CEO session of that prompt. If the connector call is unavailable to the viewer, the page says so and the request document stays queued; the CEO processes queued requests at its next turn, and the owner can also type "update status" in the thread.
 
 The page never changes statuses by itself. Only this procedure does.
 
@@ -36,3 +36,4 @@ No scheduled polling. Reconciliation runs on: owner button, owner message, agent
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: PROMPT-001 design change section (A-006).
+- 2026-11-26 PROMPT-001 CEO (review fixes): trigger sentence points to per-prompt tasks (F-04).

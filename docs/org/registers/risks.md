@@ -9,13 +9,13 @@ Owner: CEO
 | R-002 | Limitation | Subagents share one container filesystem; path limits are instruction-enforced | An agent could edit outside its scope | Separate worktrees + CEO diff check per task | ACCEPTED |
 | R-003 | Limitation | Dollar cost per subagent not reported; CLI JSON reports cost | Cost tracking partial | Record what tools report, n/a otherwise | ACCEPTED |
 | R-004 | Dependency | UPDATE STATUS button needs the viewer's Claude Code Remote connector with fire_trigger | Button may fall back to queued request | Fallback queue + "update status" message | OPEN – verify on owner's device |
-| R-005 | Limitation | Container is ephemeral | Local worktrees lost | Copy deliverables to /mnt/project-files before closing agents | ACCEPTED |
+| R-005 | Limitation | Container is ephemeral | Local worktrees lost | Commit and push deliverables (or copy to /mnt/project-files for non-repo files) before closing agents | ACCEPTED |
 
 ## PROMPT-001 risks (likelihood/impact: L/M/H)
 | ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
 |---|---|---|---|---|---|---|
 | R-006 | main is not technically protected (D-011); a mistaken push or merge with red CI is possible | M | M | Agents push only to claude/* and task/*; CLAUDE.md forbids main; owner merges only with green CI; CODEOWNERS | CEO | ACCEPTED (owner, D-011) |
-| R-007 | No GitHub secret scanning / push protection on a private Free repo | M | H | .gitignore for env/key files, reviewer secret check, CEO grep scan before each PR; consider a free CLI scanner in CI (improvement A-004) | CEO | OPEN |
+| R-007 | No GitHub secret scanning / push protection on a private Free repo | L | H | gitleaks CI job over full history, .gitignore for env/key files, .claude/settings.json deny rules, reviewer check | CEO | MITIGATED |
 | R-008 | GitHub settings cannot be read or changed from the Claude session (proxy blocks settings API) | H | L | Owner applies settings from documented tables; CEO verifies behaviour | Owner | ACCEPTED |
 | R-009 | Stack decision pending delays CI, dev env and required checks | M | M | Stack-neutral work proceeds; evaluation in its own thread | Owner | OPEN |
 | R-010 | Claude Code CLI agents are blocked by permission prompts in headless mode (compound shell commands) | H | L | Briefs require single commands; CEO runs git for agents | CEO | MITIGATED |
@@ -24,3 +24,4 @@ Owner: CEO
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 risks with likelihood, impact and owner columns.
+- 2026-11-26 PROMPT-001 CEO (review fixes): R-005 mitigation updated for the repo (F-04).

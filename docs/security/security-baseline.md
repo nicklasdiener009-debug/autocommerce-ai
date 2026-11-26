@@ -1,7 +1,7 @@
 # Security baseline
 
 Status: proposed
-Owner: GitHub/DevOps (AG-001-02), approved by the owner
+Owner: GitHub/DevOps (AG-001-02); owner approval pending (merge of PR #1)
 
 Minimum security rules for the repository, for AI agents, and for the future commerce platform. Builds on the [constitution](../org/02-constitution.md) and [permissions procedure](../org/procedures/security.md). Rules marked **platform** apply once product code exists and the stack is approved; they are requirements, not claims about running software.
 
@@ -10,14 +10,16 @@ Verified by the CEO on 2026-11-26. Repository private, GitHub Free.
 
 | Control | State | Owner decision |
 |---|---|---|
-| Branch protection / rulesets | **Not available** (API 403: requires Pro or public) | Choose Pro or public; plan in [git workflow](../engineering/git-workflow.md#branch-protection-plan) |
+| Branch protection / rulesets | **Not available** (API 403: requires Pro or public) | Decided D-011: stay Free + private (free options only); plan kept in [git workflow](../engineering/git-workflow.md#branch-protection-plan) |
 | Secret scanning, push protection | **Not available on current plan** (needs paid GitHub Secret Protection for private repos) | Owner decision; free for public repos |
 | Code scanning (CodeQL) | **Not available on current plan** (needs paid GitHub Code Security for private repos) | Owner decision |
 | Dependabot alerts | Available on Free; to be enabled in settings by the owner | Enable |
 | Dependabot version updates | Configured for `github-actions`, weekly ([dependabot.yml](../../.github/dependabot.yml)); not yet run | None |
-| CI | Defined, **not yet run** ([ci-cd](../engineering/ci-cd.md)) | None |
+| CI | Runs on every PR; first run 2026-11-26 on PR #1 ([ci-cd](../engineering/ci-cd.md)) | None |
 | CODEOWNERS | File present; enforcement needs branch protection | See above |
-Interim controls: PR-only process, owner merges, agents push only to `claude/*` or `task/*`, no force push, `.gitignore` excludes `.env*` and keys, PR checklist asks for no secrets, CI uses read-only token. Until secret scanning exists, reviewers check diffs manually for secrets, and agents must not paste credentials anywhere.
+| Secret scanning substitute | `secrets` CI job runs gitleaks (free, MIT) over full history on every PR | None |
+
+Interim controls: PR-only process, owner merges, only the CEO pushes, to `claude/*` or `task/*`; `.claude/settings.json` deny rules, no force push, `.gitignore` excludes `.env*` and keys, PR checklist asks for no secrets, CI uses read-only token. Until secret scanning exists, reviewers check diffs manually for secrets, and agents must not paste credentials anywhere.
 
 ## Secrets management
 - Never in code, docs, prompts, briefs, logs, registers, artifacts, issues, PRs or memory. Reference by **name** only.
@@ -99,3 +101,6 @@ Authentication and session design (owner approval required, per constitution), a
 | Refunds | Refunds |
 | Third parties | Third parties |
 | Incident handling | Incident response |
+
+## Change log
+- 2026-11-26 PROMPT-001 CEO (review fixes): approval claim removed, CI state, D-011, gitleaks job, table fix (L-7).

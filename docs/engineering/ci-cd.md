@@ -3,7 +3,7 @@
 Status: proposed
 Owner: GitHub/DevOps (AG-001-02)
 
-**State: defined, not yet run.** `.github/workflows/ci.yml` exists on the task branch only; no workflow has executed on GitHub, no check is required by any protection (none is available on the current plan, see [git workflow](git-workflow.md#branch-protection-plan)). Nothing here claims CI is active.
+**State: running.** `.github/workflows/ci.yml` first ran on 2026-11-26 on PR #1 (run 45729196795: `workflow-lint` and `tooling-tests` passed; `docs` failed until the architecture documents landed, as designed). No check is required by any protection (none is available on the current plan, see [git workflow](git-workflow.md#branch-protection-plan)). Nothing here claims CI is active.
 
 ## Pipeline stages
 | Stage | Job | Exists now | Command |
@@ -27,12 +27,15 @@ Target set once protection is available: `docs`, `tooling-tests`, `workflow-lint
 ## Secrets and permissions
 - Top-level `permissions: contents: read`; a job requests more only with a stated reason.
 - No secrets are used by the current jobs. Future secrets live in GitHub Actions secrets or environment secrets, are referenced by name, scoped to environments, and are never echoed.
-- Third-party actions: only `actions/checkout` and `actions/setup-python`, major-version tags (`@v4`, `@v5`). **Follow-up:** pin to full commit SHAs (with a comment naming the version) and let Dependabot update them; not done now because this environment cannot look up SHAs.
+- Third-party actions: only `actions/checkout` and `actions/setup-python`, major-version tags (`actions/checkout@v5`, `actions/setup-python@v6`, bumped from v4/v5 because those target the deprecated Node 20). **Follow-up (A-005):** pin to full commit SHAs (with a comment naming the version) and let Dependabot update them; not done now because this environment cannot look up SHAs.
 - Each job has `timeout-minutes`. Forks/untrusted PRs get no secrets.
 - Secret scanning and code scanning on private repos require paid GitHub Advanced Security: **not available on the current plan; owner decision** ([security baseline](../security/security-baseline.md#github-security-settings-current-state)).
 
+## Secret scanning job
+`secrets` runs gitleaks from its official Docker image (`zricethezav/gitleaks`, MIT licence, free) against the full git history (`fetch-depth: 0`, `--redact`). It replaces GitHub secret scanning, which is paid for private repositories. Locally: `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 detect --source /repo --redact`.
+
 ## Choice: actionlint
-Run through its official Docker image on the GitHub-hosted runner (Docker is preinstalled): no download script, no extra action, version pinned in the command (`1.7.7`). Pinning the image by digest is a follow-up with the SHA pinning. Locally: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7`. It has **not been run yet** (neither locally nor on GitHub); the first CI run will be its first execution.
+Run through its official Docker image on the GitHub-hosted runner (Docker is preinstalled): no download script, no extra action, version pinned in the command (`1.7.7`). Pinning the image by digest is a follow-up with the SHA pinning. Locally: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7`. First executed on GitHub on 2026-11-26 (PR #1): passed. Pin by digest is open (security review M-2); Dependabot does not see images in `run:` steps, so check the version by hand monthly.
 
 ## Failure handling
 1. A red check blocks merging by process now, by protection later.
@@ -72,3 +75,6 @@ Stack jobs, caching, matrix versions, build/publish steps, container scanning an
 | Branch protection integration | Branch protection integration |
 | Local reproduction | Local reproduction |
 | Future deployments | Future deployments |
+
+## Change log
+- 2026-11-26 PROMPT-001 CEO (review fixes): CI state after first run; action versions; secrets job.

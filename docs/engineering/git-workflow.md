@@ -1,7 +1,7 @@
 # Git workflow
 
 Status: proposed
-Owner: GitHub/DevOps (AG-001-02), approved by the owner
+Owner: GitHub/DevOps (AG-001-02); owner approval pending (merge of PR #1)
 
 How branches, commits, pull requests and releases work in `nicklasdiener009-debug/autocommerce-ai`. Governing rules: [constitution](../org/02-constitution.md), [git and workspaces](../org/procedures/git-workspaces.md).
 
@@ -22,7 +22,7 @@ How branches, commits, pull requests and releases work in `nicklasdiener009-debu
 | `task/<TASK-ID>-<slug>` | One organisation task, one worktree `../wt/<TASK-ID>` | Task agent |
 | `claude/*` | Integration or session branches used by Claude (e.g. the CEO integration branch) | Claude |
 
-Naming: lowercase, hyphen-separated, ≤ 50 characters, no personal names; task branches always contain the task ID (`task/T-001-02-engineering-foundation`). Agents push **only** to `claude/*` or `task/*`. Delete branches after merge.
+Naming: lowercase, hyphen-separated, ≤ 50 characters, no personal names; task branches always contain the task ID (`task/T-001-02-engineering-foundation`). Only the CEO pushes, and only to `claude/*` or `task/*`; coding agents (C1) never push ([permissions](../org/procedures/security.md)). Delete branches after merge.
 
 ## Commits
 [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<TASK-ID>): <imperative summary>`; types `feat fix docs test chore ci refactor perf build revert`. Body explains why. Examples: `docs(T-001-02): add git workflow`, `ci(T-001-02): add docs job`. Breaking change: `!` after the type and a `BREAKING CHANGE:` footer. Small, logically complete commits; never commit secrets, generated noise or unrelated changes.
@@ -31,7 +31,7 @@ Naming: lowercase, hyphen-separated, ≤ 50 characters, no personal names; task 
 Every change reaches `main` through a PR using [the template](../../.github/pull_request_template.md).
 - One task, one PR; title is a Conventional Commit line.
 - Description: summary, task ID, evidence (command output), risk and rollback, approval needs.
-- Required before review: `python3 scripts/check_docs.py` and `python3 -m unittest discover -s scripts/tests -v` pass locally; CI green once CI has run (it has not run yet).
+- Required before review: `python3 scripts/check_docs.py` and `python3 -m unittest discover -s scripts/tests -v` pass locally; CI green on the PR (CI runs on every PR since 2026-11-26).
 - Draft PRs for work in progress. Keep PRs small enough to review in one sitting.
 
 ## Review requirements
@@ -59,7 +59,7 @@ Recommendation: **squash merge** for task, feat, fix, docs and chore branches.
 - Tags are created and pushed by the owner (or on their explicit approval). Release notes list merged PRs. Deploys are separate and need owner approval ([CI/CD](ci-cd.md)).
 
 ## Branch protection plan
-**Not available now** (Free plan, private repository). Settings to enable once the owner chooses GitHub Pro or makes the repository public (owner decision, via approvals thread). Until then, none of these is active.
+**Not available now** (Free plan, private repository). Owner decision D-011 (2026-11-26): stay on Free + private, free options only; this table applies only if that changes. Settings to enable once the owner chooses GitHub Pro or makes the repository public (owner decision, via approvals thread). Until then, none of these is active.
 
 | Setting | Purpose | Available now? | Owner action |
 |---|---|---|---|
@@ -67,10 +67,10 @@ Recommendation: **squash merge** for task, feat, fix, docs and chore branches.
 | Required approvals (suggest 1; see note) | Review before merge | No | Enable; sole owner cannot approve own PR, so use 0 required approvals plus admin-merge, or add a second reviewer |
 | Require review from Code Owners | Owner sees every change | No | Enable (CODEOWNERS exists) |
 | Dismiss stale approvals on new commits | Approval matches final diff | No | Enable |
-| Require status checks: `docs`, `tooling-tests`, `workflow-lint` | Green CI before merge | No (and CI has not run yet) | Enable after the first successful CI run so the check names exist |
+| Require status checks: `docs`, `tooling-tests`, `workflow-lint` | Green CI before merge | No | Check names exist since the first CI run (PR #1, 2026-11-26); enable if protection becomes available |
 | Require branches up to date before merging | Tested against current `main` | No | Enable |
 | Require conversation resolution | No open review threads | No | Enable |
-| Require linear history | Matches squash/rebase strategy | No | Enable |
+| Require linear history | Matches squash/rebase strategy | No | Enable only if integration branches are squash-merged too; PR #1 uses a merge commit to keep task commits |
 | Block force pushes | Protect history | No | Enable |
 | Block branch deletion of `main` | Protect `main` | No | Enable |
 | Include administrators | Rules also bind the owner | No | Owner decision (recommended on, once a second reviewer exists) |
@@ -88,3 +88,6 @@ Recommendation: **squash merge** for task, feat, fix, docs and chore branches.
 | Conflict resolution | Conflict resolution |
 | Release/tag policy | Releases and tags |
 | Branch protection plan and interim control | Current repository state; Branch protection plan |
+
+## Change log
+- 2026-11-26 PROMPT-001 CEO (review fixes): approval claim removed, push rule clarified, CI state, D-011, linear-history condition.

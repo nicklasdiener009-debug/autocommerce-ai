@@ -12,12 +12,15 @@ Owner: CEO
 | C-001 | future | C future | Script that creates the next prompt's checklist artifact and seeds rows from an extracted requirements JSON | Faster, uniform setup per prompt | RECORDED |
 | C-002 | future | C future | Verbatim copy of each owner prompt into prompts/ | Today the thread holds the verbatim text | RECORDED |
 | C-003 | future | C future | checklist_progress: reject NaN and duplicate JSON keys | Reviewer nit F10 | RECORDED |
-| A-004 | PROMPT-001 | A safe | Add a free secret scanner (e.g. gitleaks CLI, MIT licence, free for personal accounts) as a CI job | Compensates for missing GitHub secret scanning (R-007) | PROPOSED |
+| A-004 | PROMPT-001 | A safe | Add a free secret scanner (gitleaks Docker image) as a CI job | Compensates for missing GitHub secret scanning (R-007) | DONE (`secrets` job) |
 | A-005 | PROMPT-001 | A safe | Pin GitHub Actions to full commit SHAs (Dependabot keeps them current) | Supply-chain hardening; needs SHA lookup outside this session | PROPOSED |
 | A-006 | PROMPT-001 | A safe | UPDATE STATUS page stores the full wake error message and treats the queue as the primary record | PROMPT-000 owner presses failed with an unexplained tool_error | DONE |
 | B-002 | PROMPT-001 | B owner | Retire /mnt/project-files/autocommerce/org after PR #1 merges (keep as archive or delete) | Avoid two copies | NEEDS OWNER |
 | C-004 | future | C future | Generate the checklist seed from the prompt text automatically | Faster setup | RECORDED |
+| C-005 | future | C future | Add `Topic:` lines to governing docs so the duplicate-authoritative check has data | Review F-15 | RECORDED |
+| C-006 | future | C future | Create a `task` issue label or drop it from the template | Review F-17 | RECORDED |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 improvements.
+- 2026-11-26 PROMPT-001 CEO: C-005, C-006; A-004 done.

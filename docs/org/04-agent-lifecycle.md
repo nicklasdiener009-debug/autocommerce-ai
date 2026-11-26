@@ -15,7 +15,7 @@ Owner: CEO
 - No secrets, no network writes, no irreversible actions.
 
 ## C. Completion report
-The agent's final message must follow templates/completion-report.md (13 sections). The CEO saves it as reports/<prompt>/<agent-id>-report.md unchanged.
+The agent's final message must follow templates/completion-report.md (14 items). The CEO saves it as reports/<prompt>/<agent-id>-report.md unchanged.
 
 ## D. CEO evaluation
 Mark the checklist item WAITING FOR REVIEW. Inspect real deliverables (files, diffs), run tests yourself, check each acceptance criterion, use an independent reviewer for important work. Record findings in the item's review notes.
@@ -33,3 +33,4 @@ COMPLETED = implemented. VERIFIED = CEO checked it against its criteria with evi
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO (review fixes): completion report has 14 items (item 14 git reference).

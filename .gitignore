@@ -25,6 +25,20 @@ venv/
 *.key
 secrets/
 *.secret
+.envrc
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+.npmrc
+.pypirc
+.netrc
+credentials.json
+service-account*.json
+*.tfstate*
+.terraform/
+*.kubeconfig
 
 # Build output, logs, temp
 dist/

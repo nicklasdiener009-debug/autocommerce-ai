@@ -15,8 +15,9 @@ Current state (2026-11-26): remote repository `nicklasdiener009-debug/autocommer
 - Commits: conventional prefix (feat/fix/docs/test/chore), task ID in the message.
 - Recovery: never force-push shared branches; tag before risky merges.
 - CI: stack-independent checks in `.github/workflows/ci.yml` (PROMPT-001); lint, type check and unit tests follow the approved stack.
-- Owner approval needed to create the repository, push the first time, and merge to main.
+- ~~Owner approval needed to create the repository, push the first time~~ (done 2026-11-25), and merge to main (still required).
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: current-state paragraph updated to the attached repo (factual, no rule changed); old text struck.
+- 2026-11-26 PROMPT-001 CEO (review fixes): completed approval steps struck (F-04).

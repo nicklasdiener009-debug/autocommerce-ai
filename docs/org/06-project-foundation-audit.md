@@ -66,7 +66,7 @@ CLAUDE.md, .gitignore, .editorconfig, .gitattributes, PR/issue templates, CODEOW
 PROMPT-000 `reconcile_requests` show two owner presses (23:13:13 and 23:13:19 UTC) with `woken:false, wake_error:"wake: tool_error"`; the CEO's own `fire_trigger` call of the same task succeeded at 23:00:38. The page recorded only the error code, so the root cause is unknown. Design fix for PROMPT-001: (1) the queued request document is the primary record and is processed at the start of every CEO turn; (2) the page records the full error message; (3) the page tells the owner plainly that the queue worked and that typing "update status" in the thread wakes the CEO at once; (4) a new task bound to the PROMPT-001 session.
 
 ## 7. Risks (new, see registers/risks.md)
-R-006 no enforced branch protection; R-007 no secret scanning on private repo; R-008 GitHub settings cannot be verified from the session; R-009 stack decision delays CI/dev env; R-010 parallel agents share the container filesystem (existing R-002).
+R-006 no enforced branch protection; R-007 no secret scanning on private repo; R-008 GitHub settings cannot be verified from the session; R-009 stack decision delays CI/dev env; R-010 headless CLI agents blocked by permission prompts; R-011 free Actions minutes; shared container filesystem stays R-002.
 
 ## 8. Recommended implementation order
 1. Migrate org docs (T-001-01) and stack-neutral engineering docs, CLAUDE.md, CI (T-001-02) in parallel worktrees; stack evaluation in its own thread (T-001-03).
@@ -77,3 +77,4 @@ R-006 no enforced branch protection; R-007 no secret scanning on private repo; R
 
 ## Change log
 - 2026-11-26 Created (PROMPT-001 CEO).
+- 2026-11-26 PROMPT-001 CEO (review fixes): risk IDs in §7 corrected (F-06).

@@ -3,7 +3,7 @@
 Status: authoritative
 Owner: CEO
 
-This folder (`docs/org/` in the repository) is the single source of truth for how the AutoCommerce AI development organisation works (D-012). The older copy in the project folder `/mnt/project-files/autocommerce/org/` is frozen and not authoritative.
+This folder (`docs/org/` in the repository) is the single source of truth for how the AutoCommerce AI development organisation works from the merge of PR #1 into main (D-012). From then on the older copy in the project folder `/mnt/project-files/autocommerce/org/` is frozen and not authoritative.
 Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 03-organisation.md).
 
 ## Authority rules
@@ -43,3 +43,4 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 - 2026-11-25 Created during PROMPT-000 (CEO).
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: authority sentence names docs/org (D-012); PROMPT-001 checklist row; index rows for 06 audit and MIGRATION.md.
+- 2026-11-26 PROMPT-001 CEO (review fixes): effective date of D-012 stated (F-05).

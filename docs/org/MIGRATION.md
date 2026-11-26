@@ -5,6 +5,8 @@ Owner: CEO
 
 Task T-001-01 (PROMPT-001). Source: `/mnt/project-files/autocommerce/org/` (read-only). Commit 1 (`d396231`) imported the files verbatim; the edits below were made afterwards, in files only. "Policy affected" is "no" for every row: no rule's meaning was changed.
 
+Scope note (CEO, review F-03): this table records T-001-01 only. CEO commit 9418c42 then added new rules, each logged in its file's change log and listed in PR #1: collaboration rules in 05-model-routing.md, brief template sections, completion-report item 14, UPDATE STATUS design change A-006, and git-workspaces 'main is protected' as a process rule (D-011).
+
 Not migrated (by instruction): CLI `*.json` outputs, `checklist/` (html + seed json), `__pycache__`, `tools/org-demo.bundle`, and `reports/PROMPT-001/` (CEO-owned, already in the repo).
 
 | Source path | Repo path | sha256 of source | sha256 of repo copy after commit 1 | Edits after commit 1 | Policy affected |
