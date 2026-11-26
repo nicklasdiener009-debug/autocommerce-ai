@@ -20,5 +20,12 @@ For implementation tasks the CEO may keep acceptance tests the implementer does 
 Verdicts: READY FOR NEXT PROMPT · READY WITH DISCLOSED EXCEPTIONS · NOT READY · OWNER DECISION REQUIRED.
 Check: all mandatory items VERIFIED or justified NOT APPLICABLE; deliverables exist; tests pass; significant findings resolved; no critical blocker; docs updated; next prompt's dependencies met; stable state. The verdict and its reasons go into the final report and the checklist `meta.gate`.
 
+## Publishing the final report (automatic, owner rule 2026-11-26)
+As soon as the final report is written, in the same turn and without being asked, the CEO:
+1. Puts it on the prompt's checklist page by setting `meta.report_path`, `meta.report_summary` (verdict plus 1–2 lines) and `meta.report_md` (the full text), so the page shows the summary, the text and a Copy button.
+2. Attaches the file to the owner's message as a copy in /mnt/project-files/.
+3. Refreshes all of these whenever the report gets an addendum.
+
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 CEO: automatic publishing of the final report to the checklist and the owner (owner request).
