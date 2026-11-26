@@ -14,8 +14,16 @@ Owner: CEO
 | T-001-06 | PROMPT-001 | Claude Code terminal workflow validation (§6.2) | P1 | Medium | Low | XS | AG-001-06 | T-001-02 | AG-001-06-brief.md | ACCEPTED (VERIFIED) | CEO checked diff and clean status |
 | T-001-07 | PROMPT-001 | Approved stack skeleton: pnpm+Turborepo monorepo, Medusa 2.23.0 backend, Next.js 16 storefront, docker-compose Postgres/Redis, stack-ci.yml, dev docs | P0 | High | High | L | AG-001-07 | T-001-03, T-001-08 | AG-001-07-brief.md | ACCEPTED (VERIFIED: Stack CI run 45732706784 green on d0533e3) | CEO checked diff, .env.example placeholders, docs/tests; CI is the independent build check (CEO sandbox has Node 22 only) |
 | T-001-08 | PROMPT-001 | Verification spike for the approved stack (V-1..V-11) | P0 | High | High | M | AG-001-08 | T-001-03 | AG-001-08-brief.md | ACCEPTED | V-11 FAIL led to D-016; EE packages led to D-017; docs/architecture/verification-spike.md |
+| T-002-00 | PROMPT-002 | CEO: audit, checklist, contracts v1 to v2.2, market and checkout rules, decisions, integration, acceptance, final report | P0 | High | Medium | L | CEO-002 | – | PROMPT-002 §3, §4, §24 to §26 | ACCEPTED (VERIFIED by CEO) | contract reviewed by AG-002-06a |
+| T-002-01 | PROMPT-002 | Medusa backend: demo seed, NL/DE regions, test VAT/shipping, stripe-checkout provider, order_access module, checkout start, webhook pre-check, status route, store hardening | P0 | High | High | L | AG-002-01 | T-002-00 contract | AG-002-01-brief.md | ACCEPTED (VERIFIED by CEO) | PR #16 merged 6c44187; CEO ran integration 26/26 on f98b7f2 and on main 4b0fe0f; security B-01..B-05 fixed |
+| T-002-02 | PROMPT-002 | Next.js NL/DE storefront: catalogue, PDP, cart, checkout handoff, return/cancel/order pages, security headers | P0 | High | Medium | L | AG-002-02 | T-002-01 | AG-002-02-brief.md | ACCEPTED (VERIFIED by CEO via real E2E) | PR #15 merged ebeb1b5; axe defect fixed in 7799f87 |
+| T-002-03 | PROMPT-002 | E2E workflow with real Stripe TEST mode, Playwright desktop+mobile, performance baseline | P0 | High | High | M | AG-002-03 | T-002-01, T-002-02, D-020 | AG-002-03-brief.md | ACCEPTED (VERIFIED by CEO) | PR #13 merged 4b0fe0f; CEO read run 45879860157 log (17/17) |
+| T-002-04 | PROMPT-002 | Dockerfiles, Arm check (owner's Mac), staging design and readiness checklist, troubleshooting | P1 | Medium | Medium | M | AG-002-04 | – | AG-002-04-brief.md | ACCEPTED (Arm: agent-reported, Mac run seen in RC transcript) | PRs #12 and #19 merged; R-014 reduced, not closed |
+| T-002-05 | PROMPT-002 | Independent security review of #12, #13, #15, #16, #19 and re-review of fixes | P0 | High | Medium | M | AG-002-05 | T-002-01..04 | coordinator brief | ACCEPTED | PR #17 merged 467d94b; 0 critical, 0 high |
+| T-002-06 | PROMPT-002 | Independent reviews: contract review (06a) and integrated code review (06) | P0 | High | Medium | S | AG-002-06a, AG-002-06 | T-002-00, merges | CEO prompts | ACCEPTED | AG-002-06a-contract-review.md, AG-002-06-code-review.md |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 tasks.
 - 2026-11-26 PROMPT-001 CEO: added T-001-04..06.
+- 2026-11-26 PROMPT-002 CEO: added T-002-00..06.

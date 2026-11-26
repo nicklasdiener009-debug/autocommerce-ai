@@ -22,17 +22,20 @@ Owner: CEO
 | R-011 | Free GitHub Actions minutes for private repos may run out as CI grows | L | M | Keep CI small, path filters, concurrency cancel, timeouts. Measured: Stack CI about 2 min per run (run 45732706784), CI about 15 s; free quota 2,000 min/month | CEO | OPEN |
 | R-012 | Medusa >=2.19 ships proprietary Enterprise packages gated by a licence key; a future upgrade or setting could pull in paid terms | L | M | D-017: never set MEDUSA_LICENSE_KEY or enable EE features; review release notes on each Medusa upgrade | CEO | OPEN |
 | R-013 | Medusa allows one registered customer per email across stores (spike V-11), so per-store accounts need custom work | M | M | D-016: guest checkout first; design store-scoped accounts in a later product prompt | CTO | OPEN |
-| R-014 | Arm runtime (free Oracle VM is Arm) not tested; spike V-4 partly blocked | M | M | Test the stack on Arm before the first deployment prompt | CEO | OPEN |
+| R-014 | Arm runtime (free Oracle VM is Arm) not tested; spike V-4 partly blocked | M | M | Test the stack on Arm before the first deployment prompt | CEO | REDUCED (Linux arm64 containers on Apple M5 pass; Oracle Ampere run pending, PROMPT-002) |
 ## PROMPT-002 risks
 | ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
 |---|---|---|---|---|---|---|
 | R-015 | Cloud sessions cannot reach api.stripe.com (D-020), so payment code is debugged only in CI | H | M | Signed-fixture integration tests locally; real Stripe test mode in the E2E workflow | CEO | ACCEPTED (owner, D-020) |
-| R-016 | Custom Stripe Checkout payment provider (no official one) could mis-map payment states | M | H | Contract section 6 mapping, amount/currency check, idempotency tests, independent security review | CTO | OPEN |
-| R-017 | Guest order data exposed via Medusa's unauthenticated `GET /store/orders/:id` | M | H | Block route for guests; token-guarded status route | CTO | OPEN |
+| R-016 | Custom Stripe Checkout payment provider (no official one) could mis-map payment states | M | H | Contract section 6 mapping, amount/currency check, idempotency tests, independent security review | CTO | MITIGATED (26 integration tests, 3 green real-Stripe E2E runs, security review; stays watched) |
+| R-017 | Guest order data exposed via Medusa's unauthenticated `GET /store/orders/:id` | M | H | Block route for guests; token-guarded status route | CTO | MITIGATED (route blocked for guests, integration test; token-guarded status route) |
 | R-018 | Test VAT/shipping configuration mistaken for compliant setup | L | H | D-021 labels, storefront demo banner, market-and-checkout-rules.md | Owner | OPEN |
 | R-019 | Claude-written NL/DE translations contain errors | M | M | Mark for native review before real sales | Owner | OPEN |
-| R-020 | Stripe-hosted Checkout page automation in CI may be flaky (bot checks, UI changes) | M | M | Stable selectors, retries limited to 1, fallback evidence from webhook logs | QA | OPEN |
-| R-021 | Actions secrets cannot be listed from the cloud session; key presence is owner-reported until a run proves it | M | L | E2E job prints "secret present" (never the value) | CEO | OPEN |
+| R-020 | Stripe-hosted Checkout page automation in CI may be flaky (bot checks, UI changes) | M | M | Stable selectors, retries limited to 1, fallback evidence from webhook logs | QA | OCCURRED, MITIGATED (Stripe moved the card form into an iframe and pre-ticks Link; helpers adapted, diagnostics log every frame) |
+| R-021 | Actions secrets cannot be listed from the cloud session; key presence is owner-reported until a run proves it | M | L | E2E job prints "secret present" (never the value) | CEO | CLOSED (CI log 2026-11-26 shows "STRIPE_TEST_SECRET_KEY present: yes") |
+| R-022 | Medusa 2.23.0 enables TLS for Postgres unless the URL has localhost/127.0.0.1 or `sslmode=disable`; container-to-container URLs fail without it | M | M | `sslmode=disable` on the internal Docker network in the staging design; arm-compatibility.md section 5 | DevOps | MITIGATED |
+| R-023 | 1 moderate advisory (`ajv` ReDoS via Medusa migration CLI tooling, Dependabot alert on main) | L | L | Not reachable from request input; track through Dependabot or a Medusa update | CTO | OPEN |
+| R-024 | Rate limits are per process and the status limit shares one bucket for all storefront visitors | L | L | Valid tokens never throttled; move limits to Redis before running more than one backend instance | CTO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -41,3 +44,4 @@ Owner: CEO
 - 2026-11-26 01:08 UTC PROMPT-001 CEO: R-009 closed, R-011 measured, R-012..R-014 added from T-001-07/08.
 - 2026-11-26 CEO: R-006 mitigation updated for D-019.
 - 2026-11-26 PROMPT-002 CEO: R-015..R-021 added.
+- 2026-11-26 PROMPT-002 CEO (close): R-014 reduced, R-016/R-017/R-020 mitigated, R-021 closed, R-022..R-024 added.
