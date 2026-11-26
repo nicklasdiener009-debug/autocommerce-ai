@@ -29,7 +29,7 @@ const CARD_CHOICE = [
 ].join(", ")
 
 const SUBMIT =
-  '[data-testid="hosted-payment-submit-button"], button[type="submit"]'
+  '[data-testid="payment-form-submit-button"], [data-testid="hosted-payment-submit-button"], button[type="submit"]'
 
 function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
   return Promise.race([
@@ -156,6 +156,16 @@ export async function payWithCard(page: Page, cardNumber: string) {
     await fillIn(f, FIELD.name, "Test Kunde")
     await fillIn(f, FIELD.postal, "10115")
   }
+  // Never opt in to Link (saving the card with a phone number). Stripe
+  // pre-ticks it and then blocks payment until a phone number is entered.
+  for (const f of page.frames()) {
+    const optIn = f
+      .locator('input[name="linkOptIn"], #enableStripePass')
+      .first()
+    if (await optIn.isChecked().catch(() => false)) {
+      await optIn.uncheck({ force: true })
+    }
+  }
   const submit = await findInFrames(page, SUBMIT, 10_000)
   if (!submit) {
     await describeStripePage(page, "no-submit")
@@ -187,4 +197,25 @@ export async function cancelOnStripe(page: Page) {
 /** True if a card number field appears in any frame within `timeoutMs`. */
 export async function hasCardField(page: Page, timeoutMs: number) {
   return (await findInFrames(page, FIELD.number, timeoutMs)) !== null
+}
+
+/**
+ * Asserts Stripe shows a card-declined error (NL, DE or EN wording) in any
+ * frame, so the declined-card test proves a real attempt, not a blocked form.
+ */
+export async function expectCardDeclined(page: Page) {
+  const declined = /geweigerd|abgelehnt|declined/i
+  const end = Date.now() + 30_000
+  while (Date.now() < end) {
+    for (const frame of page.frames()) {
+      const texts = await frame
+        .locator('[role="alert"]')
+        .allTextContents()
+        .catch(() => [] as string[])
+      if (texts.some((t) => declined.test(t))) return
+    }
+    await page.waitForTimeout(1_000)
+  }
+  await describeStripePage(page, "no-decline-message")
+  throw new Error("Stripe Checkout: no card-declined message shown")
 }

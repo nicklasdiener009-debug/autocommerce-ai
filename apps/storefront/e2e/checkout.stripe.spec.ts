@@ -12,7 +12,12 @@ import {
   setFirstLineQuantity,
   startCheckout,
 } from "./support/shop"
-import { cancelOnStripe, hasCardField, payWithCard } from "./support/stripe"
+import {
+  cancelOnStripe,
+  expectCardDeclined,
+  hasCardField,
+  payWithCard,
+} from "./support/stripe"
 import {
   expectCartGone,
   expectNeverPaid,
@@ -133,8 +138,9 @@ test("@stripe de: declined card 4000 0000 0000 0002 is never paid", async ({
   await openCart(page)
   const { cartId, ref, token } = await startCheckout(page, "de")
   await payWithCard(page, CARDS.declined)
-  // Stripe keeps the customer on its page with an error; no redirect to us.
-  await expect(page).toHaveURL(/checkout\.stripe\.com/, { timeout: 15_000 })
+  // Stripe keeps the customer on its page with a decline error; no redirect.
+  await expectCardDeclined(page)
+  await expect(page).toHaveURL(/checkout\.stripe\.com/)
   await expectNeverPaid(ref, token, 15_000)
   expect((await getCart(cartId)).completed_at).toBeNull()
 })
