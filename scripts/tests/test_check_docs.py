@@ -120,6 +120,66 @@ class LinkTests(CheckCase):
         self.assertEqual(r.run(), [])
 
 
+class RevisionOneTests(CheckCase):
+    def test_f10_footnote_definition_is_not_a_link(self):
+        r = self.repo({"docs/a.md": "# A\n\ntext[^1]\n\n[^1]: see note.md for more\n"})
+        self.assertEqual(r.run(), [])
+        # a real reference definition is still checked
+        r = self.repo({"docs/a.md": "# A\n\n[ref]: missing.md\n"})
+        self.assertEqual(len(r.run()), 1)
+
+    def test_f11_escaped_quote_title_checked(self):
+        r = self.repo({"docs/a.md": '# A\n[q](x.md "a \\"b\\" c")\n', "docs/x.md": "# X\n"})
+        self.assertEqual(r.run(), [])
+        r = self.repo({"docs/a.md": '# A\n[q](gone.md "a \\"b\\" c")\n'})
+        self.assertEqual(len(r.run()), 1)
+
+    def test_f11_paren_title_checked(self):
+        r = self.repo({"docs/a.md": "# A\n[t](x.md (title))\n", "docs/x.md": "# X\n"})
+        self.assertEqual(r.run(), [])
+        r = self.repo({"docs/a.md": "# A\n[t](gone.md (title))\n"})
+        self.assertEqual(len(r.run()), 1)
+
+    def test_f11_angle_destination_with_spaces(self):
+        r = self.repo({"docs/a.md": "# A\n[s](<my file.md>)\n", "docs/my file.md": "# M\n"})
+        self.assertEqual(r.run(), [])
+        r = self.repo({"docs/a.md": "# A\n[s](<no such.md>)\n"})
+        probs = r.run()
+        self.assertEqual(len(probs), 1)
+        self.assertIn("no such.md", probs[0])
+
+    def test_f12_fence_closes_only_on_matching_fence(self):
+        # ~~~ does not close ```; short fence does not close a longer one
+        text = "# A\n````\n[a](m1.md)\n```\n[b](m2.md)\n~~~\n[c](m3.md)\n````\n[d](m4.md)\n"
+        r = self.repo({"docs/a.md": text})
+        probs = r.run()
+        self.assertEqual(len(probs), 1)
+        self.assertIn(":9:", probs[0])
+
+    def test_f12_indented_code_ignored(self):
+        r = self.repo({"docs/a.md": "# A\n\ntext\n\n    [x](missing.md)\n\nafter\n"})
+        self.assertEqual(r.run(), [])
+
+    def test_f12_indented_link_in_list_or_paragraph_checked(self):
+        r = self.repo({"docs/a.md": "# A\n\n- item\n\n    [x](missing.md)\n"})
+        self.assertEqual(len(r.run()), 1)
+        r = self.repo({"docs/a.md": "# A\n\ntext\n    [x](missing.md)\n"})
+        self.assertEqual(len(r.run()), 1)
+
+    def test_f13_duplicate_slugs_github_slugger(self):
+        files = {"docs/b.md": "# B\n## Dup\n## Dup\n## Dup-1\n"}
+        ok = "# A\n[1](b.md#dup) [2](b.md#dup-1) [3](b.md#dup-1-1)\n"
+        self.assertEqual(self.repo(dict(files, **{"docs/a.md": ok})).run(), [])
+        bad = "# A\n[1](b.md#dup-2)\n"
+        self.assertEqual(len(self.repo(dict(files, **{"docs/a.md": bad})).run()), 1)
+
+    def test_f14_query_stripped(self):
+        r = self.repo({"docs/a.md": "# A\n[x](b.md?plain=1#s)\n", "docs/b.md": "# B\n## S\n"})
+        self.assertEqual(r.run(), [])
+        r = self.repo({"docs/a.md": "# A\n[x](gone.md?plain=1)\n"})
+        self.assertEqual(len(r.run()), 1)
+
+
 class RequiredDocTests(CheckCase):
     MANIFEST = {"required_documents": ["README.md", "docs/a.md"]}
 
