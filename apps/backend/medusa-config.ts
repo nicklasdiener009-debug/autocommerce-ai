@@ -1,6 +1,16 @@
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
+import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
+import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
+
+// Live-key guard (first-shopping-journey.md sections 1.4 and 9): Stripe TEST
+// mode only (D-020). A live key anywhere in the environment stops startup.
+assertNoLiveStripeKeys(process.env)
+
+// Medusa delays webhook processing by 5 s (race protection) and retries 3
+// times. Tests may shorten the delay; production keeps Medusa's default.
+const webhookDelayMs = Number(process.env.PAYMENT_WEBHOOK_DELAY_MS || 5000)
 
 const redisUrl = process.env.REDIS_URL
 
@@ -53,5 +63,26 @@ module.exports = defineConfig({
   admin: {
     disable: process.env.DISABLE_MEDUSA_ADMIN === "true",
   },
-  modules: redisModules,
+  modules: [
+    ...redisModules,
+    {
+      resolve: "@medusajs/medusa/payment",
+      options: {
+        webhook_delay: webhookDelayMs,
+        webhook_retries: 3,
+        providers: [
+          {
+            // Provider id pp_stripe-checkout_stripe-checkout (section 6)
+            resolve: "./src/modules/stripe-checkout",
+            id: "stripe-checkout",
+            options: stripeOptionsFromEnv(process.env),
+          },
+        ],
+      },
+    },
+    {
+      // Guest order access and processed Stripe event IDs (section 9)
+      resolve: "./src/modules/order-access",
+    },
+  ],
 })

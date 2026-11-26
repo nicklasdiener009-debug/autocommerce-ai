@@ -1,0 +1,206 @@
+import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
+import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
+import {
+  createStripeClient,
+  stripeOptionsFromEnv,
+} from "../../../../../../modules/stripe-checkout/client"
+import { formatLog } from "../../../../../../modules/stripe-checkout/log"
+import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webhook"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../constants"
+import { maskEmail, statusRateLimiter } from "../../../order-status"
+
+/**
+ * GET /store/ac/orders/:order_ref/status (first-shopping-journey.md section 7).
+ * Header x-ac-order-token. Unknown ref, missing token and wrong token all give
+ * the same 404.
+ */
+
+type State = "pending" | "paid" | "failed" | "expired" | "canceled"
+
+type Query = {
+  graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
+
+const NOT_FOUND = { code: "not_found", message: "Order not found" }
+
+function num(v: unknown): number | null {
+  if (v === null || v === undefined) {
+    return null
+  }
+  const n =
+    typeof v === "object" && v !== null && "numeric" in v
+      ? (v as any).numeric
+      : Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+async function loadOrder(query: Query, cartId: string) {
+  const { data: links } = await query.graph({
+    entity: "order_cart",
+    fields: ["order_id"],
+    filters: { cart_id: cartId },
+  })
+  const orderId = links[0]?.order_id
+  if (!orderId) {
+    return null
+  }
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      "id",
+      "display_id",
+      "created_at",
+      "email",
+      "currency_code",
+      "subtotal",
+      "shipping_total",
+      "tax_total",
+      "total",
+      "items.title",
+      "items.variant_title",
+      "items.quantity",
+      "items.unit_price",
+      "items.total",
+      "shipping_address.first_name",
+      "shipping_address.last_name",
+      "shipping_address.city",
+      "shipping_address.country_code",
+      "payment_collections.status",
+      "payment_collections.payments.captured_at",
+      "payment_collections.payments.provider_id",
+    ],
+    filters: { id: orderId },
+  })
+  return data[0] ?? null
+}
+
+function isCaptured(order: any): boolean {
+  const collections: any[] = order?.payment_collections ?? []
+  return collections.some(
+    (pc) =>
+      pc?.status === "completed" &&
+      (pc.payments ?? []).some(
+        (p: any) =>
+          p?.provider_id === STRIPE_CHECKOUT_PROVIDER_ID && p?.captured_at
+      )
+  )
+}
+
+function presentOrder(order: any) {
+  const a = order.shipping_address ?? {}
+  return {
+    display_id: order.display_id,
+    created_at: order.created_at,
+    currency_code: order.currency_code,
+    items: (order.items ?? []).map((i: any) => ({
+      title: i.title,
+      variant_title: i.variant_title ?? null,
+      quantity: num(i.quantity),
+      unit_price: num(i.unit_price),
+      total: num(i.total),
+    })),
+    subtotal: num(order.subtotal),
+    shipping_total: num(order.shipping_total),
+    tax_total: num(order.tax_total),
+    total: num(order.total),
+    shipping_address: {
+      name: [a.first_name, a.last_name].filter(Boolean).join(" "),
+      city: a.city ?? null,
+      country_code: a.country_code ?? null,
+    },
+    email: maskEmail(order.email),
+  }
+}
+
+/** No order yet: derive the state from the cart's current Checkout Session. */
+async function stateWithoutOrder(
+  query: Query,
+  cartId: string,
+  logger: any
+): Promise<State> {
+  const { data } = await query.graph({
+    entity: "cart",
+    fields: [
+      "id",
+      "payment_collection.payment_sessions.id",
+      "payment_collection.payment_sessions.provider_id",
+      "payment_collection.payment_sessions.data",
+    ],
+    filters: { id: cartId },
+  })
+  const sessions: any[] = data[0]?.payment_collection?.payment_sessions ?? []
+  const session = sessions.find(
+    (ps) => ps?.provider_id === STRIPE_CHECKOUT_PROVIDER_ID
+  )
+  if (!session) {
+    // The cart changed after checkout started (sessions deleted and their
+    // Checkout Sessions expired by the provider).
+    return "canceled"
+  }
+  const stripe = createStripeClient(stripeOptionsFromEnv())
+  const checkoutSessionId = session.data?.checkout_session_id
+  if (!stripe || typeof checkoutSessionId !== "string") {
+    return "pending"
+  }
+  try {
+    const cs = await stripe.checkout.sessions.retrieve(checkoutSessionId, {
+      expand: ["payment_intent"],
+    })
+    const outcome = checkoutOutcome(cs, {
+      session_id: session.id,
+      amount_cents: session.data?.amount_cents,
+    })
+    switch (outcome) {
+      case "canceled":
+        return "expired"
+      case "failed":
+      case "error":
+        return "failed"
+      default:
+        // captured but no order yet: the webhook is still being processed
+        return "pending"
+    }
+  } catch (e) {
+    logger.warn(
+      formatLog("order-status", "stripe_unavailable", {
+        code: (e as { code?: string })?.code ?? "unknown",
+      })
+    )
+    return "pending"
+  }
+}
+
+export async function GET(req: MedusaRequest, res: MedusaResponse) {
+  const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
+  if (!statusRateLimiter.allow(req.ip ?? "unknown")) {
+    res.status(429).json({ code: "rate_limited", message: "Too many requests" })
+    return
+  }
+  const orderAccess =
+    req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
+  const query = req.scope.resolve(
+    ContainerRegistrationKeys.QUERY
+  ) as unknown as Query
+  const orderRef = req.params.order_ref
+  const token = req.get("x-ac-order-token")
+
+  const cartId = await orderAccess.resolveAccess(orderRef, token)
+  if (!cartId) {
+    res.status(404).json(NOT_FOUND)
+    return
+  }
+
+  const order = await loadOrder(query, cartId)
+  if (order) {
+    if (isCaptured(order)) {
+      res.status(200).json({ state: "paid", order: presentOrder(order) })
+      return
+    }
+    res.status(200).json({ state: "pending" })
+    return
+  }
+  const state = await stateWithoutOrder(query, cartId, logger)
+  res.status(200).json({ state })
+}

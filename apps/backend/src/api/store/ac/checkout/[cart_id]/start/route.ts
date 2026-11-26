@@ -1,0 +1,359 @@
+import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import {
+  ContainerRegistrationKeys,
+  MathBN,
+  Modules,
+  QueryContext,
+  getVariantAvailability,
+  MedusaError,
+} from "@medusajs/framework/utils"
+import {
+  createPaymentCollectionForCartWorkflow,
+  createPaymentSessionsWorkflow,
+  refreshPaymentCollectionForCartWorkflow,
+} from "@medusajs/medusa/core-flows"
+import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
+import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
+import { toCents } from "../../../../../../modules/stripe-checkout/money"
+import { formatLog } from "../../../../../../modules/stripe-checkout/log"
+import {
+  CART_ID_PATTERN,
+  MARKET_LOCALE,
+  STRIPE_CHECKOUT_PROVIDER_ID,
+  cartLockKey,
+} from "../../../constants"
+import {
+  CheckoutError,
+  MAX_LINE_QUANTITY,
+  addressProblem,
+  emailSchema,
+  sameAddress,
+} from "../../../validation"
+
+/**
+ * POST /store/ac/checkout/:cart_id/start (first-shopping-journey.md section 5).
+ * The one checkout entry point: validates the cart, creates or reuses the
+ * Stripe Checkout payment session, and issues the guest order access token.
+ */
+
+/** Reuse an open Checkout Session only if it stays open this much longer. */
+const REUSE_MARGIN_SECONDS = 5 * 60
+
+type Query = {
+  graph: (
+    config: Record<string, unknown>,
+    options?: Record<string, unknown>
+  ) => Promise<{ data: any[] }>
+}
+
+async function loadCart(query: Query, cartId: string) {
+  const { data } = await query.graph({
+    entity: "cart",
+    fields: [
+      "id",
+      "email",
+      "completed_at",
+      "currency_code",
+      "sales_channel_id",
+      "region_id",
+      "region.currency_code",
+      "region.countries.iso_2",
+      "total",
+      "shipping_address.*",
+      "billing_address.*",
+      "items.id",
+      "items.quantity",
+      "items.variant_id",
+      "items.unit_price",
+      "shipping_methods.id",
+      "shipping_methods.shipping_option_id",
+      "payment_collection.id",
+      "payment_collection.amount",
+      "payment_collection.payment_sessions.id",
+      "payment_collection.payment_sessions.provider_id",
+      "payment_collection.payment_sessions.status",
+      "payment_collection.payment_sessions.amount",
+      "payment_collection.payment_sessions.data",
+    ],
+    filters: { id: cartId },
+  })
+  return data[0]
+}
+
+/** Every business rule of section 5, in the order the codes are documented. */
+async function validateCart(
+  query: Query,
+  cart: any,
+  salesChannelIds: string[]
+) {
+  if (
+    !cart ||
+    (salesChannelIds.length && !salesChannelIds.includes(cart.sales_channel_id))
+  ) {
+    throw new CheckoutError("invalid_cart", "Cart not found")
+  }
+  if (cart.completed_at) {
+    throw new CheckoutError("cart_completed", "Cart is already completed")
+  }
+  const countries: string[] = (cart.region?.countries ?? []).map(
+    (c: any) => c.iso_2
+  )
+  const regionCountry = countries.length === 1 ? countries[0] : undefined
+  if (
+    !regionCountry ||
+    !MARKET_LOCALE[regionCountry] ||
+    cart.currency_code !== "eur" ||
+    cart.region?.currency_code !== "eur"
+  ) {
+    throw new CheckoutError("unsupported_country", "Market not supported")
+  }
+  if (!cart.items?.length) {
+    throw new CheckoutError("invalid_cart", "Cart is empty")
+  }
+  if (!cart.email) {
+    throw new CheckoutError("missing_field", "Email is missing")
+  }
+  if (!emailSchema.safeParse(cart.email).success) {
+    throw new CheckoutError("invalid_email", "Email is not valid")
+  }
+  const shipping = addressProblem(cart.shipping_address, regionCountry)
+  if (shipping) {
+    throw new CheckoutError(shipping.code, shipping.message)
+  }
+  const billing = addressProblem(cart.billing_address, regionCountry)
+  if (billing) {
+    throw new CheckoutError(billing.code, `Billing: ${billing.message}`)
+  }
+  if (!sameAddress(cart.shipping_address, cart.billing_address)) {
+    throw new CheckoutError(
+      "invalid_address",
+      "Billing address must equal shipping address"
+    )
+  }
+
+  // Items: variant exists, product published and in the sales channel, priced
+  // for the region in EUR, inventory managed and in stock.
+  const variantIds: string[] = cart.items
+    .map((i: any) => i.variant_id)
+    .filter(Boolean)
+  if (variantIds.length !== cart.items.length) {
+    throw new CheckoutError(
+      "item_unavailable",
+      "An item is no longer available"
+    )
+  }
+  for (const item of cart.items) {
+    const q = Number(item.quantity)
+    if (!Number.isInteger(q) || q < 1 || q > MAX_LINE_QUANTITY) {
+      throw new CheckoutError(
+        "item_unavailable",
+        "Item quantity is not allowed"
+      )
+    }
+    if (item.unit_price === null || item.unit_price === undefined) {
+      throw new CheckoutError("item_unavailable", "An item has no price")
+    }
+  }
+  const uniqueIds = [...new Set(variantIds)]
+  const { data: variants } = await query.graph({
+    entity: "product_variant",
+    fields: [
+      "id",
+      "sku",
+      "manage_inventory",
+      "product.status",
+      "product.sales_channels.id",
+      "calculated_price.calculated_amount",
+      "calculated_price.currency_code",
+    ],
+    filters: { id: uniqueIds },
+    context: {
+      calculated_price: QueryContext({
+        region_id: cart.region_id,
+        currency_code: "eur",
+      }),
+    },
+  })
+  const byId = new Map(variants.map((v: any) => [v.id, v]))
+  const availability = await getVariantAvailability(query as never, {
+    variant_ids: uniqueIds,
+    sales_channel_id: cart.sales_channel_id,
+  })
+  const needed = new Map<string, number>()
+  for (const item of cart.items) {
+    needed.set(
+      item.variant_id,
+      (needed.get(item.variant_id) ?? 0) + Number(item.quantity)
+    )
+  }
+  for (const [variantId, qty] of needed) {
+    const v: any = byId.get(variantId)
+    const inChannel = v?.product?.sales_channels?.some(
+      (sc: any) => sc?.id === cart.sales_channel_id
+    )
+    const priced =
+      v?.calculated_price?.calculated_amount !== null &&
+      v?.calculated_price?.calculated_amount !== undefined &&
+      v?.calculated_price?.currency_code === "eur"
+    const available = availability[variantId]?.availability ?? 0
+    if (
+      !v ||
+      !v.sku ||
+      v.product?.status !== "published" ||
+      !inChannel ||
+      !priced ||
+      v.manage_inventory !== true ||
+      available < qty
+    ) {
+      throw new CheckoutError(
+        "item_unavailable",
+        "An item is no longer available"
+      )
+    }
+  }
+
+  if (
+    !cart.shipping_methods?.length ||
+    !cart.shipping_methods[0]?.shipping_option_id
+  ) {
+    throw new CheckoutError("no_shipping_method", "Choose a shipping method")
+  }
+  return { regionCountry }
+}
+
+function reusableSession(cart: any, totalCents: number, orderRef: string) {
+  const sessions: any[] = cart.payment_collection?.payment_sessions ?? []
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  return sessions.find(
+    (ps) =>
+      ps.provider_id === STRIPE_CHECKOUT_PROVIDER_ID &&
+      ps.status === "pending" &&
+      typeof ps.data?.checkout_url === "string" &&
+      ps.data?.order_ref === orderRef &&
+      Number(ps.data?.amount_cents) === totalCents &&
+      Number(ps.data?.expires_at) > nowSeconds + REUSE_MARGIN_SECONDS
+  )
+}
+
+export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
+  const query = req.scope.resolve(
+    ContainerRegistrationKeys.QUERY
+  ) as unknown as Query
+  const locking = req.scope.resolve(Modules.LOCKING)
+  const orderAccess =
+    req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
+  const cartId = String(req.params.cart_id ?? "")
+  const salesChannelIds: string[] =
+    (req as any).publishable_key_context?.sales_channel_ids ?? []
+
+  try {
+    if (!CART_ID_PATTERN.test(cartId)) {
+      throw new CheckoutError("invalid_cart", "Cart not found")
+    }
+    const result = await locking.execute(
+      cartLockKey(cartId),
+      async () => {
+        let cart = await loadCart(query, cartId)
+        const { regionCountry } = await validateCart(
+          query,
+          cart,
+          salesChannelIds
+        )
+        const locale = MARKET_LOCALE[regionCountry]
+
+        // Payment collection: create it, or bring its amount in line with the
+        // cart (refresh deletes stale sessions, which expires their Checkout
+        // Sessions).
+        if (!cart.payment_collection) {
+          await createPaymentCollectionForCartWorkflow(req.scope).run({
+            input: { cart_id: cartId },
+          })
+          cart = await loadCart(query, cartId)
+        } else if (!MathBN.eq(cart.payment_collection.amount, cart.total)) {
+          await refreshPaymentCollectionForCartWorkflow(req.scope).run({
+            input: { cart_id: cartId },
+          })
+          cart = await loadCart(query, cartId)
+        }
+        const totalCents = toCents(cart.total)
+        if (totalCents <= 0) {
+          throw new CheckoutError("invalid_cart", "Nothing to pay")
+        }
+
+        const access = await orderAccess.issueAccess(cartId)
+        const existing = reusableSession(cart, totalCents, access.order_ref)
+        if (existing) {
+          logger.info(
+            formatLog("checkout", "start.reused", {
+              order_ref: access.order_ref,
+              payment_session_id: existing.id,
+            })
+          )
+          return {
+            checkout_url: existing.data.checkout_url as string,
+            ...access,
+          }
+        }
+
+        // Creates a new Medusa payment session. Medusa first deletes the old
+        // ones, which expires their Checkout Sessions (or refuses if one was
+        // already paid: see the provider's expireOrRefuse).
+        const { result: session } = await createPaymentSessionsWorkflow(
+          req.scope
+        ).run({
+          input: {
+            payment_collection_id: cart.payment_collection.id,
+            provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+            data: {
+              cart_id: cartId,
+              order_ref: access.order_ref,
+              email: cart.email,
+              locale,
+            },
+          },
+        })
+        const url = (session as any)?.data?.checkout_url
+        if (typeof url !== "string") {
+          throw new MedusaError(
+            MedusaError.Types.INVALID_DATA,
+            "payment session has no checkout URL"
+          )
+        }
+        logger.info(
+          formatLog("checkout", "start.created", {
+            order_ref: access.order_ref,
+            payment_session_id: (session as any).id,
+          })
+        )
+        return { checkout_url: url, ...access }
+      },
+      { timeout: 15 }
+    )
+    res.status(200).json({
+      checkout_url: result.checkout_url,
+      order_ref: result.order_ref,
+      access_token: result.access_token,
+    })
+  } catch (e) {
+    if (e instanceof CheckoutError) {
+      res.status(e.status).json({ code: e.code, message: e.message })
+      return
+    }
+    const message = String((e as Error)?.message ?? "")
+    if (/already being confirmed/.test(message)) {
+      // Not one of the contract's 400 codes: reported to the CEO as an addition.
+      res.status(409).json({
+        code: "payment_pending",
+        message: "A payment for this cart is already being confirmed",
+      })
+      return
+    }
+    logger.error(
+      formatLog("checkout", "start.failed", { reason: (e as Error)?.name })
+    )
+    res
+      .status(500)
+      .json({ code: "unexpected", message: "Checkout could not be started" })
+  }
+}
