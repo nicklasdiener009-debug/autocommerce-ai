@@ -21,7 +21,7 @@ Owner: CEO
 | C-006 | future | C future | Create a `task` issue label or drop it from the template | Review F-17 | RECORDED |
 | A-007 | PROMPT-001 | A safe | Write record timestamps from `date -u`, never estimated | Two timestamps were written ahead of the clock and corrected | DONE (update-status.md) |
 | A-008 | PROMPT-001 | A safe | Move pnpm/action-setup to a release that runs on Node 24 | Stack CI logs a Node 20 deprecation warning for pnpm/action-setup@v4 (run 45733290890) | DONE 2026-11-26 (pnpm/action-setup v6.1.1, supersedes Dependabot PR #5) |
-| B-003 | PROMPT-001 | B owner | Owner turns on free repo settings: auto-delete head branches, Dependabot alerts and Dependabot security updates (security review L-8) | Settings API is blocked from this session (R-008) | NEEDS OWNER |
+| B-003 | PROMPT-001 | B owner | Owner turns on free repo settings: auto-delete head branches, Dependabot alerts and Dependabot security updates (security review L-8) | Settings API is blocked from this session (R-008) | DONE 2026-11-26 12:36 UTC (reported by the approvals thread; not CEO-verifiable, R-008) |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -31,3 +31,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-001 CEO: C-002 done for PROMPT-001; A-008, B-003 added.
 - 2026-11-26 CEO: B-002 decided (D-018).
 - 2026-11-26 CEO: A-005 and A-008 done.
+- 2026-11-26 12:36 UTC CEO: B-003 done (reported).
