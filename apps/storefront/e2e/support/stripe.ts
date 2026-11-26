@@ -51,12 +51,27 @@ async function describeStripePage(page: Page) {
 
 async function revealCardFields(page: Page) {
   const card = page.locator("#cardNumber")
-  if (await card.isVisible({ timeout: 8_000 }).catch(() => false)) return
+  // Wait (bounded) for the card field or any card choice to render. Note:
+  // isVisible() does not wait, and networkidle never settles on Stripe's page.
+  const anyChoice = CARD_CHOICES.reduce(
+    (acc, sel) => acc.or(page.locator(sel)),
+    card
+  )
+  await anyChoice
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .catch(() => {})
+  if (await card.isVisible()) return
   for (const sel of CARD_CHOICES) {
     const choice = page.locator(sel).first()
-    if (await choice.isVisible().catch(() => false)) {
+    if (await choice.isVisible()) {
       await choice.click()
-      if (await card.isVisible({ timeout: 5_000 }).catch(() => false)) return
+      try {
+        await card.waitFor({ state: "visible", timeout: 10_000 })
+        return
+      } catch {
+        // try the next way Stripe may present the card choice
+      }
     }
   }
   await describeStripePage(page)
@@ -67,7 +82,6 @@ async function revealCardFields(page: Page) {
 
 export async function payWithCard(page: Page, cardNumber: string) {
   await expect(page).toHaveURL(/checkout\.stripe\.com/)
-  await page.waitForLoadState("networkidle").catch(() => {})
   await revealCardFields(page)
   await page.locator("#cardNumber").fill(cardNumber)
   await page.locator("#cardExpiry").fill("12 / 34")
@@ -89,7 +103,10 @@ export async function payWithCard(page: Page, cardNumber: string) {
 export async function cancelOnStripe(page: Page) {
   await expect(page).toHaveURL(/checkout\.stripe\.com/)
   const back = page.locator('a[href*="/checkout/cancelled"]').first()
-  if (!(await back.isVisible({ timeout: 10_000 }).catch(() => false)))
+  try {
+    await back.waitFor({ state: "visible", timeout: 15_000 })
+  } catch {
     await describeStripePage(page)
-  await back.click()
+  }
+  await back.click({ timeout: 5_000 })
 }

@@ -28,6 +28,10 @@ export default defineConfig({
     : [["list"]],
   use: {
     baseURL,
+    // Bounded actions: a missing element fails in 20 s with a clear error
+    // instead of eating the whole test timeout.
+    actionTimeout: 20_000,
+    navigationTimeout: 30_000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     // Medusa runs in TEST mode only; checkout.stripe.com is the only
