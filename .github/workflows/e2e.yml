@@ -110,9 +110,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Backend module integration tests
-        run: pnpm --filter @autocommerce/backend test:integration:modules
+        run: pnpm --dir apps/backend run test:integration:modules
       - name: Backend HTTP integration tests
-        run: pnpm --filter @autocommerce/backend test:integration:http
+        run: pnpm --dir apps/backend run test:integration:http
 
   e2e:
     name: e2e
@@ -204,13 +204,15 @@ jobs:
       - name: Migrate and seed the demo store
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        # `pnpm --dir` everywhere (not --filter): --filter exits 0 when a script
+        # is missing, which hid the absent seed in run 45826218398.
         run: |
-          pnpm --filter @autocommerce/backend db:migrate
-          pnpm --filter @autocommerce/backend seed:demo
-          pnpm --filter @autocommerce/backend exec medusa user -e "$E2E_ADMIN_EMAIL" -p "$E2E_ADMIN_PASSWORD"
+          pnpm --dir apps/backend run db:migrate
+          pnpm --dir apps/backend run seed:demo
+          pnpm --dir apps/backend exec medusa user -e "$E2E_ADMIN_EMAIL" -p "$E2E_ADMIN_PASSWORD"
 
       - name: Build backend
-        run: pnpm --filter @autocommerce/backend build
+        run: pnpm --dir apps/backend run build
 
       - name: Start backend and measure startup time
         env:
@@ -218,7 +220,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           start_ms=$(date +%s%3N)
-          nohup pnpm --filter @autocommerce/backend start > "$RUNNER_TEMP/logs/backend.log" 2>&1 &
+          nohup pnpm --dir apps/backend run start > "$RUNNER_TEMP/logs/backend.log" 2>&1 &
           for _ in $(seq 1 240); do
             if curl -fsS http://localhost:9000/health > /dev/null 2>&1; then
               ms=$(( $(date +%s%3N) - start_ms ))
@@ -256,12 +258,13 @@ jobs:
 
       - name: Build storefront (route sizes recorded)
         run: |
-          pnpm --filter @autocommerce/storefront build 2>&1 | tee "$RUNNER_TEMP/logs/storefront-build.log"
+          set -o pipefail
+          pnpm --dir apps/storefront run build 2>&1 | tee "$RUNNER_TEMP/logs/storefront-build.log"
           du -sk apps/storefront/.next/static | awk '{print "STOREFRONT_STATIC_KB="$1}' >> "$GITHUB_ENV"
 
       - name: Start storefront
         run: |
-          nohup pnpm --filter @autocommerce/storefront start > "$RUNNER_TEMP/logs/storefront.log" 2>&1 &
+          nohup pnpm --dir apps/storefront run start > "$RUNNER_TEMP/logs/storefront.log" 2>&1 &
           for _ in $(seq 1 120); do
             curl -fsS -o /dev/null http://localhost:8000/ && { echo "storefront up"; exit 0; }
             sleep 0.5
@@ -271,10 +274,10 @@ jobs:
           exit 1
 
       - name: Install Playwright Chromium
-        run: pnpm --filter @autocommerce/storefront exec playwright install --with-deps chromium
+        run: pnpm --dir apps/storefront exec playwright install --with-deps chromium
 
       - name: Run Playwright (desktop + mobile, real Stripe test mode)
-        run: pnpm --filter @autocommerce/storefront e2e
+        run: pnpm --dir apps/storefront run e2e
 
       - name: Performance and minutes summary
         if: always()

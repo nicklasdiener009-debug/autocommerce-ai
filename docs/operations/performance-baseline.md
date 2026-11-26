@@ -20,7 +20,7 @@ The first measured numbers for the PROMPT-002 shopping journey. **All numbers ar
 Each sample is one JSON line in `apps/storefront/e2e/results/perf.jsonl`; the workflow prints min/p50/p95/max per metric (`e2e/ci/perf-summary.mjs`) in the job summary and uploads the raw file in the `e2e-results` artifact (7 days).
 
 ## Baseline values
-State on 2026-11-26: **not measured yet.** The suite and workflow exist, but the backend (T-002-01) and storefront (T-002-02) they exercise have not landed on `main`, so no E2E run has produced numbers. Values below are filled from the first green E2E run on `main` and linked to that run; until then every cell is pending. A locally observed number (cloud container, x86, not CI): the PROMPT-001 skeleton backend became healthy about 4.1 s after `medusa start` (Medusa reported ready in 2.3 s), with no custom modules; not a baseline.
+State on 2026-11-26: **not measured yet.** The suite and workflow exist, but the backend (T-002-01) and storefront (T-002-02) they exercise have not landed on `main`, so no E2E run has produced numbers. Values below are filled from the first green E2E run on `main` and linked to that run; until then every cell is pending. A locally observed number (cloud container, x86, not CI): the PROMPT-001 skeleton backend became healthy about 4.1 s after `medusa start` (Medusa reported ready in 2.3 s), with no custom modules; on the CI runner the same skeleton took 5,225 ms (run 45826218398). Neither is a baseline.
 
 | Metric | p50 ms | p95 ms | Run |
 |---|---|---|---|
