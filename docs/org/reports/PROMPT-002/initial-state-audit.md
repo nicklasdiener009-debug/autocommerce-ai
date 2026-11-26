@@ -3,12 +3,12 @@
 Status: authoritative
 Owner: CEO
 
-Audit by the PROMPT-002 CEO, 2026-11-26 12:44 to 13:10 UTC, in the cloud container (x86_64, 4 CPU, 15 GB RAM). Every line below was checked by the CEO in this session unless it says otherwise.
+Audit by the PROMPT-002 CEO, 2026-11-26 12:44 to 12:56 UTC, in the cloud container (x86_64, 4 CPU, 15 GB RAM). Every line below was checked by the CEO in this session unless it says otherwise.
 
 ## 1. Starting commit and repository state
 - Default branch `main`. Latest commit on `main`: `c1b4360` "Merge PR #10: B-003 done; publish final reports automatically".
 - PROMPT-001 merges on `main`: PR #1 `50e1fd1` (foundation), PR #6 `41322dd`, Dependabot PRs #2 to #4, PR #7 `5b3169d` (SHA-pinned actions), PR #8 `88afa44`, PR #9 `128afcf`, PR #10 `c1b4360`.
-- Open pull requests: none (GitHub API, 13:05 UTC).
+- Open pull requests: none (GitHub API, 12:55 UTC).
 - Remote branches: `main`, `claude/project-thread-nashm5` (this prompt), `dependabot/github_actions/pnpm/action-setup-6` (stale Dependabot branch, no open PR), `task/T-001-03-stack-architecture`, `task/T-001-07-stack-foundation`, `task/T-001-08-verification-spike` (merged PROMPT-001 history, kept).
 - PROMPT-002 branch starts from `c1b4360`.
 
