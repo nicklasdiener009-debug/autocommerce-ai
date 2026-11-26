@@ -19,6 +19,7 @@ Owner: CEO
 | D-011 | 2026-11-26 | GitHub stays Free + private; no branch protection (unavailable on that plan); main protected by process rule: only the owner merges, agents never push to main. Standing rule: only free options. | Owner choice on approvals card P1-01 (00:27 UTC), option C | (A) GitHub Pro, (B) public repo | Required checks not enforced; owner merges only with green CI; revisit if plan or visibility changes | Owner | Owner |
 | D-012 | 2026-11-26 | Repository docs/org/ becomes the authoritative organisation store once PR #1 merges to main; /mnt/project-files/autocommerce/org becomes a frozen copy until the owner approves its retirement | Fulfils D-002 consequence ("move docs into the repo once attached, keep the same rules") | keep project folder authoritative | Agents and CLAUDE.md reference docs/org; changes go through PRs | CEO, inform owner | Owner (retirement of the old copy) |
 | D-014 | 2026-11-26 | Stack open questions, decided by the approvals thread under owner delegation ("you decide what you think is the best"): runtime AI budget $0 until first revenue; first market NL + DE in EUR (EU VAT, GDPR); first live store on the free Oracle server with daily backups to R2; separate customer accounts per store | Owner delegated the four questions, 00:36 UTC | per stack-decision-summary.md | Constrains the verification spike and later product prompts | Owner (delegated) | Owner |
+| D-015 | 2026-11-26 | Every owner prompt is split automatically into as many parallel threads as there are independent workstreams; the CEO thread owns the checklist, merges and the completion gate | Owner message 00:37 UTC: "always automatically split prompts in as many threads possible so it gets done faster" | single CEO thread + subagents | Each workstream thread gets its own branch and file paths and reports to the CEO thread. (The coordinator first wrote this as "D-010" in the frozen project-folder copy; renumbered here because D-010 is the stack decision.) | Owner | Owner |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -26,3 +27,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-001 CEO (review fixes): D-002 marked superseded by D-012 (F-04).
 - 2026-11-26 PROMPT-001 CEO: D-010 approved, D-013 added.
 - 2026-11-26 PROMPT-001 CEO: D-014 added.
+- 2026-11-26 PROMPT-001 CEO: D-015 ported from the frozen project-folder copy (ID collision resolved).
