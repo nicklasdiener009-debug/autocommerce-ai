@@ -67,6 +67,14 @@ Prompt: PROMPT-002 · Task: T-002-01 · Brief: [AG-002-01-brief.md](AG-002-01-br
 
 14. **Git branch and commit reference:** branch `claude/project-thread-b4gv4s`, implementation commit 9ecab33 (based on `main` 886ea24); this report line is updated in the following commit.
 
+## Addendum: code review AG-002-06 (2026-11-26)
+- AG6-02: `POST /store/carts/:id/complete` answers `404` for store clients (same guard as payment-collection creation). Verified the test fails without it: Medusa answered `200` and completed the cart while the payment was only processing.
+- AG6-06: the `409 payment_pending` path did not work through Medusa: the core `delete-payment-sessions` step catches the provider's refusal and the workflow then fails with "Could not delete all payment sessions", so the start route answered `500`. The paid session was still kept, so no payment was orphaned. The start route now retrieves the cart's existing Checkout Sessions itself and answers `409` before any workflow runs. The error carries a typed code (`payment_pending`, `src/modules/stripe-checkout/errors.ts`). Side effect: a paid session is no longer handed out again by the reuse path (part of AG6-04).
+- AG6-01: when Stripe shows the payment captured, no order exists, and the PaymentIntent is older than `PAYMENT_UNRECONCILED_MINUTES` (default 10), the status route answers `{ state: "needs_attention" }` and logs `payment.unreconciled` (cart, payment session and Checkout Session IDs only). Nothing is refunded.
+- AG6-05: the lock comment in `constants.ts` is corrected. Only the start route takes that lock.
+- Tests: `test:integration:http` 29 of 29, with three new tests: cart completion blocked, 409 `payment_pending`, `needs_attention` after a stock race.
+
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-01: created.
 - 2026-11-26 PROMPT-002 AG-002-01: security review fixes B-01..B-05.
+- 2026-11-26 PROMPT-002 AG-002-01: addendum for code review AG-002-06.

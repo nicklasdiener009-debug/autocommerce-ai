@@ -17,6 +17,17 @@ import type OrderAccessModuleService from "../../../../../../modules/order-acces
 import { toCents } from "../../../../../../modules/stripe-checkout/money"
 import { formatLog } from "../../../../../../modules/stripe-checkout/log"
 import {
+  isPaymentPendingError,
+  PAYMENT_PENDING_CODE,
+  PAYMENT_PENDING_MESSAGE,
+  paymentInFlight,
+  paymentPendingError,
+} from "../../../../../../modules/stripe-checkout/errors"
+import {
+  createStripeClient,
+  stripeOptionsFromEnv,
+} from "../../../../../../modules/stripe-checkout/client"
+import {
   CART_ID_PATTERN,
   MARKET_LOCALE,
   STRIPE_CHECKOUT_PROVIDER_ID,
@@ -227,6 +238,42 @@ async function validateCart(
   return { regionCountry }
 }
 
+/**
+ * Refuses (409 payment_pending) before any workflow runs when Stripe shows an
+ * existing Checkout Session of this cart paid or processing. Medusa's
+ * delete-payment-sessions step swallows the provider's refusal and fails with
+ * a generic error, so the start route checks itself (code review AG6-06).
+ * If Stripe cannot be reached this throws, and start fails rather than
+ * replacing a session nobody can prove unpaid.
+ */
+async function assertNoPaymentInFlight(cart: any) {
+  const sessions: any[] = cart.payment_collection?.payment_sessions ?? []
+  const ids = sessions
+    .filter((ps) => ps.provider_id === STRIPE_CHECKOUT_PROVIDER_ID)
+    .map((ps) => ps.data?.checkout_session_id)
+    .filter(
+      (id): id is string => typeof id === "string" && id.startsWith("cs_")
+    )
+  if (!ids.length) {
+    return
+  }
+  const stripe = createStripeClient(stripeOptionsFromEnv())
+  if (!stripe) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Stripe Checkout is not configured"
+    )
+  }
+  for (const id of ids) {
+    const cs = await stripe.checkout.sessions.retrieve(id, {
+      expand: ["payment_intent"],
+    })
+    if (paymentInFlight(cs)) {
+      throw paymentPendingError()
+    }
+  }
+}
+
 function reusableSession(cart: any, totalCents: number, orderRef: string) {
   const sessions: any[] = cart.payment_collection?.payment_sessions ?? []
   const nowSeconds = Math.floor(Date.now() / 1000)
@@ -274,6 +321,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           salesChannelIds
         )
         const locale = MARKET_LOCALE[regionCountry]
+        await assertNoPaymentInFlight(cart)
 
         // Payment collection: create it, or bring its amount in line with the
         // cart (refresh deletes stale sessions, which expires their Checkout
@@ -359,12 +407,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       res.status(e.status).json({ code: e.code, message: e.message })
       return
     }
-    const message = String((e as Error)?.message ?? "")
-    if (/already being confirmed/.test(message)) {
-      // Not one of the contract's 400 codes: reported to the CEO as an addition.
+    if (isPaymentPendingError(e)) {
       res.status(409).json({
-        code: "payment_pending",
-        message: "A payment for this cart is already being confirmed",
+        code: PAYMENT_PENDING_CODE,
+        message: PAYMENT_PENDING_MESSAGE,
       })
       return
     }

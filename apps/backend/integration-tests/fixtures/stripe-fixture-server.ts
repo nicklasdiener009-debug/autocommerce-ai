@@ -24,6 +24,7 @@ export type FixtureSession = {
   success_url: string
   cancel_url: string
   expires_at: number
+  created: number
   url: string | null
   payment_intent: string | null
 }
@@ -56,7 +57,7 @@ export class StripeFixtureServer {
   readonly sessions = new Map<string, FixtureSession>()
   readonly paymentIntents = new Map<
     string,
-    { id: string; object: "payment_intent"; status: string }
+    { id: string; object: "payment_intent"; status: string; created: number }
   >()
   readonly calls: FixtureCall[] = []
   /** Number of upcoming Checkout Session creates to reject with a 400. */
@@ -93,6 +94,7 @@ export class StripeFixtureServer {
       id: pi,
       object: "payment_intent",
       status: "succeeded",
+      created: Math.floor(Date.now() / 1000),
     })
     Object.assign(s, {
       status: "complete",
@@ -110,6 +112,7 @@ export class StripeFixtureServer {
       id: pi,
       object: "payment_intent",
       status: "requires_payment_method",
+      created: Math.floor(Date.now() / 1000),
     })
     Object.assign(s, {
       status: "complete",
@@ -211,6 +214,7 @@ export class StripeFixtureServer {
           success_url: p.success_url,
           cancel_url: p.cancel_url,
           expires_at: Number(p.expires_at),
+          created: Math.floor(Date.now() / 1000),
           url: `https://checkout.stripe.fixture/c/pay/${id}`,
           payment_intent: null,
         }

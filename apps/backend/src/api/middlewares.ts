@@ -71,6 +71,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/line-items/:line_id",
       middlewares: [validateLineQuantity],
     },
+    // Only the Stripe webhook completes carts (AG6-02).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/complete",
+      middlewares: [blockStorePaymentCreation],
+    },
     // Only the checkout start route creates payment collections and sessions.
     {
       method: ["POST"],
