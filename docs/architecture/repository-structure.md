@@ -13,6 +13,8 @@ Two parts: the **structure now**, which is stack-independent and created in PROM
 autocommerce-ai/
 ├── README.md               project entry point
 ├── CLAUDE.md               instructions for Claude Code sessions
+├── SECURITY.md             how to report a vulnerability
+├── .claude/settings.json   Claude Code permission deny rules (push to main, force push, .env/key reads)
 ├── .editorconfig  .gitignore  .gitattributes
 ├── .github/                PR and issue templates, CODEOWNERS, dependabot.yml, workflows/
 ├── docs/
@@ -32,6 +34,7 @@ autocommerce-ai/
 | `docs/security/` | Security rules every agent must follow |
 | `scripts/` | Small, dependency-free tooling that CI runs (`python3 scripts/check_docs.py`) |
 | `.github/` | Review process and CI configuration |
+| `.claude/` | Shared Claude Code permission rules for every agent session |
 
 ## 2. Stack structure (created 2026-11-26, T-001-07)
 
@@ -113,3 +116,4 @@ autocommerce-ai/
 ## Change log
 - 2026-11-26 T-001-03: structure now + proposed structure.
 - 2026-11-26 T-001-07: section 2 records the created stack skeleton; status authoritative after D-010.
+- 2026-11-26 CEO (PROMPT-001 close): SECURITY.md and .claude/ added to section 1 so every tracked top-level path is documented.

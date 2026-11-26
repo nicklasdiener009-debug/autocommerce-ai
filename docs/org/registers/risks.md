@@ -17,11 +17,15 @@ Owner: CEO
 | R-006 | main is not technically protected (D-011); a mistaken push or merge with red CI is possible | M | M | Agents push only to claude/* and task/*; CLAUDE.md forbids main; owner merges only with green CI; CODEOWNERS | CEO | ACCEPTED (owner, D-011) |
 | R-007 | No GitHub secret scanning / push protection on a private Free repo | L | H | gitleaks CI job over full history, .gitignore for env/key files, .claude/settings.json deny rules, reviewer check | CEO | MITIGATED |
 | R-008 | GitHub settings cannot be read or changed from the Claude session (proxy blocks settings API) | H | L | Owner applies settings from documented tables; CEO verifies behaviour | Owner | ACCEPTED |
-| R-009 | Stack decision pending delays CI, dev env and required checks | M | M | Stack-neutral work proceeds; evaluation in its own thread | Owner | OPEN |
+| R-009 | Stack decision pending delays CI, dev env and required checks | M | M | Stack-neutral work proceeds; evaluation in its own thread | Owner | CLOSED (D-010 approved 00:35 UTC; skeleton and Stack CI merged) |
 | R-010 | Claude Code CLI agents are blocked by permission prompts in headless mode (compound shell commands) | H | L | Briefs require single commands; CEO runs git for agents | CEO | MITIGATED |
-| R-011 | Free GitHub Actions minutes for private repos may run out as CI grows | L | M | Keep CI small, concurrency cancel, timeouts | CEO | OPEN |
+| R-011 | Free GitHub Actions minutes for private repos may run out as CI grows | L | M | Keep CI small, path filters, concurrency cancel, timeouts. Measured: Stack CI about 2 min per run (run 45732706784), CI about 15 s; free quota 2,000 min/month | CEO | OPEN |
+| R-012 | Medusa >=2.19 ships proprietary Enterprise packages gated by a licence key; a future upgrade or setting could pull in paid terms | L | M | D-017: never set MEDUSA_LICENSE_KEY or enable EE features; review release notes on each Medusa upgrade | CEO | OPEN |
+| R-013 | Medusa allows one registered customer per email across stores (spike V-11), so per-store accounts need custom work | M | M | D-016: guest checkout first; design store-scoped accounts in a later product prompt | CTO | OPEN |
+| R-014 | Arm runtime (free Oracle VM is Arm) not tested; spike V-4 partly blocked | M | M | Test the stack on Arm before the first deployment prompt | CEO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 risks with likelihood, impact and owner columns.
 - 2026-11-26 PROMPT-001 CEO (review fixes): R-005 mitigation updated for the repo (F-04).
+- 2026-11-26 01:08 UTC PROMPT-001 CEO: R-009 closed, R-011 measured, R-012..R-014 added from T-001-07/08.
