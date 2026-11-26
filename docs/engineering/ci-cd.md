@@ -84,3 +84,5 @@ No deploy exists. When the stack is approved: build once, promote the same artef
 - 2026-11-26 PROMPT-001 CEO (review fixes): CI state after first run; action versions; secrets job.
 - 2026-11-26 PROMPT-001 CEO: actionlint and gitleaks images pinned by digest.
 - 2026-11-26 T-001-07 (AG-001-07): stack CI (`stack-ci.yml`), stage table, triggers and path filters, npm Dependabot, free-minutes budget.
+
+[deliberate broken link for R-113, reverted next commit](does-not-exist.md)
