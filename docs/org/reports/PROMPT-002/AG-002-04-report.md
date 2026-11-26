@@ -1,0 +1,22 @@
+# Completion report — AG-002-04
+
+Status: authoritative
+Owner: CEO
+
+1. Assignment: T-002-04 (PROMPT-002 workstream 4): Arm check on the owner's Apple Silicon Mac (R-014, D-022), multi-arch Dockerfiles, staging compose design, staging deployment design for Oracle Always Free Ampere A1, troubleshooting guide. Brief: [AG-002-04-brief.md](AG-002-04-brief.md).
+2. Work completed: backend and storefront Dockerfiles (multi-stage, non-root, Node 26.13.1 bookworm-slim, multi-arch base, optional mirror build arg and proxy CA build secret); `.dockerignore`; `docker-compose.staging.yml` (design only); [staging design](../../../operations/staging-deployment-design.md) with Oracle free limits verified from Oracle's docs; [troubleshooting](../../../operations/troubleshooting.md); [arm-compatibility](../../../operations/arm-compatibility.md) with the amd64 cloud baseline. Both images built and ran healthy in the cloud (amd64). The Arm run on the Mac is **PENDING**: Remote Control approval was requested from the owner at 13:03 UTC and not yet answered.
+3. Files created: `apps/backend/Dockerfile`, `apps/storefront/Dockerfile`, `.dockerignore`, `docker-compose.staging.yml`, `docs/operations/arm-compatibility.md`, `docs/operations/staging-deployment-design.md`, `docs/operations/troubleshooting.md`, this report.
+4. Files modified: none outside the above.
+5. Important decisions: Debian slim (glibc) base instead of Alpine, for prebuilt arm64 native modules; `pnpm deploy --legacy --prod` for production deps, runtime runs `medusa start` from the `.medusa/server` output (matches the CEO audit note); migrations are a separate one-off step, never on start; one image for server and worker (`MEDUSA_WORKER_MODE`); staging budget sized to the **current** Oracle limit of 2 OCPUs / 12 GB (not the 4/24 often quoted); Ubuntu 24.04 + Docker apt + Caddy proposed. Open choices flagged for the deployment prompt: backup encryption/upload tool (new tool, needs decision), domain (owner), admin restriction, uptime check, Pay As You Go against idle reclamation (owner, needs card).
+6. Tests performed (exact commands): `docker build -f apps/backend/Dockerfile --build-arg NODE_IMAGE=mirror.gcr.io/library/node:26.13.1-bookworm-slim --secret id=extra_ca,src=<proxy ca> -t autocommerce-backend:test .` and the storefront equivalent; `docker run ... npx --no-install medusa db:migrate`; server, worker and storefront containers with `curl /health`, `/app`, `/store/regions`, `/`; `docker inspect` health; `docker stats --no-stream`; `docker compose -f docker-compose.staging.yml config -q` (with placeholder env files); `python3 scripts/check_docs.py`; `python3 -m unittest discover -s scripts/tests`; `pnpm check` (Node 26.13.1, pnpm 10.28.0).
+7. Test results: both builds exit 0; migrate "Migration scripts completed"; backend `/health` OK, admin 200, healthy; worker `/health` 200, store 404; storefront 200, healthy; idle memory backend 352 MiB, worker 298 MiB, storefront 58 MiB; image sizes 1.27 GB / 0.99 GB; compose valid; check_docs exit 0; unittest "Ran 58 tests ... OK"; `pnpm check` exit 0 (backend 1/1, storefront 1/1, build 2/2 successful).
+8. Known defects: none known. Images are large (dev-heavy admin dependencies); trimming is later work.
+9. Remaining work: Arm run B on the Mac (all brief step 1 items) once the owner approves Remote Control; seed and catalogue request after T-002-01 lands; Ampere run C in the deployment prompt.
+10. Risks: R-014 open (no Arm evidence yet); R-081 partly reduced (services ran in the cloud with apt Postgres 16/Redis 7, not the compose images); Oracle idle reclamation of a quiet staging VM; 12 GB headroom for on-VM builds.
+11. Dependencies: owner approval of the Remote Control prompt; T-002-01 seed script.
+12. Confidence and limitations: high for the Dockerfiles on amd64; Arm not yet proven. Cloud builds needed a registry mirror (Docker Hub 429) and the proxy CA; neither is needed on the Mac. Postgres in run A was 16 (apt), not 17.
+13. Recommended next steps: owner approves the Remote Control card; then fill run B in arm-compatibility.md; add Dependabot `docker` ecosystem and digest pins in the deployment prompt. Observation outside my paths: `dump.rdb` (a Redis dump file) was committed to `main` in PR #11; suggest the CEO removes it and adds `dump.rdb` to `.gitignore`.
+14. Git branch and commit reference: `claude/project-thread-7vzmpy`; commits listed in the PR.
+
+## Change log
+- 2026-11-26 PROMPT-002 AG-002-04: created; Arm run B pending.

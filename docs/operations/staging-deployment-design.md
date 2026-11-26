@@ -1,0 +1,145 @@
+# Staging deployment design (Oracle Always Free Ampere A1)
+
+Status: proposed
+Owner: DevOps (AG-002-04)
+
+Design for the first staging environment: one Oracle Cloud Infrastructure (OCI) Always Free Ampere A1 VM running the approved stack ([ADR-0001](../architecture/adr/ADR-0001-technology-stack.md), [ADR-0002](../architecture/adr/ADR-0002-architecture-style.md)) in Docker Compose. **Design only.** No VM exists, nothing is deployed, nothing is publicly exposed. The deployment itself is a later prompt and needs owner approval. The compose file [`docker-compose.staging.yml`](../../docker-compose.staging.yml) and the images built by [`apps/backend/Dockerfile`](../../apps/backend/Dockerfile) and [`apps/storefront/Dockerfile`](../../apps/storefront/Dockerfile) are the matching artefacts. Arm evidence: [arm-compatibility.md](arm-compatibility.md). Diagnosis: [troubleshooting.md](troubleshooting.md).
+
+## 1. Free limits (verified from Oracle's own docs)
+Source: [OCI Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), page last modified 2026-06-12, read 2026-11-26.
+
+| Resource | Always Free limit (quoted or summarised from the page) |
+|---|---|
+| Ampere A1 Compute (`VM.Standard.A1.Flex`) | "the first 1,500 OCPU hours and 9,000 GB hours per month for free", i.e. **2 OCPUs and 12 GB memory** in total, allocated flexibly (one VM with both, or two 1-OCPU VMs) |
+| Region | Always Free compute and block volumes must be created in the tenancy's **home region**; elsewhere they are billed |
+| Block Volume | 200 GB total (boot + block volumes) and five volume backups; boot volume default 50 GB |
+| Outbound data | 10 TB per month |
+| Networking | up to 2 VCNs; Flexible Load Balancer (10 Mbps) and Network Load Balancer, one each |
+| Idle reclamation | "Idle Always Free compute instances may be reclaimed by Oracle": over 7 days, 95th-percentile CPU < 20 %, network < 20 % and (A1 only) memory < 20 % |
+| Capacity | "out of host capacity" errors are a temporary shortage of A1 shapes in the home region |
+
+Note: older guides quote 4 OCPUs / 24 GB for A1. The current page says 2 OCPUs / 12 GB; this design budgets for that. Re-check the tenancy's own figures under Governance and Administration > Limits, Quotas and Usage before the deployment prompt.
+
+## 2. Topology
+```
+Internet ──443/80──▶ Caddy (TLS, reverse proxy)
+                      ├── shop.<domain>        ─▶ storefront:8000 (Next.js)
+                      └── api.<domain>          ─▶ backend:9000   (Medusa, MEDUSA_WORKER_MODE=server)
+                                                   worker         (Medusa, MEDUSA_WORKER_MODE=worker, no public route)
+                      internal Docker network:     postgres:5432, redis:6379 (no published ports)
+```
+- One VM, `VM.Standard.A1.Flex`, 2 OCPUs, 12 GB, Ubuntu 24.04 LTS (aarch64) or Oracle Linux 9 (aarch64). Recommendation: **Ubuntu 24.04 LTS**, because the CI and cloud sessions already use Ubuntu and the Docker apt repository supports arm64.
+- Docker Engine and the Compose v2 plugin from Docker's official apt repository (free, Apache-2.0). No Kubernetes.
+- Medusa runs as two processes from one image, as ADR-0002 requires: `server` (HTTP API, admin) and `worker` (subscribers, scheduled jobs, workflow steps). Checked on 2026-11-26: worker mode still answers `/health` and serves no store routes.
+- Medusa admin at `api.<domain>/app`. On staging it is restricted by Caddy to an IP allow-list or basic auth until the admin is needed (GUESS: allow-list of the owner's IP is simplest; decide in the deployment prompt).
+
+## 3. Resource budget (12 GB, 2 OCPUs)
+| Service | `mem_limit` | Measured idle RSS (amd64, 2026-11-26) | Notes |
+|---|---|---|---|
+| backend (server) | 2 GB | 352 MiB | grows with traffic and admin use |
+| worker | 1.5 GB | 298 MiB | workflow and event processing |
+| storefront | 1 GB | 58 MiB | Next.js `next start`; rendering spikes |
+| postgres | 2 GB (`shm_size` 256 MB) | not measured (apt Postgres used) | `shared_buffers` 512 MB, `max_connections` 50 |
+| redis | 512 MB (`maxmemory` 384 MB, `noeviction`, AOF on) | not measured | eviction would silently drop workflow data |
+| caddy | 128 MB | not measured | |
+| **Total limits** | **7.1 GB** | | leaves ~4.9 GB for the OS, Docker, page cache and an on-VM image build |
+
+Idle figures come from the amd64 cloud run; the Arm figures go in [arm-compatibility.md](arm-compatibility.md). CPU is shared; no CPU limits are set at first, because 2 OCPUs leave no room to split. A 4 GB swap file is added as a safety net against OOM during image builds.
+
+Disk: one 100 GB boot volume (OS, Docker images, volumes) within the 200 GB free total, leaving room for a second volume later. Postgres data on a named volume; if it outgrows the boot volume, move it to a separate free block volume.
+
+Idle reclamation risk: a quiet staging VM can fall below all three 20 % thresholds and be reclaimed. Mitigations: (a) keep backups off the VM (section 7) so a reclaimed VM is rebuilt from scratch in under an hour with the checklist, (b) the owner may upgrade the tenancy to Pay As You Go, which Oracle community sources say exempts it from idle reclamation while keeping Always Free resources free (GUESS, not on the Oracle page above; it also needs a card on file, so it is an owner decision, not a default). Do not run synthetic load to dodge the rule.
+
+## 4. Images and releases
+- Built natively on the VM (`docker build` on aarch64) from a tagged git checkout, tagged `autocommerce-backend:<git-sha>` and `autocommerce-storefront:<git-sha>`; compose reads `BACKEND_IMAGE`/`STOREFRONT_IMAGE`. No paid registry. Alternative for later: build multi-arch in GitHub Actions with `docker buildx` and push to GHCR (free for public images; private image storage counts against the Free plan's package quota: GUESS, check before use).
+- `NEXT_PUBLIC_MEDUSA_BACKEND_URL` is a build arg of the storefront image (inlined at build time): `https://api.<domain>`.
+- Images are non-root (`node`, uid 1000), multi-stage, `node:26.13.1-bookworm-slim` base (glibc, so native modules such as `@swc/core`, `esbuild`, `sharp` and `msgpackr` use their prebuilt linux-arm64 binaries; Alpine/musl would need more native rebuilds).
+- Base images should be pinned by digest in the deployment prompt (`node:26.13.1-bookworm-slim@sha256:...`, `postgres:17-alpine@sha256:...`) and updated through Dependabot's `docker` ecosystem (a config change outside this brief).
+
+## 5. Reverse proxy, TLS and domain
+- Caddy 2 (Apache-2.0) terminates TLS with automatic Let's Encrypt certificates (HTTP-01 on port 80). Free.
+- Domain: needs an owner-provided domain or subdomain; buying one costs money and needs owner approval. Free fallback for an internal staging check: none that gives stable public TLS without a domain, so the deployment prompt starts by asking the owner.
+- Caddyfile sketch (lives next to the compose file on the VM, not committed until the deployment prompt):
+  ```
+  shop.<domain> {
+    encode zstd gzip
+    reverse_proxy storefront:8000
+  }
+  api.<domain> {
+    encode zstd gzip
+    @admin path /app /app/*
+    # handle @admin { basic_auth { ... } }   # or remote_ip allow-list
+    reverse_proxy backend:9000
+  }
+  ```
+- Security headers (HSTS, `X-Content-Type-Options`, `Referrer-Policy`, frame-ancestors) set in Caddy; values in the deployment prompt.
+- Stripe webhooks reach `https://api.<domain>/hooks/payment/stripe-checkout_stripe-checkout`; Caddy must pass the body unchanged (it does by default).
+
+## 6. Environment and secrets
+- One file `staging.env` on the VM, owned by the deploy user, `chmod 600`, never committed, never in an image. A copy is kept only in the owner's password manager. Postgres password in `secrets/postgres_password` (`chmod 600`), mounted as a Compose secret.
+- Variable names (values never written down anywhere else): `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `STRIPE_TEST_SECRET_KEY` (must start `sk_test_`; live keys refused by the backend), `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `MEDUSA_DISABLE_TELEMETRY=true`, `NEXT_TELEMETRY_DISABLED=1`, plus the R2 backup credentials `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` in a separate `backup.env` used only by the backup job.
+- Secrets generated on the VM (`openssl rand -hex 32`), rotated on suspicion and at least yearly ([security baseline](../security/security-baseline.md#secrets-management)).
+- Staging uses Stripe TEST mode only (contract principle 4). A separate webhook endpoint secret is created in the Stripe dashboard for the staging URL.
+
+## 7. Persistence and backups (R2, D-014)
+- Named volumes: `postgres-data`, `redis-data` (AOF), `caddy-data` (certificates), `caddy-config`.
+- Daily logical backup at 03:00 Europe/Amsterdam: `pg_dump -Fc` from the postgres container, compressed, encrypted before upload, uploaded to a private Cloudflare R2 bucket (S3-compatible) with a lifecycle rule: keep 14 daily and 8 weekly. Tool choice for encryption and upload (for example `rclone` with its crypt backend, or the AWS CLI with `gpg`) is a new tool and needs a CEO decision in the deployment prompt; all candidates are free and open source. R2 free tier size (GUESS: 10 GB-month storage, no egress fees) to be verified from Cloudflare's docs then.
+- Redis is not backed up off-site: it holds events, workflow state and locks, which are rebuildable; carts and orders live in Postgres.
+- Restore drill before go-live and monthly: restore the latest dump into a throwaway Postgres container, run `medusa db:migrate` against it and count products and orders. A backup that has never been restored counts as missing.
+- OCI boot volume backups (five free) as a second layer before risky changes (OS upgrades).
+
+## 8. Logs and health checks
+- Docker `json-file` driver with rotation (`max-size` 10 MB, `max-file` 5) on every service, so logs cannot fill the disk.
+- Application logs carry IDs only (contract section 6); no payloads, emails, addresses or secrets. `journalctl` for the host.
+- Health checks: backend and worker `GET /health` (image `HEALTHCHECK`), storefront `GET /` < 500, `pg_isready`, `redis-cli ping`. Compose `depends_on: condition: service_healthy` orders start-up.
+- External uptime check (free tier of an uptime service, or a GitHub Actions cron hitting `/health`: decide in the deployment prompt) alerts the owner by email.
+
+## 9. Restart policy
+- `restart: unless-stopped` on every service; Docker starts on boot (`systemctl enable docker`), so the stack comes back after a VM reboot.
+- `mem_limit` on every service, so one runaway container is OOM-killed and restarted instead of taking down the VM.
+- Migrations are a separate one-off command before starting a new backend version, never on container start (two replicas of start-time migrations race).
+
+## 10. Firewall and SSH hardening
+- OCI security list / network security group: inbound TCP 22 from the owner's IP only (or OCI Bastion, free), TCP 80 and 443 from anywhere, UDP 443 for HTTP/3. Nothing else. Postgres and Redis publish no ports at all.
+- Host firewall: `ufw` default deny inbound, allow 22/80/443. Note that Docker-published ports bypass `ufw`; only Caddy publishes ports, which is why this matters.
+- SSH: key-only (`PasswordAuthentication no`), `PermitRootLogin no`, a dedicated `deploy` user in the `docker` group (docker group is root-equivalent; accepted on a single-purpose VM), `fail2ban` or OCI's default rate limiting (decide in the deployment prompt).
+- `unattended-upgrades` for security updates; reboot window weekly.
+- No public Medusa admin without the restriction in section 2.
+
+## 11. Update and rollback
+Update:
+1. `git fetch && git checkout <tag>` in the deploy checkout.
+2. Build both images tagged with the new SHA (old images stay).
+3. Take an on-demand `pg_dump` (section 7).
+4. Run migrations with the new image: `docker compose run --rm backend npx --no-install medusa db:migrate`.
+5. `BACKEND_IMAGE=...:<sha> STOREFRONT_IMAGE=...:<sha> docker compose -f docker-compose.staging.yml up -d`.
+6. Smoke test: `/health`, storefront home, a catalogue request, one Stripe test checkout.
+
+Rollback:
+- Code only (no migration in the release): `up -d` with the previous SHA tags. Minutes.
+- With migrations: Medusa migrations are forward-only; restore the pre-update dump into Postgres, then start the previous tags. Every release notes whether it contains migrations.
+- Keep the last three image tags; prune older ones with `docker image prune`.
+
+## 12. Deployment readiness checklist
+For the later deployment prompt. Every item needs evidence (command output or link) before go-live.
+- [ ] Owner approval for the deployment prompt, the domain and any cost (expected cost: 0)
+- [ ] OCI tenancy home region chosen; A1 capacity available; tenancy limits page shows 2 OCPU / 12 GB free
+- [ ] Arm run on real Ampere hardware (this VM) repeats [arm-compatibility.md](arm-compatibility.md) steps: build, migrate, seed, health, catalogue, storefront
+- [ ] Domain or subdomain and DNS records `shop.` and `api.` pointing to the VM's public IP
+- [ ] VM hardened (section 10): SSH key only, `ufw`, security list, unattended upgrades
+- [ ] Docker Engine and Compose v2 installed from Docker's apt repository; versions recorded
+- [ ] Base images pinned by digest
+- [ ] `staging.env`, `secrets/postgres_password` created on the VM with `chmod 600`; variable names checked against section 6; no live Stripe key
+- [ ] Stripe TEST webhook endpoint for the staging URL created by the owner; `STRIPE_WEBHOOK_SECRET` set
+- [ ] Caddyfile with admin restriction and security headers; certificates issued
+- [ ] Migrations and demo seed run; publishable key recorded (public value)
+- [ ] Health checks healthy for all six services; `docker stats` within the section 3 budget
+- [ ] Backup job installed; first R2 upload verified; restore drill passed
+- [ ] Uptime check alerting the owner
+- [ ] Rollback rehearsed once (previous tags)
+- [ ] Stripe test checkout end to end on staging: paid, cancelled, declined card never paid
+- [ ] [troubleshooting.md](troubleshooting.md) reviewed against staging paths
+- [ ] Idle reclamation accepted or mitigated (section 3), owner informed
+
+## Change log
+- 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04). Design only, nothing deployed.
