@@ -1,7 +1,8 @@
 # Stack decision summary (for the owner)
 
-Status: awaiting owner approval
+Status: authoritative
 Owner: CTO / Architect (AG-001-03)
+Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Owner questions 1, 2, 4 and 5 are still open.
 Date: 2026-11-26 · Full detail: [technology-stack-evaluation.md](technology-stack-evaluation.md)
 
 ## The recommendation in plain language

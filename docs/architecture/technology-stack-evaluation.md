@@ -1,11 +1,12 @@
 # Technology stack evaluation
 
-Status: awaiting owner approval
+Status: authoritative
 Owner: CTO / Architect (AG-001-03)
+Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Owner questions 1, 2, 4 and 5 are still open.
 Topic: technology-stack
 Prompt: PROMPT-001 §7 · Task: T-001-03 · Date: 2026-11-26
 
-> **Nothing in this document is approved or implemented.** It is a recommendation for the owner's decision (PROMPT-001 §7.5, §19 gate 1). No stack-dependent work starts until the owner records a decision in the decision register.
+> **The recommended stack was approved by the owner on 2026-11-26 (PROMPT-001 §19 gates 1 and 2). Nothing is implemented yet.** Open owner questions are in [§11](#11-questions-for-the-owner). Items V-1 to V-10 are verified in a spike before the stack foundation is built.
 
 ## Contents
 
