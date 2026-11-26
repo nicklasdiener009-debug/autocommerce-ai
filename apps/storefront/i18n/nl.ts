@@ -139,6 +139,8 @@ export const nl: Dictionary = {
         "Een of meer producten zijn niet meer beschikbaar. Pas je winkelwagen aan.",
       no_shipping_method:
         "Er is geen verzendmethode beschikbaar. Probeer het later opnieuw.",
+      rate_limited:
+        "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
       payment_pending:
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       generic: "Er is iets misgegaan. Probeer het opnieuw.",

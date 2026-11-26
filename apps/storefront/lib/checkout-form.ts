@@ -102,6 +102,7 @@ const KNOWN_CODES: readonly CheckoutErrorCode[] = [
   "item_unavailable",
   "no_shipping_method",
   "payment_pending",
+  "rate_limited",
 ]
 
 /** Map a backend `{ code }` to the message key and, if any, the field it marks. */

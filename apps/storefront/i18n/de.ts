@@ -140,6 +140,8 @@ export const de: Dictionary = {
         "Mindestens ein Produkt ist nicht mehr verfügbar. Bitte passe deinen Warenkorb an.",
       no_shipping_method:
         "Es ist keine Versandart verfügbar. Bitte versuche es später erneut.",
+      rate_limited:
+        "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
       payment_pending:
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
