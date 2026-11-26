@@ -174,10 +174,6 @@ async function stateWithoutOrder(
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
-  if (!statusRateLimiter.allow(req.ip ?? "unknown")) {
-    res.status(429).json({ code: "rate_limited", message: "Too many requests" })
-    return
-  }
   const orderAccess =
     req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
   const query = req.scope.resolve(
@@ -188,6 +184,14 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 
   const cartId = await orderAccess.resolveAccess(orderRef, token)
   if (!cartId) {
+    // B-01: only failed lookups count, so valid tokens are never throttled
+    // even though every customer arrives through the storefront server's IP.
+    if (!statusRateLimiter.allow(req.ip ?? "unknown")) {
+      res
+        .status(429)
+        .json({ code: "rate_limited", message: "Too many requests" })
+      return
+    }
     res.status(404).json(NOT_FOUND)
     return
   }

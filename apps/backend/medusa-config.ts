@@ -21,7 +21,10 @@ const redisModules = redisUrl
   ? [
       {
         resolve: "@medusajs/medusa/event-bus-redis",
-        options: { redisUrl },
+        // removeOnFail: a failed job (e.g. a payment webhook after its last
+        // retry) must not keep its payload, which holds personal data, in
+        // Redis (security review B-02). Failures are still logged.
+        options: { redisUrl, jobOptions: { removeOnFail: true } },
       },
       {
         resolve: "@medusajs/medusa/workflow-engine-redis",

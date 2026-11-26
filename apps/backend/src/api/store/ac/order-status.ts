@@ -8,14 +8,15 @@ export function maskEmail(email: string | null | undefined): string | null {
 }
 
 /**
- * Simple in-process fixed-window limiter for the order status route
- * (section 7: "simple in-process limiter is enough for this slice").
+ * Simple in-process fixed-window limiter (first-shopping-journey.md section 7:
+ * "simple in-process limiter is enough for this slice").
  *
- * Limits: STATUS_RATE_LIMIT requests per minute per client IP (default 120).
- * Caveats (documented in local-development.md): counters are per process and
- * reset on restart; behind a proxy req.ip is the proxy unless Medusa's
- * trust-proxy setting is configured; the storefront calls server-side, so its
- * server IP shares one bucket (the default leaves room for that).
+ * Order status: only FAILED lookups (unknown ref, missing or wrong token) are
+ * counted, STATUS_RATE_LIMIT per minute per client IP (default 30); once over
+ * the limit, further failures get 429 instead of 404. Valid tokens are never
+ * throttled (security review B-01). Checkout start: START_RATE_LIMIT calls per
+ * cart per minute (default 10, B-04). Counters are per process and reset on
+ * restart.
  */
 export class FixedWindowLimiter {
   private readonly hits = new Map<
@@ -54,5 +55,5 @@ export class FixedWindowLimiter {
 }
 
 export const statusRateLimiter = new FixedWindowLimiter(
-  Math.max(1, Number(process.env.STATUS_RATE_LIMIT || 120))
+  Math.max(1, Number(process.env.STATUS_RATE_LIMIT || 30))
 )

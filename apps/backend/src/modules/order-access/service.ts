@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { MedusaService } from "@medusajs/framework/utils"
+import { MedusaError, MedusaService } from "@medusajs/framework/utils"
 import OrderAccess from "./models/order-access"
 import ProcessedStripeEvent from "./models/processed-stripe-event"
 
@@ -42,19 +42,43 @@ class OrderAccessModuleService extends MedusaService({
   async issueAccess(
     cartId: string
   ): Promise<{ order_ref: string; access_token: string }> {
-    const token = newAccessToken()
-    const token_hash = hashAccessToken(token)
+    const { order_ref } = await this.ensureOrderRef(cartId)
+    return { order_ref, access_token: await this.rotateToken(cartId) }
+  }
+
+  /**
+   * Returns the cart's order_ref, creating the record on first use. A new
+   * record gets the hash of a random token that is discarded, so no token is
+   * valid until rotateToken runs (security review B-03).
+   */
+  async ensureOrderRef(cartId: string): Promise<{ order_ref: string }> {
     const [existing] = await this.listOrderAccesses({ cart_id: cartId })
     if (existing) {
-      await this.updateOrderAccesses({ id: existing.id, token_hash })
-      return { order_ref: existing.order_ref, access_token: token }
+      return { order_ref: existing.order_ref }
     }
     const created = await this.createOrderAccesses({
       cart_id: cartId,
       order_ref: newOrderRef(),
-      token_hash,
+      token_hash: hashAccessToken(newAccessToken()),
     })
-    return { order_ref: created.order_ref, access_token: token }
+    return { order_ref: created.order_ref }
+  }
+
+  /** Stores the hash of a fresh token and returns the token (once). */
+  async rotateToken(cartId: string): Promise<string> {
+    const [existing] = await this.listOrderAccesses({ cart_id: cartId })
+    if (!existing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "No order access record"
+      )
+    }
+    const token = newAccessToken()
+    await this.updateOrderAccesses({
+      id: existing.id,
+      token_hash: hashAccessToken(token),
+    })
+    return token
   }
 
   /** Resolves an order_ref + token to its cart ID, or null (no oracle). */

@@ -29,6 +29,12 @@ import {
   emailSchema,
   sameAddress,
 } from "../../../validation"
+import { FixedWindowLimiter } from "../../../order-status"
+
+/** Start calls per cart per minute (security review B-04). */
+const startRateLimiter = new FixedWindowLimiter(
+  Math.max(1, Number(process.env.START_RATE_LIMIT || 10))
+)
 
 /**
  * POST /store/ac/checkout/:cart_id/start (first-shopping-journey.md section 5).
@@ -251,6 +257,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (!CART_ID_PATTERN.test(cartId)) {
       throw new CheckoutError("invalid_cart", "Cart not found")
     }
+    // B-04: per-cart throttle (each call may create a Stripe Checkout Session).
+    if (!startRateLimiter.allow(cartId)) {
+      res
+        .status(429)
+        .json({ code: "rate_limited", message: "Too many requests" })
+      return
+    }
     const result = await locking.execute(
       cartLockKey(cartId),
       async () => {
@@ -281,7 +294,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           throw new CheckoutError("invalid_cart", "Nothing to pay")
         }
 
-        const access = await orderAccess.issueAccess(cartId)
+        // B-03: the token is rotated only after reuse or creation succeeded.
+        const access = await orderAccess.ensureOrderRef(cartId)
         const existing = reusableSession(cart, totalCents, access.order_ref)
         if (existing) {
           logger.info(
@@ -292,7 +306,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           )
           return {
             checkout_url: existing.data.checkout_url as string,
-            ...access,
+            order_ref: access.order_ref,
+            access_token: await orderAccess.rotateToken(cartId),
           }
         }
 
@@ -326,7 +341,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             payment_session_id: (session as any).id,
           })
         )
-        return { checkout_url: url, ...access }
+        return {
+          checkout_url: url,
+          order_ref: access.order_ref,
+          access_token: await orderAccess.rotateToken(cartId),
+        }
       },
       { timeout: 15 }
     )
