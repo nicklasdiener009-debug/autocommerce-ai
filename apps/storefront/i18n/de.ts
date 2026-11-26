@@ -174,6 +174,9 @@ export const de: Dictionary = {
       "Die Zahlungssitzung ist abgelaufen. Es wurde nichts abgebucht. Starte den Bezahlvorgang erneut über deinen Warenkorb.",
     canceledTitle: "Zahlung storniert",
     canceledText: "Die Zahlung wurde storniert. Es wurde nichts abgebucht.",
+    needsAttentionTitle: "Zahlung erhalten",
+    needsAttentionText:
+      "Wir haben deine Zahlung erhalten, konnten deine Bestellung aber noch nicht abschließen. Wir melden uns bei dir. Du musst nicht erneut bezahlen.",
     unavailableTitle: "Status vorübergehend nicht verfügbar",
     unavailableText:
       "Wir können den Status deiner Bestellung gerade nicht abrufen. Deine Bestellung und Zahlung gehen nicht verloren; bitte versuche es gleich erneut.",

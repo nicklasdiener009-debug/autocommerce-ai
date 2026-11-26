@@ -114,7 +114,13 @@ export interface CheckoutStartResponse {
 }
 
 export type PaymentState =
-  "pending" | "paid" | "failed" | "expired" | "canceled"
+  | "pending"
+  | "paid"
+  | "failed"
+  | "expired"
+  | "canceled"
+  /** Payment captured, but no order could be created in time: manual follow-up. */
+  | "needs_attention"
 
 export interface OrderSummary {
   display_id: number | string

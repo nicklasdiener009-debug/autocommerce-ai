@@ -177,6 +177,22 @@ export function PaymentStatus({
           />
         </section>
       )
+    case "needs_attention":
+      // Final state: payment captured, order not created. No retry, no
+      // "pay again" link, no refund promise (CEO wording).
+      return (
+        <section data-state="needs_attention" data-testid="order-state">
+          <h1>{p.needsAttentionTitle}</h1>
+          <StatusMessage tone="warning">
+            <p>{p.needsAttentionText}</p>
+          </StatusMessage>
+          <p className={styles.actions}>
+            <Link href={`/${locale}`} className="button button-secondary">
+              {p.backToShop}
+            </Link>
+          </p>
+        </section>
+      )
     case "failed":
     case "expired":
     case "canceled": {

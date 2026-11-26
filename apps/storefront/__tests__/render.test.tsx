@@ -235,18 +235,22 @@ describe("checkout form", () => {
 })
 
 describe("payment states", () => {
-  it.each(["pending", "failed", "expired", "canceled", "no_access"] as const)(
-    "renders %s without order data",
-    (view) => {
-      const html = renderToStaticMarkup(
-        <PaymentStatus locale="nl" dict={nl} view={view} order={orderFixture} />
-      )
-      expect(html).toContain(`data-state="${view}"`)
-      expect(html).toContain(`data-testid="order-state"`)
-      expect(html).not.toContain("order-confirmation")
-      expect(html).not.toContain("Utrecht")
-    }
-  )
+  it.each([
+    "pending",
+    "failed",
+    "expired",
+    "canceled",
+    "needs_attention",
+    "no_access",
+  ] as const)("renders %s without order data", (view) => {
+    const html = renderToStaticMarkup(
+      <PaymentStatus locale="nl" dict={nl} view={view} order={orderFixture} />
+    )
+    expect(html).toContain(`data-state="${view}"`)
+    expect(html).toContain(`data-testid="order-state"`)
+    expect(html).not.toContain("order-confirmation")
+    expect(html).not.toContain("Utrecht")
+  })
 
   it("renders the paid confirmation from the backend order", () => {
     const html = text(
@@ -291,4 +295,22 @@ describe("status temporarily unavailable (B-01)", () => {
     expect(html).toContain('data-testid="status-retry"')
     expect(html).not.toContain(nl.payment.noAccessTitle)
   })
+})
+
+describe("needs_attention (payment captured, no order)", () => {
+  it.each([
+    ["nl", nl],
+    ["de", de],
+  ] as const)(
+    "is final in %s: no polling, no pay-again link",
+    (locale, dict) => {
+      const html = renderToStaticMarkup(
+        <PaymentStatus locale={locale} dict={dict} view="needs_attention" />
+      )
+      expect(html).toContain(dict.payment.needsAttentionText)
+      expect(html).not.toContain("pending-poller")
+      expect(html).not.toContain('data-testid="back-to-cart"')
+      expect(html).not.toMatch(/refund|terugbetal|erstatt|rückzahl/i)
+    }
+  )
 })
