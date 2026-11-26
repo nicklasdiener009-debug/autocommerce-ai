@@ -47,7 +47,6 @@ export const de: Dictionary = {
     heading: "Alle Produkte",
     intro: "Entdecke unsere Demoprodukte. Bezahlt wird nur im Testmodus.",
     empty: "Zurzeit sind keine Produkte verfügbar.",
-    viewProduct: "{title} ansehen",
     fromPrice: "ab {price}",
     soldOut: "Ausverkauft",
     priceUnavailable: "Preis nicht verfügbar",

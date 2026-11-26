@@ -43,9 +43,6 @@ export function ProductGrid({
             <Link
               href={`/${locale}/products/${product.handle}`}
               className={styles.link}
-              aria-label={fill(dict.catalogue.viewProduct, {
-                title: product.title,
-              })}
             >
               <Image
                 src={product.images[0]}

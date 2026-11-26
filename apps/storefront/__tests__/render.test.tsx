@@ -77,6 +77,18 @@ describe("catalogue", () => {
     expect(html).toContain("ab 20,00 €")
     expect(html).toContain(de.catalogue.soldOut)
   })
+
+  it("gives product card links no aria-label, so the name is the visible text (axe label-content-name-mismatch)", () => {
+    const markup = renderToStaticMarkup(
+      <ProductGrid
+        locale="nl"
+        dict={nl}
+        products={[toProductView(mugProduct)!]}
+      />
+    )
+    expect(markup).toMatch(/<a [^>]*href="\/nl\/products\/demo-mug"/)
+    expect(markup).not.toMatch(/<a [^>]*aria-label=/)
+  })
 })
 
 describe("product purchase", () => {
