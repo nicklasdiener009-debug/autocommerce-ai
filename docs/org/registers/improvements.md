@@ -8,10 +8,16 @@ Owner: CEO
 | A-001 | PROMPT-000 | A safe | CEO held-out acceptance tests derived from the spec | Catches defects the implementer's own tests miss | DONE (procedures/verification.md) |
 | A-002 | PROMPT-000 | A safe | scripts/org/checklist_progress.py cross-checks the page's progress numbers during UPDATE STATUS | Second, independent computation of progress | DONE |
 | A-003 | PROMPT-000 | A safe | Revisions resume the same Claude Code session (--resume) | Keeps context, cheaper than a fresh brief | DONE (05-model-routing.md) |
-| B-001 | PROMPT-000 | B significant | Move org docs into the GitHub repo (docs/org) with CI checks once GitHub is connected | Versioned history, PR review of rule changes | NEEDS OWNER (GitHub connect) |
+| B-001 | PROMPT-000 | B significant | Move org docs into the GitHub repo (docs/org) with CI checks once GitHub is connected | Versioned history, PR review of rule changes | DONE in PROMPT-001 T-001-01 (pending merge of PR #1) |
 | C-001 | future | C future | Script that creates the next prompt's checklist artifact and seeds rows from an extracted requirements JSON | Faster, uniform setup per prompt | RECORDED |
 | C-002 | future | C future | Verbatim copy of each owner prompt into prompts/ | Today the thread holds the verbatim text | RECORDED |
 | C-003 | future | C future | checklist_progress: reject NaN and duplicate JSON keys | Reviewer nit F10 | RECORDED |
+| A-004 | PROMPT-001 | A safe | Add a free secret scanner (e.g. gitleaks CLI, MIT licence, free for personal accounts) as a CI job | Compensates for missing GitHub secret scanning (R-007) | PROPOSED |
+| A-005 | PROMPT-001 | A safe | Pin GitHub Actions to full commit SHAs (Dependabot keeps them current) | Supply-chain hardening; needs SHA lookup outside this session | PROPOSED |
+| A-006 | PROMPT-001 | A safe | UPDATE STATUS page stores the full wake error message and treats the queue as the primary record | PROMPT-000 owner presses failed with an unexplained tool_error | DONE |
+| B-002 | PROMPT-001 | B owner | Retire /mnt/project-files/autocommerce/org after PR #1 merges (keep as archive or delete) | Avoid two copies | NEEDS OWNER |
+| C-004 | future | C future | Generate the checklist seed from the prompt text automatically | Faster setup | RECORDED |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: added PROMPT-001 improvements.

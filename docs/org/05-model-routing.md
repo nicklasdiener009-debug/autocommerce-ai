@@ -39,6 +39,16 @@ Never pass --dangerously-skip-permissions. For a revision, resume the same CLI s
 
 ## Usage tracking
 Record per agent in registers/agents.md: model, tokens and duration when the tool reports them, revisions, outcome. Write "n/a" when not reported. Never estimate silently.
+## Collaboration rules for engineering work (PROMPT-001 §6.3)
+| Situation | Use | Isolation |
+|---|---|---|
+| Multi-file repo change with clear brief | Claude Code CLI as implementer (sonnet), own worktree + task branch | Real git isolation; filesystem shared (instruction-enforced paths, CEO checks the diff) |
+| Review that must run commands | Claude Code CLI or subagent as reviewer, read-only tools list | Read-only by `--allowedTools`; never the implementer's session |
+| Independent review of important work | A different model from the implementer (e.g. opus or haiku reviewing sonnet), fresh context | Fresh context; same vendor (D-004) |
+| Architecture, stack, security | Specialist: CTO or security role on opus, high effort; long or owner-visible work as its own project thread | Own thread = own container and branch |
+| Independent parallel work | Several CLI agents or threads, one worktree/branch each, disjoint file ownership written in a contract | Worktrees and branches; no shared files |
+Headless CLI limits observed in PROMPT-001: `--allowedTools` patterns do not match compound shell commands, so agents must run single commands (or the CEO runs git for them). Never use `--dangerously-skip-permissions`.
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: added collaboration rules (§6.3) and the observed CLI permission limit.

@@ -11,5 +11,16 @@ Owner: CEO
 | R-004 | Dependency | UPDATE STATUS button needs the viewer's Claude Code Remote connector with fire_trigger | Button may fall back to queued request | Fallback queue + "update status" message | OPEN – verify on owner's device |
 | R-005 | Limitation | Container is ephemeral | Local worktrees lost | Copy deliverables to /mnt/project-files before closing agents | ACCEPTED |
 
+## PROMPT-001 risks (likelihood/impact: L/M/H)
+| ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
+|---|---|---|---|---|---|---|
+| R-006 | main is not technically protected (D-011); a mistaken push or merge with red CI is possible | M | M | Agents push only to claude/* and task/*; CLAUDE.md forbids main; owner merges only with green CI; CODEOWNERS | CEO | ACCEPTED (owner, D-011) |
+| R-007 | No GitHub secret scanning / push protection on a private Free repo | M | H | .gitignore for env/key files, reviewer secret check, CEO grep scan before each PR; consider a free CLI scanner in CI (improvement A-004) | CEO | OPEN |
+| R-008 | GitHub settings cannot be read or changed from the Claude session (proxy blocks settings API) | H | L | Owner applies settings from documented tables; CEO verifies behaviour | Owner | ACCEPTED |
+| R-009 | Stack decision pending delays CI, dev env and required checks | M | M | Stack-neutral work proceeds; evaluation in its own thread | Owner | OPEN |
+| R-010 | Claude Code CLI agents are blocked by permission prompts in headless mode (compound shell commands) | H | L | Briefs require single commands; CEO runs git for agents | CEO | MITIGATED |
+| R-011 | Free GitHub Actions minutes for private repos may run out as CI grows | L | M | Keep CI small, concurrency cancel, timeouts | CEO | OPEN |
+
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: added PROMPT-001 risks with likelihood, impact and owner columns.

@@ -3,7 +3,7 @@
 Status: authoritative
 Owner: CEO
 
-This folder is the single source of truth for how the AutoCommerce AI development organisation works.
+This folder (`docs/org/` in the repository) is the single source of truth for how the AutoCommerce AI development organisation works (D-012). The older copy in the project folder `/mnt/project-files/autocommerce/org/` is frozen and not authoritative.
 Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 03-organisation.md).
 
 ## Authority rules
@@ -20,6 +20,8 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | 03-organisation.md | Structure, CEO and CTO responsibilities, specialist role catalogue |
 | 04-agent-lifecycle.md | Creation brief, execution rules, completion report, evaluation, statuses, closure |
 | 05-model-routing.md | Model / effort / tool selection, Claude Code usage, cost rules |
+| 06-project-foundation-audit.md | PROMPT-001 repository and environment audit |
+| MIGRATION.md | Record of the PROMPT-001 migration from the project folder |
 | procedures/update-status.md | The UPDATE STATUS reconciliation procedure |
 | procedures/verification.md | Review, revision and acceptance workflow, completion gate |
 | procedures/git-workspaces.md | Git, branches, worktrees, change control |
@@ -35,7 +37,9 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | Prompt | Checklist artifact |
 |---|---|
 | PROMPT-000 Multi-Agent Organisation | https://claude.ai/artifact/3vMxns6CKTUSa4EEGMsH5m |
+| PROMPT-001 Project Foundation | https://claude.ai/artifact/8z6q15svS8KnCnmritPxhE |
 
 ## Change log
 - 2026-11-25 Created during PROMPT-000 (CEO).
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: authority sentence names docs/org (D-012); PROMPT-001 checklist row; index rows for 06 audit and MIGRATION.md.

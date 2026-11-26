@@ -14,6 +14,10 @@ Owner: CEO
 | D-007 | 2026-11-26 | All owner approvals are collected in one dedicated approvals thread | Owner request | decision cards in each prompt thread | Prompt threads route approval asks via the coordinator/approvals thread | Owner | Owner |
 | D-008 | 2026-11-26 | Standing owner authorisation to open, close, expand and link threads freely | Owner message in PROMPT-000 thread | ask each time | No approval needed for thread management | Owner | Owner |
 | D-009 | 2026-11-26 | Owner allows as many agents/threads/sessions as is efficient | Owner message | ask per agent | CEO sizes the team by efficiency (05-model-routing.md) without asking | Owner | Owner |
+| D-010 | 2026-11-26 | Technology stack: AWAITING OWNER APPROVAL (evaluation in docs/architecture/technology-stack-evaluation.md) | PROMPT-001 §7 approval gate | see evaluation | No stack-dependent code, CI or dev env until decided | Owner | Owner |
+| D-011 | 2026-11-26 | GitHub stays Free + private; no branch protection (unavailable on that plan); main protected by process rule: only the owner merges, agents never push to main. Standing rule: only free options. | Owner choice on approvals card P1-01 (00:27 UTC), option C | (A) GitHub Pro, (B) public repo | Required checks not enforced; owner merges only with green CI; revisit if plan or visibility changes | Owner | Owner |
+| D-012 | 2026-11-26 | Repository docs/org/ becomes the authoritative organisation store once PR #1 merges to main; /mnt/project-files/autocommerce/org becomes a frozen copy until the owner approves its retirement | Fulfils D-002 consequence ("move docs into the repo once attached, keep the same rules") | keep project folder authoritative | Agents and CLAUDE.md reference docs/org; changes go through PRs | CEO, inform owner | Owner (retirement of the old copy) |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: added D-010, D-011, D-012.

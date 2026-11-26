@@ -26,6 +26,13 @@ No scheduled polling. Reconciliation runs on: owner button, owner message, agent
 ## Practical notes
 - ArtifactData `file_path` writes must use files on local disk (the scratchpad), not /mnt/project-files (network mount fails the approval check).
 - Checklist artifact for PROMPT-000: https://claude.ai/artifact/3vMxns6CKTUSa4EEGMsH5m
+## PROMPT-001 design change (A-006)
+- Each prompt checklist uses its own poke-only task bound to that prompt's CEO session (PROMPT-001: `trig_01Vwg3H7TEaNNLXVgS4Lsdx4`; PROMPT-000 keeps `trig_01943uxKNkDFXBjQt7dAMeSN`).
+- The queued request document is the primary record. The CEO reads `reconcile_requests` where `processed == false` at the start of every turn in that prompt thread, so a press is never lost even when the wake fails.
+- The page stores the full error code and message of a failed wake in `wake_error`. PROMPT-000 presses at 23:13 UTC recorded only `wake: tool_error`; cause unknown, the CEO's own fire of the same task succeeded.
+- The page tells the owner the request is saved and that typing "update status" in the prompt thread starts it at once.
+- Evidence paths now refer to the repository (docs/org/, scripts/org/checklist_progress.py).
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-11-26 PROMPT-001 CEO: PROMPT-001 design change section (A-006).
