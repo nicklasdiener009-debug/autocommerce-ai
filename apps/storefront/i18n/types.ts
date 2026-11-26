@@ -44,7 +44,6 @@ export interface Dictionary {
     heading: string
     intro: string
     empty: string
-    viewProduct: string
     fromPrice: string
     soldOut: string
     priceUnavailable: string

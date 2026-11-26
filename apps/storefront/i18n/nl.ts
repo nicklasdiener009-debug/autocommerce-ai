@@ -47,7 +47,6 @@ export const nl: Dictionary = {
     heading: "Alle producten",
     intro: "Ontdek onze demoproducten. Betalen gaat alleen in testmodus.",
     empty: "Er zijn op dit moment geen producten beschikbaar.",
-    viewProduct: "Bekijk {title}",
     fromPrice: "vanaf {price}",
     soldOut: "Uitverkocht",
     priceUnavailable: "Prijs niet beschikbaar",
