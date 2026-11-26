@@ -90,12 +90,18 @@ services:
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
-    # Password from a Compose secret (never in compose or an image).
-    # REDISCLI_AUTH lets the health check authenticate.
+    # D-03/D-04: the password comes from a Compose secret and is written to a
+    # private config file (mode 600, owner redis), so it never appears in
+    # compose, an image or `ps`. The official docker-entrypoint.sh still runs
+    # and drops privileges, so redis-server runs as the redis user, not root.
     entrypoint: ["sh", "-c"]
     command:
       - >-
-        exec redis-server --requirepass "$$(cat /run/secrets/redis_password)"
+        umask 077 &&
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis_password)"
+        > /tmp/redis-auth.conf &&
+        chown redis:redis /tmp/redis-auth.conf &&
+        exec docker-entrypoint.sh redis-server /tmp/redis-auth.conf
         --appendonly yes --maxmemory 384mb --maxmemory-policy noeviction
     secrets: [redis_password]
     volumes:
