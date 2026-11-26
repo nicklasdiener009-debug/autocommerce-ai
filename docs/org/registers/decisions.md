@@ -22,6 +22,7 @@ Owner: CEO
 | D-015 | 2026-11-26 | Every owner prompt is split automatically into as many parallel threads as there are independent workstreams; the CEO thread owns the checklist, merges and the completion gate | Owner message 00:37 UTC: "always automatically split prompts in as many threads possible so it gets done faster" | single CEO thread + subagents | Each workstream thread gets its own branch and file paths and reports to the CEO thread. (The coordinator first wrote this as "D-010" in the frozen project-folder copy; renumbered here because D-010 is the stack decision.) | Owner | Owner |
 | D-016 | 2026-11-26 | OD-1: first stores use guest checkout only; store-scoped customer accounts come later. Replaces the "separate customer accounts per store" part of D-014 | Verification spike V-11 FAIL: Medusa allows one registered account per email across stores (docs/architecture/verification-spike.md) | build per-store accounts now | Skeleton (T-001-07) builds no customer-account features | Owner (delegated, decided by approvals thread) | Owner |
 | D-017 | 2026-11-26 | OD-2: stay on current Medusa; never set a licence key or enable Enterprise features; build our own audit log | Spike: Medusa >=2.19 bundles proprietary EE packages | pin Medusa <2.19 | Free-only rule kept; licence-key variable stays unset | Owner (delegated, decided by approvals thread) | Owner |
+| D-018 | 2026-11-26 | B-002: keep /mnt/project-files/autocommerce/org as a read-only archive; delete it when PROMPT-002 starts | Owner tapped the option on the approvals card, 01:12 UTC | delete now; keep forever | Nobody writes to the old copy; deletion at PROMPT-002 start was pre-approved by the owner | Owner | Owner |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -31,3 +32,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-001 CEO: D-014 added.
 - 2026-11-26 PROMPT-001 CEO: D-015 ported from the frozen project-folder copy (ID collision resolved).
 - 2026-11-26 00:56 UTC: D-016, D-017 added (OD-1, OD-2 from T-001-08), CEO.
+- 2026-11-26 01:18 UTC: D-018 (B-002) added, CEO.
