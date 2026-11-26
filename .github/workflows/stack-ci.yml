@@ -63,3 +63,5 @@ jobs:
         run: pnpm test
       - name: Build
         run: pnpm build
+      - name: Typecheck with generated Medusa types
+        run: pnpm typecheck
