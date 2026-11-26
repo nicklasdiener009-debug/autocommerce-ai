@@ -1,14 +1,15 @@
 # ADR-0001: Technology stack
 
-Status: awaiting owner approval
+Status: authoritative
 Owner: CTO / Architect (AG-001-03)
+Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Owner questions 1, 2, 4 and 5 are still open.
 Date: 2026-11-26 · Decider: owner (PROMPT-001 §19 gate 1)
 
 ## Context
 
 AutoCommerce AI needs one shared commerce backend serving many specialised storefronts. On top of it come AI-driven research, content, marketing and advertising, plus supplier and order workflows. One founder builds it through Claude Code agents. The owner's standing rule (2026-11-26) is **only free options**: defaults must have zero recurring cost. Full evaluation: [technology-stack-evaluation.md](../technology-stack-evaluation.md).
 
-## Decision (proposed)
+## Decision (approved 2026-11-26)
 
 - TypeScript on Node.js 26 LTS, pnpm + Turborepo monorepo.
 - Medusa v2 backend (API server + worker); one multi-tenant Next.js storefront app.

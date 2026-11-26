@@ -28,7 +28,7 @@ Confirmed constraints:
 
 ## 2. Proposed architecture
 
-Not approved and not implemented:
+Stack and architecture style approved by the owner on 2026-11-26; **not implemented**. Details of the blueprint remain proposals:
 
 - **Modular monolith** on **Medusa v2** (TypeScript, Node.js), running as an API server and a worker ([ADR-0002](adr/ADR-0002-architecture-style.md)).
 - **One multi-tenant Next.js storefront app**; each store is a sales channel plus a configuration record.
@@ -46,12 +46,12 @@ flowchart LR
   BE --> EXT[Stripe, suppliers, ad platforms, Claude API]
 ```
 
-## 3. Decisions awaiting owner approval
+## 3. Owner decisions (approved and open)
 
 | Decision | Where | Status |
 |---|---|---|
-| Technology stack | [ADR-0001](adr/ADR-0001-technology-stack.md) | Awaiting owner approval |
-| Architecture style (modular monolith) | [ADR-0002](adr/ADR-0002-architecture-style.md) | Awaiting owner approval |
+| Technology stack | [ADR-0001](adr/ADR-0001-technology-stack.md) | **Approved 2026-11-26** |
+| Architecture style (modular monolith) | [ADR-0002](adr/ADR-0002-architecture-style.md) | **Approved 2026-11-26** |
 | AI usage budget (runtime Claude API cannot be free) | [stack evaluation §11](technology-stack-evaluation.md#11-questions-for-the-owner) | Open question |
 | Target markets and currency | [stack evaluation §11](technology-stack-evaluation.md#11-questions-for-the-owner) | Open question |
 | Customer accounts shared or per storefront | [blueprint §8](initial-system-blueprint.md#8-storefront-isolation) | Open question |
