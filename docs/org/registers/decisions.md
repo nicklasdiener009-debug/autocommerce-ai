@@ -24,6 +24,9 @@ Owner: CEO
 | D-017 | 2026-11-26 | OD-2: stay on current Medusa; never set a licence key or enable Enterprise features; build our own audit log | Spike: Medusa >=2.19 bundles proprietary EE packages | pin Medusa <2.19 | Free-only rule kept; licence-key variable stays unset | Owner (delegated, decided by approvals thread) | Owner |
 | D-018 | 2026-11-26 | B-002: keep /mnt/project-files/autocommerce/org as a read-only archive; delete it when PROMPT-002 starts | Owner tapped the option on the approvals card, 01:12 UTC | delete now; keep forever | Nobody writes to the old copy; deletion at PROMPT-002 start was pre-approved by the owner | Owner | Owner |
 | D-019 | 2026-11-26 | Standing permission: the CEO may merge PRs to main. Conditions: PR only, "Create a merge commit", latest CI green on the PR head, review and CEO acceptance done, never past a failing or weakened check, report each merge to the owner. Coding agents never merge. Amends D-011 ("only the owner merges") | Owner messages in the approvals thread 01:14 UTC ("i allow you to merge", "yes in the future too") and owner tap "Yes, write it in" on approvals card at 01:17 UTC | owner merges every PR | First use: PR #1 merged as 50e1fd1 (01:15 UTC). Deploys, spending and irreversible actions still need owner approval | Owner | Owner |
+| D-020 | 2026-11-26 | P2-01: Stripe TEST secret key only as GitHub Actions repository secret `STRIPE_TEST_SECRET_KEY`; no cloud environment key and no network-policy change. Real Stripe test-mode E2E runs in CI with the Stripe CLI | Owner tap on approvals card, 12:50 UTC | B: also cloud env var + allow Stripe hosts; C: no key | Cloud sessions cannot reach api.stripe.com; payment debugging happens in CI or on the owner's device. Owner must add the key | Owner | Owner |
+| D-021 | 2026-11-26 | P2-02: test store configuration: one "Demo shipping (test only)" option per market at EUR 0.00, prices incl. VAT, NL 21% / DE 19% as labelled test configuration; not tax or legal compliance; real sales blocked until an approved policy | Owner tap on approvals card, 12:50 UTC | no tax rates; real policy now | docs/architecture/market-and-checkout-rules.md | Owner | Owner |
+| D-022 | 2026-11-26 | P2-03: Arm verification on the owner's Apple Silicon Mac via Remote Control in PROMPT-002 | Owner answer on approvals card, 12:50 UTC | wait for Oracle VM | Mac arm64 is a genuine Arm CPU but not the Oracle VM (Ampere, Linux); results say so | Owner | Owner |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -35,3 +38,4 @@ Owner: CEO
 - 2026-11-26 00:56 UTC: D-016, D-017 added (OD-1, OD-2 from T-001-08), CEO.
 - 2026-11-26 01:18 UTC: D-018 (B-002) added, CEO.
 - 2026-11-26 01:19 UTC: D-019 (standing merge permission) added; D-011 cross-referenced, CEO.
+- 2026-11-26 12:55 UTC: D-020..D-022 (PROMPT-002 P2-01..P2-03) added, CEO.
