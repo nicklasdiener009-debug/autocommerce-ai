@@ -20,7 +20,7 @@ For humans and AI agents contributing to this repository. Read [CLAUDE.md](../..
    python3 -m unittest discover -s scripts/tests -v
    ```
 5. Commit with Conventional Commits and the task ID. Do not push to `main`.
-6. Open a PR with the [template](../../.github/pull_request_template.md) (or hand the branch to the CEO, who opens it). The owner reviews and merges.
+6. Open a PR with the [template](../../.github/pull_request_template.md) (or hand the branch to the CEO, who opens it). After review, the owner or the CEO merges, under the D-019 conditions in [git-workflow.md](git-workflow.md).
 7. Address review comments with new commits; re-run checks.
 8. Report using [completion-report.md](../org/templates/completion-report.md).
 
@@ -44,3 +44,4 @@ Invent architecture; pick a technology; commit secrets; bypass permissions or us
 | Quality expectations | What a good contribution looks like |
 | Issue and bug reporting | Reporting bugs and requesting changes |
 | Prohibited actions | Do not |
+- 2026-11-26 CEO: merge step updated for D-019.

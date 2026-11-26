@@ -40,7 +40,7 @@ Full baseline: [docs/security/security-baseline.md](docs/security/security-basel
 Details: [docs/engineering/git-workflow.md](docs/engineering/git-workflow.md).
 - Work on `task/<TASK-ID>-<slug>` or `claude/*` branches (only the CEO pushes them) (worktree `../wt/<TASK-ID>`). Never commit to `main`.
 - Conventional Commits with the task ID, e.g. `docs(T-001-02): add git workflow`.
-- Only the owner merges to `main`, via PR. Branch protection is **not available** on the current GitHub plan (Free + private repo), so this is enforced by process.
+- Merges to `main` happen only via PR, by the owner or by the CEO under the owner's standing permission (D-019). The CEO merges only via PR with "Create a merge commit", only when the latest CI (CI and, if triggered, Stack CI) is green on the PR head and the change has had its review and CEO acceptance, never past a failing or weakened check, and it reports each merge to the owner. Coding agents never merge. Branch protection is **not available** on the current GitHub plan (Free + private repo), so this is enforced by process.
 
 ## Testing commands (run before reporting)
 ```

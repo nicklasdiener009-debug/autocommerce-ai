@@ -19,7 +19,7 @@ Verified by the CEO on 2026-11-26. Repository private, GitHub Free.
 | CODEOWNERS | File present; enforcement needs branch protection | See above |
 | Secret scanning substitute | `secrets` CI job runs gitleaks (free, MIT) over full history on every PR | None |
 
-Interim controls: PR-only process, owner merges, only the CEO pushes, to `claude/*` or `task/*`; `.claude/settings.json` deny rules, no force push, `.gitignore` excludes `.env*` and keys, PR checklist asks for no secrets, CI uses read-only token. Until secret scanning exists, reviewers check diffs manually for secrets, and agents must not paste credentials anywhere.
+Interim controls: PR-only process, owner or CEO merges under D-019 (green CI, review, report to owner), only the CEO pushes, to `claude/*` or `task/*`; `.claude/settings.json` deny rules, no force push, `.gitignore` excludes `.env*` and keys, PR checklist asks for no secrets, CI uses read-only token. Until secret scanning exists, reviewers check diffs manually for secrets, and agents must not paste credentials anywhere.
 
 ## Secrets management
 - Never in code, docs, prompts, briefs, logs, registers, artifacts, issues, PRs or memory. Reference by **name** only.
@@ -105,3 +105,4 @@ Authentication and session design (owner approval required, per constitution), a
 ## Change log
 - 2026-11-26 PROMPT-001 CEO (review fixes): approval claim removed, CI state, D-011, gitleaks job, table fix (L-7).
 - 2026-11-26 CEO (PROMPT-001 close): platform-fundamentals heading updated for the approved stack; controls still to be specified per product prompt.
+- 2026-11-26 CEO: interim controls updated for D-019.

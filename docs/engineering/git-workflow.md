@@ -8,7 +8,7 @@ How branches, commits, pull requests and releases work in `nicklasdiener009-debu
 ## Current repository state (verified by the CEO, 2026-11-26)
 - Private repository, owner account, GitHub **Free** plan. Default branch `main`, one commit (README only). One collaborator (the owner, admin).
 - **Branch protection and rulesets are NOT available**: the GitHub API answered 403 "Upgrade to GitHub Pro or make this repository public to enable this feature".
-- Interim control is therefore a **process rule**: nobody (including the CEO agent) pushes to `main`; all changes arrive by pull request; only the owner merges. This is not technically enforced. See [branch protection plan](#branch-protection-plan).
+- Interim control is therefore a **process rule**: nobody (including the CEO agent) pushes to `main`; all changes arrive by pull request; the owner merges, or the CEO merges only via PR with "Create a merge commit", only when the latest CI (CI and, if triggered, Stack CI) is green on the PR head and the change has had its review and CEO acceptance, never past a failing or weakened check, and it reports each merge to the owner (D-019). Coding agents never merge. This is not technically enforced. See [branch protection plan](#branch-protection-plan).
 
 ## Branches
 | Branch | Purpose | Who |
@@ -91,3 +91,4 @@ Recommendation: **squash merge** for task, feat, fix, docs and chore branches.
 
 ## Change log
 - 2026-11-26 PROMPT-001 CEO (review fixes): approval claim removed, push rule clarified, CI state, D-011, linear-history condition.
+- 2026-11-26 CEO: merge rule updated for D-019 (owner's standing merge permission for the CEO, with conditions).

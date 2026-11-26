@@ -14,7 +14,7 @@ Owner: CEO
 ## PROMPT-001 risks (likelihood/impact: L/M/H)
 | ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
 |---|---|---|---|---|---|---|
-| R-006 | main is not technically protected (D-011); a mistaken push or merge with red CI is possible | M | M | Agents push only to claude/* and task/*; CLAUDE.md forbids main; owner merges only with green CI; CODEOWNERS | CEO | ACCEPTED (owner, D-011) |
+| R-006 | main is not technically protected (D-011); a mistaken push or merge with red CI is possible | M | M | Agents push only to claude/* and task/*; CLAUDE.md forbids main; owner or CEO (D-019) merges only with green CI; CODEOWNERS | CEO | ACCEPTED (owner, D-011) |
 | R-007 | No GitHub secret scanning / push protection on a private Free repo | L | H | gitleaks CI job over full history, .gitignore for env/key files, .claude/settings.json deny rules, reviewer check | CEO | MITIGATED |
 | R-008 | GitHub settings cannot be read or changed from the Claude session (proxy blocks settings API) | H | L | Owner applies settings from documented tables; CEO verifies behaviour | Owner | ACCEPTED |
 | R-009 | Stack decision pending delays CI, dev env and required checks | M | M | Stack-neutral work proceeds; evaluation in its own thread | Owner | CLOSED (D-010 approved 00:35 UTC; skeleton and Stack CI merged) |
@@ -29,3 +29,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-001 CEO: added PROMPT-001 risks with likelihood, impact and owner columns.
 - 2026-11-26 PROMPT-001 CEO (review fixes): R-005 mitigation updated for the repo (F-04).
 - 2026-11-26 01:08 UTC PROMPT-001 CEO: R-009 closed, R-011 measured, R-012..R-014 added from T-001-07/08.
+- 2026-11-26 CEO: R-006 mitigation updated for D-019.
