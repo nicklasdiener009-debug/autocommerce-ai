@@ -3,10 +3,10 @@
 Instructions for Claude Code (and any AI agent) working in this repository. Read this first; it is self-sufficient for routine work.
 
 ## What this is
-AutoCommerce AI is planned as a multi-storefront commerce platform with one shared backend and AI-driven product research, content, marketing and fulfilment. **It is not being built yet.** The technology stack is **not approved** (decision D-010 pending): never choose, install or scaffold one.
+AutoCommerce AI is planned as a multi-storefront commerce platform with one shared backend and AI-driven product research, content, marketing and fulfilment. The technology stack is **approved** (D-010, D-013): a free TypeScript monorepo (pnpm + Turborepo) with a Medusa v2 backend as a modular monolith and one Next.js storefront app, self-hosted Postgres and Redis. Do not add or swap technologies without a new owner decision.
 
 ## Current phase
-PROMPT-001 — project foundation: documents, process, CI skeleton. **No product code.** No `apps/`, `services/`, `packages/`, `infrastructure/`, `integrations/` directories until the owner approves the stack.
+PROMPT-001 — project foundation: documents, process, CI and a stack skeleton (`apps/backend`, `apps/storefront`). **No product features** (catalogue, checkout, accounts, AI, marketing) until a product prompt approves them. Guest checkout only for first stores (D-016); never set a Medusa licence key or enable Enterprise features (D-017). New top-level directories (`services/`, `packages/`, `infrastructure/`, `integrations/`) need a decision first.
 
 ## Repository structure
 | Path | Content |
@@ -16,14 +16,17 @@ PROMPT-001 — project foundation: documents, process, CI skeleton. **No product
 | `docs/architecture/` | Stack evaluation, blueprint, system overview, repository structure, ADRs |
 | `docs/engineering/` | Git workflow, contribution guide, standards, testing, CI/CD, local development |
 | `docs/security/` | Security baseline |
+| `apps/backend/` | Medusa v2 backend (skeleton) |
+| `apps/storefront/` | Next.js storefront (skeleton) |
+| `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `docker-compose.yml` | Monorepo and local Postgres/Redis |
 | `scripts/` | Repo tooling, Python 3.11+ stdlib only; tests in `scripts/tests/` |
 | `.github/` | PR/issue templates, CODEOWNERS, dependabot, workflows |
 
 ## Approved decisions
-Source of truth: [docs/org/registers/decisions.md](docs/org/registers/decisions.md). Stack: **awaiting owner approval**. Rules: [docs/org/02-constitution.md](docs/org/02-constitution.md).
+Source of truth: [docs/org/registers/decisions.md](docs/org/registers/decisions.md). Stack: **approved** ([ADR-0001](docs/architecture/adr/ADR-0001-technology-stack.md), [ADR-0002](docs/architecture/adr/ADR-0002-architecture-style.md)); free options only (D-011). Rules: [docs/org/02-constitution.md](docs/org/02-constitution.md).
 
 ## Standards
-[docs/engineering/development-standards.md](docs/engineering/development-standards.md) · [testing-strategy.md](docs/engineering/testing-strategy.md) · [contribution-guide.md](docs/engineering/contribution-guide.md). Language-specific tooling is pending stack approval.
+[docs/engineering/development-standards.md](docs/engineering/development-standards.md) · [testing-strategy.md](docs/engineering/testing-strategy.md) · [contribution-guide.md](docs/engineering/contribution-guide.md). Local setup: [local-development.md](docs/engineering/local-development.md).
 
 ## Security rules
 Full baseline: [docs/security/security-baseline.md](docs/security/security-baseline.md).
@@ -43,8 +46,9 @@ Details: [docs/engineering/git-workflow.md](docs/engineering/git-workflow.md).
 ```
 python3 scripts/check_docs.py
 python3 -m unittest discover -s scripts/tests -v
+pnpm check   # if apps/ or monorepo files changed (Node 26, pnpm 10; see local-development.md)
 ```
-CI (`.github/workflows/ci.yml`) runs on every PR (first run 2026-11-26 on PR #1). Check the latest run on your PR; never claim green without it.
+CI (`.github/workflows/ci.yml`, plus `stack-ci.yml` for `apps/**` and monorepo files) runs on every PR (first run 2026-11-26 on PR #1). Check the latest run on your PR; never claim green without it.
 
 ## Docs rules
 - One source of truth per topic; link, do not copy.
@@ -56,11 +60,11 @@ CI (`.github/workflows/ci.yml`) runs on every PR (first run 2026-11-26 on PR #1)
 Use `.github/pull_request_template.md`: summary, task ID, evidence (command output), risk/rollback, approval needs. One task, one PR, no unrelated changes.
 
 ## Forbidden
-- Inventing architecture or choosing a technology stack
+- Inventing architecture or adding/swapping technologies beyond the approved stack
 - Unrelated changes or touching files outside your brief's allowed paths
 - Committing secrets or `.env` files (only `.env.example`)
 - Bypassing permissions; `--dangerously-skip-permissions`
-- Product development before owner approval
+- Product features before a product prompt approves them
 - Pushing to `main`, force pushing, rewriting shared history
 - Deploys, deleting data, spending money, creating repos without owner approval
 

@@ -2,7 +2,7 @@
 
 Planned multi-storefront commerce platform with one shared backend and AI-driven product research, content, marketing and fulfilment.
 
-**Status: foundation phase (PROMPT-001). No product code yet; the technology stack awaits owner approval (D-010).**
+**Status: foundation phase (PROMPT-001). Stack approved (D-010): Medusa v2 + Next.js monorepo skeleton in `apps/`; no product features yet. Setup: [docs/engineering/local-development.md](docs/engineering/local-development.md).**
 
 ## Start here
 - [CLAUDE.md](CLAUDE.md) — instructions for Claude Code and other AI agents
