@@ -40,6 +40,14 @@ service-account*.json
 .terraform/
 *.kubeconfig
 
+# Node / Next.js / Medusa (approved stack, D-010)
+node_modules/
+.next/
+.medusa/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
 # Build output, logs, temp
 dist/
 build/
