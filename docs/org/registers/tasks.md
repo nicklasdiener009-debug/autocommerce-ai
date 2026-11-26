@@ -7,11 +7,13 @@ Owner: CEO
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | T-000-01 | PROMPT-000 | Demo: scripts/org/checklist_progress.py (progress metrics for checklists) | P2 | Low (demo, reused by UPDATE STATUS) | Low | S | AG-000-01 impl (Claude Code CLI, sonnet), AG-000-02 review (subagent, haiku) | R-010,R-012,R-028,R-031 | Spec in reports/PROMPT-000/AG-000-01-brief.md + CEO held-out tests | ACCEPTED (VERIFIED) | Rev 1 after AG-000-02 + CEO findings; 23 agent tests + 14 CEO held-out tests pass |
 | T-001-01 | PROMPT-001 | Migrate org docs to docs/org + docs validator | P0 | High | Low | M | AG-001-01 | – | AG-001-01-brief.md | ACCEPTED (VERIFIED by CEO) | sha256 + tests re-run by CEO; revision 1 for review findings F-10..F-14 |
-| T-001-02 | PROMPT-001 | Stack-neutral eng docs, CLAUDE.md, security baseline, CI, templates | P0 | High | Medium | M | AG-001-02 | – | AG-001-02-brief.md | WAITING FOR REVIEW | independent review pending |
+| T-001-02 | PROMPT-001 | Stack-neutral eng docs, CLAUDE.md, security baseline, CI, templates | P0 | High | Medium | M | AG-001-02 | – | AG-001-02-brief.md | ACCEPTED (review F-01..F-17 fixed or recorded) | independent review pending |
 | T-001-03 | PROMPT-001 | Stack evaluation, blueprint, system overview, repo structure | P0 | High | High | L | AG-001-03 | – | AG-001-03-brief.md | COMPLETED (owner approved D-010, D-013) | CEO checks pending |
 | T-001-04 | PROMPT-001 | Independent security review of PR #1 and GitHub config | P0 | High | Medium | S | AG-001-04 | T-001-02 | brief in coordinator message | ACCEPTED | report security-review.md |
 | T-001-05 | PROMPT-001 | Independent review of PR #1 | P0 | High | Medium | S | AG-001-05 | T-001-01, T-001-02 | AG-001-05 prompt | ACCEPTED | report AG-001-05-report.md |
 | T-001-06 | PROMPT-001 | Claude Code terminal workflow validation (§6.2) | P1 | Medium | Low | XS | AG-001-06 | T-001-02 | AG-001-06-brief.md | ACCEPTED (VERIFIED) | CEO checked diff and clean status |
+| T-001-07 | PROMPT-001 | Approved stack skeleton: pnpm+Turborepo monorepo, Medusa 2.23.0 backend, Next.js 16 storefront, docker-compose Postgres/Redis, stack-ci.yml, dev docs | P0 | High | High | L | AG-001-07 | T-001-03, T-001-08 | AG-001-07-brief.md | ACCEPTED (VERIFIED: Stack CI run 45732706784 green on d0533e3) | CEO checked diff, .env.example placeholders, docs/tests; CI is the independent build check (CEO sandbox has Node 22 only) |
+| T-001-08 | PROMPT-001 | Verification spike for the approved stack (V-1..V-11) | P0 | High | High | M | AG-001-08 | T-001-03 | AG-001-08-brief.md | ACCEPTED | V-11 FAIL led to D-016; EE packages led to D-017; docs/architecture/verification-spike.md |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.

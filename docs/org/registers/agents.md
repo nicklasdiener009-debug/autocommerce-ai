@@ -15,6 +15,8 @@ Owner: CEO
 | AG-001-04 | Security engineer (independent review) | Project thread "Review AutoCommerce foundation security" | thread default model | T-001-04 | CLOSED | n/a | 0 | 0 critical, 0 high, 3 medium, 9 low; CEO fixed or recorded all |
 | AG-001-05 | Independent reviewer | Subagent (Agent tool), read-only | opus (implementers were sonnet) | T-001-05 | CLOSED | 127,013 tokens, 251 s; cost n/a | 0 | ACCEPT WITH MINOR FOLLOW-UP, 17 findings, CEO reproduced F-02, F-06, F-10..F-14 by reading/tests |
 | AG-001-06 | Claude Code workflow validation | Claude Code CLI headless, worktree /home/user/wt/T-001-06 | haiku | T-001-06 | CLOSED | $0.011, 27 s, 4,961 out tok (CLI-reported) | 0 | 8 of 8 steps evidenced; found the 13 vs 14 report-item inconsistency |
+| AG-001-07 | Stack foundation engineer | Parallel project thread (D-015), own branch task/T-001-07-stack-foundation | thread session (model not recorded) | T-001-07 | CLOSED | n/a (thread, not reported) | 0 | Skeleton built; `pnpm check` exit 0 from a fresh clone (agent-reported); Stack CI green on GitHub (CEO-verified) |
+| AG-001-08 | Verification spike | Parallel project thread (D-015), own branch task/T-001-08-verification-spike | thread session (model not recorded) | T-001-08 | CLOSED | n/a (thread, not reported) | 0 | 6 PASS, 4 partly BLOCKED, 1 FAIL (V-11); OD-1/OD-2 decided as D-016/D-017 |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
