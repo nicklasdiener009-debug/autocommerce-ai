@@ -21,3 +21,5 @@ Owner: CEO
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created; Arm run B pending.
 - 2026-11-26 PROMPT-002 AG-002-04: run B results and `sslmode` finding added.
+- 2026-11-26 PROMPT-002 AG-002-04 addendum: follow-up PR applies security review D-01 (separate `storefront.env`, publishable key as storefront build arg), D-02 (digest pins for node, caddy, postgres, redis) and D-03 (Redis `--requirepass` from a Compose secret). Checked: `docker compose config -q` valid; Postgres and Redis healthy with the pinned digests (via mirror.gcr.io); unauthenticated `redis-cli ping` gives NOAUTH, authenticated works; storefront image builds with the new build arg; check_docs 0, unittest OK, format:check OK.
+- 2026-11-26 PROMPT-002 AG-002-04 addendum 2: D-04 fixed on PR #19. Checked: compose config valid; Redis healthy; `ps` shows `redis  redis-server *:6379` (redis user, no password); config file `-rw------- redis`; unauthenticated ping NOAUTH, authenticated works.

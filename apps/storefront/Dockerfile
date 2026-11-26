@@ -5,7 +5,8 @@
 # Optional: --build-arg NODE_IMAGE=<mirror> and --secret id=extra_ca,src=<ca.crt>
 # (same as apps/backend/Dockerfile).
 # NEXT_PUBLIC_* values are inlined at build time, so pass them as build args.
-ARG NODE_IMAGE=node:26.13.1-bookworm-slim
+# Pinned by digest (multi-arch index, linux/amd64 + linux/arm64); update via Dependabot.
+ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm \
@@ -19,6 +20,10 @@ WORKDIR /repo
 FROM base AS build
 ARG NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://localhost:9000
 ENV NEXT_PUBLIC_MEDUSA_BACKEND_URL=${NEXT_PUBLIC_MEDUSA_BACKEND_URL}
+# Publishable API key of the demo sales channel: a public value, not a secret,
+# so a build arg is fine. Never pass backend secrets as build args.
+ARG NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=
+ENV NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=${NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY}
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/storefront/package.json apps/storefront/package.json

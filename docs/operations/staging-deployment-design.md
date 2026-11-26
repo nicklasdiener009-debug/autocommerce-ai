@@ -54,7 +54,7 @@ Idle reclamation risk: a quiet staging VM can fall below all three 20 % threshol
 - Built natively on the VM (`docker build` on aarch64) from a tagged git checkout, tagged `autocommerce-backend:<git-sha>` and `autocommerce-storefront:<git-sha>`; compose reads `BACKEND_IMAGE`/`STOREFRONT_IMAGE`. No paid registry. Alternative for later: build multi-arch in GitHub Actions with `docker buildx` and push to GHCR (free for public images; private image storage counts against the Free plan's package quota: GUESS, check before use).
 - `NEXT_PUBLIC_MEDUSA_BACKEND_URL` is a build arg of the storefront image (inlined at build time): `https://api.<domain>`.
 - Images are non-root (`node`, uid 1000), multi-stage, `node:26.13.1-bookworm-slim` base (glibc, so native modules such as `@swc/core`, `esbuild`, `sharp` and `msgpackr` use their prebuilt linux-arm64 binaries; Alpine/musl would need more native rebuilds).
-- Base images should be pinned by digest in the deployment prompt (`node:26.13.1-bookworm-slim@sha256:...`, `postgres:17-alpine@sha256:...`) and updated through Dependabot's `docker` ecosystem (a config change outside this brief).
+- Base and service images are pinned by multi-arch index digest (security review D-02): `node:26.13.1-bookworm-slim` in both Dockerfiles, `caddy:2-alpine`, `postgres:17-alpine`, `redis:7-alpine` in the compose file (digests read 2026-11-26). Postgres 17 on staging vs Postgres 16 in CI is a known gap: align CI to 17 or accept it in the deployment prompt. Updates should come through Dependabot's `docker` ecosystem (a config change outside this brief).
 
 ## 5. Reverse proxy, TLS and domain
 - Caddy 2 (Apache-2.0) terminates TLS with automatic Let's Encrypt certificates (HTTP-01 on port 80). Free.
@@ -76,9 +76,13 @@ Idle reclamation risk: a quiet staging VM can fall below all three 20 % threshol
 - Stripe webhooks reach `https://api.<domain>/hooks/payment/stripe-checkout_stripe-checkout`; Caddy must pass the body unchanged (it does by default).
 
 ## 6. Environment and secrets
-- One file `staging.env` on the VM, owned by the deploy user, `chmod 600`, never committed, never in an image. A copy is kept only in the owner's password manager. Postgres password in `secrets/postgres_password` (`chmod 600`), mounted as a Compose secret.
+- Least privilege, one env file per consumer, each owned by the deploy user, `chmod 600`, never committed, never in an image; copies only in the owner's password manager:
+  - `staging.env`: backend and worker only (all backend secrets below).
+  - `storefront.env`: storefront only, and nothing else: `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (internal `http://backend:9000`; the storefront reads it in server code only), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` (public value), `NEXT_TELEMETRY_DISABLED=1`. Because Next.js inlines `NEXT_PUBLIC_*` at build time, the same two values are also passed as storefront image build args. The storefront never receives the database URL, JWT/cookie secrets or Stripe secrets, so a storefront compromise does not hand over the backend (security review D-01).
+  - `secrets/postgres_password` and `secrets/redis_password`: mounted as Compose secrets into Postgres and Redis only.
 - `DATABASE_URL` points at the compose service and must end in `?sslmode=disable` (`postgres://autocommerce:<password>@postgres:5432/autocommerce?sslmode=disable`): Medusa 2.23.0 enables TLS for any host other than localhost, and this Postgres is reachable only on the internal Docker network, without TLS (found in the Arm run, [arm-compatibility](arm-compatibility.md#5-results)).
-- Variable names (values never written down anywhere else): `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `STRIPE_TEST_SECRET_KEY` (must start `sk_test_`; live keys refused by the backend), `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `MEDUSA_DISABLE_TELEMETRY=true`, `NEXT_TELEMETRY_DISABLED=1`, plus the R2 backup credentials `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` in a separate `backup.env` used only by the backup job.
+- `REDIS_URL` carries the Redis password: `redis://:<redis_password>@redis:6379`. Redis reads `requirepass` from a private config file generated from its secret at start (mode 600, never on the command line, so not visible in `ps`) and still runs through the official entrypoint, which drops to the `redis` user (security review D-04). Without the password, no other container on the network can read or flush it (security review D-03).
+- `staging.env` variable names (values never written down anywhere else): `DATABASE_URL`, `REDIS_URL`, `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `STRIPE_TEST_SECRET_KEY` (must start `sk_test_`; live keys refused by the backend), `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `MEDUSA_DISABLE_TELEMETRY=true`, plus the R2 backup credentials `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` in a separate `backup.env` used only by the backup job.
 - Secrets generated on the VM (`openssl rand -hex 32`), rotated on suspicion and at least yearly ([security baseline](../security/security-baseline.md#secrets-management)).
 - Staging uses Stripe TEST mode only (contract principle 4). A separate webhook endpoint secret is created in the Stripe dashboard for the staging URL.
 
@@ -92,7 +96,7 @@ Idle reclamation risk: a quiet staging VM can fall below all three 20 % threshol
 ## 8. Logs and health checks
 - Docker `json-file` driver with rotation (`max-size` 10 MB, `max-file` 5) on every service, so logs cannot fill the disk.
 - Application logs carry IDs only (contract section 6); no payloads, emails, addresses or secrets. `journalctl` for the host.
-- Health checks: backend and worker `GET /health` (image `HEALTHCHECK`), storefront `GET /` < 500, `pg_isready`, `redis-cli ping`. Compose `depends_on: condition: service_healthy` orders start-up.
+- Health checks: backend and worker `GET /health` (image `HEALTHCHECK`), storefront `GET /` < 500, `pg_isready`, authenticated `redis-cli ping`. Compose `depends_on: condition: service_healthy` orders start-up.
 - External uptime check (free tier of an uptime service, or a GitHub Actions cron hitting `/health`: decide in the deployment prompt) alerts the owner by email.
 
 ## 9. Restart policy
@@ -129,8 +133,8 @@ For the later deployment prompt. Every item needs evidence (command output or li
 - [ ] Domain or subdomain and DNS records `shop.` and `api.` pointing to the VM's public IP
 - [ ] VM hardened (section 10): SSH key only, `ufw`, security list, unattended upgrades
 - [ ] Docker Engine and Compose v2 installed from Docker's apt repository; versions recorded
-- [ ] Base images pinned by digest
-- [ ] `staging.env`, `secrets/postgres_password` created on the VM with `chmod 600`; variable names checked against section 6; no live Stripe key
+- [ ] Image digests (pinned 2026-11-26) still current or deliberately updated
+- [ ] `staging.env`, `storefront.env`, `secrets/postgres_password`, `secrets/redis_password` created on the VM with `chmod 600`; variable names checked against section 6; `storefront.env` holds only its three variables; no live Stripe key
 - [ ] Stripe TEST webhook endpoint for the staging URL created by the owner; `STRIPE_WEBHOOK_SECRET` set
 - [ ] Caddyfile with admin restriction and security headers; certificates issued
 - [ ] Migrations and demo seed run; publishable key recorded (public value)
@@ -145,3 +149,5 @@ For the later deployment prompt. Every item needs evidence (command output or li
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04). Design only, nothing deployed.
 - 2026-11-26 PROMPT-002 AG-002-04: arm64 idle memory and the `sslmode=disable` requirement added.
+- 2026-11-26 PROMPT-002 AG-002-04: security review D-01 (separate `storefront.env`), D-02 (digest pins), D-03 (Redis password) applied.
+- 2026-11-26 PROMPT-002 AG-002-04: security re-review D-04 (Redis ran as root, password visible in ps) fixed: password via private config file, official entrypoint drops to the redis user.

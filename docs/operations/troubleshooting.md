@@ -17,7 +17,7 @@ Ground rules while diagnosing:
 | Backend up | `curl -s localhost:9000/health` | `OK` |
 | Storefront up | `curl -s -o /dev/null -w '%{http_code}' localhost:8000/` | `200` |
 | Postgres | `docker compose exec postgres pg_isready -U autocommerce` (or `pg_isready -h 127.0.0.1`) | `accepting connections` |
-| Redis | `docker compose exec redis redis-cli ping` | `PONG` |
+| Redis | local: `docker compose exec redis redis-cli ping`; staging (password): `docker compose exec redis sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" redis-cli ping'` | `PONG` |
 | Container health (images) | `docker inspect -f '{{.Name}} {{.State.Health.Status}}' <containers>` | `healthy` |
 | Store API with key | `curl -s -H "x-publishable-api-key: $PK" localhost:9000/store/regions` | JSON with `Nederland`, `Deutschland` |
 
@@ -45,7 +45,7 @@ Symptom: backend logs `ECONNREFUSED`, `password authentication failed`, `too man
 
 ## Redis unavailable
 Symptom: backend logs `ECONNREFUSED ...:6379` or `MaxRetriesPerRequestError`; checkout hangs; events and workflow steps stop (Redis carries the event bus, workflow engine and locks when `REDIS_URL` is set).
-1. `redis-cli -u "$REDIS_URL" ping` (or `docker compose exec redis redis-cli ping`).
+1. `redis-cli -u "$REDIS_URL" ping` (or the container command in the [overview](#quick-health-overview)). `NOAUTH Authentication required` or `WRONGPASS` on staging: the password in `REDIS_URL` (`redis://:<password>@redis:6379`) does not match `secrets/redis_password`.
 2. Memory: `redis-cli info memory | grep used_memory_human`. Staging uses `noeviction`, so a full Redis rejects writes (`OOM command not allowed`) rather than silently dropping workflow data. Investigate growth before raising `maxmemory`.
 3. After Redis comes back, restart backend and worker so their connections and subscriptions are fresh, then check [Payment pending](#payment-pending-too-long) for carts stuck mid-checkout.
 
@@ -87,7 +87,7 @@ Symptom: payment captured in Stripe, but no order; status route never reaches `p
 
 ## Storefront cannot reach the backend
 Symptom: storefront pages render the error state; backend is healthy on its own.
-1. `NEXT_PUBLIC_MEDUSA_BACKEND_URL` is inlined at build time. An image built with the wrong value must be rebuilt (build arg), not just restarted.
+1. `NEXT_PUBLIC_MEDUSA_BACKEND_URL` and `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` are inlined at build time. An image built with the wrong value must be rebuilt (build args), not just restarted. On staging the storefront reads only `storefront.env`; backend variables are deliberately absent there.
 2. Server-side requests from the storefront container need an address it can reach (`http://backend:9000` on the compose network), browser requests need the public URL; check which one failed.
 3. CORS: `STORE_CORS` on the backend must list the storefront origin exactly (scheme, host, port). Browser console shows `blocked by CORS policy`.
 4. Missing or wrong `x-publishable-api-key`: Store API answers `400`/`401`. The key must belong to the demo sales channel.
@@ -101,3 +101,4 @@ Symptom: storefront pages render the error state; backend is healthy on its own.
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04).
 - 2026-11-26 PROMPT-002 AG-002-04: Postgres `sslmode=disable` case added from the Arm run.
+- 2026-11-26 PROMPT-002 AG-002-04: Redis password and `storefront.env` cases (security review D-01, D-03).
