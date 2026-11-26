@@ -19,6 +19,7 @@ describe("return page state machine", () => {
     expect(paymentView({ state: "failed" })).toBe("failed")
     expect(paymentView({ state: "expired" })).toBe("expired")
     expect(paymentView({ state: "canceled" })).toBe("canceled")
+    expect(paymentView({ state: "needs_attention" })).toBe("needs_attention")
   })
 
   it("shows no data without a token or for an unknown reference", () => {
@@ -43,5 +44,6 @@ describe("return page state machine", () => {
     expect(refreshes).toBe(29)
     expect(shouldScheduleRefresh("paid", 0)).toBe(false)
     expect(shouldScheduleRefresh("failed", 0)).toBe(false)
+    expect(shouldScheduleRefresh("needs_attention", 0)).toBe(false)
   })
 })

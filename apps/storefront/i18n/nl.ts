@@ -173,6 +173,9 @@ export const nl: Dictionary = {
       "De betaalsessie is verlopen. Er is niets afgeschreven. Start het afrekenen opnieuw vanuit je winkelwagen.",
     canceledTitle: "Betaling geannuleerd",
     canceledText: "De betaling is geannuleerd. Er is niets afgeschreven.",
+    needsAttentionTitle: "Betaling ontvangen",
+    needsAttentionText:
+      "We hebben je betaling ontvangen, maar konden je bestelling nog niet afronden. We nemen contact met je op. Je hoeft niet opnieuw te betalen.",
     unavailableTitle: "Status tijdelijk niet beschikbaar",
     unavailableText:
       "We kunnen de status van je bestelling nu niet ophalen. Je bestelling en betaling zijn niet verloren; probeer het zo opnieuw.",

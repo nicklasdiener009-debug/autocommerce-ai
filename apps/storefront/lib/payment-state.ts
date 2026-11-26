@@ -6,7 +6,13 @@ export const POLL_INTERVAL_MS = 2_000
 export const POLL_MAX_MS = 60_000
 
 export type PaymentView =
-  "pending" | "paid" | "failed" | "expired" | "canceled" | "no_access"
+  | "pending"
+  | "paid"
+  | "failed"
+  | "expired"
+  | "canceled"
+  | "needs_attention"
+  | "no_access"
 
 /** Server side: what to show for a status response (null = no token or 404). */
 export function paymentView(
@@ -20,6 +26,7 @@ export function paymentView(
     case "failed":
     case "expired":
     case "canceled":
+    case "needs_attention":
       return status.state
     default:
       return "no_access"

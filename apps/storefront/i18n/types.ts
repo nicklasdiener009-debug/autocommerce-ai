@@ -151,6 +151,8 @@ export interface Dictionary {
     expiredText: string
     canceledTitle: string
     canceledText: string
+    needsAttentionTitle: string
+    needsAttentionText: string
     noAccessTitle: string
     unavailableTitle: string
     unavailableText: string
