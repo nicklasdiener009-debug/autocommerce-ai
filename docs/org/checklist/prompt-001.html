@@ -93,8 +93,7 @@ pre.reporttext{font-family:var(--mono);font-size:12.5px;line-height:1.55;white-s
     </div>
     <div class="btnrow">
       <button class="update" id="updBtn" type="button">UPDATE STATUS</button>
-      <div id="updMsg" class="muted">Starts a real reconciliation by the CEO session against files, reports and tests.</div>
-      <button class="copy" id="askBtn" type="button" hidden>Send "update status" to Claude</button>
+      <div id="updMsg" class="muted" aria-live="polite">One press asks Claude to check every row against the repo, reports and CI.</div>
     </div>
   </header>
 
@@ -137,7 +136,8 @@ pre.reporttext{font-family:var(--mono);font-size:12.5px;line-height:1.55;white-s
 
 <script>
 const STATUSES=["NOT STARTED","IN PROGRESS","WAITING FOR DEPENDENCY","WAITING FOR REVIEW","REVISION REQUIRED","COMPLETED","VERIFIED","BLOCKED","NOT APPLICABLE"];
-const PROMPT_ID="PROMPT-001", TRIGGER_ID="trig_01Vwg3H7TEaNNLXVgS4Lsdx4", SERVER="Claude Code Remote";
+const PROMPT_ID="PROMPT-001";
+let busy=false;
 let reqs=[], impr=[], recs=[], queued=[], meta={}, db=null;
 const $=id=>document.getElementById(id);
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
@@ -195,6 +195,7 @@ function renderSide(){
   if(pend.length)R.appendChild(el("div","rec muted",pend.length+" request(s) queued, waiting for the CEO: "+pend.map(p=>fmt(p.requested_at)).join(", ")));
   if(!recs.length&&!pend.length)R.appendChild(el("span","muted","No reconciliation has run yet. Press UPDATE STATUS to start one."));
   for(const x of recs.slice(0,8)){const d=el("div","rec");d.appendChild(el("div","mono",fmt(x.finished_at)+" · "+(x.changed||[]).length+" status change(s)"));d.appendChild(el("div",null,x.summary||""));if(x.blockers)d.appendChild(el("div","muted","Blockers: "+x.blockers));R.appendChild(d)}
+  if(!busy)$("updMsg").textContent=statusLine();
   $("metaLine").textContent=(meta.subtitle||"Checklist for the owner's PROMPT-001 Project Foundation.")+(meta.last_reconciled_at?" Last reconciled "+fmt(meta.last_reconciled_at)+".":"");
   $("gate").textContent="Gate: "+(meta.gate||"not assessed");
   const RP=$("report"); RP.replaceChildren();
@@ -214,6 +215,15 @@ function renderSide(){
   }
   else RP.appendChild(el("span","muted","The final report is linked here when the prompt is finalised."));
 }
+function statusLine(){
+  const last=[...queued].sort((a,b)=>String(b.requested_at).localeCompare(String(a.requested_at)))[0];
+  if(!last)return "One press asks Claude to check every row against the repo, reports and CI.";
+  if(!last.processed){
+    if(last.woken)return "Claude is updating the checklist (asked "+fmt(last.requested_at)+"). Rows change here as it goes; this usually takes a few minutes.";
+    return "Request saved "+fmt(last.requested_at)+". Claude has not picked it up yet"+(last.wake_error?" ("+last.wake_error+")":"")+".";
+  }
+  return "Last update finished "+fmt(last.processed_at||meta.last_reconciled_at)+(last.summary?": "+last.summary:".");
+}
 function renderAll(){progress();renderSections();renderLedger();renderSide()}
 
 async function boot(){
@@ -230,32 +240,24 @@ async function boot(){
 boot();
 
 $("updBtn").addEventListener("click",async()=>{
-  const btn=$("updBtn"),msg=$("updMsg"); btn.disabled=true; msg.textContent="Sending the request…";
-  const at=new Date().toISOString(); let queuedOk=false, fired=false, why="";
-  const reqId="r"+Date.now();
-  try{if(db){await db.collection("reconcile_requests").doc(reqId).set({prompt:PROMPT_ID,requested_at:at,processed:false});queuedOk=true}}catch(e){why="queue: "+(e.code||e.message)}
-  try{
-    const mcp=await window.claude?.use?.("mcp");
-    if(!mcp)throw{code:"unavailable"};
-    const lt=await mcp.listTools(SERVER); const tools=(lt.servers||[]).flatMap(s=>s.tools||[]).map(t=>t.name);
-    if(!tools.includes("fire_trigger"))throw{code:"fire_trigger not offered to you"};
-    await mcp.callTool(SERVER,"fire_trigger",{trigger_id:TRIGGER_ID,text:PROMPT_ID+" UPDATE STATUS requested at "+at});
-    fired=true;
-  }catch(e){why=(why?why+"; ":"")+"wake: "+(e&&e.code||"failed")+(e&&e.message?" ("+String(e.message).slice(0,300)+")":"")}
-  try{if(db&&queuedOk)await db.collection("reconcile_requests").doc(reqId).update({woken:fired,wake_error:fired?"":why})}catch(e){}
-  if(fired)msg.textContent="The CEO session was woken and is reconciling now. Results appear in the log and on each row; a short summary is posted in the thread.";
-  else if(queuedOk)msg.textContent="Your request is saved and the CEO processes it at its next turn. The instant wake did not work from this view ("+why+"). To start it right away, use the button below or type \"update status\" in the PROMPT-001 thread.";
-  else msg.textContent="The request could not be sent ("+why+"). Type \"update status\" in the thread instead.";
-  if(!fired)$("askBtn").hidden=false;
-  setTimeout(()=>{btn.disabled=false},4000);
-});
-$("askBtn").addEventListener("click",async()=>{
-  const msg=$("updMsg");
+  const btn=$("updBtn"),msg=$("updMsg"); if(busy)return; busy=true; btn.disabled=true; msg.textContent="Asking Claude…";
+  const at=new Date().toISOString(), reqId="r"+Date.now(); let saved=false, sent=false, why="";
+  try{if(db){await db.collection("reconcile_requests").doc(reqId).set({prompt:PROMPT_ID,requested_at:at,processed:false,woken:false});saved=true}}catch(e){why="could not save the request"}
   try{
     const c=await window.claude?.use?.("comments");
     if(!c)throw{code:"unavailable"};
-    const r=await c.openComposer({element:$("askBtn")});
-    msg.textContent=r&&r.opened?"Type update status in the comment box and press Send to Claude. That wakes the CEO session directly.":"The comment box did not open here. Type \"update status\" in the PROMPT-001 thread instead.";
-  }catch(e){msg.textContent="Comments are not available in this view. Type \"update status\" in the PROMPT-001 thread instead."}
+    const can=await c.canSendToClaude();
+    if(can!=="available")throw{code:can};
+    const anchor=await c.anchorFor(btn);
+    await c.sendToClaude({anchor,text:"UPDATE STATUS for "+PROMPT_ID+" (requested "+at+", request "+reqId+"). Please reconcile every checklist row against the repository, reports and CI, then reply here with a one-line summary."});
+    sent=true;
+  }catch(e){
+    const code=e&&e.code||"failed";
+    why={writers_only:"only editors of this page can ask Claude",no_session:"no Claude session is available right now",off:"not offered in this view",consent_required:"you did not allow the page to post for you",unavailable:"comments are not available in this view",claude_unavailable:"Claude could not be reached"}[code]||("error: "+code);
+  }
+  try{if(saved)await db.collection("reconcile_requests").doc(reqId).update({woken:sent,wake_error:sent?"":why})}catch(e){}
+  busy=false; btn.disabled=false;
+  msg.textContent=sent?"Sent. Claude is updating the checklist; rows change here as it goes, and its summary appears as a comment on this button."
+    :(saved?"Saved, but Claude was not reached ("+why+"). It will be handled at Claude's next turn, or type \"update status\" in the PROMPT-001 thread.":"Could not send ("+why+"). Type \"update status\" in the PROMPT-001 thread.");
 });
 </script>

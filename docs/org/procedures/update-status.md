@@ -3,7 +3,7 @@
 Status: authoritative
 Owner: CEO
 
-Trigger: the owner presses UPDATE STATUS on a prompt checklist artifact. The page (1) writes a request document `reconcile_requests/<timestamp>` to the checklist db, and (2) fires that prompt's scheduled task (PROMPT-000: trig_01943uxKNkDFXBjQt7dAMeSN; PROMPT-001: trig_01Vwg3H7TEaNNLXVgS4Lsdx4, see the design change below) through the Claude Code Remote connector with the Prompt ID as text. The task wakes the CEO session of that prompt. If the connector call is unavailable to the viewer, the page says so and the request document stays queued; the CEO processes queued requests at its next turn, and the owner can also type "update status" in the thread.
+Trigger (page v3, from 2026-11-26): the owner presses UPDATE STATUS once. The page (1) writes `reconcile_requests/<id>` to the checklist db and (2) posts a comment on the button with `comments.sendToClaude`, which wakes the Claude session watching the artifact. No scheduled task, connector or comment typing is involved. The page shows the latest request's state live (saved, Claude updating, finished with summary). If Claude cannot be reached (not an editor, no session, consent refused), the page says why in plain words; the request stays queued, and typing "update status" in the prompt thread also works.
 
 The page never changes statuses by itself. Only this procedure does.
 
@@ -17,8 +17,8 @@ The page never changes statuses by itself. Only this procedure does.
 7. Flag missing evidence and conflicts in `review_notes`; add a `history` entry for every status change.
 8. Recompute progress with scripts/org/checklist_progress.py on the exported reqs (the page shows the same numbers computed live).
 9. Record blockers.
-10. Write `reconciliations/<timestamp>` {requested_at, finished_at, changed: [...], summary, blockers} and update `meta.last_reconciled_at`; mark the request doc processed.
-11. Post a 3–6 line status summary to the prompt thread.
+10. Write `reconciliations/<id>` {requested_at, finished_at, changed: [...], summary, blockers} and update `meta.last_reconciled_at`; mark the request doc processed with `processed_at` and a one-line `summary` (the page shows it).
+11. Reply to the button comment with the one-line summary (ArtifactComments) and resolve that comment thread; post to the prompt thread only if something needs the owner.
 
 ## No polling
 No scheduled polling. Reconciliation runs on: owner button, owner message, agent completion, review result, test completion, commit/merge.
@@ -39,8 +39,14 @@ No scheduled polling. Reconciliation runs on: owner button, owner message, agent
 - Timestamps in reconciliation records come from `date -u` at write time, never from an estimate (two records were stamped ahead of the clock in PROMPT-000 and PROMPT-001 and then corrected).
 - Page source: [../checklist/prompt-001.html](../checklist/prompt-001.html).
 
+## PROMPT-001 redesign (page v3, owner request 2026-11-26 01:25 UTC)
+- Why: the owner's presses all failed through the scheduled task ("resource not found"), and the v2 fallback needed a second button plus typing in a comment box.
+- Now: one press, `sendToClaude` from the page (capabilities `db`, `user`, `comments` full form). First press asks the owner once to allow the page to comment for them.
+- The scheduled task path and its `mcp` capability are removed from the PROMPT-001 page. The PROMPT-000 page is closed history and keeps its old design.
+
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: PROMPT-001 design change section (A-006).
 - 2026-11-26 PROMPT-001 CEO (review fixes): trigger sentence points to per-prompt tasks (F-04).
 - 2026-11-26 PROMPT-001 CEO: rec-2 finding, comment wake path, timestamp rule.
+- 2026-11-26 CEO: page v3 one-press design (sendToClaude); steps 10-11 updated.
