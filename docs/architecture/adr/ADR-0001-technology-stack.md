@@ -2,7 +2,7 @@
 
 Status: authoritative
 Owner: CTO / Architect (AG-001-03)
-Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Owner questions 1, 2, 4 and 5 are still open.
+Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Questions 1, 2, 4 and 5 decided on owner delegation the same day (see the stack evaluation §11).
 Date: 2026-11-26 · Decider: owner (PROMPT-001 §19 gate 1)
 
 ## Context

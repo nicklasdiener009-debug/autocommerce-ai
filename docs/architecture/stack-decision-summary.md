@@ -2,7 +2,7 @@
 
 Status: authoritative
 Owner: CTO / Architect (AG-001-03)
-Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Owner questions 1, 2, 4 and 5 are still open.
+Decision: approved by the owner on 2026-11-26 00:35 UTC (approvals card "Approve free Medusa stack"). Questions 1, 2, 4 and 5 decided on owner delegation the same day (see the stack evaluation §11).
 Date: 2026-11-26 · Full detail: [technology-stack-evaluation.md](technology-stack-evaluation.md)
 
 ## The recommendation in plain language
@@ -29,7 +29,9 @@ Following your "only free options" rule, **infrastructure costs $0 per month**. 
 
 A short verification spike (no product features) that installs and checks the stack. Then: monorepo setup, local development environment, stack-specific CI checks within the free minutes, and updated `CLAUDE.md` and engineering standards. Product features still need a later prompt.
 
-## Open questions (please answer with your decision)
+## Questions and decisions (2026-11-26)
+
+You approved the stack and Medusa and delegated the rest. The decisions: AI budget stays at $0 until the first store earns revenue. The first markets are the Netherlands and Germany, in EUR, with VAT and GDPR from day one. The first store may run on the free Oracle server with daily backups. Customer accounts are separate per store. The original questions were:
 
 1. **AI budget:** keep AI off for now, or approve a monthly cap (e.g. $10–20)?
 2. **Markets:** which countries and currencies do the first stores sell to?
