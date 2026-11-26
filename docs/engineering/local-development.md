@@ -82,7 +82,7 @@ pnpm dev                               # both apps via Turborepo
 | Backend health | http://localhost:9000/health | returns `OK` |
 | Medusa Admin | http://localhost:9000/app | admin login page |
 | Store API | http://localhost:9000/store/products | `400` without a publishable API key (expected: store routes are scoped to a sales channel key) |
-| Storefront | http://localhost:8000 | default Next.js page |
+| Storefront | http://localhost:8000 | market chooser (NL/DE) |
 
 To create a local admin user: `pnpm --filter @autocommerce/backend exec medusa user -e <email> -p <password>` (local only).
 
@@ -104,6 +104,20 @@ pnpm build           # medusa build + next build
 pnpm check           # all of the above in order
 ```
 Backend integration tests (`pnpm --filter @autocommerce/backend test:integration:http`) need Postgres and Redis running; see [First shopping journey backend](#first-shopping-journey-backend-prompt-002).
+
+### Storefront (PROMPT-002, AG-002-02)
+The storefront (`apps/storefront`) is the NL/DE shopping journey from [first-shopping-journey.md](../architecture/first-shopping-journey.md): market chooser at `/`, catalogue `/<locale>`, product `/<locale>/products/<handle>`, cart, checkout details, Stripe handoff, return, cancel and order pages. Every Medusa call runs on the server.
+```
+cp apps/storefront/.env.example apps/storefront/.env.local
+# set NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY to the demo key created by the backend seed
+pnpm --filter @autocommerce/storefront dev      # http://localhost:8000
+pnpm --filter @autocommerce/storefront test     # Vitest: dictionaries, routing, money, cart/checkout states, payment states
+```
+- `NEXT_PUBLIC_MEDUSA_BACKEND_URL` and `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` are read only by server code, but Next.js inlines them at build time: set them before `next build`.
+- Without a reachable backend every page still renders and shows "shop not reachable" instead of data.
+- Cookies (`ac_cart`, `ac_locale`, `ac_order_<order_ref>`) are httpOnly and `Secure` in production builds; browsers accept `Secure` cookies on `http://localhost`.
+- UI strings live in `apps/storefront/i18n/{nl,de}.ts` (one shared type; a missing key fails `pnpm typecheck`). Placeholder images are `apps/storefront/public/demo/*.svg` (mug, t-shirt, tote-bag, notebook, water-bottle, cap, socks, poster); seed products reference them as `/demo/<name>.svg`.
+- With Cache Components, pages you navigated away from stay in the DOM hidden by React Activity. In Playwright use `getByRole` or `.filter({ visible: true })`.
 
 ### Telemetry
 Medusa, Next.js and Turborepo collect anonymous telemetry by default. Set `MEDUSA_DISABLE_TELEMETRY=true`, `NEXT_TELEMETRY_DISABLED=1` and `TURBO_TELEMETRY_DISABLED=1` (CI does).
@@ -163,5 +177,6 @@ The runner creates its own temporary database (the DB user needs `CREATEDB`). Th
 
 ## Change log
 - 2026-11-26 Claude Code workflow validation (T-001-06): no content change.
+- 2026-11-26 T-002-02 (AG-002-02): storefront section (env, commands, cookies, dictionaries, placeholder images, Activity note).
 - 2026-11-26 T-001-07 (AG-001-07): stack setup for the approved stack (D-010): prerequisites, install, services, backend config and migration, running apps, worker mode, checks, troubleshooting. Commands verified from a fresh clone.
 - 2026-11-26 PROMPT-002 AG-002-01: first shopping journey backend: Stripe env names, seed and reset, local webhook testing with signed fixtures, integration tests, status rate limit, health.

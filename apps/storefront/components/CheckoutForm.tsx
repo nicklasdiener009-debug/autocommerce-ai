@@ -1,0 +1,195 @@
+"use client"
+import { useActionState } from "react"
+import type { Locale } from "@/i18n/config"
+import type { Dictionary } from "@/i18n/types"
+import { startCheckoutAction } from "@/lib/actions"
+import {
+  MAX_LENGTH,
+  emptyCheckoutState,
+  postalCodeHtmlPattern,
+  type CheckoutField,
+  type CheckoutFormState,
+} from "@/lib/checkout-form"
+import { StatusMessage } from "./StatusMessage"
+import styles from "./CheckoutForm.module.css"
+
+type Text = Dictionary["checkout"]
+
+interface FieldSpec {
+  name: CheckoutField
+  label: keyof Text
+  type?: string
+  autoComplete: string
+  hint?: keyof Text
+  optional?: boolean
+  inputMode?: "email" | "numeric" | "text"
+}
+
+const contactFields: FieldSpec[] = [
+  {
+    name: "email",
+    label: "email",
+    type: "email",
+    autoComplete: "email",
+    hint: "emailHint",
+    inputMode: "email",
+  },
+]
+
+const addressFields: FieldSpec[] = [
+  { name: "first_name", label: "firstName", autoComplete: "given-name" },
+  { name: "last_name", label: "lastName", autoComplete: "family-name" },
+  { name: "address_1", label: "address1", autoComplete: "address-line1" },
+  {
+    name: "address_2",
+    label: "address2",
+    autoComplete: "address-line2",
+    optional: true,
+  },
+  {
+    name: "postal_code",
+    label: "postalCode",
+    autoComplete: "postal-code",
+    hint: "postalCodeHint",
+  },
+  { name: "city", label: "city", autoComplete: "address-level2" },
+]
+
+export function CheckoutFormView({
+  locale,
+  text,
+  state,
+  pending,
+  action,
+}: {
+  locale: Locale
+  text: Text
+  state: CheckoutFormState
+  pending: boolean
+  action: (formData: FormData) => void
+}) {
+  const hasFieldErrors = Object.keys(state.fieldErrors).length > 0
+
+  const renderField = (field: FieldSpec) => {
+    const id = `checkout-${field.name}`
+    const error = state.fieldErrors[field.name]
+    const describedBy = [
+      field.hint ? `${id}-hint` : null,
+      error ? `${id}-error` : null,
+    ]
+      .filter(Boolean)
+      .join(" ")
+    return (
+      <div key={field.name} className={styles.field}>
+        <label htmlFor={id}>
+          {text[field.label] as string}
+          {field.optional ? (
+            <span className={styles.optional}> ({text.optional})</span>
+          ) : null}
+        </label>
+        {field.hint ? (
+          <p id={`${id}-hint`} className={styles.hint}>
+            {text[field.hint] as string}
+          </p>
+        ) : null}
+        <input
+          id={id}
+          name={field.name}
+          type={field.type ?? "text"}
+          inputMode={field.inputMode}
+          autoComplete={field.autoComplete}
+          required={!field.optional}
+          maxLength={MAX_LENGTH[field.name]}
+          pattern={
+            field.name === "postal_code"
+              ? postalCodeHtmlPattern[locale]
+              : undefined
+          }
+          defaultValue={state.values[field.name] ?? ""}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy || undefined}
+        />
+        {error ? (
+          <p
+            id={`${id}-error`}
+            className={styles.error}
+            data-testid={`error-${field.name}`}
+          >
+            {text.errors[error]}
+          </p>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <form
+      action={action}
+      className={styles.form}
+      noValidate
+      data-testid="checkout-form"
+    >
+      <input type="hidden" name="locale" value={locale} />
+      {state.formError ? (
+        <StatusMessage tone="error" testId="checkout-error">
+          <p data-code={state.formError}>{text.errors[state.formError]}</p>
+        </StatusMessage>
+      ) : hasFieldErrors ? (
+        <StatusMessage tone="error" testId="checkout-error">
+          <p>{text.errorSummary}</p>
+        </StatusMessage>
+      ) : null}
+
+      <fieldset className={styles.fieldset}>
+        <legend>{text.contactLegend}</legend>
+        {contactFields.map(renderField)}
+      </fieldset>
+
+      <fieldset className={styles.fieldset}>
+        <legend>{text.addressLegend}</legend>
+        <div className={styles.grid}>{addressFields.map(renderField)}</div>
+        <div className={styles.field}>
+          <label htmlFor="checkout-country">{text.country}</label>
+          <p id="checkout-country-hint" className={styles.hint}>
+            {text.countryFixedHint}
+          </p>
+          <input
+            id="checkout-country"
+            value={text.countryName}
+            readOnly
+            aria-describedby="checkout-country-hint"
+            className={styles.readonly}
+          />
+        </div>
+        <p className={styles.hint}>{text.billingNote}</p>
+      </fieldset>
+
+      <p className={styles.testNote}>{text.testPaymentNote}</p>
+      <button
+        type="submit"
+        className="button"
+        disabled={pending}
+        data-testid="checkout-submit"
+      >
+        {pending ? text.submitting : text.submit}
+      </button>
+    </form>
+  )
+}
+
+/** Guest checkout details; on success the server action redirects to Stripe. */
+export function CheckoutForm({ locale, text }: { locale: Locale; text: Text }) {
+  const [state, action, pending] = useActionState(
+    startCheckoutAction,
+    emptyCheckoutState
+  )
+  return (
+    <CheckoutFormView
+      locale={locale}
+      text={text}
+      state={state}
+      pending={pending}
+      action={action}
+    />
+  )
+}

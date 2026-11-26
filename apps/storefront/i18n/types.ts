@@ -1,0 +1,189 @@
+// One shared key type for every customer-facing string (contract section 8).
+// `nl.ts` and `de.ts` are typed as `Dictionary`, so a missing or extra key
+// fails `tsc`. Placeholders use `{name}` and are filled with `fill()`.
+
+export interface Dictionary {
+  meta: {
+    siteName: string
+    homeTitle: string
+    homeDescription: string
+    cartTitle: string
+    checkoutTitle: string
+    orderTitle: string
+  }
+  chooser: {
+    title: string
+    intro: string
+    enter: string
+    market: string
+    suggested: string
+  }
+  banner: {
+    text: string
+  }
+  nav: {
+    skipToContent: string
+    primary: string
+    home: string
+    cart: string
+    language: string
+    languageCurrent: string
+    switchTo: string
+    ownLanguageName: string
+  }
+  footer: {
+    demoNote: string
+    pricesNote: string
+  }
+  states: {
+    loading: string
+    backendUnavailable: string
+    retry: string
+  }
+  catalogue: {
+    heading: string
+    intro: string
+    empty: string
+    viewProduct: string
+    fromPrice: string
+    soldOut: string
+    priceUnavailable: string
+  }
+  product: {
+    addToCart: string
+    adding: string
+    added: string
+    viewCart: string
+    unavailable: string
+    unavailableHint: string
+    inStock: string
+    chooseOption: string
+    optionLegend: string
+    quantity: string
+    inclVat: string
+    backToCatalogue: string
+    imageAlt: string
+    addError: string
+  }
+  cart: {
+    title: string
+    empty: string
+    emptyCta: string
+    product: string
+    unitPrice: string
+    quantity: string
+    lineTotal: string
+    quantityFor: string
+    updateQuantity: string
+    remove: string
+    removeItem: string
+    summary: string
+    subtotal: string
+    shipping: string
+    shippingAtCheckout: string
+    tax: string
+    total: string
+    inclVatNote: string
+    checkout: string
+    continueShopping: string
+    resetNotice: string
+    updateError: string
+    maxQuantityHint: string
+  }
+  checkout: {
+    title: string
+    intro: string
+    contactLegend: string
+    addressLegend: string
+    email: string
+    emailHint: string
+    firstName: string
+    lastName: string
+    address1: string
+    address2: string
+    optional: string
+    postalCode: string
+    postalCodeHint: string
+    city: string
+    country: string
+    countryName: string
+    countryFixedHint: string
+    billingNote: string
+    submit: string
+    submitting: string
+    summary: string
+    shippingMethod: string
+    testPaymentNote: string
+    emptyCart: string
+    errorSummary: string
+    errors: {
+      required: string
+      invalid_email: string
+      invalid_postal_code: string
+      invalid_cart: string
+      cart_completed: string
+      missing_field: string
+      invalid_address: string
+      unsupported_country: string
+      item_unavailable: string
+      no_shipping_method: string
+      generic: string
+      backend_unavailable: string
+    }
+  }
+  payment: {
+    pendingTitle: string
+    pendingText: string
+    pendingStalled: string
+    checkAgain: string
+    checking: string
+    paidTitle: string
+    paidText: string
+    orderNumber: string
+    orderDate: string
+    shipTo: string
+    email: string
+    bookmarkHint: string
+    failedTitle: string
+    failedText: string
+    expiredTitle: string
+    expiredText: string
+    canceledTitle: string
+    canceledText: string
+    noAccessTitle: string
+    noAccessText: string
+    backToCart: string
+    backToShop: string
+    items: string
+  }
+  countries: {
+    nl: string
+    de: string
+  }
+  cancelled: {
+    title: string
+    text: string
+    backToCart: string
+  }
+  notFound: {
+    title: string
+    text: string
+    backHome: string
+  }
+  error: {
+    title: string
+    text: string
+    retry: string
+    backHome: string
+  }
+}
+
+/** Replace `{name}` placeholders. Unknown placeholders are left as they are. */
+export function fill(
+  template: string,
+  values: Record<string, string | number>
+): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match
+  )
+}
