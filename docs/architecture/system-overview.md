@@ -23,7 +23,7 @@ Confirmed by the owner in PROMPT-001 §7.1:
 Confirmed constraints:
 
 - **Only free options** (owner rule, 2026-11-26): defaults must have $0 recurring cost; paid services appear only as later scaling options.
-- Repository stays **private on GitHub Free**, with protection by process rule: only the owner merges, agents never push to the default branch (owner decision P1-01, 2026-11-26).
+- Repository stays **private on GitHub Free**, with protection by process rule: merges via PR only (owner, or the CEO under D-019), agents never push to the default branch (owner decision P1-01, 2026-11-26; merge permission D-019).
 - Anthropic Claude is the available AI provider; development is done by Claude Code agents under the PROMPT-000 organisation.
 
 ## 2. Proposed architecture
@@ -64,3 +64,4 @@ Documented for planning only and **not built in PROMPT-001**: product research e
 ## 5. Out of scope for PROMPT-001
 
 From PROMPT-001 §18: any product functionality, scraping, scoring algorithms, storefront interfaces, supplier integrations, order or fulfilment automation, advertising campaigns, marketing automation, customer-facing features, production databases with live data, live payment processing, production deployments and automated financial transactions.
+- 2026-11-26 CEO: merge rule wording updated for D-019.
