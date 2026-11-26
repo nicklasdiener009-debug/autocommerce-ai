@@ -3,6 +3,7 @@ import type { Dictionary } from "@/i18n/types"
 import type { OrderPageData } from "@/lib/order-page"
 import { ForgetStaleCart } from "./ForgetStaleCart"
 import { PaymentStatus } from "./PaymentStatus"
+import { RetryButton } from "./RetryButton"
 import { StatusMessage } from "./StatusMessage"
 
 export function OrderStatusSection({
@@ -18,9 +19,16 @@ export function OrderStatusSection({
 }) {
   if (data.kind === "unavailable") {
     return (
-      <StatusMessage tone="error" testId="backend-unavailable">
-        <p>{dict.states.backendUnavailable}</p>
-      </StatusMessage>
+      <section data-state="unavailable" data-testid="status-unavailable">
+        <h1>{dict.payment.unavailableTitle}</h1>
+        <StatusMessage tone="warning" testId="backend-unavailable">
+          <p>{dict.payment.unavailableText}</p>
+        </StatusMessage>
+        <RetryButton
+          label={dict.states.retry}
+          busyLabel={dict.payment.checking}
+        />
+      </section>
     )
   }
   return (

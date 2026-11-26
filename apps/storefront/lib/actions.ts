@@ -5,6 +5,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { isLocale, marketCountry, type Locale } from "@/i18n/config"
 import { parseQuantity } from "./cart"
+import { readId } from "./ids"
 import {
   emptyCheckoutState,
   isStripeCheckoutUrl,
@@ -17,7 +18,9 @@ import {
   cartCookieOptions,
   isValidCartId,
   isValidOrderRef,
+  ORDER_INDEX_COOKIE,
   orderCookieName,
+  rememberOrderRef,
   orderCookieOptions,
 } from "./cookies"
 import { BackendUnavailableError } from "./medusa/client"
@@ -50,13 +53,9 @@ export async function addToCartAction(
   formData: FormData
 ): Promise<AddToCartState> {
   const locale = readLocale(formData)
-  const variantId = formData.get("variant_id")
+  const variantId = readId(formData, "variant_id")
   const quantity = parseQuantity(formData.get("quantity") ?? "1")
-  if (
-    typeof variantId !== "string" ||
-    !/^[A-Za-z0-9_-]{1,64}$/.test(variantId) ||
-    !quantity
-  ) {
+  if (!variantId || !quantity) {
     return { status: "error" }
   }
   try {
@@ -81,11 +80,11 @@ export async function addToCartAction(
 
 export async function updateLineAction(formData: FormData): Promise<void> {
   const locale = readLocale(formData)
-  const lineId = formData.get("line_id")
+  const lineId = readId(formData, "line_id")
   const quantity = parseQuantity(formData.get("quantity"))
   const cartId = await currentCartId()
   let ok = false
-  if (cartId && typeof lineId === "string" && quantity) {
+  if (cartId && lineId && quantity) {
     try {
       ok = (await updateLineItem(cartId, lineId, quantity)).ok
     } catch (error) {
@@ -98,10 +97,10 @@ export async function updateLineAction(formData: FormData): Promise<void> {
 
 export async function removeLineAction(formData: FormData): Promise<void> {
   const locale = readLocale(formData)
-  const lineId = formData.get("line_id")
+  const lineId = readId(formData, "line_id")
   const cartId = await currentCartId()
   let ok = false
-  if (cartId && typeof lineId === "string") {
+  if (cartId && lineId) {
     try {
       ok = (await deleteLineItem(cartId, lineId)).ok
     } catch (error) {
@@ -187,11 +186,19 @@ export async function startCheckoutAction(
       return fail(null)
     }
     checkoutUrl = started.data.checkout_url
-    ;(await cookies()).set(
+    const store = await cookies()
+    store.set(
       orderCookieName(started.data.order_ref),
       started.data.access_token,
       orderCookieOptions()
     )
+    // Keep at most MAX_ORDER_COOKIES order tokens; drop the oldest.
+    const { index, evict } = rememberOrderRef(
+      store.get(ORDER_INDEX_COOKIE)?.value,
+      started.data.order_ref
+    )
+    for (const ref of evict) store.delete(orderCookieName(ref))
+    store.set(ORDER_INDEX_COOKIE, index, orderCookieOptions())
   } catch (error) {
     if (error instanceof BackendUnavailableError) {
       return { ...emptyCheckoutState, values, formError: "backend_unavailable" }

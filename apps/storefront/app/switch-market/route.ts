@@ -7,6 +7,7 @@ import {
   localeCookieOptions,
 } from "@/lib/cookies"
 import { BackendUnavailableError } from "@/lib/medusa/client"
+import { isSameOriginPost } from "@/lib/same-origin"
 import { retrieveCart, setCartRegion } from "@/lib/store"
 
 /**
@@ -16,9 +17,8 @@ import { retrieveCart, setCartRegion } from "@/lib/store"
  * DOM. Keeps the path (e.g. the product handle) and moves the cart's region.
  */
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin")
   // Same-origin form posts only (the cart cookie is SameSite=Lax as well).
-  if (origin && origin !== new URL(request.url).origin) {
+  if (!isSameOriginPost(request.headers, request.url)) {
     return new Response(null, { status: 403 })
   }
   const form = await request.formData()

@@ -140,6 +140,8 @@ export const nl: Dictionary = {
         "Een of meer producten zijn niet meer beschikbaar. Pas je winkelwagen aan.",
       no_shipping_method:
         "Er is geen verzendmethode beschikbaar. Probeer het later opnieuw.",
+      payment_pending:
+        "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       generic: "Er is iets misgegaan. Probeer het opnieuw.",
       backend_unavailable:
         "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",
@@ -170,6 +172,9 @@ export const nl: Dictionary = {
       "De betaalsessie is verlopen. Er is niets afgeschreven. Start het afrekenen opnieuw vanuit je winkelwagen.",
     canceledTitle: "Betaling geannuleerd",
     canceledText: "De betaling is geannuleerd. Er is niets afgeschreven.",
+    unavailableTitle: "Status tijdelijk niet beschikbaar",
+    unavailableText:
+      "We kunnen de status van je bestelling nu niet ophalen. Je bestelling en betaling zijn niet verloren; probeer het zo opnieuw.",
     noAccessTitle: "Bestelling niet gevonden",
     noAccessText:
       "Open deze pagina in de browser waarmee je hebt besteld. Om je gegevens te beschermen tonen we hier niets.",

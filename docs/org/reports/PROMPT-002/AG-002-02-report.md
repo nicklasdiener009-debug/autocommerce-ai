@@ -77,5 +77,16 @@ Owner: CEO
 
 14. **Git branch and commit reference:** branch `claude/project-thread-9omk44`, based on `main` 886ea24. Commit: see the PR.
 
+## Addendum 2026-11-26: security review fixes (security-review.md, PR #17)
+- **S-01:** `next.config.ts` `headers()` now sends these on every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and a restrictive `Permissions-Policy`. HSTS stays with the TLS proxy. Checked with `curl -sI http://localhost:8000/nl/cart` on a production build: all five headers are present.
+- **B-01 (storefront part):** only a 404 from the status route means "no access". A 429, any other non-2xx, or a 5xx now shows "status temporarily unavailable" with a retry button (`data-state="unavailable"`, `data-testid="status-retry"`), never "open from the browser you ordered with".
+- **B-06:** the new start-route code `payment_pending` (409) has its own NL/DE message. Contract section 5 still needs the code added (CEO).
+- **S-02:** `line_id` and `variant_id` from forms must match `^[A-Za-z0-9_-]{1,64}$` (`lib/ids.ts`) before any Store API call.
+- **S-03:** a new httpOnly index cookie `ac_orders` (refs, oldest first) caps order-token cookies at 5. The oldest `ac_order_<ref>` is deleted when a sixth order starts. A restart of the same cart reuses its ref.
+- **S-04:** `/switch-market` now requires `Origin` equal to the request origin, or `Sec-Fetch-Site: same-origin`. A POST with neither gets 403 (curl check: no Origin gives 403, same origin gives 303).
+- **S-05 (Info), not changed:** the env names stay `NEXT_PUBLIC_*` because the E2E workflow uses them. They are still read only in `lib/medusa/client.ts`. `server-only` would be a new package.
+- **Tests:** `pnpm check` exit 0. Storefront Vitest `Tests 77 passed (77)` in 10 files; the new `__tests__/security.test.ts` covers each fix above.
+
 ## Change log
 - 2026-11-26 AG-002-02: created.
+- 2026-11-26 AG-002-02: addendum with the security review fixes (S-01 to S-04, B-01, B-06).

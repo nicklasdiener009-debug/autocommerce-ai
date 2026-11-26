@@ -141,6 +141,8 @@ export const de: Dictionary = {
         "Mindestens ein Produkt ist nicht mehr verfügbar. Bitte passe deinen Warenkorb an.",
       no_shipping_method:
         "Es ist keine Versandart verfügbar. Bitte versuche es später erneut.",
+      payment_pending:
+        "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
       backend_unavailable:
         "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",
@@ -171,6 +173,9 @@ export const de: Dictionary = {
       "Die Zahlungssitzung ist abgelaufen. Es wurde nichts abgebucht. Starte den Bezahlvorgang erneut über deinen Warenkorb.",
     canceledTitle: "Zahlung storniert",
     canceledText: "Die Zahlung wurde storniert. Es wurde nichts abgebucht.",
+    unavailableTitle: "Status vorübergehend nicht verfügbar",
+    unavailableText:
+      "Wir können den Status deiner Bestellung gerade nicht abrufen. Deine Bestellung und Zahlung gehen nicht verloren; bitte versuche es gleich erneut.",
     noAccessTitle: "Bestellung nicht gefunden",
     noAccessText:
       "Öffne diese Seite in dem Browser, mit dem du bestellt hast. Zum Schutz deiner Daten zeigen wir hier nichts an.",
