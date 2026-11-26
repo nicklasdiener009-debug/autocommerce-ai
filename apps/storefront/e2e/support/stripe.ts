@@ -73,6 +73,17 @@ async function describeStripePage(page: Page, when: string) {
               "[data-testid]",
               (el) => el.getAttribute("data-testid") ?? ""
             ).slice(0, 20),
+            // Visible validation or payment errors (text only, no field values).
+            alerts: pick(
+              '[role="alert"], [aria-invalid="true"]',
+              (el) =>
+                `${el.getAttribute("name") ?? el.tagName}:${(el.textContent ?? "").trim().slice(0, 80)}`
+            ),
+            submit: pick(
+              'button[type="submit"], [data-testid="hosted-payment-submit-button"]',
+              (el) =>
+                `${el.getAttribute("data-testid") ?? ""}|${(el.textContent ?? "").trim().slice(0, 30)}|disabled=${(el as HTMLButtonElement).disabled}`
+            ),
           }
         })
       ).catch((e: Error) => ({
@@ -153,6 +164,12 @@ export async function payWithCard(page: Page, cardNumber: string) {
     )
   }
   await submit.click()
+  // Diagnostics only (no assertion: a declined card must stay on Stripe).
+  const left = await page
+    .waitForURL((u) => !u.hostname.endsWith("stripe.com"), { timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!left) await describeStripePage(page, "after-submit")
 }
 
 /** Leaves Stripe through its own back link, which points at our cancel_url. */
