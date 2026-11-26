@@ -64,4 +64,17 @@ Documented for planning only and **not built in PROMPT-001**: product research e
 ## 5. Out of scope for PROMPT-001
 
 From PROMPT-001 §18: any product functionality, scraping, scoring algorithms, storefront interfaces, supplier integrations, order or fulfilment automation, advertising campaigns, marketing automation, customer-facing features, production databases with live data, live payment processing, production deployments and automated financial transactions.
+
+## 6. First shopping journey (PROMPT-002)
+
+The backend part of the first guest shopping journey is implemented in `apps/backend` against the contract [first-shopping-journey.md](first-shopping-journey.md) (business rules: [market-and-checkout-rules.md](market-and-checkout-rules.md)). It runs in Stripe TEST mode only, with synthetic demo products. In short:
+
+- Standard Medusa for catalogue, regions (Nederland, Deutschland, EUR), carts, payment collections and orders; a seed script creates the demo store.
+- Custom pieces, all listed in contract section 9: the `stripe-checkout` payment provider (Stripe-hosted Checkout), the `order_access` module (opaque `order_ref`, hashed access token, processed Stripe event IDs), the checkout start route, the token-guarded order status route, and store-API hardening middlewares.
+- Payment truth comes only from signature-verified Stripe webhooks; Medusa's `processPaymentWorkflow` completes the cart into an order.
+
+How to run it locally: [local-development.md](../engineering/local-development.md#first-shopping-journey-backend-prompt-002).
+
+## Change log
 - 2026-11-26 CEO: merge rule wording updated for D-019.
+- 2026-11-26 PROMPT-002 AG-002-01: section 6 (first shopping journey backend); added the missing change-log heading.

@@ -1,0 +1,110 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
+import { MedusaService } from "@medusajs/framework/utils"
+import OrderAccess from "./models/order-access"
+import ProcessedStripeEvent from "./models/processed-stripe-event"
+
+export function newOrderRef(): string {
+  return randomBytes(16).toString("base64url")
+}
+
+export function newAccessToken(): string {
+  return randomBytes(32).toString("base64url")
+}
+
+export function hashAccessToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex")
+}
+
+/** Constant-time comparison of a presented token against the stored hash. */
+export function tokenMatches(token: unknown, storedHash: unknown): boolean {
+  if (typeof token !== "string" || typeof storedHash !== "string") {
+    return false
+  }
+  if (!/^[0-9a-f]{64}$/.test(storedHash)) {
+    return false
+  }
+  // Hash first, so the comparison length never depends on the input.
+  const a = Buffer.from(hashAccessToken(token), "hex")
+  const b = Buffer.from(storedHash, "hex")
+  return timingSafeEqual(a, b)
+}
+
+export const ORDER_REF_PATTERN = /^[A-Za-z0-9_-]{22}$/
+
+class OrderAccessModuleService extends MedusaService({
+  OrderAccess,
+  ProcessedStripeEvent,
+}) {
+  /**
+   * Returns the cart's record (creating it on first use) with a freshly
+   * rotated token. Only the hash is stored; the token is returned once.
+   */
+  async issueAccess(
+    cartId: string
+  ): Promise<{ order_ref: string; access_token: string }> {
+    const token = newAccessToken()
+    const token_hash = hashAccessToken(token)
+    const [existing] = await this.listOrderAccesses({ cart_id: cartId })
+    if (existing) {
+      await this.updateOrderAccesses({ id: existing.id, token_hash })
+      return { order_ref: existing.order_ref, access_token: token }
+    }
+    const created = await this.createOrderAccesses({
+      cart_id: cartId,
+      order_ref: newOrderRef(),
+      token_hash,
+    })
+    return { order_ref: created.order_ref, access_token: token }
+  }
+
+  /** Resolves an order_ref + token to its cart ID, or null (no oracle). */
+  async resolveAccess(
+    orderRef: unknown,
+    token: unknown
+  ): Promise<string | null> {
+    if (typeof orderRef !== "string" || !ORDER_REF_PATTERN.test(orderRef)) {
+      // still hash once so timing does not reveal the format check
+      tokenMatches(typeof token === "string" ? token : "", "0".repeat(64))
+      return null
+    }
+    const [record] = await this.listOrderAccesses({ order_ref: orderRef })
+    const ok = tokenMatches(token, record?.token_hash ?? "0".repeat(64))
+    return record && ok ? record.cart_id : null
+  }
+
+  async findByCart(cartId: string) {
+    const [record] = await this.listOrderAccesses({ cart_id: cartId })
+    return record ?? null
+  }
+
+  /**
+   * Claims a Stripe event ID. true on the first delivery; false when the ID
+   * was already claimed (duplicate or concurrent delivery).
+   */
+  async claimStripeEvent(eventId: string, eventType: string): Promise<boolean> {
+    try {
+      await this.createProcessedStripeEvents({
+        id: eventId,
+        event_type: eventType,
+      })
+      return true
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? "")
+      const code = (e as { code?: string })?.code
+      if (
+        code === "23505" ||
+        /already exists|duplicate key|unique/i.test(msg)
+      ) {
+        return false
+      }
+      throw e
+    }
+  }
+
+  /** Releases a claim so that Stripe's retry is processed (downstream failed). */
+  async releaseStripeEvent(eventId: string): Promise<void> {
+    await this.deleteProcessedStripeEvents(eventId)
+  }
+}
+
+export default OrderAccessModuleService
