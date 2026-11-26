@@ -14,7 +14,8 @@ Sections A, D, J, M and N describe the state at 01:11 UTC. The following happene
 - **D-019:** standing owner permission for the CEO to merge PRs. The conditions are: merge commit only, CI green on the PR head, review and CEO acceptance done, never merge past a failing check, and report each merge to the owner. It amends D-011 and was merged in PR #6.
 - **A-005 and A-008 done:** GitHub Actions are pinned to commit SHAs and pnpm/action-setup is on v6 (PR #7). Dependabot bumps #2, #3 and #4 were also merged. This closes security finding M-1.
 - **UPDATE STATUS redesigned at the owner's request (PR #8).** One press now sends the request to Claude through an artifact comment. The owner's first press at 01:27 UTC reached the CEO session within 5 s and became reconciliation rec-5, with no status changes.
-- **Still open:** B-003, three free GitHub settings that only the owner can switch on: auto-delete head branches, Dependabot alerts and Dependabot security updates. Also still open are R-081 (running services not reproduced by the CEO) and risk R-014 (Arm runtime untested).
+- **B-003 done (12:36 UTC, done in the owner's browser at the owner's request by the organisation thread):** auto-delete head branches and Dependabot alerts were already on, and Dependabot security updates were switched on at the owner's request. The CEO cannot read repo settings from this session (R-008), so this is reported, not CEO-verified.
+- **Still open:** R-081 (running services not reproduced by the CEO) and risk R-014 (Arm runtime untested).
 
 
 ## A. Executive summary
