@@ -154,7 +154,13 @@ Passed: non-root images (`USER node`), multi-stage builds, no secrets in layers 
 | D-01 storefront env | #19 @ `dd5fb3f` | **fixed** | storefront uses `./storefront.env` (public values only) |
 | D-02 digest pins | #19 @ `dd5fb3f` | **fixed** | node, caddy, postgres, redis pinned by multi-arch digest |
 | D-03 Redis password | #19 @ `dd5fb3f` | **fixed, with new Low D-04** | `--requirepass` from Compose secret `redis_password`; health check authenticates |
-| B-01 backend part, B-02 to B-05 | #16 @ `d2ccdd0` | **not fixed yet** | head only merged `main` (dump.rdb removal); no change to `src/` since `428d259` |
+| B-01 backend part | #16 @ `f98b7f2` | **fixed** | status route counts only failed lookups (unknown ref, missing or wrong token) per IP, 30 per minute, then 429; a valid token is never throttled. Test "limits only failed lookups per IP" |
+| B-02 PII in failed jobs | #16 @ `f98b7f2` | **fixed** | `medusa-config.ts` event-bus-redis `jobOptions: { removeOnFail: true }`; unit test |
+| B-03 token rotated too early | #16 @ `f98b7f2` | **fixed** | `ensureOrderRef` before reuse/create, `rotateToken` only after success, inside the cart lock; test "a failed start leaves the previous token valid" |
+| B-04 start throttle | #16 @ `f98b7f2` | **fixed** | per-cart limiter, 10 per minute, 429 `rate_limited`; test "the 11th call in a minute is 429" |
+| B-05 idempotency key | #16 @ `f98b7f2` | **fixed** | `updatePayment` adds a revision (`:r<n>`) to the key; unit test A → B → A gives distinct keys |
+
+Backend checks on `f98b7f2`: unit 8 suites, 84 tests passed; HTTP integration (local Postgres 16, Redis) 26 tests passed, including the three new B-01, B-03, B-04 tests. Residual Info: the storefront does not map the start route's new 429 `rate_limited` code, so a throttled customer sees the generic error.
 
 Storefront checks on `4777ab4`: `vitest run` 77 tests passed, `pnpm run typecheck` passed, `next build` passed (Node 22 locally).
 
@@ -164,3 +170,4 @@ Storefront checks on `4777ab4`: `vitest run` 77 tests passed, `pnpm run typechec
 - 2026-11-26 PROMPT-002 AG-002-05: round 1 (storefront #15, E2E #13, Docker/staging #12).
 - 2026-11-26 PROMPT-002 AG-002-05: backend #16 reviewed (B-01 to B-07), verdict and fix list updated.
 - 2026-11-26 PROMPT-002 AG-002-05: re-review of #15 `4777ab4` (6 fixed) and #19 `dd5fb3f` (3 fixed, new Low D-04); #16 fixes pending.
+- 2026-11-26 PROMPT-002 AG-002-05: re-review of #16 `f98b7f2`: B-01 to B-05 fixed. All Medium findings are now closed.
