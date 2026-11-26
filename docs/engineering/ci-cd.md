@@ -28,7 +28,7 @@ Target set once protection is available: `docs`, `tooling-tests`, `workflow-lint
 ## Secrets and permissions
 - Top-level `permissions: contents: read`; a job requests more only with a stated reason.
 - No secrets are used by the current jobs. Future secrets live in GitHub Actions secrets or environment secrets, are referenced by name, scoped to environments, and are never echoed.
-- Third-party actions: `actions/checkout`, `actions/setup-python`, `actions/setup-node@v6` and `pnpm/action-setup@v4` (stack-ci.yml), major-version tags (`actions/checkout@v5`, `actions/setup-python@v6`, bumped from v4/v5 because those target the deprecated Node 20). **Follow-up (A-005):** pin to full commit SHAs (with a comment naming the version) and let Dependabot update them; not done now because this environment cannot look up SHAs.
+- Third-party actions, each pinned to a full commit SHA with a `# vX.Y.Z` comment (A-005, done 2026-11-26): `actions/checkout` v7.0.1, `actions/setup-python` v7.1.0 (ci.yml), `actions/setup-node` v7.1.0 and `pnpm/action-setup` v6.1.1 (stack-ci.yml). SHAs were read with `git ls-remote` from the official repositories (commit SHA, dereferenced for annotated tags). Dependabot (`.github/dependabot.yml`) updates SHA pins and their comments.
 - Each job has `timeout-minutes`. Forks/untrusted PRs get no secrets.
 - Secret scanning and code scanning on private repos require paid GitHub Advanced Security: **not available on the current plan; owner decision** ([security baseline](../security/security-baseline.md#github-security-settings-current-state)).
 
@@ -36,7 +36,7 @@ Target set once protection is available: `docs`, `tooling-tests`, `workflow-lint
 `secrets` runs gitleaks from its official Docker image (`zricethezav/gitleaks`, MIT licence, free) against the full git history (`fetch-depth: 0`, `--redact`). It replaces GitHub secret scanning, which is paid for private repositories. Locally: `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 detect --source /repo --redact`.
 
 ## Choice: actionlint
-Run through its official Docker image on the GitHub-hosted runner (Docker is preinstalled): no download script, no extra action, version pinned in the command (`1.7.7`). Pinning the image by digest is a follow-up with the SHA pinning. Locally: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7`. First executed on GitHub on 2026-11-26 (PR #1): passed. Pinned by digest since 2026-11-26 (digest taken from the CI pull log of run 45730667273; security review M-2 closed). Dependabot does not see images in `run:` steps, so check the actionlint and gitleaks versions by hand monthly.
+Run through its official Docker image on the GitHub-hosted runner (Docker is preinstalled): no download script, no extra action, version pinned in the command (`1.7.7`). Locally: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7`. First executed on GitHub on 2026-11-26 (PR #1): passed. Pinned by digest since 2026-11-26 (digest taken from the CI pull log of run 45730667273; security review M-2 closed). Dependabot does not see images in `run:` steps, so check the actionlint and gitleaks versions by hand monthly.
 
 ## Failure handling
 1. A red check blocks merging by process now, by protection later.
@@ -83,4 +83,5 @@ No deploy exists. When the stack is approved: build once, promote the same artef
 ## Change log
 - 2026-11-26 PROMPT-001 CEO (review fixes): CI state after first run; action versions; secrets job.
 - 2026-11-26 PROMPT-001 CEO: actionlint and gitleaks images pinned by digest.
+- 2026-11-26 CEO: actions bumped to current majors (PRs #2-#5) and pinned to commit SHAs (A-005, A-008).
 - 2026-11-26 T-001-07 (AG-001-07): stack CI (`stack-ci.yml`), stage table, triggers and path filters, npm Dependabot, free-minutes budget.
