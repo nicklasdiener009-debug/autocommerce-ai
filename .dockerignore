@@ -1,0 +1,22 @@
+# Keep build contexts small and free of secrets. Used by apps/*/Dockerfile
+# (build context is the repository root).
+.git
+**/node_modules
+**/.next
+**/.medusa
+**/.turbo
+**/dist
+**/coverage
+**/*.log
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+secrets/
+.claude/
+docs/
+scripts/
+.github/
+*.md
+!apps/**/README.md

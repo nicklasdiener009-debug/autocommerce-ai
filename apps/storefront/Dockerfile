@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+# AutoCommerce storefront (Next.js) image. Build from the repository root:
+#   docker build -f apps/storefront/Dockerfile -t autocommerce-storefront .
+# Multi-arch: build natively on arm64 or with docker buildx --platform.
+# Optional: --build-arg NODE_IMAGE=<mirror> and --secret id=extra_ca,src=<ca.crt>
+# (same as apps/backend/Dockerfile).
+# NEXT_PUBLIC_* values are inlined at build time, so pass them as build args.
+ARG NODE_IMAGE=node:26.13.1-bookworm-slim
+
+FROM ${NODE_IMAGE} AS base
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    NEXT_TELEMETRY_DISABLED=1
+RUN --mount=type=secret,id=extra_ca,required=false \
+    NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca npm install -g pnpm@10.28.0 \
+ && npm cache clean --force
+WORKDIR /repo
+
+FROM base AS build
+ARG NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://localhost:9000
+ENV NEXT_PUBLIC_MEDUSA_BACKEND_URL=${NEXT_PUBLIC_MEDUSA_BACKEND_URL}
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY apps/backend/package.json apps/backend/package.json
+COPY apps/storefront/package.json apps/storefront/package.json
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=secret,id=extra_ca,required=false \
+    NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca pnpm install --frozen-lockfile --filter @autocommerce/storefront...
+COPY apps/storefront apps/storefront
+# next/font downloads Google Fonts at build time, so this step needs network.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca SSL_CERT_FILE=$([ -f /run/secrets/extra_ca ] && echo /run/secrets/extra_ca || echo /etc/ssl/certs/ca-certificates.crt) \
+    pnpm --filter @autocommerce/storefront build
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=secret,id=extra_ca,required=false \
+    NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca pnpm --filter @autocommerce/storefront deploy --legacy --prod /tmp/deploy \
+ && mkdir -p /prod/storefront \
+ && mv /tmp/deploy/node_modules /tmp/deploy/package.json /prod/storefront/ \
+ && cp -a apps/storefront/.next apps/storefront/public apps/storefront/next.config.ts /prod/storefront/ \
+ && rm -rf /prod/storefront/.next/cache
+
+FROM ${NODE_IMAGE} AS runtime
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=8000 \
+    HOSTNAME=0.0.0.0
+WORKDIR /app
+COPY --from=build --chown=node:node /prod/storefront /app
+USER node
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8000)+'/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
+CMD ["sh", "-c", "exec node_modules/.bin/next start -p ${PORT}"]
