@@ -103,10 +103,59 @@ pnpm test            # Jest unit tests (backend), Vitest (storefront)
 pnpm build           # medusa build + next build
 pnpm check           # all of the above in order
 ```
-Backend integration tests (`pnpm --filter @autocommerce/backend test:integration:http`) need the database running. None exist yet.
+Backend integration tests (`pnpm --filter @autocommerce/backend test:integration:http`) need Postgres and Redis running; see [First shopping journey backend](#first-shopping-journey-backend-prompt-002).
 
 ### Telemetry
 Medusa, Next.js and Turborepo collect anonymous telemetry by default. Set `MEDUSA_DISABLE_TELEMETRY=true`, `NEXT_TELEMETRY_DISABLED=1` and `TURBO_TELEMETRY_DISABLED=1` (CI does).
+
+## First shopping journey backend (PROMPT-002)
+
+Contract: [first-shopping-journey.md](../architecture/first-shopping-journey.md). Stripe runs in TEST mode only (D-020); the backend refuses to start when any Stripe key is not a test key.
+
+### Environment
+Add to `apps/backend/.env` (names in `.env.example`; never commit values):
+
+| Name | Value |
+|---|---|
+| `STRIPE_TEST_SECRET_KEY` | Stripe TEST secret key (`sk_test_...`). Optional for browsing; required to start checkout. In CI it comes from the Actions secret of the same name |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_...` printed by `stripe listen` (see below). Without it every webhook is answered `400` |
+| `STOREFRONT_URL` | `http://localhost:8000`, used for the Stripe success and cancel URLs |
+| `STATUS_RATE_LIMIT` | Optional. Failed order status lookups per minute per client IP before `429` (default 30) |
+| `START_RATE_LIMIT` | Optional. Checkout start calls per minute per cart before `429` (default 10) |
+
+### Seed and reset
+```
+pnpm --filter @autocommerce/backend db:migrate
+pnpm --filter @autocommerce/backend seed:demo      # idempotent; run it as often as you like
+pnpm --filter @autocommerce/backend db:reset       # LOCAL ONLY: drops the public schema, migrates, seeds
+```
+The seed creates sales channel `AutoCommerce Demo`, its publishable key `AutoCommerce Demo storefront` (printed as `publishable_key=pk_...`; publishable keys are public by design), regions `Nederland` and `Deutschland` (EUR, prices include VAT), test VAT (NL 21%, DE 19%, labelled TEST CONFIGURATION), stock location `Demo warehouse (virtual)`, one `Demo shipping (test only)` option per region at EUR 0.00, 8 `demo-` products (one draft, one sold-out variant) and nl-NL/de-DE translations. `db:reset` refuses any database that is not on `127.0.0.1` or `localhost`, and refuses `NODE_ENV=production`; it needs `psql` on the PATH.
+
+### Local webhook testing
+With a Stripe test account and the Stripe CLI:
+```
+stripe listen --forward-to localhost:9000/hooks/payment/stripe-checkout_stripe-checkout
+```
+Put the printed `whsec_...` into `STRIPE_WEBHOOK_SECRET` and restart the backend. Without Stripe access (for example in the cloud, where api.stripe.com is blocked by owner choice), the integration tests sign events locally: `integration-tests/helpers.ts` (`signedEvent`) builds an event, signs it with `stripe.webhooks.generateTestHeaderString` and posts it to the webhook route. Those are signed **fixtures**: they prove our code, not Stripe.
+
+What happens to a webhook: a middleware verifies the signature (300 s tolerance; bad or missing signature is `400` and nothing else happens), claims the Stripe event ID in the `order_access` module's `processed_stripe_event` table (a repeat is answered `200` and ignored; if anything downstream fails, the claim is released so Stripe's retry is processed), drops paid events for payment sessions Medusa no longer has (`payment.orphaned`) or with a different amount (`payment.amount_mismatch`), then hands the event to Medusa, which re-verifies (3,600 s tolerance) after its 5 s delay and completes the cart into an order. Logs carry identifiers only.
+
+### Integration tests
+```
+export DB_HOST=127.0.0.1 DB_USERNAME=autocommerce DB_PASSWORD=local-dev-only REDIS_URL=redis://127.0.0.1:6379
+pnpm --filter @autocommerce/backend test:integration:http
+```
+The runner creates its own temporary database (the DB user needs `CREATEDB`). The tests start a local Stripe **fixture** server on port `12111 + JEST_WORKER_ID` and set fixture-only environment values (`integration-tests/helpers.ts`); `STRIPE_FIXTURE_API_URL` is honoured only when `NODE_ENV=test` and only for localhost. CI command: the same, with Postgres and Redis service containers.
+
+### Rate limits
+Both limits are simple in-process fixed windows (contract section 7); counters are per process and reset on restart. Over the limit the answer is `429 { code: "rate_limited" }`.
+- `GET /store/ac/orders/:order_ref/status` counts only **failed** lookups (unknown ref, missing or wrong token) per client IP, so a valid token is never throttled. This matters because the storefront calls the route server-side: behind it every visitor has the storefront server's IP.
+- `POST /store/ac/checkout/:cart_id/start` is limited per cart, since each call may create a Stripe Checkout Session.
+
+Other hardening from the security review: failed event-bus jobs are removed from Redis (`removeOnFail`), so a webhook payload does not stay there after its last retry; the order access token is rotated only after the start call reused or created its session; each amount update of a payment session gets its own Stripe idempotency key.
+
+### Health
+`GET /health` returns `200 OK` when the HTTP server is up (Medusa built-in, no auth, no database check). Use it for process liveness only.
 
 ## Coverage
 | Requirement | Heading |
@@ -120,3 +169,5 @@ Medusa, Next.js and Turborepo collect anonymous telemetry by default. Set `MEDUS
 ## Change log
 - 2026-11-26 Claude Code workflow validation (T-001-06): no content change.
 - 2026-11-26 T-001-07 (AG-001-07): stack setup for the approved stack (D-010): prerequisites, install, services, backend config and migration, running apps, worker mode, checks, troubleshooting. Commands verified from a fresh clone.
+- 2026-11-26 PROMPT-002 AG-002-01: first shopping journey backend: Stripe env names, seed and reset, local webhook testing with signed fixtures, integration tests, status rate limit, health.
+- 2026-11-26 PROMPT-002 AG-002-01: security review B-01..B-05: rate limits (failed status lookups, per-cart start), `removeOnFail`, token rotation order.
