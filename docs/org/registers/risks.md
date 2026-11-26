@@ -23,6 +23,16 @@ Owner: CEO
 | R-012 | Medusa >=2.19 ships proprietary Enterprise packages gated by a licence key; a future upgrade or setting could pull in paid terms | L | M | D-017: never set MEDUSA_LICENSE_KEY or enable EE features; review release notes on each Medusa upgrade | CEO | OPEN |
 | R-013 | Medusa allows one registered customer per email across stores (spike V-11), so per-store accounts need custom work | M | M | D-016: guest checkout first; design store-scoped accounts in a later product prompt | CTO | OPEN |
 | R-014 | Arm runtime (free Oracle VM is Arm) not tested; spike V-4 partly blocked | M | M | Test the stack on Arm before the first deployment prompt | CEO | OPEN |
+## PROMPT-002 risks
+| ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
+|---|---|---|---|---|---|---|
+| R-015 | Cloud sessions cannot reach api.stripe.com (D-020), so payment code is debugged only in CI | H | M | Signed-fixture integration tests locally; real Stripe test mode in the E2E workflow | CEO | ACCEPTED (owner, D-020) |
+| R-016 | Custom Stripe Checkout payment provider (no official one) could mis-map payment states | M | H | Contract section 6 mapping, amount/currency check, idempotency tests, independent security review | CTO | OPEN |
+| R-017 | Guest order data exposed via Medusa's unauthenticated `GET /store/orders/:id` | M | H | Block route for guests; token-guarded status route | CTO | OPEN |
+| R-018 | Test VAT/shipping configuration mistaken for compliant setup | L | H | D-021 labels, storefront demo banner, market-and-checkout-rules.md | Owner | OPEN |
+| R-019 | Claude-written NL/DE translations contain errors | M | M | Mark for native review before real sales | Owner | OPEN |
+| R-020 | Stripe-hosted Checkout page automation in CI may be flaky (bot checks, UI changes) | M | M | Stable selectors, retries limited to 1, fallback evidence from webhook logs | QA | OPEN |
+| R-021 | Actions secrets cannot be listed from the cloud session; key presence is owner-reported until a run proves it | M | L | E2E job prints "secret present" (never the value) | CEO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -30,3 +40,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-001 CEO (review fixes): R-005 mitigation updated for the repo (F-04).
 - 2026-11-26 01:08 UTC PROMPT-001 CEO: R-009 closed, R-011 measured, R-012..R-014 added from T-001-07/08.
 - 2026-11-26 CEO: R-006 mitigation updated for D-019.
+- 2026-11-26 PROMPT-002 CEO: R-015..R-021 added.
