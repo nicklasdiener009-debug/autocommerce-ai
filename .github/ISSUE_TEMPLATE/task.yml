@@ -1,0 +1,49 @@
+name: Task
+description: A unit of planned work (one task = one branch = one PR)
+title: "[T-XXX-NN] "
+labels: ["task"]
+body:
+  - type: input
+    id: task_id
+    attributes:
+      label: Task ID
+      placeholder: T-001-02
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What outcome is wanted and why.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Numbered, checkable criteria.
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Allowed paths
+      description: Files and directories this task may change. Two concurrent tasks never own the same file.
+    validations:
+      required: true
+  - type: dropdown
+    id: permission
+    attributes:
+      label: Permission level
+      options:
+        - R0 Research
+        - R1 Review
+        - C1 Coding
+        - I1 Infrastructure
+        - F0 Financial/Ads
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and approvals needed
