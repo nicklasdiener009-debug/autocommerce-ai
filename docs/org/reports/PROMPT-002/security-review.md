@@ -149,7 +149,7 @@ Passed: non-root images (`USER node`), multi-stage builds, no secrets in layers 
 | B-01 storefront part | #15 @ `4777ab4` | **fixed** | `lib/store.ts` `statusResult`: only 404 is "no access"; 429 and other errors raise `BackendUnavailableError`, shown as "temporarily unavailable" with a retry button |
 | B-06 `payment_pending` | #15 @ `4777ab4` | **fixed** | code in `KNOWN_CODES` and `CheckoutErrorCode`, NL/DE strings (typed dictionaries, `tsc` passes) |
 | S-02 `line_id` validation | #15 @ `4777ab4` | **fixed** | `lib/ids.ts` `readId` pattern used for `variant_id` and `line_id` |
-| S-03 order cookies pile up | #15 @ `4777ab4` | **fixed** | index cookie `ac_orders`, at most 5 tokens, oldest deleted (`lib/cookies.ts` `rememberOrderRef`). Trade-off: the 6th-oldest order page then needs the e-mail route later |
+| S-03 order cookies pile up | #15 @ `4777ab4` | **fixed** | index cookie `ac_orders`, at most 5 tokens, oldest deleted (`lib/cookies.ts` `rememberOrderRef`). Trade-off: an evicted older order page then shows "no access" in this browser |
 | S-04 POST without Origin | #15 @ `4777ab4` | **fixed** | `lib/same-origin.ts`: needs matching `Origin` or `Sec-Fetch-Site: same-origin`; checked locally, no headers gives 403, `Sec-Fetch-Site: same-origin` gives 303 |
 | D-01 storefront env | #19 @ `dd5fb3f` | **fixed** | storefront uses `./storefront.env` (public values only) |
 | D-02 digest pins | #19 @ `dd5fb3f` | **fixed** | node, caddy, postgres, redis pinned by multi-arch digest |
