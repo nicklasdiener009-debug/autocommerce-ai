@@ -98,6 +98,16 @@ describe("B-01 status route failures are temporary, not 'no access'", () => {
   )
 })
 
+describe("start route 429 rate_limited", () => {
+  it("has its own message in both languages", () => {
+    expect(mapBackendError("rate_limited")).toEqual({
+      formError: "rate_limited",
+    })
+    expect(nl.checkout.errors.rate_limited).toMatch(/minuut/)
+    expect(de.checkout.errors.rate_limited).toMatch(/Minute/)
+  })
+})
+
 describe("B-06 payment_pending", () => {
   it("has its own message in both languages", () => {
     expect(mapBackendError("payment_pending")).toEqual({

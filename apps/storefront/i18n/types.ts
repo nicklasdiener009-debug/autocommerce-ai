@@ -127,6 +127,7 @@ export interface Dictionary {
       item_unavailable: string
       no_shipping_method: string
       payment_pending: string
+      rate_limited: string
       generic: string
       backend_unavailable: string
     }
