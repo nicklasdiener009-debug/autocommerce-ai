@@ -10,7 +10,8 @@
 # e.g. --build-arg NODE_IMAGE=mirror.gcr.io/library/node:26.13.1-bookworm-slim
 # Behind a TLS-intercepting proxy, pass its CA without baking it into a layer:
 #   --secret id=extra_ca,src=/path/to/ca.crt
-ARG NODE_IMAGE=node:26.13.1-bookworm-slim
+# Pinned by digest (multi-arch index, linux/amd64 + linux/arm64); update via Dependabot.
+ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm \
