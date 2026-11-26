@@ -38,9 +38,11 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 |---|---|
 | PROMPT-000 Multi-Agent Organisation | https://claude.ai/artifact/3vMxns6CKTUSa4EEGMsH5m |
 | PROMPT-001 Project Foundation | https://claude.ai/artifact/8z6q15svS8KnCnmritPxhE |
+| PROMPT-002 First Product Slice | https://claude.ai/artifact/KeBF6LSRMjNZwnYoUkBYh2 |
 
 ## Change log
 - 2026-11-25 Created during PROMPT-000 (CEO).
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: authority sentence names docs/org (D-012); PROMPT-001 checklist row; index rows for 06 audit and MIGRATION.md.
 - 2026-11-26 PROMPT-001 CEO (review fixes): effective date of D-012 stated (F-05).
+- 2026-11-26 PROMPT-002 CEO: PROMPT-002 checklist row.

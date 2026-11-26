@@ -1,0 +1,263 @@
+<title>PROMPT-002 Execution Checklist</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: control-room ledger. Summary strip, then a dense requirement ledger with expandable rows, then improvements and reconciliation log. */
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --fg:#1b2330; --muted:#5d6878; --line:#dde1e7;
+  --accent:#2f5bd3; --accent-fg:#ffffff;
+  --ok:#1f7a4d; --ok-bg:#e3f3ea; --warn:#9a6200; --warn-bg:#fbf0d9; --bad:#b3261e; --bad-bg:#fbe5e3;
+  --info:#2f5bd3; --info-bg:#e6ecfb; --idle:#6b7380; --idle-bg:#eceef2;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12161d; --panel:#1a1f28; --fg:#e4e8ee; --muted:#9aa4b2; --line:#2b323d;
+  --accent:#7d9cf0; --accent-fg:#0d1320;
+  --ok:#6fcf9b; --ok-bg:#163326; --warn:#e6b54f; --warn-bg:#352a12; --bad:#f08a80; --bad-bg:#3a1c1a;
+  --info:#8fb0ff; --info-bg:#1c2846; --idle:#a3abb7; --idle-bg:#252b35; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12161d; --panel:#1a1f28; --fg:#e4e8ee; --muted:#9aa4b2; --line:#2b323d;
+  --accent:#7d9cf0; --accent-fg:#0d1320;
+  --ok:#6fcf9b; --ok-bg:#163326; --warn:#e6b54f; --warn-bg:#352a12; --bad:#f08a80; --bad-bg:#3a1c1a;
+  --info:#8fb0ff; --info-bg:#1c2846; --idle:#a3abb7; --idle-bg:#252b35; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5;margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1{font-size:22px;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:15px;font-weight:600;margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--muted)}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+header .id{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.04em}
+.gate{display:inline-block;margin-top:6px;font-family:var(--mono);font-size:12px;padding:3px 8px;border-radius:4px;background:var(--idle-bg);color:var(--idle)}
+.btnrow{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+button.update{font:600 14px var(--sans);letter-spacing:.04em;background:var(--accent);color:var(--accent-fg);border:0;border-radius:6px;padding:11px 20px;cursor:pointer}
+button.update:disabled{opacity:.6;cursor:progress}
+button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#updMsg{font-size:12.5px;max-width:420px;text-align:right}
+.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px}
+.stat .lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.stat .val{font-family:var(--mono);font-size:22px;font-variant-numeric:tabular-nums}
+.stat .sub{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{height:6px;background:var(--idle-bg);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar.v i{background:var(--ok)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.filters select,.filters input{font:13px var(--sans);background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:6px 8px}
+.filters input{flex:1;min-width:0}
+.ledger{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+details.req{border-top:1px solid var(--line)}
+details.req:first-child{border-top:0}
+details.req>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px}
+details.req>summary::-webkit-details-marker{display:none}
+details.req[open]>summary{background:var(--idle-bg)}
+.rid{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.rtitle{min-width:0}
+.rtitle .sec{font-size:11.5px;color:var(--muted)}
+.pill{font-family:var(--mono);font-size:11px;padding:2px 7px;border-radius:4px;white-space:nowrap;background:var(--idle-bg);color:var(--idle)}
+.s-VERIFIED{background:var(--ok-bg);color:var(--ok)}
+.s-COMPLETED,.s-WAITING_FOR_REVIEW{background:var(--info-bg);color:var(--info)}
+.s-IN_PROGRESS,.s-WAITING_FOR_DEPENDENCY{background:var(--warn-bg);color:var(--warn)}
+.s-REVISION_REQUIRED,.s-BLOCKED{background:var(--bad-bg);color:var(--bad)}
+.body{padding:4px 12px 14px 116px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 14px}
+@media (max-width:640px){details.req>summary{grid-template-columns:70px minmax(0,1fr)}details.req>summary .pill{grid-column:2;justify-self:start}.body{padding-left:12px;grid-template-columns:1fr}.body dt{margin-top:6px}}
+.body dt{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding-top:2px}
+.body dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.hist{font-family:var(--mono);font-size:12px}
+.empty{padding:24px;text-align:center;color:var(--muted)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media (max-width:800px){.two{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.card ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px}
+.rec{border-top:1px solid var(--line);padding:8px 0}
+.rec:first-child{border-top:0;padding-top:0}
+.legend{font-size:12.5px}
+.reportbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+button.copy{font:600 13px var(--sans);background:var(--accent);color:var(--accent-fg);border:0;border-radius:5px;padding:8px 14px;cursor:pointer}
+pre.reporttext{font-family:var(--mono);font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:12px;margin:0 0 8px;max-height:480px;overflow:auto}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <div class="id">PROMPT EXECUTION ID · PROMPT-002</div>
+      <h1>Build and verify the first AutoCommerce shopping journey</h1>
+      <div class="muted" id="metaLine">Loading checklist from the project database…</div>
+      <span class="gate" id="gate">Gate: not assessed</span>
+    </div>
+    <div class="btnrow">
+      <button class="update" id="updBtn" type="button">UPDATE STATUS</button>
+      <div id="updMsg" class="muted" aria-live="polite">One press asks Claude to check every row against the repo, reports and CI.</div>
+    </div>
+  </header>
+
+  <section class="stats" aria-label="Progress">
+    <div class="stat"><div class="lbl">Implementation</div><div class="val" id="pImpl">–</div><div class="bar"><i id="bImpl" style="width:0"></i></div><div class="sub" id="sImpl"></div></div>
+    <div class="stat"><div class="lbl">Verified</div><div class="val" id="pVer">–</div><div class="bar v"><i id="bVer" style="width:0"></i></div><div class="sub" id="sVer"></div></div>
+    <div class="stat"><div class="lbl">Outstanding</div><div class="val" id="nOut">–</div><div class="sub">applicable items not yet verified</div></div>
+    <div class="stat"><div class="lbl">Blocked</div><div class="val" id="nBlk">–</div><div class="sub">items with status BLOCKED</div></div>
+    <div class="stat"><div class="lbl">Awaiting review</div><div class="val" id="nRev">–</div><div class="sub">WAITING FOR REVIEW</div></div>
+    <div class="stat"><div class="lbl">Awaiting owner</div><div class="val" id="nOwn">–</div><div class="sub">needs an owner decision</div></div>
+  </section>
+  <div class="legend muted">Implementation counts COMPLETED, WAITING FOR REVIEW and VERIFIED. Verified counts VERIFIED only. NOT APPLICABLE items are left out of both denominators. Every number is computed from the rows below.</div>
+
+  <section>
+    <h2>Requirements</h2>
+    <div class="filters">
+      <select id="fStatus" aria-label="Filter by status"><option value="">All statuses</option><option value="@owner">Awaiting owner approval</option></select>
+      <select id="fSec" aria-label="Filter by section"><option value="">All sections</option></select>
+      <input id="fText" type="search" placeholder="Search requirements, evidence, notes" aria-label="Search">
+    </div>
+    <div class="ledger" id="ledger" style="margin-top:10px"><div class="empty">Requirements appear here once the database answers. They are written by the CEO, never by this page.</div></div>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>CEO improvements</h2>
+      <div class="card" id="impr"><span class="muted">No improvements recorded yet.</span></div>
+    </section>
+    <section>
+      <h2>Reconciliation log</h2>
+      <div class="card" id="recs"><span class="muted">No reconciliation has run yet. Press UPDATE STATUS to start one.</span></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Final report</h2>
+    <div class="card" id="report"><span class="muted">The final report is linked here when the prompt is finalised.</span></div>
+  </section>
+</div>
+
+<script>
+const STATUSES=["NOT STARTED","IN PROGRESS","WAITING FOR DEPENDENCY","WAITING FOR REVIEW","REVISION REQUIRED","COMPLETED","VERIFIED","BLOCKED","NOT APPLICABLE"];
+const PROMPT_ID="PROMPT-002";
+let busy=false;
+let reqs=[], impr=[], recs=[], queued=[], meta={}, db=null;
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function cls(s){return "pill s-"+String(s||"").replace(/ /g,"_")}
+function fmt(t){if(!t)return"";const d=new Date(t);return isNaN(d)?String(t):d.toLocaleString()}
+
+for(const s of STATUSES){const o=el("option",null,s);o.value=s;$("fStatus").appendChild(o)}
+["fStatus","fSec","fText"].forEach(id=>$(id).addEventListener("input",renderLedger));
+
+function progress(){
+  const app=reqs.filter(r=>r.status!=="NOT APPLICABLE");
+  const impl=app.filter(r=>["COMPLETED","WAITING FOR REVIEW","VERIFIED"].includes(r.status)).length;
+  const ver=app.filter(r=>r.status==="VERIFIED").length;
+  const pc=n=>app.length?Math.round(1000*n/app.length)/10:0;
+  $("pImpl").textContent=app.length?pc(impl)+"%":"–"; $("bImpl").style.width=pc(impl)+"%"; $("sImpl").textContent=impl+" of "+app.length+" applicable";
+  $("pVer").textContent=app.length?pc(ver)+"%":"–"; $("bVer").style.width=pc(ver)+"%"; $("sVer").textContent=ver+" of "+app.length+" applicable";
+  $("nOut").textContent=app.length-ver;
+  $("nBlk").textContent=reqs.filter(r=>r.status==="BLOCKED").length;
+  $("nRev").textContent=reqs.filter(r=>r.status==="WAITING FOR REVIEW").length;
+  $("nOwn").textContent=reqs.filter(r=>r.awaiting_owner).length;
+}
+
+function renderLedger(){
+  const fs=$("fStatus").value, fsec=$("fSec").value, q=$("fText").value.trim().toLowerCase();
+  const L=$("ledger"); const open=new Set([...L.querySelectorAll("details[open]")].map(d=>d.dataset.id));
+  L.replaceChildren();
+  const rows=reqs.filter(r=>(!fs||(fs==="@owner"?r.awaiting_owner:r.status===fs))&&(!fsec||r.section===fsec)&&(!q||JSON.stringify(r).toLowerCase().includes(q)));
+  if(!rows.length){L.appendChild(el("div","empty",reqs.length?"No requirement matches these filters.":"No requirements in the database yet."));return}
+  for(const r of rows){
+    const d=el("details","req"); d.dataset.id=r.id; if(open.has(r.id))d.open=true;
+    const s=el("summary"); s.appendChild(el("span","rid",r.id));
+    const t=el("div","rtitle"); t.appendChild(el("div","sec",(r.section||"")+(r.mandatory===false?" · optional":"")+(r.awaiting_owner?" · awaiting owner":""))); t.appendChild(el("div",null,r.original||""));
+    s.appendChild(t); s.appendChild(el("span",cls(r.status),r.status||"")); d.appendChild(s);
+    const b=el("dl","body");
+    const add=(k,v,c)=>{if(v==null||v===""||(Array.isArray(v)&&!v.length))v="—";b.appendChild(el("dt",null,k));const dd=el("dd",c||null,Array.isArray(v)?v.join(", "):String(v));b.appendChild(dd)};
+    add("Action",r.action);add("Deliverable",r.deliverable);add("Assigned agent",r.agent);add("Depends on",r.deps);
+    add("Verification",r.verify);add("Evidence",r.evidence);add("Review notes / problems",r.review_notes);
+    const h=(r.history||[]).map(x=>fmt(x.at)+"  "+(x.from||"—")+" → "+x.to+(x.note?"  · "+x.note:"")).join("\n");
+    add("Revision history",h,"hist");
+    d.appendChild(b); L.appendChild(d);
+  }
+}
+function renderSections(){
+  const cur=$("fSec").value, secs=[...new Set(reqs.map(r=>r.section).filter(Boolean))];
+  $("fSec").replaceChildren(Object.assign(el("option",null,"All sections"),{value:""}));
+  for(const s of secs){const o=el("option",null,s);o.value=s;$("fSec").appendChild(o)}
+  $("fSec").value=secs.includes(cur)?cur:"";
+}
+function renderSide(){
+  const I=$("impr"); I.replaceChildren();
+  if(!impr.length)I.appendChild(el("span","muted","No improvements recorded yet."));
+  else{const ul=el("ul");for(const x of impr){const li=el("li");li.appendChild(el("span",cls(x.status),x.status||""));li.append(" ");li.appendChild(el("b",null,x.id+" ["+x.cls+"] "));li.append(x.text||"");if(x.why){li.appendChild(el("div","muted",x.why))}ul.appendChild(li)}I.appendChild(ul)}
+  const R=$("recs"); R.replaceChildren();
+  const pend=queued.filter(q=>!q.processed);
+  if(pend.length)R.appendChild(el("div","rec muted",pend.length+" request(s) queued, waiting for the CEO: "+pend.map(p=>fmt(p.requested_at)).join(", ")));
+  if(!recs.length&&!pend.length)R.appendChild(el("span","muted","No reconciliation has run yet. Press UPDATE STATUS to start one."));
+  for(const x of recs.slice(0,8)){const d=el("div","rec");d.appendChild(el("div","mono",fmt(x.finished_at)+" · "+(x.changed||[]).length+" status change(s)"));d.appendChild(el("div",null,x.summary||""));if(x.blockers)d.appendChild(el("div","muted","Blockers: "+x.blockers));R.appendChild(d)}
+  if(!busy)$("updMsg").textContent=statusLine();
+  $("metaLine").textContent=(meta.subtitle||"Checklist for the owner's PROMPT-002 First Product Slice.")+(meta.last_reconciled_at?" Last reconciled "+fmt(meta.last_reconciled_at)+".":"");
+  $("gate").textContent="Gate: "+(meta.gate||"not assessed");
+  const RP=$("report"); RP.replaceChildren();
+  if(meta.report_path){
+    if(meta.report_summary)RP.appendChild(el("p",null,meta.report_summary));
+    if(meta.report_md){
+      const bar=el("div","reportbar"); const btn=el("button","copy","Copy report"); btn.type="button"; btn.id="copyReport";
+      const st=el("span","muted",""); bar.appendChild(btn); bar.appendChild(st); RP.appendChild(bar);
+      const pre=el("pre","reporttext",meta.report_md); pre.tabIndex=0; RP.appendChild(pre);
+      btn.addEventListener("click",()=>{
+        const done=()=>{st.textContent="Copied to clipboard."};
+        const fallback=()=>{const r=document.createRange();r.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(r);st.textContent="Copying is blocked here. The text is selected; press Ctrl+C or ⌘C."};
+        try{navigator.clipboard.writeText(meta.report_md).then(done,fallback)}catch(e){fallback()}
+      });
+    }
+    RP.appendChild(el("div","muted","Stored as "+meta.report_path));
+  }
+  else RP.appendChild(el("span","muted","The final report is linked here when the prompt is finalised."));
+}
+function statusLine(){
+  const last=[...queued].sort((a,b)=>String(b.requested_at).localeCompare(String(a.requested_at)))[0];
+  if(!last)return "One press asks Claude to check every row against the repo, reports and CI.";
+  if(!last.processed){
+    if(last.woken)return "Claude is updating the checklist (asked "+fmt(last.requested_at)+"). Rows change here as it goes; this usually takes a few minutes.";
+    return "Request saved "+fmt(last.requested_at)+". Claude has not picked it up yet"+(last.wake_error?" ("+last.wake_error+")":"")+".";
+  }
+  return "Last update finished "+fmt(last.processed_at||meta.last_reconciled_at)+(last.summary?": "+last.summary:".");
+}
+function renderAll(){progress();renderSections();renderLedger();renderSide()}
+
+async function boot(){
+  db=await window.claude?.use?.("db");
+  if(!db){$("metaLine").textContent="The project database is not available in this view. Open the artifact on claude.ai while signed in.";return}
+  const timer=setTimeout(()=>{if(!reqs.length)$("metaLine").textContent="The database has not answered yet. It may be slow; this page will fill in when it does."},10000);
+  const err=e=>{$("metaLine").textContent="Could not read the checklist: "+(e&&e.message||e)};
+  db.collection("reqs").orderBy("order").onSnapshot(s=>{clearTimeout(timer);reqs=s.docs.map(d=>d.data());renderAll()},err);
+  db.collection("improvements").onSnapshot(s=>{impr=s.docs.map(d=>d.data());renderSide()},err);
+  db.collection("reconciliations").orderBy("finished_at","desc").limit(20).onSnapshot(s=>{recs=s.docs.map(d=>d.data());renderSide()},err);
+  db.collection("reconcile_requests").onSnapshot(s=>{queued=s.docs.map(d=>d.data());renderSide()},err);
+  db.doc("meta/main").onSnapshot(s=>{meta=s.data()||{};renderSide()},err);
+}
+boot();
+
+$("updBtn").addEventListener("click",async()=>{
+  const btn=$("updBtn"),msg=$("updMsg"); if(busy)return; busy=true; btn.disabled=true; msg.textContent="Asking Claude…";
+  const at=new Date().toISOString(), reqId="r"+Date.now(); let saved=false, sent=false, why="";
+  try{if(db){await db.collection("reconcile_requests").doc(reqId).set({prompt:PROMPT_ID,requested_at:at,processed:false,woken:false});saved=true}}catch(e){why="could not save the request"}
+  try{
+    const c=await window.claude?.use?.("comments");
+    if(!c)throw{code:"unavailable"};
+    const can=await c.canSendToClaude();
+    if(can!=="available")throw{code:can};
+    const anchor=await c.anchorFor(btn);
+    await c.sendToClaude({anchor,text:"UPDATE STATUS for "+PROMPT_ID+" (requested "+at+", request "+reqId+"). Please reconcile every checklist row against the repository, reports and CI, then reply here with a one-line summary."});
+    sent=true;
+  }catch(e){
+    const code=e&&e.code||"failed";
+    why={writers_only:"only editors of this page can ask Claude",no_session:"no Claude session is available right now",off:"not offered in this view",consent_required:"you did not allow the page to post for you",unavailable:"comments are not available in this view",claude_unavailable:"Claude could not be reached"}[code]||("error: "+code);
+  }
+  try{if(saved)await db.collection("reconcile_requests").doc(reqId).update({woken:sent,wake_error:sent?"":why})}catch(e){}
+  busy=false; btn.disabled=false;
+  msg.textContent=sent?"Sent. Claude is updating the checklist; rows change here as it goes, and its summary appears as a comment on this button."
+    :(saved?"Saved, but Claude was not reached ("+why+"). It will be handled at Claude's next turn, or type \"update status\" in the PROMPT-002 thread.":"Could not send ("+why+"). Type \"update status\" in the PROMPT-002 thread.");
+});
+</script>
