@@ -62,6 +62,8 @@ export class StripeFixtureServer {
   readonly calls: FixtureCall[] = []
   /** Number of upcoming Checkout Session creates to reject with a 400. */
   failCreates = 0
+  /** Runs once before the next create answers (e.g. a racing cart edit). */
+  beforeNextCreate: (() => Promise<void>) | null = null
   private readonly idempotent = new Map<string, string>()
   private server?: http.Server
 
@@ -84,6 +86,7 @@ export class StripeFixtureServer {
     this.calls.length = 0
     this.idempotent.clear()
     this.failCreates = 0
+    this.beforeNextCreate = null
   }
 
   /** Simulates the customer paying on the hosted page. */
@@ -181,6 +184,33 @@ export class StripeFixtureServer {
         Array.isArray(v) ? v : v ? Object.values(v as object) : []
       const expand = [...asList(q.expand), ...asList(b.expand)].map(String)
 
+      if (
+        req.method === "POST" &&
+        url.pathname === "/v1/checkout/sessions" &&
+        this.beforeNextCreate
+      ) {
+        const hook = this.beforeNextCreate
+        this.beforeNextCreate = null
+        // Replays this request after the hook (a race inside checkout start).
+        hook().then(
+          () => this.handleBody(req, res, url, body, idempotencyKey, expand),
+          () => this.handleBody(req, res, url, body, idempotencyKey, expand)
+        )
+        return
+      }
+      this.handleBody(req, res, url, body, idempotencyKey, expand)
+    })
+  }
+
+  private handleBody(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+    body: string,
+    idempotencyKey: string | undefined,
+    expand: string[]
+  ) {
+    {
       if (req.method === "POST" && url.pathname === "/v1/checkout/sessions") {
         if (this.failCreates > 0) {
           this.failCreates -= 1
@@ -250,6 +280,6 @@ export class StripeFixtureServer {
         404,
         `fixture: unhandled ${req.method} ${url.pathname}`
       )
-    })
+    }
   }
 }

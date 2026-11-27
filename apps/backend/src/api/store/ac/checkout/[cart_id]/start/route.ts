@@ -29,6 +29,7 @@ import {
 } from "../../../../../../modules/stripe-checkout/client"
 import type Stripe from "stripe"
 import {
+  BINDING_CART_FIELDS,
   bindingHash,
   compareBinding,
   loadBindingCart,
@@ -71,30 +72,34 @@ async function loadCart(query: Query, cartId: string) {
   const { data } = await query.graph({
     entity: "cart",
     fields: [
-      "id",
-      "email",
-      "completed_at",
-      "currency_code",
-      "sales_channel_id",
-      "region_id",
-      "region.currency_code",
-      "region.countries.iso_2",
-      "total",
-      "shipping_address.*",
-      "billing_address.*",
-      "items.id",
-      "items.quantity",
-      "items.variant_id",
-      "items.unit_price",
-      "shipping_methods.id",
-      "shipping_methods.shipping_option_id",
-      "payment_collection.id",
-      "payment_collection.amount",
-      "payment_collection.payment_sessions.id",
-      "payment_collection.payment_sessions.provider_id",
-      "payment_collection.payment_sessions.status",
-      "payment_collection.payment_sessions.amount",
-      "payment_collection.payment_sessions.data",
+      ...new Set([
+        "id",
+        "email",
+        "completed_at",
+        "currency_code",
+        "sales_channel_id",
+        "region_id",
+        "region.currency_code",
+        "region.countries.iso_2",
+        "total",
+        "shipping_address.*",
+        "billing_address.*",
+        "items.id",
+        "items.quantity",
+        "items.variant_id",
+        "items.unit_price",
+        "shipping_methods.id",
+        "shipping_methods.shipping_option_id",
+        "payment_collection.id",
+        "payment_collection.amount",
+        "payment_collection.payment_sessions.id",
+        "payment_collection.payment_sessions.provider_id",
+        "payment_collection.payment_sessions.status",
+        "payment_collection.payment_sessions.amount",
+        "payment_collection.payment_sessions.data",
+        // AG6-03 / S3-05: the binding is computed from this same read.
+        ...BINDING_CART_FIELDS,
+      ]),
     ],
     filters: { id: cartId },
   })
@@ -324,6 +329,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           salesChannelIds
         )
         const locale = MARKET_LOCALE[regionCountry]
+        // AG6-03 / S3-05: bind exactly the snapshot that validateCart checked.
+        // Medusa's store cart workflows lock the cart id, not this route's
+        // lock key, so an edit may land while start runs; every later read
+        // must still match this hash or start fails (nothing unvalidated is
+        // ever bound or handed out).
+        const validatedHash = bindingHash(cart)
+        const assertUnchanged = async (current?: any) => {
+          const now = current ?? (await loadBindingCart(query, cartId))
+          if (bindingHash(now) !== validatedHash) {
+            logger.info(
+              formatLog("checkout", "start.cart_changed", { cart_id: cartId })
+            )
+            throw new CheckoutError(
+              "invalid_cart",
+              "The cart changed during checkout start; please try again"
+            )
+          }
+        }
         const retrieved = await assertNoPaymentInFlight(cart)
 
         // Payment collection: create it, or bring its amount in line with the
@@ -345,8 +368,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           throw new CheckoutError("invalid_cart", "Nothing to pay")
         }
 
-        // AG6-03: the validated cart, as it is now, bound to the session.
-        const currentHash = bindingHash(await loadBindingCart(query, cartId))
+        await assertUnchanged(cart)
+        const currentHash = validatedHash
 
         // B-03: the token is rotated only after reuse or creation succeeded.
         const access = await orderAccess.ensureOrderRef(cartId)
@@ -391,6 +414,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
               payment_session_id: existing.id,
             })
           )
+          await assertUnchanged()
           return {
             checkout_url: existing.data.checkout_url as string,
             order_ref: access.order_ref,
@@ -426,6 +450,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         // first. If this fails, start fails, and the unbound session can
         // never complete an order (fail closed).
         await orderAccess.setBinding(cartId, (session as any).id, currentHash)
+        await assertUnchanged()
         logger.info(
           formatLog("checkout", "start.created", {
             order_ref: access.order_ref,

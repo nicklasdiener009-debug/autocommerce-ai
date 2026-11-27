@@ -1115,6 +1115,34 @@ medusaIntegrationTestRunner({
         expect(unreconciledEvents(s.cartId)).toHaveLength(1)
       })
 
+      it("an edit that lands while start runs is never bound or handed out (S3-05)", async () => {
+        const cartId = await readyCart()
+        // Medusa's store cart workflows lock the cart id, not the start
+        // route's key: simulate an email edit racing the session creation.
+        stripe.beforeNextCreate = async () => {
+          await container
+            .resolve(Modules.CART)
+            .updateCarts(cartId, { email: "racing.edit@example.com" })
+        }
+        const raced = await start(cartId)
+        expect(raced.status).toBe(400)
+        expect(raced.data.code).toBe("invalid_cart")
+        expect(raced.data.access_token).toBeUndefined()
+        expect(logs.some((l) => l.includes("start.cart_changed"))).toBe(true)
+
+        // A fresh start validates the edited cart and binds that.
+        const again = await start(cartId)
+        expect(again.status).toBe(200)
+        const ps = await currentSession(cartId)
+        expect((await accessRecord(cartId)).bound_session_id).toBe(ps.id)
+        await payAndDeliver(ps.data.checkout_session_id)
+        await waitFor(
+          async () =>
+            (await status(again.data.order_ref, again.data.access_token)).data
+              .state === "paid"
+        )
+      })
+
       it("an unbound record (legacy session) fails closed", async () => {
         const s = await startedCart()
         const oa = container.resolve(ORDER_ACCESS_MODULE) as any

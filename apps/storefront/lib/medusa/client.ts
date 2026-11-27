@@ -1,3 +1,5 @@
+import { isIP } from "node:net"
+import { headers as requestHeaders } from "next/headers"
 import { localeTag, type Locale } from "@/i18n/config"
 
 // Thin fetch wrapper for the Medusa Store API. Runs on the server only, so the
@@ -28,6 +30,57 @@ export function backendConfig() {
   return { baseUrl: baseUrl.replace(/\/+$/, ""), publishableKey }
 }
 
+/**
+ * Proxies in front of this storefront whose X-Forwarded-For is trusted
+ * (security review S3-03; staging behind Caddy: 1). Same rule as the
+ * backend's TRUSTED_PROXY_HOPS (docs/architecture/checkout-hardening.md 4.3).
+ */
+export function trustedProxyHops(
+  env: Record<string, string | undefined> = process.env
+): number {
+  const n = Number(env.TRUSTED_PROXY_HOPS ?? 0)
+  return Number.isInteger(n) && n >= 0 && n <= 5 ? n : 0
+}
+
+/**
+ * The customer's IP as our outermost trusted proxy saw it: the `hops`-th
+ * entry from the right of X-Forwarded-For. null when not trusted or invalid.
+ */
+export function forwardedClientIp(
+  xff: string | null | undefined,
+  hops: number
+): string | null {
+  if (!hops || !xff) return null
+  const chain = xff
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (chain.length < hops) return null
+  let ip = chain[chain.length - hops]
+  const bracket = /^\[([^\]]+)\](?::\d+)?$/.exec(ip)
+  if (bracket) ip = bracket[1]
+  else if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(ip))
+    ip = ip.slice(0, ip.lastIndexOf(":"))
+  return isIP(ip) ? ip.toLowerCase() : null
+}
+
+/** Backend routes with per-IP rate limits: they get the customer's IP. */
+const FORWARD_CLIENT_IP = /^\/store\/ac\//
+
+async function clientIpForBackend(): Promise<string | null> {
+  const hops = trustedProxyHops()
+  if (!hops) return null
+  try {
+    return forwardedClientIp(
+      (await requestHeaders()).get("x-forwarded-for"),
+      hops
+    )
+  } catch {
+    // Outside a request (build, tests): nothing to forward.
+    return null
+  }
+}
+
 export async function storeFetch<T>(
   path: string,
   options: {
@@ -44,6 +97,15 @@ export async function storeFetch<T>(
     ...options.headers,
   }
   if (options.locale) headers["x-medusa-locale"] = localeTag[options.locale]
+  // S3-03: never pass on a client-supplied value. For rate-limited routes,
+  // send exactly one entry, the customer's IP; the backend trusts one hop.
+  for (const name of Object.keys(headers)) {
+    if (name.toLowerCase() === "x-forwarded-for") delete headers[name]
+  }
+  if (FORWARD_CLIENT_IP.test(path)) {
+    const ip = await clientIpForBackend()
+    if (ip) headers["x-forwarded-for"] = ip
+  }
   if (options.body !== undefined) headers["content-type"] = "application/json"
 
   let response: Response
