@@ -89,19 +89,35 @@ Run B (Apple Silicon M5, Linux arm64 containers, 2026-11-26):
 | Backend image build (`linux/arm64`) | pass, 1.28 GB | 50 s |
 | Storefront image build (`linux/arm64`) | pass, 0.99 GB | 30 s |
 | `medusa db:migrate` from the image | **fail** without `?sslmode=disable` ("Could not connect to the database ... SSL configuration issue", 10 s timeout); **pass** with it ("Migration scripts completed") | 4 s |
-| Seed | not run: `seed:demo` does not exist yet (T-002-01) | |
+| Seed | not run in this pass (`seed:demo` did not exist yet); see the seed re-run below | |
 | Server | `/health` `OK`, `/app` 200, `/store/products` 400 (expected without publishable key) | |
 | Worker | healthy | |
 | Storefront | `/` 200 | |
 | Docker health after 70 s | backend, worker, storefront all `healthy`, 0 restarts; `uname -m` `aarch64`, uid 1000 | |
 | Idle memory (`docker stats`) | backend 359 MiB, worker 315 MiB, storefront 49 MiB, Postgres 50 MiB, Redis 11 MiB; all < 1 % CPU | |
 
+Run B2, seed and catalogue re-run on main (owner's Mac, Linux arm64 containers, 2026-11-27 ~00:05 UTC; source: main branch ZIP downloaded 2026-11-27 01:02 Europe/Amsterdam, main at 134ceaf or later). Backend image built from it; `DATABASE_URL` with `?sslmode=disable`; Stripe variables were non-functional placeholders (no Stripe call in this check):
+| Check | Result | Time |
+|---|---|---|
+| `postgres:17-alpine`, `redis:7-alpine` (arm64) | ready, `PONG` | 2 s |
+| Backend image build (`linux/arm64`) | pass | 54 s |
+| `medusa db:migrate` | pass (153 tables) | 5 s |
+| Seed 1 (`npx --no-install medusa exec ./src/scripts/seed-demo.js` in the image) | pass: 1 sales channel, 2 regions, 2 tax regions, 1 API key, 1 stock location, 2 shipping options, 8 products created | 2 s |
+| Seed 2 (idempotency) | pass: nothing created, same IDs and key | 1 s |
+| `/health` | `OK` | |
+| `/store/regions` (publishable key) | `Nederland` (eur, nl), `Deutschland` (eur, de) | |
+| `/store/products?region_id=<Nederland>` | 7 published `demo-*` products; the draft `demo-poster` exists in the database but is not returned | |
+| Container arch | `aarch64` | |
+| Idle memory | backend 253 MiB, Postgres 83 MiB, Redis 11 MiB | |
+
+The same steps on cloud amd64 (2026-11-26 18:10 UTC) gave the same result: seed OK, re-seed without duplicates, 7 products for Nederland.
+
 SSL finding: Medusa 2.23.0 turns on TLS for Postgres unless the URL contains `localhost`, `127.0.0.1` or `sslmode=disable` (`@medusajs/utils/dist/modules-sdk/load-module-database-config.js`). Run A used `127.0.0.1`, so it never showed. Any container-to-container URL (`@postgres:5432`, `@acpg:5432`) to a Postgres without TLS needs `?sslmode=disable`. The staging design sets it (internal Docker network only).
 
 ## 6. Limitations
 - Run B ran in Linux arm64 containers only. The native macOS steps (`darwin-arm64` `pnpm install`, `medusa start`, `next start` on the host) were not run, because Node.js is not installed on the owner's Mac and installing it was not needed for the goal (the staging VM runs Linux containers too).
 - Run A used apt Postgres 16 and Redis 7.0 on the host, not the 17-alpine/7-alpine images (Docker Hub rate limit).
-- No seed or catalogue request with data yet: the demo seed is T-002-01's work and had not landed (the catalogue route answered 400 without a publishable key, as expected).
+- Seed and catalogue with data were checked in a second pass on main after PR #16 (see below). Native macOS runs were not.
 - Run B used the branch ZIP at 1a091b4, not a git clone (no GitHub login on the Mac).
 - No load test; memory figures are idle only.
 - Apple Silicon (run B) differs from Ampere A1 in CPU model, core count, memory, kernel and host OS; macOS runs Linux containers inside a VM.
@@ -114,3 +130,4 @@ SSL finding: Medusa 2.23.0 turns on TLS for Postgres unless the URL contains `lo
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04) with run A; run B pending Remote Control approval.
 - 2026-11-26 PROMPT-002 AG-002-04: run B results added (owner's Mac, Linux arm64 containers); `sslmode=disable` finding.
+- 2026-11-27 PROMPT-002 AG-002-04: run B2 (seed and catalogue on arm64, main after PR #16) added.
