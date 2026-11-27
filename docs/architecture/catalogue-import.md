@@ -21,7 +21,7 @@ Why not Medusa's built-in product CSV import (`importProductsWorkflow`): it has 
 | `POST /admin/ac/catalogue-import` body `{ format, content, apply?, confirm_updates?, publish?, filename? }` | Admin users only (Medusa admin authentication, session or bearer; never under `/store`). Answers the report. |
 | `GET /admin/ac/catalogue-import/runs` and `/runs/:id` | Stored reports. |
 
-The admin routes get the shared Redis rate limiter from AG-003-04 once it is on `main` (this workstream does not write its own limiter).
+The admin routes use the shared Redis rate limiter from AG-003-04 (`rateLimit` in `src/lib/rate-limit`): limiter `catalogue_import_ip`, per client IP, `CATALOGUE_IMPORT_RATE_LIMIT` requests (default 30) per `RATE_LIMIT_WINDOW_SECONDS`, fail closed when Redis is down; over the limit the answer is `429 rate_limited` with `Retry-After`.
 
 ## 3. Canonical JSON format (`autocommerce.catalogue.v1`)
 ```json
@@ -149,7 +149,7 @@ The report holds catalogue data and operator flags only: no customer data, no se
 - Errors are codes and short messages; no stack traces, file system paths or database errors leave the API.
 - No remote fetches: image URLs are validated against the allow-list and stored, never downloaded.
 - Synthetic data only. Sample feeds: `apps/backend/src/scripts/catalogue-samples/`.
-- Configuration (environment, all optional): `CATALOGUE_IMAGE_HOSTS` (comma-separated https image hosts; empty means only `/demo/*.svg`), `CATALOGUE_IMPORT_SALES_CHANNEL`, `CATALOGUE_IMPORT_SHIPPING_PROFILE`, `CATALOGUE_IMPORT_STOCK_LOCATION` (names; defaults in section 5).
+- Configuration (environment, all optional): `CATALOGUE_IMAGE_HOSTS` (comma-separated https image hosts; empty means only `/demo/*.svg`), `CATALOGUE_IMPORT_SALES_CHANNEL`, `CATALOGUE_IMPORT_SHIPPING_PROFILE`, `CATALOGUE_IMPORT_STOCK_LOCATION` (names; defaults in section 5), `CATALOGUE_IMPORT_RATE_LIMIT` (section 2). Listed in `apps/backend/.env.example`.
 
 ## 9. Tests
 Unit (pure): CSV parser (quotes, newlines in quotes, BOM, malformed), CSV to canonical mapping, validation codes (missing fields, invalid price, invalid currency, invalid variants, duplicate external ids and SKUs, image allow-list), planner actions and confirmation rules, report CSV neutralisation.
@@ -158,3 +158,4 @@ Integration (real Postgres and Redis): concurrent applies of one source (one run
 ## Change log
 - 2026-11-27 AG-003-02: draft for CEO review.
 - 2026-11-27 AG-003-02: v1.1 after CEO review: per-source apply lock, fresh re-plan on apply, auth tests; `update_minor` replaces `update_stock`; protected-price conflict; plain-word CLI options.
+- 2026-11-27 AG-003-02: v1.2: admin routes wired to the shared rate limiter (AG-003-04), 429 test, `.env.example` variables.

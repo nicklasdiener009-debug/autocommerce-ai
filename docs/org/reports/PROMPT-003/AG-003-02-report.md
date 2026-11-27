@@ -18,7 +18,7 @@ Owner: CEO
    - v1 does not change product options (conflict `options_changed`) and does not touch variants with prices in other currencies or with rules (`protected_prices`).
    - A missing translation row is a minor repair, so re-running a file after a partial failure needs no `confirm_updates`.
    - `medusa exec` rejects `--flags` and drops arguments after `--`, so CLI options are plain words (verified locally).
-   - Rate limiting: a clearly marked no-op hook `catalogueImportRateLimit` (TODO AG-003-04) per CEO instruction; no own limiter.
+   - Rate limiting: the shared AG-003-04 limiter (`rateLimit`, name `catalogue_import_ip`, per client IP, fail closed, `CATALOGUE_IMPORT_RATE_LIMIT` default 30 per window) on all admin import routes, wired after #28 merged.
 6. Tests performed (exact commands), Node 26.13.1, pnpm 10.28.0, local Postgres 16 (apt) and Redis 7 in the cloud sandbox:
    - `pnpm check` (repo root)
    - `pnpm --dir apps/backend test:unit`
@@ -34,10 +34,8 @@ Owner: CEO
    - CI on the PR: see the PR checks; not claimed here until the run is read.
 8. Known defects: none known.
 9. Remaining work:
-   - Wire the AG-003-04 shared Redis limiter into `catalogueImportRateLimit` once it is on `main`.
    - Storefront shows only `/demo/*.svg` images, so allow-listed remote images are stored but not displayed (CEO-recorded follow-up for `apps/storefront/lib/catalogue.ts`).
    - Contract table in `first-shopping-journey.md` section 9 ("Anything else custom needs a CEO change") should list the catalogue-import module and admin routes; that file is the CEO's.
-   - `.env.example` could list the optional `CATALOGUE_*` variables (documented in the contract section 8 meanwhile); outside the brief's paths.
    - v2 candidates: option changes, admin UI widget for upload/preview.
 10. Risks: a large feed applies product by product (about 50 to 100 ms each locally), so 1,000 products take minutes inside one admin request; the CLI suits large feeds better. The lock expires after 900 s; an apply running longer could overlap a second one (GUESS: far above current feed sizes).
 11. Dependencies: Medusa Locking Module with the Redis provider (configured when `REDIS_URL` is set; without Redis the in-memory provider only protects one process). Seeded sales channel, shipping profile and stock location (or `CATALOGUE_IMPORT_*` names).
@@ -49,3 +47,4 @@ Tokens: n/a (not reported).
 
 ## Change log
 - 2026-11-27 AG-003-02: created.
+- 2026-11-27 AG-003-02: after merging main with #28: shared rate limiter wired, 429 test, `CATALOGUE_*` in `apps/backend/.env.example` (CEO request). Re-run: `pnpm check` exit 0, unit 133/133, HTTP integration 41/41 (3 suites, 10 import tests).

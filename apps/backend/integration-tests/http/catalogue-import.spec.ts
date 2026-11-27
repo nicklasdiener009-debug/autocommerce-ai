@@ -18,6 +18,8 @@ import { runImport } from "../../src/modules/catalogue-import/lib/run"
  */
 
 applyTestEnv()
+// High ceiling so the suite itself never trips the limit; one test lowers it.
+process.env.CATALOGUE_IMPORT_RATE_LIMIT = "1000"
 jest.setTimeout(180 * 1000)
 
 const SAMPLES = join(__dirname, "../../src/scripts/catalogue-samples")
@@ -161,6 +163,32 @@ medusaIntegrationTestRunner({
         expect(res.status).toBe(400)
         expect(res.data.code).toBe("invalid_request")
         expect(await productsOf("plan-src")).toEqual([])
+      })
+      it("answers 429 with Retry-After over the shared rate limit", async () => {
+        const previous = process.env.CATALOGUE_IMPORT_RATE_LIMIT
+        process.env.CATALOGUE_IMPORT_RATE_LIMIT = "1"
+        try {
+          const statuses: number[] = []
+          let limited: any
+          for (let i = 0; i < 3; i++) {
+            const r = await api.get(`${IMPORT}/runs`, { ...ok, ...admin })
+            statuses.push(r.status)
+            if (r.status === 429) limited = r
+          }
+          expect(statuses[statuses.length - 1]).toBe(429)
+          expect(limited.data).toEqual({
+            code: "rate_limited",
+            message: "Too many requests",
+          })
+          expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0)
+          const post = await importFeed(feedFor("limit-src"), { apply: true })
+          expect(post.status).toBe(429)
+          expect(await productsOf("limit-src")).toEqual([])
+        } finally {
+          if (previous === undefined)
+            delete process.env.CATALOGUE_IMPORT_RATE_LIMIT
+          else process.env.CATALOGUE_IMPORT_RATE_LIMIT = previous
+        }
       })
     })
 
