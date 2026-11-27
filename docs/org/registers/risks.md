@@ -35,7 +35,13 @@ Owner: CEO
 | R-021 | Actions secrets cannot be listed from the cloud session; key presence is owner-reported until a run proves it | M | L | E2E job prints "secret present" (never the value) | CEO | CLOSED (CI log 2026-11-26 shows "STRIPE_TEST_SECRET_KEY present: yes") |
 | R-022 | Medusa 2.23.0 enables TLS for Postgres unless the URL has localhost/127.0.0.1 or `sslmode=disable`; container-to-container URLs fail without it | M | M | `sslmode=disable` on the internal Docker network in the staging design; arm-compatibility.md section 5 | DevOps | MITIGATED |
 | R-023 | 1 moderate advisory (`ajv` ReDoS via Medusa migration CLI tooling, Dependabot alert on main) | L | L | Not reachable from request input; track through Dependabot or a Medusa update | CTO | OPEN |
-| R-024 | Rate limits are per process and the status limit shares one bucket for all storefront visitors | L | L | Valid tokens never throttled; move limits to Redis before running more than one backend instance | CTO | OPEN |
+| R-024 | Rate limits are per process and the status limit shares one bucket for all storefront visitors | L | L | PROMPT-003: shared Redis limiter (#28) and the real client IP forwarded by the storefront (#34, `TRUSTED_PROXY_HOPS=1` behind Caddy). Staging smoke step 6a still has to show that Next does not append Caddy's IP | CTO | MITIGATED |
+| R-025 | One unexplained E2E failure: "@stripe nl: cancel on Stripe keeps the cart and is never paid" (testid `checkout-cancelled` not found) on PR #31 head 0cd7dd7, which changed no storefront code; passed on d02944b and dcfb40e. Trace not readable from the sandbox | L | M | Not called a flake; rerun history is watched. If it recurs, download the Playwright trace and fix the cause | QA | OPEN |
+| R-026 | Guest email addresses persist in Medusa's notification table (`to` field) with no retention limit | M | M | Owner decision on a retention period and deletion job; no GDPR claim is made | CEO | OPEN – awaiting owner |
+| R-027 | Backup bucket lock (30-day retention) assumes Cloudflare R2 bucket locks are on the free plan (GUESS); R2 may require a card on file | L | M | Confirm when P3-04 is answered; until then the restore drill is isolated in the cloud only | DevOps | OPEN |
+| R-028 | Per-IP limits key IPv6 per full address, which a client can rotate inside its /64 | L | L | Only relevant once staging or production is public; key IPv6 on /64 before then | CTO | OPEN |
+| R-029 | A catalogue apply longer than the lock lease (300 s, renewed per product) could overlap a second apply if a single product stalls past the lease | L | L | GUESS: far above current feed sizes; large feeds via the CLI; reported as `lock_lost` | CTO | ACCEPTED |
+| R-030 | Storefront renders only `/demo/*.svg` images, so allow-listed remote catalogue images are stored but not shown | L | L | Storefront image allow-list in a later prompt | CTO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -45,3 +51,4 @@ Owner: CEO
 - 2026-11-26 CEO: R-006 mitigation updated for D-019.
 - 2026-11-26 PROMPT-002 CEO: R-015..R-021 added.
 - 2026-11-26 PROMPT-002 CEO (close): R-014 reduced, R-016/R-017/R-020 mitigated, R-021 closed, R-022..R-024 added.
+- 2026-11-27 PROMPT-003 CEO: R-024 mitigated; R-025..R-030 added.
