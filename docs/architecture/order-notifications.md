@@ -1,6 +1,6 @@
 # Guest order notifications (PROMPT-003 workstream C)
 
-Status: proposed (AG-003-03, awaiting CEO review)
+Status: accepted (CEO review of PR #30, 2026-11-27)
 Owner: CEO
 
 How AutoCommerce sends guest order emails and operator alerts. Payment and order rules stay in [first-shopping-journey.md](first-shopping-journey.md); this document only adds notifications on top of them. Stack: [ADR-0001](adr/ADR-0001-technology-stack.md).
@@ -20,7 +20,7 @@ How AutoCommerce sends guest order emails and operator alerts. Payment and order
 
 - An order that is not (yet) captured is retried on the backoff schedule and then skipped with reason `not_paid`, so an admin draft order never gets the guest email.
 - The detection job finds Stripe-checkout payment sessions from the last 2 days whose cart has no order, and treats one as unreconciled when Medusa recorded a capture, or when Stripe (read-only lookup, at most 50 per run) reports the Checkout Session paid, and the payment is older than `PAYMENT_UNRECONCILED_MINUTES` (default 10, the same threshold as the status route's `needs_attention`). It only alerts: it never completes a cart, refunds or changes payment state. One alert per payment session.
-- Payment failure or cancellation emails are not sent in this slice. The customer sees the result on the Stripe page and the status page; no order exists; and an email to an abandoned checkout is closer to marketing, which needs consent and legal review first. Revisit when the owner decides on customer messaging.
+- Payment failure or cancellation emails are not sent in this slice (CEO: deliberately deferred, checklist C2-02). The customer sees the result on the Stripe page and the status page; no order exists; and an email to an abandoned checkout is closer to marketing, which needs consent and legal review first. Revisit when the owner decides on customer messaging.
 
 ## 3. Provider and transport
 Built on Medusa's Notification Module (`@medusajs/medusa/notification`). The `email` channel goes to our provider `ac-email` (`apps/backend/src/modules/notifications/providers/email`); the `feed` channel keeps Medusa's default local provider. Swapping the email provider means registering a different provider for the `email` channel; the dispatcher does not change.
@@ -51,6 +51,7 @@ Mailpit's SMTP port is 1025 and its web UI 8025. In staging the UI must stay on 
 Dispatch records live in the `ac_notifications` module, table `ac_notification_dispatch`: `template`, `subject_id` (order ID or payment session ID), `status` (`pending`, `sending`, `retry`, `sent`, `failed`, `skipped`), `attempts`, `next_attempt_at`, `locked_until`, `last_error` (code), `external_id` (provider message ID), `sent_at`. No recipient or content.
 
 - **Duplicates:** a unique index on (`subject_id`, `template`). A repeated `order.placed`, a duplicate webhook or a second detection finds the existing row and sends nothing. Medusa's notification record also uses the idempotency key `<template>:<subject_id>`, so a row whose send succeeded but whose status update failed is not sent twice.
+- **Delivery guarantee: at least once, duplicates rare.** If the connection drops after the relay accepted a message but before we saw its reply, we record a failure and retry, so the guest can get a second copy. A crash after a successful send and before `markSent` is covered by Medusa's notification record for the idempotency key, which is not sent again. When a real provider with an idempotency API is chosen (P3-05), pass `<template>:<subject_id>` as its idempotency key.
 - **Concurrency:** a sender takes a row with one conditional `UPDATE ... RETURNING` (due `pending`/`retry`, or `sending` with an expired 120 s lease). Only one sender wins; a crashed sender's row is picked up after the lease.
 - **Retries:** job `ac-notification-retries` runs every minute in the worker. Backoff after attempt 1 to 5: 30 s, 2 min, 10 min, 30 min, 2 h; after 6 attempts the row is `failed` and `notification.failed` is logged at error level. SMTP 5xx replies are permanent and not retried.
 - **Delivery status:** `sent` means the SMTP relay accepted the message (`external_id` = its Message-ID). Bounces and opens are not tracked; a real provider's webhooks could add that later.
@@ -78,3 +79,4 @@ Environment variables (see `apps/backend/.env.example`): `MAIL_TRANSPORT`, `MAIL
 
 ## Change log
 - 2026-11-27: first version (AG-003-03).
+- 2026-11-27: accepted by the CEO; delivery guarantee stated; C2-02 deferral recorded.
