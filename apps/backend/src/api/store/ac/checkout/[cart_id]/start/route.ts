@@ -40,12 +40,12 @@ import {
   emailSchema,
   sameAddress,
 } from "../../../validation"
-import { FixedWindowLimiter } from "../../../order-status"
-
-/** Start calls per cart per minute (security review B-04). */
-const startRateLimiter = new FixedWindowLimiter(
-  Math.max(1, Number(process.env.START_RATE_LIMIT || 10))
-)
+import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import {
+  checkLimit,
+  clientIp,
+  sendRateLimited,
+} from "../../../../../../lib/rate-limit"
 
 /**
  * POST /store/ac/checkout/:cart_id/start (first-shopping-journey.md section 5).
@@ -304,12 +304,17 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (!CART_ID_PATTERN.test(cartId)) {
       throw new CheckoutError("invalid_cart", "Cart not found")
     }
-    // B-04: per-cart throttle (each call may create a Stripe Checkout Session).
-    if (!startRateLimiter.allow(cartId)) {
-      res
-        .status(429)
-        .json({ code: "rate_limited", message: "Too many requests" })
-      return
+    // B-04 / R-024: shared per-IP ceiling and per-cart throttle (each call
+    // may create a Stripe Checkout Session). Both fail open if Redis is down.
+    for (const [limiter, id] of [
+      [startIpLimiter, clientIp(req)],
+      [startCartLimiter, cartId],
+    ] as const) {
+      const d = await checkLimit(limiter, id, logger)
+      if (!d.allowed) {
+        sendRateLimited(res, d.retryAfterSeconds)
+        return
+      }
     }
     const result = await locking.execute(
       cartLockKey(cartId),

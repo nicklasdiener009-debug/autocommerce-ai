@@ -21,6 +21,8 @@ venv/
 .env
 .env.*
 !.env.example
+# Staging env files on the VM (docker-compose.staging.yml); templates are *.env.example
+*.env
 *.pem
 *.key
 secrets/
