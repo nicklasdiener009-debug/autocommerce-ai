@@ -42,6 +42,7 @@ Owner: CEO
 | R-028 | Per-IP limits key IPv6 per full address, which a client can rotate inside its /64 | L | L | Only relevant once staging or production is public; key IPv6 on /64 before then | CTO | OPEN |
 | R-029 | A catalogue apply longer than the lock lease (300 s, renewed per product) could overlap a second apply if a single product stalls past the lease | L | L | GUESS: far above current feed sizes; large feeds via the CLI; reported as `lock_lost` | CTO | ACCEPTED |
 | R-030 | Storefront renders only `/demo/*.svg` images, so allow-listed remote catalogue images are stored but not shown | L | L | Storefront image allow-list in a later prompt | CTO | OPEN |
+| R-031 | Unreconciled-payment detection (backstop) can be delayed by a flood of unpaid checkout sessions: never-checked sessions drain at 50 lookups per 5 min, and past 5,000 sessions in 48 h the newest are cut off (`detection.truncated`) | L | M | The webhook and the status-route flag stay the primary paths. Later: list paid sessions from Stripe (`checkout.sessions.list`, status complete, created since) and compare them with orders, so the cost follows real payments (security review S3-06 residual) | CTO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -51,4 +52,4 @@ Owner: CEO
 - 2026-11-26 CEO: R-006 mitigation updated for D-019.
 - 2026-11-26 PROMPT-002 CEO: R-015..R-021 added.
 - 2026-11-26 PROMPT-002 CEO (close): R-014 reduced, R-016/R-017/R-020 mitigated, R-021 closed, R-022..R-024 added.
-- 2026-11-27 PROMPT-003 CEO: R-024 mitigated; R-025..R-030 added.
+- 2026-11-27 PROMPT-003 CEO: R-024 mitigated; R-025..R-031 added.
