@@ -200,9 +200,9 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       ensureDispatch: (t, s) => store.ensureDispatch(t, s),
       claim: (id, lease) => store.claim(id, lease),
       listDueIds: (limit) => store.listDueIds(limit),
-      markSent: (id, ext) => store.markSent(id, ext),
-      markRetry: (id, r, at) => store.markRetry(id, r, at),
-      markFinal: (id, st, r) => store.markFinal(id, st, r),
+      markSent: (id, a, ext) => store.markSent(id, a, ext),
+      markRetry: (id, a, r, at) => store.markRetry(id, a, r, at),
+      markFinal: (id, a, st, r) => store.markFinal(id, a, st, r),
     },
     prepare: async (template, subjectId) => {
       switch (template) {
@@ -215,21 +215,20 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       }
     },
     send: async ({ to, template, data, idempotency_key }) => {
-      // Medusa's Notification Module keeps its own record per idempotency
-      // key: a key that already succeeded is not sent again, a failed one is.
-      await notifications.createNotifications({
+      // One Medusa notification record per attempt (idempotency_key carries
+      // the attempt number). createNotifications throws when the provider
+      // fails; anything but a fresh `success` record counts as not sent.
+      const created = (await notifications.createNotifications({
         to,
         channel: "email",
         template,
         data,
         idempotency_key,
-      })
-      const [record] = await notifications.listNotifications(
-        // idempotency_key is a column, but not in Medusa's filter type
-        { idempotency_key } as Record<string, unknown>,
-        { select: ["id", "external_id", "status"], take: 1 }
-      )
-      return { external_id: (record as any)?.external_id ?? null }
+      })) as unknown as { status?: string; external_id?: string | null }
+      if (created?.status !== "success") {
+        throw new Error("ac-mail:not_confirmed")
+      }
+      return { external_id: created.external_id ?? null }
     },
     logger,
   }
@@ -285,6 +284,22 @@ export function unreconciledThresholdSeconds(
 export const DETECTION_WINDOW_SECONDS = 2 * 24 * 3600
 /** At most this many Stripe lookups per run. */
 export const DETECTION_MAX_LOOKUPS = 50
+/** Sessions read per page, and the most pages per run. */
+const DETECTION_PAGE = 500
+const DETECTION_MAX_PAGES = 10
+/**
+ * Re-check backoff for a session Stripe showed as not (yet) paid, by number
+ * of checks so far: 5, 10, 20, 40, then every 60 minutes (AG7-03).
+ */
+export const RECHECK_SECONDS = [300, 600, 1200, 2400, 3600]
+
+export function recheckAfterSeconds(checks: number): number {
+  const i = Math.min(Math.max(checks, 1), RECHECK_SECONDS.length) - 1
+  return RECHECK_SECONDS[i]
+}
+
+/** Outcomes that cannot turn into a capture later. */
+const FINAL_OUTCOMES = new Set(["captured", "canceled", "failed", "error"])
 
 type StripeLookup = (checkoutSessionId: string) => Promise<any>
 
@@ -314,11 +329,24 @@ function paidAtMs(cs: any): number | null {
  * failed and was rolled back, or the webhook never arrived). Detection only:
  * read-only Stripe lookups, it never completes a cart or changes payment
  * state (that stays with the webhook and the poller).
+ *
+ * Fairness (security review S3-06, code review AG7-03): sessions are read
+ * oldest first; each Stripe result is remembered in ac_payment_check, so a
+ * session Stripe showed expired, failed or not bound is never looked up
+ * again, and a still-open one only after its re-check backoff. Within the 50
+ * lookups per run, never-checked sessions come first (oldest first), then due
+ * re-checks (least recently checked first), so a flood of open sessions
+ * cannot hide a new paid one for long.
  */
 export async function detectUnreconciledPayments(
   container: MedusaContainer,
   nowMs = Date.now(),
-  lookup: StripeLookup | null = defaultStripeLookup()
+  lookup: StripeLookup | null = defaultStripeLookup(),
+  alert: (
+    container: MedusaContainer,
+    paymentSessionId: string,
+    source: string
+  ) => Promise<string> = alertUnreconciled
 ): Promise<string[]> {
   const query = container.resolve(
     ContainerRegistrationKeys.QUERY
@@ -326,23 +354,43 @@ export async function detectUnreconciledPayments(
   const store = container.resolve<AcNotificationsModuleService>(
     AC_NOTIFICATIONS_MODULE
   )
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const thresholdMs = unreconciledThresholdSeconds() * 1000
   const since = new Date(nowMs - DETECTION_WINDOW_SECONDS * 1000)
-  const { data: sessions } = await query.graph({
-    entity: "payment_session",
-    fields: [
-      "id",
-      "data",
-      "amount",
-      "payment_collection_id",
-      "payment.captured_at",
-    ],
-    filters: {
-      provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
-      created_at: { $gte: since },
-    },
-    pagination: { take: 500 },
-  })
+
+  const sessions: any[] = []
+  for (let page = 0; page < DETECTION_MAX_PAGES; page++) {
+    const { data } = await query.graph({
+      entity: "payment_session",
+      fields: [
+        "id",
+        "data",
+        "created_at",
+        "payment_collection_id",
+        "payment.captured_at",
+      ],
+      filters: {
+        provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+        created_at: { $gte: since },
+      },
+      pagination: {
+        skip: page * DETECTION_PAGE,
+        take: DETECTION_PAGE,
+        order: { created_at: "ASC", id: "ASC" },
+      },
+    })
+    sessions.push(...data)
+    if (data.length < DETECTION_PAGE) {
+      break
+    }
+    if (page === DETECTION_MAX_PAGES - 1) {
+      logger.warn(
+        formatLog("notifications", "detection.truncated", {
+          sessions: sessions.length,
+        })
+      )
+    }
+  }
   if (!sessions.length) {
     return []
   }
@@ -372,52 +420,111 @@ export async function detectUnreconciledPayments(
   if (!candidates.length) {
     return []
   }
-  const done = await store.listNotificationDispatches({
-    template: OPS_PAYMENT_UNRECONCILED,
-    subject_id: candidates.map((c) => c.id),
-  })
+  const ids = candidates.map((c) => c.id)
+  const [done, checks] = await Promise.all([
+    store.listNotificationDispatches({
+      template: OPS_PAYMENT_UNRECONCILED,
+      subject_id: ids,
+    }),
+    store.listPaymentChecks({ id: ids }),
+  ])
   const alreadyAlerted = new Set(done.map((d) => d.subject_id))
+  const checkById = new Map(checks.map((c) => [c.id, c]))
 
   const alerted: string[] = []
-  let lookups = 0
+  const raise = async (id: string) => {
+    const r = await alert(container, id, "job")
+    if (r !== "duplicate") {
+      alerted.push(id)
+    }
+  }
+
+  // 1. Captures Medusa recorded: no lookup needed.
+  const toLookUp: any[] = []
   for (const ps of candidates) {
     if (alreadyAlerted.has(ps.id)) {
       continue
     }
-    let paidAt: number | null = null
     const captured = ps.payment?.captured_at
     if (captured) {
-      paidAt = new Date(captured).getTime()
-    } else {
-      const csId = ps.data?.checkout_session_id
-      if (
-        !lookup ||
-        typeof csId !== "string" ||
-        lookups >= DETECTION_MAX_LOOKUPS
-      ) {
-        continue
+      if (nowMs - new Date(captured).getTime() >= thresholdMs) {
+        await raise(ps.id)
       }
-      lookups += 1
-      try {
-        const cs = await lookup(csId)
-        const outcome = checkoutOutcome(cs, {
-          session_id: ps.id,
-          amount_cents: ps.data?.amount_cents,
-        })
-        if (outcome !== "captured") {
-          continue
-        }
-        paidAt = paidAtMs(cs)
-      } catch {
-        continue
-      }
-    }
-    if (paidAt === null || nowMs - paidAt < thresholdMs) {
       continue
     }
-    const r = await alertUnreconciled(container, ps.id, "job")
-    if (r !== "duplicate") {
-      alerted.push(ps.id)
+    const check = checkById.get(ps.id)
+    if (check?.final) {
+      continue
+    }
+    if (
+      check &&
+      nowMs - new Date(check.checked_at).getTime() <
+        recheckAfterSeconds(Number(check.checks ?? 1)) * 1000
+    ) {
+      continue
+    }
+    if (typeof ps.data?.checkout_session_id === "string") {
+      toLookUp.push(ps)
+    }
+  }
+
+  // 2. Stripe lookups: never-checked first (oldest first), then due
+  // re-checks (least recently checked first).
+  const lastChecked = (ps: any) => {
+    const c = checkById.get(ps.id)
+    return c ? new Date(c.checked_at).getTime() : -1
+  }
+  toLookUp.sort((a, b) => {
+    const ca = lastChecked(a)
+    const cb = lastChecked(b)
+    if (ca < 0 !== cb < 0) {
+      return ca < 0 ? -1 : 1
+    }
+    if (ca !== cb) {
+      return ca - cb
+    }
+    return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  })
+  if (!lookup) {
+    return alerted
+  }
+  for (const ps of toLookUp.slice(0, DETECTION_MAX_LOOKUPS)) {
+    let outcome: string
+    let paidAt: number | null = null
+    try {
+      const cs = await lookup(ps.data.checkout_session_id)
+      outcome = checkoutOutcome(cs, {
+        session_id: ps.id,
+        amount_cents: ps.data?.amount_cents,
+      })
+      if (outcome === "captured") {
+        paidAt = paidAtMs(cs)
+      }
+    } catch {
+      continue // Stripe unavailable: try again next run
+    }
+    if (
+      outcome === "captured" &&
+      paidAt !== null &&
+      nowMs - paidAt < thresholdMs
+    ) {
+      // Paid, but within the threshold: the webhook may still be on its way.
+      await store.recordPaymentCheck(
+        ps.id,
+        "captured_recent",
+        false,
+        new Date(nowMs)
+      )
+      continue
+    }
+    await store.recordPaymentCheck(
+      ps.id,
+      outcome,
+      FINAL_OUTCOMES.has(outcome),
+      new Date(nowMs)
+    )
+    if (outcome === "captured") {
+      await raise(ps.id)
     }
   }
   return alerted
