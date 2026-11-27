@@ -1,5 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { MedusaError, MedusaService } from "@medusajs/framework/utils"
+import type { Context } from "@medusajs/framework/types"
+import {
+  InjectManager,
+  MedusaContext,
+  MedusaError,
+  MedusaService,
+} from "@medusajs/framework/utils"
 import OrderAccess from "./models/order-access"
 import ProcessedStripeEvent from "./models/processed-stripe-event"
 
@@ -28,6 +34,9 @@ export function tokenMatches(token: unknown, storedHash: unknown): boolean {
   const b = Buffer.from(storedHash, "hex")
   return timingSafeEqual(a, b)
 }
+
+/** Why a captured payment needs a person (checkout-hardening.md 1.4, 1.6). */
+export type AttentionReason = "binding_mismatch" | "unreconciled"
 
 export const ORDER_REF_PATTERN = /^[A-Za-z0-9_-]{22}$/
 
@@ -99,6 +108,52 @@ class OrderAccessModuleService extends MedusaService({
   async findByCart(cartId: string) {
     const [record] = await this.listOrderAccesses({ cart_id: cartId })
     return record ?? null
+  }
+
+  /**
+   * Stores the validated-cart binding for the payment session that start
+   * created or reused (AG6-03).
+   */
+  async setBinding(
+    cartId: string,
+    sessionId: string,
+    bindingHash: string
+  ): Promise<void> {
+    if (!/^[0-9a-f]{64}$/.test(bindingHash)) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, "Invalid binding")
+    }
+    const [existing] = await this.listOrderAccesses({ cart_id: cartId })
+    if (!existing) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "No order access record"
+      )
+    }
+    await this.updateOrderAccesses({
+      id: existing.id,
+      binding_hash: bindingHash,
+      bound_session_id: sessionId,
+    })
+  }
+
+  /**
+   * Sets attention_reason only if it is still empty, in one conditional
+   * UPDATE. true for exactly one caller per cart, so the
+   * `ac.payment.unreconciled` event is emitted once (section 1.6).
+   */
+  @InjectManager()
+  async markAttention(
+    cartId: string,
+    reason: AttentionReason,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const knex = (sharedContext.manager as any).getKnex()
+    const changed = await knex("order_access")
+      .where({ cart_id: cartId })
+      .whereNull("deleted_at")
+      .whereNull("attention_reason")
+      .update({ attention_reason: reason, updated_at: knex.fn.now() })
+    return Number(changed) > 0
   }
 
   /**

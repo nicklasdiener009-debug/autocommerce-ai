@@ -1,9 +1,9 @@
 # Checkout hardening: cart binding, session reuse, delayed webhooks, shared rate limits (PROMPT-003)
 
-Status: proposed
+Status: accepted
 Owner: CEO
 
-Design for PROMPT-003 workstream D (brief AG-003-04). It closes the deferred PROMPT-002 findings AG6-03, AG6-04 and AG6-07 from the [code review](../org/reports/PROMPT-002/AG-002-06-code-review.md) and risk R-024 (rate limits that work with more than one backend instance). It extends the [first shopping journey contract](first-shopping-journey.md) (v2.3). That contract stays authoritative for everything not changed here. Once the CEO accepts this note, the contract's sections 5, 7 and 9 get a pointer to it.
+Design for PROMPT-003 workstream D (brief AG-003-04). The CEO accepted it on 2026-11-27 (row P1-04). It closes the deferred PROMPT-002 findings AG6-03, AG6-04 and AG6-07 from the [code review](../org/reports/PROMPT-002/AG-002-06-code-review.md) and risk R-024 (rate limits that work with more than one backend instance). It extends the [first shopping journey contract](first-shopping-journey.md) (v2.3). That contract stays authoritative for everything not changed here. Once the CEO accepts this note, the contract's sections 5, 7 and 9 get a pointer to it.
 
 Nothing here changes the approved stack. Redis 7 is already a required service. The only new direct dependency is `ioredis`, which is already in the lockfile because Medusa's own Redis modules use it (see section 4.6).
 
@@ -38,7 +38,7 @@ It is stored server-side in the `order_access` record of the cart (never in `car
 ### 1.3 Where it is checked
 1. **Start, reuse path:** an existing session is reused only if `bound_session_id` is that session and the freshly computed hash equals `binding_hash` (section 2). Otherwise start creates a new session (Medusa deletes the old one, the provider expires its Checkout Session) and stores the new hash and session id. A customer who edits details and presses "pay" again therefore always pays a session bound to the current data.
 2. **Webhook pre-check (synchronous middleware):** for a `captured` event, after the existing session and amount checks, the guard loads the cart from the payment session (`data.cart_id`, written by the server). It requires `bound_session_id` = the event's session and the recomputed hash = `binding_hash`.
-3. **Cart completion (`completeCartWorkflow` `validate` hook):** the same check runs again inside Medusa's cart lock, right before the order is created. It closes the window between the webhook pre-check and the worker (Medusa waits 5 s before it processes a webhook, and a total-preserving edit is still accepted then). The store cart routes take the same cart lock, so no edit can slip in between the hook and the order.
+3. **Cart completion (`completeCartWorkflow` `validate` hook, `src/workflows/hooks/complete-cart-binding.ts`):** the same check runs again inside Medusa's cart lock, right before the order is created. It closes the window between the webhook pre-check and the worker (Medusa waits 5 s before it processes a webhook, and a total-preserving edit is still accepted then). The store cart routes take the same cart lock, so no edit can slip in between the hook and the order.
 
 ### 1.4 What a mismatch does
 - **No order** is created with the altered data.
@@ -112,7 +112,7 @@ Why these choices:
 - **Valid order tokens are never throttled** (security review B-01). Every customer reaches the backend through the storefront server's IP, and the return page polls every 2 s. The status limiters therefore count only failed lookups. `status_fail_ref` stops a distributed guess at one order's token, which a per-IP limit alone does not.
 - **Fail closed for lookups:** when Redis is down, a failed lookup cannot be counted, so it gets 429. Valid tokens still get their answer, so customers lose nothing, and brute force gets nowhere.
 - **Fail open for checkout start:** a Redis outage must not stop customers paying. Start is still bounded by the cart lock (which also needs Redis, so in practice start fails anyway during an outage) and by Stripe's own limits. The warning makes the outage visible.
-- **Normal checkout is never throttled:** a customer starts one checkout at a time, a handful of times at most. `start_ip` is a high ceiling against a single abusive client, because all storefront traffic may share one IP. The number is a GUESS for staging traffic and is set by env.
+- **Normal checkout is never throttled:** a customer starts one checkout at a time, a handful of times at most. `start_ip` is a high ceiling against a single abusive client, because all storefront traffic may share one IP. The number is a GUESS for staging traffic and is set by env. Because storefront server-side traffic shares one IP, `start_ip` is in practice a global ceiling on all checkout starts in staging (300 per minute), not a per-customer limit (CEO review note).
 - "Checkout status" in the brief is the same status route (the return page polls it). There is no separate checkout status route.
 
 ### 4.3 Client IP and proxies
@@ -145,3 +145,4 @@ Two pull requests, at the CEO's request, so the catalogue import (AG-003-02) can
 
 ## Change log
 - 2026-11-27 AG-003-04: created (proposed), for CEO review in parallel with implementation.
+- 2026-11-27 AG-003-04: accepted by the CEO; `start_ip` global-ceiling note; hook path named. PR 1 (R-024) merged as PR #28.

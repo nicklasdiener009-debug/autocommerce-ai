@@ -166,6 +166,44 @@ test("@stripe nl: success URL opened before any payment shows pending", async ({
   await expectNeverPaid(ref, token, 5_000)
 })
 
+test("@stripe nl: a return page opened before paying turns paid by itself after the real webhook (AG6-07)", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(180_000)
+  await addProductFromCatalogue(page, "nl")
+  await openCart(page)
+  const { ref, token } = await startCheckout(page, "nl")
+
+  // Same browser, success URL first: it must poll while pending. A marker on
+  // window proves the later switch to paid needed no reload.
+  const early = await context.newPage()
+  await early.goto(`/nl/checkout/return?ref=${encodeURIComponent(ref)}`)
+  await expect(tid(early, T.orderState)).toHaveAttribute(
+    "data-state",
+    "pending"
+  )
+  await early.evaluate(() => {
+    ;(window as unknown as { __acNoReload?: boolean }).__acNoReload = true
+  })
+
+  // Pay in the first tab; payment truth arrives only via the webhook.
+  await payWithCard(page, CARDS.success)
+  await expect(tid(early, T.orderState)).toHaveAttribute("data-state", "paid", {
+    timeout: 70_000,
+  })
+  expect(
+    await early.evaluate(
+      () => (window as unknown as { __acNoReload?: boolean }).__acNoReload
+    ),
+    "the poller refreshed the page in place"
+  ).toBe(true)
+  const status = await waitForPaid(ref, token)
+  await expect(tid(early, T.orderDisplayId)).toContainText(
+    String(status.order!.display_id)
+  )
+})
+
 test("@stripe nl: changing the cart after checkout start leaves no payable old session", async ({
   page,
 }) => {
