@@ -1,6 +1,6 @@
 # Testing strategy
 
-Status: proposed
+Status: authoritative
 Owner: CTO role (AG-001-02 drafted)
 
 Principle from the [constitution](../org/02-constitution.md): every deliverable has tests or a stated reason why it cannot be tested. Evidence beats claims ([verification](../org/procedures/verification.md)).
@@ -42,19 +42,40 @@ Coverage is a floor for risky areas, not proof: a covered line without an assert
 python3 scripts/check_docs.py
 python3 -m unittest discover -s scripts/tests -v
 ```
-Both run in CI ([ci-cd](ci-cd.md)) once CI has run. Local setup: [local-development](local-development.md).
+Both run in CI ([ci-cd](ci-cd.md)) on every PR. Local setup: [local-development](local-development.md).
 
 ## Stack test tooling (D-010)
 | Level | Tool | Where | Command |
 |---|---|---|---|
-| Backend unit | Jest 29 + SWC (Medusa's default setup) | `apps/backend/src/**/__tests__/*.unit.spec.ts` | `pnpm --filter @autocommerce/backend test:unit` |
+| Backend unit | Jest 29 + SWC (Medusa's default setup) | `apps/backend/src/**/__tests__/*.unit.spec.ts` | `pnpm --filter @autocommerce/backend test:unit` (prints coverage) |
 | Backend module integration | Jest + `@medusajs/test-utils` | `apps/backend/src/modules/*/__tests__/` | `pnpm --filter @autocommerce/backend test:integration:modules` (needs Postgres) |
-| Backend HTTP integration | Jest + `@medusajs/test-utils` | `apps/backend/integration-tests/http/*.spec.ts` | `pnpm --filter @autocommerce/backend test:integration:http` (needs Postgres) |
+| Backend HTTP integration | Jest + `@medusajs/test-utils` | `apps/backend/integration-tests/http/*.spec.ts` | `pnpm --filter @autocommerce/backend test:integration:http` (needs Postgres and Redis; prints coverage) |
 | Storefront unit | Vitest | `apps/storefront/__tests__/*.test.ts` | `pnpm --filter @autocommerce/storefront test` |
 | End-to-end | Playwright 1.63.0 + `@axe-core/playwright` 4.14.1 | `apps/storefront/e2e/` (config `apps/storefront/playwright.config.ts`) | `pnpm --filter @autocommerce/storefront e2e` (needs running backend and storefront, see below) |
 | All unit tests | Turborepo | root | `pnpm test` |
 
-State on 2026-11-26: one trivial foundation test per app proves the runners work. There are no product tests because there is no product code. Integration tests run against the local Docker Postgres; test containers are not used, to save CI minutes. Integration tests join CI once the first module has them, as a separate job with a Postgres service container. Coverage tooling (`jest --coverage`, `vitest --coverage`) is enabled per module when its risk class from the table above applies. Mutation and property testing are not adopted yet.
+State on 2026-11-27 (after PROMPT-003):
+- Product tests exist for every custom backend piece and the storefront: backend unit (Stack CI, `pnpm test`), backend HTTP integration on real Postgres and Redis service containers (`backend-integration` job in `e2e.yml`, on every PR that touches `apps/**`), storefront Vitest, and the Playwright E2E suite against real Stripe TEST mode (`e2e` job).
+- Stripe is replaced by a local FIXTURE server and locally signed webhooks in the integration tests (labelled as such); real Stripe runs only in the E2E job.
+- Module integration tests (`test:integration:modules`) have no specs yet.
+- Mutation and property testing are not adopted yet.
+
+### Coverage measurement (AG7-16)
+The backend unit and HTTP integration runs pass `--coverage` (Jest's built-in istanbul; no extra dependency). CI prints the text table and summary in the job log; nothing is uploaded. Coverage covers `apps/backend/src` without tests, migrations and the admin folder, and is written to the git-ignored `apps/backend/coverage/<run>/`. There are **no failing thresholds yet**: the numbers below are the baseline, and thresholds per risk class (table above) come in a later prompt. The storefront is not measured yet.
+
+Measured 2026-11-27 on `main` 0164f97 plus this change (lines / branches, %):
+
+| Folder (`apps/backend/src/…`) | Unit run | HTTP integration run |
+|---|---|---|
+| `modules/stripe-checkout` | 74.8 / 68.1 | 74.5 / 57.3 |
+| `modules/order-access` | 38.1 / 14.8 | 81.0 / 70.4 |
+| `api/store/ac` (helpers) | 85.8 / 87.3 | 86.7 / 75.9 |
+| `api/store/ac/checkout/[cart_id]/start` (route) | 0 / 0 | 94.6 / 83.1 |
+| `api/store/ac/orders/[order_ref]/status` (route) | 0 / 0 | 93.5 / 71.0 |
+| `modules/notifications` | 57.0 / 32.7 | 79.3 / 57.3 |
+| All of `src` | 51.8 / 45.7 | 78.2 / 58.5 |
+
+The runs are complementary (routes are only exercised over HTTP), and neither yet reaches the ≥95 % line target for money and order code. The gaps are mostly error and fallback branches (Stripe unreachable, Redis down, malformed provider data).
 
 ## End-to-end suite (PROMPT-002, T-002-03)
 The suite proves the first shopping journey ([contract](../architecture/first-shopping-journey.md)) against a real backend, storefront, Postgres, Redis and Stripe TEST mode.
@@ -85,5 +106,6 @@ With your own Stripe TEST key on a machine that can reach Stripe: run `stripe li
 | Stack-specific tooling | Stack test tooling (D-010) |
 
 ## Change log
+- 2026-11-27 AG-003-04 (AG7-16, AG7-18): status authoritative; current test state; coverage measurement and baseline numbers.
 - 2026-11-26 T-002-03 (AG-002-03): Playwright E2E suite, how to run it locally and in CI.
 - 2026-11-26 T-001-07 (AG-001-07): replaced "Pending stack approval (D-010)" with the stack test tooling and commands.
