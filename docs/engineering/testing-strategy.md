@@ -63,19 +63,20 @@ State on 2026-11-27 (after PROMPT-003):
 ### Coverage measurement (AG7-16)
 The backend unit and HTTP integration runs pass `--coverage` (Jest's built-in istanbul; no extra dependency). CI prints the text table and summary in the job log; nothing is uploaded. Coverage covers `apps/backend/src` without tests, migrations and the admin folder, and is written to the git-ignored `apps/backend/coverage/<run>/`. There are **no failing thresholds yet**: the numbers below are the baseline, and thresholds per risk class (table above) come in a later prompt. The storefront is not measured yet.
 
-Measured 2026-11-27 on `main` 0164f97 plus this change (lines / branches, %):
+Measured 2026-11-27 (lines / branches, %). "Before" is `main` a6c46d2; "after" adds the R-032 error and fallback tests (Stripe unreachable or unconfigured, Redis down, malformed provider data, amount, currency and livemode mismatches):
 
-| Folder (`apps/backend/src/…`) | Unit run | HTTP integration run |
-|---|---|---|
-| `modules/stripe-checkout` | 74.8 / 68.1 | 74.5 / 57.3 |
-| `modules/order-access` | 38.1 / 14.8 | 81.0 / 70.4 |
-| `api/store/ac` (helpers) | 85.8 / 87.3 | 86.7 / 75.9 |
-| `api/store/ac/checkout/[cart_id]/start` (route) | 0 / 0 | 94.6 / 83.1 |
-| `api/store/ac/orders/[order_ref]/status` (route) | 0 / 0 | 93.5 / 71.0 |
-| `modules/notifications` | 57.0 / 32.7 | 79.3 / 57.3 |
-| All of `src` | 51.8 / 45.7 | 78.2 / 58.5 |
+| Folder (`apps/backend/src/…`) | Unit before | Unit after | HTTP integration |
+|---|---|---|---|
+| `modules/stripe-checkout` | 73.5 / 66.2 | 98.8 / 97.9 | 74.4 / 56.8 |
+| `modules/order-access` | 38.1 / 14.8 | 100 / 88.9 | 81.0 / 70.4 |
+| `lib/checkout` (cart binding, constants) | 81.0 / 79.4 | 100 / 91.2 | 86.2 / 70.6 |
+| `api/store/ac` (helpers) | 83.3 / 93.3 | 92.9 / 95.6 | 87.1 / 80.0 |
+| `api/store/ac/checkout/[cart_id]/start` (route) | 0 / 0 | 100 / 97.4 | 94.6 / 83.1 |
+| `api/store/ac/orders/[order_ref]/status` (route) | 0 / 0 | 100 / 97.1 | 93.5 / 71.0 |
+| `lib/rate-limit` | 73.0 / 69.8 | 94.4 / 84.0 | 65.5 / 58.1 |
+| All of `src` | 52.0 / 45.7 | 67.7 / 64.3 | 78.1 / 58.4 |
 
-The runs are complementary (routes are only exercised over HTTP), and neither yet reaches the ≥95 % line target for money and order code. The gaps are mostly error and fallback branches (Stripe unreachable, Redis down, malformed provider data).
+The unit run now reaches the ≥95 % line target for the money and order code. The routes are unit-tested with fakes for Query, Medusa's workflows and Stripe; the HTTP integration run proves the same paths against Medusa, Postgres, Redis and the Stripe fixture, and is unchanged by R-032 (no integration tests were added). The `api/store/ac` helper gap is the re-export shims left at the old paths by the module refactor (#41). Branch coverage is still below line coverage in the integration run, because its error branches are now proven in the unit run.
 
 ## End-to-end suite (PROMPT-002, T-002-03)
 The suite proves the first shopping journey ([contract](../architecture/first-shopping-journey.md)) against a real backend, storefront, Postgres, Redis and Stripe TEST mode.
@@ -106,6 +107,7 @@ With your own Stripe TEST key on a machine that can reach Stripe: run `stripe li
 | Stack-specific tooling | Stack test tooling (D-010) |
 
 ## Change log
+- 2026-11-27 AG-003-04 (R-032): coverage after the error and fallback tests (unit before/after, integration).
 - 2026-11-27 AG-003-04 (AG7-16, AG7-18): status authoritative; current test state; coverage measurement and baseline numbers.
 - 2026-11-26 T-002-03 (AG-002-03): Playwright E2E suite, how to run it locally and in CI.
 - 2026-11-26 T-001-07 (AG-001-07): replaced "Pending stack approval (D-010)" with the stack test tooling and commands.
