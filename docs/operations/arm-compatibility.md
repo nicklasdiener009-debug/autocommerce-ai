@@ -12,7 +12,7 @@ Evidence that the approved stack builds and runs on 64-bit Arm (`arm64`/`aarch64
 |---|---|---|---|---|---|
 | A: cloud baseline | Claude cloud session | x86_64 (amd64) | Ubuntu 24.04 | Docker 29.9.3, Compose 5.7.1 | done 2026-11-26 |
 | B: Apple Silicon | owner's Mac (Apple M5, 16 GB) via Remote Control | arm64 | macOS 26.6 | Docker 29.9.3, Linux VM `linux/arm64`, 10 CPUs, 7.7 GiB | done 2026-11-26 (containers only, see limitations) |
-| C: Oracle Ampere A1 | not created | aarch64 | Ubuntu 24.04 (planned) | native | future deployment prompt |
+| C: Oracle Ampere A1 | not created | aarch64 | Ubuntu 24.04 (planned) | native | PROMPT-003, waits on owner approval P3-01; steps in [staging runbook section 12](staging-runbook.md#12-oracle-ampere-run-c-a4-closes-r-014) |
 
 ## 2. Versions
 | Component | Version | Source |
@@ -130,4 +130,5 @@ SSL finding: Medusa 2.23.0 turns on TLS for Postgres unless the URL contains `lo
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04) with run A; run B pending Remote Control approval.
 - 2026-11-26 PROMPT-002 AG-002-04: run B results added (owner's Mac, Linux arm64 containers); `sslmode=disable` finding.
+- 2026-11-27 PROMPT-003 AG-003-01: run C plan linked (staging runbook section 12); R-014 still open.
 - 2026-11-27 PROMPT-002 AG-002-04: run B2 (seed and catalogue on arm64, main after PR #16) added.
