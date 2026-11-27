@@ -105,15 +105,15 @@ Storefront pages:
 | Piece | Path | Why |
 |---|---|---|
 | Stripe Checkout payment provider | `src/modules/stripe-checkout/` | No official Checkout Session provider (section 6) |
-| Checkout start route | `src/api/store/ac/checkout/[cart_id]/start/route.ts` | One validated entry: business validation + access token + payment session |
+| Checkout start route | `src/api/store/ac/checkout/[cart_id]/start/route.ts`, `src/api/store/ac/session-reuse.ts` (PROMPT-003 reuse checks) | One validated entry: business validation + access token + payment session |
 | Order status route | `src/api/store/ac/orders/[order_ref]/status/route.ts` | Token-guarded guest order access |
-| `order_access` module | `src/modules/order-access/` | One small table (cart_id, order_ref, token_hash, processed Stripe event IDs) the store API cannot read or write; `cart.metadata` is client-readable and client-writable, so it cannot hold the token hash |
-| Middlewares | `src/api/middlewares.ts` | Webhook signature pre-check; block guest `GET /store/orders/:id`; reject `metadata` in store cart bodies; 404 for completed carts; block store payment-collection/session creation; block store `POST /store/carts/:id/complete` so only the webhook completes carts (code review AG6-02); body validation |
-| Seed script | `src/scripts/seed-demo.ts` | Repeatable demo data |
-| Live-key guard | `medusa-config.ts` | Refuse `sk_live_` |
+| `order_access` module | `src/modules/order-access/` | Small tables (cart_id, order_ref, token_hash; since PROMPT-003 also binding_hash, bound_session_id, attention_reason; processed Stripe event IDs) the store API cannot read or write; `cart.metadata` is client-readable and client-writable, so it cannot hold the token hash |
+| Middlewares | `src/api/middlewares.ts`, `src/api/guards/` (`stripe-webhook.ts`, `store-hardening.ts`) | Webhook signature pre-check; block guest `GET /store/orders/:id`; reject `metadata` in store cart bodies; 404 for completed carts; block store payment-collection/session creation; block store `POST /store/carts/:id/complete` so only the webhook completes carts (code review AG6-02); body validation |
+| Seed script | `src/scripts/seed-demo.ts`, `src/scripts/demo-catalogue.ts` | Repeatable demo data |
+| Live-key guard and module registration | `medusa-config.ts` | Refuse `sk_live_`; registers the custom modules, the Notification Module provider and the Locking Module (Redis) |
 | Cart binding | `src/api/store/ac/cart-binding.ts`, `src/workflows/hooks/complete-cart-binding.ts` | PROMPT-003: SHA-256 binding of the validated cart to the Checkout Session, checked in the webhook guard and the `completeCartWorkflow` validate hook ([checkout-hardening.md](checkout-hardening.md)) |
-| Shared rate limiter | `src/lib/rate-limit/`, `src/api/store/ac/rate-limits.ts` | PROMPT-003: Redis fixed-window limits shared by all instances, `TRUSTED_PROXY_HOPS` client IP ([checkout-hardening.md](checkout-hardening.md)) |
-| Order notifications | `src/modules/notifications/`, `src/subscribers/`, `src/jobs/` | PROMPT-003: guest order confirmation email NL/DE through the Notification Module, dispatch rows with retry, unreconciled-payment alert ([order-notifications.md](order-notifications.md)) |
+| Shared rate limiter | `src/lib/rate-limit/`, `src/api/store/ac/rate-limits.ts` | PROMPT-003: Redis fixed-window limits shared by all instances, `TRUSTED_PROXY_HOPS` client IP; the storefront forwards the customer IP from `apps/storefront/lib/medusa/client.ts` ([checkout-hardening.md](checkout-hardening.md)) |
+| Order notifications | `src/modules/notifications/`, `src/subscribers/`, `src/jobs/` | PROMPT-003: guest order confirmation email NL/DE through the Notification Module, dispatch rows with retry, unreconciled-payment alert and detection job with its `ac_payment_check` table ([order-notifications.md](order-notifications.md)) |
 | Catalogue import | `src/modules/catalogue-import/`, `src/api/admin/ac/catalogue-import/`, `src/scripts/catalogue-import.ts` | PROMPT-003: admin-only CSV/JSON import with preview, ownership key and run reports; no store route ([catalogue-import.md](catalogue-import.md)) |
 
 Anything else custom needs a CEO change to this table first.
@@ -130,4 +130,4 @@ Anything else custom needs a CEO change to this table first.
 - 2026-11-26 PROMPT-002 CEO: v2.1: payment_pending 409, delete refuses paid sessions, cart creation without sales_channel_id, failed-lookup rate limit (security review B-01), locale switch POST.
 - 2026-11-26 PROMPT-002 CEO: v2.2: `429 rate_limited` on start and status, update idempotency key with revision (security review B-01, B-04, B-05).
 - 2026-11-26 PROMPT-002 CEO: v2.3 after code review AG-002-06: `needs_attention` state, Stripe check before session replacement, store cart completion blocked.
-- 2026-11-27 PROMPT-003 CEO: section 9 lists cart binding, shared rate limiter, order notifications and catalogue import; pointers in sections 5 and 7.
+- 2026-11-27 PROMPT-003 CEO: section 9 lists cart binding, shared rate limiter, order notifications and catalogue import; pointers in sections 5 and 7; gaps AG7-19..21 from the architecture review closed.
