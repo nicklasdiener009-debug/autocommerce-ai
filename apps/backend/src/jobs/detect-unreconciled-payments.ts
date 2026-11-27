@@ -1,7 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { detectUnreconciledPayments } from "../modules/notifications/container"
-import { formatLog } from "../modules/stripe-checkout/log"
+import { detectUnreconciledPayments } from "../modules/notifications/detection"
+import { formatLog } from "../lib/log"
 
 /**
  * Detection only (docs/architecture/order-notifications.md section 2): finds

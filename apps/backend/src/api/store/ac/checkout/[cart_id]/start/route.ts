@@ -15,7 +15,7 @@ import {
 import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
 import { toCents } from "../../../../../../modules/stripe-checkout/money"
-import { formatLog } from "../../../../../../modules/stripe-checkout/log"
+import { formatLog } from "../../../../../../lib/log"
 import {
   isPaymentPendingError,
   PAYMENT_PENDING_CODE,
@@ -33,14 +33,14 @@ import {
   bindingHash,
   compareBinding,
   loadBindingCart,
-} from "../../../cart-binding"
+} from "../../../../../../lib/checkout/cart-binding"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
   MARKET_LOCALE,
   STRIPE_CHECKOUT_PROVIDER_ID,
   cartLockKey,
-} from "../../../constants"
+} from "../../../../../../lib/checkout/constants"
 import {
   CheckoutError,
   MAX_LINE_QUANTITY,

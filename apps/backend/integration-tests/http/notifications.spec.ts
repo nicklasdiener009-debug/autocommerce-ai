@@ -14,10 +14,8 @@ import {
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { AC_NOTIFICATIONS_MODULE } from "../../src/modules/notifications"
-import {
-  detectUnreconciledPayments,
-  dispatchDeps,
-} from "../../src/modules/notifications/container"
+import { dispatchDeps } from "../../src/modules/notifications/container"
+import { detectUnreconciledPayments } from "../../src/modules/notifications/detection"
 import { runDueDispatches } from "../../src/modules/notifications/dispatch"
 import {
   failNextSends,
