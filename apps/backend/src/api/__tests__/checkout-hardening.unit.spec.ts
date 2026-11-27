@@ -4,6 +4,7 @@ import {
   compareBinding,
   flagAttention,
   UNRECONCILED_EVENT,
+  verifyBinding,
 } from "../store/ac/cart-binding"
 import {
   REUSE_MARGIN_SECONDS,
@@ -105,6 +106,57 @@ describe("cart binding (AG6-03)", () => {
       ok: false,
       reason: "no_record",
     })
+  })
+})
+
+describe("verifyBinding (webhook and completion paths, R-032)", () => {
+  const check = (cartRow: unknown, record: unknown, sessionId?: string) =>
+    verifyBinding(
+      { graph: async () => ({ data: cartRow ? [cartRow] : [] }) },
+      { findByCart: async () => record } as never,
+      "cart_01TEST",
+      sessionId
+    )
+
+  it("ok for the bound session and unchanged cart", async () => {
+    const record = {
+      binding_hash: bindingHash(cart()),
+      bound_session_id: "payses_1",
+    }
+    expect(await check(cart(), record, "payses_1")).toEqual({ ok: true })
+  })
+
+  it("fails closed: cart gone, changed, other or missing session", async () => {
+    const record = {
+      binding_hash: bindingHash(cart()),
+      bound_session_id: "payses_1",
+    }
+    expect(await check(null, record, "payses_1")).toEqual({
+      ok: false,
+      reason: "no_record",
+    })
+    expect(await check({ ...cart(), total: 1 }, record, "payses_1")).toEqual({
+      ok: false,
+      reason: "changed",
+    })
+    expect(await check(cart(), record, "payses_2")).toEqual({
+      ok: false,
+      reason: "other_session",
+    })
+    expect(await check(cart(), record, undefined)).toEqual({
+      ok: false,
+      reason: "other_session",
+    })
+    expect(await check(cart(), null, "payses_1")).toEqual({
+      ok: false,
+      reason: "no_record",
+    })
+  })
+
+  it("missing amounts hash as empty, not as zero", () => {
+    const a = bindingHash({ ...cart(), tax_total: null })
+    expect(a).not.toBe(bindingHash({ ...cart(), tax_total: 0 }))
+    expect(a).toBe(bindingHash({ ...cart(), tax_total: undefined }))
   })
 })
 

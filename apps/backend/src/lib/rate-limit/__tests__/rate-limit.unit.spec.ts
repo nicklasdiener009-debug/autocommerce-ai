@@ -1,8 +1,10 @@
 import {
   checkLimit,
   clientIp,
+  clientIpKey,
   createLimiter,
   hashedKey,
+  ipRateKey,
   MemoryRateLimitStore,
   rateLimit,
   RateLimiter,
@@ -149,6 +151,53 @@ describe("client IP", () => {
     expect(trustedProxyHops({ TRUSTED_PROXY_HOPS: "-1" })).toBe(0)
     expect(trustedProxyHops({ TRUSTED_PROXY_HOPS: "x" })).toBe(0)
     expect(trustedProxyHops({ TRUSTED_PROXY_HOPS: "9" })).toBe(0)
+  })
+})
+
+describe("per-IP rate-limit key (R-028)", () => {
+  it("IPv6 counts by its /64 prefix, whatever the spelling", () => {
+    const k = "2001:db8:1:2::/64"
+    for (const ip of [
+      "2001:db8:1:2::1",
+      "2001:db8:1:2:ffff:ffff:ffff:ffff",
+      "2001:0db8:0001:0002:0000:0000:0000:0009",
+      "2001:DB8:1:2:a:b:c:d",
+      "2001:db8:1:2::1.2.3.4",
+    ]) {
+      expect(ipRateKey(ip)).toBe(k)
+    }
+    expect(ipRateKey("2001:db8:1:3::1")).toBe("2001:db8:1:3::/64")
+    expect(ipRateKey("::1")).toBe("0:0:0:0::/64")
+    expect(ipRateKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64")
+    expect(ipRateKey("2001:db8::")).toBe("2001:db8:0:0::/64")
+  })
+
+  it("IPv4, unknown and junk stay unchanged", () => {
+    expect(ipRateKey("203.0.113.7")).toBe("203.0.113.7")
+    expect(ipRateKey("203.0.113.8")).toBe("203.0.113.8")
+    expect(ipRateKey("unknown")).toBe("unknown")
+    expect(ipRateKey("1:2:3")).toBe("1:2:3")
+  })
+
+  it("clientIpKey applies it to the resolved client address", () => {
+    const req = (peer: string, xff?: string) => ({
+      socket: { remoteAddress: peer },
+      headers: xff === undefined ? {} : { "x-forwarded-for": xff },
+    })
+    expect(clientIpKey(req("2001:db8:1:2::5"), 0)).toBe("2001:db8:1:2::/64")
+    expect(clientIpKey(req("::ffff:10.0.0.5"), 0)).toBe("10.0.0.5")
+    expect(clientIpKey(req("10.0.0.2", "[2001:db8:9:9::2]:443"), 1)).toBe(
+      "2001:db8:9:9::/64"
+    )
+    expect(clientIpKey(req("10.0.0.2", "203.0.113.7"), 1)).toBe("203.0.113.7")
+  })
+
+  it("two addresses in one /64 share a budget; another /64 does not", async () => {
+    const l = new RateLimiter(new MemoryRateLimitStore(), opts(), "t")
+    expect((await l.hit(ipRateKey("2001:db8:1:2::1"))).allowed).toBe(true)
+    expect((await l.hit(ipRateKey("2001:db8:1:2::2"))).allowed).toBe(true)
+    expect((await l.hit(ipRateKey("2001:db8:1:2::3"))).allowed).toBe(false)
+    expect((await l.hit(ipRateKey("2001:db8:1:3::1"))).allowed).toBe(true)
   })
 })
 
