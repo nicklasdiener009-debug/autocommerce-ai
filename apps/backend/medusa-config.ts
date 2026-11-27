@@ -119,5 +119,9 @@ module.exports = defineConfig({
       // Dispatch records: idempotency, retries, delivery status
       resolve: "./src/modules/notifications",
     },
+    {
+      // Catalogue import run reports (docs/architecture/catalogue-import.md)
+      resolve: "./src/modules/catalogue-import",
+    },
   ],
 })

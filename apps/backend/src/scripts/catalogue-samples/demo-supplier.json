@@ -1,0 +1,86 @@
+{
+  "format": "autocommerce.catalogue.v1",
+  "source": {
+    "id": "demo-supplier",
+    "name": "Synthetic demo supplier (test only)"
+  },
+  "products": [
+    {
+      "external_id": "DS-1001",
+      "status": "published",
+      "category": "kitchen",
+      "images": ["/demo/mug.svg"],
+      "content": {
+        "de-DE": {
+          "title": "Import-Testbecher",
+          "subtitle": "Emaille, 350 ml",
+          "description": "Synthetischer Importartikel für den Testshop. Kein echtes Produkt, keine Lieferung."
+        },
+        "nl-NL": {
+          "title": "Import-testbeker",
+          "subtitle": "Emaille, 350 ml",
+          "description": "Synthetisch importartikel voor de testwinkel. Geen echt product, geen levering."
+        }
+      },
+      "options": [
+        {
+          "title": { "de-DE": "Farbe", "nl-NL": "Kleur" },
+          "values": [
+            { "de-DE": "Weiß", "nl-NL": "Wit" },
+            { "de-DE": "Blau", "nl-NL": "Blauw" }
+          ]
+        }
+      ],
+      "variants": [
+        {
+          "external_id": "DS-1001-WHT",
+          "sku": "DS-1001-WHT",
+          "title": { "de-DE": "Weiß", "nl-NL": "Wit" },
+          "options": { "Farbe": "Weiß" },
+          "prices": [{ "currency": "eur", "amount": "9.95" }],
+          "stock": 25
+        },
+        {
+          "external_id": "DS-1001-BLU",
+          "sku": "DS-1001-BLU",
+          "title": { "de-DE": "Blau", "nl-NL": "Blauw" },
+          "options": { "Farbe": "Blau" },
+          "prices": [{ "currency": "eur", "amount": "9.95" }],
+          "stock": 0
+        }
+      ]
+    },
+    {
+      "external_id": "DS-1002",
+      "status": "draft",
+      "category": "stationery",
+      "images": ["/demo/notebook.svg"],
+      "content": {
+        "de-DE": {
+          "title": "Import-Testheft",
+          "description": "Synthetisches Heft aus dem Testimport. Kein echtes Produkt, keine Lieferung."
+        },
+        "nl-NL": {
+          "title": "Import-testschrift",
+          "description": "Synthetisch schrift uit de testimport. Geen echt product, geen levering."
+        }
+      },
+      "options": [
+        {
+          "title": { "de-DE": "Ausführung", "nl-NL": "Uitvoering" },
+          "values": [{ "de-DE": "Standard", "nl-NL": "Standaard" }]
+        }
+      ],
+      "variants": [
+        {
+          "external_id": "DS-1002-STD",
+          "sku": "DS-1002-STD",
+          "title": { "de-DE": "Standard", "nl-NL": "Standaard" },
+          "options": { "Ausführung": "Standard" },
+          "prices": [{ "currency": "eur", "amount": "4.50" }],
+          "stock": 100
+        }
+      ]
+    }
+  ]
+}
