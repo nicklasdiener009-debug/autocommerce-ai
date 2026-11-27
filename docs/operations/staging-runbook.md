@@ -233,6 +233,7 @@ Only after the CEO confirms owner approval and access. Run through Remote Contro
 4. Catalogue: regions and 7 published products for Nederland and Deutschland; draft hidden.
 5. Guest journey through the tunnel: browse NL and DE, cart, TEST checkout (paid, cancelled, declined never paid), order confirmation page, webhook `200` in `logs stripe-cli`.
 6. `docker stats --no-stream` idle and after the journey; `RestartCount` 0 for all.
+6a. Forwarded-IP check (PR #34, CEO request): the storefront must pass a single-entry `X-Forwarded-For` to the backend, and Next must not append Caddy's peer IP to it. Send two requests through the tunnel that start a checkout or look up an order status, with a temporary debug log of the forwarded IP on the backend. Both must log the same single client address, not a list ending in Caddy's container IP. Then remove the temporary log and confirm the rate limit counts per client.
 7. Backup + restore drill (once P3-04 is set up).
 R-014 closes only when steps 1 to 6 pass on the A1 VM and the CEO has checked the evidence.
 
@@ -275,4 +276,5 @@ Not run here: Stripe TEST checkout and webhook delivery (blocked network; covere
 
 ## Change log
 - 2026-11-27 PROMPT-003 AG-003-01: created. Private access model, prerequisite audit, deploy/update/backup/restore/rollback procedures, run C plan, cloud smoke evidence.
+- 2026-11-27 PROMPT-003 AG-003-01: run C step 6a (X-Forwarded-For check) added.
 - 2026-11-27 PROMPT-003 AG-003-01: security review fixes. S3-01: backup fails loudly, dump size and table checks, OnFailure marker, drill assertions. S3-02: no delete on the VM, bucket lock, owner-run prune. S3-04: worker on the mail network. S3-08: admin invite instead of a password argument. S3-09: unfiltered egress accepted for staging.
