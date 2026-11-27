@@ -141,7 +141,6 @@ Details are in [arm-compatibility.md](../../../operations/arm-compatibility.md).
 - **Found:** Medusa enables TLS for Postgres unless the URL is local or has `sslmode=disable` (R-022, mitigated in the staging design).
 - **Not done:**
   - the native macOS run;
-  - the seed and catalogue check on the Mac (a re-run is waiting for the owner to download the ZIP and approve Remote Control; the same check passed on amd64 with the production image);
   - the Oracle Ampere VM itself.
 - **R-014 is reduced, not closed.**
 
@@ -199,7 +198,6 @@ Deferred to PROMPT-003:
 - AG6-07: delayed-webhook poller test.
 - R-024: rate limits in Redis before running several backend instances.
 - Image size trimming.
-- Seed and catalogue check on Arm.
 
 ## N. Resource usage
 - **Wall time:** 12:43 to about 23:30. Work paused from 13:41 to 18:02 because of a usage limit.
@@ -212,7 +210,6 @@ Deferred to PROMPT-003:
 | Item | Kind | Owner action |
 |---|---|---|
 | R-014: Oracle Ampere run not done | risk, reduced | none now; part of the deployment prompt |
-| Mac re-run with seed and catalogue | pending | download the main ZIP and approve Remote Control when convenient |
 | Tax (OSS, reduced rates), shipping policy, legal texts, B2C price display (D-021 test config) | awaiting owner / professional | decide before real sales |
 | Data retention period, privacy policy, Stripe processor agreement | awaiting owner | decide before real sales |
 | Native-speaker review of NL/DE (R-019) | awaiting owner | arrange before real sales |
@@ -245,5 +242,15 @@ The exceptions are disclosed and do not block the next product prompt:
   - the choice of email provider (free);
   - the owner's answer on whether staging may be reachable from the internet.
 
+## Addendum (2026-11-27 00:08 UTC)
+Arm run B2 on the owner's Apple M5 (Linux arm64 containers, `main` ZIP), agent-reported through Remote Control:
+- migrate created 153 tables;
+- the first seed created 8 products, 2 regions, 2 tax regions, 2 shipping options and 1 key; the second created nothing;
+- `/health` OK, regions Nederland and Deutschland;
+- 7 published products listed, the draft hidden.
+
+This matches the amd64 run. Recorded in [arm-compatibility.md](../../../operations/arm-compatibility.md) (PR #25, merged). R-014 now stays open only for the Oracle Ampere VM. PR #22 (storefront `needs_attention` page) is also merged.
+
 ## Change log
 - 2026-11-26 PROMPT-002 CEO: created.
+- 2026-11-27 PROMPT-002 CEO: addendum for Arm run B2 and PR #22.
