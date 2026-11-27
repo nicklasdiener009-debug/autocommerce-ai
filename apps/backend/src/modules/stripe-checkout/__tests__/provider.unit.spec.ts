@@ -745,7 +745,7 @@ describe("read-only surface (public.ts)", () => {
     // A localhost port nothing listens on, through the test-only fixture hook.
     const lookup = createCheckoutSessionLookup({
       NODE_ENV: "test",
-      STRIPE_TEST_SECRET_KEY: "sk_test_unreachable",
+      STRIPE_TEST_SECRET_KEY: "sk_test_unit",
       STRIPE_FIXTURE_API_URL: "http://127.0.0.1:1",
     })
     expect(lookup).not.toBeNull()
