@@ -28,6 +28,10 @@ Owner: CEO
 | D-021 | 2026-11-26 | P2-02: test store configuration: one "Demo shipping (test only)" option per market at EUR 0.00, prices incl. VAT, NL 21% / DE 19% as labelled test configuration; not tax or legal compliance; real sales blocked until an approved policy | Owner tap on approvals card, 12:50 UTC | no tax rates; real policy now | docs/architecture/market-and-checkout-rules.md | Owner | Owner |
 | D-022 | 2026-11-26 | P2-03: Arm verification on the owner's Apple Silicon Mac via Remote Control in PROMPT-002 | Owner answer on approvals card, 12:50 UTC | wait for Oracle VM | Mac arm64 is a genuine Arm CPU but not the Oracle VM (Ampere, Linux); results say so | Owner | Owner |
 | D-023 | 2026-11-27 | Permanent token and computational efficiency policy for the CEO and all agents: optimise verified work per unit of compute, keep prompt caching on, fresh evidence for current state, stronger models for architecture/security/payments/acceptance, report only measured token figures | Owner message in the PROMPT-002 CEO thread, 00:12 UTC | none | [07-token-efficiency-policy.md](../07-token-efficiency-policy.md); routing table and final-report section N follow it | Owner | Owner |
+| D-024 | 2026-11-27 | P3-01: no Oracle VM for now; PROMPT-003 staging run C and R-014 stay blocked | Owner tap on approvals card, 14:37 UTC | use the free Oracle A1 VM now | Staging stays offline; everything else continues | Owner | Owner |
+| D-025 | 2026-11-27 | P3-02/03/05: when a server goes ahead, it is fully private (SSH tunnel, nothing public), no domain, Mailpit as the local mail catcher | Owner tap on approvals card, 14:37 UTC | Cloudflare Access with a paid domain | Free; no public address until real customers | Owner | Owner |
+| D-026 | 2026-11-27 | P3-04: backups to Backblaze B2 free 10 GB with restic (card requirement to be checked first) | Owner tap on approvals card, 14:38 UTC | Cloudflare R2; Oracle Object Storage | Separate provider from the VM; free-only rule | Owner | Owner |
+| D-027 | 2026-11-27 | P3-06: the VM reads the repo with a read-only deploy key | Owner tap on approvals card, 14:38 UTC | manual file copies | Key cannot write to the repo | Owner | Owner |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -41,3 +45,4 @@ Owner: CEO
 - 2026-11-26 01:19 UTC: D-019 (standing merge permission) added; D-011 cross-referenced, CEO.
 - 2026-11-26 12:55 UTC: D-020..D-022 (PROMPT-002 P2-01..P2-03) added, CEO.
 - 2026-11-27 00:15 UTC: D-023 (token efficiency policy) added, CEO.
+- 2026-11-27 PROMPT-003 CEO: D-024..D-027 from owner answers P3-01..P3-06.
