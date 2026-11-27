@@ -31,6 +31,11 @@ Owner: CEO
    - The webhook answers 200 on a mismatch, so Stripe does not retry. A retry would fail the same way.
    - Refunds stay manual (unchanged rule).
    - Rate limits: failed status lookups fail closed, checkout start fails open. Medusa's `trust proxy=1` makes `req.ip` spoofable, so the limiter uses `TRUSTED_PROXY_HOPS` instead.
+   - **Carts without an `order_access` record (CEO question):** the completion hook fails closed with `no_record`. That blocks nothing we need, because in Medusa 2.23.0 only two code paths call `completeCartWorkflow`:
+     - `POST /store/carts/:id/complete` (`medusa/dist/api/store/carts/[id]/complete/route.js`), which our middleware blocks for store clients (AG6-02);
+     - `completeCartAfterPaymentStep` in `processPaymentWorkflow` (the webhook path), whose carts always come through the start route and so have a record.
+
+     I searched `core-flows`, `medusa` and `@medusajs/draft-order`: draft orders, the admin API and our seed script never complete carts. Only the stripe-checkout provider sends webhooks.
    - **Path note for the CEO:** the completion hook lives in `src/workflows/hooks/`. That folder is outside the brief's allowed paths, but the brief's "completion path" check needs it there. It is also a new custom piece for contract section 9 (first-shopping-journey.md), whose table the CEO owns. Please add it.
 6. **Tests performed (exact commands):**
    - `python3 scripts/check_docs.py`
