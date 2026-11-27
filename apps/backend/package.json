@@ -28,6 +28,7 @@
     "@medusajs/ui": "4.3.0",
     "@tanstack/react-query": "5.107.1",
     "ioredis": "6.1.0",
+    "nodemailer": "10.4.0",
     "react-i18next": "18.0.1",
     "react-router-dom": "7.18.5",
     "stripe": "23.2.0",
