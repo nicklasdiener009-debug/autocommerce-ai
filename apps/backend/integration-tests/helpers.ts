@@ -21,6 +21,8 @@ export const TEST_ENV = {
   AUTH_CORS: "http://localhost:9000",
   JWT_SECRET: "test-only-jwt",
   COOKIE_SECRET: "test-only-cookie",
+  // Fresh rate limit counters per run (shared Redis, R-024).
+  RATE_LIMIT_PREFIX: `ac:rl:test:${randomBytes(6).toString("hex")}`,
 }
 
 export function applyTestEnv() {

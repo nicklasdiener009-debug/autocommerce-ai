@@ -636,7 +636,13 @@ medusaIntegrationTestRunner({
         }
         const over = await start(cartId)
         expect(over.status).toBe(429)
-        expect(over.data.code).toBe("rate_limited")
+        expect(over.data).toEqual({
+          code: "rate_limited",
+          message: "Too many requests",
+        })
+        const retryAfter = Number(over.headers["retry-after"])
+        expect(retryAfter).toBeGreaterThanOrEqual(1)
+        expect(retryAfter).toBeLessThanOrEqual(60)
         // Another cart is not affected.
         expect((await start(await readyCart())).status).toBe(200)
       })
@@ -975,8 +981,8 @@ medusaIntegrationTestRunner({
         expect(items.status).toBe(404)
       })
 
-      // Keep this test last: the status limiter is per process and per IP,
-      // so later failed lookups in the same minute would get 429.
+      // Keep these two tests last: the status IP limiter is shared (Redis)
+      // and per IP, so later failed lookups in the same window would get 429.
       it("limits only failed lookups per IP; a valid token is never throttled (B-01)", async () => {
         const s = await startedCart()
         const limit = 30
@@ -993,6 +999,24 @@ medusaIntegrationTestRunner({
           const ok = await status(s.orderRef, s.token)
           expect(ok.status).toBe(200)
         }
+      })
+
+      it("limits failed lookups per order_ref too, with Retry-After (R-024)", async () => {
+        const s = await startedCart()
+        const codes: number[] = []
+        for (let i = 0; i < 11; i++) {
+          codes.push((await status(s.orderRef, "y".repeat(43))).status)
+        }
+        // STATUS_REF_RATE_LIMIT default 10; the per-IP budget (30) may also
+        // be partly used by earlier tests, so 429 can come earlier, never later.
+        expect(codes[10]).toBe(429)
+        const first = codes.indexOf(429)
+        expect(codes.slice(first).every((c) => c === 429)).toBe(true)
+        const over = await status(s.orderRef, "y".repeat(43))
+        expect(Number(over.headers["retry-after"])).toBeGreaterThanOrEqual(1)
+        expect(JSON.stringify(over.data)).not.toContain(s.orderRef)
+        // The real token still works.
+        expect((await status(s.orderRef, s.token)).status).toBe(200)
       })
     })
   },
