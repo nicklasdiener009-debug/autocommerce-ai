@@ -1,0 +1,6 @@
+# gitleaks false positives (CI "secrets" job scans full history).
+# Commit c57776a put placeholder text (REPLACE_B2_KEY_ID /
+# REPLACE_B2_APPLICATION_KEY) in docs/operations/staging/backup.env.example;
+# no real key was ever committed. The next commit empties those values.
+c57776a5e1efb2562a462bf7e4c40129f6805ff6:docs/operations/staging/backup.env.example:generic-api-key:17
+c57776a5e1efb2562a462bf7e4c40129f6805ff6:docs/operations/staging/backup.env.example:generic-api-key:18
