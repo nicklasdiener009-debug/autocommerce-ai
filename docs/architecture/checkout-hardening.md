@@ -36,6 +36,7 @@ It is stored server-side in the `order_access` record of the cart (never in `car
 - `attention_reason`: `binding_mismatch` once a paid session failed the check, `unreconciled` once a captured payment had no order in time (AG6-01); else null.
 
 ### 1.3 Where it is checked
+0. **Start, binding itself (S3-05):** the hash is computed from the same cart read that validation checked. Medusa 2.23's store cart workflows (`updateCartWorkflow`, `addToCartWorkflow`, `updateLineItemInCartWorkflow`, `addShippingMethodToCartWorkflow` and others) lock the cart id, while the start route locks `ac-checkout:<cart id>`; it cannot take the cart-id lock itself, because the payment collection workflows it runs take that lock too. So an edit can land while start runs. Start re-reads the cart after preparing the payment collection, and again before it returns a URL. If the cart no longer matches the validated hash, start answers `400 invalid_cart` ("the cart changed, try again") and hands out nothing; a session already created stays bound to the validated data, so it can never complete an order with the edit.
 1. **Start, reuse path:** an existing session is reused only if `bound_session_id` is that session and the freshly computed hash equals `binding_hash` (section 2). Otherwise start creates a new session (Medusa deletes the old one, the provider expires its Checkout Session) and stores the new hash and session id. A customer who edits details and presses "pay" again therefore always pays a session bound to the current data.
 2. **Webhook pre-check (synchronous middleware):** for a `captured` event, after the existing session and amount checks, the guard loads the cart from the payment session (`data.cart_id`, written by the server). It requires `bound_session_id` = the event's session and the recomputed hash = `binding_hash`.
 3. **Cart completion (`completeCartWorkflow` `validate` hook, `src/workflows/hooks/complete-cart-binding.ts`):** the same check runs again inside Medusa's cart lock, right before the order is created. It closes the window between the webhook pre-check and the worker (Medusa waits 5 s before it processes a webhook, and a total-preserving edit is still accepted then). The store cart routes take the same cart lock, so no edit can slip in between the hook and the order.
@@ -120,7 +121,9 @@ Medusa 2.23 sets Express `trust proxy` to 1 for every app (`framework/dist/http/
 - `TRUSTED_PROXY_HOPS=0` (default): the TCP peer address; `X-Forwarded-For` is ignored.
 - `TRUSTED_PROXY_HOPS=N`: the N-th address from the right of `X-Forwarded-For`; that is the address the outermost trusted proxy saw. Staging behind Caddy uses 1. If the header has fewer entries, the TCP peer is used.
 
-The staging compose (workstream A) must set `TRUSTED_PROXY_HOPS=1` and make sure Caddy sets `X-Forwarded-For`. This is a handover note for AG-003-01.
+**Storefront hop (security review S3-03).** The storefront server calls the backend directly, so without help every customer would share the storefront's IP in `start_ip` and `status_fail_ip`, and one client could throttle everyone. The storefront's backend fetch helper therefore derives the customer's IP from its own incoming `X-Forwarded-For` with the same rule (`TRUSTED_PROXY_HOPS`, 1 behind Caddy). For the rate-limited `/store/ac/*` routes it sends exactly one `X-Forwarded-For` entry with that IP. It always drops any caller-supplied value, never appends. The backend, also at 1 hop, then reads the same customer IP whether a request comes through Caddy or through the storefront. Both services must only be reachable through Caddy or the internal network; a backend port reachable by clients directly would let them choose their IP.
+
+The staging compose (workstream A) must set `TRUSTED_PROXY_HOPS=1` for the backend and the storefront and make sure Caddy sets `X-Forwarded-For`. This is a handover note for AG-003-01.
 
 ### 4.4 Reusable middleware
 `rateLimit({ name, limit, windowSeconds, key, failMode })` returns a Medusa middleware. `key(req)` returns the identifier, or null to skip. The catalogue import API (AG-003-02) uses it, for example per client IP with `failMode: "closed"`, because an import is an admin action that can wait.
@@ -141,8 +144,8 @@ Two pull requests, at the CEO's request, so the catalogue import (AG-003-02) can
 ## 6. Out of scope
 - Catalogue, email and notification code, the staging compose (other workstreams).
 - Automated refunds (unchanged: manual handling in the Stripe test dashboard).
-- Forwarding the real customer IP from the storefront server to the backend. That would make per-IP limits per customer, but it needs a storefront change and a trusted hop. Recorded as a follow-up.
 
 ## Change log
 - 2026-11-27 AG-003-04: created (proposed), for CEO review in parallel with implementation.
 - 2026-11-27 AG-003-04: accepted by the CEO; `start_ip` global-ceiling note; hook path named. PR 1 (R-024) merged as PR #28.
+- 2026-11-27 AG-003-04: security review follow-ups. S3-03: the storefront forwards the customer IP (section 4.3). S3-05: start binds the snapshot that validation read and refuses if the cart changed while start ran (section 1.3).
