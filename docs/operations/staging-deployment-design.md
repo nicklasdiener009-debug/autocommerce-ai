@@ -136,7 +136,7 @@ For the later deployment prompt. Every item needs evidence (command output or li
 - [ ] VM hardened (section 10): SSH key only, `ufw`, security list, unattended upgrades
 - [ ] Docker Engine and Compose v2 installed from Docker's apt repository; versions recorded
 - [ ] Image digests (pinned 2026-11-26) still current or deliberately updated
-- [ ] `staging.env`, `storefront.env`, `secrets/postgres_password`, `secrets/redis_password` created on the VM with `chmod 600`; variable names checked against section 6; `storefront.env` holds only its three variables; no live Stripe key
+- [ ] `staging.env`, `storefront.env`, `secrets/postgres_password`, `secrets/redis_password` created on the VM with `chmod 600`; variable names checked against section 6; `storefront.env` holds only its four variables (runbook 4.2); no live Stripe key
 - [ ] Stripe TEST webhook endpoint for the staging URL created by the owner; `STRIPE_WEBHOOK_SECRET` set
 - [ ] Caddyfile with admin restriction and security headers; certificates issued
 - [ ] Migrations and demo seed run; publishable key recorded (public value)

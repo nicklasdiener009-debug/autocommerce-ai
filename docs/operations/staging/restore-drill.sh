@@ -19,10 +19,18 @@ docker run -d --name "$NAME" --network none -e POSTGRES_USER=autocommerce \
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT INT TERM
 until docker exec "$NAME" pg_isready -U autocommerce -d autocommerce >/dev/null 2>&1; do sleep 1; done
 sleep 2
-# Fetch first, then restore, so a failed download is caught on its own.
+# Fetch first into RAM (/dev/shm) with restic's own exit status checked,
+# then copy into the throwaway container and restore.
+umask 077
+TMPD="$(mktemp -d /dev/shm/ac-drill.XXXXXX)" || fail "cannot create temp dir"
+trap 'rm -rf "$TMPD"; docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT INT TERM
 docker run --rm -i --env-file ./backup.env ${RESTIC_DOCKER_ARGS:-} -v restic-cache:/root/.cache/restic \
-  "$RESTIC_IMAGE" dump "$SNAP" autocommerce.dump | docker exec -i "$NAME" sh -c 'cat > /tmp/drill.dump' \
-  || fail "could not fetch snapshot $SNAP"
+  "$RESTIC_IMAGE" dump "$SNAP" autocommerce.dump > "$TMPD/drill.dump" \
+  || fail "restic dump of snapshot $SNAP exited non-zero"
+[ -s "$TMPD/drill.dump" ] || fail "snapshot $SNAP is empty"
+docker exec -i "$NAME" sh -c 'cat > /tmp/drill.dump' < "$TMPD/drill.dump" \
+  || fail "could not copy the dump into the drill container"
+rm -f "$TMPD/drill.dump"
 docker exec "$NAME" pg_restore -U autocommerce -d autocommerce --no-owner --exit-on-error /tmp/drill.dump \
   || fail "pg_restore exited non-zero"
 tables="$(docker exec "$NAME" psql -U autocommerce -d autocommerce -At -c \

@@ -18,7 +18,10 @@ case "${1:-}" in
   init) restic init ;;
   prune)
     restic unlock
-    restic forget --tag staging --keep-within 35d --keep-weekly 8 --prune
+    # --max-unused unlimited: delete only packs that are fully unused (all
+    # older than the 30-day lock), never repack partly used young packs.
+    # Verify on the first real prune that no lock-denied delete occurs.
+    restic forget --tag staging --keep-within 35d --keep-weekly 8 --prune --max-unused unlimited
     restic check --read-data-subset=10%
     ;;
   snapshots) restic snapshots ;;

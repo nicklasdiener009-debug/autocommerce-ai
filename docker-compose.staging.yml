@@ -106,7 +106,8 @@ services:
     <<: *hardened
     image: ${STOREFRONT_IMAGE:-autocommerce-storefront:staging}
     # Only NEXT_PUBLIC_MEDUSA_BACKEND_URL (http://backend:9000, server side),
-    # NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY and NEXT_TELEMETRY_DISABLED.
+    # NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY, NEXT_TELEMETRY_DISABLED and
+    # TRUSTED_PROXY_HOPS=1 (Caddy is the one proxy hop).
     # Never the backend's staging.env.
     env_file: ./storefront.env
     restart: unless-stopped

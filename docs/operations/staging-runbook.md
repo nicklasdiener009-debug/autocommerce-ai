@@ -74,7 +74,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 | File | Consumer | Variables |
 |---|---|---|
 | `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL` (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
-| `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED` |
+| `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1` |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 | `secrets/postgres_password`, `secrets/redis_password` | Postgres, Redis | one random value each |
@@ -197,7 +197,7 @@ Always: backup first, migrate with the image of the release being deployed, neve
   - **Result:** someone who takes over the VM can add junk but cannot delete or overwrite a backup younger than 30 days.
 - **Owner steps from the Mac** ([`staging/prune-from-mac.sh`](staging/prune-from-mac.sh), Docker on the Mac, admin key):
   - Once, before the VM's first backup: `sh prune-from-mac.sh init`.
-  - Monthly: `sh prune-from-mac.sh prune`. It runs `unlock`, then `forget --keep-within 35d --keep-weekly 8 --prune`, then `check`. Keeping 35 days means it never asks to delete anything still inside the 30-day lock. GUESS: prune rewrites `index/` files, which the lock rule deliberately leaves out. Verify this in the first prune.
+  - Monthly: `sh prune-from-mac.sh prune`. It runs `unlock`, then `forget --keep-within 35d --keep-weekly 8 --prune --max-unused unlimited` (deletes only fully unused packs, never repacks young ones), then `check`. Keeping 35 days means it never asks to delete anything still inside the 30-day lock. GUESS: prune rewrites `index/` files, which the lock rule deliberately leaves out. Verify this in the first prune.
 - **Install the nightly timer** (03:00 Europe/Amsterdam):
   - Copy [`staging/autocommerce-backup.service`](staging/autocommerce-backup.service), [`staging/autocommerce-backup-failed.service`](staging/autocommerce-backup-failed.service) and [`staging/autocommerce-backup.timer`](staging/autocommerce-backup.timer) to `/etc/systemd/system/`.
   - Then run `sudo systemctl daemon-reload && sudo systemctl enable --now autocommerce-backup.timer`.
