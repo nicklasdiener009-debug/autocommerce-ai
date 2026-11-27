@@ -16,6 +16,17 @@ module.exports = {
   moduleFileExtensions: ["js", "ts", "json"],
   modulePathIgnorePatterns: ["dist/", "<rootDir>/.medusa/"],
   setupFiles: ["./integration-tests/setup.js"],
+  // Coverage is measured (Jest's built-in istanbul, no extra dependency) when
+  // a run passes --coverage: CI prints the text tables, nothing is uploaded.
+  // No thresholds yet (AG7-16); see docs/engineering/testing-strategy.md.
+  collectCoverageFrom: [
+    "src/**/*.{ts,js}",
+    "!src/**/__tests__/**",
+    "!src/**/migrations/**",
+    "!src/admin/**",
+  ],
+  coverageReporters: ["text", "text-summary"],
+  coverageDirectory: `coverage/${(process.env.TEST_TYPE || "all").replace(/:/g, "-")}`,
 }
 
 if (process.env.TEST_TYPE === "integration:http") {

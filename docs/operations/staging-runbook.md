@@ -5,7 +5,7 @@ Owner: DevOps (AG-003-01)
 
 How to deploy, operate, back up, restore, update and roll back the **private staging** stack ([`docker-compose.staging.yml`](../../docker-compose.staging.yml), [`Caddyfile.staging`](../../Caddyfile.staging)) on one Oracle Cloud Always Free Ampere A1 VM. Staging is a test environment with synthetic data and Stripe TEST mode. **It is not production and not production-ready.** Design background: [staging-deployment-design.md](staging-deployment-design.md). Arm evidence and R-014: [arm-compatibility.md](arm-compatibility.md). Diagnosis: [troubleshooting.md](troubleshooting.md).
 
-**Current state (2026-11-27):** nothing is provisioned. Every step on the VM waits for owner approvals P3-01 (Oracle VM), P3-02 (exposure), P3-03 (domain), P3-04 (backup provider) and P3-05 (staging email), routed through the PROMPT-003 CEO. The stack itself was smoke-tested on amd64 in a cloud session (section 13).
+**Current state (2026-11-27, owner answers 14:37 UTC):** nothing is provisioned. P3-01 (Oracle VM) is **not now**, so no VM exists and run C stays blocked. For when a server goes ahead, the owner chose: fully private access with no domain (P3-02, P3-03), Backblaze B2 for backups (P3-04), Mailpit for staging email (P3-05) and a read-only deploy key (P3-06). The stack itself was smoke-tested on amd64 in a cloud session (section 13).
 
 ## 1. Prerequisite audit (A1)
 Nothing here is assumed. "Owner" means the owner must create, provide or confirm it.
@@ -22,7 +22,7 @@ Nothing here is assumed. "Owner" means the owner must create, provide or confirm
 | SSH access | none | Owner: an SSH key pair on the Mac; public key pasted at VM creation |
 | Domain | none | Not needed for the private model (P3-03) |
 | TLS | not needed on the VM in the private model (SSH tunnel encrypts) | Public mode would need a domain and Caddy TLS |
-| Backup destination | none; tooling ready (restic, section 9) | Owner: provider (P3-04), bucket, key limited to that bucket |
+| Backup destination | none; tooling ready (restic, section 9); provider Backblaze B2 (P3-04) | Owner: B2 account, bucket with Object Lock, two scoped keys (section 9) |
 | Repository access from the VM | repo is private; the Mac has no GitHub login | Owner: a **read-only deploy key** for this repo (GitHub repo Settings > Deploy keys), free; or copy a branch ZIP |
 | Secrets | names only in [`docs/operations/staging/`](staging/) templates | Generated on the VM (`openssl rand`); Stripe TEST key typed by the owner on the VM (section 4.4) |
 | Docker and Compose | Compose spec verified with Docker 29.9.3 / Compose 5.7.1 (cloud) | Installed from Docker's apt repo in section 3; versions recorded in run C |
@@ -179,8 +179,8 @@ Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), an
 ## 8. Migration procedure
 Always: backup first, migrate with the image of the release being deployed, never on container start, never two migrations at once. A failed migration stops the update: fix forward in a new release or roll back (section 7).
 
-## 9. Backup procedure (pending P3-04)
-- Tool: `pg_dump -Fc` and [restic](https://restic.net) 0.18.1 (BSD-2, free, pinned image), which encrypts on the VM before upload and deduplicates. Works with any S3-compatible bucket (Backblaze B2, Cloudflare R2, OCI Object Storage).
+## 9. Backup procedure (Backblaze B2, P3-04)
+- Tool: `pg_dump -Fc` and [restic](https://restic.net) 0.18.1 (BSD-2, free, pinned image), which encrypts on the VM before upload and deduplicates. Storage: **Backblaze B2** (owner decision P3-04, 2026-11-27) through its S3-compatible API (restic `s3:` backend).
 - **What the VM script does** ([`staging/backup.sh`](staging/backup.sh), security review S3-01). Every step stops the run with `BACKUP FAILED: ...`, a journal error and a `failed` line in `/srv/autocommerce/backup-status`:
   1. It dumps to a private directory on `/dev/shm`, which is RAM, so the plaintext dump never touches disk. `pg_dump`'s own exit status is checked; no pipeline can hide a failure.
   2. It rejects a dump under `BACKUP_MIN_BYTES` (default 100000) or with fewer than `BACKUP_MIN_TABLES` (default 100) table-data entries in `pg_restore --list`. The seeded staging database has about 150 tables.
@@ -191,13 +191,22 @@ Always: backup first, migrate with the image of the release being deployed, neve
 - **Failure alert:** [`staging/autocommerce-backup.service`](staging/autocommerce-backup.service) has `OnFailure=` [`autocommerce-backup-failed.service`](staging/autocommerce-backup-failed.service), which writes a critical journal entry and creates `/srv/autocommerce/BACKUP_FAILED`. The next successful run removes the marker. The smoke test (section 5) and every Remote Control session check for it: `ls /srv/autocommerce/BACKUP_FAILED; cat /srv/autocommerce/backup-status`. External alerting comes with the uptime-check decision (design section 8).
 - **Key scope and immutability (security review S3-02; the owner sets this up with P3-04):**
   - Two keys. The VM key is limited to the one bucket. The admin key lives only on the owner's Mac, in `backup-admin.env` (same variable names, `chmod 600`, never copied to the VM).
-  - restic must be able to delete its own lock files on every run. A strictly write-only key therefore makes `restic backup` retry the lock removal over and over (restic forum, 2023). Protection comes from a bucket retention lock, not from the key alone.
-  - **Cloudflare R2:** a bucket lock rule ("Bucket locks prevent the deletion and overwriting of objects ... for a specified period", [Cloudflare docs](https://developers.cloudflare.com/r2/buckets/bucket-locks/), read 2026-11-27). Set 30 days on the prefixes `data/`, `snapshots/`, `keys/` and `config`, not on `locks/` or `index/`, which restic rewrites. Use the dashboard (Settings > Bucket lock rules) or `wrangler r2 bucket lock add`. The page names no plan restriction; that it works on the free plan is a GUESS until the owner sees it in the dashboard. A lost `index/` is rebuilt with `restic repair index`.
-  - **Backblaze B2 or OCI:** use the provider's equivalent object lock or retention rule. GUESS, check at setup.
-  - **Result:** someone who takes over the VM can add junk but cannot delete or overwrite a backup younger than 30 days.
+  - restic must be able to delete its own lock files on every run. A strictly write-only key therefore makes `restic backup` retry the lock removal over and over (restic forum, 2023). Protection comes from B2 Object Lock, not from the key alone.
+  - **Backblaze B2 facts** (read 2026-11-27):
+    - "First 10GB storage is always free" ([pricing](https://www.backblaze.com/cloud-storage/pricing)).
+    - Sign-up says "No credit card required" ([sign-up](https://www.backblaze.com/sign-up/s3)).
+    - Usage above 10 GB is billed pay-as-you-go. The staging dump is about 0.5 MB, so this is far away. The owner should also set B2's usage caps to the free amount (GUESS: available under "Caps & Alerts" in the B2 console; check at setup).
+    - Object Lock: "There is no extra cost to use Object Lock" ([FAQ](https://help.backblaze.com/hc/en-us/articles/360052973274-Object-Lock-FAQs)). It can be enabled on a new or existing bucket and cannot be disabled afterwards ([Object Lock](https://www.backblaze.com/docs/cloud-storage-object-lock)). Files are protected only once a default retention period is set. That it works on a free account with no card is a GUESS; neither page says so explicitly.
+  - **Owner setup in the B2 console** (with P3-04):
+    1. Create a private bucket in an EU region, with **Object Lock enabled** and a **default retention of 30 days in governance mode**.
+    2. Add a lifecycle rule "keep prior versions for 31 days": hidden versions are removed after their lock has ended, so storage does not grow forever.
+    3. Create the **VM key**: restricted to this bucket, with only `listBuckets`, `listAllBucketNames`, `listFiles`, `readFiles`, `writeFiles` and `deleteFiles`. No `bypassGovernance`, no `write*Retentions`. restic needs `deleteFiles` for its lock files.
+    4. Create the **admin key** (Mac only): the same plus `bypassGovernance`, so the owner can fix a mistake.
+    5. Put the endpoint, key IDs and keys into `backup.env` (VM) and `backup-admin.env` (Mac). Never paste them into chat.
+  - **Result:** with Object Lock, "Attempts to delete the file or make any changes to it before the set date will fail". Someone who takes over the VM can hide files or add junk but cannot destroy a backup version younger than 30 days, and hidden versions can be restored in the B2 console. GUESS: restic's lock-file deletes over the S3 API become B2 "hide" markers and succeed under the lock (a restic maintainer reported hiding locked files "seems to work", restic forum). Verify this in the first real backup: it must exit 0 with no lock errors.
 - **Owner steps from the Mac** ([`staging/prune-from-mac.sh`](staging/prune-from-mac.sh), Docker on the Mac, admin key):
   - Once, before the VM's first backup: `sh prune-from-mac.sh init`.
-  - Monthly: `sh prune-from-mac.sh prune`. It runs `unlock`, then `forget --keep-within 35d --keep-weekly 8 --prune --max-unused unlimited` (deletes only fully unused packs, never repacks young ones), then `check`. Keeping 35 days means it never asks to delete anything still inside the 30-day lock. GUESS: prune rewrites `index/` files, which the lock rule deliberately leaves out. Verify this in the first prune.
+  - Monthly: `sh prune-from-mac.sh prune`. It runs `unlock`, then `forget --keep-within 35d --keep-weekly 8 --prune --max-unused unlimited` (deletes only fully unused packs, never repacks young ones), then `check`. Keeping 35 days means it never asks to delete anything still inside the 30-day Object Lock. GUESS: prune also replaces `index/` files that may still be locked; on B2 those deletes become hide markers and the old versions expire through the lifecycle rule. Verify this in the first prune.
 - **Install the nightly timer** (03:00 Europe/Amsterdam):
   - Copy [`staging/autocommerce-backup.service`](staging/autocommerce-backup.service), [`staging/autocommerce-backup-failed.service`](staging/autocommerce-backup-failed.service) and [`staging/autocommerce-backup.timer`](staging/autocommerce-backup.timer) to `/etc/systemd/system/`.
   - Then run `sudo systemctl daemon-reload && sudo systemctl enable --now autocommerce-backup.timer`.
@@ -233,6 +242,7 @@ Only after the CEO confirms owner approval and access. Run through Remote Contro
 4. Catalogue: regions and 7 published products for Nederland and Deutschland; draft hidden.
 5. Guest journey through the tunnel: browse NL and DE, cart, TEST checkout (paid, cancelled, declined never paid), order confirmation page, webhook `200` in `logs stripe-cli`.
 6. `docker stats --no-stream` idle and after the journey; `RestartCount` 0 for all.
+6a. Forwarded-IP check (PR #34, CEO request): the storefront must pass a single-entry `X-Forwarded-For` to the backend, and Next must not append Caddy's peer IP to it. Send two requests through the tunnel that start a checkout or look up an order status, with a temporary debug log of the forwarded IP on the backend. Both must log the same single client address, not a list ending in Caddy's container IP. Then remove the temporary log and confirm the rate limit counts per client.
 7. Backup + restore drill (once P3-04 is set up).
 R-014 closes only when steps 1 to 6 pass on the A1 VM and the CEO has checked the evidence.
 
@@ -269,10 +279,12 @@ Security-review fixes, re-run 2026-11-27 09:20-09:26 UTC with the backend image 
 | T7: drill, corrupt snapshot | exit 1, `RESTORE DRILL FAILED: pg_restore exited non-zero` |
 | T8: drill, schema-only snapshot | exit 1, `RESTORE DRILL FAILED: no products restored` |
 | T9: `prune-from-mac.sh prune` | "keep 8 weekly snapshots and all snapshots within 35d", `no errors were found` |
-Not tested: a real bucket lock rule or a scoped provider key (no provider account yet, P3-04); the `OnFailure=` unit (no systemd in the cloud session).
+Not tested: B2 Object Lock or a scoped B2 key (no B2 account yet; P3-04 chose B2, P3-01 is "not now"); the `OnFailure=` unit (no systemd in the cloud session).
 
 Not run here: Stripe TEST checkout and webhook delivery (blocked network; covered by the CI E2E job), the real backup provider, anything on Arm or on Oracle.
 
 ## Change log
 - 2026-11-27 PROMPT-003 AG-003-01: created. Private access model, prerequisite audit, deploy/update/backup/restore/rollback procedures, run C plan, cloud smoke evidence.
+- 2026-11-27 PROMPT-003 AG-003-01: backups switched from R2 to Backblaze B2 (P3-04): S3 endpoint, key scopes, Object Lock 30 days governance, lifecycle rule.
+- 2026-11-27 PROMPT-003 AG-003-01: run C step 6a (X-Forwarded-For check) added.
 - 2026-11-27 PROMPT-003 AG-003-01: security review fixes. S3-01: backup fails loudly, dump size and table checks, OnFailure marker, drill assertions. S3-02: no delete on the VM, bucket lock, owner-run prune. S3-04: worker on the mail network. S3-08: admin invite instead of a password argument. S3-09: unfiltered egress accepted for staging.
