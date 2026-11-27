@@ -27,6 +27,7 @@ Owner: CEO
 | D-020 | 2026-11-26 | P2-01: Stripe TEST secret key only as GitHub Actions repository secret `STRIPE_TEST_SECRET_KEY`; no cloud environment key and no network-policy change. Real Stripe test-mode E2E runs in CI with the Stripe CLI | Owner tap on approvals card, 12:50 UTC | B: also cloud env var + allow Stripe hosts; C: no key | Cloud sessions cannot reach api.stripe.com; payment debugging happens in CI or on the owner's device. Owner must add the key | Owner | Owner |
 | D-021 | 2026-11-26 | P2-02: test store configuration: one "Demo shipping (test only)" option per market at EUR 0.00, prices incl. VAT, NL 21% / DE 19% as labelled test configuration; not tax or legal compliance; real sales blocked until an approved policy | Owner tap on approvals card, 12:50 UTC | no tax rates; real policy now | docs/architecture/market-and-checkout-rules.md | Owner | Owner |
 | D-022 | 2026-11-26 | P2-03: Arm verification on the owner's Apple Silicon Mac via Remote Control in PROMPT-002 | Owner answer on approvals card, 12:50 UTC | wait for Oracle VM | Mac arm64 is a genuine Arm CPU but not the Oracle VM (Ampere, Linux); results say so | Owner | Owner |
+| D-023 | 2026-11-27 | Permanent token and computational efficiency policy for the CEO and all agents: optimise verified work per unit of compute, keep prompt caching on, fresh evidence for current state, stronger models for architecture/security/payments/acceptance, report only measured token figures | Owner message in the PROMPT-002 CEO thread, 00:12 UTC | none | [07-token-efficiency-policy.md](../07-token-efficiency-policy.md); routing table and final-report section N follow it | Owner | Owner |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -39,3 +40,4 @@ Owner: CEO
 - 2026-11-26 01:18 UTC: D-018 (B-002) added, CEO.
 - 2026-11-26 01:19 UTC: D-019 (standing merge permission) added; D-011 cross-referenced, CEO.
 - 2026-11-26 12:55 UTC: D-020..D-022 (PROMPT-002 P2-01..P2-03) added, CEO.
+- 2026-11-27 00:15 UTC: D-023 (token efficiency policy) added, CEO.

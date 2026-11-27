@@ -5,6 +5,8 @@ Owner: CEO
 
 Available models (Anthropic only): haiku (fast, cheap), sonnet (strong coding, mid cost), opus (high reasoning), fable (most capable, most expensive). The CEO thread runs on opus.
 
+Applied under the owner's [token and compute efficiency policy](07-token-efficiency-policy.md) (D-023).
+
 ## Routing table
 | Task | Agent kind | Model | Effort | Review |
 |---|---|---|---|---|
@@ -52,3 +54,4 @@ Headless CLI limits observed in PROMPT-001: `--allowedTools` patterns do not mat
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: added collaboration rules (§6.3) and the observed CLI permission limit.
+- 2026-11-27 PROMPT-002 CEO: link to the token efficiency policy (D-023).

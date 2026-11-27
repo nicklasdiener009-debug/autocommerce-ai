@@ -21,6 +21,7 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | 04-agent-lifecycle.md | Creation brief, execution rules, completion report, evaluation, statuses, closure |
 | 05-model-routing.md | Model / effort / tool selection, Claude Code usage, cost rules |
 | 06-project-foundation-audit.md | PROMPT-001 repository and environment audit |
+| 07-token-efficiency-policy.md | Owner's permanent token and compute efficiency policy (D-023) |
 | MIGRATION.md | Record of the PROMPT-001 migration from the project folder |
 | procedures/update-status.md | The UPDATE STATUS reconciliation procedure |
 | procedures/verification.md | Review, revision and acceptance workflow, completion gate |
@@ -46,3 +47,4 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 - 2026-11-26 PROMPT-001 CEO: authority sentence names docs/org (D-012); PROMPT-001 checklist row; index rows for 06 audit and MIGRATION.md.
 - 2026-11-26 PROMPT-001 CEO (review fixes): effective date of D-012 stated (F-05).
 - 2026-11-26 PROMPT-002 CEO: PROMPT-002 checklist row.
+- 2026-11-27 PROMPT-002 CEO: 07-token-efficiency-policy.md added (D-023).
