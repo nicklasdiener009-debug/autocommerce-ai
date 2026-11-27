@@ -22,7 +22,7 @@ Owner: CEO
 | R-011 | Free GitHub Actions minutes for private repos may run out as CI grows | L | M | Keep CI small, path filters, concurrency cancel, timeouts. Measured: Stack CI about 2 min per run (run 45732706784), CI about 15 s; free quota 2,000 min/month | CEO | OPEN |
 | R-012 | Medusa >=2.19 ships proprietary Enterprise packages gated by a licence key; a future upgrade or setting could pull in paid terms | L | M | D-017: never set MEDUSA_LICENSE_KEY or enable EE features; review release notes on each Medusa upgrade | CEO | OPEN |
 | R-013 | Medusa allows one registered customer per email across stores (spike V-11), so per-store accounts need custom work | M | M | D-016: guest checkout first; design store-scoped accounts in a later product prompt | CTO | OPEN |
-| R-014 | Arm runtime (free Oracle VM is Arm) not tested; spike V-4 partly blocked | M | M | Test the stack on Arm before the first deployment prompt | CEO | REDUCED (Linux arm64 containers on Apple M5 pass; Oracle Ampere run pending, PROMPT-002) |
+| R-014 | Arm runtime (free Oracle VM is Arm) not tested; spike V-4 partly blocked | M | M | Test the stack on Arm before the first deployment prompt | CEO | REDUCED (Linux arm64 containers on Apple M5 pass; Oracle Ampere run pending; PROMPT-003 run C ready but BLOCKED, owner chose "Not now" for the VM on 2026-11-27) |
 ## PROMPT-002 risks
 | ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
 |---|---|---|---|---|---|---|
@@ -35,7 +35,15 @@ Owner: CEO
 | R-021 | Actions secrets cannot be listed from the cloud session; key presence is owner-reported until a run proves it | M | L | E2E job prints "secret present" (never the value) | CEO | CLOSED (CI log 2026-11-26 shows "STRIPE_TEST_SECRET_KEY present: yes") |
 | R-022 | Medusa 2.23.0 enables TLS for Postgres unless the URL has localhost/127.0.0.1 or `sslmode=disable`; container-to-container URLs fail without it | M | M | `sslmode=disable` on the internal Docker network in the staging design; arm-compatibility.md section 5 | DevOps | MITIGATED |
 | R-023 | 1 moderate advisory (`ajv` ReDoS via Medusa migration CLI tooling, Dependabot alert on main) | L | L | Not reachable from request input; track through Dependabot or a Medusa update | CTO | OPEN |
-| R-024 | Rate limits are per process and the status limit shares one bucket for all storefront visitors | L | L | Valid tokens never throttled; move limits to Redis before running more than one backend instance | CTO | OPEN |
+| R-024 | Rate limits are per process and the status limit shares one bucket for all storefront visitors | L | L | PROMPT-003: shared Redis limiter (#28) and the real client IP forwarded by the storefront (#34, `TRUSTED_PROXY_HOPS=1` behind Caddy). Staging smoke step 6a still has to show that Next does not append Caddy's IP | CTO | MITIGATED |
+| R-025 | One unexplained E2E failure: "@stripe nl: cancel on Stripe keeps the cart and is never paid" (testid `checkout-cancelled` not found) on PR #31 head 0cd7dd7, which changed no storefront code; passed on d02944b and dcfb40e. Trace not readable from the sandbox | L | M | Not called a flake; rerun history is watched. If it recurs, download the Playwright trace and fix the cause | QA | OPEN |
+| R-026 | Guest email addresses persist in Medusa's notification table (`to` field) with no retention limit | M | M | Owner decision on a retention period and deletion job; no GDPR claim is made | CEO | OPEN – awaiting owner |
+| R-027 | Backups go to Backblaze B2 free 10 GB (owner P3-04, 2026-11-27); whether B2 needs a card and whether Object Lock retention is free are GUESS until checked | L | M | Check both before the first upload; until then the restore drill is isolated in the cloud only | DevOps | OPEN |
+| R-028 | Per-IP limits key IPv6 per full address, which a client can rotate inside its /64 | L | L | Only relevant once staging or production is public; key IPv6 on /64 before then | CTO | OPEN |
+| R-029 | A catalogue apply longer than the lock lease (300 s, renewed per product) could overlap a second apply if a single product stalls past the lease | L | L | GUESS: far above current feed sizes; large feeds via the CLI; reported as `lock_lost` | CTO | ACCEPTED |
+| R-030 | Storefront renders only `/demo/*.svg` images, so allow-listed remote catalogue images are stored but not shown | L | L | Storefront image allow-list in a later prompt | CTO | OPEN |
+| R-031 | Unreconciled-payment detection (backstop) can be delayed by a flood of unpaid checkout sessions: never-checked sessions drain at 50 lookups per 5 min, and past 5,000 sessions in 48 h the newest are cut off (`detection.truncated`) | L | M | The webhook and the status-route flag stay the primary paths. Later: list paid sessions from Stripe (`checkout.sessions.list`, status complete, created since) and compare them with orders, so the cost follows real payments (security review S3-06 residual) | CTO | OPEN |
+| R-032 | Test coverage is below the testing strategy's 95% target for money and order code. The HTTP integration run measured stripe-checkout 74.5/57.3, order-access 81.0/70.4 and notifications 79.3/57.3 (lines/branches %); the gaps are mostly error and fallback branches | M | M | Coverage is measured in CI since #39. Add tests for the error branches, then thresholds, before live money (PROMPT-004 prerequisite) | QA | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -45,3 +53,4 @@ Owner: CEO
 - 2026-11-26 CEO: R-006 mitigation updated for D-019.
 - 2026-11-26 PROMPT-002 CEO: R-015..R-021 added.
 - 2026-11-26 PROMPT-002 CEO (close): R-014 reduced, R-016/R-017/R-020 mitigated, R-021 closed, R-022..R-024 added.
+- 2026-11-27 PROMPT-003 CEO: R-024 mitigated; R-025..R-032 added; R-014 blocked on owner (no VM yet), R-027 now B2.

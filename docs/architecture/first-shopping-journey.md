@@ -1,4 +1,4 @@
-# First shopping journey: contracts (PROMPT-002)
+# First shopping journey: contracts (PROMPT-002, extended in PROMPT-003)
 
 Status: authoritative
 Owner: CEO
@@ -61,6 +61,8 @@ Custom route (the one checkout entry point, see section 9):
 - Creates or reuses an order-access record in the custom `order_access` module (section 9; not reachable through any store API): `cart_id`, `order_ref` (opaque, 16 random bytes base64url, used in URLs), `token_hash` (SHA-256 of a fresh 32-byte base64url token). Returns `{ checkout_url, order_ref, access_token }`. A repeat call for the same cart returns the existing open Checkout Session URL if its amount still matches, otherwise expires it and creates a new one (no duplicate payable sessions).
 - Errors: `400 { code, message }` with codes `invalid_cart`, `cart_completed`, `missing_field`, `invalid_email`, `invalid_address`, `unsupported_country`, `item_unavailable`, `no_shipping_method`; `409 { code: "payment_pending" }` when Stripe already shows the current session paid or processing (the session is never replaced then); `429 { code: "rate_limited" }` from the per-cart start throttle (default 10 per minute, `START_RATE_LIMIT`; security review B-04). No stack traces.
 
+Since PROMPT-003 start also binds the validated cart and rejects a cart that changed during start (`400 invalid_cart`), and the per-cart and per-IP limits are shared through Redis; see [checkout-hardening.md](checkout-hardening.md).
+
 The storefront stores `access_token` in an httpOnly cookie `ac_order_<order_ref>` (path `/`, 30 days) and redirects the browser to `checkout_url`.
 
 ## 6. Stripe-hosted Checkout contract
@@ -87,6 +89,8 @@ Environment (names only, values never committed): `STRIPE_TEST_SECRET_KEY` (must
 - Returns `{ state, order? }` where `state` is `pending` (no verified payment yet), `paid` (order exists and its payment is captured), `failed`, `expired`, `canceled` or `needs_attention` (Stripe shows the payment captured but no order exists `PAYMENT_UNRECONCILED_MINUTES` after the PaymentIntent was created, default 10; the route logs `payment.unreconciled` with ids only; the customer is told the payment was received and the shop will contact them; no automatic refund; code review AG6-01). `order` is present only when `paid`: `display_id`, created date, items (title, variant title, quantity, unit price, line total), subtotal, shipping total, tax total, total, currency, shipping address (name, city, country only), and the email masked as `a***@example.com`.
 - Medusa's built-in `GET /store/orders/:id` is unauthenticated in 2.23.0 (checked in `dist/api/store/orders/middlewares.js`). Add middleware so it requires an authenticated customer, which guests never have; guests use only the token route. Order IDs never appear in URLs.
 
+Since PROMPT-003 the failed-lookup limit is per real client IP (the storefront forwards it, `TRUSTED_PROXY_HOPS`), and a paid order also triggers the confirmation email ([order-notifications.md](order-notifications.md)).
+
 Storefront pages:
 - `/<locale>/checkout/return?ref=` reads the cookie token, calls the status route server-side, shows "payment being confirmed" with a polite automatic refresh (every 2 s, up to 60 s, then a manual refresh button) while `pending`, the order confirmation when `paid`, and a clear failure state otherwise. A refresh or an old URL just shows the current backend state.
 - `/<locale>/checkout/cancelled?ref=` says nothing was charged, keeps the cart, links back to the cart.
@@ -101,12 +105,16 @@ Storefront pages:
 | Piece | Path | Why |
 |---|---|---|
 | Stripe Checkout payment provider | `src/modules/stripe-checkout/` | No official Checkout Session provider (section 6) |
-| Checkout start route | `src/api/store/ac/checkout/[cart_id]/start/route.ts` | One validated entry: business validation + access token + payment session |
+| Checkout start route | `src/api/store/ac/checkout/[cart_id]/start/route.ts`, `src/api/store/ac/session-reuse.ts` (PROMPT-003 reuse checks) | One validated entry: business validation + access token + payment session |
 | Order status route | `src/api/store/ac/orders/[order_ref]/status/route.ts` | Token-guarded guest order access |
-| `order_access` module | `src/modules/order-access/` | One small table (cart_id, order_ref, token_hash, processed Stripe event IDs) the store API cannot read or write; `cart.metadata` is client-readable and client-writable, so it cannot hold the token hash |
-| Middlewares | `src/api/middlewares.ts` | Webhook signature pre-check; block guest `GET /store/orders/:id`; reject `metadata` in store cart bodies; 404 for completed carts; block store payment-collection/session creation; block store `POST /store/carts/:id/complete` so only the webhook completes carts (code review AG6-02); body validation |
-| Seed script | `src/scripts/seed-demo.ts` | Repeatable demo data |
-| Live-key guard | `medusa-config.ts` | Refuse `sk_live_` |
+| `order_access` module | `src/modules/order-access/` | Small tables (cart_id, order_ref, token_hash; since PROMPT-003 also binding_hash, bound_session_id, attention_reason; processed Stripe event IDs) the store API cannot read or write; `cart.metadata` is client-readable and client-writable, so it cannot hold the token hash |
+| Middlewares | `src/api/middlewares.ts`, `src/api/guards/` (`stripe-webhook.ts`, `store-hardening.ts`) | Webhook signature pre-check; block guest `GET /store/orders/:id`; reject `metadata` in store cart bodies; 404 for completed carts; block store payment-collection/session creation; block store `POST /store/carts/:id/complete` so only the webhook completes carts (code review AG6-02); body validation |
+| Seed script | `src/scripts/seed-demo.ts`, `src/scripts/demo-catalogue.ts` | Repeatable demo data |
+| Live-key guard and module registration | `medusa-config.ts` | Refuse `sk_live_`; registers the custom modules, the Notification Module provider and the Locking Module (Redis) |
+| Cart binding | `src/api/store/ac/cart-binding.ts`, `src/workflows/hooks/complete-cart-binding.ts` | PROMPT-003: SHA-256 binding of the validated cart to the Checkout Session, checked in the webhook guard and the `completeCartWorkflow` validate hook ([checkout-hardening.md](checkout-hardening.md)) |
+| Shared rate limiter | `src/lib/rate-limit/`, `src/api/store/ac/rate-limits.ts` | PROMPT-003: Redis fixed-window limits shared by all instances, `TRUSTED_PROXY_HOPS` client IP; the storefront forwards the customer IP from `apps/storefront/lib/medusa/client.ts` ([checkout-hardening.md](checkout-hardening.md)) |
+| Order notifications | `src/modules/notifications/`, `src/subscribers/`, `src/jobs/` | PROMPT-003: guest order confirmation email NL/DE through the Notification Module, dispatch rows with retry, unreconciled-payment alert and detection job with its `ac_payment_check` table ([order-notifications.md](order-notifications.md)) |
+| Catalogue import | `src/modules/catalogue-import/`, `src/api/admin/ac/catalogue-import/`, `src/scripts/catalogue-import.ts` | PROMPT-003: admin-only CSV/JSON import with preview, ownership key and run reports; no store route ([catalogue-import.md](catalogue-import.md)) |
 
 Anything else custom needs a CEO change to this table first.
 
@@ -122,3 +130,4 @@ Anything else custom needs a CEO change to this table first.
 - 2026-11-26 PROMPT-002 CEO: v2.1: payment_pending 409, delete refuses paid sessions, cart creation without sales_channel_id, failed-lookup rate limit (security review B-01), locale switch POST.
 - 2026-11-26 PROMPT-002 CEO: v2.2: `429 rate_limited` on start and status, update idempotency key with revision (security review B-01, B-04, B-05).
 - 2026-11-26 PROMPT-002 CEO: v2.3 after code review AG-002-06: `needs_attention` state, Stripe check before session replacement, store cart completion blocked.
+- 2026-11-27 PROMPT-003 CEO: section 9 lists cart binding, shared rate limiter, order notifications and catalogue import; pointers in sections 5 and 7; gaps AG7-19..21 from the architecture review closed.
