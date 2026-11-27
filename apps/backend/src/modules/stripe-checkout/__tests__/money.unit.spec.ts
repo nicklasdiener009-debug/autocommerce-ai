@@ -30,6 +30,20 @@ describe("toCents / fromCents (no floating point)", () => {
     }
   })
 
+  it("malformed provider amounts: objects, exponents and other types (R-032)", () => {
+    // BigNumber-like objects without raw/value fall back to toString()
+    expect(toCents({ toString: () => "12.345" } as never)).toBe(1235)
+    expect(toCents({ value: "0.5" } as never)).toBe(50)
+    expect(toCents({ raw: { value: 3 } } as never)).toBe(300)
+    expect(toCents("1.5e1")).toBe(1500)
+    for (const bad of ["1e", "1.5e+", "e5", { toString: () => "x" }]) {
+      expect(() => toCents(bad as never)).toThrow("invalid amount")
+    }
+    for (const bad of [undefined, null, true, Symbol("x")]) {
+      expect(() => toCents(bad as never)).toThrow()
+    }
+  })
+
   it.each([
     [1295, "12.95"],
     [5, "0.05"],

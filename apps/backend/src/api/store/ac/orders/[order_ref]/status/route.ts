@@ -14,7 +14,7 @@ import { maskEmail } from "../../../order-status"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
   checkLimit,
-  clientIp,
+  clientIpKey,
   sendRateLimited,
 } from "../../../../../../lib/rate-limit"
 
@@ -242,7 +242,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     // even though every customer arrives through the storefront server's IP.
     // R-024: shared in Redis, per IP and per order_ref; fail closed.
     const checks = [
-      checkLimit(statusFailIpLimiter, clientIp(req), logger),
+      checkLimit(statusFailIpLimiter, clientIpKey(req), logger),
       checkLimit(statusFailRefLimiter, String(orderRef ?? ""), logger),
     ]
     const decisions = await Promise.all(checks)

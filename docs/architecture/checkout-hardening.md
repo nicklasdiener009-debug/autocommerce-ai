@@ -120,6 +120,7 @@ Why these choices:
 Medusa 2.23 sets Express `trust proxy` to 1 for every app (`framework/dist/http/express-loader.js`). So `req.ip` is taken from `X-Forwarded-For` even when no proxy is in front, and a client can then pick its own IP and dodge per-IP limits. The limiter therefore does not use `req.ip`. It derives the client IP itself:
 - `TRUSTED_PROXY_HOPS=0` (default): the TCP peer address; `X-Forwarded-For` is ignored.
 - `TRUSTED_PROXY_HOPS=N`: the N-th address from the right of `X-Forwarded-For`; that is the address the outermost trusted proxy saw. Staging behind Caddy uses 1. If the header has fewer entries, the TCP peer is used.
+- **IPv6 counts per /64 (risk R-028).** The per-IP limiters (`start_ip`, `status_fail_ip`) count `clientIpKey(req)`: an IPv4 address as is, an IPv6 address by its /64 prefix (for example `2001:db8:1:2::/64`). A customer line or VM usually gets a whole /64 and could otherwise rotate addresses inside it to reset the limit. The catalogue import API still keys by the full address (`clientIp`); its owner can switch to `clientIpKey`.
 
 **Storefront hop (security review S3-03).** The storefront server calls the backend directly, so without help every customer would share the storefront's IP in `start_ip` and `status_fail_ip`, and one client could throttle everyone. The storefront's backend fetch helper therefore derives the customer's IP from its own incoming `X-Forwarded-For` with the same rule (`TRUSTED_PROXY_HOPS`, 1 behind Caddy). For the rate-limited `/store/ac/*` routes it sends exactly one `X-Forwarded-For` entry with that IP. It always drops any caller-supplied value, never appends. The backend, also at 1 hop, then reads the same customer IP whether a request comes through Caddy or through the storefront. Both services must only be reachable through Caddy or the internal network; a backend port reachable by clients directly would let them choose their IP.
 
@@ -129,7 +130,7 @@ The staging compose (workstream A) must set `TRUSTED_PROXY_HOPS=1` for the backe
 `rateLimit({ name, limit, windowSeconds, key, failMode })` returns a Medusa middleware. `key(req)` returns the identifier, or null to skip. The catalogue import API (AG-003-02) uses it, for example per client IP with `failMode: "closed"`, because an import is an admin action that can wait.
 
 ### 4.5 Tests
-- Unit: the window logic, `Retry-After`, client IP derivation for 0, 1 and 2 hops (including a spoofed header with 0 hops), key hashing, both fail modes with a broken Redis client.
+- Unit: the window logic, `Retry-After`, client IP derivation for 0, 1 and 2 hops (including a spoofed header with 0 hops), key hashing, both fail modes with a broken Redis client. IPv6 /64 keys (R-028). The start and status routes with a Redis that refuses connections: start fails open, failed status lookups fail closed (R-032).
 - Two processes: two separate Node processes, each with its own Redis connection, hit the same limiter concurrently. In total exactly `limit` hits are allowed, and both processes then see 429.
 - HTTP integration: the existing B-01 and B-04 tests run against the Redis limiter. A new test checks `Retry-After` and the per-ref limit.
 
@@ -149,3 +150,4 @@ Two pull requests, at the CEO's request, so the catalogue import (AG-003-02) can
 - 2026-11-27 AG-003-04: created (proposed), for CEO review in parallel with implementation.
 - 2026-11-27 AG-003-04: accepted by the CEO; `start_ip` global-ceiling note; hook path named. PR 1 (R-024) merged as PR #28.
 - 2026-11-27 AG-003-04: security review follow-ups. S3-03: the storefront forwards the customer IP (section 4.3). S3-05: start binds the snapshot that validation read and refuses if the cart changed while start ran (section 1.3).
+- 2026-11-27 AG-003-04: R-028, per-IP limits key IPv6 by /64 (section 4.3).

@@ -51,7 +51,7 @@ import {
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
 import {
   checkLimit,
-  clientIp,
+  clientIpKey,
   sendRateLimited,
 } from "../../../../../../lib/rate-limit"
 
@@ -310,7 +310,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     // B-04 / R-024: shared per-IP ceiling and per-cart throttle (each call
     // may create a Stripe Checkout Session). Both fail open if Redis is down.
     for (const [limiter, id] of [
-      [startIpLimiter, clientIp(req)],
+      [startIpLimiter, clientIpKey(req)],
       [startCartLimiter, cartId],
     ] as const) {
       const d = await checkLimit(limiter, id, logger)

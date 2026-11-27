@@ -17,7 +17,7 @@ import {
 } from "./limiter"
 import { rateLimitRedis } from "./redis"
 
-export { clientIp, trustedProxyHops } from "./client-ip"
+export { clientIp, clientIpKey, ipRateKey, trustedProxyHops } from "./client-ip"
 export {
   MemoryRateLimitStore,
   RateLimiter,
@@ -167,7 +167,7 @@ export type RateLimitMiddlewareOptions = {
 /**
  * Reusable Medusa middleware, e.g.
  * `rateLimit({ name: "catalogue_import_ip", limit: 20, failMode: "closed",
- *   key: (req) => clientIp(req) })`.
+ *   key: (req) => clientIpKey(req) })`.
  */
 export function rateLimit(opts: RateLimitMiddlewareOptions) {
   const value = (v: number | (() => number) | undefined, d: number) =>
