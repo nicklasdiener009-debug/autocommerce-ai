@@ -27,6 +27,13 @@ import {
   createStripeClient,
   stripeOptionsFromEnv,
 } from "../../../../../../modules/stripe-checkout/client"
+import type Stripe from "stripe"
+import {
+  bindingHash,
+  compareBinding,
+  loadBindingCart,
+} from "../../../cart-binding"
+import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
   MARKET_LOCALE,
@@ -52,9 +59,6 @@ import {
  * The one checkout entry point: validates the cart, creates or reuses the
  * Stripe Checkout payment session, and issues the guest order access token.
  */
-
-/** Reuse an open Checkout Session only if it stays open this much longer. */
-const REUSE_MARGIN_SECONDS = 5 * 60
 
 type Query = {
   graph: (
@@ -245,8 +249,14 @@ async function validateCart(
  * a generic error, so the start route checks itself (code review AG6-06).
  * If Stripe cannot be reached this throws, and start fails rather than
  * replacing a session nobody can prove unpaid.
+ *
+ * Returns the retrieved Checkout Sessions by id, so the reuse check (AG6-04)
+ * needs no second Stripe call.
  */
-async function assertNoPaymentInFlight(cart: any) {
+async function assertNoPaymentInFlight(
+  cart: any
+): Promise<Map<string, Stripe.Checkout.Session>> {
+  const retrieved = new Map<string, Stripe.Checkout.Session>()
   const sessions: any[] = cart.payment_collection?.payment_sessions ?? []
   const ids = sessions
     .filter((ps) => ps.provider_id === STRIPE_CHECKOUT_PROVIDER_ID)
@@ -255,7 +265,7 @@ async function assertNoPaymentInFlight(cart: any) {
       (id): id is string => typeof id === "string" && id.startsWith("cs_")
     )
   if (!ids.length) {
-    return
+    return retrieved
   }
   const stripe = createStripeClient(stripeOptionsFromEnv())
   if (!stripe) {
@@ -271,21 +281,9 @@ async function assertNoPaymentInFlight(cart: any) {
     if (paymentInFlight(cs)) {
       throw paymentPendingError()
     }
+    retrieved.set(id, cs)
   }
-}
-
-function reusableSession(cart: any, totalCents: number, orderRef: string) {
-  const sessions: any[] = cart.payment_collection?.payment_sessions ?? []
-  const nowSeconds = Math.floor(Date.now() / 1000)
-  return sessions.find(
-    (ps) =>
-      ps.provider_id === STRIPE_CHECKOUT_PROVIDER_ID &&
-      ps.status === "pending" &&
-      typeof ps.data?.checkout_url === "string" &&
-      ps.data?.order_ref === orderRef &&
-      Number(ps.data?.amount_cents) === totalCents &&
-      Number(ps.data?.expires_at) > nowSeconds + REUSE_MARGIN_SECONDS
-  )
+  return retrieved
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -326,7 +324,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           salesChannelIds
         )
         const locale = MARKET_LOCALE[regionCountry]
-        await assertNoPaymentInFlight(cart)
+        const retrieved = await assertNoPaymentInFlight(cart)
 
         // Payment collection: create it, or bring its amount in line with the
         // cart (refresh deletes stale sessions, which expires their Checkout
@@ -347,9 +345,45 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           throw new CheckoutError("invalid_cart", "Nothing to pay")
         }
 
+        // AG6-03: the validated cart, as it is now, bound to the session.
+        const currentHash = bindingHash(await loadBindingCart(query, cartId))
+
         // B-03: the token is rotated only after reuse or creation succeeded.
         const access = await orderAccess.ensureOrderRef(cartId)
-        const existing = reusableSession(cart, totalCents, access.order_ref)
+        const candidate = reuseCandidate(cart, totalCents, access.order_ref)
+        let existing: any = null
+        if (candidate) {
+          // AG6-04: Stripe must still show it open and bound to this cart,
+          // and the cart must still be what start validated (AG6-03).
+          const refusal =
+            reuseRefusal(
+              candidate,
+              retrieved.get(candidate.data.checkout_session_id),
+              {
+                totalCents,
+                orderRef: access.order_ref,
+                nowSeconds: Math.floor(Date.now() / 1000),
+              }
+            ) ??
+            (compareBinding(
+              await orderAccess.findByCart(cartId),
+              candidate.id,
+              currentHash
+            ).ok
+              ? null
+              : "binding_changed")
+          if (refusal) {
+            logger.info(
+              formatLog("checkout", "start.not_reused", {
+                order_ref: access.order_ref,
+                payment_session_id: candidate.id,
+                reason: refusal,
+              })
+            )
+          } else {
+            existing = candidate
+          }
+        }
         if (existing) {
           logger.info(
             formatLog("checkout", "start.reused", {
@@ -388,6 +422,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             "payment session has no checkout URL"
           )
         }
+        // Bound before the URL leaves the backend, so no webhook can come
+        // first. If this fails, start fails, and the unbound session can
+        // never complete an order (fail closed).
+        await orderAccess.setBinding(cartId, (session as any).id, currentHash)
         logger.info(
           formatLog("checkout", "start.created", {
             order_ref: access.order_ref,

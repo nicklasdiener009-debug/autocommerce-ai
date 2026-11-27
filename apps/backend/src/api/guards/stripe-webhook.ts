@@ -3,7 +3,7 @@ import type {
   MedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import type OrderAccessModuleService from "../../modules/order-access/service"
 import { formatLog } from "../../modules/stripe-checkout/log"
@@ -11,6 +11,7 @@ import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../store/ac/constants"
+import { flagAttention, verifyBinding } from "../store/ac/cart-binding"
 
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
@@ -35,6 +36,9 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  *    `payment.orphaned`, 200, nothing else happens;
  * 4. a paid event whose amount differs from the Medusa session amount: logs
  *    `payment.amount_mismatch`, 200, nothing else happens;
+ * 4b. a paid event whose cart no longer matches the binding stored at
+ *    checkout start (AG6-03): logs `payment.binding_mismatch`, marks the
+ *    cart needs_attention, emits `ac.payment.unreconciled`, 200, no order;
  * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
@@ -117,7 +121,7 @@ export async function stripeWebhookGuard(
       ) as unknown as Query
       const { data } = await query.graph({
         entity: "payment_session",
-        fields: ["id", "provider_id", "amount", "currency_code"],
+        fields: ["id", "provider_id", "amount", "currency_code", "data"],
         filters: { id: mapped.session_id },
       })
       const session = data[0]
@@ -131,6 +135,35 @@ export async function stripeWebhookGuard(
         toCents(session.amount) !== mapped.amount_cents
       ) {
         log("warn", "payment.amount_mismatch", fields)
+        res.status(200).json({ received: true })
+        return
+      }
+      // AG6-03: the cart must still be what checkout start validated and
+      // bound to this session; otherwise no order with the altered data.
+      const cartId = session.data?.cart_id
+      const check =
+        typeof cartId === "string"
+          ? await verifyBinding(query, orderAccess, cartId, session.id)
+          : ({ ok: false, reason: "no_record" } as const)
+      if (!check.ok) {
+        log("warn", "payment.binding_mismatch", {
+          ...fields,
+          cart_id: cartId,
+          reason: check.reason,
+          where: "webhook",
+        })
+        if (typeof cartId === "string") {
+          await flagAttention({
+            orderAccess,
+            eventBus: req.scope.resolve(Modules.EVENT_BUS, {
+              allowUnregistered: true,
+            }) as any,
+            logger,
+            cartId,
+            paymentSessionId: session.id,
+            reason: "binding_mismatch",
+          })
+        }
         res.status(200).json({ received: true })
         return
       }

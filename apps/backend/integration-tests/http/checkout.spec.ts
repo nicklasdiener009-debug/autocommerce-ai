@@ -14,6 +14,7 @@ import {
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
+import { processPaymentWorkflow } from "@medusajs/medusa/core-flows"
 
 /**
  * Integration tests for the first shopping journey backend
@@ -39,6 +40,7 @@ medusaIntegrationTestRunner({
     let seed: SeedResult
     let container: MedusaContainer
     const logs: string[] = []
+    const emitted: { name: string; data: any }[] = []
 
     const store = () => ({
       headers: { "x-publishable-api-key": seed.publishable_key },
@@ -148,11 +150,21 @@ medusaIntegrationTestRunner({
           return original(...args)
         }
       }
+      // Record emitted events (ac.payment.unreconciled, section 1.6).
+      const bus = container.resolve(Modules.EVENT_BUS) as any
+      const emit = bus.emit.bind(bus)
+      bus.emit = async (msg: any, opts?: any) => {
+        for (const m of [msg].flat()) {
+          emitted.push({ name: m?.name, data: m?.data })
+        }
+        return emit(msg, opts)
+      }
     })
 
     beforeEach(() => {
       stripe.reset()
       logs.length = 0
+      emitted.length = 0
     })
 
     describe("seed", () => {
@@ -768,6 +780,28 @@ medusaIntegrationTestRunner({
             process.env.PAYMENT_UNRECONCILED_MINUTES = previous
           }
         }
+        // Polled again: still one marker, one event (section 1.6).
+        process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+        try {
+          expect((await status(s.orderRef, s.token)).data).toEqual({
+            state: "needs_attention",
+          })
+        } finally {
+          if (previous === undefined) {
+            delete process.env.PAYMENT_UNRECONCILED_MINUTES
+          } else {
+            process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+          }
+        }
+        expect((await accessRecord(s.cartId)).attention_reason).toBe(
+          "unreconciled"
+        )
+        expect(unreconciledEvents(s.cartId)).toEqual([
+          {
+            name: "ac.payment.unreconciled",
+            data: { cart_id: s.cartId, payment_session_id: s.ps.id },
+          },
+        ])
         const line = logs.find((l) => l.includes("payment.unreconciled"))
         expect(line).toBeDefined()
         expect(line).toContain(s.cartId)
@@ -936,6 +970,318 @@ medusaIntegrationTestRunner({
         ]) {
           expect(joined).not.toContain(secretish)
         }
+      })
+    })
+
+    const unreconciledEvents = (cartId: string) =>
+      emitted.filter(
+        (e) =>
+          e.name === "ac.payment.unreconciled" && e.data?.cart_id === cartId
+      )
+
+    async function accessRecord(cartId: string) {
+      const oa = container.resolve(ORDER_ACCESS_MODULE) as any
+      const [r] = await oa.listOrderAccesses({ cart_id: cartId })
+      return r
+    }
+
+    /** Pays the current session at the fixture and delivers the webhook. */
+    async function payAndDeliver(csId: string) {
+      const session = stripe.markPaid(csId)
+      const ev = signedEvent("checkout.session.completed", session)
+      const res = await deliver(ev.payload, ev.header)
+      return { res, ev }
+    }
+
+    describe("cart binding (AG6-03)", () => {
+      it("binds the validated cart to the session at start", async () => {
+        const s = await startedCart()
+        const r = await accessRecord(s.cartId)
+        expect(r.binding_hash).toMatch(/^[0-9a-f]{64}$/)
+        expect(r.bound_session_id).toBe(s.ps.id)
+        expect(r.attention_reason).toBeNull()
+        expect(JSON.stringify(r)).not.toContain(TEST_EMAIL)
+      })
+
+      it("an email edit that keeps the total, then paying the old session: no order, needs_attention", async () => {
+        const s = await startedCart()
+        const edit = await post(`/store/carts/${s.cartId}`, {
+          email: "someone.else@example.com",
+        })
+        expect(edit.status).toBe(200)
+        // Same total, so Medusa kept the session and Stripe still has it open.
+        expect((await currentSession(s.cartId)).id).toBe(s.ps.id)
+        expect(stripe.mustGet(s.csId).status).toBe("open")
+
+        const { res } = await payAndDeliver(s.csId)
+        expect(res.status).toBe(200)
+        await new Promise((r) => setTimeout(r, 1500))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        const line = logs.find((l) => l.includes("payment.binding_mismatch"))
+        expect(line).toContain("where=webhook")
+        expect(line).toContain("reason=changed")
+        expect(line).not.toContain("someone.else")
+        expect(line).not.toContain(TEST_EMAIL)
+        expect((await accessRecord(s.cartId)).attention_reason).toBe(
+          "binding_mismatch"
+        )
+        // Immediately, without the AG6-01 threshold.
+        expect((await status(s.orderRef, s.token)).data).toEqual({
+          state: "needs_attention",
+        })
+        expect(unreconciledEvents(s.cartId)).toEqual([
+          {
+            name: "ac.payment.unreconciled",
+            data: { cart_id: s.cartId, payment_session_id: s.ps.id },
+          },
+        ])
+        // A second, different paid event for the same session (and more
+        // polls): still exactly one ac.payment.unreconciled for the email
+        // subscriber (AG-003-03).
+        const again = signedEvent(
+          "checkout.session.async_payment_succeeded",
+          stripe.mustGet(s.csId)
+        )
+        expect((await deliver(again.payload, again.header)).status).toBe(200)
+        await status(s.orderRef, s.token)
+        await new Promise((r) => setTimeout(r, 500))
+        expect(unreconciledEvents(s.cartId)).toHaveLength(1)
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        // Stripe shows it paid: no second payment can be started.
+        expect((await start(s.cartId)).status).toBe(409)
+      })
+
+      it("an address edit that keeps the total, then start again: new bound session, old one expired", async () => {
+        const s = await startedCart()
+        const moved = { ...NL_ADDRESS, address_1: "Andere Straat 9" }
+        const edit = await post(`/store/carts/${s.cartId}`, {
+          shipping_address: moved,
+          billing_address: moved,
+        })
+        expect(edit.status).toBe(200)
+        const again = await start(s.cartId)
+        expect(again.status).toBe(200)
+        expect(again.data.checkout_url).not.toBe(stripe.mustGet(s.csId).url)
+        expect(stripe.mustGet(s.csId).status).toBe("expired")
+        expect(logs.some((l) => l.includes("reason=binding_changed"))).toBe(
+          true
+        )
+        const ps = await currentSession(s.cartId)
+        expect((await accessRecord(s.cartId)).bound_session_id).toBe(ps.id)
+
+        await payAndDeliver(ps.data.checkout_session_id)
+        await waitFor(
+          async () =>
+            (await status(s.orderRef, again.data.access_token)).data.state ===
+            "paid"
+        )
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(1)
+        expect(unreconciledEvents(s.cartId)).toHaveLength(0)
+      })
+
+      it("an edit after the webhook pre-check is caught at cart completion", async () => {
+        const s = await startedCart()
+        stripe.markPaid(s.csId)
+        // As if the webhook pre-check had passed and the customer edited the
+        // email before Medusa's worker processed the event.
+        expect(
+          (
+            await post(`/store/carts/${s.cartId}`, {
+              email: "late.edit@example.com",
+            })
+          ).status
+        ).toBe(200)
+        await processPaymentWorkflow(container)
+          .run({
+            input: {
+              action: "captured",
+              data: { session_id: s.ps.id, amount: 25.9 },
+            } as any,
+            throwOnError: false,
+          })
+          .catch(() => undefined)
+        await new Promise((r) => setTimeout(r, 500))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        const line = logs.find(
+          (l) =>
+            l.includes("payment.binding_mismatch") &&
+            l.includes("where=completion")
+        )
+        expect(line).toBeDefined()
+        expect(line).not.toContain("late.edit")
+        expect((await status(s.orderRef, s.token)).data).toEqual({
+          state: "needs_attention",
+        })
+        expect(unreconciledEvents(s.cartId)).toHaveLength(1)
+      })
+
+      it("an unbound record (legacy session) fails closed", async () => {
+        const s = await startedCart()
+        const oa = container.resolve(ORDER_ACCESS_MODULE) as any
+        const r = await accessRecord(s.cartId)
+        await oa.updateOrderAccesses({
+          id: r.id,
+          binding_hash: null,
+          bound_session_id: null,
+        })
+        const { res } = await payAndDeliver(s.csId)
+        expect(res.status).toBe(200)
+        await new Promise((r2) => setTimeout(r2, 1500))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+        expect(
+          logs.some(
+            (l) =>
+              l.includes("payment.binding_mismatch") &&
+              l.includes("reason=unbound")
+          )
+        ).toBe(true)
+        expect((await status(s.orderRef, s.token)).data.state).toBe(
+          "needs_attention"
+        )
+      })
+    })
+
+    describe("session reuse re-checked with Stripe (AG6-04)", () => {
+      it("reuse asks Stripe first", async () => {
+        const s = await startedCart()
+        stripe.calls.length = 0
+        const again = await start(s.cartId)
+        expect(again.status).toBe(200)
+        expect(again.data.checkout_url).toBe(stripe.mustGet(s.csId).url)
+        expect(
+          stripe.calls.some(
+            (c) =>
+              c.method === "GET" && c.path === `/v1/checkout/sessions/${s.csId}`
+          )
+        ).toBe(true)
+        expect(
+          stripe.calls.filter(
+            (c) => c.method === "POST" && c.path === "/v1/checkout/sessions"
+          )
+        ).toHaveLength(0)
+      })
+
+      it.each([
+        [
+          "expired at Stripe",
+          (id: string) => stripe.markExpired(id),
+          "not_open",
+        ],
+        [
+          "async payment failed",
+          (id: string) => stripe.markAsyncFailed(id),
+          "not_open",
+        ],
+        [
+          "metadata no longer matches",
+          (id: string) => {
+            stripe.mustGet(id).metadata.order_ref = "x".repeat(22)
+          },
+          "metadata_mismatch",
+        ],
+      ])(
+        "%s: not reused, a new session is created",
+        async (_n, change, reason) => {
+          const s = await startedCart()
+          change(s.csId)
+          const again = await start(s.cartId)
+          expect(again.status).toBe(200)
+          expect(again.data.checkout_url).not.toBe(stripe.mustGet(s.csId).url)
+          expect(logs.some((l) => l.includes(`reason=${reason}`))).toBe(true)
+          const ps = await currentSession(s.cartId)
+          expect(ps.id).not.toBe(s.ps.id)
+          expect(stripe.mustGet(ps.data.checkout_session_id).status).toBe(
+            "open"
+          )
+          expect(stripe.mustGet(s.csId).status).not.toBe("open")
+          expect((await accessRecord(s.cartId)).bound_session_id).toBe(ps.id)
+        }
+      )
+    })
+
+    describe("delayed webhook and polling (AG6-07)", () => {
+      const poll = async (ref: string, token: string, times: number) => {
+        const states: string[] = []
+        for (let i = 0; i < times; i++) {
+          states.push((await status(ref, token)).data.state)
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        return states
+      }
+
+      it("pending while open and while the webhook is late; paid only after it; repeats change nothing", async () => {
+        const s = await startedCart()
+        // Early return: the customer opens the success URL without paying.
+        expect(await poll(s.orderRef, s.token, 3)).toEqual([
+          "pending",
+          "pending",
+          "pending",
+        ])
+        // Paid at Stripe, webhook not delivered yet: still never "paid".
+        const session = stripe.markPaid(s.csId)
+        expect(await poll(s.orderRef, s.token, 3)).toEqual([
+          "pending",
+          "pending",
+          "pending",
+        ])
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+
+        // The delayed webhook arrives; the poller sees paid within its window.
+        const ev = signedEvent("checkout.session.completed", session)
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        const t0 = Date.now()
+        let polls = 0
+        await waitFor(
+          async () => {
+            polls += 1
+            return (await status(s.orderRef, s.token)).data.state === "paid"
+          },
+          { timeoutMs: 20_000, intervalMs: 200 }
+        )
+        expect(Date.now() - t0).toBeLessThan(60_000)
+        expect(polls).toBeGreaterThanOrEqual(1)
+
+        // Repeated and second-type deliveries: acknowledged, one order.
+        const dup = await deliver(ev.payload, ev.header)
+        expect(dup.data.duplicate).toBe(true)
+        const asyncOk = signedEvent(
+          "checkout.session.async_payment_succeeded",
+          session
+        )
+        expect((await deliver(asyncOk.payload, asyncOk.header)).status).toBe(
+          200
+        )
+        await new Promise((r) => setTimeout(r, 1500))
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(1)
+        expect(await poll(s.orderRef, s.token, 3)).toEqual([
+          "paid",
+          "paid",
+          "paid",
+        ])
+        expect(unreconciledEvents(s.cartId)).toHaveLength(0)
+      })
+
+      it("a late paid-looking event never turns a failed or expired session paid", async () => {
+        const a = await startedCart()
+        stripe.markAsyncFailed(a.csId)
+        const b = await startedCart()
+        stripe.markExpired(b.csId)
+        // Signed events that claim "paid" while Stripe says otherwise:
+        // authorization re-reads Stripe, so no capture and no order.
+        for (const x of [a, b]) {
+          const fake = {
+            ...stripe.mustGet(x.csId),
+            status: "complete" as const,
+            payment_status: "paid" as const,
+          }
+          const ev = signedEvent("checkout.session.completed", fake)
+          expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        }
+        await new Promise((r) => setTimeout(r, 2500))
+        expect(await ordersForCart(container, a.cartId)).toHaveLength(0)
+        expect(await ordersForCart(container, b.cartId)).toHaveLength(0)
+        expect((await status(a.orderRef, a.token)).data.state).toBe("failed")
+        expect((await status(b.orderRef, b.token)).data.state).toBe("expired")
       })
     })
 

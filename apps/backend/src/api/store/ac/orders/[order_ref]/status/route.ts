@@ -1,5 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
 import {
@@ -9,6 +9,7 @@ import {
 import { formatLog } from "../../../../../../modules/stripe-checkout/log"
 import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../constants"
+import { flagAttention } from "../../../cart-binding"
 import { maskEmail } from "../../../order-status"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
@@ -150,7 +151,8 @@ function presentOrder(order: any) {
 async function stateWithoutOrder(
   query: Query,
   cartId: string,
-  logger: any
+  logger: any,
+  flag: (paymentSessionId: string) => Promise<unknown>
 ): Promise<State> {
   const { data } = await query.graph({
     entity: "cart",
@@ -198,6 +200,9 @@ async function stateWithoutOrder(
             checkout_session_id: checkoutSessionId,
           })
         )
+        // Marks the cart once and emits ac.payment.unreconciled once
+        // (checkout-hardening.md section 1.6), however often the page polls.
+        await flag(session.id)
         return "needs_attention"
       }
       return "pending"
@@ -262,6 +267,24 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     res.status(200).json({ state: "pending" })
     return
   }
-  const state = await stateWithoutOrder(query, cartId, logger)
+  // AG6-03: a paid session whose cart changed after start never becomes an
+  // order; a person handles it, without waiting for the AG6-01 threshold.
+  const record = await orderAccess.findByCart(cartId)
+  if (record?.attention_reason === "binding_mismatch") {
+    res.status(200).json({ state: "needs_attention" })
+    return
+  }
+  const state = await stateWithoutOrder(query, cartId, logger, (psId) =>
+    flagAttention({
+      orderAccess,
+      eventBus: req.scope.resolve(Modules.EVENT_BUS, {
+        allowUnregistered: true,
+      }) as any,
+      logger,
+      cartId,
+      paymentSessionId: psId,
+      reason: "unreconciled",
+    })
+  )
   res.status(200).json({ state })
 }
