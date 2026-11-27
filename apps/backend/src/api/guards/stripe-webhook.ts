@@ -6,12 +6,12 @@ import type {
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import type OrderAccessModuleService from "../../modules/order-access/service"
-import { formatLog } from "../../modules/stripe-checkout/log"
+import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
-import { STRIPE_CHECKOUT_PROVIDER_ID } from "../store/ac/constants"
-import { flagAttention, verifyBinding } from "../store/ac/cart-binding"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
+import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"

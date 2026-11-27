@@ -1,4 +1,4 @@
-import { formatLog } from "../stripe-checkout/log"
+import { formatLog } from "../../lib/log"
 import type { DispatchRow } from "./service"
 
 /**

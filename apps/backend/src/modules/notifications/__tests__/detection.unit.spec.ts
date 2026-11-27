@@ -4,7 +4,7 @@ import {
   DETECTION_MAX_LOOKUPS,
   detectUnreconciledPayments,
   recheckAfterSeconds,
-} from "../container"
+} from "../detection"
 
 /**
  * Detection fairness (security review S3-06, code review AG7-03) with an

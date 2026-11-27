@@ -6,9 +6,9 @@ import {
 } from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import type OrderAccessModuleService from "../../modules/order-access/service"
-import { formatLog } from "../../modules/stripe-checkout/log"
-import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../api/store/ac/constants"
-import { flagAttention, verifyBinding } from "../../api/store/ac/cart-binding"
+import { formatLog } from "../../lib/log"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
+import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 
 /**
  * AG6-03, last line (checkout-hardening.md section 1.3): right before Medusa
