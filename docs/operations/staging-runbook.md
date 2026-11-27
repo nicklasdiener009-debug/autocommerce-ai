@@ -71,7 +71,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 ### 4.2 Environment files (names only; templates in [`docs/operations/staging/`](staging/))
 | File | Consumer | Variables |
 |---|---|---|
-| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`; optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email variables come from the guest-email workstream |
+| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email variables come from the guest-email workstream |
 | `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED` |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
