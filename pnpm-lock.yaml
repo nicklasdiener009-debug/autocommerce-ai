@@ -52,6 +52,9 @@ importers:
       '@tanstack/react-query':
         specifier: 5.107.1
         version: 5.107.1(@types/react@19.3.3)(react@19.3.1)
+      ioredis:
+        specifier: 6.1.0
+        version: 6.1.0
       react-i18next:
         specifier: 18.0.1
         version: 18.0.1(@types/react@19.3.3)(i18next@27.1.1(typescript@6.0.3))(react@19.3.1)(typescript@6.0.3)

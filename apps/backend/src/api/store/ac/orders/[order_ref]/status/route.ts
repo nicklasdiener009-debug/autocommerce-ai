@@ -9,7 +9,13 @@ import {
 import { formatLog } from "../../../../../../modules/stripe-checkout/log"
 import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../constants"
-import { maskEmail, statusRateLimiter } from "../../../order-status"
+import { maskEmail } from "../../../order-status"
+import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
+import {
+  checkLimit,
+  clientIp,
+  sendRateLimited,
+} from "../../../../../../lib/rate-limit"
 
 /**
  * GET /store/ac/orders/:order_ref/status (first-shopping-journey.md section 7).
@@ -229,10 +235,18 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!cartId) {
     // B-01: only failed lookups count, so valid tokens are never throttled
     // even though every customer arrives through the storefront server's IP.
-    if (!statusRateLimiter.allow(req.ip ?? "unknown")) {
-      res
-        .status(429)
-        .json({ code: "rate_limited", message: "Too many requests" })
+    // R-024: shared in Redis, per IP and per order_ref; fail closed.
+    const checks = [
+      checkLimit(statusFailIpLimiter, clientIp(req), logger),
+      checkLimit(statusFailRefLimiter, String(orderRef ?? ""), logger),
+    ]
+    const decisions = await Promise.all(checks)
+    const refused = decisions.filter((d) => !d.allowed)
+    if (refused.length) {
+      sendRateLimited(
+        res,
+        Math.max(...refused.map((d) => (d.allowed ? 0 : d.retryAfterSeconds)))
+      )
       return
     }
     res.status(404).json(NOT_FOUND)
