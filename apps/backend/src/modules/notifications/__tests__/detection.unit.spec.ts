@@ -109,7 +109,12 @@ function world(sessions: Ps[]) {
     const p = byCs.get(csId)!
     return cs(p, p.created + MIN)
   }
+  let busyAlerts = 0
   const alert = async (_c: unknown, id: string) => {
+    if (busyAlerts > 0) {
+      busyAlerts -= 1
+      return "busy" // e.g. ensureDispatch failed on a DB blip
+    }
     if (alerts.includes(id)) {
       return "duplicate"
     }
@@ -118,7 +123,10 @@ function world(sessions: Ps[]) {
   }
   const run = (now: number) =>
     detectUnreconciledPayments(container, now, lookup, alert)
-  return { run, looked, alerts, checks }
+  const failNextAlerts = (n: number) => {
+    busyAlerts = n
+  }
+  return { run, looked, alerts, checks, failNextAlerts }
 }
 
 describe("unreconciled detection fairness", () => {
@@ -198,5 +206,26 @@ describe("unreconciled detection fairness", () => {
     expect([1, 2, 3, 4, 5, 9].map(recheckAfterSeconds)).toEqual([
       300, 600, 1200, 2400, 3600, 3600,
     ])
+  })
+
+  it("a busy alert does not mark the capture final; the next due run alerts (AG7-12)", async () => {
+    const paid: Ps = { id: "payses_paid", created: T0, paid: true }
+    const w = world([paid])
+    w.failNextAlerts(1)
+    const now = T0 + 30 * MIN
+    expect(await w.run(now)).toEqual([])
+    expect(w.alerts).toEqual([])
+    expect(w.checks.get(paid.id)).toMatchObject({
+      final: false,
+      outcome: "captured",
+    })
+    expect(await w.run(now + recheckAfterSeconds(1) * 1000)).toEqual([paid.id])
+    expect(w.checks.get(paid.id)).toMatchObject({
+      final: true,
+      outcome: "captured",
+    })
+    w.looked.length = 0
+    expect(await w.run(now + 120 * MIN)).toEqual([])
+    expect(w.looked).toEqual([])
   })
 })

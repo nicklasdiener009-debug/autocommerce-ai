@@ -298,8 +298,12 @@ export function recheckAfterSeconds(checks: number): number {
   return RECHECK_SECONDS[i]
 }
 
-/** Outcomes that cannot turn into a capture later. */
-const FINAL_OUTCOMES = new Set(["captured", "canceled", "failed", "error"])
+/**
+ * Outcomes that cannot turn into a capture later. "captured" is not listed:
+ * it becomes final only once the alert's dispatch row exists (AG7-12), so a
+ * failed enqueue is retried on the next run.
+ */
+const FINAL_OUTCOMES = new Set(["canceled", "failed", "error"])
 
 type StripeLookup = (checkoutSessionId: string) => Promise<any>
 
@@ -432,11 +436,16 @@ export async function detectUnreconciledPayments(
   const checkById = new Map(checks.map((c) => [c.id, c]))
 
   const alerted: string[] = []
-  const raise = async (id: string) => {
+  /** Returns false when the alert could not be recorded (store busy). */
+  const raise = async (id: string): Promise<boolean> => {
     const r = await alert(container, id, "job")
+    if (r === "busy") {
+      return false
+    }
     if (r !== "duplicate") {
       alerted.push(id)
     }
+    return true
   }
 
   // 1. Captures Medusa recorded: no lookup needed.
@@ -523,8 +532,10 @@ export async function detectUnreconciledPayments(
       FINAL_OUTCOMES.has(outcome),
       new Date(nowMs)
     )
-    if (outcome === "captured") {
-      await raise(ps.id)
+    if (outcome === "captured" && (await raise(ps.id))) {
+      // Only now final: the dispatch row exists, so alreadyAlerted stops
+      // repeats. If raise was busy, the session stays due for a re-check.
+      await store.recordPaymentCheck(ps.id, "captured", true, new Date(nowMs))
     }
   }
   return alerted
