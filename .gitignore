@@ -21,6 +21,8 @@ venv/
 .env
 .env.*
 !.env.example
+# Staging env files on the VM (docker-compose.staging.yml); templates are *.env.example
+*.env
 *.pem
 *.key
 secrets/
@@ -61,3 +63,7 @@ tmp/
 
 # Local Redis snapshots (redis-server started in the repo directory)
 *.rdb
+
+# Staging backup status markers on the VM (docs/operations/staging/backup.sh)
+/backup-status
+/BACKUP_FAILED

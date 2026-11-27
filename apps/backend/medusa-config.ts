@@ -1,6 +1,7 @@
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
 import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
+import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -86,6 +87,41 @@ module.exports = defineConfig({
     {
       // Guest order access and processed Stripe event IDs (section 9)
       resolve: "./src/modules/order-access",
+    },
+    {
+      // Guest order emails and operator alerts (order-notifications.md).
+      // The `email` channel goes to our provider (SMTP to Mailpit in
+      // dev/staging, noop by default); `feed` keeps Medusa's default local
+      // provider for admin feed notifications.
+      resolve: "@medusajs/medusa/notification",
+      options: {
+        providers: [
+          {
+            resolve: "./src/modules/notifications/providers/email",
+            id: "ac-email",
+            options: {
+              ...mailOptionsFromEnv(process.env),
+              channels: ["email"],
+            },
+          },
+          {
+            resolve: "@medusajs/medusa/notification-local",
+            id: "local",
+            options: {
+              name: "Local Notification Provider",
+              channels: ["feed"],
+            },
+          },
+        ],
+      },
+    },
+    {
+      // Dispatch records: idempotency, retries, delivery status
+      resolve: "./src/modules/notifications",
+    },
+    {
+      // Catalogue import run reports (docs/architecture/catalogue-import.md)
+      resolve: "./src/modules/catalogue-import",
     },
   ],
 })

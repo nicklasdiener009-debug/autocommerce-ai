@@ -1,0 +1,10 @@
+# /etc/systemd/system/autocommerce-backup-failed.service (staging VM, S3-01)
+# Runs when autocommerce-backup.service fails: a critical journal entry and a
+# marker file the deploy checks and the smoke test look for.
+[Unit]
+Description=AutoCommerce staging backup FAILED
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/bin/sh -c 'logger -p user.crit -t autocommerce-backup "staging backup FAILED, see journalctl -u autocommerce-backup"; touch /srv/autocommerce/BACKUP_FAILED'

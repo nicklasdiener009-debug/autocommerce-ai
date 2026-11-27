@@ -1,0 +1,54 @@
+# Caddy config for the PRIVATE staging stack (docker-compose.staging.yml,
+# PROMPT-003 AG-003-01). Compose publishes these listeners on the VM's
+# loopback only; the owner reaches them through an SSH tunnel, which already
+# encrypts the traffic, so Caddy serves plain HTTP here and issues no
+# certificates. A public mode (TLS, access control) needs an owner decision
+# (P3-02/P3-03) and replaces this file. See docs/operations/staging-runbook.md.
+{
+	# No admin API, no automatic HTTPS, no ACME calls.
+	admin off
+	auto_https off
+	log {
+		output stdout
+		format json
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Storefront: http://localhost:8000 through the tunnel. Next.js sets the CSP,
+# frame and permissions headers itself (apps/storefront/next.config.ts).
+:8000 {
+	import common
+	reverse_proxy storefront:8000
+}
+
+# Medusa API and admin (/app): http://localhost:9000 through the tunnel.
+# The admin still requires a Medusa login. Medusa sets its own
+# X-Frame-Options (SAMEORIGIN), so Caddy does not add a second one. Stripe
+# webhooks do not come through here; the Stripe CLI forwarder posts them on
+# the internal network.
+:9000 {
+	import common
+	reverse_proxy backend:9000
+}
+
+# Mail catcher UI (profile "mail"): http://localhost:8025 through the tunnel.
+# Returns 502 when the mail profile is not running.
+:8025 {
+	import common
+	header X-Frame-Options DENY
+	reverse_proxy mailpit:8025
+}

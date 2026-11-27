@@ -1,0 +1,14 @@
+# /etc/systemd/system/autocommerce-backup.service (staging VM, pending P3-04)
+[Unit]
+Description=AutoCommerce staging database backup (pg_dump + restic)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+OnFailure=autocommerce-backup-failed.service
+
+[Service]
+Type=oneshot
+User=deploy
+Environment=DEPLOY_DIR=/srv/autocommerce
+ExecStart=/bin/sh /srv/autocommerce/docs/operations/staging/backup.sh
+# A successful run clears the failure marker.
+ExecStartPost=/bin/rm -f /srv/autocommerce/BACKUP_FAILED

@@ -10,7 +10,7 @@ import {
   postalCodeValid,
   sameAddress,
 } from "../store/ac/validation"
-import { FixedWindowLimiter, maskEmail } from "../store/ac/order-status"
+import { maskEmail } from "../store/ac/order-status"
 
 describe("order access tokens", () => {
   it("token is 32 random bytes base64url; ref is 16 bytes", () => {
@@ -89,17 +89,5 @@ describe("status helpers", () => {
     expect(maskEmail("guest.tester@example.com")).toBe("g***@example.com")
     expect(maskEmail(null)).toBeNull()
     expect(maskEmail("nope")).toBeNull()
-  })
-  it("fixed-window limiter", () => {
-    let now = 0
-    const l = new FixedWindowLimiter(2, 1000, () => now)
-    expect([l.allow("a"), l.allow("a"), l.allow("a"), l.allow("b")]).toEqual([
-      true,
-      true,
-      false,
-      true,
-    ])
-    now = 1000
-    expect(l.allow("a")).toBe(true)
   })
 })

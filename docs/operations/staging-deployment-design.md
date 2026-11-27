@@ -3,6 +3,8 @@
 Status: proposed
 Owner: DevOps (AG-002-04)
 
+> **PROMPT-003 update (2026-11-27):** staging is planned as **private** (no public ports, SSH tunnel, Stripe CLI forwarder; owner decision P3-02 pending). The operational source of truth is now the [staging runbook](staging-runbook.md); the compose file implements the private model. Sections 2, 5 and 10 below describe the later **public** mode (domain, TLS, ports 80/443), which needs its own owner decision.
+
 Design for the first staging environment: one Oracle Cloud Infrastructure (OCI) Always Free Ampere A1 VM running the approved stack ([ADR-0001](../architecture/adr/ADR-0001-technology-stack.md), [ADR-0002](../architecture/adr/ADR-0002-architecture-style.md)) in Docker Compose. **Design only.** No VM exists, nothing is deployed, nothing is publicly exposed. The deployment itself is a later prompt and needs owner approval. The compose file [`docker-compose.staging.yml`](../../docker-compose.staging.yml) and the images built by [`apps/backend/Dockerfile`](../../apps/backend/Dockerfile) and [`apps/storefront/Dockerfile`](../../apps/storefront/Dockerfile) are the matching artefacts. Arm evidence: [arm-compatibility.md](arm-compatibility.md). Diagnosis: [troubleshooting.md](troubleshooting.md).
 
 ## 1. Free limits (verified from Oracle's own docs)
@@ -87,8 +89,8 @@ Idle reclamation risk: a quiet staging VM can fall below all three 20 % threshol
 - Staging uses Stripe TEST mode only (contract principle 4). A separate webhook endpoint secret is created in the Stripe dashboard for the staging URL.
 
 ## 7. Persistence and backups (R2, D-014)
-- Named volumes: `postgres-data`, `redis-data` (AOF), `caddy-data` (certificates), `caddy-config`.
-- Daily logical backup at 03:00 Europe/Amsterdam: `pg_dump -Fc` from the postgres container, compressed, encrypted before upload, uploaded to a private Cloudflare R2 bucket (S3-compatible) with a lifecycle rule: keep 14 daily and 8 weekly. Tool choice for encryption and upload (for example `rclone` with its crypt backend, or the AWS CLI with `gpg`) is a new tool and needs a CEO decision in the deployment prompt; all candidates are free and open source. R2 free tier size (GUESS: 10 GB-month storage, no egress fees) to be verified from Cloudflare's docs then.
+- Named volumes: `postgres-data`, `redis-data` (AOF). In the private mode Caddy keeps no state (tmpfs); a public mode adds `caddy-data` (certificates) and `caddy-config`.
+- Implemented in PROMPT-003 with restic (runbook section 9), provider pending P3-04. Original plan: daily logical backup at 03:00 Europe/Amsterdam: `pg_dump -Fc` from the postgres container, compressed, encrypted before upload, uploaded to a private Cloudflare R2 bucket (S3-compatible) with a lifecycle rule: keep 14 daily and 8 weekly. Tool choice for encryption and upload (for example `rclone` with its crypt backend, or the AWS CLI with `gpg`) is a new tool and needs a CEO decision in the deployment prompt; all candidates are free and open source. R2 free tier size (GUESS: 10 GB-month storage, no egress fees) to be verified from Cloudflare's docs then.
 - Redis is not backed up off-site: it holds events, workflow state and locks, which are rebuildable; carts and orders live in Postgres.
 - Restore drill before go-live and monthly: restore the latest dump into a throwaway Postgres container, run `medusa db:migrate` against it and count products and orders. A backup that has never been restored counts as missing.
 - OCI boot volume backups (five free) as a second layer before risky changes (OS upgrades).
@@ -134,7 +136,7 @@ For the later deployment prompt. Every item needs evidence (command output or li
 - [ ] VM hardened (section 10): SSH key only, `ufw`, security list, unattended upgrades
 - [ ] Docker Engine and Compose v2 installed from Docker's apt repository; versions recorded
 - [ ] Image digests (pinned 2026-11-26) still current or deliberately updated
-- [ ] `staging.env`, `storefront.env`, `secrets/postgres_password`, `secrets/redis_password` created on the VM with `chmod 600`; variable names checked against section 6; `storefront.env` holds only its three variables; no live Stripe key
+- [ ] `staging.env`, `storefront.env`, `secrets/postgres_password`, `secrets/redis_password` created on the VM with `chmod 600`; variable names checked against section 6; `storefront.env` holds only its four variables (runbook 4.2); no live Stripe key
 - [ ] Stripe TEST webhook endpoint for the staging URL created by the owner; `STRIPE_WEBHOOK_SECRET` set
 - [ ] Caddyfile with admin restriction and security headers; certificates issued
 - [ ] Migrations and demo seed run; publishable key recorded (public value)
@@ -150,4 +152,5 @@ For the later deployment prompt. Every item needs evidence (command output or li
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04). Design only, nothing deployed.
 - 2026-11-26 PROMPT-002 AG-002-04: arm64 idle memory and the `sslmode=disable` requirement added.
 - 2026-11-26 PROMPT-002 AG-002-04: security review D-01 (separate `storefront.env`), D-02 (digest pins), D-03 (Redis password) applied.
+- 2026-11-27 PROMPT-003 AG-003-01: private access model; operations moved to [staging-runbook.md](staging-runbook.md); compose hardened (internal networks, loopback-only Caddy, non-root Caddy/forwarder/mail catcher, `no-new-privileges`, `cap_drop`, Stripe CLI forwarder, Mailpit, restic backups).
 - 2026-11-26 PROMPT-002 AG-002-04: security re-review D-04 (Redis ran as root, password visible in ps) fixed: password via private config file, official entrypoint drops to the redis user.

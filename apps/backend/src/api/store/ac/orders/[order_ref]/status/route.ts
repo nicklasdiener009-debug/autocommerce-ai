@@ -1,5 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
 import {
@@ -9,7 +9,14 @@ import {
 import { formatLog } from "../../../../../../modules/stripe-checkout/log"
 import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../constants"
-import { maskEmail, statusRateLimiter } from "../../../order-status"
+import { flagAttention } from "../../../cart-binding"
+import { maskEmail } from "../../../order-status"
+import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
+import {
+  checkLimit,
+  clientIp,
+  sendRateLimited,
+} from "../../../../../../lib/rate-limit"
 
 /**
  * GET /store/ac/orders/:order_ref/status (first-shopping-journey.md section 7).
@@ -144,7 +151,8 @@ function presentOrder(order: any) {
 async function stateWithoutOrder(
   query: Query,
   cartId: string,
-  logger: any
+  logger: any,
+  flag: (paymentSessionId: string) => Promise<unknown>
 ): Promise<State> {
   const { data } = await query.graph({
     entity: "cart",
@@ -192,6 +200,9 @@ async function stateWithoutOrder(
             checkout_session_id: checkoutSessionId,
           })
         )
+        // Marks the cart once and emits ac.payment.unreconciled once
+        // (checkout-hardening.md section 1.6), however often the page polls.
+        await flag(session.id)
         return "needs_attention"
       }
       return "pending"
@@ -229,10 +240,18 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!cartId) {
     // B-01: only failed lookups count, so valid tokens are never throttled
     // even though every customer arrives through the storefront server's IP.
-    if (!statusRateLimiter.allow(req.ip ?? "unknown")) {
-      res
-        .status(429)
-        .json({ code: "rate_limited", message: "Too many requests" })
+    // R-024: shared in Redis, per IP and per order_ref; fail closed.
+    const checks = [
+      checkLimit(statusFailIpLimiter, clientIp(req), logger),
+      checkLimit(statusFailRefLimiter, String(orderRef ?? ""), logger),
+    ]
+    const decisions = await Promise.all(checks)
+    const refused = decisions.filter((d) => !d.allowed)
+    if (refused.length) {
+      sendRateLimited(
+        res,
+        Math.max(...refused.map((d) => (d.allowed ? 0 : d.retryAfterSeconds)))
+      )
       return
     }
     res.status(404).json(NOT_FOUND)
@@ -248,6 +267,24 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     res.status(200).json({ state: "pending" })
     return
   }
-  const state = await stateWithoutOrder(query, cartId, logger)
+  // AG6-03: a paid session whose cart changed after start never becomes an
+  // order; a person handles it, without waiting for the AG6-01 threshold.
+  const record = await orderAccess.findByCart(cartId)
+  if (record?.attention_reason === "binding_mismatch") {
+    res.status(200).json({ state: "needs_attention" })
+    return
+  }
+  const state = await stateWithoutOrder(query, cartId, logger, (psId) =>
+    flagAttention({
+      orderAccess,
+      eventBus: req.scope.resolve(Modules.EVENT_BUS, {
+        allowUnregistered: true,
+      }) as any,
+      logger,
+      cartId,
+      paymentSessionId: psId,
+      reason: "unreconciled",
+    })
+  )
   res.status(200).json({ state })
 }

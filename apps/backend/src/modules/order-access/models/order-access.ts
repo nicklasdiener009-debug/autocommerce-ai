@@ -13,6 +13,15 @@ const OrderAccess = model
     order_ref: model.text(),
     /** SHA-256 (hex) of the current 32-byte access token. */
     token_hash: model.text(),
+    /**
+     * SHA-256 (hex) of the validated cart at checkout start (AG6-03,
+     * checkout-hardening.md section 1). Holds no readable personal data.
+     */
+    binding_hash: model.text().nullable(),
+    /** Medusa payment session the binding belongs to. */
+    bound_session_id: model.text().nullable(),
+    /** `binding_mismatch` or `unreconciled` once a person must look (else null). */
+    attention_reason: model.text().nullable(),
   })
   .indexes([
     { on: ["cart_id"], unique: true, where: "deleted_at IS NULL" },

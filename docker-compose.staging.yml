@@ -1,42 +1,86 @@
-# STAGING DESIGN ARTEFACT, NOT DEPLOYED (T-002-04). See
-# docs/operations/staging-deployment-design.md. Target: one Oracle Cloud
-# Always Free Ampere A1 VM (linux/arm64). Only Caddy publishes ports; every
-# other service is reachable only on the internal Docker network.
-# Backend secrets come from ./staging.env, storefront settings from
-# ./storefront.env (least privilege: the storefront never sees backend
-# secrets), passwords from ./secrets/*. All chmod 600 on the VM, never
-# committed; variable names are listed in the design doc. DATABASE_URL must end in
-# ?sslmode=disable (internal Postgres without TLS; Medusa enables TLS for any
-# host other than localhost). REDIS_URL carries the Redis password:
-# redis://:<password>@redis:6379. Images are pinned by digest (multi-arch index).
+# PRIVATE STAGING STACK (PROMPT-003 AG-003-01). NOT DEPLOYED until the owner
+# approves P3-01..P3-05 and the CEO confirms. Runbook:
+# docs/operations/staging-runbook.md. Design: docs/operations/staging-deployment-design.md.
+# Target: one Oracle Cloud Always Free Ampere A1 VM (linux/arm64).
+#
+# Access model "private" (P3-02 recommendation): NOTHING listens on a public
+# interface. Caddy publishes three ports on the VM's loopback only
+# (127.0.0.1:8000 shop, :9000 API + admin, :8025 mail catcher); the owner
+# reaches them through an SSH tunnel. Stripe TEST webhooks arrive through the
+# outbound-only Stripe CLI forwarder (profile "stripe"), so no inbound route.
+#
+# Networks: "data" (Postgres, Redis), "app" (Caddy, apps, mail catcher UI)
+# and "mail" (backend, worker, Mailpit SMTP) are internal: no internet. Only
+# Caddy (to publish), backend, worker and the Stripe forwarder join "egress"
+# for outbound HTTPS (api.stripe.com). Egress is not filtered (accepted for
+# staging, security review S3-09: see the runbook, section 2).
+#
+# Files on the VM, chmod 600, never committed (names in the runbook, examples
+# in docs/operations/staging/): ./staging.env (backend + worker),
+# ./storefront.env (storefront only), ./stripe-cli.env (forwarder only),
+# ./secrets/postgres_password, ./secrets/redis_password.
+# DATABASE_URL must end in ?sslmode=disable (internal Postgres without TLS).
+# REDIS_URL carries the Redis password: redis://:<password>@redis:6379.
+# Images are pinned by multi-arch index digest (linux/amd64 + linux/arm64).
 name: autocommerce-staging
 
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+# Hardening shared by the application containers (non-root images).
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  pids_limit: 512
+
 x-backend: &backend
+  <<: *hardened
   image: ${BACKEND_IMAGE:-autocommerce-backend:staging}
   env_file: ./staging.env
   restart: unless-stopped
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
-  networks: [internal]
-  logging: &logging
-    driver: json-file
-    options: { max-size: "10m", max-file: "5" }
+  networks: [data, app, mail, egress]
+  logging: *logging
 
 services:
   caddy:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
+    # Loopback only. Never change these to 0.0.0.0 without an owner decision
+    # (P3-02); Docker-published ports bypass ufw.
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:8025:8025"
+    # Non-root. In the private mode Caddy issues no certificates and keeps no
+    # state, so /data and /config are tmpfs. A public mode with TLS adds
+    # named volumes for certificates (owner decision P3-02/P3-03).
+    user: "65534:65534"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    depends_on: [backend, storefront]
-    networks: [internal]
+      - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+    depends_on:
+      backend: { condition: service_healthy }
+      storefront: { condition: service_healthy }
+    networks: [app, egress]
+    # Ports are above 1024, so Caddy needs no capabilities.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      [
+        "/tmp",
+        "/data:uid=65534,gid=65534,mode=0700",
+        "/config:uid=65534,gid=65534,mode=0700",
+      ]
+    healthcheck:
+      test:
+        ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     mem_limit: 128m
     logging: *logging
 
@@ -51,19 +95,25 @@ services:
     environment:
       MEDUSA_WORKER_MODE: worker
       DISABLE_MEDUSA_ADMIN: "true"
-    # Worker mode serves no store/admin routes but still answers /health
-    # (checked 2026-11-26 on amd64: /health 200, /store/regions 404), so the
-    # image health check stays valid.
+    # Worker mode serves no store/admin routes but still answers /health,
+    # so the image health check stays valid. No HTTP route reaches it.
+    # Subscribers and scheduled jobs (order emails, retries, unreconciled-
+    # payment alerts) run here, so it joins "mail" to reach Mailpit (S3-04).
+    networks: [data, mail, egress]
     mem_limit: 1536m
 
   storefront:
+    <<: *hardened
     image: ${STOREFRONT_IMAGE:-autocommerce-storefront:staging}
-    # Only NEXT_PUBLIC_MEDUSA_BACKEND_URL, NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY
-    # and NEXT_TELEMETRY_DISABLED. Never the backend's staging.env.
+    # Only NEXT_PUBLIC_MEDUSA_BACKEND_URL (http://backend:9000, server side),
+    # NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY, NEXT_TELEMETRY_DISABLED and
+    # TRUSTED_PROXY_HOPS=1 (Caddy is the one proxy hop).
+    # Never the backend's staging.env.
     env_file: ./storefront.env
     restart: unless-stopped
-    depends_on: [backend]
-    networks: [internal]
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [app]
     mem_limit: 1g
     logging: *logging
 
@@ -74,6 +124,8 @@ services:
       POSTGRES_USER: autocommerce
       POSTGRES_DB: autocommerce
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    command:
+      ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=50"]
     secrets: [postgres_password]
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -82,7 +134,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    networks: [internal]
+    networks: [data]
+    # The entrypoint starts as root and drops to the postgres user.
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 2g
     shm_size: 256m
     logging: *logging
@@ -90,10 +144,10 @@ services:
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
-    # D-03/D-04: the password comes from a Compose secret and is written to a
-    # private config file (mode 600, owner redis), so it never appears in
-    # compose, an image or `ps`. The official docker-entrypoint.sh still runs
-    # and drops privileges, so redis-server runs as the redis user, not root.
+    # The password comes from a Compose secret and is written to a private
+    # config file (mode 600, owner redis), so it never appears in compose, an
+    # image or `ps`. The official docker-entrypoint.sh still runs and drops
+    # privileges, so redis-server runs as the redis user, not root.
     entrypoint: ["sh", "-c"]
     command:
       - >-
@@ -115,8 +169,56 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    networks: [internal]
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
+    logging: *logging
+
+  # Stripe TEST webhook forwarder (profile "stripe"). Outbound only: it opens
+  # a session to Stripe and posts events to the backend's webhook route on
+  # the internal network. Refuses anything but a TEST key.
+  stripe-cli:
+    <<: *hardened
+    profiles: [stripe]
+    image: stripe/stripe-cli:v1.55.15@sha256:2f6ee3ee0c32ca496a92f3afef355d33db6424440c3929ad231baf715ec53cd6
+    user: "65534:65534"
+    env_file: ./stripe-cli.env
+    environment:
+      HOME: /tmp
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        case "$$STRIPE_API_KEY" in sk_test_*|rk_test_*) ;;
+        *) echo "stripe-cli: refusing a non-TEST Stripe key" >&2; exit 1;; esac &&
+        exec stripe listen --skip-update
+        --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired
+        --forward-to http://backend:9000/hooks/payment/stripe-checkout_stripe-checkout
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [app, egress]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
+    logging: *logging
+
+  # Staging mail catcher (profile "mail", pending owner decision P3-05).
+  # Accepts SMTP on mailpit:1025 from the mail network and keeps mail in
+  # memory; it has no internet access, so nothing is ever delivered.
+  mailpit:
+    <<: *hardened
+    profiles: [mail]
+    image: axllent/mailpit:v1.29@sha256:757f22b56c1da03570afdb3d259effe5091018008a81bbedc8158cee7e16fdbc
+    user: "65534:65534"
+    environment:
+      MP_MAX_MESSAGES: "500"
+      MP_DISABLE_VERSION_CHECK: "true"
+    restart: unless-stopped
+    # SMTP from backend and worker on "mail"; the UI via Caddy on "app".
+    networks: [app, mail]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
     logging: *logging
 
 secrets:
@@ -126,10 +228,11 @@ secrets:
     file: ./secrets/redis_password
 
 networks:
-  internal: {}
+  data: { internal: true }
+  app: { internal: true }
+  mail: { internal: true }
+  egress: {}
 
 volumes:
   postgres-data:
   redis-data:
-  caddy-data:
-  caddy-config:
