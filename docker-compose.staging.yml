@@ -9,9 +9,11 @@
 # reaches them through an SSH tunnel. Stripe TEST webhooks arrive through the
 # outbound-only Stripe CLI forwarder (profile "stripe"), so no inbound route.
 #
-# Networks: "data" (Postgres, Redis) and "app" (Caddy, apps, mail catcher)
-# are internal: no internet. Only Caddy (to publish), backend, worker and the
-# Stripe forwarder join "egress" for outbound HTTPS (api.stripe.com).
+# Networks: "data" (Postgres, Redis), "app" (Caddy, apps, mail catcher UI)
+# and "mail" (backend, worker, Mailpit SMTP) are internal: no internet. Only
+# Caddy (to publish), backend, worker and the Stripe forwarder join "egress"
+# for outbound HTTPS (api.stripe.com). Egress is not filtered (accepted for
+# staging, security review S3-09: see the runbook, section 2).
 #
 # Files on the VM, chmod 600, never committed (names in the runbook, examples
 # in docs/operations/staging/): ./staging.env (backend + worker),
@@ -40,7 +42,7 @@ x-backend: &backend
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
-  networks: [data, app, egress]
+  networks: [data, app, mail, egress]
   logging: *logging
 
 services:
@@ -95,7 +97,9 @@ services:
       DISABLE_MEDUSA_ADMIN: "true"
     # Worker mode serves no store/admin routes but still answers /health,
     # so the image health check stays valid. No HTTP route reaches it.
-    networks: [data, egress]
+    # Subscribers and scheduled jobs (order emails, retries, unreconciled-
+    # payment alerts) run here, so it joins "mail" to reach Mailpit (S3-04).
+    networks: [data, mail, egress]
     mem_limit: 1536m
 
   storefront:
@@ -198,7 +202,7 @@ services:
     logging: *logging
 
   # Staging mail catcher (profile "mail", pending owner decision P3-05).
-  # Accepts SMTP on mailpit:1025 from the app network and keeps mail in
+  # Accepts SMTP on mailpit:1025 from the mail network and keeps mail in
   # memory; it has no internet access, so nothing is ever delivered.
   mailpit:
     <<: *hardened
@@ -209,7 +213,8 @@ services:
       MP_MAX_MESSAGES: "500"
       MP_DISABLE_VERSION_CHECK: "true"
     restart: unless-stopped
-    networks: [app]
+    # SMTP from backend and worker on "mail"; the UI via Caddy on "app".
+    networks: [app, mail]
     read_only: true
     tmpfs: [/tmp]
     mem_limit: 128m
@@ -224,6 +229,7 @@ secrets:
 networks:
   data: { internal: true }
   app: { internal: true }
+  mail: { internal: true }
   egress: {}
 
 volumes:

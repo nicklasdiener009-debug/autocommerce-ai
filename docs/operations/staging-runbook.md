@@ -38,6 +38,8 @@ Nothing here is assumed. "Owner" means the owner must create, provide or confirm
 
 Recommendation (a): nothing listens on a public interface, nothing new to sign up for, no domain. Caddy publishes `127.0.0.1:8000` (shop), `127.0.0.1:9000` (Store API + Medusa admin at `/app`, which still needs a Medusa login) and `127.0.0.1:8025` (mail catcher) on the VM's loopback only. The owner's browser uses `http://localhost:8000`, the same origins as local development, so CORS and Stripe return URLs need no change. Webhooks: the `stripe-cli` service runs `stripe listen` and posts signed events to `backend:9000/hooks/payment/stripe-checkout_stripe-checkout` on the internal network; the backend still verifies every signature. Moving to (c) later replaces `Caddyfile.staging` and the `ports:` lines, nothing else.
 
+Outbound traffic (security review S3-09, **accepted for staging**): backend, worker, Caddy and the Stripe forwarder join the `egress` network, whose outbound internet is not filtered. Today nothing fetches a user-supplied URL (catalogue import stores image URLs and never downloads them), so there is no SSRF sink. Any future server-side fetch (image download, supplier feed URL) needs, before it ships, an egress allow-list (forward proxy) and a block on the OCI metadata address `169.254.169.254`. Postgres, Redis, storefront and Mailpit have no internet at all.
+
 ## 3. VM preparation (owner + Claude via Remote Control)
 Access path: a Remote Control session on the owner's Mac runs `ssh deploy@<vm-ip> '<command>'`. Claude never holds the SSH key, the Stripe key or any password; steps marked **owner terminal** are typed by the owner in their own terminal, not through Remote Control.
 
@@ -137,7 +139,12 @@ case "$WHSEC" in whsec_*) printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$WHSEC" >> stagin
 docker compose -f docker-compose.staging.yml --profile stripe --profile mail up -d --wait
 docker compose -f docker-compose.staging.yml --profile stripe --profile mail ps
 ```
-The `mail` profile runs only after P3-05 is approved. Admin user (**owner terminal**, so the password stays with the owner): `docker compose -f docker-compose.staging.yml run --rm backend npx --no-install medusa user -e <owner email> -p <password>`.
+The `mail` profile runs only after P3-05 is approved. Admin user (security review S3-08: no password on any command line): create an **invite**, then set the password in the browser through the tunnel. In the **owner terminal**, so the email and token stay with the owner:
+```
+ssh -t deploy@<vm-ip> 'cd /srv/autocommerce && read -r -p "Admin email: " e &&
+  docker compose run --rm backend npx --no-install medusa user -e "$e" --invite'
+```
+Open the printed invite link with `http://localhost:9000` as the host (for example `http://localhost:9000/app/invite?token=...`) while the tunnel (4.10) runs, and choose the password there. The token is single-use; don't paste it into chat or tickets.
 
 ### 4.10 Use it (owner)
 ```
@@ -152,8 +159,9 @@ curl -s -H "x-publishable-api-key: $PK" localhost:9000/store/regions   # Nederla
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/nl      # 200
 docker compose -f docker-compose.staging.yml --profile stripe --profile mail ps   # all healthy
 docker compose -f docker-compose.staging.yml logs --tail 20 stripe-cli            # "Ready!"
+ls BACKUP_FAILED 2>/dev/null && echo "LAST BACKUP FAILED"; cat backup-status       # ok <time> ...
 ```
-Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), and a declined card (`4000 0000 0000 0002`) that must never become paid.
+Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), and a declined card (`4000 0000 0000 0002`) that must never become paid. With the `mail` profile: the order confirmation, and any operator alert, appear in Mailpit (`http://localhost:8025`). Both are sent by the worker (S3-04).
 
 ## 6. Update procedure
 1. `git fetch && git checkout <new-sha>`; note whether the release contains migrations (`git diff --stat <old>..<new> -- apps/backend/src/**/migrations`).
@@ -172,14 +180,34 @@ Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), an
 Always: backup first, migrate with the image of the release being deployed, never on container start, never two migrations at once. A failed migration stops the update: fix forward in a new release or roll back (section 7).
 
 ## 9. Backup procedure (pending P3-04)
-- Tool: `pg_dump -Fc` streamed into [restic](https://restic.net) 0.18.1 (BSD-2, free, pinned image), which encrypts on the VM before upload and deduplicates. Works with any S3-compatible bucket (Backblaze B2, Cloudflare R2, OCI Object Storage). Script: [`staging/backup.sh`](staging/backup.sh); retention 14 daily, 8 weekly; ends with `restic check` on a 5 % data sample.
-- Install the nightly timer (03:00 Europe/Amsterdam): copy [`staging/autocommerce-backup.service`](staging/autocommerce-backup.service) and [`staging/autocommerce-backup.timer`](staging/autocommerce-backup.timer) to `/etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now autocommerce-backup.timer`. Check: `systemctl list-timers autocommerce-backup.timer`, `journalctl -u autocommerce-backup`.
+- Tool: `pg_dump -Fc` and [restic](https://restic.net) 0.18.1 (BSD-2, free, pinned image), which encrypts on the VM before upload and deduplicates. Works with any S3-compatible bucket (Backblaze B2, Cloudflare R2, OCI Object Storage).
+- **What the VM script does** ([`staging/backup.sh`](staging/backup.sh), security review S3-01). Every step stops the run with `BACKUP FAILED: ...`, a journal error and a `failed` line in `/srv/autocommerce/backup-status`:
+  1. It dumps to a private directory on `/dev/shm`, which is RAM, so the plaintext dump never touches disk. `pg_dump`'s own exit status is checked; no pipeline can hide a failure.
+  2. It rejects a dump under `BACKUP_MIN_BYTES` (default 100000) or with fewer than `BACKUP_MIN_TABLES` (default 100) table-data entries in `pg_restore --list`. The seeded staging database has about 150 tables.
+  3. It runs `restic backup` from that file, then deletes the file.
+  4. It runs `restic check` on a 5 % data sample.
+
+  The script never runs `init`, `forget` or `prune`. GUESS: the dump must fit in `/dev/shm` (half of the RAM by default, about 6 GB); staging is far below that.
+- **Failure alert:** [`staging/autocommerce-backup.service`](staging/autocommerce-backup.service) has `OnFailure=` [`autocommerce-backup-failed.service`](staging/autocommerce-backup-failed.service), which writes a critical journal entry and creates `/srv/autocommerce/BACKUP_FAILED`. The next successful run removes the marker. The smoke test (section 5) and every Remote Control session check for it: `ls /srv/autocommerce/BACKUP_FAILED; cat /srv/autocommerce/backup-status`. External alerting comes with the uptime-check decision (design section 8).
+- **Key scope and immutability (security review S3-02; the owner sets this up with P3-04):**
+  - Two keys. The VM key is limited to the one bucket. The admin key lives only on the owner's Mac, in `backup-admin.env` (same variable names, `chmod 600`, never copied to the VM).
+  - restic must be able to delete its own lock files on every run. A strictly write-only key therefore makes `restic backup` retry the lock removal over and over (restic forum, 2023). Protection comes from a bucket retention lock, not from the key alone.
+  - **Cloudflare R2:** a bucket lock rule ("Bucket locks prevent the deletion and overwriting of objects ... for a specified period", [Cloudflare docs](https://developers.cloudflare.com/r2/buckets/bucket-locks/), read 2026-11-27). Set 30 days on the prefixes `data/`, `snapshots/`, `keys/` and `config`, not on `locks/` or `index/`, which restic rewrites. Use the dashboard (Settings > Bucket lock rules) or `wrangler r2 bucket lock add`. The page names no plan restriction; that it works on the free plan is a GUESS until the owner sees it in the dashboard. A lost `index/` is rebuilt with `restic repair index`.
+  - **Backblaze B2 or OCI:** use the provider's equivalent object lock or retention rule. GUESS, check at setup.
+  - **Result:** someone who takes over the VM can add junk but cannot delete or overwrite a backup younger than 30 days.
+- **Owner steps from the Mac** ([`staging/prune-from-mac.sh`](staging/prune-from-mac.sh), Docker on the Mac, admin key):
+  - Once, before the VM's first backup: `sh prune-from-mac.sh init`.
+  - Monthly: `sh prune-from-mac.sh prune`. It runs `unlock`, then `forget --keep-within 35d --keep-weekly 8 --prune`, then `check`. Keeping 35 days means it never asks to delete anything still inside the 30-day lock. GUESS: prune rewrites `index/` files, which the lock rule deliberately leaves out. Verify this in the first prune.
+- **Install the nightly timer** (03:00 Europe/Amsterdam):
+  - Copy [`staging/autocommerce-backup.service`](staging/autocommerce-backup.service), [`staging/autocommerce-backup-failed.service`](staging/autocommerce-backup-failed.service) and [`staging/autocommerce-backup.timer`](staging/autocommerce-backup.timer) to `/etc/systemd/system/`.
+  - Then run `sudo systemctl daemon-reload && sudo systemctl enable --now autocommerce-backup.timer`.
+  - Check with `systemctl list-timers autocommerce-backup.timer` and `journalctl -u autocommerce-backup`.
 - `RESTIC_PASSWORD` is the only way to read the backups: the owner keeps a copy in their password manager.
 - Redis is not backed up off-site (events, locks, workflow state; rebuildable). Carts and orders live in Postgres.
 - OCI boot volume backups (five free) before OS upgrades, as a second layer.
 
 ## 10. Restore procedure
-- **Drill (monthly, and before go-live of anything real):** `sh docs/operations/staging/restore-drill.sh [snapshot]` restores into a throwaway Postgres container with no network and prints product and order counts. Compare with the live counts. A backup that was never restored counts as missing.
+- **Drill (monthly, and before go-live of anything real):** `sh docs/operations/staging/restore-drill.sh [snapshot]` restores into a throwaway Postgres container with no network and **fails** unless `pg_restore` succeeds, at least `DRILL_MIN_TABLES` (default 100) tables come back and at least one product exists. It prints table, product and order counts. Compare them with the live counts. A backup that was never restored counts as missing.
 - **Real restore** (data loss, failed migration): `restic snapshots` to pick one; stop `backend worker storefront stripe-cli`; `docker compose -f docker-compose.staging.yml exec -T postgres dropdb -U autocommerce autocommerce`, then `... exec -T postgres createdb -U autocommerce autocommerce`; then stream the dump in with the same restic container as `restore-drill.sh` (`docker run --rm -i --env-file ./backup.env restic/restic:0.18.1@sha256:... dump <snapshot> autocommerce.dump | docker compose -f docker-compose.staging.yml exec -T postgres pg_restore -U autocommerce -d autocommerce --no-owner --exit-on-error`); start the release matching the snapshot; smoke test. Deleting the live database needs CEO confirmation and, outside staging, the owner.
 - **Lost VM** (reclaimed or broken): new VM (section 3), deploy (section 4) without the seed, real restore, smoke test.
 
@@ -228,7 +256,23 @@ Cloud session, x86_64, Docker 29.9.3, Compose 5.7.1, images built from main at 1
 | Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB |
 | Backup / restore drill (local restic repo) | backup + `restic check` "no errors" (6 s); drill restored `products=8 orders=0`, matching live (7 s) |
 | Idle memory | backend 218 MiB, worker 188 MiB, storefront 67 MiB, postgres 81 MiB, caddy 11 MiB, mailpit 8 MiB, redis 5 MiB |
+Security-review fixes, re-run 2026-11-27 09:20-09:26 UTC with the backend image from main at cc8ec51 (includes guest order emails), local restic repo:
+| Check | Result |
+|---|---|
+| S3-04: worker networks | `data`, `egress`, `mail`; nodemailer send from the worker to `mailpit:1025`: `250 ... queued`, visible in the Mailpit API (1 message) |
+| T1: VM backup before `init` | exit 1, `BACKUP FAILED: restic repository unreachable or not initialised` |
+| T2: happy path | `backup ok ... bytes=471896 tables=154`; 1 snapshot |
+| T3: Postgres stopped | exit 1, `BACKUP FAILED: pg_dump exited non-zero`; still 1 snapshot (none added) |
+| T4 / T5: size / table floor raised | exit 1, `dump too small` / `dump has 154 table-data entries < 9999`; no snapshot added |
+| No dump left in `/dev/shm` | 0 files |
+| T6: drill, good snapshot | `tables=154 products=8 orders=0`, `restore drill ok` |
+| T7: drill, corrupt snapshot | exit 1, `RESTORE DRILL FAILED: pg_restore exited non-zero` |
+| T8: drill, schema-only snapshot | exit 1, `RESTORE DRILL FAILED: no products restored` |
+| T9: `prune-from-mac.sh prune` | "keep 8 weekly snapshots and all snapshots within 35d", `no errors were found` |
+Not tested: a real bucket lock rule or a scoped provider key (no provider account yet, P3-04); the `OnFailure=` unit (no systemd in the cloud session).
+
 Not run here: Stripe TEST checkout and webhook delivery (blocked network; covered by the CI E2E job), the real backup provider, anything on Arm or on Oracle.
 
 ## Change log
 - 2026-11-27 PROMPT-003 AG-003-01: created. Private access model, prerequisite audit, deploy/update/backup/restore/rollback procedures, run C plan, cloud smoke evidence.
+- 2026-11-27 PROMPT-003 AG-003-01: security review fixes. S3-01: backup fails loudly, dump size and table checks, OnFailure marker, drill assertions. S3-02: no delete on the VM, bucket lock, owner-run prune. S3-04: worker on the mail network. S3-08: admin invite instead of a password argument. S3-09: unfiltered egress accepted for staging.
