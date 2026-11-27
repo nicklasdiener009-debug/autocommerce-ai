@@ -237,20 +237,30 @@ export function planProduct(
     c({ field: "category", old: existing.category_handles, new: wantCats })
   }
 
-  // Status: publishing needs the publish flag; unpublishing is significant.
+  // Status: publishing needs the publish flag; unpublishing needs an explicit
+  // `status: draft` and confirm_updates; a missing status keeps the current one.
   const haveStatus = existing.status === "published" ? "published" : "draft"
+  const pendingPublish =
+    (existing.metadata?.ac_import as any)?.pending_publish === true
   rec.target_status = haveStatus
   if (wantsPublish && haveStatus !== "published") {
     if (flags.publish) {
       rec.target_status = "published"
-      c({ field: "status", old: existing.status, new: "published" })
+      // Finishing a publish this import started (a run that failed before its
+      // last step) is a repair, not a new decision.
+      c({
+        field: "status",
+        old: existing.status,
+        new: "published",
+        minor: pendingPublish,
+      })
     } else {
       rec.warnings.push({
         code: "publish_skipped",
         message: "stays draft: publish flag not set",
       })
     }
-  } else if (!wantsPublish && haveStatus === "published") {
+  } else if (p.status === "draft" && haveStatus === "published") {
     rec.target_status = "draft"
     c({ field: "status", old: existing.status, new: "draft" })
   }

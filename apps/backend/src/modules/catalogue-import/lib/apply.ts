@@ -95,12 +95,10 @@ export async function applyCreate(
           description: base.description,
           handle: rec.handle!,
           external_id: externalKey(ctx.sourceId, p.external_id),
-          status:
-            rec.target_status === "published"
-              ? ProductStatus.PUBLISHED
-              : ProductStatus.DRAFT,
+          // Always draft first; published only as the last step (AG7-02).
+          status: ProductStatus.DRAFT,
           metadata: {
-            ac_import: { source: ctx.sourceId, external_id: p.external_id },
+            ac_import: importMeta(ctx, p, rec.target_status === "published"),
           },
           thumbnail: p.images[0],
           images: p.images.map((url) => ({ url })),
@@ -129,7 +127,43 @@ export async function applyCreate(
   const productId = result[0].id
   await syncStock(ctx, productId, p)
   await syncTranslations(ctx, productId, p)
+  if (rec.target_status === "published") {
+    await publishLast(ctx, productId, p, {})
+  }
   return productId
+}
+
+const importMeta = (
+  ctx: ApplyContext,
+  p: FeedProduct,
+  pendingPublish: boolean
+) => ({
+  source: ctx.sourceId,
+  external_id: p.external_id,
+  ...(pendingPublish ? { pending_publish: true } : {}),
+})
+
+/**
+ * Publishes only after variants, prices, stock and translations were written,
+ * so a failure earlier leaves the product draft (AG7-02).
+ */
+async function publishLast(
+  ctx: ApplyContext,
+  productId: string,
+  p: FeedProduct,
+  metadata: Record<string, unknown>
+) {
+  await updateProductsWorkflow(ctx.container).run({
+    input: {
+      products: [
+        {
+          id: productId,
+          status: ProductStatus.PUBLISHED,
+          metadata: { ...metadata, ac_import: importMeta(ctx, p, false) },
+        },
+      ],
+    },
+  })
 }
 
 export async function applyUpdate(
@@ -140,6 +174,24 @@ export async function applyUpdate(
 ): Promise<void> {
   const fields = new Set(rec.changes.map((c) => c.field))
   const base = p.content[BASE_LOCALE]
+  const publishAtEnd =
+    rec.target_status === "published" && existing.status !== "published"
+  if (publishAtEnd) {
+    // Mark the pending publish first, so a failed run can finish it as a repair.
+    await updateProductsWorkflow(ctx.container).run({
+      input: {
+        products: [
+          {
+            id: existing.id,
+            metadata: {
+              ...existing.metadata,
+              ac_import: importMeta(ctx, p, true),
+            },
+          },
+        ],
+      },
+    })
+  }
 
   if (
     ["title", "subtitle", "description", "images", "category", "status"].some(
@@ -155,7 +207,7 @@ export async function applyUpdate(
             subtitle: base.subtitle ?? null,
             description: base.description,
             status:
-              rec.target_status === "published"
+              rec.target_status === "published" && !publishAtEnd
                 ? ProductStatus.PUBLISHED
                 : ProductStatus.DRAFT,
             thumbnail: p.images[0],
@@ -222,6 +274,9 @@ export async function applyUpdate(
   }
   await syncStock(ctx, existing.id, p)
   await syncTranslations(ctx, existing.id, p)
+  if (publishAtEnd) {
+    await publishLast(ctx, existing.id, p, existing.metadata)
+  }
 }
 
 /** Sets stocked quantity at the import's stock location for every feed variant. */

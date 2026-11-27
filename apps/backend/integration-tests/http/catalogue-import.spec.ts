@@ -407,6 +407,16 @@ medusaIntegrationTestRunner({
         expect(JSON.stringify(first.data)).not.toContain(
           "simulated translation outage"
         )
+        // AG7-02: the failed product was never published, so shoppers never
+        // see it half-written (no NL translation, no stock).
+        const failed = (await productsOf("fail-src")).find((x) =>
+          x.external_id.endsWith("DS-1001")
+        )
+        expect(failed.status).toBe("draft")
+        const hidden = await storeGet(
+          `/store/products?handle=imp-fail-src-fail-src-ds-1001&region_id=${seed.region_ids.nl}`
+        )
+        expect(hidden.data.products).toHaveLength(0)
 
         const second = await importFeed(feed, { apply: true, publish: true })
         expect(second.data.report.status).toBe("completed")
@@ -426,6 +436,43 @@ medusaIntegrationTestRunner({
           unchanged: 2,
           applied: 0,
         })
+      })
+
+      it("keeps a live product live when the feed has no status (AG7-04)", async () => {
+        const feed = feedFor("keep-src")
+        await importFeed(feed, { apply: true, publish: true })
+        delete feed.products[0].status
+        feed.products[0].variants[0].prices[0].amount = "12.00"
+        const res = await importFeed(feed, {
+          apply: true,
+          confirm_updates: true,
+        })
+        expect(res.data.report.records[0]).toMatchObject({
+          action: "update",
+          result: "applied",
+        })
+        expect(
+          res.data.report.records[0].changes.map((c: any) => c.field)
+        ).not.toContain("status")
+        const [p] = (await productsOf("keep-src")).filter((x) =>
+          x.external_id.endsWith("DS-1001")
+        )
+        expect(p.status).toBe("published")
+        // Only an explicit draft unpublishes, and only with confirmation.
+        feed.products[0].status = "draft"
+        const unconfirmed = await importFeed(feed, { apply: true })
+        expect(unconfirmed.data.report.records[0].result).toBe(
+          "needs_confirmation"
+        )
+        const confirmed = await importFeed(feed, {
+          apply: true,
+          confirm_updates: true,
+        })
+        expect(confirmed.data.report.records[0].result).toBe("applied")
+        const [q] = (await productsOf("keep-src")).filter((x) =>
+          x.external_id.endsWith("DS-1001")
+        )
+        expect(q.status).toBe("draft")
       })
 
       it("lets only one apply per source run at a time (no duplicates)", async () => {

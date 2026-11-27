@@ -48,3 +48,4 @@ Tokens: n/a (not reported).
 ## Change log
 - 2026-11-27 AG-003-02: created.
 - 2026-11-27 AG-003-02: after merging main with #28: shared rate limiter wired, 429 test, `CATALOGUE_*` in `apps/backend/.env.example` (CEO request). Re-run: `pnpm check` exit 0, unit 133/133, HTTP integration 41/41 (3 suites, 10 import tests).
+- 2026-11-27 AG-003-02: code review AG-003-06 fixes: AG7-02 (draft until stock and translations are written, publish last, `pending_publish` repair), AG7-04 (missing status keeps the current one), AG7-06 (lock lease 300 s renewed per product; `lock_unavailable` and `lock_lost`). Tests: partial-failure test asserts the failed product stays draft and hidden; new AG7-04 integration test; unit tests for status, repair and lock errors.

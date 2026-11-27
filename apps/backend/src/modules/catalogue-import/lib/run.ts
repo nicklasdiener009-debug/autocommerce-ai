@@ -38,13 +38,21 @@ export type ImportRequest = {
   publish?: boolean
 }
 
-export const LOCK_TTL_SECONDS = 900
+/** Lock lease; renewed before every product, so only a stalled run loses it. */
+export const LOCK_TTL_SECONDS = 300
 export const lockKey = (sourceId: string) => `catalogue-import:${sourceId}`
 
 type Logger = {
   info(m: string): void
   warn(m: string): void
   error(m: string): void
+}
+
+/** Lock held by another owner (Redis: MedusaError CONFLICT; in-memory: message). */
+export function isContention(e: unknown): boolean {
+  if (e instanceof MedusaError && e.type === MedusaError.Types.CONFLICT)
+    return true
+  return e instanceof Error && /^Failed to acquire lock/.test(e.message)
 }
 
 /** Short, safe failure text: never a stack, path, SQL or input value. */
@@ -110,11 +118,20 @@ export async function runImport(
           expire: LOCK_TTL_SECONDS,
         })
         locked = true
-      } catch {
-        fail({
-          code: "import_in_progress",
-          message: "another import of this source is running; try again later",
-        })
+      } catch (e) {
+        fail(
+          isContention(e)
+            ? {
+                code: "import_in_progress",
+                message:
+                  "another import of this source is running; try again later",
+              }
+            : {
+                code: "lock_unavailable",
+                message:
+                  "the import lock could not be taken (locking service unavailable); nothing was written",
+              }
+        )
       }
     }
 
@@ -151,8 +168,31 @@ export async function runImport(
           targets,
           categoryIds: ids,
         }
+        let lockLost = false
         for (const rec of toApply) {
           const vp = byIndex.get(rec.index)!
+          if (!lockLost) {
+            // Renew the lease (same owner extends it); a lost lease stops the run.
+            try {
+              await locking.acquire(lockKey(feed.source.id), {
+                ownerId: owner,
+                expire: LOCK_TTL_SECONDS,
+              })
+            } catch {
+              lockLost = true
+            }
+          }
+          if (lockLost) {
+            rec.result = "failed"
+            rec.errors.push({
+              external_id: rec.external_id,
+              path: "",
+              code: "lock_lost",
+              message:
+                "import lock lost before this product; not applied, re-run the file",
+            })
+            continue
+          }
           try {
             if (rec.action === "create") {
               rec.product_id = await applyCreate(ctx, vp.product, rec)

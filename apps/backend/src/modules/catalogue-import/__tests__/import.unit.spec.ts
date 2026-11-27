@@ -15,6 +15,8 @@ import {
   validateFeed,
 } from "../lib/validate"
 import { parseCliArgs } from "../../../scripts/catalogue-import"
+import { isContention } from "../lib/run"
+import { MedusaError } from "@medusajs/framework/utils"
 
 const SAMPLES = join(__dirname, "../../../scripts/catalogue-samples")
 const sampleJson = () =>
@@ -491,6 +493,50 @@ describe("plan", () => {
       target_status: "published",
     })
   })
+  it("keeps the current status when the feed has none (AG7-04)", () => {
+    const f = sampleJson()
+    delete f.products[0].status
+    f.products[0].variants[0].prices[0].amount = "10.95"
+    const rec = planProduct(
+      "demo-supplier",
+      validateJson(f).valid[0],
+      importedState(),
+      {
+        confirm_updates: true,
+        publish: false,
+      }
+    )
+    expect(rec).toMatchObject({ action: "update", target_status: "published" })
+    expect(rec.changes.map((c) => c.field)).toEqual(["variant.price.eur"])
+    // On create a missing status still means draft.
+    expect(
+      planProduct("demo-supplier", validateJson(f).valid[0], emptyState(), {
+        confirm_updates: true,
+        publish: true,
+      }).target_status
+    ).toBe("draft")
+  })
+  it("finishes a publish this import started as a minor repair (AG7-02)", () => {
+    const st = importedState()
+    const ex = st.owned.get("DS-1001")!
+    ex.status = "draft"
+    ex.metadata = {
+      ac_import: {
+        source: "demo-supplier",
+        external_id: "DS-1001",
+        pending_publish: true,
+      },
+    }
+    const rec = planProduct("demo-supplier", feed().valid[0], st, {
+      confirm_updates: false,
+      publish: true,
+    })
+    expect(rec).toMatchObject({
+      action: "update_minor",
+      result: "would_apply",
+      target_status: "published",
+    })
+  })
   it("blocks option structure changes and protects other prices", () => {
     const f = sampleJson()
     f.products[0].options[0].values.push({ "de-DE": "Rot", "nl-NL": "Rood" })
@@ -594,6 +640,25 @@ describe("report", () => {
     const csv = reportCsv({ records } as ImportReport)
     expect(csv).toContain("\r\n'=cmd,create,applied")
     expect(csv).not.toMatch(/\n=/)
+  })
+})
+
+describe("lock errors", () => {
+  it("tells contention apart from an unavailable locking service", () => {
+    expect(
+      isContention(
+        new MedusaError(
+          MedusaError.Types.CONFLICT,
+          'Failed to acquire lock for key "x"'
+        )
+      )
+    ).toBe(true)
+    expect(isContention(new Error('Failed to acquire lock for key "x"'))).toBe(
+      true
+    )
+    expect(isContention(new Error("connect ECONNREFUSED 127.0.0.1:6379"))).toBe(
+      false
+    )
   })
 })
 

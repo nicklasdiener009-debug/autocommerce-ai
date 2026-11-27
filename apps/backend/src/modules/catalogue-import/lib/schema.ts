@@ -79,7 +79,8 @@ const optionSchema = z.strictObject({
 export const productSchema = z.strictObject({
   external_id: z.string().regex(EXTERNAL_ID, "invalid external id"),
   handle: z.string().max(100).regex(HANDLE, "invalid handle").optional(),
-  status: z.enum(["draft", "published"]).default("draft"),
+  /** Optional: on create a missing status means draft; on update, keep current. */
+  status: z.enum(["draft", "published"]).optional(),
   category: z.string().max(100).regex(HANDLE, "invalid category").optional(),
   images: z.array(z.string().max(500)).min(1).max(LIMITS.images),
   content: z.strictObject({

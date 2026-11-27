@@ -64,7 +64,7 @@ The admin routes use the shared Redis rate limiter from AG-003-04 (`rateLimit` i
 | `source.name` | Optional, up to 120 characters. Report only. |
 | `products[].external_id` | Required, `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`, unique within the feed. |
 | `handle` | Optional, `^[a-z0-9]+(-[a-z0-9]+)*$`, up to 100. Default `imp-<source>-<external_id slug>`. Set on create only; never changed afterwards. |
-| `status` | `draft` or `published`. Default `draft`. `published` takes effect only with the publish flag (section 6). |
+| `status` | Optional, `draft` or `published`. Missing: `draft` on create, and the current status is kept on update (a missing status never unpublishes). `published` takes effect only with the publish flag; an explicit `draft` unpublishes a live product only with `confirm_updates` (section 6). |
 | `category` | Optional category handle (same pattern as handle). Created if missing (name = handle, active, not internal). |
 | `images` | 1 to 10. Either a site-relative storefront path `^/demo/[A-Za-z0-9._-]+\.svg$`, or `https://` on a host in `CATALOGUE_IMAGE_HOSTS` with extension `.jpg`, `.jpeg`, `.png`, `.webp` or `.avif`. No query strings or credentials in the URL. The first image is the thumbnail. URLs are stored only; nothing is downloaded. |
 | `content` | `de-DE` required (German is the base content, as in the seed). `nl-NL` required when the product is to be published. `title` 1 to 200, `subtitle` up to 200, `description` 1 to 5,000 characters. No other locales. |
@@ -108,7 +108,7 @@ Known limit (for the CEO): the storefront renders only `/demo/*.svg` images (`ap
 ## 6. Workflow and confirmation rules
 1. **Parse** CSV or JSON (format from the request or file extension). Malformed input gives one `parse_error` with a line number, never a stack trace or file path.
 2. **Validate** each product independently: per-record errors `{ external_id, path, code, message }`. Feed-wide checks: duplicate product `external_id`, duplicate SKU, mixed `source_id`. An invalid product is skipped; valid ones continue.
-3. **Lock and load state**: an apply takes the per-source lock `catalogue-import:<source>` (Medusa Locking Module: Redis provider when `REDIS_URL` is set, so it holds across backend instances; expiry 900 s so a crashed run cannot block forever). A second apply of the same source while the lock is held is refused with `import_in_progress` (API 409) and writes nothing. Preview takes no lock. State is always loaded fresh, also on apply: the client never sends a plan, and a preview result is never applied. Loaded: products with `external_id` `<source>:…`, products with the feed's handles, variants with the feed's SKUs, translations, inventory levels.
+3. **Lock and load state**: an apply takes the per-source lock `catalogue-import:<source>` (Medusa Locking Module: Redis provider when `REDIS_URL` is set, so it holds across backend instances; lease 300 s, renewed by the same owner before every product, so a crashed run cannot block forever and a long run keeps it). A second apply of the same source while the lock is held is refused with `import_in_progress` (API 409) and writes nothing; a locking-service failure gives `lock_unavailable` and writes nothing. If a renewal fails mid-run, the remaining products are not applied (`failed`, `lock_lost`) and the run is `partial`. Preview takes no lock. State is always loaded fresh, also on apply: the client never sends a plan, and a preview result is never applied. Loaded: products with `external_id` `<source>:…`, products with the feed's handles, variants with the feed's SKUs, translations, inventory levels.
 4. **Plan** each valid product as one of:
 
 | Action | When | Needs |
@@ -117,14 +117,14 @@ Known limit (for the CEO): the storefront renders only `/demo/*.svg` images (`ap
 | `unchanged` | Every managed field equals the feed | nothing (no write) |
 | `update_minor` | Only minor changes: stock levels, a missing translation row (repair after a partial run), a variant's external id stored for a SKU-matched variant | apply |
 | `update` | Content, existing translations, images, category, prices, variant titles, SKUs, new variants or status differ | apply + `confirm_updates` |
-| (status) | Publishing an existing draft is part of an `update` | `confirm_updates` + publish flag; without the publish flag the product stays draft (`publish_skipped`) and the rest follows the rules above. Unpublishing needs `confirm_updates`. |
+| (status) | Publishing an existing draft is part of an `update` | `confirm_updates` + publish flag; without the publish flag the product stays draft (`publish_skipped`) and the rest follows the rules above. Finishing a publish that an earlier run of this import started and could not finish (marker `ac_import.pending_publish`) is a minor repair (publish flag only). Unpublishing needs an explicit `status: draft` and `confirm_updates`. |
 | `conflict` | Handle or SKU belongs to a product this source does not own; option structure or a variant's option values changed (v1 does not change options); the variant has prices the import does not manage (other currencies or price rules) | never applied |
 | `invalid` | Validation failed | never applied |
 
    A product whose `update` lacks `confirm_updates` is reported `needs_confirmation` and nothing of it is written. Each record has a `result`: preview `would_apply`, `needs_confirmation`, `blocked` or `no_change`; apply `applied`, `failed`, `needs_confirmation`, `blocked` or `no_change`. Existing variants absent from the feed are reported `not_in_feed` and kept.
    Potential duplicates: a new product whose German title equals an existing product's title is flagged `possible_duplicate` (warning, not a block).
 5. **Preview** returns the plan with per-product field changes (old and new values for prices, status, titles; "changed" for long texts).
-6. **Apply** each product separately, in feed order: product workflow, then variant prices and stock, then translations. A failure in one product is recorded (`failed`, sanitised message) and the import continues with the next product.
+6. **Apply** each product separately, in feed order: product workflow (always as draft for a product not yet live), then variant prices and stock, then translations, and only then, if publishing, the status change to `published` as the last step. A product that fails before that step stays draft and is never shown half-written. A failure in one product is recorded (`failed`, sanitised message) and the import continues with the next product.
 7. **Report** (section 7) is stored and returned.
 
 Partial failure and recovery: a failed product's Medusa workflow rolls back its own steps; steps after it (translations, stock) are idempotent. Re-running the same file after a failure applies what is still missing and reports the rest `unchanged`. The run status is `completed`, `partial` (some products failed) or `failed` (nothing could start, for example missing stock location).
@@ -159,3 +159,4 @@ Integration (real Postgres and Redis): concurrent applies of one source (one run
 - 2026-11-27 AG-003-02: draft for CEO review.
 - 2026-11-27 AG-003-02: v1.1 after CEO review: per-source apply lock, fresh re-plan on apply, auth tests; `update_minor` replaces `update_stock`; protected-price conflict; plain-word CLI options.
 - 2026-11-27 AG-003-02: v1.2: admin routes wired to the shared rate limiter (AG-003-04), 429 test, `.env.example` variables.
+- 2026-11-27 AG-003-02: v1.3 after code review AG-003-06: publish as the last step (AG7-02), missing status keeps the current one (AG7-04), lock renewal per product and `lock_unavailable` / `lock_lost` (AG7-06).
