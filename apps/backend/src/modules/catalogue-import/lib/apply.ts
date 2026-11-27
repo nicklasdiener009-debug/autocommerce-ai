@@ -1,0 +1,388 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  ContainerRegistrationKeys,
+  Modules,
+  ProductStatus,
+} from "@medusajs/framework/utils"
+import {
+  createInventoryLevelsWorkflow,
+  createProductCategoriesWorkflow,
+  createProductsWorkflow,
+  createProductVariantsWorkflow,
+  updateInventoryLevelsWorkflow,
+  updateProductsWorkflow,
+  updateProductVariantsWorkflow,
+} from "@medusajs/medusa/core-flows"
+import type { ExistingProduct, PlanRecord } from "./plan"
+import { externalKey, productTranslations, translationKey } from "./plan"
+import {
+  BASE_LOCALE,
+  LOCALES,
+  type FeedProduct,
+  type FeedVariant,
+} from "./schema"
+import type { ImportTargets } from "./state"
+
+/**
+ * Apply step (catalogue-import.md section 6.6): standard Medusa workflows per
+ * product. Stock and translations are synchronised idempotently after the
+ * product workflow, so re-running a file repairs a partially applied product.
+ */
+
+export type ApplyContext = {
+  container: MedusaContainer
+  sourceId: string
+  targets: ImportTargets
+  /** category handle -> id */
+  categoryIds: Map<string, string>
+}
+
+const amount = (v: FeedVariant) => Number(v.prices[0].amount)
+const variantMetadata = (
+  v: FeedVariant,
+  existing: Record<string, unknown> = {}
+) => ({
+  ...existing,
+  ac_external_id: v.external_id,
+})
+
+export async function ensureCategories(
+  container: MedusaContainer,
+  handles: string[]
+): Promise<{ ids: Map<string, string>; created: number }> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const wanted = [...new Set(handles)]
+  const ids = new Map<string, string>()
+  if (!wanted.length) return { ids, created: 0 }
+  const load = async () => {
+    const { data } = await query.graph({
+      entity: "product_category",
+      fields: ["id", "handle"],
+      filters: { handle: wanted },
+    })
+    for (const c of data as any[]) ids.set(c.handle, c.id)
+  }
+  await load()
+  const missing = wanted.filter((h) => !ids.has(h))
+  if (missing.length) {
+    await createProductCategoriesWorkflow(container).run({
+      input: {
+        product_categories: missing.map((handle) => ({
+          name: handle,
+          handle,
+          is_active: true,
+          is_internal: false,
+        })),
+      },
+    })
+    await load()
+  }
+  return { ids, created: missing.length }
+}
+
+export async function applyCreate(
+  ctx: ApplyContext,
+  p: FeedProduct,
+  rec: PlanRecord
+): Promise<string> {
+  const base = p.content[BASE_LOCALE]
+  const { result } = await createProductsWorkflow(ctx.container).run({
+    input: {
+      products: [
+        {
+          title: base.title,
+          subtitle: base.subtitle,
+          description: base.description,
+          handle: rec.handle!,
+          external_id: externalKey(ctx.sourceId, p.external_id),
+          status:
+            rec.target_status === "published"
+              ? ProductStatus.PUBLISHED
+              : ProductStatus.DRAFT,
+          metadata: {
+            ac_import: { source: ctx.sourceId, external_id: p.external_id },
+          },
+          thumbnail: p.images[0],
+          images: p.images.map((url) => ({ url })),
+          category_ids: p.category
+            ? [ctx.categoryIds.get(p.category)!]
+            : undefined,
+          shipping_profile_id: ctx.targets.shipping_profile_id,
+          sales_channels: [{ id: ctx.targets.sales_channel_id }],
+          options: p.options.map((o) => ({
+            title: o.title[BASE_LOCALE],
+            values: o.values.map((v) => v[BASE_LOCALE]),
+          })),
+          variants: p.variants.map((v) => ({
+            title: v.title[BASE_LOCALE],
+            sku: v.sku,
+            manage_inventory: true,
+            allow_backorder: false,
+            metadata: variantMetadata(v),
+            options: v.options,
+            prices: [{ currency_code: "eur", amount: amount(v) }],
+          })),
+        },
+      ],
+    },
+  })
+  const productId = result[0].id
+  await syncStock(ctx, productId, p)
+  await syncTranslations(ctx, productId, p)
+  return productId
+}
+
+export async function applyUpdate(
+  ctx: ApplyContext,
+  p: FeedProduct,
+  existing: ExistingProduct,
+  rec: PlanRecord
+): Promise<void> {
+  const fields = new Set(rec.changes.map((c) => c.field))
+  const base = p.content[BASE_LOCALE]
+
+  if (
+    ["title", "subtitle", "description", "images", "category", "status"].some(
+      (f) => fields.has(f)
+    )
+  ) {
+    await updateProductsWorkflow(ctx.container).run({
+      input: {
+        products: [
+          {
+            id: existing.id,
+            title: base.title,
+            subtitle: base.subtitle ?? null,
+            description: base.description,
+            status:
+              rec.target_status === "published"
+                ? ProductStatus.PUBLISHED
+                : ProductStatus.DRAFT,
+            thumbnail: p.images[0],
+            images: p.images.map((url) => ({ url })),
+            category_ids: p.category ? [ctx.categoryIds.get(p.category)!] : [],
+          },
+        ],
+      },
+    })
+  }
+
+  // Existing variants: SKU, title, EUR price, external id in metadata.
+  const updates: any[] = []
+  const creates: any[] = []
+  for (const fv of p.variants) {
+    const ev =
+      existing.variants.find((v) => v.external_id === fv.external_id) ??
+      existing.variants.find((v) => !v.external_id && v.sku === fv.sku)
+    if (!ev) {
+      creates.push({
+        product_id: existing.id,
+        title: fv.title[BASE_LOCALE],
+        sku: fv.sku,
+        manage_inventory: true,
+        allow_backorder: false,
+        metadata: variantMetadata(fv),
+        options: fv.options,
+        prices: [{ currency_code: "eur", amount: amount(fv) }],
+      })
+      continue
+    }
+    const touched = rec.changes.some(
+      (c) =>
+        c.target === fv.external_id &&
+        /^variant\.(sku|title|price\.eur|external_id)$/.test(c.field)
+    )
+    if (!touched) continue
+    const eur = ev.prices.find(
+      (pr) => pr.currency_code === "eur" && !pr.has_rules
+    )
+    updates.push({
+      id: ev.id,
+      sku: fv.sku,
+      title: fv.title[BASE_LOCALE],
+      metadata: variantMetadata(fv, ev.metadata),
+      prices: [
+        {
+          ...(eur ? { id: eur.id } : {}),
+          currency_code: "eur",
+          amount: amount(fv),
+        },
+      ],
+    })
+  }
+  if (updates.length) {
+    await updateProductVariantsWorkflow(ctx.container).run({
+      input: { product_variants: updates },
+    })
+  }
+  if (creates.length) {
+    await createProductVariantsWorkflow(ctx.container).run({
+      input: { product_variants: creates },
+    })
+  }
+  await syncStock(ctx, existing.id, p)
+  await syncTranslations(ctx, existing.id, p)
+}
+
+/** Sets stocked quantity at the import's stock location for every feed variant. */
+export async function syncStock(
+  ctx: ApplyContext,
+  productId: string,
+  p: FeedProduct
+) {
+  const query = ctx.container.resolve(ContainerRegistrationKeys.QUERY)
+  const inventory = ctx.container.resolve(Modules.INVENTORY)
+  const { data } = await query.graph({
+    entity: "product_variant",
+    fields: ["id", "sku", "inventory_items.inventory_item_id"],
+    filters: { product_id: productId },
+  })
+  const stockBySku = new Map(p.variants.map((v) => [v.sku, v.stock]))
+  const items = (data as any[]).flatMap((v) =>
+    stockBySku.has(v.sku)
+      ? (v.inventory_items ?? []).map((i: any) => ({
+          item: i.inventory_item_id as string,
+          qty: stockBySku.get(v.sku)!,
+        }))
+      : []
+  )
+  if (!items.length) return
+  const levels = await inventory.listInventoryLevels(
+    {
+      inventory_item_id: items.map((i) => i.item),
+      location_id: ctx.targets.stock_location_id,
+    },
+    { take: null }
+  )
+  const have = new Map(
+    levels.map((l) => [l.inventory_item_id, Number(l.stocked_quantity)])
+  )
+  const create = items.filter((i) => !have.has(i.item))
+  const update = items.filter(
+    (i) => have.has(i.item) && have.get(i.item) !== i.qty
+  )
+  if (create.length) {
+    await createInventoryLevelsWorkflow(ctx.container).run({
+      input: {
+        inventory_levels: create.map((i) => ({
+          location_id: ctx.targets.stock_location_id,
+          inventory_item_id: i.item,
+          stocked_quantity: i.qty,
+        })),
+      },
+    })
+  }
+  if (update.length) {
+    await updateInventoryLevelsWorkflow(ctx.container).run({
+      input: {
+        updates: update.map((i) => ({
+          location_id: ctx.targets.stock_location_id,
+          inventory_item_id: i.item,
+          stocked_quantity: i.qty,
+        })),
+      },
+    })
+  }
+}
+
+/** Creates missing and updates differing nl-NL/de-DE translations. Never deletes. */
+export async function syncTranslations(
+  ctx: ApplyContext,
+  productId: string,
+  p: FeedProduct
+) {
+  const query = ctx.container.resolve(ContainerRegistrationKeys.QUERY)
+  const translation = ctx.container.resolve(Modules.TRANSLATION) as any
+  const { data } = await query.graph({
+    entity: "product",
+    fields: [
+      "id",
+      "options.id",
+      "options.title",
+      "options.values.id",
+      "options.values.value",
+      "variants.id",
+      "variants.sku",
+    ],
+    filters: { id: productId },
+  })
+  const product = data[0] as any
+  const wanted: {
+    reference: string
+    reference_id: string
+    locale_code: string
+    translations: Record<string, string>
+  }[] = []
+  for (const locale of LOCALES) {
+    const pt = productTranslations(p, locale)
+    if (pt)
+      wanted.push({
+        reference: "product",
+        reference_id: productId,
+        locale_code: locale,
+        translations: pt,
+      })
+    for (const v of product.variants ?? []) {
+      const fv = p.variants.find((x) => x.sku === v.sku)
+      if (fv)
+        wanted.push({
+          reference: "product_variant",
+          reference_id: v.id,
+          locale_code: locale,
+          translations: { title: fv.title[locale] },
+        })
+    }
+    for (const o of product.options ?? []) {
+      const fo = p.options.find((x) => x.title[BASE_LOCALE] === o.title)
+      if (!fo) continue
+      wanted.push({
+        reference: "product_option",
+        reference_id: o.id,
+        locale_code: locale,
+        translations: { title: fo.title[locale] },
+      })
+      for (const val of o.values ?? []) {
+        const fv = fo.values.find((x) => x[BASE_LOCALE] === val.value)
+        if (fv)
+          wanted.push({
+            reference: "product_option_value",
+            reference_id: val.id,
+            locale_code: locale,
+            translations: { value: fv[locale] },
+          })
+      }
+    }
+  }
+  if (!wanted.length) return
+  const existing = await translation.listTranslations(
+    { reference_id: [...new Set(wanted.map((w) => w.reference_id))] },
+    { take: null }
+  )
+  const have = new Map<string, any>(
+    existing.map((t: any) => [
+      translationKey(t.reference, t.reference_id, t.locale_code),
+      t,
+    ])
+  )
+  const create: typeof wanted = []
+  const update: { id: string; translations: Record<string, unknown> }[] = []
+  for (const w of wanted) {
+    const t = have.get(
+      translationKey(w.reference, w.reference_id, w.locale_code)
+    )
+    if (!t) {
+      create.push(w)
+      continue
+    }
+    const differs = Object.entries(w.translations).some(
+      ([k, v]) => (t.translations?.[k] ?? "") !== v
+    )
+    if (differs)
+      update.push({
+        id: t.id,
+        translations: { ...(t.translations ?? {}), ...w.translations },
+      })
+  }
+  if (create.length) await translation.createTranslations(create)
+  if (update.length) await translation.updateTranslations(update)
+}

@@ -87,5 +87,9 @@ module.exports = defineConfig({
       // Guest order access and processed Stripe event IDs (section 9)
       resolve: "./src/modules/order-access",
     },
+    {
+      // Catalogue import run reports (docs/architecture/catalogue-import.md)
+      resolve: "./src/modules/catalogue-import",
+    },
   ],
 })

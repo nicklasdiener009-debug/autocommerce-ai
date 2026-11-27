@@ -10,6 +10,11 @@ import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
 } from "./guards/stripe-webhook"
+import {
+  BODY_LIMIT,
+  IMPORT_PATH,
+  catalogueImportRateLimit,
+} from "./admin/ac/catalogue-import/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -17,6 +22,19 @@ import {
  */
 export default defineMiddlewares({
   routes: [
+    // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
+    // authenticates every /admin route), larger JSON body for the 5 MB file.
+    {
+      method: ["POST"],
+      matcher: IMPORT_PATH,
+      bodyParser: { sizeLimit: BODY_LIMIT },
+      middlewares: [catalogueImportRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: `${IMPORT_PATH}/*`,
+      middlewares: [catalogueImportRateLimit],
+    },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
       method: ["POST"],

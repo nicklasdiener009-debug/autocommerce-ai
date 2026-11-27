@@ -1,6 +1,6 @@
 # Catalogue import: contract (PROMPT-003 workstream B)
 
-Status: draft (AG-003-02, awaiting CEO review)
+Status: authoritative (CEO approved 2026-11-27 with three additions, folded in as v1.1)
 Owner: CEO
 
 The contract for the first controlled catalogue ingestion workflow (checklist P1-01, B1-01..B8-01). It builds on the catalogue contract in [first-shopping-journey.md](first-shopping-journey.md) section 3 and changes none of its rules. A workstream that finds this contract wrong stops and records why; the CEO changes this file.
@@ -17,7 +17,7 @@ Why not Medusa's built-in product CSV import (`importProductsWorkflow`): it has 
 ## 2. Entry points (non-public)
 | Entry | Use |
 |---|---|
-| CLI: `pnpm --filter @autocommerce/backend catalogue:import -- <file> [--apply] [--confirm-updates] [--publish] [--report-out <path>]` (a `medusa exec` script) | Operators and CI. Preview unless `--apply`. |
+| CLI: `pnpm --filter @autocommerce/backend catalogue:import <file> [apply] [confirm-updates] [publish] [report-out=<path>]` (a `medusa exec` script) | Operators and CI. Preview unless `apply`. Plain-word options because `medusa exec` rejects `--flags`. |
 | `POST /admin/ac/catalogue-import` body `{ format, content, apply?, confirm_updates?, publish?, filename? }` | Admin users only (Medusa admin authentication, session or bearer; never under `/store`). Answers the report. |
 | `GET /admin/ac/catalogue-import/runs` and `/runs/:id` | Stored reports. |
 
@@ -108,20 +108,20 @@ Known limit (for the CEO): the storefront renders only `/demo/*.svg` images (`ap
 ## 6. Workflow and confirmation rules
 1. **Parse** CSV or JSON (format from the request or file extension). Malformed input gives one `parse_error` with a line number, never a stack trace or file path.
 2. **Validate** each product independently: per-record errors `{ external_id, path, code, message }`. Feed-wide checks: duplicate product `external_id`, duplicate SKU, mixed `source_id`. An invalid product is skipped; valid ones continue.
-3. **Load state**: products with `external_id` `<source>:…`, products with the feed's handles, variants with the feed's SKUs, translations, inventory levels.
+3. **Lock and load state**: an apply takes the per-source lock `catalogue-import:<source>` (Medusa Locking Module: Redis provider when `REDIS_URL` is set, so it holds across backend instances; expiry 900 s so a crashed run cannot block forever). A second apply of the same source while the lock is held is refused with `import_in_progress` (API 409) and writes nothing. Preview takes no lock. State is always loaded fresh, also on apply: the client never sends a plan, and a preview result is never applied. Loaded: products with `external_id` `<source>:…`, products with the feed's handles, variants with the feed's SKUs, translations, inventory levels.
 4. **Plan** each valid product as one of:
 
 | Action | When | Needs |
 |---|---|---|
 | `create` | No product with this external id | apply. Created as `draft` unless the feed says `published` and the publish flag is set. |
 | `unchanged` | Every managed field equals the feed | nothing (no write) |
-| `update_stock` | Only stock levels differ | apply |
-| `update` | Content, translations, images, category, prices, variant titles, SKUs or new variants differ | apply + `confirm_updates` |
-| `publish` / `unpublish` | Status differs (part of an update) | publish flag for `published`; `confirm_updates` for `draft` |
-| `conflict` | Handle or SKU belongs to a product this source does not own; option structure changed (v1 does not change options); a variant in the product is missing a SKU | never applied |
+| `update_minor` | Only minor changes: stock levels, a missing translation row (repair after a partial run), a variant's external id stored for a SKU-matched variant | apply |
+| `update` | Content, existing translations, images, category, prices, variant titles, SKUs, new variants or status differ | apply + `confirm_updates` |
+| (status) | Publishing an existing draft is part of an `update` | `confirm_updates` + publish flag; without the publish flag the product stays draft (`publish_skipped`) and the rest follows the rules above. Unpublishing needs `confirm_updates`. |
+| `conflict` | Handle or SKU belongs to a product this source does not own; option structure or a variant's option values changed (v1 does not change options); the variant has prices the import does not manage (other currencies or price rules) | never applied |
 | `invalid` | Validation failed | never applied |
 
-   A product that needs a flag that was not given is reported `needs_confirmation` (or `publish_skipped` if only publishing is missing, and the rest still applies) and nothing of it is written. Existing variants absent from the feed are reported `not_in_feed` and kept.
+   A product whose `update` lacks `confirm_updates` is reported `needs_confirmation` and nothing of it is written. Each record has a `result`: preview `would_apply`, `needs_confirmation`, `blocked` or `no_change`; apply `applied`, `failed`, `needs_confirmation`, `blocked` or `no_change`. Existing variants absent from the feed are reported `not_in_feed` and kept.
    Potential duplicates: a new product whose German title equals an existing product's title is flagged `possible_duplicate` (warning, not a block).
 5. **Preview** returns the plan with per-product field changes (old and new values for prices, status, titles; "changed" for long texts).
 6. **Apply** each product separately, in feed order: product workflow, then variant prices and stock, then translations. A failure in one product is recorded (`failed`, sanitised message) and the import continues with the next product.
@@ -136,23 +136,25 @@ Stored in `catalogue_import_run` (module `catalogue_import`) and returned by CLI
 { "id": "cimp_…", "source_id": "demo-supplier", "mode": "preview|apply",
   "status": "completed|partial|failed", "started_at": "…", "finished_at": "…",
   "file_sha256": "…", "flags": { "confirm_updates": false, "publish": false },
-  "counts": { "products": 3, "create": 1, "unchanged": 1, "update": 0, "update_stock": 0,
+  "counts": { "products": 3, "create": 1, "unchanged": 1, "update": 0, "update_minor": 0,
               "needs_confirmation": 1, "conflict": 0, "invalid": 0, "failed": 0, "applied": 1 },
   "records": [ { "external_id": "P-1001", "action": "create", "result": "applied",
                  "product_id": "prod_…", "changes": [], "errors": [], "warnings": [] } ] }
 ```
 
-The report holds catalogue data and operator flags only: no customer data, no secrets, no admin user details, no file contents beyond identifiers. Logs carry counts and run IDs only. The CLI prints a readable summary and can write the JSON with `--report-out`; `GET …/runs/:id?format=csv` gives the per-record CSV (formula-neutralised).
+The report holds catalogue data and operator flags only: no customer data, no secrets, no admin user details, no file contents beyond identifiers. Logs carry counts and run IDs only. The CLI prints a readable summary and can write the JSON with `report-out=<path>`; `GET …/runs/:id?format=csv` gives the per-record CSV (formula-neutralised).
 
 ## 8. Safety
 - Admin authentication only; body limit 6 MB on the admin route; file limit 5 MB; strict schema; limits in section 3.
 - Errors are codes and short messages; no stack traces, file system paths or database errors leave the API.
 - No remote fetches: image URLs are validated against the allow-list and stored, never downloaded.
 - Synthetic data only. Sample feeds: `apps/backend/src/scripts/catalogue-samples/`.
+- Configuration (environment, all optional): `CATALOGUE_IMAGE_HOSTS` (comma-separated https image hosts; empty means only `/demo/*.svg`), `CATALOGUE_IMPORT_SALES_CHANNEL`, `CATALOGUE_IMPORT_SHIPPING_PROFILE`, `CATALOGUE_IMPORT_STOCK_LOCATION` (names; defaults in section 5).
 
 ## 9. Tests
 Unit (pure): CSV parser (quotes, newlines in quotes, BOM, malformed), CSV to canonical mapping, validation codes (missing fields, invalid price, invalid currency, invalid variants, duplicate external ids and SKUs, image allow-list), planner actions and confirmation rules, report CSV neutralisation.
-Integration (real Postgres and Redis): first import, repeated import is a no-op, updated import (stock only, then significant with and without confirmation), publish flag, conflict with a seed product, partial failure and recovery by re-running, admin route requires authentication, seed and storefront catalogue unaffected.
+Integration (real Postgres and Redis): concurrent applies of one source (one runs, the other gets `import_in_progress`, no duplicates), apply re-plans from fresh state, first import, repeated import is a no-op, updated import (stock only, then significant with and without confirmation), publish flag, conflict with a seed product, partial failure and recovery by re-running, admin routes answer 401 without authentication and with a publishable store key, no import route exists under `/store`, seed and storefront catalogue unaffected.
 
 ## Change log
 - 2026-11-27 AG-003-02: draft for CEO review.
+- 2026-11-27 AG-003-02: v1.1 after CEO review: per-source apply lock, fresh re-plan on apply, auth tests; `update_minor` replaces `update_stock`; protected-price conflict; plain-word CLI options.
