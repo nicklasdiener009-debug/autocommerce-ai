@@ -25,6 +25,9 @@ PROMPT-001 — project foundation: documents, process, CI and a stack skeleton (
 ## Approved decisions
 Source of truth: [docs/org/registers/decisions.md](docs/org/registers/decisions.md). Stack: **approved** ([ADR-0001](docs/architecture/adr/ADR-0001-technology-stack.md), [ADR-0002](docs/architecture/adr/ADR-0002-architecture-style.md)); free options only (D-011). Rules: [docs/org/02-constitution.md](docs/org/02-constitution.md).
 
+## Compute efficiency
+Follow the owner's [token and compute efficiency policy](docs/org/07-token-efficiency-policy.md) (D-023): most verified work per unit of compute, caching on, fresh evidence for current state, stronger models for high-risk work, never fabricate token figures.
+
 ## Standards
 [docs/engineering/development-standards.md](docs/engineering/development-standards.md) · [testing-strategy.md](docs/engineering/testing-strategy.md) · [contribution-guide.md](docs/engineering/contribution-guide.md). Local setup: [local-development.md](docs/engineering/local-development.md).
 
