@@ -1,5 +1,5 @@
 import type Stripe from "stripe"
-import { STRIPE_CHECKOUT_PROVIDER_ID } from "./constants"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../lib/checkout/constants"
 
 /**
  * Session reuse at checkout start (AG6-04, checkout-hardening.md section 2).

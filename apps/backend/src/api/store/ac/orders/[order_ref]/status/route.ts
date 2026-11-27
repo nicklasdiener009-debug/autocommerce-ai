@@ -6,10 +6,10 @@ import {
   createStripeClient,
   stripeOptionsFromEnv,
 } from "../../../../../../modules/stripe-checkout/client"
-import { formatLog } from "../../../../../../modules/stripe-checkout/log"
+import { formatLog } from "../../../../../../lib/log"
 import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webhook"
-import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../constants"
-import { flagAttention } from "../../../cart-binding"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../../../../lib/checkout/constants"
+import { flagAttention } from "../../../../../../lib/checkout/cart-binding"
 import { maskEmail } from "../../../order-status"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {

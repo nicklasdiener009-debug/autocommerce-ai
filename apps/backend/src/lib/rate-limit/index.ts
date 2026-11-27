@@ -4,7 +4,7 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { formatLog } from "../../modules/stripe-checkout/log"
+import { formatLog } from "../log"
 import {
   MemoryRateLimitStore,
   RateLimitUnavailableError,
