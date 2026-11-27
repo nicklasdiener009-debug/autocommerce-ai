@@ -29,6 +29,27 @@ export function errorCode(e: unknown): string {
   return "send_failed"
 }
 
+/** Hosts of the staging/local mail catcher (Mailpit), which may skip TLS. */
+export const PLAINTEXT_SMTP_HOSTS = new Set([
+  "mailpit",
+  "localhost",
+  "127.0.0.1",
+  "::1",
+])
+
+/** True when this SMTP configuration may be used (S3-07). */
+export function smtpTlsAllowed(
+  host: string,
+  secure: boolean | undefined,
+  requireTLS: boolean | undefined
+): boolean {
+  return (
+    secure === true ||
+    requireTLS === true ||
+    PLAINTEXT_SMTP_HOSTS.has(host.trim().toLowerCase())
+  )
+}
+
 /** Error whose message is only `ac-mail:<code>` (read back by the dispatcher). */
 export function mailError(code: string): Error {
   return new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `ac-mail:${code}`)
@@ -57,6 +78,23 @@ class AcEmailNotificationProviderService extends AbstractNotificationProviderSer
         "ac-email: transport must be smtp, noop or memory"
       )
     }
+    if (t === "smtp") {
+      const smtp = (options as Partial<AcEmailOptions>).smtp
+      if (!smtp?.host) {
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          "ac-email: SMTP_HOST is required for the smtp transport"
+        )
+      }
+      if (!smtpTlsAllowed(smtp.host, smtp.secure, smtp.requireTLS)) {
+        // Security review S3-07: a real relay must use TLS, or a network
+        // position that strips STARTTLS reads the password and emails.
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          "ac-email: SMTP to a host other than the local catcher needs SMTP_SECURE=true or SMTP_REQUIRE_TLS=true"
+        )
+      }
+    }
     if (t === "memory" && process.env.NODE_ENV !== "test") {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
@@ -76,6 +114,7 @@ class AcEmailNotificationProviderService extends AbstractNotificationProviderSer
             port: options.smtp.port,
             secure: options.smtp.secure,
             requireTLS: options.smtp.requireTLS,
+            tls: { minVersion: "TLSv1.2" },
             auth: options.smtp.user
               ? { user: options.smtp.user, pass: options.smtp.password }
               : undefined,

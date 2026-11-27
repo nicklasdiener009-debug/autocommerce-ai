@@ -67,29 +67,50 @@ class FakeStore {
       .slice(0, limit)
       .map((r) => r.id)
   }
-  async markSent(id: string, ext: string | null) {
+  private held(id: string, attempt: number) {
+    const r = this.rows.get(id)!
+    return r.status === "sending" && r.attempts === attempt
+  }
+  async markSent(id: string, attempt: number, ext: string | null) {
+    if (!this.held(id, attempt)) {
+      return false
+    }
     Object.assign(this.rows.get(id)!, {
       status: "sent",
       external_id: ext,
       next: null,
       lockedUntil: null,
     })
+    return true
   }
-  async markRetry(id: string, reason: string, at: Date) {
+  async markRetry(id: string, attempt: number, reason: string, at: Date) {
+    if (!this.held(id, attempt)) {
+      return false
+    }
     Object.assign(this.rows.get(id)!, {
       status: "retry",
       last_error: reason,
       next: at.getTime(),
       lockedUntil: null,
     })
+    return true
   }
-  async markFinal(id: string, status: "failed" | "skipped", reason: string) {
+  async markFinal(
+    id: string,
+    attempt: number,
+    status: "failed" | "skipped",
+    reason: string
+  ) {
+    if (!this.held(id, attempt)) {
+      return false
+    }
     Object.assign(this.rows.get(id)!, {
       status,
       last_error: reason,
       next: null,
       lockedUntil: null,
     })
+    return true
   }
 }
 
@@ -133,7 +154,7 @@ describe("notification dispatch", () => {
     expect(row.status).toBe("sent")
     expect(row.external_id).toBe("<m1@test>")
     expect(s.sends).toHaveLength(1)
-    expect(s.sends[0].idempotency_key).toBe("order-confirmation:order_1")
+    expect(s.sends[0].idempotency_key).toBe("order-confirmation:order_1:1")
   })
 
   it("a duplicate event sends nothing (same subject and template)", async () => {
@@ -275,5 +296,61 @@ describe("notification dispatch", () => {
     )
     expect(s.logs.join("\n")).not.toContain("guest@example.com")
     expect(s.logs.join("\n")).not.toContain("550")
+  })
+  it("each attempt uses its own Medusa idempotency key (AG7-01)", async () => {
+    let fail = 1
+    const s = setup({
+      send: async () => {
+        if (fail-- > 0) {
+          throw new Error("ac-mail:ETIMEDOUT")
+        }
+        return { external_id: "<ok@test>" }
+      },
+    })
+    await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    s.clock.t += backoffSeconds(1) * 1000
+    await runDueDispatches(s.deps)
+    expect(s.sends.map((x) => x.idempotency_key)).toEqual([
+      "order-confirmation:order_1:1",
+      "order-confirmation:order_1:2",
+    ])
+  })
+
+  it("a crash mid-send is retried after the lease and the row is only marked sent after the provider returns (AG7-01)", async () => {
+    const s = setup()
+    const { id } = await s.store.ensureDispatch("order-confirmation", "order_1")
+    // Sender A claims, then the process dies inside the provider call.
+    await s.store.claim(id, 120)
+    expect([...s.store.rows.values()][0].status).toBe("sending")
+    s.clock.t += 121_000
+    expect(await runDueDispatches(s.deps)).toMatchObject({ sent: 1 })
+    expect(s.sends[0].idempotency_key).toBe("order-confirmation:order_1:2")
+  })
+
+  it("a stale sender whose lease was taken over cannot overwrite the outcome", async () => {
+    let release!: () => void
+    const slow = new Promise<void>((r) => (release = r))
+    let calls = 0
+    const s = setup({
+      send: async () => {
+        calls += 1
+        if (calls === 1) {
+          await slow // sender A hangs past its lease
+          throw new Error("ac-mail:ETIMEDOUT")
+        }
+        return { external_id: "<b@test>" }
+      },
+    })
+    const { id } = await s.store.ensureDispatch("order-confirmation", "order_1")
+    const a = attemptDispatch(s.deps, id)
+    await new Promise((r) => setImmediate(r))
+    s.clock.t += 121_000
+    expect(await attemptDispatch(s.deps, id)).toBe("sent") // sender B
+    release()
+    expect(await a).toBe("busy")
+    const row = [...s.store.rows.values()][0]
+    expect(row.status).toBe("sent")
+    expect(row.external_id).toBe("<b@test>")
+    expect(s.logs.some((l) => l.includes("notification.lease_lost"))).toBe(true)
   })
 })

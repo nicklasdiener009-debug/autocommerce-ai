@@ -1,4 +1,4 @@
-import AcEmail, { errorCode } from "../providers/email/service"
+import AcEmail, { errorCode, smtpTlsAllowed } from "../providers/email/service"
 import {
   failNextSends,
   memoryOutbox,
@@ -117,6 +117,41 @@ describe("ac-email provider", () => {
     } finally {
       process.env.NODE_ENV = prev
     }
-    expect(() => AcEmail.validateOptions({ transport: "smtp" })).not.toThrow()
+    expect(() =>
+      AcEmail.validateOptions({
+        transport: "smtp",
+        smtp: { host: "mailpit", port: 1025, secure: false, requireTLS: false },
+      })
+    ).not.toThrow()
+  })
+
+  it("refuses plaintext SMTP to anything but the local catcher (S3-07)", () => {
+    const opts = (env: Record<string, string>) =>
+      mailOptionsFromEnv({ MAIL_TRANSPORT: "smtp", ...env }) as any
+    expect(() =>
+      AcEmail.validateOptions(opts({ SMTP_HOST: "mailpit" }))
+    ).not.toThrow()
+    expect(() =>
+      AcEmail.validateOptions(opts({ SMTP_HOST: "127.0.0.1" }))
+    ).not.toThrow()
+    expect(() =>
+      AcEmail.validateOptions(opts({ SMTP_HOST: "smtp-relay.example.com" }))
+    ).toThrow(/SMTP_SECURE|SMTP_REQUIRE_TLS/)
+    expect(() =>
+      AcEmail.validateOptions(
+        opts({ SMTP_HOST: "smtp-relay.example.com", SMTP_REQUIRE_TLS: "true" })
+      )
+    ).not.toThrow()
+    expect(() =>
+      AcEmail.validateOptions(
+        opts({
+          SMTP_HOST: "smtp-relay.example.com",
+          SMTP_SECURE: "true",
+          SMTP_PORT: "465",
+        })
+      )
+    ).not.toThrow()
+    expect(smtpTlsAllowed("MailPit ", false, false)).toBe(true)
+    expect(smtpTlsAllowed("mailpit.example.com", false, false)).toBe(false)
   })
 })

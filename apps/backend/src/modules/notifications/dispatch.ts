@@ -32,13 +32,24 @@ export type DispatchStore = {
   ): Promise<{ id: string; created: boolean }>
   claim(id: string, leaseSeconds: number): Promise<DispatchRow | null>
   listDueIds(limit: number): Promise<string[]>
-  markSent(id: string, externalId: string | null): Promise<void>
-  markRetry(id: string, reason: string, at: Date): Promise<void>
+  /** Each mark* returns false when this sender no longer holds the lease. */
+  markSent(
+    id: string,
+    attempt: number,
+    externalId: string | null
+  ): Promise<boolean>
+  markRetry(
+    id: string,
+    attempt: number,
+    reason: string,
+    at: Date
+  ): Promise<boolean>
   markFinal(
     id: string,
+    attempt: number,
     status: "failed" | "skipped",
     reason: string
-  ): Promise<void>
+  ): Promise<boolean>
 }
 
 export type DispatchDeps = {
@@ -72,8 +83,18 @@ export function reasonFromError(e: unknown): string {
   return m ? m[1] : "send_failed"
 }
 
-export function idempotencyKey(template: string, subjectId: string): string {
-  return `${template}:${subjectId}`
+/**
+ * Key for Medusa's notification record, one per attempt. Our dispatch row is
+ * the source of truth for "sent"; Medusa's module skips a key whose record is
+ * still `pending` (Medusa 2.23 createNotifications_), so reusing one key
+ * across attempts would lose the email after a crash mid-send (AG7-01).
+ */
+export function idempotencyKey(
+  template: string,
+  subjectId: string,
+  attempt: number
+): string {
+  return `${template}:${subjectId}:${attempt}`
 }
 
 function log(
@@ -107,14 +128,28 @@ export async function attemptDispatch(
     subject_id: row.subject_id,
     attempt: row.attempts,
   }
+  const attempt = row.attempts
+  /** A stale sender (lease expired, row taken by another) changes nothing. */
+  const held = (ok: boolean): boolean => {
+    if (!ok) {
+      log(deps, "warn", "notification.lease_lost", fields)
+    }
+    return ok
+  }
   const retryOrFail = async (reason: string): Promise<AttemptResult> => {
-    if (PERMANENT.has(reason) || row!.attempts >= MAX_ATTEMPTS) {
-      await deps.store.markFinal(row!.id, "failed", reason)
+    if (PERMANENT.has(reason) || attempt >= MAX_ATTEMPTS) {
+      if (
+        !held(await deps.store.markFinal(row!.id, attempt, "failed", reason))
+      ) {
+        return "busy"
+      }
       log(deps, "error", "notification.failed", { ...fields, reason })
       return "failed"
     }
-    const at = new Date(now() + backoffSeconds(row!.attempts) * 1000)
-    await deps.store.markRetry(row!.id, reason, at)
+    const at = new Date(now() + backoffSeconds(attempt) * 1000)
+    if (!held(await deps.store.markRetry(row!.id, attempt, reason, at))) {
+      return "busy"
+    }
     log(deps, "warn", "notification.retry_scheduled", {
       ...fields,
       reason,
@@ -131,7 +166,18 @@ export async function attemptDispatch(
       return await retryOrFail("prepare_failed")
     }
     if (prepared.kind === "skip") {
-      await deps.store.markFinal(row.id, "skipped", prepared.reason)
+      if (
+        !held(
+          await deps.store.markFinal(
+            row.id,
+            attempt,
+            "skipped",
+            prepared.reason
+          )
+        )
+      ) {
+        return "busy"
+      }
       log(deps, "info", "notification.skipped", {
         ...fields,
         reason: prepared.reason,
@@ -139,8 +185,19 @@ export async function attemptDispatch(
       return "skipped"
     }
     if (prepared.kind === "not_ready") {
-      if (row.attempts >= MAX_ATTEMPTS) {
-        await deps.store.markFinal(row.id, "skipped", prepared.reason)
+      if (attempt >= MAX_ATTEMPTS) {
+        if (
+          !held(
+            await deps.store.markFinal(
+              row.id,
+              attempt,
+              "skipped",
+              prepared.reason
+            )
+          )
+        ) {
+          return "busy"
+        }
         log(deps, "warn", "notification.skipped", {
           ...fields,
           reason: prepared.reason,
@@ -154,9 +211,12 @@ export async function attemptDispatch(
         to: prepared.to,
         template: row.template,
         data: prepared.data,
-        idempotency_key: idempotencyKey(row.template, row.subject_id),
+        idempotency_key: idempotencyKey(row.template, row.subject_id, attempt),
       })
-      await deps.store.markSent(row.id, res.external_id)
+      // Marked sent only after the provider call returned.
+      if (!held(await deps.store.markSent(row.id, attempt, res.external_id))) {
+        return "busy"
+      }
       log(deps, "info", "notification.sent", fields)
       return "sent"
     } catch (e) {

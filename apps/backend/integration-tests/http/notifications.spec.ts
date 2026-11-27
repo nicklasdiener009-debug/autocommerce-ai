@@ -315,6 +315,43 @@ medusaIntegrationTestRunner({
       )
     })
 
+    it("a crash mid-send (Medusa record left pending) is delivered after the lease, once (AG7-01)", async () => {
+      failNextSends(1, "ECONNREFUSED")
+      const s = await startedCart("nl")
+      const ev = await pay(s)
+      expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+      const id = await orderId(s.cartId)
+      const row = await waitFor(async () => {
+        const r = (await dispatches()).find((d: any) => d.subject_id === id)
+        return r?.status === "retry" ? r : null
+      })
+      // Simulate a sender that crashed inside the provider call: our row is
+      // still `sending` with an expired lease, and Medusa's notification
+      // record for that attempt is still `pending`.
+      const svc = container.resolve(AC_NOTIFICATIONS_MODULE) as any
+      await svc.updateNotificationDispatches({
+        id: row.id,
+        status: "sending",
+        locked_until: new Date(Date.now() - 1000),
+      })
+      const notifications = container.resolve(Modules.NOTIFICATION) as any
+      const [medusaRecord] = await notifications.listNotifications({
+        idempotency_key: `order-confirmation:${id}:1`,
+      })
+      expect(medusaRecord).toBeDefined()
+      await notifications.updateNotifications({
+        id: medusaRecord.id,
+        status: "pending",
+      })
+
+      await runDueDispatches(dispatchDeps(container))
+      await runDueDispatches(dispatchDeps(container))
+      expect(customerMail()).toHaveLength(1)
+      const [after] = await svc.listNotificationDispatches({ id: row.id })
+      expect(after).toMatchObject({ status: "sent", attempts: 2 })
+      expect(after.external_id).toBe(customerMail()[0].messageId)
+    })
+
     // Last: it sets the demo mug's stock to 0.
     it("a captured payment without an order raises one operator alert, without customer data", async () => {
       const s = await startedCart("nl")
@@ -342,14 +379,14 @@ medusaIntegrationTestRunner({
 
       const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
       process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+      // The first run saw a recent capture and re-checks it after 5 minutes.
+      const later = Date.now() + 6 * 60_000
       try {
-        expect(
-          await detectUnreconciledPayments(container, Date.now() + 1000)
-        ).toEqual([s.psId])
+        expect(await detectUnreconciledPayments(container, later)).toEqual([
+          s.psId,
+        ])
         // Again, and through the event: still one alert.
-        expect(
-          await detectUnreconciledPayments(container, Date.now() + 1000)
-        ).toEqual([])
+        expect(await detectUnreconciledPayments(container, later)).toEqual([])
         const bus = container.resolve(Modules.EVENT_BUS) as any
         await bus.emit({
           name: "ac.payment.unreconciled",

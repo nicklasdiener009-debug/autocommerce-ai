@@ -5,6 +5,7 @@ import {
   MedusaService,
 } from "@medusajs/framework/utils"
 import NotificationDispatch from "./models/notification-dispatch"
+import PaymentCheck from "./models/payment-check"
 
 const TABLE = "ac_notification_dispatch"
 
@@ -33,7 +34,41 @@ function isUniqueViolation(e: unknown): boolean {
  */
 class AcNotificationsModuleService extends MedusaService({
   NotificationDispatch,
+  PaymentCheck,
 }) {
+  /** Records the outcome of a detection lookup (insert or update). */
+  async recordPaymentCheck(
+    paymentSessionId: string,
+    outcome: string,
+    final: boolean,
+    at: Date
+  ): Promise<void> {
+    const [existing] = await this.listPaymentChecks({ id: paymentSessionId })
+    if (existing) {
+      await this.updatePaymentChecks({
+        id: paymentSessionId,
+        outcome,
+        final,
+        checked_at: at,
+        checks: Number(existing.checks ?? 0) + 1,
+      })
+      return
+    }
+    try {
+      await this.createPaymentChecks({
+        id: paymentSessionId,
+        outcome,
+        final,
+        checked_at: at,
+        checks: 1,
+      })
+    } catch (e) {
+      if (!isUniqueViolation(e)) {
+        throw e
+      }
+    }
+  }
+
   /**
    * Returns the row for (subject_id, template), creating it on first use.
    * `created` is false for a duplicate event (the row already existed).
@@ -137,40 +172,79 @@ class AcNotificationsModuleService extends MedusaService({
     return (rows ?? []).map((r) => r.id as string)
   }
 
-  async markSent(id: string, externalId: string | null): Promise<void> {
-    await this.updateNotificationDispatches({
+  /**
+   * Outcome writes are conditional on the lease holder: the row must still be
+   * `sending` with the attempt number this sender claimed. A stale sender
+   * whose lease expired (and whose row another sender took) changes nothing.
+   * Returns false when the lease was lost.
+   */
+  @InjectManager()
+  async markSent(
+    id: string,
+    attempt: number,
+    externalId: string | null,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    return this.finish_(
+      sharedContext,
       id,
-      status: "sent",
-      sent_at: new Date(),
-      external_id: externalId,
-      locked_until: null,
-      next_attempt_at: null,
-      last_error: null,
-    })
+      attempt,
+      `"status" = 'sent', "sent_at" = now(), "external_id" = ?, "last_error" = null, "next_attempt_at" = null`,
+      [externalId]
+    )
   }
 
-  async markRetry(id: string, reason: string, at: Date): Promise<void> {
-    await this.updateNotificationDispatches({
+  @InjectManager()
+  async markRetry(
+    id: string,
+    attempt: number,
+    reason: string,
+    at: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    return this.finish_(
+      sharedContext,
       id,
-      status: "retry",
-      last_error: reason,
-      next_attempt_at: at,
-      locked_until: null,
-    })
+      attempt,
+      `"status" = 'retry', "last_error" = ?, "next_attempt_at" = ?`,
+      [reason, at]
+    )
   }
 
+  @InjectManager()
   async markFinal(
     id: string,
+    attempt: number,
     status: "failed" | "skipped",
-    reason: string
-  ): Promise<void> {
-    await this.updateNotificationDispatches({
+    reason: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    return this.finish_(
+      sharedContext,
       id,
-      status,
-      last_error: reason,
-      next_attempt_at: null,
-      locked_until: null,
-    })
+      attempt,
+      `"status" = ?, "last_error" = ?, "next_attempt_at" = null`,
+      [status, reason]
+    )
+  }
+
+  private async finish_(
+    sharedContext: Context,
+    id: string,
+    attempt: number,
+    set: string,
+    params: unknown[]
+  ): Promise<boolean> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `update "${TABLE}"
+          set ${set}, "locked_until" = null, "updated_at" = now()
+        where "id" = ? and "status" = 'sending' and "attempts" = ?
+          and "deleted_at" is null
+        returning "id"`,
+      [...params, id, attempt]
+    )
+    return (rows ?? []).length === 1
   }
 }
 
