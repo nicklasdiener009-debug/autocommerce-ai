@@ -1035,6 +1035,18 @@ medusaIntegrationTestRunner({
             data: { cart_id: s.cartId, payment_session_id: s.ps.id },
           },
         ])
+        // A second, different paid event for the same session (and more
+        // polls): still exactly one ac.payment.unreconciled for the email
+        // subscriber (AG-003-03).
+        const again = signedEvent(
+          "checkout.session.async_payment_succeeded",
+          stripe.mustGet(s.csId)
+        )
+        expect((await deliver(again.payload, again.header)).status).toBe(200)
+        await status(s.orderRef, s.token)
+        await new Promise((r) => setTimeout(r, 500))
+        expect(unreconciledEvents(s.cartId)).toHaveLength(1)
+        expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
         // Stripe shows it paid: no second payment can be started.
         expect((await start(s.cartId)).status).toBe(409)
       })
