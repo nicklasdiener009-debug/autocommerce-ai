@@ -2,6 +2,7 @@ import Stripe from "stripe"
 import { PaymentActions, PaymentSessionStatus } from "@medusajs/framework/utils"
 import StripeCheckoutProviderService from "../service"
 import { createStripeClient, stripeOptionsFromEnv } from "../client"
+import { checkoutPaidAtMs, createCheckoutSessionLookup } from "../public"
 import {
   isPaymentPendingError,
   PAYMENT_PENDING_CODE,
@@ -732,5 +733,33 @@ describe("payment pending helpers", () => {
         payment_intent: { status: "canceled" },
       })
     ).toBe(false)
+  })
+})
+
+describe("read-only surface (public.ts)", () => {
+  it("no lookup without a key", () => {
+    expect(createCheckoutSessionLookup({})).toBeNull()
+  })
+
+  it("Stripe unreachable: the lookup rejects with a connection error", async () => {
+    // A localhost port nothing listens on, through the test-only fixture hook.
+    const lookup = createCheckoutSessionLookup({
+      NODE_ENV: "test",
+      STRIPE_TEST_SECRET_KEY: "sk_test_unreachable",
+      STRIPE_FIXTURE_API_URL: "http://127.0.0.1:1",
+    })
+    expect(lookup).not.toBeNull()
+    await expect(lookup!("cs_test_1")).rejects.toMatchObject({
+      type: "StripeConnectionError",
+    })
+  }, 15_000)
+
+  it("paid time: PaymentIntent first, then the session, else null", () => {
+    expect(
+      checkoutPaidAtMs({ created: 5, payment_intent: { created: 7 } })
+    ).toBe(7000)
+    expect(checkoutPaidAtMs({ created: 5, payment_intent: "pi_1" })).toBe(5000)
+    expect(checkoutPaidAtMs({ payment_intent: {} })).toBeNull()
+    expect(checkoutPaidAtMs(null)).toBeNull()
   })
 })

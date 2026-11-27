@@ -1,6 +1,6 @@
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
-import { bindingHash } from "../store/ac/cart-binding"
+import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
