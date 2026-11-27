@@ -28,5 +28,14 @@ Owner: CEO
 13. Recommended next steps: CEO review and merge; once the owner approves P3-01/P3-02 and creates the VM, run runbook sections 3, 4 and 12 through Remote Control; add a Dependabot `docker` entry for the compose and Dockerfile digests (outside this brief).
 14. Git branch and commit reference: branch `claude/project-thread-q5xp1i`; commit and PR in the CEO report message.
 
+## Revision 1: security review AG-003-05
+- S3-01 (medium) fixed. `backup.sh` dumps to `/dev/shm` and checks `pg_dump`'s exit status itself. It refuses a dump under the byte floor or table floor, writes `backup-status`, and fails loudly before any snapshot is written. `OnFailure=` raises a journal alert and creates a marker file. The restore drill now fails on a bad restore. Tests T1 to T9 are in the [runbook evidence](../../../operations/staging-runbook.md#13-evidence-cloud-smoke-run-amd64-2026-11-27).
+- S3-02 (medium) designed. The VM no longer runs `init`, `forget` or `prune`; the owner runs them from the Mac with a separate admin key (`prune-from-mac.sh`). The bucket gets a 30-day lock rule on `data/`, `snapshots/`, `keys/` and `config`. Cloudflare's bucket-locks page was read; that it works on the free plan is labelled GUESS. restic needs to delete its own lock files, so the key alone cannot be write-only, which is why the bucket lock does the protecting. Set up together with P3-04.
+- S3-04 (medium) fixed. A new internal `mail` network joins backend, worker and Mailpit. A send from the worker to Mailpit succeeded. Note: the storefront can still open `mailpit:1025` over `app`, the same as before this change. Docker cannot restrict ports per network, Mailpit has no egress, and so this is accepted.
+- S3-08 (low) fixed. The admin is created with `medusa user --invite` from the owner terminal and the password is set in the browser.
+- S3-09 (low) documented as accepted for staging (runbook section 2), with the condition that any future fetch needs an allow-list first.
+- Not run: `pnpm check` (no `apps/` change). Systemd units were not exercised in the cloud session.
+
 ## Change log
 - 2026-11-27 AG-003-01: created.
+- 2026-11-27 AG-003-01: revision 1 (security review S3-01, S3-02, S3-04, S3-08, S3-09).

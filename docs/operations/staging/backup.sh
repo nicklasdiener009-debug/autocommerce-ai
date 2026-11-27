@@ -1,24 +1,62 @@
 #!/bin/sh
-# Nightly logical backup of the staging database (PROMPT-003 AG-003-01).
-# Pending owner decision P3-04 (provider). Run on the VM from the deploy
-# directory (the one holding docker-compose.staging.yml), by the deploy user,
-# from the systemd timer in this folder or by hand.
-# pg_dump streams straight into restic (encrypted client-side, deduplicated),
-# so no unencrypted dump is written to disk. Retention: 14 daily, 8 weekly.
+# Nightly logical backup of the staging database (PROMPT-003 AG-003-01,
+# security review S3-01/S3-02). Pending owner decision P3-04 (provider).
+# Run on the VM from the deploy directory by the deploy user, from the
+# systemd timer in this folder or by hand.
+#
+# Order of steps, each one fatal on failure (no snapshot is written unless
+# the dump is complete and readable):
+#   1. pg_dump into a private directory on /dev/shm (RAM, never on disk),
+#      with its own exit status checked (no pipeline hides a failure).
+#   2. Reject a dump smaller than BACKUP_MIN_BYTES or with fewer than
+#      BACKUP_MIN_TABLES table-data entries (pg_restore --list).
+#   3. restic backup (encrypted client-side) from that file, then delete it.
+#   4. restic check on a 5 % data sample.
+# The VM never runs forget/prune and never initialises the repository: its
+# bucket key should not be able to delete backups. Retention is applied by
+# the owner from the Mac (prune-from-mac.sh, runbook section 9).
 set -eu
+umask 077
 # RESTIC_DOCKER_ARGS: optional extra docker run args (tests only, e.g. a local repo mount).
 cd "${DEPLOY_DIR:-/srv/autocommerce}"
 COMPOSE="docker compose -f docker-compose.staging.yml"
 RESTIC_IMAGE="restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76"
+MIN_BYTES="${BACKUP_MIN_BYTES:-100000}"
+MIN_TABLES="${BACKUP_MIN_TABLES:-100}"
+STATUS_FILE="./backup-status"
+
+fail() {
+  msg="BACKUP FAILED: $*"
+  echo "$msg" >&2
+  logger -p user.err -t autocommerce-backup "$msg" 2>/dev/null || true
+  printf 'failed %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" > "$STATUS_FILE"
+  exit 1
+}
 restic() {
   docker run --rm -i --network bridge --env-file ./backup.env ${RESTIC_DOCKER_ARGS:-} \
     --security-opt no-new-privileges:true --cap-drop ALL \
     -v restic-cache:/root/.cache/restic "$RESTIC_IMAGE" "$@"
 }
-# First run only: create the repository (fails harmlessly if it exists).
-restic cat config >/dev/null 2>&1 || restic init
-$COMPOSE exec -T postgres pg_dump -U autocommerce -d autocommerce -Fc \
-  | restic backup --stdin --stdin-filename autocommerce.dump --tag staging --host autocommerce-staging
-restic forget --tag staging --keep-daily 14 --keep-weekly 8 --prune
-restic check --read-data-subset=5%
-echo "backup ok $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+[ -d /dev/shm ] || fail "/dev/shm missing"
+TMPD="$(mktemp -d /dev/shm/ac-backup.XXXXXX)" || fail "cannot create temp dir"
+trap 'rm -rf "$TMPD"' EXIT INT TERM
+DUMP="$TMPD/autocommerce.dump"
+
+restic cat config >/dev/null 2>&1 || fail "restic repository unreachable or not initialised (owner initialises it, runbook section 9)"
+
+$COMPOSE exec -T postgres pg_dump -U autocommerce -d autocommerce -Fc > "$DUMP" \
+  || fail "pg_dump exited non-zero"
+size="$(wc -c < "$DUMP" | tr -d ' ')"
+[ "$size" -ge "$MIN_BYTES" ] || fail "dump too small: $size bytes < $MIN_BYTES"
+tables="$($COMPOSE exec -T postgres pg_restore --list < "$DUMP" | grep -c 'TABLE DATA')" \
+  || fail "dump unreadable by pg_restore --list"
+[ "$tables" -ge "$MIN_TABLES" ] || fail "dump has $tables table-data entries < $MIN_TABLES"
+
+restic backup --stdin --stdin-filename autocommerce.dump --tag staging \
+  --host autocommerce-staging < "$DUMP" || fail "restic backup exited non-zero"
+rm -f "$DUMP"
+restic check --read-data-subset=5% || fail "restic check found errors"
+
+printf 'ok %s bytes=%s tables=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$size" "$tables" > "$STATUS_FILE"
+echo "backup ok $(date -u +%Y-%m-%dT%H:%M:%SZ) bytes=$size tables=$tables"

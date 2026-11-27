@@ -1,0 +1,26 @@
+#!/bin/sh
+# Owner-run backup maintenance FROM THE MAC (security review S3-02). The VM's
+# key cannot delete backups; this script uses a separate admin key that lives
+# only on the owner's Mac (in ./backup-admin.env, chmod 600, same variable
+# names as backup.env.example, never copied to the VM).
+# Usage: sh prune-from-mac.sh init|prune|snapshots
+#   init       create the repository once (before the VM's first backup)
+#   prune      monthly: drop stale locks, apply retention, verify
+#   snapshots  list snapshots
+# Retention keeps every snapshot from the last 35 days, so nothing still
+# inside a 30-day bucket lock is ever asked to be deleted, plus 8 weekly.
+set -eu
+ENV_FILE="${BACKUP_ADMIN_ENV:-./backup-admin.env}"
+RESTIC_IMAGE="restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76"
+[ -f "$ENV_FILE" ] || { echo "missing $ENV_FILE" >&2; exit 1; }
+restic() { docker run --rm -i --env-file "$ENV_FILE" ${RESTIC_DOCKER_ARGS:-} "$RESTIC_IMAGE" "$@"; }
+case "${1:-}" in
+  init) restic init ;;
+  prune)
+    restic unlock
+    restic forget --tag staging --keep-within 35d --keep-weekly 8 --prune
+    restic check --read-data-subset=10%
+    ;;
+  snapshots) restic snapshots ;;
+  *) echo "usage: $0 init|prune|snapshots" >&2; exit 2 ;;
+esac

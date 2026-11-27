@@ -63,3 +63,7 @@ tmp/
 
 # Local Redis snapshots (redis-server started in the repo directory)
 *.rdb
+
+# Staging backup status markers on the VM (docs/operations/staging/backup.sh)
+/backup-status
+/BACKUP_FAILED
