@@ -288,4 +288,30 @@ describe("unreconciled detection paths", () => {
     expect(w.logs).toEqual(["[notifications] detection.truncated sessions=5000"])
     expect(w.graphCalls.filter((e) => e === "payment_session")).toHaveLength(10)
   })
+
+  it("a session Stripe already showed as final is never looked up again", async () => {
+    const w = world([{ id: "payses_1", created: T0 - 60 * MIN }], {
+      checks: [{ id: "payses_1", final: true, outcome: "canceled", checked_at: new Date(T0 - 60 * MIN), checks: 1 }],
+    })
+    const lookup = jest.fn()
+    await detectUnreconciledPayments(w.container, T0, lookup, w.alert)
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
+  it("never-checked sessions are looked up before due re-checks, whatever their age", async () => {
+    const w = world(
+      [
+        { id: "payses_old", created: T0 - 50 * MIN },
+        { id: "payses_new", created: T0 - 20 * MIN },
+      ],
+      { checks: [{ id: "payses_old", final: false, checked_at: new Date(T0 - 30 * MIN), checks: 1 }] }
+    )
+    const seen: string[] = []
+    const lookup = async (id: string) => {
+      seen.push(id)
+      return stripeSession(id.slice(3), { status: "open", payment_status: "unpaid" })
+    }
+    await detectUnreconciledPayments(w.container, T0, lookup, w.alert)
+    expect(seen).toEqual(["cs_payses_new", "cs_payses_old"])
+  })
 })

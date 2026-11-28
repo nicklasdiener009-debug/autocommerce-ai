@@ -787,3 +787,25 @@ describe("start: rate limits", () => {
     }
   }, 15_000)
 })
+
+/** R-032 (PROMPT-004 AG-004-02): request shapes Medusa may hand the route. */
+describe("start: missing request context", () => {
+  it("a request without a cart id is refused before any limiter, lock or workflow", async () => {
+    setup()
+    const q = req(CART)
+    delete q.params.cart_id
+    const r = res()
+    await POST(q, r)
+    expect(r.body).toMatchObject({ code: "invalid_cart" })
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+  })
+
+  it("without a publishable key context the sales channel check is skipped, not crashed", async () => {
+    setup()
+    const q = req(CART)
+    delete q.publishable_key_context
+    const r = res()
+    await POST(q, r)
+    expect(r.code).toBe(200)
+  })
+})

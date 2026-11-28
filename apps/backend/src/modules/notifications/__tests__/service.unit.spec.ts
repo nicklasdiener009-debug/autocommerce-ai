@@ -85,6 +85,19 @@ describe("ensureDispatch", () => {
     await expect(svc.ensureDispatch("t", "s")).rejects.toThrow("already exists")
   })
 
+  it("recognises a unique violation by its Postgres code alone", async () => {
+    const svc = bare({
+      listNotificationDispatches: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: "ndsp_w" }]),
+      createNotificationDispatches: async () => {
+        throw { code: "23505" }
+      },
+    })
+    expect(await svc.ensureDispatch("t", "s")).toEqual({ id: "ndsp_w", created: false })
+  })
+
   it("rethrows any other database error (the caller logs store_unavailable)", async () => {
     const svc = bare({
       listNotificationDispatches: async () => [],
