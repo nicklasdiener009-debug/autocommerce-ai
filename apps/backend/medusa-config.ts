@@ -123,5 +123,9 @@ module.exports = defineConfig({
       // Catalogue import run reports (docs/architecture/catalogue-import.md)
       resolve: "./src/modules/catalogue-import",
     },
+    {
+      // Supplier sync runs, checkpoints, events, quality (supplier-pipeline.md section 11)
+      resolve: "./src/modules/supplier-sync",
+    },
   ],
 })
