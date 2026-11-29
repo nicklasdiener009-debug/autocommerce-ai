@@ -38,7 +38,7 @@ export function normaliseQuantity(q: unknown): number | undefined {
       "invalid_quantity",
       `quantity must be an integer from 0 to ${MAX_QUANTITY}`
     )
-  return n
+  return n === 0 ? 0 : n // -0 becomes 0
 }
 
 /**

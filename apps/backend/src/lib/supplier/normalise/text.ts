@@ -71,8 +71,7 @@ function decodeEntity(match: string, body: string): string {
         : parseInt(body.slice(1), 10)
     return decodedChar(cp)
   }
-  const named = NAMED[body]
-  return named === undefined ? match : named
+  return Object.hasOwn(NAMED, body) ? NAMED[body] : match
 }
 
 function stripOnce(s: string): string {

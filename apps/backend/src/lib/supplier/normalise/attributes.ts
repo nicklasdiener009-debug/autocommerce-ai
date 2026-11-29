@@ -90,7 +90,8 @@ export function attributeKey(
     if ((ATTRIBUTE_KEYS as readonly string[]).includes(m)) return m
     return `spec:${specSlug(m.replace(/^spec:/, ""))}`
   }
-  return SYNONYMS[f] ?? `spec:${specSlug(f)}`
+  // Own keys only: a supplier name like "constructor" must not hit Object.prototype.
+  return Object.hasOwn(SYNONYMS, f) ? SYNONYMS[f] : `spec:${specSlug(f)}`
 }
 
 /**
@@ -107,7 +108,7 @@ export function convertQuantity(
   )
   if (!m) return null
   const word = (m[3] ?? unitHint ?? "").toLowerCase()
-  const u = UNITS[word]
+  const u = Object.hasOwn(UNITS, word) ? UNITS[word] : undefined
   if (!u) return null
   const frac = m[2] ?? ""
   // value = int.frac × 10^exp, kept as an integer of thousandths.
@@ -159,7 +160,7 @@ export function normaliseAttributes(
           : raw.value
     )
     const conv = convertQuantity(text.value, raw.unit)
-    const wantUnit = KEY_UNIT[key]
+    const wantUnit = Object.hasOwn(KEY_UNIT, key) ? KEY_UNIT[key] : undefined
     let attr: Attribute
     if (conv && (!wantUnit || wantUnit === conv.unit)) {
       attr = { key, value: conv.value, unit: conv.unit, original }
