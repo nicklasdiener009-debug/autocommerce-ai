@@ -1,6 +1,10 @@
 import AcEmail from "../providers/email/service"
 import { mailOptionsFromEnv } from "../providers/email/options"
-import { failNextSends, memoryOutbox, resetOutbox } from "../providers/email/memory-outbox"
+import {
+  failNextSends,
+  memoryOutbox,
+  resetOutbox,
+} from "../providers/email/memory-outbox"
 import { render } from "../templates"
 
 /**
@@ -22,10 +26,17 @@ const opsData = {
   source: "worker",
 }
 
-function smtp(sendMail: (m: any) => Promise<any>, env: Record<string, string> = {}) {
+function smtp(
+  sendMail: (m: any) => Promise<any>,
+  env: Record<string, string> = {}
+) {
   const p = new AcEmail(
     { logger },
-    mailOptionsFromEnv({ MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", ...env })
+    mailOptionsFromEnv({
+      MAIL_TRANSPORT: "smtp",
+      SMTP_HOST: "127.0.0.1",
+      ...env,
+    })
   )
   const sent: any[] = []
   ;(p as any).transporter_ = {
@@ -48,9 +59,15 @@ const send = (p: AcEmail, over: Record<string, unknown> = {}) =>
 
 describe("ac-email SMTP outcomes", () => {
   it("returns the relay's message id", async () => {
-    const { p, sent } = smtp(async () => ({ messageId: "<abc@relay>", rejected: [] }))
+    const { p, sent } = smtp(async () => ({
+      messageId: "<abc@relay>",
+      rejected: [],
+    }))
     expect(await send(p)).toEqual({ id: "<abc@relay>" })
-    expect(sent[0]).toMatchObject({ to: "ops@example.com", subject: "[TEST] Payment captured without an order" })
+    expect(sent[0]).toMatchObject({
+      to: "ops@example.com",
+      subject: "[TEST] Payment captured without an order",
+    })
   })
 
   it("a relay reply without a message id records none", async () => {
@@ -59,13 +76,18 @@ describe("ac-email SMTP outcomes", () => {
   })
 
   it("a rejected recipient is the permanent smtp_5xx code", async () => {
-    const { p } = smtp(async () => ({ messageId: "<x>", rejected: ["ops@example.com"] }))
+    const { p } = smtp(async () => ({
+      messageId: "<x>",
+      rejected: ["ops@example.com"],
+    }))
     await expect(send(p)).rejects.toThrow(/^ac-mail:smtp_5xx$/)
   })
 
   it("a transport error never leaks the provider message", async () => {
     const { p } = smtp(async () => {
-      throw Object.assign(new Error("connect ECONNREFUSED ops@example.com"), { code: "ECONNREFUSED" })
+      throw Object.assign(new Error("connect ECONNREFUSED ops@example.com"), {
+        code: "ECONNREFUSED",
+      })
     })
     const err = await send(p).catch((e) => e)
     expect(err.message).toMatch(/^ac-mail:/)
@@ -80,7 +102,9 @@ describe("ac-email SMTP outcomes", () => {
 
   it("an unknown template fails before anything is sent", async () => {
     const { p, sent } = smtp(async () => ({ messageId: "<x>" }))
-    await expect(send(p, { template: "marketing" })).rejects.toThrow("ac-mail:unknown_template")
+    await expect(send(p, { template: "marketing" })).rejects.toThrow(
+      "ac-mail:unknown_template"
+    )
     expect(sent).toEqual([])
   })
 
@@ -94,8 +118,14 @@ describe("ac-email SMTP outcomes", () => {
         SMTP_PASSWORD: "p",
       })
     )
-    expect((withUser as any).transporter_.options.auth).toEqual({ user: "u", pass: "p" })
-    const anon = new AcEmail({ logger }, mailOptionsFromEnv({ MAIL_TRANSPORT: "smtp" }))
+    expect((withUser as any).transporter_.options.auth).toEqual({
+      user: "u",
+      pass: "p",
+    })
+    const anon = new AcEmail(
+      { logger },
+      mailOptionsFromEnv({ MAIL_TRANSPORT: "smtp" })
+    )
     expect((anon as any).transporter_.options.auth).toBeUndefined()
     expect((anon as any).transporter_.options.host).toBe("127.0.0.1")
   })
@@ -103,12 +133,18 @@ describe("ac-email SMTP outcomes", () => {
 
 describe("ac-email option validation", () => {
   it.each([undefined, "", "sendgrid"])("refuses transport %p", (transport) => {
-    expect(() => AcEmail.validateOptions({ transport })).toThrow(/transport must be/)
+    expect(() => AcEmail.validateOptions({ transport })).toThrow(
+      /transport must be/
+    )
   })
 
   it("refuses smtp without a host", () => {
-    expect(() => AcEmail.validateOptions({ transport: "smtp", smtp: {} })).toThrow(/SMTP_HOST is required/)
-    expect(() => AcEmail.validateOptions({ transport: "smtp" })).toThrow(/SMTP_HOST is required/)
+    expect(() =>
+      AcEmail.validateOptions({ transport: "smtp", smtp: {} })
+    ).toThrow(/SMTP_HOST is required/)
+    expect(() => AcEmail.validateOptions({ transport: "smtp" })).toThrow(
+      /SMTP_HOST is required/
+    )
   })
 })
 
@@ -116,14 +152,20 @@ describe("memory transport and templates", () => {
   beforeEach(() => resetOutbox())
 
   it("injected failures default to ECONNREFUSED", async () => {
-    const p = new AcEmail({ logger }, mailOptionsFromEnv({ MAIL_TRANSPORT: "memory" }))
+    const p = new AcEmail(
+      { logger },
+      mailOptionsFromEnv({ MAIL_TRANSPORT: "memory" })
+    )
     failNextSends(1)
     await expect(send(p)).rejects.toThrow("ac-mail:ECONNREFUSED")
     expect(memoryOutbox).toHaveLength(0)
   })
 
   it("the operator alert prints n/a for unknown values and keeps the TEST label", () => {
-    const r = render("ops-payment-unreconciled", opsData, { envLabel: "\n", supportContact: "x" })
+    const r = render("ops-payment-unreconciled", opsData, {
+      envLabel: "\n",
+      supportContact: "x",
+    })
     expect(r.subject).toBe("[TEST] Payment captured without an order")
     expect(r.text).toContain("payment_id: n/a")
     expect(r.text).toContain("captured_at: n/a")

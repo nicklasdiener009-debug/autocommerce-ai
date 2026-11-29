@@ -21,7 +21,11 @@ jest.mock("../lib/checkout/cart-binding", () => ({
   verifyBinding: (...a: unknown[]) => verifyBinding(...a),
 }))
 
-import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../modules/order-access"
 
 // Imports are hoisted above the mocks' variables, so load the hook here.
@@ -32,12 +36,14 @@ const hooks: { validate?: (input: any, ctx: any) => Promise<void> } = {
 
 const PROVIDER = "pp_stripe-checkout_stripe-checkout"
 
-function setup(opts: {
-  order?: boolean
-  sessions?: any[]
-  eventBus?: "ok" | "missing"
-  markAttention?: boolean
-} = {}) {
+function setup(
+  opts: {
+    order?: boolean
+    sessions?: any[]
+    eventBus?: "ok" | "missing"
+    markAttention?: boolean
+  } = {}
+) {
   const logs: string[] = []
   const emitted: any[] = []
   const marked: any[] = []
@@ -46,7 +52,11 @@ function setup(opts: {
       if (c.entity === "order_cart") {
         return { data: opts.order ? [{ order_id: "order_1" }] : [] }
       }
-      return { data: [{ payment_collection: { payment_sessions: opts.sessions ?? [] } }] }
+      return {
+        data: [
+          { payment_collection: { payment_sessions: opts.sessions ?? [] } },
+        ],
+      }
     },
   }
   const orderAccess = {
@@ -102,19 +112,30 @@ describe("complete-cart binding hook", () => {
     verifyBinding.mockResolvedValue({ ok: true })
     const s = setup({
       sessions: [
-        { id: "payses_other", provider_id: "pp_system_default", status: "authorized" },
+        {
+          id: "payses_other",
+          provider_id: "pp_system_default",
+          status: "authorized",
+        },
         { id: "payses_old", provider_id: PROVIDER, status: "canceled" },
         { id: "payses_paid", provider_id: PROVIDER, status: "authorized" },
       ],
     })
     await s.run({ id: "cart_1" })
-    expect(verifyBinding).toHaveBeenCalledWith(s.query, s.orderAccess, "cart_1", "payses_paid")
+    expect(verifyBinding).toHaveBeenCalledWith(
+      s.query,
+      s.orderAccess,
+      "cart_1",
+      "payses_paid"
+    )
     expect(s.logs).toEqual([])
   })
 
   it("falls back to the first stripe-checkout session, or none", async () => {
     verifyBinding.mockResolvedValue({ ok: true })
-    const s = setup({ sessions: [{ id: "payses_1", provider_id: PROVIDER, status: "pending" }] })
+    const s = setup({
+      sessions: [{ id: "payses_1", provider_id: PROVIDER, status: "pending" }],
+    })
     await s.run({ id: "cart_1" })
     expect(verifyBinding.mock.calls[0][3]).toBe("payses_1")
     const t = setup({ sessions: [] })
@@ -124,7 +145,11 @@ describe("complete-cart binding hook", () => {
 
   it("a cart changed after checkout start blocks the order, flags attention and emits once", async () => {
     verifyBinding.mockResolvedValue({ ok: false, reason: "cart_changed" })
-    const s = setup({ sessions: [{ id: "payses_1", provider_id: PROVIDER, status: "authorized" }] })
+    const s = setup({
+      sessions: [
+        { id: "payses_1", provider_id: PROVIDER, status: "authorized" },
+      ],
+    })
     const err = await s.run({ id: "cart_1" }).catch((e) => e)
     expect(err).toBeInstanceOf(MedusaError)
     expect(err.type).toBe(MedusaError.Types.NOT_ALLOWED)
@@ -143,7 +168,9 @@ describe("complete-cart binding hook", () => {
   it("still blocks the order when the event bus is unavailable", async () => {
     verifyBinding.mockResolvedValue({ ok: false, reason: "session_mismatch" })
     const s = setup({ eventBus: "missing", sessions: [] })
-    await expect(s.run({ id: "cart_1" })).rejects.toThrow("Cart changed after checkout start")
+    await expect(s.run({ id: "cart_1" })).rejects.toThrow(
+      "Cart changed after checkout start"
+    )
     expect(s.marked).toHaveLength(1)
     expect(s.emitted).toEqual([])
   })
@@ -158,8 +185,12 @@ describe("complete-cart binding hook", () => {
   it("a cart Medusa cannot find is checked with no session (verifyBinding refuses it)", async () => {
     verifyBinding.mockResolvedValue({ ok: false, reason: "no_record" })
     const s = setup()
-    s.query.graph = async (c: any) => ({ data: c.entity === "order_cart" ? [] : [] })
-    await expect(s.run({ id: "cart_gone" })).rejects.toThrow("Cart changed after checkout start")
+    s.query.graph = async (c: any) => ({
+      data: c.entity === "order_cart" ? [] : [],
+    })
+    await expect(s.run({ id: "cart_gone" })).rejects.toThrow(
+      "Cart changed after checkout start"
+    )
     expect(verifyBinding.mock.calls[0][3]).toBeUndefined()
   })
 })

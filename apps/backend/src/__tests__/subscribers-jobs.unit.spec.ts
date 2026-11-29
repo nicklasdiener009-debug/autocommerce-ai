@@ -19,23 +19,30 @@ jest.mock("../modules/notifications/dispatch", () => ({
   runDueDispatches: (...a: unknown[]) => runDueDispatches(...a),
 }))
 jest.mock("../modules/notifications/detection", () => ({
-  detectUnreconciledPayments: (...a: unknown[]) => detectUnreconciledPayments(...a),
+  detectUnreconciledPayments: (...a: unknown[]) =>
+    detectUnreconciledPayments(...a),
 }))
 
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import orderPlaced, { config as orderPlacedConfig } from "../subscribers/order-placed-confirmation"
+import orderPlaced, {
+  config as orderPlacedConfig,
+} from "../subscribers/order-placed-confirmation"
 import unreconciled, {
   config as unreconciledConfig,
   PAYMENT_UNRECONCILED_EVENT,
 } from "../subscribers/payment-unreconciled-alert"
-import detectJob, { config as detectConfig } from "../jobs/detect-unreconciled-payments"
+import detectJob, {
+  config as detectConfig,
+} from "../jobs/detect-unreconciled-payments"
 import retryJob, { config as retryConfig } from "../jobs/notification-retries"
 import { UNRECONCILED_EVENT } from "../lib/checkout/cart-binding"
 
 const errors: string[] = []
 const container = {
   resolve: (k: string) =>
-    k === ContainerRegistrationKeys.LOGGER ? { error: (m: string) => errors.push(m) } : undefined,
+    k === ContainerRegistrationKeys.LOGGER
+      ? { error: (m: string) => errors.push(m) }
+      : undefined,
 } as any
 
 beforeEach(() => {
@@ -68,7 +75,11 @@ describe("ac.payment.unreconciled subscriber", () => {
       event: { data: { cart_id: "cart_1", payment_session_id: "payses_1" } },
       container,
     } as any)
-    expect(alertUnreconciled).toHaveBeenCalledWith(container, "payses_1", "event")
+    expect(alertUnreconciled).toHaveBeenCalledWith(
+      container,
+      "payses_1",
+      "event"
+    )
   })
 
   it.each([undefined, {}, { cart_id: "cart_1" }, { payment_session_id: 1 }])(
@@ -90,16 +101,23 @@ describe("detection job", () => {
     detectUnreconciledPayments.mockResolvedValue([])
     await detectJob(container)
     expect(detectUnreconciledPayments).toHaveBeenCalledWith(container)
-    expect(detectConfig).toEqual({ name: "ac-detect-unreconciled-payments", schedule: "*/5 * * * *" })
+    expect(detectConfig).toEqual({
+      name: "ac-detect-unreconciled-payments",
+      schedule: "*/5 * * * *",
+    })
     expect(errors).toEqual([])
   })
 
   it("a failure is logged with its code only and never thrown into the scheduler", async () => {
     detectUnreconciledPayments.mockRejectedValue(
-      Object.assign(new Error("connect guest@example.com"), { code: "ECONNREFUSED" })
+      Object.assign(new Error("connect guest@example.com"), {
+        code: "ECONNREFUSED",
+      })
     )
     await expect(detectJob(container)).resolves.toBeUndefined()
-    expect(errors).toEqual(["[notifications] detection.failed code=ECONNREFUSED"])
+    expect(errors).toEqual([
+      "[notifications] detection.failed code=ECONNREFUSED",
+    ])
     detectUnreconciledPayments.mockRejectedValue(new Error("x"))
     await detectJob(container)
     expect(errors[1]).toBe("[notifications] detection.failed code=unknown")
@@ -113,6 +131,9 @@ describe("notification retry job", () => {
     await retryJob(container)
     expect(dispatchDeps).toHaveBeenCalledWith(container)
     expect(runDueDispatches).toHaveBeenCalledWith(deps)
-    expect(retryConfig).toEqual({ name: "ac-notification-retries", schedule: "* * * * *" })
+    expect(retryConfig).toEqual({
+      name: "ac-notification-retries",
+      schedule: "* * * * *",
+    })
   })
 })

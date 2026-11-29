@@ -30,7 +30,9 @@ function sql(rows: any[] | undefined) {
   }
 }
 
-const unique = Object.assign(new Error("duplicate key value"), { code: "23505" })
+const unique = Object.assign(new Error("duplicate key value"), {
+  code: "23505",
+})
 
 describe("ensureDispatch", () => {
   it("returns the existing row for a duplicate event", async () => {
@@ -67,12 +69,16 @@ describe("ensureDispatch", () => {
   it("a concurrent insert of the same event loses the race and reports a duplicate", async () => {
     let n = 0
     const svc = bare({
-      listNotificationDispatches: async () => (n++ === 0 ? [] : [{ id: "ndsp_w" }]),
+      listNotificationDispatches: async () =>
+        n++ === 0 ? [] : [{ id: "ndsp_w" }],
       createNotificationDispatches: async () => {
         throw unique
       },
     })
-    expect(await svc.ensureDispatch("t", "s")).toEqual({ id: "ndsp_w", created: false })
+    expect(await svc.ensureDispatch("t", "s")).toEqual({
+      id: "ndsp_w",
+      created: false,
+    })
   })
 
   it("rethrows a unique violation when the winner's row cannot be read", async () => {
@@ -95,7 +101,10 @@ describe("ensureDispatch", () => {
         throw { code: "23505" }
       },
     })
-    expect(await svc.ensureDispatch("t", "s")).toEqual({ id: "ndsp_w", created: false })
+    expect(await svc.ensureDispatch("t", "s")).toEqual({
+      id: "ndsp_w",
+      created: false,
+    })
   })
 
   it("rethrows any other database error (the caller logs store_unavailable)", async () => {
@@ -105,7 +114,9 @@ describe("ensureDispatch", () => {
         throw new Error("connection refused")
       },
     })
-    await expect(svc.ensureDispatch("t", "s")).rejects.toThrow("connection refused")
+    await expect(svc.ensureDispatch("t", "s")).rejects.toThrow(
+      "connection refused"
+    )
   })
 })
 
@@ -140,7 +151,10 @@ describe("recordPaymentCheck", () => {
 
   it("inserts the first check, and ignores a concurrent insert of the same session", async () => {
     const create = jest.fn()
-    const svc = bare({ listPaymentChecks: async () => [], createPaymentChecks: create })
+    const svc = bare({
+      listPaymentChecks: async () => [],
+      createPaymentChecks: create,
+    })
     await svc.recordPaymentCheck("payses_1", "captured", true, at)
     expect(create).toHaveBeenCalledWith({
       id: "payses_1",
@@ -155,7 +169,9 @@ describe("recordPaymentCheck", () => {
         throw unique
       },
     })
-    await expect(racing.recordPaymentCheck("payses_1", "open", false, at)).resolves.toBeUndefined()
+    await expect(
+      racing.recordPaymentCheck("payses_1", "open", false, at)
+    ).resolves.toBeUndefined()
   })
 
   it("rethrows other insert errors", async () => {
@@ -165,18 +181,26 @@ describe("recordPaymentCheck", () => {
         throw new Error("connection refused")
       },
     })
-    await expect(svc.recordPaymentCheck("payses_1", "open", false, at)).rejects.toThrow(
-      "connection refused"
-    )
+    await expect(
+      svc.recordPaymentCheck("payses_1", "open", false, at)
+    ).rejects.toThrow("connection refused")
   })
 })
 
 describe("claim and listDueIds", () => {
   it("claim returns the claimed row with a numeric attempt count", async () => {
     const db = sql([
-      { id: "ndsp_1", template: "t", subject_id: "s", status: "sending", attempts: "2" },
+      {
+        id: "ndsp_1",
+        template: "t",
+        subject_id: "s",
+        status: "sending",
+        attempts: "2",
+      },
     ])
-    expect(await bare().claim("ndsp_1", 120, { manager: db.manager } as any)).toEqual({
+    expect(
+      await bare().claim("ndsp_1", 120, { manager: db.manager } as any)
+    ).toEqual({
       id: "ndsp_1",
       template: "t",
       subject_id: "s",
@@ -187,25 +211,40 @@ describe("claim and listDueIds", () => {
     expect(db.calls[0].sql).toMatch(/"locked_until" < now\(\)/)
   })
 
-  it.each([[[]], [undefined]])("claim returns null when another sender holds the row (%p)", async (rows) => {
-    const db = sql(rows as any)
-    expect(await bare().claim("ndsp_1", 120, { manager: db.manager } as any)).toBeNull()
-  })
+  it.each([[[]], [undefined]])(
+    "claim returns null when another sender holds the row (%p)",
+    async (rows) => {
+      const db = sql(rows as any)
+      expect(
+        await bare().claim("ndsp_1", 120, { manager: db.manager } as any)
+      ).toBeNull()
+    }
+  )
 
   it("listDueIds returns ids, oldest first, limited", async () => {
     const db = sql([{ id: "a" }, { id: "b" }])
-    expect(await bare().listDueIds(50, { manager: db.manager } as any)).toEqual(["a", "b"])
+    expect(await bare().listDueIds(50, { manager: db.manager } as any)).toEqual(
+      ["a", "b"]
+    )
     expect(db.calls[0].params).toEqual([50])
-    expect(db.calls[0].sql).toMatch(/order by "next_attempt_at" asc nulls first/)
+    expect(db.calls[0].sql).toMatch(
+      /order by "next_attempt_at" asc nulls first/
+    )
     const none = sql(undefined)
-    expect(await bare().listDueIds(50, { manager: none.manager } as any)).toEqual([])
+    expect(
+      await bare().listDueIds(50, { manager: none.manager } as any)
+    ).toEqual([])
   })
 })
 
 describe("lease-conditional outcome writes", () => {
   it("markSent writes only for the current lease holder and attempt", async () => {
     const db = sql([{ id: "ndsp_1" }])
-    expect(await bare().markSent("ndsp_1", 3, "<m@test>", { manager: db.manager } as any)).toBe(true)
+    expect(
+      await bare().markSent("ndsp_1", 3, "<m@test>", {
+        manager: db.manager,
+      } as any)
+    ).toBe(true)
     expect(db.calls[0].params).toEqual(["<m@test>", "ndsp_1", 3])
     expect(db.calls[0].sql).toMatch(/"status" = 'sending' and "attempts" = \?/)
   })
@@ -213,10 +252,18 @@ describe("lease-conditional outcome writes", () => {
   it("markRetry and markFinal pass their values before id and attempt", async () => {
     const at = new Date(0)
     const r = sql([{ id: "ndsp_1" }])
-    expect(await bare().markRetry("ndsp_1", 1, "ETIMEDOUT", at, { manager: r.manager } as any)).toBe(true)
+    expect(
+      await bare().markRetry("ndsp_1", 1, "ETIMEDOUT", at, {
+        manager: r.manager,
+      } as any)
+    ).toBe(true)
     expect(r.calls[0].params).toEqual(["ETIMEDOUT", at, "ndsp_1", 1])
     const f = sql([{ id: "ndsp_1" }])
-    expect(await bare().markFinal("ndsp_1", 6, "failed", "smtp_5xx", { manager: f.manager } as any)).toBe(true)
+    expect(
+      await bare().markFinal("ndsp_1", 6, "failed", "smtp_5xx", {
+        manager: f.manager,
+      } as any)
+    ).toBe(true)
     expect(f.calls[0].params).toEqual(["failed", "smtp_5xx", "ndsp_1", 6])
   })
 
@@ -224,7 +271,9 @@ describe("lease-conditional outcome writes", () => {
     "reports the lease as lost unless exactly one row changed (%p)",
     async (rows) => {
       const db = sql(rows as any)
-      expect(await bare().markSent("ndsp_1", 1, null, { manager: db.manager } as any)).toBe(false)
+      expect(
+        await bare().markSent("ndsp_1", 1, null, { manager: db.manager } as any)
+      ).toBe(false)
     }
   )
 })

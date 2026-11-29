@@ -4,8 +4,13 @@ import * as oldConstants from "../store/ac/constants"
 import * as binding from "../../lib/checkout/cart-binding"
 import * as constants from "../../lib/checkout/constants"
 import { reuseCandidate, reuseRefusal } from "../store/ac/session-reuse"
-import { mapStripeEvent, checkoutOutcome } from "../../modules/stripe-checkout/webhook"
-import OrderAccessModuleService, { hashAccessToken } from "../../modules/order-access/service"
+import {
+  mapStripeEvent,
+  checkoutOutcome,
+} from "../../modules/stripe-checkout/webhook"
+import OrderAccessModuleService, {
+  hashAccessToken,
+} from "../../modules/order-access/service"
 
 /**
  * R-032 (PROMPT-004 AG-004-02): edge inputs on the money and order paths
@@ -32,7 +37,12 @@ describe("moved-module shims (AG7-13)", () => {
   })
 
   it("api/store/ac/constants re-exports the lib/checkout constants", () => {
-    for (const k of ["STRIPE_CHECKOUT_PROVIDER_ID", "MARKET_LOCALE", "CART_ID_PATTERN", "cartLockKey"] as const) {
+    for (const k of [
+      "STRIPE_CHECKOUT_PROVIDER_ID",
+      "MARKET_LOCALE",
+      "CART_ID_PATTERN",
+      "cartLockKey",
+    ] as const) {
       expect((oldConstants as any)[k]).toBe((constants as any)[k])
     }
   })
@@ -42,7 +52,9 @@ describe("binding payload with missing relations", () => {
   it("a cart without items or shipping methods still hashes deterministically", () => {
     const a = binding.bindingHash({ id: "cart_1" })
     expect(a).toMatch(/^[0-9a-f]{64}$/)
-    expect(binding.bindingHash({ id: "cart_1", items: [], shipping_methods: [] })).toBe(a)
+    expect(
+      binding.bindingHash({ id: "cart_1", items: [], shipping_methods: [] })
+    ).toBe(a)
     expect(binding.bindingPayload(null)[1]).toBe("")
   })
 
@@ -50,7 +62,9 @@ describe("binding payload with missing relations", () => {
     const line = { variant_id: "variant_1", quantity: 1, unit_price: 10 }
     const two = { id: "cart_1", items: [line, { ...line }] }
     const three = { id: "cart_1", items: [line, { ...line }, { ...line }] }
-    expect(binding.bindingHash(two)).toBe(binding.bindingHash({ ...two, items: [{ ...line }, line] }))
+    expect(binding.bindingHash(two)).toBe(
+      binding.bindingHash({ ...two, items: [{ ...line }, line] })
+    )
     expect(binding.bindingHash(three)).not.toBe(binding.bindingHash(two))
   })
 })
@@ -58,11 +72,20 @@ describe("binding payload with missing relations", () => {
 describe("session reuse with missing data", () => {
   it("a cart without a payment collection has no reuse candidate", () => {
     expect(reuseCandidate(null, 1000, "R".repeat(22))).toBeUndefined()
-    expect(reuseCandidate({ payment_collection: {} }, 1000, "R".repeat(22))).toBeUndefined()
+    expect(
+      reuseCandidate({ payment_collection: {} }, 1000, "R".repeat(22))
+    ).toBeUndefined()
   })
 
   it("an open session without metadata is never reused", () => {
-    const ps = { id: "payses_1", data: { checkout_session_id: "cs_1", amount_cents: 1000, order_ref: "R".repeat(22) } }
+    const ps = {
+      id: "payses_1",
+      data: {
+        checkout_session_id: "cs_1",
+        amount_cents: 1000,
+        order_ref: "R".repeat(22),
+      },
+    }
     const cs = {
       id: "cs_1",
       status: "open",
@@ -73,9 +96,13 @@ describe("session reuse with missing data", () => {
       metadata: null,
       expires_at: 10_000,
     } as unknown as Stripe.Checkout.Session
-    expect(reuseRefusal(ps, cs, { totalCents: 1000, orderRef: "R".repeat(22), nowSeconds: 0 })).toBe(
-      "metadata_mismatch"
-    )
+    expect(
+      reuseRefusal(ps, cs, {
+        totalCents: 1000,
+        orderRef: "R".repeat(22),
+        nowSeconds: 0,
+      })
+    ).toBe("metadata_mismatch")
   })
 })
 
@@ -100,7 +127,9 @@ describe("webhook mapping without metadata", () => {
     }) as unknown as Stripe.Event
 
   it("a session without metadata cannot be matched to a payment session", () => {
-    expect(mapStripeEvent(ev({ metadata: null, client_reference_id: null }))).toEqual({
+    expect(
+      mapStripeEvent(ev({ metadata: null, client_reference_id: null }))
+    ).toEqual({
       action: "not_supported",
       reason: "missing_session_id",
       session_id: undefined,
@@ -111,16 +140,24 @@ describe("webhook mapping without metadata", () => {
 
   it("order_ref falls back to client_reference_id", () => {
     expect(
-      mapStripeEvent(ev({ metadata: { session_id: "payses_1" }, client_reference_id: "ref_1" })).order_ref
+      mapStripeEvent(
+        ev({
+          metadata: { session_id: "payses_1" },
+          client_reference_id: "ref_1",
+        })
+      ).order_ref
     ).toBe("ref_1")
   })
 
   it("checkoutOutcome without metadata is an error, never a capture", () => {
     expect(
-      checkoutOutcome({ status: "complete", payment_status: "paid", livemode: false } as any, {
-        session_id: "payses_1",
-        amount_cents: 1000,
-      })
+      checkoutOutcome(
+        { status: "complete", payment_status: "paid", livemode: false } as any,
+        {
+          session_id: "payses_1",
+          amount_cents: 1000,
+        }
+      )
     ).toBe("error")
   })
 })
@@ -128,7 +165,8 @@ describe("webhook mapping without metadata", () => {
 describe("guest order access edge inputs", () => {
   const svc = (rows: any[]) => {
     const s: any = Object.create(OrderAccessModuleService.prototype)
-    s.listOrderAccesses = async (f: any) => rows.filter((r) => r.order_ref === f.order_ref)
+    s.listOrderAccesses = async (f: any) =>
+      rows.filter((r) => r.order_ref === f.order_ref)
     return s as OrderAccessModuleService
   }
 
@@ -138,10 +176,19 @@ describe("guest order access edge inputs", () => {
 
   it("a record without a stored hash never matches, even an empty token", async () => {
     const ref = "AbCdEfGhIjKlMnOpQrStUv"
-    const s = svc([{ id: "oa_1", cart_id: "cart_1", order_ref: ref, token_hash: null }])
+    const s = svc([
+      { id: "oa_1", cart_id: "cart_1", order_ref: ref, token_hash: null },
+    ])
     expect(await s.resolveAccess(ref, "")).toBeNull()
     expect(await s.resolveAccess(ref, "0".repeat(64))).toBeNull()
-    const ok = svc([{ id: "oa_1", cart_id: "cart_1", order_ref: ref, token_hash: hashAccessToken("good") }])
+    const ok = svc([
+      {
+        id: "oa_1",
+        cart_id: "cart_1",
+        order_ref: ref,
+        token_hash: hashAccessToken("good"),
+      },
+    ])
     expect(await ok.resolveAccess(ref, "good")).toBe("cart_1")
   })
 })

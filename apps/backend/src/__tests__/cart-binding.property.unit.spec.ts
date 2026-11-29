@@ -10,7 +10,8 @@ import { bindingHash } from "../lib/checkout/cart-binding"
 
 const RUNS = { numRuns: 300 }
 const centsArb = fc.integer({ min: 1, max: 10_000_000 })
-const asDecimal = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`
+const asDecimal = (c: number) =>
+  `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`
 
 /** The ways Medusa hands us an amount: number, string, BigNumber-like. */
 const represent = (c: number, how: number) => {
@@ -37,7 +38,11 @@ const cartArb = fc.record({
   shippingCents: fc.integer({ min: 0, max: 5_000 }),
 })
 
-function cart(c: { lines: any[]; shippingCents: number }, how: number[], order: number[]) {
+function cart(
+  c: { lines: any[]; shippingCents: number },
+  how: number[],
+  order: number[]
+) {
   const items = c.lines.map((l, i) => ({
     variant_id: `variant_${l.variant}`,
     quantity: l.quantity,
@@ -50,7 +55,12 @@ function cart(c: { lines: any[]; shippingCents: number }, how: number[], order: 
     currency_code: "eur",
     email: "guest@example.com",
     items: order.map((i) => items[i % items.length]).slice(0, items.length),
-    shipping_methods: [{ shipping_option_id: "so_1", amount: represent(c.shippingCents, how[0]) }],
+    shipping_methods: [
+      {
+        shipping_option_id: "so_1",
+        amount: represent(c.shippingCents, how[0]),
+      },
+    ],
   }
 }
 
@@ -59,12 +69,20 @@ describe("cart binding properties", () => {
     fc.assert(
       fc.property(
         cartArb,
-        fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 6 }),
-        fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 6 }),
+        fc.array(fc.integer({ min: 0, max: 3 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        fc.array(fc.integer({ min: 0, max: 3 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
         (c, how1, how2) => {
           const identity = c.lines.map((_, i) => i)
           const reversed = [...identity].reverse()
-          expect(bindingHash(cart(c, how1, identity))).toBe(bindingHash(cart(c, how2, reversed)))
+          expect(bindingHash(cart(c, how1, identity))).toBe(
+            bindingHash(cart(c, how2, reversed))
+          )
         }
       ),
       RUNS
@@ -73,16 +91,21 @@ describe("cart binding properties", () => {
 
   it("changes when any price, quantity or the shipping amount changes", () => {
     fc.assert(
-      fc.property(cartArb, fc.nat(), fc.integer({ min: 0, max: 2 }), (c, pick, field) => {
-        const identity = c.lines.map((_, i) => i)
-        const before = bindingHash(cart(c, [1], identity))
-        const changed = structuredClone(c)
-        const i = pick % changed.lines.length
-        if (field === 0) changed.lines[i].cents += 1
-        else if (field === 1) changed.lines[i].quantity += 1
-        else changed.shippingCents += 1
-        expect(bindingHash(cart(changed, [1], identity))).not.toBe(before)
-      }),
+      fc.property(
+        cartArb,
+        fc.nat(),
+        fc.integer({ min: 0, max: 2 }),
+        (c, pick, field) => {
+          const identity = c.lines.map((_, i) => i)
+          const before = bindingHash(cart(c, [1], identity))
+          const changed = structuredClone(c)
+          const i = pick % changed.lines.length
+          if (field === 0) changed.lines[i].cents += 1
+          else if (field === 1) changed.lines[i].quantity += 1
+          else changed.shippingCents += 1
+          expect(bindingHash(cart(changed, [1], identity))).not.toBe(before)
+        }
+      ),
       RUNS
     )
   })
@@ -90,7 +113,11 @@ describe("cart binding properties", () => {
   it("sub-cent noise below the rounding point binds to the same cents", () => {
     fc.assert(
       fc.property(centsArb, fc.integer({ min: 0, max: 4 }), (cents, noise) => {
-        const base = cart({ lines: [{ variant: 1, quantity: 1, cents }], shippingCents: 0 }, [1], [0])
+        const base = cart(
+          { lines: [{ variant: 1, quantity: 1, cents }], shippingCents: 0 },
+          [1],
+          [0]
+        )
         const noisy = structuredClone(base)
         noisy.items[0].unit_price = `${asDecimal(cents)}${noise}`
         expect(bindingHash(noisy)).toBe(bindingHash(base))

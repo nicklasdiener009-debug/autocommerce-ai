@@ -421,7 +421,10 @@ describe("notification dispatch failure paths", () => {
 
   it.each([
     ["skip", () => ({ kind: "skip", reason: "order_not_found" }) as Prepared],
-    ["not_ready", () => ({ kind: "not_ready", reason: "not_paid" }) as Prepared],
+    [
+      "not_ready",
+      () => ({ kind: "not_ready", reason: "not_paid" }) as Prepared,
+    ],
     [
       "send failure",
       () => ({ kind: "ready", to: "g@example.com", data: {} }) as Prepared,

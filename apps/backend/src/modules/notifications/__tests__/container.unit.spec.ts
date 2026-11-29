@@ -43,7 +43,9 @@ function paidOrder(over: Record<string, unknown> = {}) {
     payment_collections: [
       {
         status: "completed",
-        payments: [{ provider_id: PROVIDER, captured_at: "2026-11-27T10:00:00Z" }],
+        payments: [
+          { provider_id: PROVIDER, captured_at: "2026-11-27T10:00:00Z" },
+        ],
       },
     ],
     ...over,
@@ -70,7 +72,10 @@ describe("isCapturedOrder", () => {
       isCapturedOrder(
         paidOrder({
           payment_collections: [
-            { status: "authorized", payments: [{ provider_id: PROVIDER, captured_at: "x" }] },
+            {
+              status: "authorized",
+              payments: [{ provider_id: PROVIDER, captured_at: "x" }],
+            },
           ],
         })
       )
@@ -79,7 +84,12 @@ describe("isCapturedOrder", () => {
       isCapturedOrder(
         paidOrder({
           payment_collections: [
-            { status: "completed", payments: [{ provider_id: "pp_system_default", captured_at: "x" }] },
+            {
+              status: "completed",
+              payments: [
+                { provider_id: "pp_system_default", captured_at: "x" },
+              ],
+            },
           ],
         })
       )
@@ -88,13 +98,18 @@ describe("isCapturedOrder", () => {
       isCapturedOrder(
         paidOrder({
           payment_collections: [
-            { status: "completed", payments: [{ provider_id: PROVIDER, captured_at: null }] },
+            {
+              status: "completed",
+              payments: [{ provider_id: PROVIDER, captured_at: null }],
+            },
           ],
         })
       )
     ).toBe(false)
     expect(
-      isCapturedOrder(paidOrder({ payment_collections: [{ status: "completed" }] }))
+      isCapturedOrder(
+        paidOrder({ payment_collections: [{ status: "completed" }] })
+      )
     ).toBe(false)
   })
 })
@@ -111,7 +126,13 @@ describe("prepareOrderConfirmation", () => {
         display_id: 42,
         currency_code: "eur",
         items: [
-          { title: "Mug", variant_title: "Blue", quantity: 2, unit_price: 10, total: 20 },
+          {
+            title: "Mug",
+            variant_title: "Blue",
+            quantity: 2,
+            unit_price: 10,
+            total: 20,
+          },
         ],
         subtotal: 20,
         shipping_total: 4.95,
@@ -161,16 +182,21 @@ describe("prepareOrderConfirmation", () => {
     ).toEqual({ kind: "not_ready", reason: "not_paid" })
   })
 
-  it.each([undefined, 42, "", "no-at-sign", "a@b", "x <evil@example.com>", "a,b@example.com"])(
-    "never sends to an invalid recipient %p",
-    async (email) => {
-      const q = fakeQuery({ order: [paidOrder({ email })] })
-      expect(await prepareOrderConfirmation(q, "order_1")).toEqual({
-        kind: "skip",
-        reason: "invalid_recipient",
-      })
-    }
-  )
+  it.each([
+    undefined,
+    42,
+    "",
+    "no-at-sign",
+    "a@b",
+    "x <evil@example.com>",
+    "a,b@example.com",
+  ])("never sends to an invalid recipient %p", async (email) => {
+    const q = fakeQuery({ order: [paidOrder({ email })] })
+    expect(await prepareOrderConfirmation(q, "order_1")).toEqual({
+      kind: "skip",
+      reason: "invalid_recipient",
+    })
+  })
 })
 
 describe("prepareOpsUnreconciled", () => {
@@ -184,7 +210,11 @@ describe("prepareOpsUnreconciled", () => {
   }
 
   it("needs a valid operator address before reading anything", async () => {
-    for (const e of [{}, { NOTIFY_OPERATOR_EMAIL: "" }, { NOTIFY_OPERATOR_EMAIL: "ops" }]) {
+    for (const e of [
+      {},
+      { NOTIFY_OPERATOR_EMAIL: "" },
+      { NOTIFY_OPERATOR_EMAIL: "ops" },
+    ]) {
       const q = fakeQuery({})
       expect(await prepareOpsUnreconciled(q, "payses_1", e)).toEqual({
         kind: "skip",
@@ -195,12 +225,18 @@ describe("prepareOpsUnreconciled", () => {
   })
 
   it("skips when the session or its cart is gone", async () => {
-    expect(await prepareOpsUnreconciled(fakeQuery({}), "payses_1", env)).toEqual({
+    expect(
+      await prepareOpsUnreconciled(fakeQuery({}), "payses_1", env)
+    ).toEqual({
       kind: "skip",
       reason: "session_not_found",
     })
     expect(
-      await prepareOpsUnreconciled(fakeQuery({ payment_session: [session] }), "payses_1", env)
+      await prepareOpsUnreconciled(
+        fakeQuery({ payment_session: [session] }),
+        "payses_1",
+        env
+      )
     ).toEqual({ kind: "skip", reason: "cart_not_found" })
   })
 
@@ -256,7 +292,13 @@ describe("prepareOpsUnreconciled", () => {
   })
 })
 
-function fakeContainer(over: { created?: any; createThrows?: boolean; tables?: Record<string, any[]> } = {}) {
+function fakeContainer(
+  over: {
+    created?: any
+    createThrows?: boolean
+    tables?: Record<string, any[]>
+  } = {}
+) {
   const q = fakeQuery(over.tables ?? {})
   const logs: string[] = []
   const notifications: any[] = []
@@ -268,7 +310,13 @@ function fakeContainer(over: { created?: any; createThrows?: boolean; tables?: R
       if (rows.has(key)) {
         return { id: rows.get(key).id, created: false }
       }
-      const row = { id: `ndsp_${++seq}`, template: t, subject_id: s, status: "pending", attempts: 0 }
+      const row = {
+        id: `ndsp_${++seq}`,
+        template: t,
+        subject_id: s,
+        status: "pending",
+        attempts: 0,
+      }
       rows.set(key, row)
       return { id: row.id, created: true }
     }),
@@ -295,7 +343,9 @@ function fakeContainer(over: { created?: any; createThrows?: boolean; tables?: R
         if (over.createThrows) {
           throw new Error("ac-mail:ETIMEDOUT")
         }
-        return over.created === undefined ? { status: "success", external_id: "<m@test>" } : over.created
+        return over.created === undefined
+          ? { status: "success", external_id: "<m@test>" }
+          : over.created
       },
     },
     [ContainerRegistrationKeys.LOGGER]: {
@@ -312,7 +362,9 @@ describe("dispatchDeps", () => {
   it("routes each template to its builder and skips unknown ones", async () => {
     const c = fakeContainer({ tables: { order: [paidOrder()] } })
     const deps = dispatchDeps(c.container)
-    expect((await deps.prepare(ORDER_CONFIRMATION, "order_1")).kind).toBe("ready")
+    expect((await deps.prepare(ORDER_CONFIRMATION, "order_1")).kind).toBe(
+      "ready"
+    )
     const prev = process.env.NOTIFY_OPERATOR_EMAIL
     delete process.env.NOTIFY_OPERATOR_EMAIL
     try {
@@ -356,14 +408,24 @@ describe("dispatchDeps", () => {
   ])("treats %s as not sent", async (_l, created) => {
     const c = fakeContainer({ created })
     await expect(
-      dispatchDeps(c.container).send({ to: "g@example.com", template: "t", data: {}, idempotency_key: "k" })
+      dispatchDeps(c.container).send({
+        to: "g@example.com",
+        template: "t",
+        data: {},
+        idempotency_key: "k",
+      })
     ).rejects.toThrow("ac-mail:not_confirmed")
   })
 
   it("a success without an external id records null", async () => {
     const c = fakeContainer({ created: { status: "success" } })
     expect(
-      await dispatchDeps(c.container).send({ to: "g@example.com", template: "t", data: {}, idempotency_key: "k" })
+      await dispatchDeps(c.container).send({
+        to: "g@example.com",
+        template: "t",
+        data: {},
+        idempotency_key: "k",
+      })
     ).toEqual({ external_id: null })
   })
 
@@ -388,34 +450,48 @@ describe("sendOrderConfirmation", () => {
   it("sends a paid order once; a duplicate order.placed sends nothing", async () => {
     const c = fakeContainer({ tables: { order: [paidOrder()] } })
     expect(await sendOrderConfirmation(c.container, "order_1")).toBe("sent")
-    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("duplicate")
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe(
+      "duplicate"
+    )
     expect(c.notifications).toHaveLength(1)
     expect(c.notifications[0].to).toBe("guest@example.com")
   })
 
   it("a provider failure never throws into the order flow", async () => {
-    const c = fakeContainer({ tables: { order: [paidOrder()] }, createThrows: true })
-    await expect(sendOrderConfirmation(c.container, "order_1")).resolves.toBe("retry")
+    const c = fakeContainer({
+      tables: { order: [paidOrder()] },
+      createThrows: true,
+    })
+    await expect(sendOrderConfirmation(c.container, "order_1")).resolves.toBe(
+      "retry"
+    )
   })
 })
 
 describe("alertUnreconciled", () => {
-  it.each(["", "cart_1", "payses_", "payses_1; drop", `payses_${"a".repeat(61)}`])(
-    "ignores a malformed payment session id %p",
-    async (id) => {
-      const c = fakeContainer()
-      expect(await alertUnreconciled(c.container, id, "event")).toBe("skipped")
-      expect(c.store.ensureDispatch).not.toHaveBeenCalled()
-    }
-  )
+  it.each([
+    "",
+    "cart_1",
+    "payses_",
+    "payses_1; drop",
+    `payses_${"a".repeat(61)}`,
+  ])("ignores a malformed payment session id %p", async (id) => {
+    const c = fakeContainer()
+    expect(await alertUnreconciled(c.container, id, "event")).toBe("skipped")
+    expect(c.store.ensureDispatch).not.toHaveBeenCalled()
+  })
 
   it("warns once per session and stays quiet on the duplicate", async () => {
     const c = fakeContainer()
     const prev = process.env.NOTIFY_OPERATOR_EMAIL
     delete process.env.NOTIFY_OPERATOR_EMAIL
     try {
-      expect(await alertUnreconciled(c.container, "payses_1", "event")).toBe("skipped")
-      expect(await alertUnreconciled(c.container, "payses_1", "job")).toBe("duplicate")
+      expect(await alertUnreconciled(c.container, "payses_1", "event")).toBe(
+        "skipped"
+      )
+      expect(await alertUnreconciled(c.container, "payses_1", "job")).toBe(
+        "duplicate"
+      )
     } finally {
       if (prev !== undefined) process.env.NOTIFY_OPERATOR_EMAIL = prev
     }

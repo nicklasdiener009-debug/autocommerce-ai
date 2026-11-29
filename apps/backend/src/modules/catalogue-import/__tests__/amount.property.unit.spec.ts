@@ -17,14 +17,18 @@ import { toCents } from "../../stripe-checkout/money"
 
 const RUNS = { numRuns: 300 }
 const SAMPLES = join(__dirname, "../../../scripts/catalogue-samples")
-const sample = JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))
+const sample = JSON.parse(
+  readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8")
+)
 
 function priceCodes(amount: unknown, currency: unknown = "eur"): string[] {
   const f = structuredClone(sample)
   f.products = [f.products[0]]
   f.products[0].variants = [f.products[0].variants[0]]
   f.products[0].variants[0].prices = [{ currency, amount }]
-  const v = validateFeed(parseFeed(JSON.stringify(f), "json"), { imageHosts: ["img.example.test"] })
+  const v = validateFeed(parseFeed(JSON.stringify(f), "json"), {
+    imageHosts: ["img.example.test"],
+  })
   return v.invalid.flatMap((i) => i.errors.map((e) => e.code))
 }
 
@@ -56,9 +60,24 @@ describe("catalogue price properties", () => {
     const invalid = fc.oneof(
       validAmount.map(({ amount }) => `-${amount}`),
       fc.constantFrom("0", "0.0", "0.00", "000"),
-      fc.integer({ min: MAX_AMOUNT * 100 + 1, max: 99_999_999 }).map((c) => asAmount(c, 2)),
-      fc.tuple(validCents, fc.integer({ min: 1, max: 9 })).map(([c, d]) => `${asAmount(c, 2)}${d}`),
-      fc.constantFrom("1e2", "1,00", " 1.00", "€1", "0x10", "1.", ".5", "NaN", "Infinity", "")
+      fc
+        .integer({ min: MAX_AMOUNT * 100 + 1, max: 99_999_999 })
+        .map((c) => asAmount(c, 2)),
+      fc
+        .tuple(validCents, fc.integer({ min: 1, max: 9 }))
+        .map(([c, d]) => `${asAmount(c, 2)}${d}`),
+      fc.constantFrom(
+        "1e2",
+        "1,00",
+        " 1.00",
+        "€1",
+        "0x10",
+        "1.",
+        ".5",
+        "NaN",
+        "Infinity",
+        ""
+      )
     )
     fc.assert(
       fc.property(invalid, (amount) => {
@@ -70,9 +89,12 @@ describe("catalogue price properties", () => {
 
   it("rejects amounts that are not strings and currencies other than eur", () => {
     fc.assert(
-      fc.property(fc.oneof(fc.double(), fc.integer(), fc.constant(null)), (amount) => {
-        expect(priceCodes(amount).length).toBeGreaterThan(0)
-      }),
+      fc.property(
+        fc.oneof(fc.double(), fc.integer(), fc.constant(null)),
+        (amount) => {
+          expect(priceCodes(amount).length).toBeGreaterThan(0)
+        }
+      ),
       { numRuns: 50 }
     )
     expect(priceCodes("1.00", "usd")).toContain("invalid_currency")
@@ -95,7 +117,9 @@ describe("catalogue price properties", () => {
   it("two amounts compare equal under normAmount exactly when their cents are equal", () => {
     fc.assert(
       fc.property(validAmount, validAmount, (a, b) => {
-        expect(normAmount(a.amount) === normAmount(b.amount)).toBe(a.cents === b.cents)
+        expect(normAmount(a.amount) === normAmount(b.amount)).toBe(
+          a.cents === b.cents
+        )
       }),
       RUNS
     )
