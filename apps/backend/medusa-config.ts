@@ -123,5 +123,10 @@ module.exports = defineConfig({
       // Catalogue import run reports (docs/architecture/catalogue-import.md)
       resolve: "./src/modules/catalogue-import",
     },
+    {
+      // Supplier stock and cost offers, cost history, price alerts
+      // (docs/architecture/supplier-pipeline.md sections 8 and 9)
+      resolve: "./src/modules/supplier-offer",
+    },
   ],
 })
