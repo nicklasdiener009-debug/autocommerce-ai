@@ -1,0 +1,49 @@
+import {
+  ConnectorError,
+  type MetadataSource,
+  type PriceSource,
+  type ProductSource,
+  type ProductUpdateSource,
+  type StockSource,
+  type SupplierConfig,
+  type SupplierConnector,
+} from "../contract"
+import type { ConnectorOptions } from "./common"
+import { createCsvFeedConnector } from "./csv-feed"
+import { createJsonFeedConnector } from "./json-feed"
+import { createRestApiConnector } from "./rest-api"
+
+/**
+ * Connector layer entry point (supplier-pipeline.md section 5). Connectors
+ * have no database or Medusa container access: they read through the
+ * ConnectorContext (safe HTTP client, secret resolver) and return raw
+ * records; `createRecordMapper` turns those into canonical candidates.
+ * Capability methods exist on a connector only when the supplier declared
+ * them and the connector type can serve them (check with `hasStockSource`
+ * etc. from contract.ts).
+ */
+export type AnyConnector = SupplierConnector &
+  Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource & MetadataSource>
+
+export function connectorFor(config: SupplierConfig, opts: ConnectorOptions = {}): AnyConnector {
+  switch (config.integration_type) {
+    case "csv_feed":
+      return createCsvFeedConnector(config, opts)
+    case "json_feed":
+      return createJsonFeedConnector(config, opts)
+    case "rest_api":
+      return createRestApiConnector(config)
+    default:
+      throw new ConnectorError("config_invalid", "unknown integration type")
+  }
+}
+
+export { createCsvFeedConnector, parseCsvFeed, groupRows, CSV_ROWS_KEY } from "./csv-feed"
+export { createJsonFeedConnector, itemsAt } from "./json-feed"
+export { createRestApiConnector, decodeCursor, encodeCursor, REST_DEFAULTS } from "./rest-api"
+export { createRecordMapper, RAW_WARNING, type MapperHooks } from "./mapper"
+export { createSecretResolver } from "./secrets"
+export { readFeedFile, loadFeed, FEED_MAX_BYTES } from "./feed-source"
+export { authHeaders } from "./auth"
+export { missingCapabilities, type ConnectorOptions } from "./common"
+export { createConnectorContext } from "./context"

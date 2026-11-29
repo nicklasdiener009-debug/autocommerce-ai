@@ -123,5 +123,9 @@ module.exports = defineConfig({
       // Catalogue import run reports (docs/architecture/catalogue-import.md)
       resolve: "./src/modules/catalogue-import",
     },
+    {
+      // Supplier registry (docs/architecture/supplier-pipeline.md section 3)
+      resolve: "./src/modules/supplier",
+    },
   ],
 })
