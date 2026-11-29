@@ -11,8 +11,24 @@
       "images": ["https://img.example.test/acme/p1.jpg"],
       "specs": { "Material": "Baumwolle", "Gewicht": "100 g" },
       "variants": [
-        { "variant_id": "ACME-P1-S", "sku": "ACME-1-S", "size": "S", "net_price": "11,50", "currency": "EUR", "availability": "auf Lager", "qty": 10 },
-        { "variant_id": "ACME-P1-M", "sku": "ACME-1-M", "size": "M", "net_price": "11,90", "currency": "EUR", "availability": "auf Lager", "qty": 11 }
+        {
+          "variant_id": "ACME-P1-S",
+          "sku": "ACME-1-S",
+          "size": "S",
+          "net_price": "11,50",
+          "currency": "EUR",
+          "availability": "auf Lager",
+          "qty": 10
+        },
+        {
+          "variant_id": "ACME-P1-M",
+          "sku": "ACME-1-M",
+          "size": "M",
+          "net_price": "11,90",
+          "currency": "EUR",
+          "availability": "auf Lager",
+          "qty": 11
+        }
       ]
     },
     {
@@ -24,7 +40,15 @@
       "images": [],
       "specs": {},
       "variants": [
-        { "variant_id": "ACME-P2-S", "sku": "ACME-2-S", "size": "S", "net_price": "12,50", "currency": "EUR", "availability": "nicht verfügbar", "qty": 0 }
+        {
+          "variant_id": "ACME-P2-S",
+          "sku": "ACME-2-S",
+          "size": "S",
+          "net_price": "12,50",
+          "currency": "EUR",
+          "availability": "nicht verfügbar",
+          "qty": 0
+        }
       ]
     }
   ]

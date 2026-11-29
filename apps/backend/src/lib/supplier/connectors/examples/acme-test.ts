@@ -42,7 +42,10 @@ const ACME_STOCK_PRICE_FIELDS = {
   source_updated_at: "updated_at",
 }
 
-export function acmeTestSupplier(baseUrl: string, overrides: Partial<SupplierConfig> = {}): SupplierConfig {
+export function acmeTestSupplier(
+  baseUrl: string,
+  overrides: Partial<SupplierConfig> = {}
+): SupplierConfig {
   return {
     id: "acme-test",
     name: "Acme Test (synthetic)",
@@ -50,7 +53,11 @@ export function acmeTestSupplier(baseUrl: string, overrides: Partial<SupplierCon
     status: "active",
     external_account_ref: null,
     feed: { kind: "upload" },
-    auth: { method: "api_key_header", header: "X-Api-Key", secret_ref: "SUPPLIER_ACME_TEST_API_KEY" },
+    auth: {
+      method: "api_key_header",
+      header: "X-Api-Key",
+      secret_ref: "SUPPLIER_ACME_TEST_API_KEY",
+    },
     markets: ["DE", "NL"],
     currencies: ["EUR"],
     categories: [],
@@ -69,7 +76,10 @@ export function acmeTestSupplier(baseUrl: string, overrides: Partial<SupplierCon
       fields: { ...ACME_MAPPING_FIELDS },
       decimal_separator: ",",
       cost_includes_vat: false,
-      stock_states: { "auf Lager": "in_stock", "nicht verfügbar": "out_of_stock" },
+      stock_states: {
+        "auf Lager": "in_stock",
+        "nicht verfügbar": "out_of_stock",
+      },
       attribute_keys: { Material: "material", Gewicht: "weight" },
       ordering: "source_timestamp",
       rest: {
@@ -79,7 +89,12 @@ export function acmeTestSupplier(baseUrl: string, overrides: Partial<SupplierCon
         stock_path: "/v1/stock",
         prices_path: "/v1/prices",
         items_path: "data",
-        pagination: { type: "page", param: "page", size_param: "limit", size: 2 },
+        pagination: {
+          type: "page",
+          param: "page",
+          size_param: "limit",
+          size: 2,
+        },
         updated_since_param: "changed_since",
       },
     },
@@ -95,5 +110,11 @@ export function acmeTestSupplier(baseUrl: string, overrides: Partial<SupplierCon
 /** Mapping for the flat stock/price endpoints (same supplier, separate field set). */
 export function acmeStockPriceSupplier(baseUrl: string): SupplierConfig {
   const s = acmeTestSupplier(baseUrl)
-  return { ...s, mapping: { ...s.mapping, fields: { "@items": "data", ...ACME_STOCK_PRICE_FIELDS } } }
+  return {
+    ...s,
+    mapping: {
+      ...s.mapping,
+      fields: { "@items": "data", ...ACME_STOCK_PRICE_FIELDS },
+    },
+  }
 }

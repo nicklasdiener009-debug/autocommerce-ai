@@ -35,7 +35,10 @@ export function parseJsonSafe(
   maxDepth = MAX_JSON_DEPTH
 ): unknown {
   if (jsonDepth(text) > maxDepth) {
-    throw new ConnectorError(errorCode, `JSON is nested deeper than ${maxDepth} levels`)
+    throw new ConnectorError(
+      errorCode,
+      `JSON is nested deeper than ${maxDepth} levels`
+    )
   }
   try {
     return JSON.parse(text)
@@ -45,13 +48,26 @@ export function parseJsonSafe(
 }
 
 /** Checks the response media type (parameters such as charset ignored). */
-export function expectContentType(res: HttpResponse, kind: "json" | "csv"): void {
-  const type = (res.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase()
+export function expectContentType(
+  res: HttpResponse,
+  kind: "json" | "csv"
+): void {
+  const type = (res.headers["content-type"] ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase()
   const ok =
     kind === "json"
-      ? type === "application/json" || /^application\/[a-z0-9.+-]+\+json$/.test(type)
-      : type === "text/csv" || type === "application/csv" || type === "text/plain"
+      ? type === "application/json" ||
+        /^application\/[a-z0-9.+-]+\+json$/.test(type)
+      : type === "text/csv" ||
+        type === "application/csv" ||
+        type === "text/plain"
   if (!ok) {
-    throw new ConnectorError("invalid_response", `unexpected content type for ${kind}`, { status: res.status })
+    throw new ConnectorError(
+      "invalid_response",
+      `unexpected content type for ${kind}`,
+      { status: res.status }
+    )
   }
 }

@@ -17,7 +17,9 @@ export function authHeaders(ctx: ConnectorContext): Record<string, string> {
     case "basic": {
       const user = ctx.resolveSecret(auth.username_ref)
       const pass = ctx.resolveSecret(auth.secret_ref)
-      return { authorization: `Basic ${Buffer.from(`${user}:${pass}`, "utf8").toString("base64")}` }
+      return {
+        authorization: `Basic ${Buffer.from(`${user}:${pass}`, "utf8").toString("base64")}`,
+      }
     }
   }
 }

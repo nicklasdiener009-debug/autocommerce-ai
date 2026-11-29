@@ -29,7 +29,12 @@ function decode(bytes: Uint8Array): string {
 
 function inside(root: string, candidate: string): boolean {
   const rel = relative(root, candidate)
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && !rel.split(sep).includes("..")
+  return (
+    rel !== "" &&
+    !rel.startsWith("..") &&
+    !isAbsolute(rel) &&
+    !rel.split(sep).includes("..")
+  )
 }
 
 export async function readFeedFile(
@@ -37,19 +42,29 @@ export async function readFeedFile(
   relPath: string,
   maxBytes = FEED_MAX_BYTES
 ): Promise<string> {
-  if (!feedDir) throw new ConnectorError("config_invalid", "SUPPLIER_FEED_DIR is not set")
+  if (!feedDir)
+    throw new ConnectorError("config_invalid", "SUPPLIER_FEED_DIR is not set")
   if (!FEED_PATH.test(relPath) || relPath.length > 255) {
-    throw new ConnectorError("config_invalid", "feed path must be relative without '..'")
+    throw new ConnectorError(
+      "config_invalid",
+      "feed path must be relative without '..'"
+    )
   }
   let rootReal: string
   try {
     rootReal = await realpath(feedDir)
   } catch {
-    throw new ConnectorError("config_invalid", "SUPPLIER_FEED_DIR does not exist")
+    throw new ConnectorError(
+      "config_invalid",
+      "SUPPLIER_FEED_DIR does not exist"
+    )
   }
   const lexical = resolve(rootReal, relPath)
   if (!inside(rootReal, lexical)) {
-    throw new ConnectorError("config_invalid", "feed path leaves SUPPLIER_FEED_DIR")
+    throw new ConnectorError(
+      "config_invalid",
+      "feed path leaves SUPPLIER_FEED_DIR"
+    )
   }
   let real: string
   try {
@@ -59,19 +74,27 @@ export async function readFeedFile(
   }
   // Symlinks are resolved and the result re-checked: a link pointing outside is refused.
   if (!inside(rootReal, real)) {
-    throw new ConnectorError("config_invalid", "feed path resolves outside SUPPLIER_FEED_DIR")
+    throw new ConnectorError(
+      "config_invalid",
+      "feed path resolves outside SUPPLIER_FEED_DIR"
+    )
   }
   let handle
   try {
     // O_NOFOLLOW: the final component cannot be swapped for a symlink after the check.
-    handle = await open(real, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+    handle = await open(
+      real,
+      fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)
+    )
   } catch {
     throw new ConnectorError("unavailable", "feed file cannot be opened")
   }
   try {
     const st = await handle.stat()
-    if (!st.isFile()) throw new ConnectorError("config_invalid", "feed path is not a file")
-    if (st.size > maxBytes) throw new ConnectorError("too_large", `feed exceeds ${maxBytes} bytes`)
+    if (!st.isFile())
+      throw new ConnectorError("config_invalid", "feed path is not a file")
+    if (st.size > maxBytes)
+      throw new ConnectorError("too_large", `feed exceeds ${maxBytes} bytes`)
     const buf = Buffer.alloc(st.size)
     const { bytesRead } = await handle.read(buf, 0, st.size, 0)
     return decode(buf.subarray(0, bytesRead))
@@ -92,9 +115,14 @@ export async function loadFeed(
         throw new ConnectorError("config_invalid", "upload feed needs content")
       }
       if (Buffer.byteLength(ctx.upload, "utf8") > FEED_MAX_BYTES) {
-        throw new ConnectorError("too_large", `feed exceeds ${FEED_MAX_BYTES} bytes`)
+        throw new ConnectorError(
+          "too_large",
+          `feed exceeds ${FEED_MAX_BYTES} bytes`
+        )
       }
-      return ctx.upload.charCodeAt(0) === 0xfeff ? ctx.upload.slice(1) : ctx.upload
+      return ctx.upload.charCodeAt(0) === 0xfeff
+        ? ctx.upload.slice(1)
+        : ctx.upload
     }
     case "file":
       return readFeedFile(env.SUPPLIER_FEED_DIR, feed.path)

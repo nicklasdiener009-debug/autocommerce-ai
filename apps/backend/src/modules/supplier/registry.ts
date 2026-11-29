@@ -22,10 +22,7 @@ import {
  */
 
 export type RegistryErrorCode =
-  | "invalid"
-  | "not_found"
-  | "already_exists"
-  | "invalid_transition"
+  "invalid" | "not_found" | "already_exists" | "invalid_transition"
 
 export class SupplierRegistryError extends Error {
   constructor(
@@ -40,10 +37,17 @@ export class SupplierRegistryError extends Error {
 
 type Issue = { path: PropertyKey[]; message: string }
 const toIssues = (issues: readonly Issue[]) =>
-  issues.map((i) => ({ path: i.path.map(String).join("."), message: i.message }))
+  issues.map((i) => ({
+    path: i.path.map(String).join("."),
+    message: i.message,
+  }))
 
 function fail(issues: { path: string; message: string }[]): never {
-  throw new SupplierRegistryError("invalid", "supplier config is invalid", issues)
+  throw new SupplierRegistryError(
+    "invalid",
+    "supplier config is invalid",
+    issues
+  )
 }
 
 /** Validates a create request and returns the full record to store. */
@@ -65,10 +69,17 @@ export function prepareCreate(input: unknown): SupplierConfig {
 }
 
 /** Validates an update and returns the merged record (id never changes). */
-export function prepareUpdate(existing: SupplierConfig, patch: unknown): SupplierConfig {
+export function prepareUpdate(
+  existing: SupplierConfig,
+  patch: unknown
+): SupplierConfig {
   const parsed = updateSupplierSchema.safeParse(patch)
   if (!parsed.success) fail(toIssues(parsed.error.issues))
-  const merged: SupplierConfig = { ...existing, ...parsed.data, id: existing.id }
+  const merged: SupplierConfig = {
+    ...existing,
+    ...parsed.data,
+    id: existing.id,
+  }
   if (parsed.data.external_account_ref === undefined) {
     merged.external_account_ref = existing.external_account_ref ?? null
   }
@@ -85,7 +96,10 @@ export type StatusActor = "operator" | "orchestrator"
  * orchestrator moves between `active` and `failing`. Nothing returns to
  * `configured`, and `configured` never runs until activated.
  */
-const TRANSITIONS: Record<StatusActor, Partial<Record<SupplierStatus, SupplierStatus[]>>> = {
+const TRANSITIONS: Record<
+  StatusActor,
+  Partial<Record<SupplierStatus, SupplierStatus[]>>
+> = {
   operator: {
     configured: ["active", "disabled"],
     active: ["paused", "disabled"],
@@ -122,7 +136,10 @@ export function applySyncAttempt(
   existing: SupplierConfig,
   domain: unknown,
   attempt: unknown
-): Pick<SupplierConfig, "last_attempted_sync_at" | "last_successful_sync_at" | "health"> {
+): Pick<
+  SupplierConfig,
+  "last_attempted_sync_at" | "last_successful_sync_at" | "health"
+> {
   const d = domainSchema.safeParse(domain)
   if (!d.success) fail([{ path: "domain", message: "unknown domain" }])
   const a = syncAttemptSchema.safeParse(attempt)
@@ -166,7 +183,8 @@ export function secretStatus(
 ): Record<string, boolean> {
   const out: Record<string, boolean> = {}
   for (const ref of secretRefs(config.auth)) {
-    out[ref] = SECRET_REF.test(ref) && typeof env[ref] === "string" && env[ref] !== ""
+    out[ref] =
+      SECRET_REF.test(ref) && typeof env[ref] === "string" && env[ref] !== ""
   }
   return out
 }
@@ -206,7 +224,8 @@ export function fromRow(row: Record<string, unknown>): SupplierConfig {
     )
   }
   const config = parsed.data as SupplierConfig
-  const toIso = (v: unknown) => (v instanceof Date ? v.toISOString() : typeof v === "string" ? v : undefined)
+  const toIso = (v: unknown) =>
+    v instanceof Date ? v.toISOString() : typeof v === "string" ? v : undefined
   const created = toIso(row.created_at)
   const updated = toIso(row.updated_at)
   if (created) config.created_at = created

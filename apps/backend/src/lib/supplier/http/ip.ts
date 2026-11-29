@@ -39,7 +39,8 @@ for (const [net, prefix] of V4_BLOCKED) v4Blocked.addSubnet(net, prefix, "ipv4")
 const v6Global = new BlockList()
 v6Global.addSubnet("2000::", 3, "ipv6")
 const v6Blocked = new BlockList()
-for (const [net, prefix] of V6_BLOCKED_INSIDE_GLOBAL) v6Blocked.addSubnet(net, prefix, "ipv6")
+for (const [net, prefix] of V6_BLOCKED_INSIDE_GLOBAL)
+  v6Blocked.addSubnet(net, prefix, "ipv6")
 
 /** true when the address must never be contacted (or is not an IP at all). */
 export function isBlockedAddress(address: string): boolean {

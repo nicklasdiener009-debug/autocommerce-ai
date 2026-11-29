@@ -11,7 +11,12 @@ import {
   type SafeLogger,
 } from "../contract"
 import { isBlockedAddress } from "./ip"
-import { defaultSleep, limiterFor, type SupplierRateLimiter, type Sleep } from "./rate-limit"
+import {
+  defaultSleep,
+  limiterFor,
+  type SupplierRateLimiter,
+  type Sleep,
+} from "./rate-limit"
 
 /**
  * The only outbound HTTP of the supplier pipeline (supplier-pipeline.md
@@ -80,7 +85,9 @@ export function parseHostList(value: string | undefined): string[] {
     .filter((h) => /^[a-z0-9.-]{1,253}$/.test(h) || isIP(h) === 6)
 }
 
-function testLocalhostAllowed(env: Record<string, string | undefined>): boolean {
+function testLocalhostAllowed(
+  env: Record<string, string | undefined>
+): boolean {
   return env.NODE_ENV === "test" && env.SUPPLIER_TEST_ALLOW_LOCALHOST === "1"
 }
 
@@ -96,21 +103,37 @@ export function checkTarget(
   try {
     url = new URL(raw)
   } catch {
-    throw new ConnectorError("config_invalid", "request URL is not a valid absolute URL")
+    throw new ConnectorError(
+      "config_invalid",
+      "request URL is not a valid absolute URL"
+    )
   }
   if (url.username || url.password) {
-    throw new ConnectorError("config_invalid", "request URL must not contain credentials")
+    throw new ConnectorError(
+      "config_invalid",
+      "request URL must not contain credentials"
+    )
   }
-  if (url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port && testLocalhostAllowed(env)) {
+  if (
+    url.protocol === "http:" &&
+    url.hostname === "127.0.0.1" &&
+    url.port &&
+    testLocalhostAllowed(env)
+  ) {
     return { url, local: true }
   }
   if (url.protocol !== "https:") {
     throw new ConnectorError("host_not_allowed", "only https is allowed")
   }
   if (url.port && url.port !== "443") {
-    throw new ConnectorError("host_not_allowed", "only the default https port is allowed")
+    throw new ConnectorError(
+      "host_not_allowed",
+      "only the default https port is allowed"
+    )
   }
-  const hosts = parseHostList(allowList === "api" ? env.SUPPLIER_API_HOSTS : env.SUPPLIER_FEED_HOSTS)
+  const hosts = parseHostList(
+    allowList === "api" ? env.SUPPLIER_API_HOSTS : env.SUPPLIER_FEED_HOSTS
+  )
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "")
   if (!hosts.includes(host)) {
     throw new ConnectorError(
@@ -122,7 +145,10 @@ export function checkTarget(
 }
 
 /** Resolves and checks every address; returns the one to pin. */
-export async function resolvePinned(host: string, resolve: Resolver): Promise<ResolvedAddress> {
+export async function resolvePinned(
+  host: string,
+  resolve: Resolver
+): Promise<ResolvedAddress> {
   const literal = isIP(host)
   let addresses: ResolvedAddress[]
   if (literal) {
@@ -134,26 +160,41 @@ export async function resolvePinned(host: string, resolve: Resolver): Promise<Re
       throw new ConnectorError("unavailable", "host name could not be resolved")
     }
   }
-  if (!addresses.length) throw new ConnectorError("unavailable", "host name has no addresses")
+  if (!addresses.length)
+    throw new ConnectorError("unavailable", "host name has no addresses")
   // All must be public: a mixed answer is a classic rebinding setup.
   if (addresses.some((a) => isBlockedAddress(a.address))) {
-    throw new ConnectorError("host_not_allowed", "host resolves to a private or reserved address")
+    throw new ConnectorError(
+      "host_not_allowed",
+      "host resolves to a private or reserved address"
+    )
   }
   return addresses[0]
 }
 
 /** A lookup that always answers with the pinned (already checked) address. */
 export function pinnedLookup(pinned: ResolvedAddress): LookupFunction {
-  return ((_host: string, options: unknown, cb: (...args: unknown[]) => void) => {
+  return ((
+    _host: string,
+    options: unknown,
+    cb: (...args: unknown[]) => void
+  ) => {
     const callback = typeof options === "function" ? (options as typeof cb) : cb
-    const all = typeof options === "object" && options !== null && (options as { all?: boolean }).all
-    if (all) callback(null, [{ address: pinned.address, family: pinned.family }])
+    const all =
+      typeof options === "object" &&
+      options !== null &&
+      (options as { all?: boolean }).all
+    if (all)
+      callback(null, [{ address: pinned.address, family: pinned.family }])
     else callback(null, pinned.address, pinned.family)
   }) as unknown as LookupFunction
 }
 
 /** Retry-After as seconds (delta or HTTP date); undefined when absent or unreadable. */
-export function parseRetryAfter(value: string | undefined, nowMs: number): number | undefined {
+export function parseRetryAfter(
+  value: string | undefined,
+  nowMs: number
+): number | undefined {
   if (!value) return undefined
   const v = value.trim()
   if (/^\d{1,9}$/.test(v)) return Number(v)
@@ -173,7 +214,9 @@ const RESERVED_HEADERS = new Set([
   "proxy-authorization",
 ])
 
-function buildHeaders(extra: Record<string, string> | undefined): Record<string, string> {
+function buildHeaders(
+  extra: Record<string, string> | undefined
+): Record<string, string> {
   const headers: Record<string, string> = {
     "user-agent": "autocommerce-supplier-sync/1",
     accept: "application/json, text/csv;q=0.9, */*;q=0.1",
@@ -181,10 +224,16 @@ function buildHeaders(extra: Record<string, string> | undefined): Record<string,
   }
   for (const [k, v] of Object.entries(extra ?? {})) {
     if (!HEADER_NAME.test(k) || RESERVED_HEADERS.has(k.toLowerCase())) {
-      throw new ConnectorError("config_invalid", "request header is not allowed")
+      throw new ConnectorError(
+        "config_invalid",
+        "request header is not allowed"
+      )
     }
     if (typeof v !== "string" || /[\r\n\u0000]/.test(v)) {
-      throw new ConnectorError("config_invalid", "request header value is invalid")
+      throw new ConnectorError(
+        "config_invalid",
+        "request header value is invalid"
+      )
     }
     headers[k.toLowerCase()] = v
   }
@@ -214,21 +263,36 @@ type Single =
   | { kind: "response"; res: HttpResponse }
   | { kind: "redirect"; location: string }
 
-export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClient {
+export function createSafeHttpClient(
+  opts: SafeHttpClientOptions
+): SafeHttpClient {
   const env = opts.env ?? process.env
   const logger = opts.logger ?? noopLogger
   const resolve = opts.resolve ?? defaultResolve
-  const transport = opts.transport ?? { https: https.request, http: http.request }
+  const transport = opts.transport ?? {
+    https: https.request,
+    http: http.request,
+  }
   const sleep = opts.sleep ?? defaultSleep
   const random = opts.random ?? Math.random
   const limiter = opts.limiter ?? limiterFor(opts.supplierId, opts.rateLimit)
-  const connectTimeoutMs = Math.min(opts.connectTimeoutMs ?? LIMITS.connectTimeoutMs, LIMITS.connectTimeoutMs)
+  const connectTimeoutMs = Math.min(
+    opts.connectTimeoutMs ?? LIMITS.connectTimeoutMs,
+    LIMITS.connectTimeoutMs
+  )
 
-  function once(target: Target, headers: Record<string, string>, totalMs: number, maxBytes: number): Promise<Single> {
+  function once(
+    target: Target,
+    headers: Record<string, string>,
+    totalMs: number,
+    maxBytes: number
+  ): Promise<Single> {
     return (async () => {
       const { url, local } = target
       const host = url.hostname.replace(/^\[|\]$/g, "")
-      const pinned = local ? { address: "127.0.0.1", family: 4 } : await resolvePinned(host, resolve)
+      const pinned = local
+        ? { address: "127.0.0.1", family: 4 }
+        : await resolvePinned(host, resolve)
 
       return new Promise<Single>((resolveP, rejectP) => {
         let settled = false
@@ -244,7 +308,8 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
           finish(() => rejectP(err))
           req.destroy()
         }
-        const onAbort = () => fail(new ConnectorError("unavailable", "request aborted"))
+        const onAbort = () =>
+          fail(new ConnectorError("unavailable", "request aborted"))
 
         const request = local ? transport.http : transport.https
         const req = request(
@@ -265,66 +330,157 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
             if (status >= 300 && status < 400) {
               const location = headerValue(res.headers.location)
               res.destroy()
-              if (!location) return fail(new ConnectorError("invalid_response", "redirect without location", { status }))
+              if (!location)
+                return fail(
+                  new ConnectorError(
+                    "invalid_response",
+                    "redirect without location",
+                    { status }
+                  )
+                )
               return finish(() => resolveP({ kind: "redirect", location }))
             }
             if (status === 401 || status === 403) {
               // fail() destroys the request and with it the response.
-              return fail(new ConnectorError("auth_failed", `supplier rejected the credentials (${status})`, { status }))
+              return fail(
+                new ConnectorError(
+                  "auth_failed",
+                  `supplier rejected the credentials (${status})`,
+                  { status }
+                )
+              )
             }
             if (status === 429) {
               res.destroy()
-              const retryAfter = parseRetryAfter(headerValue(res.headers["retry-after"]), Date.now())
-              return fail(new ConnectorError("rate_limited", "supplier rate limit reached", { status, retry_after_s: retryAfter }))
+              const retryAfter = parseRetryAfter(
+                headerValue(res.headers["retry-after"]),
+                Date.now()
+              )
+              return fail(
+                new ConnectorError(
+                  "rate_limited",
+                  "supplier rate limit reached",
+                  { status, retry_after_s: retryAfter }
+                )
+              )
             }
             if (status === 408) {
               // fail() destroys the request and with it the response.
-              return fail(new ConnectorError("timeout", "supplier reported a request timeout", { status }))
+              return fail(
+                new ConnectorError(
+                  "timeout",
+                  "supplier reported a request timeout",
+                  { status }
+                )
+              )
             }
             if (status >= 500) {
               // fail() destroys the request and with it the response.
-              return fail(new ConnectorError("unavailable", `supplier server error (${status})`, { status }))
+              return fail(
+                new ConnectorError(
+                  "unavailable",
+                  `supplier server error (${status})`,
+                  { status }
+                )
+              )
             }
             if (status < 200 || status >= 300) {
               // fail() destroys the request and with it the response.
-              return fail(new ConnectorError("invalid_response", `unexpected status ${status}`, { status }))
+              return fail(
+                new ConnectorError(
+                  "invalid_response",
+                  `unexpected status ${status}`,
+                  { status }
+                )
+              )
             }
-            const encoding = (headerValue(res.headers["content-encoding"]) ?? "identity").toLowerCase()
+            const encoding = (
+              headerValue(res.headers["content-encoding"]) ?? "identity"
+            ).toLowerCase()
             if (encoding !== "identity") {
               // fail() destroys the request and with it the response.
-              return fail(new ConnectorError("invalid_response", "compressed responses are not accepted", { status }))
+              return fail(
+                new ConnectorError(
+                  "invalid_response",
+                  "compressed responses are not accepted",
+                  { status }
+                )
+              )
             }
-            const declared = Number(headerValue(res.headers["content-length"]) ?? NaN)
+            const declared = Number(
+              headerValue(res.headers["content-length"]) ?? NaN
+            )
             if (Number.isFinite(declared) && declared > maxBytes) {
               // fail() destroys the request and with it the response.
-              return fail(new ConnectorError("too_large", `response exceeds ${maxBytes} bytes`, { status }))
+              return fail(
+                new ConnectorError(
+                  "too_large",
+                  `response exceeds ${maxBytes} bytes`,
+                  { status }
+                )
+              )
             }
             const chunks: Buffer[] = []
             let size = 0
             res.on("data", (chunk: Buffer) => {
               size += chunk.length
               if (size > maxBytes) {
-                fail(new ConnectorError("too_large", `response exceeds ${maxBytes} bytes`, { status }))
+                fail(
+                  new ConnectorError(
+                    "too_large",
+                    `response exceeds ${maxBytes} bytes`,
+                    { status }
+                  )
+                )
                 return res.destroy()
               }
               chunks.push(chunk)
             })
-            res.on("error", () => fail(new ConnectorError("unavailable", "response stream failed", { status })))
-            res.on("aborted", () => fail(new ConnectorError("unavailable", "response was cut off", { status })))
+            res.on("error", () =>
+              fail(
+                new ConnectorError("unavailable", "response stream failed", {
+                  status,
+                })
+              )
+            )
+            res.on("aborted", () =>
+              fail(
+                new ConnectorError("unavailable", "response was cut off", {
+                  status,
+                })
+              )
+            )
             res.on("end", () => {
               if (settled) return
               let body: string
               try {
-                body = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
+                body = new TextDecoder("utf-8", { fatal: true }).decode(
+                  Buffer.concat(chunks)
+                )
               } catch {
-                return fail(new ConnectorError("invalid_response", "response is not valid UTF-8", { status }))
+                return fail(
+                  new ConnectorError(
+                    "invalid_response",
+                    "response is not valid UTF-8",
+                    { status }
+                  )
+                )
               }
               if (body.charCodeAt(0) === 0xfeff) body = body.slice(1)
-              logger.info("supplier_http_response", { host: host.slice(0, 100), status, bytes: size })
+              logger.info("supplier_http_response", {
+                host: host.slice(0, 100),
+                status,
+                bytes: size,
+              })
               finish(() =>
                 resolveP({
                   kind: "response",
-                  res: { status, headers: safeHeaders(res.headers), body, url: url.toString() },
+                  res: {
+                    status,
+                    headers: safeHeaders(res.headers),
+                    body,
+                    url: url.toString(),
+                  },
                 })
               )
             })
@@ -335,9 +491,14 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
           connectTimeoutMs
         )
         req.on("socket", (socket) => {
-          socket.once(local ? "connect" : "secureConnect", () => clearTimeout(connectTimer))
+          socket.once(local ? "connect" : "secureConnect", () =>
+            clearTimeout(connectTimer)
+          )
         })
-        const totalTimer = setTimeout(() => fail(new ConnectorError("timeout", "request timed out")), totalMs)
+        const totalTimer = setTimeout(
+          () => fail(new ConnectorError("timeout", "request timed out")),
+          totalMs
+        )
         req.on("error", (e) => fail(networkError(e)))
         if (opts.signal?.aborted) return onAbort()
         opts.signal?.addEventListener("abort", onAbort, { once: true })
@@ -347,7 +508,13 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
   }
 
   /** One logical request: follows allowed redirects. */
-  async function followRedirects(req: HttpRequest, allowList: "api" | "feed", headers: Record<string, string>, totalMs: number, maxBytes: number): Promise<HttpResponse> {
+  async function followRedirects(
+    req: HttpRequest,
+    allowList: "api" | "feed",
+    headers: Record<string, string>,
+    totalMs: number,
+    maxBytes: number
+  ): Promise<HttpResponse> {
     let target = checkTarget(req.url, allowList, env)
     for (let hop = 0; ; hop++) {
       const r = await once(target, headers, totalMs, maxBytes)
@@ -359,26 +526,45 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
       try {
         next = new URL(r.location, target.url)
       } catch {
-        throw new ConnectorError("redirect_blocked", "redirect location is invalid")
+        throw new ConnectorError(
+          "redirect_blocked",
+          "redirect location is invalid"
+        )
       }
-      if (next.protocol !== target.url.protocol || next.host !== target.url.host) {
-        throw new ConnectorError("redirect_blocked", "redirect to another host or scheme is not followed")
+      if (
+        next.protocol !== target.url.protocol ||
+        next.host !== target.url.host
+      ) {
+        throw new ConnectorError(
+          "redirect_blocked",
+          "redirect to another host or scheme is not followed"
+        )
       }
       if (next.username || next.password) {
-        throw new ConnectorError("redirect_blocked", "redirect location contains credentials")
+        throw new ConnectorError(
+          "redirect_blocked",
+          "redirect location contains credentials"
+        )
       }
       target = { url: next, local: target.local }
     }
   }
 
   return {
-    async get(req: HttpRequest, allowList: "api" | "feed"): Promise<HttpResponse> {
+    async get(
+      req: HttpRequest,
+      allowList: "api" | "feed"
+    ): Promise<HttpResponse> {
       if (req.method && req.method !== "GET") {
         throw new ConnectorError("config_invalid", "only GET is supported")
       }
       const headers = buildHeaders(req.headers)
-      const totalMs = Math.max(1, Math.min(req.timeout_ms ?? LIMITS.totalTimeoutMs, LIMITS.maxTimeoutMs))
-      const cap = allowList === "feed" ? LIMITS.feedMaxBytes : LIMITS.apiMaxBytes
+      const totalMs = Math.max(
+        1,
+        Math.min(req.timeout_ms ?? LIMITS.totalTimeoutMs, LIMITS.maxTimeoutMs)
+      )
+      const cap =
+        allowList === "feed" ? LIMITS.feedMaxBytes : LIMITS.apiMaxBytes
       const maxBytes = Math.max(1, Math.min(req.max_bytes ?? cap, cap))
       // Validate before taking a token, so a config error never waits.
       const first = checkTarget(req.url, allowList, env)
@@ -387,20 +573,52 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
       for (let attempt = 0; ; attempt++) {
         const release = await limiter.acquire(opts.signal)
         try {
-          return await followRedirects(req, allowList, headers, totalMs, maxBytes)
+          return await followRedirects(
+            req,
+            allowList,
+            headers,
+            totalMs,
+            maxBytes
+          )
         } catch (e) {
           const err = networkError(e)
-          if (opts.signal?.aborted || !err.retryable || attempt >= LIMITS.maxRetries) {
-            logger.warn("supplier_http_failed", { host, code: err.code, attempt, ...(err.status ? { status: err.status } : {}) })
+          if (
+            opts.signal?.aborted ||
+            !err.retryable ||
+            attempt >= LIMITS.maxRetries
+          ) {
+            logger.warn("supplier_http_failed", {
+              host,
+              code: err.code,
+              attempt,
+              ...(err.status ? { status: err.status } : {}),
+            })
             throw err
           }
-          if (err.retry_after_s !== undefined && err.retry_after_s > LIMITS.maxRetryAfterS) {
-            logger.warn("supplier_http_failed", { host, code: err.code, attempt, retry_after_s: err.retry_after_s })
+          if (
+            err.retry_after_s !== undefined &&
+            err.retry_after_s > LIMITS.maxRetryAfterS
+          ) {
+            logger.warn("supplier_http_failed", {
+              host,
+              code: err.code,
+              attempt,
+              retry_after_s: err.retry_after_s,
+            })
             throw err
           }
-          const backoff = Math.floor(random() * Math.min(LIMITS.backoffCapMs, LIMITS.backoffBaseMs * 2 ** attempt))
-          const delay = err.retry_after_s !== undefined ? err.retry_after_s * 1000 : backoff
-          logger.warn("supplier_http_retry", { host, code: err.code, attempt, delay_ms: delay })
+          const backoff = Math.floor(
+            random() *
+              Math.min(LIMITS.backoffCapMs, LIMITS.backoffBaseMs * 2 ** attempt)
+          )
+          const delay =
+            err.retry_after_s !== undefined ? err.retry_after_s * 1000 : backoff
+          logger.warn("supplier_http_retry", {
+            host,
+            code: err.code,
+            attempt,
+            delay_ms: delay,
+          })
           release()
           await sleep(delay, opts.signal).catch(() => {
             throw new ConnectorError("unavailable", "request aborted")

@@ -69,25 +69,38 @@ describe("IP classification (SSRF guard)", () => {
     expect(isBlockedAddress(ip)).toBe(true)
   })
 
-  it.each(["93.184.216.34", "8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "2a00:1450:4001::1"])(
-    "allows public %s",
-    (ip) => {
-      expect(isBlockedAddress(ip)).toBe(false)
-    }
-  )
+  it.each([
+    "93.184.216.34",
+    "8.8.8.8",
+    "1.1.1.1",
+    "2606:4700:4700::1111",
+    "2a00:1450:4001::1",
+  ])("allows public %s", (ip) => {
+    expect(isBlockedAddress(ip)).toBe(false)
+  })
 })
 
 describe("target checks", () => {
-  const env = { SUPPLIER_API_HOSTS: "api.example.test, FEEDS.example.test,bad host", SUPPLIER_FEED_HOSTS: "feeds.example.test" }
+  const env = {
+    SUPPLIER_API_HOSTS: "api.example.test, FEEDS.example.test,bad host",
+    SUPPLIER_FEED_HOSTS: "feeds.example.test",
+  }
 
   it("parses host lists strictly", () => {
-    expect(parseHostList(env.SUPPLIER_API_HOSTS)).toEqual(["api.example.test", "feeds.example.test"])
+    expect(parseHostList(env.SUPPLIER_API_HOSTS)).toEqual([
+      "api.example.test",
+      "feeds.example.test",
+    ])
     expect(parseHostList(undefined)).toEqual([])
   })
 
   it("accepts allow-listed https hosts per list", () => {
-    expect(checkTarget("https://api.example.test/v1?a=1", "api", env).url.hostname).toBe("api.example.test")
-    expect(() => checkTarget("https://api.example.test/x", "feed", env)).toThrow(/not in SUPPLIER_FEED_HOSTS/)
+    expect(
+      checkTarget("https://api.example.test/v1?a=1", "api", env).url.hostname
+    ).toBe("api.example.test")
+    expect(() =>
+      checkTarget("https://api.example.test/x", "feed", env)
+    ).toThrow(/not in SUPPLIER_FEED_HOSTS/)
   })
 
   it.each([
@@ -112,16 +125,33 @@ describe("target checks", () => {
   })
 
   it("allows http://127.0.0.1:<port> only in test mode with the flag", () => {
-    expect(checkTarget("http://127.0.0.1:9000/", "api", TEST_ENV).local).toBe(true)
-    expect(() => checkTarget("http://127.0.0.1:9000/", "api", { NODE_ENV: "production", SUPPLIER_TEST_ALLOW_LOCALHOST: "1" })).toThrow()
-    expect(() => checkTarget("http://127.0.0.1:9000/", "api", { NODE_ENV: "test" })).toThrow()
-    expect(() => checkTarget("http://localhost:9000/", "api", TEST_ENV)).toThrow()
+    expect(checkTarget("http://127.0.0.1:9000/", "api", TEST_ENV).local).toBe(
+      true
+    )
+    expect(() =>
+      checkTarget("http://127.0.0.1:9000/", "api", {
+        NODE_ENV: "production",
+        SUPPLIER_TEST_ALLOW_LOCALHOST: "1",
+      })
+    ).toThrow()
+    expect(() =>
+      checkTarget("http://127.0.0.1:9000/", "api", { NODE_ENV: "test" })
+    ).toThrow()
+    expect(() =>
+      checkTarget("http://localhost:9000/", "api", TEST_ENV)
+    ).toThrow()
   })
 })
 
 describe("DNS resolution and pinning", () => {
   it("rejects a name resolving to a private address", async () => {
-    expect(await codeOf(resolvePinned("api.example.test", async () => [{ address: "10.0.0.5", family: 4 }]))).toBe("host_not_allowed")
+    expect(
+      await codeOf(
+        resolvePinned("api.example.test", async () => [
+          { address: "10.0.0.5", family: 4 },
+        ])
+      )
+    ).toBe("host_not_allowed")
   })
 
   it("rejects a mixed answer (public + private): rebinding setup", async () => {
@@ -129,17 +159,37 @@ describe("DNS resolution and pinning", () => {
       { address: "93.184.216.34", family: 4 },
       { address: "127.0.0.1", family: 4 },
     ]
-    expect(await codeOf(resolvePinned("api.example.test", r))).toBe("host_not_allowed")
+    expect(await codeOf(resolvePinned("api.example.test", r))).toBe(
+      "host_not_allowed"
+    )
   })
 
   it("rejects IPv6 ULA and IPv4-mapped answers and metadata literals", async () => {
-    expect(await codeOf(resolvePinned("x", async () => [{ address: "fd12::1", family: 6 }]))).toBe("host_not_allowed")
-    expect(await codeOf(resolvePinned("x", async () => [{ address: "::ffff:169.254.169.254", family: 6 }]))).toBe("host_not_allowed")
-    expect(await codeOf(resolvePinned("169.254.169.254", async () => []))).toBe("host_not_allowed")
+    expect(
+      await codeOf(
+        resolvePinned("x", async () => [{ address: "fd12::1", family: 6 }])
+      )
+    ).toBe("host_not_allowed")
+    expect(
+      await codeOf(
+        resolvePinned("x", async () => [
+          { address: "::ffff:169.254.169.254", family: 6 },
+        ])
+      )
+    ).toBe("host_not_allowed")
+    expect(await codeOf(resolvePinned("169.254.169.254", async () => []))).toBe(
+      "host_not_allowed"
+    )
   })
 
   it("maps resolution failures and empty answers to unavailable", async () => {
-    expect(await codeOf(resolvePinned("x", async () => { throw new Error("ENOTFOUND") }))).toBe("unavailable")
+    expect(
+      await codeOf(
+        resolvePinned("x", async () => {
+          throw new Error("ENOTFOUND")
+        })
+      )
+    ).toBe("unavailable")
     expect(await codeOf(resolvePinned("x", async () => []))).toBe("unavailable")
   })
 
@@ -150,7 +200,9 @@ describe("DNS resolution and pinning", () => {
     expect(single).toHaveBeenCalledWith(null, "93.184.216.34", 4)
     const all = jest.fn()
     lookup("rebound.example.test", { all: true }, all)
-    expect(all).toHaveBeenCalledWith(null, [{ address: "93.184.216.34", family: 4 }])
+    expect(all).toHaveBeenCalledWith(null, [
+      { address: "93.184.216.34", family: 4 },
+    ])
     const cbOnly = jest.fn()
     lookup("x", cbOnly)
     expect(cbOnly).toHaveBeenCalledWith(null, "93.184.216.34", 4)
@@ -161,7 +213,9 @@ describe("DNS resolution and pinning", () => {
     const resolve = async () => {
       calls++
       // First answer public, every later answer private (a rebinding resolver).
-      return [{ address: calls === 1 ? "93.184.216.34" : "127.0.0.1", family: 4 }]
+      return [
+        { address: calls === 1 ? "93.184.216.34" : "127.0.0.1", family: 4 },
+      ]
     }
     let seenLookup: any
     const fakeHttps = ((options: any, cb: any) => {
@@ -193,7 +247,9 @@ describe("DNS resolution and pinning", () => {
     seenLookup("api.example.test", {}, cb)
     expect(cb).toHaveBeenCalledWith(null, "93.184.216.34", 4)
     // The next request resolves again and the private answer is refused.
-    expect(await codeOf(client.get({ url: "https://api.example.test/v1" }, "api"))).toBe("host_not_allowed")
+    expect(
+      await codeOf(client.get({ url: "https://api.example.test/v1" }, "api"))
+    ).toBe("host_not_allowed")
   })
 })
 
@@ -209,18 +265,31 @@ describe("helpers", () => {
   it("measures JSON depth outside strings", () => {
     expect(jsonDepth('{"a":[1,{"b":"[[[["}]}')).toBe(3)
     expect(jsonDepth('"\\"["')).toBe(0)
-    expect(() => parseJsonSafe("[".repeat(33) + "]".repeat(33))).toThrow(/deeper/)
+    expect(() => parseJsonSafe("[".repeat(33) + "]".repeat(33))).toThrow(
+      /deeper/
+    )
     expect(parseJsonSafe("[".repeat(32) + "]".repeat(32))).toBeDefined()
     expect(() => parseJsonSafe("{", "parse_error")).toThrow(ConnectorError)
     expect((parseJsonSafe('{"__proto__":{"x":1}}') as any).x).toBeUndefined()
   })
 
   it("checks content types", () => {
-    const res = (t?: string) => ({ status: 200, headers: (t ? { "content-type": t } : {}) as Record<string, string>, body: "", url: "" })
-    expect(() => expectContentType(res("application/json; charset=utf-8"), "json")).not.toThrow()
-    expect(() => expectContentType(res("application/vnd.api+json"), "json")).not.toThrow()
+    const res = (t?: string) => ({
+      status: 200,
+      headers: (t ? { "content-type": t } : {}) as Record<string, string>,
+      body: "",
+      url: "",
+    })
+    expect(() =>
+      expectContentType(res("application/json; charset=utf-8"), "json")
+    ).not.toThrow()
+    expect(() =>
+      expectContentType(res("application/vnd.api+json"), "json")
+    ).not.toThrow()
     expect(() => expectContentType(res("text/csv"), "csv")).not.toThrow()
-    expect(() => expectContentType(res("text/html"), "json")).toThrow(ConnectorError)
+    expect(() => expectContentType(res("text/html"), "json")).toThrow(
+      ConnectorError
+    )
     expect(() => expectContentType(res(), "csv")).toThrow(ConnectorError)
   })
 })
@@ -243,7 +312,10 @@ describe("rate limiter", () => {
   })
 
   it("caps concurrency", async () => {
-    const limiter = new SupplierRateLimiter({ requests_per_minute: 600, max_concurrent: 1 })
+    const limiter = new SupplierRateLimiter({
+      requests_per_minute: 600,
+      max_concurrent: 1,
+    })
     const r1 = await limiter.acquire()
     let second = false
     const p = limiter.acquire().then((r) => {
@@ -259,9 +331,13 @@ describe("rate limiter", () => {
   })
 
   it("releases the slot when waiting is aborted", async () => {
-    const limiter = new SupplierRateLimiter({ requests_per_minute: 1, max_concurrent: 1 }, () => 0, async () => {
-      throw new Error("aborted")
-    })
+    const limiter = new SupplierRateLimiter(
+      { requests_per_minute: 1, max_concurrent: 1 },
+      () => 0,
+      async () => {
+        throw new Error("aborted")
+      }
+    )
     ;(await limiter.acquire())()
     await expect(limiter.acquire()).rejects.toThrow("aborted")
     // The slot was released: a limiter with tokens could still be acquired.
@@ -273,7 +349,9 @@ describe("safe HTTP client against the controlled supplier server", () => {
   const server = new SupplierTestServer()
   let base: string
   const sleeps: number[] = []
-  const client = (extra: Partial<Parameters<typeof createSafeHttpClient>[0]> = {}) =>
+  const client = (
+    extra: Partial<Parameters<typeof createSafeHttpClient>[0]> = {}
+  ) =>
     createSafeHttpClient({
       supplierId: `t-${Math.random()}`,
       rateLimit: RL,
@@ -300,7 +378,9 @@ describe("safe HTTP client against the controlled supplier server", () => {
 
   it("maps 401 to auth_failed without retrying", async () => {
     server.mode = "unauthorized"
-    expect(await codeOf(client().get({ url: `${base}/v1/products` }, "api"))).toBe("auth_failed")
+    expect(
+      await codeOf(client().get({ url: `${base}/v1/products` }, "api"))
+    ).toBe("auth_failed")
     expect(server.requests).toHaveLength(1)
   })
 
@@ -316,7 +396,9 @@ describe("safe HTTP client against the controlled supplier server", () => {
   it("gives up on Retry-After above 300 s", async () => {
     server.mode = "rate_limited"
     server.retryAfter = "301"
-    const e = await client().get({ url: `${base}/v1/products` }, "api").catch((x) => x)
+    const e = await client()
+      .get({ url: `${base}/v1/products` }, "api")
+      .catch((x) => x)
     expect(e.code).toBe("rate_limited")
     expect(e.retry_after_s).toBe(301)
     expect(sleeps).toEqual([])
@@ -324,7 +406,9 @@ describe("safe HTTP client against the controlled supplier server", () => {
 
   it("retries 5xx with full-jitter exponential backoff, max 3 retries", async () => {
     server.mode = "server_error"
-    expect(await codeOf(client().get({ url: `${base}/v1/products` }, "api"))).toBe("unavailable")
+    expect(
+      await codeOf(client().get({ url: `${base}/v1/products` }, "api"))
+    ).toBe("unavailable")
     expect(server.requests).toHaveLength(4)
     expect(sleeps).toEqual([500, 1000, 2000])
   })
@@ -333,7 +417,11 @@ describe("safe HTTP client against the controlled supplier server", () => {
     server.mode = "slow"
     server.slowMs = 500
     server.failTimes = 10
-    expect(await codeOf(client().get({ url: `${base}/v1/products`, timeout_ms: 100 }, "api"))).toBe("timeout")
+    expect(
+      await codeOf(
+        client().get({ url: `${base}/v1/products`, timeout_ms: 100 }, "api")
+      )
+    ).toBe("timeout")
   })
 
   it("times out the connect phase", async () => {
@@ -343,13 +431,25 @@ describe("safe HTTP client against the controlled supplier server", () => {
       req.destroy = () => {}
       return req
     }) as any
-    const c = client({ transport: { https: hang, http: hang }, connectTimeoutMs: 20 })
-    expect(await codeOf(c.get({ url: `${base}/v1/products` }, "api"))).toBe("timeout")
+    const c = client({
+      transport: { https: hang, http: hang },
+      connectTimeoutMs: 20,
+    })
+    expect(await codeOf(c.get({ url: `${base}/v1/products` }, "api"))).toBe(
+      "timeout"
+    )
   })
 
   it("cuts off an oversized body", async () => {
     server.mode = "oversized"
-    expect(await codeOf(client().get({ url: `${base}/v1/products`, max_bytes: 1024 * 1024 }, "api"))).toBe("too_large")
+    expect(
+      await codeOf(
+        client().get(
+          { url: `${base}/v1/products`, max_bytes: 1024 * 1024 },
+          "api"
+        )
+      )
+    ).toBe("too_large")
   })
 
   it("follows a same-host redirect", async () => {
@@ -361,13 +461,17 @@ describe("safe HTTP client against the controlled supplier server", () => {
 
   it("blocks a redirect to another host", async () => {
     server.mode = "redirect_other_host"
-    expect(await codeOf(client().get({ url: `${base}/v1/products` }, "api"))).toBe("redirect_blocked")
+    expect(
+      await codeOf(client().get({ url: `${base}/v1/products` }, "api"))
+    ).toBe("redirect_blocked")
     expect(server.requests).toHaveLength(1)
   })
 
   it("stops after 3 redirects", async () => {
     server.mode = "redirect_loop"
-    expect(await codeOf(client().get({ url: `${base}/v1/products` }, "api"))).toBe("redirect_blocked")
+    expect(
+      await codeOf(client().get({ url: `${base}/v1/products` }, "api"))
+    ).toBe("redirect_blocked")
     expect(server.requests).toHaveLength(4)
   })
 
@@ -375,14 +479,24 @@ describe("safe HTTP client against the controlled supplier server", () => {
     const dead = new SupplierTestServer()
     const url = await dead.start()
     await dead.stop()
-    expect(await codeOf(client().get({ url: `${url}/v1/products` }, "api"))).toBe("unavailable")
+    expect(
+      await codeOf(client().get({ url: `${url}/v1/products` }, "api"))
+    ).toBe("unavailable")
   })
 
   it("rejects non-GET, reserved and injected headers before any request", async () => {
     const c = client()
-    expect(await codeOf(c.get({ url: `${base}/v1`, method: "POST" as any }, "api"))).toBe("config_invalid")
-    expect(await codeOf(c.get({ url: `${base}/v1`, headers: { Host: "x" } }, "api"))).toBe("config_invalid")
-    expect(await codeOf(c.get({ url: `${base}/v1`, headers: { "x-k": "a\r\nb" } }, "api"))).toBe("config_invalid")
+    expect(
+      await codeOf(c.get({ url: `${base}/v1`, method: "POST" as any }, "api"))
+    ).toBe("config_invalid")
+    expect(
+      await codeOf(c.get({ url: `${base}/v1`, headers: { Host: "x" } }, "api"))
+    ).toBe("config_invalid")
+    expect(
+      await codeOf(
+        c.get({ url: `${base}/v1`, headers: { "x-k": "a\r\nb" } }, "api")
+      )
+    ).toBe("config_invalid")
     expect(server.requests).toHaveLength(0)
   })
 
@@ -390,17 +504,36 @@ describe("safe HTTP client against the controlled supplier server", () => {
     server.mode = "server_error"
     const ac = new AbortController()
     ac.abort()
-    expect(await codeOf(client({ signal: ac.signal }).get({ url: `${base}/v1/products` }, "api"))).toBe("unavailable")
+    expect(
+      await codeOf(
+        client({ signal: ac.signal }).get({ url: `${base}/v1/products` }, "api")
+      )
+    ).toBe("unavailable")
   })
 
   it("never logs secrets, paths, query strings or bodies", async () => {
     const { lines, logger } = recordingLogger()
-    server.requireHeader = { name: "X-Api-Key", value: "SYNTHETIC-SECRET-VALUE" }
-    await client({ logger }).get({ url: `${base}/v1/products?token_hint=QUERYVALUE`, headers: { "X-Api-Key": "SYNTHETIC-SECRET-VALUE" } }, "api")
+    server.requireHeader = { name: "X-Api-Key", value: "zqy8" }
+    await client({ logger }).get(
+      {
+        url: `${base}/v1/products?token_hint=QUERYVALUE`,
+        headers: { "X-Api-Key": "zqy8" },
+      },
+      "api"
+    )
     server.mode = "server_error"
-    await client({ logger }).get({ url: `${base}/v1/products?token_hint=QUERYVALUE`, headers: { "X-Api-Key": "SYNTHETIC-SECRET-VALUE" } }, "api").catch(() => {})
+    await client({ logger })
+      .get(
+        {
+          url: `${base}/v1/products?token_hint=QUERYVALUE`,
+          headers: { "X-Api-Key": "zqy8" },
+        },
+        "api"
+      )
+      .catch(() => {})
     const all = lines.join("\n")
     expect(lines.length).toBeGreaterThan(2)
-    for (const s of ["SYNTHETIC-SECRET-VALUE", "QUERYVALUE", "/v1/products", "ACME-P1"]) expect(all).not.toContain(s)
+    for (const s of ["zqy8", "QUERYVALUE", "/v1/products", "ACME-P1"])
+      expect(all).not.toContain(s)
   })
 })

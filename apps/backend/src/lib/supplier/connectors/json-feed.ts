@@ -11,7 +11,12 @@ import {
   type SupplierConnector,
 } from "../contract"
 import { parseJsonSafe } from "../http"
-import { checkConnection, FEED_MAX_RECORDS, singlePage, type ConnectorOptions } from "./common"
+import {
+  checkConnection,
+  FEED_MAX_RECORDS,
+  singlePage,
+  type ConnectorOptions,
+} from "./common"
 import { csvCapabilities } from "./csv-feed"
 import { loadFeed } from "./feed-source"
 import { getPath, isPlainObject } from "./paths"
@@ -25,23 +30,39 @@ import { getPath, isPlainObject } from "./paths"
  */
 
 /** Extracts the record array; anything but an array of objects is `invalid_response`. */
-export function itemsAt(doc: unknown, path: string | undefined, what: string): RawRecord[] {
+export function itemsAt(
+  doc: unknown,
+  path: string | undefined,
+  what: string
+): RawRecord[] {
   const node = path ? getPath(doc, path) : doc
   if (!Array.isArray(node)) {
-    throw new ConnectorError("invalid_response", `${what} is not a list at the configured path`)
+    throw new ConnectorError(
+      "invalid_response",
+      `${what} is not a list at the configured path`
+    )
   }
   if (node.length > FEED_MAX_RECORDS) {
-    throw new ConnectorError("too_large", `${what} has more than ${FEED_MAX_RECORDS} records`)
+    throw new ConnectorError(
+      "too_large",
+      `${what} has more than ${FEED_MAX_RECORDS} records`
+    )
   }
   return node.map((item, i) => {
     if (!isPlainObject(item)) {
-      throw new ConnectorError("invalid_response", `${what} record ${i + 1} is not an object`)
+      throw new ConnectorError(
+        "invalid_response",
+        `${what} record ${i + 1} is not an object`
+      )
     }
     return { position: i + 1, data: item }
   })
 }
 
-export function generatedAt(doc: unknown, path: string | undefined): string | undefined {
+export function generatedAt(
+  doc: unknown,
+  path: string | undefined
+): string | undefined {
   if (!path) return undefined
   const v = getPath(doc, path)
   return typeof v === "string" && v.length <= 40 ? v : undefined
@@ -72,22 +93,36 @@ export function createJsonFeedConnector(
     if (cursor !== undefined) return singlePage(ctx, [], cursor)
     const doc = await read(ctx)
     const path = fields()[key] ?? fields()["@items"]
-    return singlePage(ctx, itemsAt(doc, path, what), cursor, generatedAt(doc, fields()["@generated_at"]))
+    return singlePage(
+      ctx,
+      itemsAt(doc, path, what),
+      cursor,
+      generatedAt(doc, fields()["@generated_at"])
+    )
   }
 
-  const connector: SupplierConnector & Partial<ProductSource & StockSource & PriceSource> = {
+  const connector: SupplierConnector &
+    Partial<ProductSource & StockSource & PriceSource> = {
     type: "json_feed",
     capabilities: () => ({ ...caps }),
     validateConnection: (ctx) =>
       checkConnection(ctx, caps, async () => {
         const doc = await read(ctx)
         if (caps.products) itemsAt(doc, fields()["@items"], "products")
-        if (caps.stock) itemsAt(doc, fields()["@stock_items"] ?? fields()["@items"], "stock")
-        if (caps.prices) itemsAt(doc, fields()["@price_items"] ?? fields()["@items"], "prices")
+        if (caps.stock)
+          itemsAt(doc, fields()["@stock_items"] ?? fields()["@items"], "stock")
+        if (caps.prices)
+          itemsAt(doc, fields()["@price_items"] ?? fields()["@items"], "prices")
       }),
   }
-  if (caps.products) connector.fetchProducts = (ctx, cursor) => page(ctx, cursor, "@items", "products")
-  if (caps.stock) connector.fetchStock = (ctx, cursor) => page(ctx, cursor, "@stock_items", "stock")
-  if (caps.prices) connector.fetchPrices = (ctx, cursor) => page(ctx, cursor, "@price_items", "prices")
+  if (caps.products)
+    connector.fetchProducts = (ctx, cursor) =>
+      page(ctx, cursor, "@items", "products")
+  if (caps.stock)
+    connector.fetchStock = (ctx, cursor) =>
+      page(ctx, cursor, "@stock_items", "stock")
+  if (caps.prices)
+    connector.fetchPrices = (ctx, cursor) =>
+      page(ctx, cursor, "@price_items", "prices")
   return connector
 }

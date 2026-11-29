@@ -54,16 +54,30 @@ class SupplierModuleService extends MedusaService({
 }) {
   async createSupplier(input: unknown): Promise<SupplierConfig> {
     const config = prepareCreate(input)
-    const [existing] = await this.listSupplierRecords({ id: config.id }, { withDeleted: true })
+    const [existing] = await this.listSupplierRecords(
+      { id: config.id },
+      { withDeleted: true }
+    )
     if (existing) {
-      throw new SupplierRegistryError("already_exists", `supplier ${config.id} already exists`)
+      throw new SupplierRegistryError(
+        "already_exists",
+        `supplier ${config.id} already exists`
+      )
     }
     try {
       await this.createSupplierRecords(toRow(config) as any)
     } catch (e) {
       const code = (e as { code?: string })?.code
-      if (code === "23505" || /already exists|duplicate key|unique/i.test(String((e as Error)?.message))) {
-        throw new SupplierRegistryError("already_exists", `supplier ${config.id} already exists`)
+      if (
+        code === "23505" ||
+        /already exists|duplicate key|unique/i.test(
+          String((e as Error)?.message)
+        )
+      ) {
+        throw new SupplierRegistryError(
+          "already_exists",
+          `supplier ${config.id} already exists`
+        )
       }
       throw e
     }
@@ -72,14 +86,22 @@ class SupplierModuleService extends MedusaService({
 
   async getSupplier(id: string): Promise<SupplierConfig> {
     const [row] = await this.listSupplierRecords({ id })
-    if (!row) throw new SupplierRegistryError("not_found", `supplier ${String(id).slice(0, 40)} not found`)
+    if (!row)
+      throw new SupplierRegistryError(
+        "not_found",
+        `supplier ${String(id).slice(0, 40)} not found`
+      )
     return fromRow(row as unknown as Record<string, unknown>)
   }
 
-  async listSuppliers(filter: { status?: SupplierStatus | SupplierStatus[] } = {}): Promise<SupplierConfig[]> {
+  async listSuppliers(
+    filter: { status?: SupplierStatus | SupplierStatus[] } = {}
+  ): Promise<SupplierConfig[]> {
     const where: Record<string, unknown> = {}
     if (filter.status !== undefined) {
-      const list = Array.isArray(filter.status) ? filter.status : [filter.status]
+      const list = Array.isArray(filter.status)
+        ? filter.status
+        : [filter.status]
       for (const s of list) {
         if (!statusSchema.safeParse(s).success) {
           throw new SupplierRegistryError("invalid", "unknown status filter")
@@ -115,14 +137,20 @@ class SupplierModuleService extends MedusaService({
   async recordSyncAttempt(
     supplierId: string,
     domain: SyncDomain,
-    attempt: { attempted_at: string; succeeded: boolean; health: SupplierHealth },
+    attempt: {
+      attempted_at: string
+      succeeded: boolean
+      health: SupplierHealth
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<SupplierConfig> {
     return this.recordSyncAttempt_(supplierId, domain, attempt, sharedContext)
   }
 
   /** Which `*_ref` names are set; never values (section 3). */
-  async secretStatus(config: Pick<SupplierConfig, "auth">): Promise<Record<string, boolean>> {
+  async secretStatus(
+    config: Pick<SupplierConfig, "auth">
+  ): Promise<Record<string, boolean>> {
     return secretStatus(config)
   }
 
@@ -182,14 +210,23 @@ class SupplierModuleService extends MedusaService({
       [id]
     )
     if (!rows?.[0]) {
-      throw new SupplierRegistryError("not_found", `supplier ${String(id).slice(0, 40)} not found`)
+      throw new SupplierRegistryError(
+        "not_found",
+        `supplier ${String(id).slice(0, 40)} not found`
+      )
     }
     return fromRow(rows[0])
   }
 
-  private async writeColumns(sql: Sql, id: string, values: Record<string, unknown>) {
+  private async writeColumns(
+    sql: Sql,
+    id: string,
+    values: Record<string, unknown>
+  ) {
     const cols = Object.keys(values)
-    const sets = cols.map((c) => (JSON_COLUMNS.has(c) ? `"${c}" = ?::jsonb` : `"${c}" = ?`))
+    const sets = cols.map((c) =>
+      JSON_COLUMNS.has(c) ? `"${c}" = ?::jsonb` : `"${c}" = ?`
+    )
     const params = cols.map((c) =>
       JSON_COLUMNS.has(c) ? JSON.stringify(values[c]) : (values[c] ?? null)
     )

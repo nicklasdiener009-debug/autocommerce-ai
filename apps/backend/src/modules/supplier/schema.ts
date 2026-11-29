@@ -43,7 +43,13 @@ export function urlProblem(value: string): string | null {
   } catch {
     return "must be an absolute URL"
   }
-  if (u.protocol !== "https:") return "must use https"
+  const testLocal =
+    u.protocol === "http:" &&
+    u.hostname === "127.0.0.1" &&
+    u.port !== "" &&
+    process.env.NODE_ENV === "test" &&
+    process.env.SUPPLIER_TEST_ALLOW_LOCALHOST === "1"
+  if (u.protocol !== "https:" && !testLocal) return "must use https"
   if (u.username || u.password) return "must not contain credentials"
   if (u.hash) return "must not have a fragment"
   for (const name of u.searchParams.keys()) {
@@ -63,7 +69,8 @@ const httpsUrl = z
   })
 
 /** A relative path inside SUPPLIER_FEED_DIR (re-checked at read time). */
-export const FEED_PATH = /^(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
+export const FEED_PATH =
+  /^(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 
 const feedSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("upload") }),
@@ -125,7 +132,9 @@ const fieldPath = line(1, 200).refine(
     !p
       .replace(/^\$\./, "")
       .split(".")
-      .some((s) => s === "__proto__" || s === "constructor" || s === "prototype"),
+      .some(
+        (s) => s === "__proto__" || s === "constructor" || s === "prototype"
+      ),
   { message: "path segment is not allowed" }
 )
 
@@ -207,7 +216,9 @@ const paginationSchema = z.discriminatedUnion("type", [
 const apiPath = z
   .string()
   .max(500)
-  .regex(/^\/(?!\/)[A-Za-z0-9._~\/-]*$/, { message: "must be a path like /v1/products" })
+  .regex(/^\/(?!\/)[A-Za-z0-9._~\/-]*$/, {
+    message: "must be a path like /v1/products",
+  })
   .refine((p) => !p.split("/").some((s) => s === ".." || s === "."), {
     message: "must not contain dot segments",
   })
@@ -228,21 +239,35 @@ const restSchema = z.strictObject({
 
 const mappingSchema = z.strictObject({
   fields: z
-    .record(z.string().regex(MAPPING_FIELD, { message: "unknown mapping field" }), fieldPath)
-    .refine((f) => Object.keys(f).length <= 100, { message: "too many fields" }),
+    .record(
+      z.string().regex(MAPPING_FIELD, { message: "unknown mapping field" }),
+      fieldPath
+    )
+    .refine((f) => Object.keys(f).length <= 100, {
+      message: "too many fields",
+    }),
   content_locale: z.enum(["de-DE", "nl-NL"]).optional(),
   decimal_separator: z.enum([".", ","]),
   thousands_separator: z.enum(["", ".", ",", " "]).optional(),
   cost_includes_vat: z.boolean(),
   stock_states: z
     .record(line(1, 60), stockStateSchema)
-    .refine((m) => Object.keys(m).length <= 100, { message: "too many entries" })
+    .refine((m) => Object.keys(m).length <= 100, {
+      message: "too many entries",
+    })
     .optional(),
   attribute_keys: z
     .record(line(1, 60), z.string().regex(/^([a-z]+|spec:[a-z0-9-]{1,40})$/))
-    .refine((m) => Object.keys(m).length <= 200, { message: "too many entries" })
+    .refine((m) => Object.keys(m).length <= 200, {
+      message: "too many entries",
+    })
     .optional(),
-  ordering: z.enum(["source_sequence", "source_timestamp", "feed_timestamp", "arrival"]),
+  ordering: z.enum([
+    "source_sequence",
+    "source_timestamp",
+    "feed_timestamp",
+    "arrival",
+  ]),
   empty_feed_valid: z.boolean().optional(),
   stock_max_age_minutes: z.int().min(1).max(525_600).optional(),
   cost_max_age_minutes: z.int().min(1).max(525_600).optional(),
@@ -256,7 +281,9 @@ const rateLimitSchema = z.strictObject({
   max_concurrent: z.int().min(1).max(4),
 })
 
-const everySchema = z.strictObject({ every_minutes: z.int().min(15).max(10_080) })
+const everySchema = z.strictObject({
+  every_minutes: z.int().min(15).max(10_080),
+})
 const scheduleSchema = z.strictObject({
   catalogue: everySchema.optional(),
   stock: everySchema.optional(),
@@ -274,7 +301,9 @@ const upperList = (re: RegExp, max: number) =>
   z
     .array(z.string().regex(re))
     .max(max)
-    .refine((a) => new Set(a).size === a.length, { message: "duplicate entries" })
+    .refine((a) => new Set(a).size === a.length, {
+      message: "duplicate entries",
+    })
 
 /** Fields an operator may set on create (status, health and sync times are not). */
 const configurable = {
@@ -349,37 +378,83 @@ export type CreateSupplierInput = z.input<typeof createSupplierSchema>
 export type UpdateSupplierInput = z.input<typeof updateSupplierSchema>
 
 /** Cross-field rules a single field schema cannot express. */
-export function crossFieldProblems(c: Omit<SupplierConfig, "id" | "status" | "health" | "last_attempted_sync_at" | "last_successful_sync_at">): { path: string; message: string }[] {
+export function crossFieldProblems(
+  c: Omit<
+    SupplierConfig,
+    | "id"
+    | "status"
+    | "health"
+    | "last_attempted_sync_at"
+    | "last_successful_sync_at"
+  >
+): { path: string; message: string }[] {
   const out: { path: string; message: string }[] = []
   if (c.integration_type === "rest_api") {
-    if (!c.mapping.rest) out.push({ path: "mapping.rest", message: "required for rest_api" })
-    else if (!c.mapping.rest.products_path && !c.mapping.rest.stock_path && !c.mapping.rest.prices_path) {
-      out.push({ path: "mapping.rest", message: "needs at least one of products_path, stock_path, prices_path" })
+    if (!c.mapping.rest)
+      out.push({ path: "mapping.rest", message: "required for rest_api" })
+    else if (
+      !c.mapping.rest.products_path &&
+      !c.mapping.rest.stock_path &&
+      !c.mapping.rest.prices_path
+    ) {
+      out.push({
+        path: "mapping.rest",
+        message: "needs at least one of products_path, stock_path, prices_path",
+      })
     }
     if (c.feed.kind !== "upload") {
       // REST suppliers read from mapping.rest.base_url; a feed file or URL would be ignored.
-      out.push({ path: "feed", message: "rest_api reads mapping.rest.base_url; set feed to { kind: 'upload' }" })
+      out.push({
+        path: "feed",
+        message:
+          "rest_api reads mapping.rest.base_url; set feed to { kind: 'upload' }",
+      })
     }
   } else if (c.mapping.rest) {
     out.push({ path: "mapping.rest", message: "only for rest_api" })
   }
   if (c.capabilities.stock_full_snapshot && !c.capabilities.stock) {
-    out.push({ path: "capabilities.stock_full_snapshot", message: "requires stock" })
+    out.push({
+      path: "capabilities.stock_full_snapshot",
+      message: "requires stock",
+    })
   }
   if (c.capabilities.prices_full_snapshot && !c.capabilities.prices) {
-    out.push({ path: "capabilities.prices_full_snapshot", message: "requires prices" })
+    out.push({
+      path: "capabilities.prices_full_snapshot",
+      message: "requires prices",
+    })
   }
   if (c.capabilities.product_updates && c.integration_type !== "rest_api") {
-    out.push({ path: "capabilities.product_updates", message: "only rest_api supports product updates" })
+    out.push({
+      path: "capabilities.product_updates",
+      message: "only rest_api supports product updates",
+    })
   }
   if (c.capabilities.metadata) {
-    out.push({ path: "capabilities.metadata", message: "no connector implements metadata yet" })
+    out.push({
+      path: "capabilities.metadata",
+      message: "no connector implements metadata yet",
+    })
   }
-  if (c.auth.method !== "none" && c.integration_type !== "rest_api" && c.feed.kind !== "https") {
-    out.push({ path: "auth", message: "auth applies only to https feeds and rest_api" })
+  if (
+    c.auth.method !== "none" &&
+    c.integration_type !== "rest_api" &&
+    c.feed.kind !== "https"
+  ) {
+    out.push({
+      path: "auth",
+      message: "auth applies only to https feeds and rest_api",
+    })
   }
-  if (c.external_account_ref && /^(sk|pk|rk)_|^[A-Za-z0-9+/=_-]{32,}$/.test(c.external_account_ref)) {
-    out.push({ path: "external_account_ref", message: "looks like a credential; store secrets as a secret_ref" })
+  if (
+    c.external_account_ref &&
+    /^(sk|pk|rk)_|^[A-Za-z0-9+/=_-]{32,}$/.test(c.external_account_ref)
+  ) {
+    out.push({
+      path: "external_account_ref",
+      message: "looks like a credential; store secrets as a secret_ref",
+    })
   }
   return out
 }

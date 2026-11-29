@@ -23,7 +23,13 @@ import { createRestApiConnector } from "./rest-api"
  * etc. from contract.ts).
  */
 export type AnyConnector = SupplierConnector &
-  Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource & MetadataSource>
+  Partial<
+    ProductSource &
+      ProductUpdateSource &
+      StockSource &
+      PriceSource &
+      MetadataSource
+  >
 
 /** Feed-structure keys of MappingConfig.fields (supplier-pipeline.md v1.1 section 5.2). */
 export const RESERVED_FIELD_KEYS = [
@@ -35,12 +41,20 @@ export const RESERVED_FIELD_KEYS = [
   "@list_separator",
 ] as const
 
-export function connectorFor(config: SupplierConfig, opts: ConnectorOptions = {}): AnyConnector {
+export function connectorFor(
+  config: SupplierConfig,
+  opts: ConnectorOptions = {}
+): AnyConnector {
   const unknown = Object.keys(config.mapping?.fields ?? {}).filter(
-    (k) => k.startsWith("@") && !(RESERVED_FIELD_KEYS as readonly string[]).includes(k)
+    (k) =>
+      k.startsWith("@") &&
+      !(RESERVED_FIELD_KEYS as readonly string[]).includes(k)
   )
   if (unknown.length) {
-    throw new ConnectorError("config_invalid", `unknown reserved mapping key: ${unknown[0].slice(0, 40)}`)
+    throw new ConnectorError(
+      "config_invalid",
+      `unknown reserved mapping key: ${unknown[0].slice(0, 40)}`
+    )
   }
   switch (config.integration_type) {
     case "csv_feed":
@@ -54,9 +68,19 @@ export function connectorFor(config: SupplierConfig, opts: ConnectorOptions = {}
   }
 }
 
-export { createCsvFeedConnector, parseCsvFeed, groupRows, CSV_ROWS_KEY } from "./csv-feed"
+export {
+  createCsvFeedConnector,
+  parseCsvFeed,
+  groupRows,
+  CSV_ROWS_KEY,
+} from "./csv-feed"
 export { createJsonFeedConnector, itemsAt } from "./json-feed"
-export { createRestApiConnector, decodeCursor, encodeCursor, REST_DEFAULTS } from "./rest-api"
+export {
+  createRestApiConnector,
+  decodeCursor,
+  encodeCursor,
+  REST_DEFAULTS,
+} from "./rest-api"
 export { createRecordMapper, RAW_WARNING, type MapperHooks } from "./mapper"
 export { createSecretResolver } from "./secrets"
 export { readFeedFile, loadFeed, FEED_MAX_BYTES } from "./feed-source"

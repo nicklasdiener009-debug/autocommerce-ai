@@ -6,7 +6,10 @@
 const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"])
 
 export function splitPath(path: string): string[] {
-  return path.replace(/^\$\.?/, "").split(".").filter((s) => s !== "")
+  return path
+    .replace(/^\$\.?/, "")
+    .split(".")
+    .filter((s) => s !== "")
 }
 
 export function getPath(root: unknown, path: string): unknown {

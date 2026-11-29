@@ -63,20 +63,33 @@ export function decodeCursor(raw: string): CursorState {
   ) {
     throw new ConnectorError("config_invalid", "cursor is not valid")
   }
-  return { v: o.v, p: o.p as number, n: o.n as number, s: o.s as string | undefined, t: o.t as string | undefined }
+  return {
+    v: o.v,
+    p: o.p as number,
+    n: o.n as number,
+    s: o.s as string | undefined,
+    t: o.t as string | undefined,
+  }
 }
 
-export function restCapabilities(declared: Capabilities, rest: RestConfig | undefined): Capabilities {
+export function restCapabilities(
+  declared: Capabilities,
+  rest: RestConfig | undefined
+): Capabilities {
   if (!rest) return { ...NO_CAPABILITIES }
   return {
     ...NO_CAPABILITIES,
     products: declared.products && !!rest.products_path,
     product_updates:
-      declared.product_updates && !!rest.updated_since_param && !!(rest.updates_path ?? rest.products_path),
+      declared.product_updates &&
+      !!rest.updated_since_param &&
+      !!(rest.updates_path ?? rest.products_path),
     stock: declared.stock && !!rest.stock_path,
-    stock_full_snapshot: declared.stock && declared.stock_full_snapshot && !!rest.stock_path,
+    stock_full_snapshot:
+      declared.stock && declared.stock_full_snapshot && !!rest.stock_path,
     prices: declared.prices && !!rest.prices_path,
-    prices_full_snapshot: declared.prices && declared.prices_full_snapshot && !!rest.prices_path,
+    prices_full_snapshot:
+      declared.prices && declared.prices_full_snapshot && !!rest.prices_path,
     content: declared.content && !!rest.products_path,
     images: declared.images && !!rest.products_path,
   }
@@ -84,11 +97,18 @@ export function restCapabilities(declared: Capabilities, rest: RestConfig | unde
 
 function endpointPath(rest: RestConfig, e: Endpoint): string {
   const p =
-    e === "products" ? rest.products_path
-    : e === "updates" ? (rest.updates_path ?? rest.products_path)
-    : e === "stock" ? rest.stock_path
-    : rest.prices_path
-  if (!p) throw new ConnectorError("capability_missing", `no ${e} endpoint configured`)
+    e === "products"
+      ? rest.products_path
+      : e === "updates"
+        ? (rest.updates_path ?? rest.products_path)
+        : e === "stock"
+          ? rest.stock_path
+          : rest.prices_path
+  if (!p)
+    throw new ConnectorError(
+      "capability_missing",
+      `no ${e} endpoint configured`
+    )
   return p
 }
 
@@ -105,26 +125,36 @@ export function endpointUrl(rest: RestConfig, path: string): URL {
   }
   const url = new URL(base.toString())
   url.pathname = base.pathname.replace(/\/+$/, "") + path
-  if (url.origin !== base.origin) throw new ConnectorError("config_invalid", "endpoint leaves base_url")
+  if (url.origin !== base.origin)
+    throw new ConnectorError("config_invalid", "endpoint leaves base_url")
   return url
 }
 
 export function createRestApiConnector(
   supplier: SupplierConfig
-): SupplierConnector & Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource> {
+): SupplierConnector &
+  Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource> {
   const rest = supplier.mapping.rest
   const caps = restCapabilities(supplier.capabilities, rest)
 
   function cfg(ctx: ConnectorContext): RestConfig {
     const r = ctx.supplier.mapping.rest
-    if (!r) throw new ConnectorError("config_invalid", "mapping.rest is required for rest_api")
+    if (!r)
+      throw new ConnectorError(
+        "config_invalid",
+        "mapping.rest is required for rest_api"
+      )
     return r
   }
 
   async function getJson(ctx: ConnectorContext, url: URL): Promise<unknown> {
     const r = cfg(ctx)
     const res = await ctx.http.get(
-      { url: url.toString(), headers: authHeaders(ctx), ...(r.timeout_ms ? { timeout_ms: r.timeout_ms } : {}) },
+      {
+        url: url.toString(),
+        headers: authHeaders(ctx),
+        ...(r.timeout_ms ? { timeout_ms: r.timeout_ms } : {}),
+      },
       "api"
     )
     expectContentType(res, "json")
@@ -147,7 +177,10 @@ export function createRestApiConnector(
     const pagesDone = state?.p ?? 0
     const itemsDone = state?.n ?? 0
     if (pagesDone >= maxPages) {
-      throw new ConnectorError("pagination_limit", `more than ${maxPages} pages`)
+      throw new ConnectorError(
+        "pagination_limit",
+        `more than ${maxPages} pages`
+      )
     }
     const s = state?.s ?? carry.s
     const t = state?.t ?? carry.t
@@ -162,14 +195,19 @@ export function createRestApiConnector(
         throw new ConnectorError("invalid_response", "next link is invalid")
       }
       if (url.origin !== base.origin) {
-        throw new ConnectorError("host_not_allowed", "next link points to another host")
+        throw new ConnectorError(
+          "host_not_allowed",
+          "next link points to another host"
+        )
       }
     } else {
       url = endpointUrl(r, endpointPath(r, endpoint))
-      for (const [k, v] of Object.entries(extraParams)) url.searchParams.set(k, v)
+      for (const [k, v] of Object.entries(extraParams))
+        url.searchParams.set(k, v)
       if (pg.type === "page") {
         url.searchParams.set(pg.param, state ? state.v : "1")
-        if (pg.size_param && pg.size) url.searchParams.set(pg.size_param, String(pg.size))
+        if (pg.size_param && pg.size)
+          url.searchParams.set(pg.size_param, String(pg.size))
       } else if (pg.type === "offset") {
         url.searchParams.set(pg.param, state ? state.v : "0")
         url.searchParams.set(pg.size_param, String(pg.size))
@@ -180,15 +218,29 @@ export function createRestApiConnector(
 
     const body = await getJson(ctx, url)
     const items = itemsAt(body, r.items_path, endpoint)
-    if (!state && !items.length && emptyIsError && !ctx.supplier.mapping.empty_feed_valid) {
-      throw new ConnectorError("empty_feed", `${endpoint} endpoint returned no records`)
+    if (
+      !state &&
+      !items.length &&
+      emptyIsError &&
+      !ctx.supplier.mapping.empty_feed_valid
+    ) {
+      throw new ConnectorError(
+        "empty_feed",
+        `${endpoint} endpoint returned no records`
+      )
     }
     const total = itemsDone + items.length
     if (total > maxItems) {
-      throw new ConnectorError("pagination_limit", `more than ${maxItems} items`)
+      throw new ConnectorError(
+        "pagination_limit",
+        `more than ${maxItems} items`
+      )
     }
     // Positions continue across pages so they stay unique within a run.
-    const positioned = items.map((it, i) => ({ position: itemsDone + i + 1, data: it.data }))
+    const positioned = items.map((it, i) => ({
+      position: itemsDone + i + 1,
+      data: it.data,
+    }))
 
     let nextV: string | undefined
     switch (pg.type) {
@@ -208,18 +260,33 @@ export function createRestApiConnector(
       case "cursor": {
         const token = getPath(body, pg.cursor_path)
         if (typeof token === "string" && token !== "") {
-          if (token.length > 1024) throw new ConnectorError("invalid_response", "cursor token is too long")
-          if (state && token === state.v) throw new ConnectorError("invalid_response", "cursor did not advance")
+          if (token.length > 1024)
+            throw new ConnectorError(
+              "invalid_response",
+              "cursor token is too long"
+            )
+          if (state && token === state.v)
+            throw new ConnectorError(
+              "invalid_response",
+              "cursor did not advance"
+            )
           if (items.length) nextV = token
         } else if (token !== undefined && token !== null && token !== "") {
-          throw new ConnectorError("invalid_response", "cursor token is not a string")
+          throw new ConnectorError(
+            "invalid_response",
+            "cursor token is not a string"
+          )
         }
         break
       }
       case "link": {
         const next = getPath(body, pg.next_path)
         if (typeof next === "string" && next !== "") {
-          if (next.length > 2048) throw new ConnectorError("invalid_response", "next link is too long")
+          if (next.length > 2048)
+            throw new ConnectorError(
+              "invalid_response",
+              "next link is too long"
+            )
           let resolved: URL
           try {
             resolved = new URL(next, url)
@@ -227,53 +294,90 @@ export function createRestApiConnector(
             throw new ConnectorError("invalid_response", "next link is invalid")
           }
           if (resolved.origin !== url.origin) {
-            throw new ConnectorError("host_not_allowed", "next link points to another host")
+            throw new ConnectorError(
+              "host_not_allowed",
+              "next link points to another host"
+            )
           }
           if (resolved.toString() === url.toString()) {
-            throw new ConnectorError("invalid_response", "next link did not advance")
+            throw new ConnectorError(
+              "invalid_response",
+              "next link did not advance"
+            )
           }
           if (items.length) nextV = resolved.toString()
         } else if (next !== undefined && next !== null && next !== "") {
-          throw new ConnectorError("invalid_response", "next link is not a string")
+          throw new ConnectorError(
+            "invalid_response",
+            "next link is not a string"
+          )
         }
         break
       }
     }
-    const nextState = nextV !== undefined ? { v: nextV, p: pagesDone + 1, n: total, s, t } : undefined
+    const nextState =
+      nextV !== undefined
+        ? { v: nextV, p: pagesDone + 1, n: total, s, t }
+        : undefined
     return {
       items: positioned,
       ...(nextState ? { next_cursor: encodeCursor(nextState) } : {}),
       ...(generatedAt(body, ctx.supplier.mapping.fields["@generated_at"])
-        ? { feed_generated_at: generatedAt(body, ctx.supplier.mapping.fields["@generated_at"]) }
+        ? {
+            feed_generated_at: generatedAt(
+              body,
+              ctx.supplier.mapping.fields["@generated_at"]
+            ),
+          }
         : {}),
       state: nextState,
       last: !nextState,
     }
   }
 
-  function strip(p: Page<RawRecord> & { state?: CursorState; last: boolean }, ctx: ConnectorContext): Page<RawRecord> {
+  function strip(
+    p: Page<RawRecord> & { state?: CursorState; last: boolean },
+    ctx: ConnectorContext
+  ): Page<RawRecord> {
     const { state: _s, last: _l, ...page } = p
-    return { ...page, checkpoint: { ...(page.next_cursor ? { cursor: page.next_cursor } : {}), run_id: ctx.run_id } }
+    return {
+      ...page,
+      checkpoint: {
+        ...(page.next_cursor ? { cursor: page.next_cursor } : {}),
+        run_id: ctx.run_id,
+      },
+    }
   }
 
-  const connector: SupplierConnector & Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource> = {
+  const connector: SupplierConnector &
+    Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource> = {
     type: "rest_api",
     capabilities: () => ({ ...caps }),
     validateConnection: (ctx) =>
       checkConnection(ctx, caps, async () => {
-        const first: Endpoint | undefined = caps.products ? "products" : caps.stock ? "stock" : caps.prices ? "prices" : undefined
-        if (!first) throw new ConnectorError("capability_missing", "no endpoint to check")
+        const first: Endpoint | undefined = caps.products
+          ? "products"
+          : caps.stock
+            ? "stock"
+            : caps.prices
+              ? "prices"
+              : undefined
+        if (!first)
+          throw new ConnectorError("capability_missing", "no endpoint to check")
         await fetchPage(ctx, first, undefined, {}, false)
       }),
   }
   if (caps.products) {
-    connector.fetchProducts = async (ctx, cursor) => strip(await fetchPage(ctx, "products", cursor, {}, true), ctx)
+    connector.fetchProducts = async (ctx, cursor) =>
+      strip(await fetchPage(ctx, "products", cursor, {}, true), ctx)
   }
   if (caps.stock) {
-    connector.fetchStock = async (ctx, cursor) => strip(await fetchPage(ctx, "stock", cursor, {}, true), ctx)
+    connector.fetchStock = async (ctx, cursor) =>
+      strip(await fetchPage(ctx, "stock", cursor, {}, true), ctx)
   }
   if (caps.prices) {
-    connector.fetchPrices = async (ctx, cursor) => strip(await fetchPage(ctx, "prices", cursor, {}, true), ctx)
+    connector.fetchPrices = async (ctx, cursor) =>
+      strip(await fetchPage(ctx, "prices", cursor, {}, true), ctx)
   }
   if (caps.product_updates) {
     /**
@@ -292,11 +396,26 @@ export function createRestApiConnector(
       } else {
         sinceIso = since.since
       }
-      if (!sinceIso || Number.isNaN(Date.parse(sinceIso)) || sinceIso.length > 40) {
-        throw new ConnectorError("config_invalid", "an updated_since time is required")
+      if (
+        !sinceIso ||
+        Number.isNaN(Date.parse(sinceIso)) ||
+        sinceIso.length > 40
+      ) {
+        throw new ConnectorError(
+          "config_invalid",
+          "an updated_since time is required"
+        )
       }
-      const startedAt = cursor !== undefined ? decodeCursor(cursor).t : ctx.now().toISOString()
-      const page = await fetchPage(ctx, "updates", cursor, { [param]: sinceIso }, false, { s: sinceIso, t: startedAt })
+      const startedAt =
+        cursor !== undefined ? decodeCursor(cursor).t : ctx.now().toISOString()
+      const page = await fetchPage(
+        ctx,
+        "updates",
+        cursor,
+        { [param]: sinceIso },
+        false,
+        { s: sinceIso, t: startedAt }
+      )
       const { state: _s, last, ...rest } = page
       return {
         ...rest,

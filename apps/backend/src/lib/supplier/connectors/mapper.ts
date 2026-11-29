@@ -37,11 +37,21 @@ import { getPath, isPlainObject } from "./paths"
 export const RAW_WARNING = "raw_unnormalised"
 export const MAX_VARIANTS = 100
 const LOCALES: Locale[] = ["de-DE", "nl-NL"]
-const STOCK_STATES: StockState[] = ["in_stock", "out_of_stock", "backordered", "preorder", "discontinued", "unknown"]
+const STOCK_STATES: StockState[] = [
+  "in_stock",
+  "out_of_stock",
+  "backordered",
+  "preorder",
+  "discontinued",
+  "unknown",
+]
 const MAX_RAW_TEXT = 20_000
 
 export type MapperHooks = {
-  product?: (p: CanonicalProduct, ctx: MapContext) => MapResult<CanonicalProduct>
+  product?: (
+    p: CanonicalProduct,
+    ctx: MapContext
+  ) => MapResult<CanonicalProduct>
   stock?: (s: StockObservation, ctx: MapContext) => MapResult<StockObservation>
   cost?: (c: CostObservation, ctx: MapContext) => MapResult<CostObservation>
 }
@@ -57,7 +67,11 @@ class Quarantine extends Error {
 }
 
 /** A scalar as raw text; undefined when absent or empty. */
-function scalar(data: unknown, path: string | undefined, field: string): string | undefined {
+function scalar(
+  data: unknown,
+  path: string | undefined,
+  field: string
+): string | undefined {
   if (!path) return undefined
   const v = getPath(data, path)
   if (v === undefined || v === null) return undefined
@@ -65,32 +79,68 @@ function scalar(data: unknown, path: string | undefined, field: string): string 
   if (typeof v === "string") s = v
   else if (typeof v === "number" && Number.isFinite(v)) s = String(v)
   else if (typeof v === "boolean" || typeof v === "bigint") s = String(v)
-  else throw new Quarantine("schema_invalid", path, `${field} must be a single value`)
-  if (s.length > MAX_RAW_TEXT) throw new Quarantine("too_long", path, `${field} is too long`)
+  else
+    throw new Quarantine(
+      "schema_invalid",
+      path,
+      `${field} must be a single value`
+    )
+  if (s.length > MAX_RAW_TEXT)
+    throw new Quarantine("too_long", path, `${field} is too long`)
   return s.trim() === "" ? undefined : s
 }
 
-function identifier(data: unknown, path: string | undefined, field: string, fallback?: string): string {
+function identifier(
+  data: unknown,
+  path: string | undefined,
+  field: string,
+  fallback?: string
+): string {
   const v = scalar(data, path, field)?.trim() ?? fallback
-  if (v === undefined) throw new Quarantine("missing_required", path ?? field, `${field} is missing`)
-  if (!EXTERNAL_RECORD_ID.test(v)) throw new Quarantine("invalid_identifier", path ?? field, `${field} is malformed`)
+  if (v === undefined)
+    throw new Quarantine(
+      "missing_required",
+      path ?? field,
+      `${field} is missing`
+    )
+  if (!EXTERNAL_RECORD_ID.test(v))
+    throw new Quarantine(
+      "invalid_identifier",
+      path ?? field,
+      `${field} is malformed`
+    )
   return v
 }
 
-function integer(data: unknown, path: string | undefined, field: string, code: QuarantineCode): number | undefined {
+function integer(
+  data: unknown,
+  path: string | undefined,
+  field: string,
+  code: QuarantineCode
+): number | undefined {
   const v = scalar(data, path, field)?.trim()
   if (v === undefined) return undefined
-  if (!/^\d{1,9}$/.test(v)) throw new Quarantine(code, path as string, `${field} must be a whole number`)
+  if (!/^\d{1,9}$/.test(v))
+    throw new Quarantine(
+      code,
+      path as string,
+      `${field} must be a whole number`
+    )
   return Number(v)
 }
 
-function stockState(word: string | undefined, mapping: MappingConfig, warnings: string[]): StockState {
+function stockState(
+  word: string | undefined,
+  mapping: MappingConfig,
+  warnings: string[]
+): StockState {
   if (word === undefined) return "unknown"
   const map = mapping.stock_states ?? {}
   const t = word.trim()
   if (Object.prototype.hasOwnProperty.call(map, t)) return map[t]
   const lower = t.toLowerCase()
-  for (const [k, v] of Object.entries(map)) if (k.toLowerCase() === lower) return v
+  for (const [k, v] of Object.entries(map))
+    if (k.toLowerCase() === lower) return v
   if ((STOCK_STATES as string[]).includes(lower)) return lower as StockState
   warnings.push("unmapped_stock_state")
   return "unknown"
@@ -107,25 +157,46 @@ function money(
   const amount = scalar(data, amountPath, field)
   if (amount === undefined) return undefined
   let currency = scalar(data, currencyPath, `${field}_currency`)?.trim()
-  if (currency === undefined && ctx.supplier.currencies.length === 1) currency = ctx.supplier.currencies[0]
+  if (currency === undefined && ctx.supplier.currencies.length === 1)
+    currency = ctx.supplier.currencies[0]
   if (currency === undefined) {
-    throw new Quarantine("missing_required", currencyPath ?? `${field}_currency`, `${field} currency is missing`)
+    throw new Quarantine(
+      "missing_required",
+      currencyPath ?? `${field}_currency`,
+      `${field} currency is missing`
+    )
   }
   return { currency, amount_minor: amount }
 }
 
 function slug(s: string): string {
-  return s.toLowerCase().replace(/ß/g, "ss").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "x"
+  return (
+    s
+      .toLowerCase()
+      .replace(/ß/g, "ss")
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "x"
+  )
 }
 
-function attributes(data: unknown, f: Record<string, string>, mapping: MappingConfig): Attribute[] {
+function attributes(
+  data: unknown,
+  f: Record<string, string>,
+  mapping: MappingConfig
+): Attribute[] {
   const out: Attribute[] = []
   const keyOf = (name: string) => {
     const keys = mapping.attribute_keys ?? {}
-    return Object.prototype.hasOwnProperty.call(keys, name) ? keys[name] : `spec:${slug(name)}`
+    return Object.prototype.hasOwnProperty.call(keys, name)
+      ? keys[name]
+      : `spec:${slug(name)}`
   }
   const push = (name: string, value: string, path: string) => {
-    if (value.length > 1000) throw new Quarantine("too_long", path, "attribute is too long")
+    if (value.length > 1000)
+      throw new Quarantine("too_long", path, "attribute is too long")
     out.push({ key: keyOf(name), value, original: value })
   }
   if (f.attributes) {
@@ -140,10 +211,15 @@ function attributes(data: unknown, f: Record<string, string>, mapping: MappingCo
       node.forEach((item, i) => {
         const name = scalar(item, "name", "attribute name")
         const value = scalar(item, "value", "attribute value")
-        if (name !== undefined && value !== undefined) push(name, value, `${f.attributes}.${i}`)
+        if (name !== undefined && value !== undefined)
+          push(name, value, `${f.attributes}.${i}`)
       })
     } else if (node !== undefined && node !== null && node !== "") {
-      throw new Quarantine("schema_invalid", f.attributes, "attributes must be an object or a list")
+      throw new Quarantine(
+        "schema_invalid",
+        f.attributes,
+        "attributes must be an object or a list"
+      )
     }
   }
   for (const [k, path] of Object.entries(f)) {
@@ -151,7 +227,12 @@ function attributes(data: unknown, f: Record<string, string>, mapping: MappingCo
     const s = scalar(data, path, k)
     if (s !== undefined) push(k.slice(5), s, path)
   }
-  if (out.length > 200) throw new Quarantine("schema_invalid", f.attributes ?? "attr", "too many attributes")
+  if (out.length > 200)
+    throw new Quarantine(
+      "schema_invalid",
+      f.attributes ?? "attr",
+      "too many attributes"
+    )
   return out
 }
 
@@ -160,17 +241,24 @@ function images(data: unknown, f: Record<string, string>): string[] {
   const node = getPath(data, f.images)
   let list: string[]
   if (Array.isArray(node)) {
-    list = node.map((_, i) => scalar(node, String(i), "image")).filter((s): s is string => s !== undefined)
+    list = node
+      .map((_, i) => scalar(node, String(i), "image"))
+      .filter((s): s is string => s !== undefined)
   } else {
     const s = scalar(data, f.images, "images")
     list = s === undefined ? [] : s.split(f["@list_separator"] ?? "|")
   }
   list = list.map((s) => s.trim()).filter((s) => s !== "")
-  if (list.length > 20) throw new Quarantine("schema_invalid", f.images, "too many images")
+  if (list.length > 20)
+    throw new Quarantine("schema_invalid", f.images, "too many images")
   return list
 }
 
-function content(data: unknown, f: Record<string, string>, mapping: MappingConfig) {
+function content(
+  data: unknown,
+  f: Record<string, string>,
+  mapping: MappingConfig
+) {
   const out: CanonicalProduct["content"] = {}
   const base: Locale = mapping.content_locale ?? "de-DE"
   for (const loc of LOCALES) {
@@ -181,7 +269,11 @@ function content(data: unknown, f: Record<string, string>, mapping: MappingConfi
     const description = scalar(data, pick("description"), `description.${loc}`)
     if (title === undefined) {
       if (subtitle !== undefined || description !== undefined) {
-        throw new Quarantine("missing_required", pick("title") ?? `title.${loc}`, `title (${loc}) is missing`)
+        throw new Quarantine(
+          "missing_required",
+          pick("title") ?? `title.${loc}`,
+          `title (${loc}) is missing`
+        )
       }
       continue
     }
@@ -194,23 +286,48 @@ function content(data: unknown, f: Record<string, string>, mapping: MappingConfi
   return out
 }
 
-function variantSources(data: Record<string, unknown>, f: Record<string, string>): unknown[] {
+function variantSources(
+  data: Record<string, unknown>,
+  f: Record<string, string>
+): unknown[] {
   if (f["@variants"]) {
     const node = getPath(data, f["@variants"])
     if (node === undefined || node === null) return [data]
-    if (!Array.isArray(node)) throw new Quarantine("schema_invalid", f["@variants"], "variants must be a list")
+    if (!Array.isArray(node))
+      throw new Quarantine(
+        "schema_invalid",
+        f["@variants"],
+        "variants must be a list"
+      )
     return node
   }
-  const rows = Object.prototype.hasOwnProperty.call(data, CSV_ROWS_KEY) ? data[CSV_ROWS_KEY] : undefined
+  const rows = Object.prototype.hasOwnProperty.call(data, CSV_ROWS_KEY)
+    ? data[CSV_ROWS_KEY]
+    : undefined
   return Array.isArray(rows) ? rows : [data]
 }
 
-function variant(src: unknown, productId: string, single: boolean, ctx: MapContext, warnings: string[]): CanonicalVariant {
-  if (!isPlainObject(src)) throw new Quarantine("schema_invalid", "variants", "variant must be an object")
+function variant(
+  src: unknown,
+  productId: string,
+  single: boolean,
+  ctx: MapContext,
+  warnings: string[]
+): CanonicalVariant {
+  if (!isPlainObject(src))
+    throw new Quarantine(
+      "schema_invalid",
+      "variants",
+      "variant must be an object"
+    )
   const f = ctx.supplier.mapping.fields
   const titles: Partial<Record<Locale, string>> = {}
   for (const loc of LOCALES) {
-    const path = f[`variant_title.${loc}`] ?? (loc === (ctx.supplier.mapping.content_locale ?? "de-DE") ? f.variant_title : undefined)
+    const path =
+      f[`variant_title.${loc}`] ??
+      (loc === (ctx.supplier.mapping.content_locale ?? "de-DE")
+        ? f.variant_title
+        : undefined)
     const t = scalar(src, path, `variant_title.${loc}`)
     if (t !== undefined) titles[loc] = t
   }
@@ -228,7 +345,12 @@ function variant(src: unknown, productId: string, single: boolean, ctx: MapConte
   const quantity = integer(src, f.quantity, "quantity", "invalid_quantity")
   return {
     // A single-variant record without a variant ID uses the product ID.
-    external_variant_id: identifier(src, f.external_variant_id, "external_variant_id", single ? productId : undefined),
+    external_variant_id: identifier(
+      src,
+      f.external_variant_id,
+      "external_variant_id",
+      single ? productId : undefined
+    ),
     ...(sku !== undefined ? { sku } : {}),
     ...(gtin !== undefined ? { gtin } : {}),
     ...(mpn !== undefined ? { mpn } : {}),
@@ -237,7 +359,11 @@ function variant(src: unknown, productId: string, single: boolean, ctx: MapConte
     attributes: [],
     ...(cost ? { cost } : {}),
     ...(rrp ? { rrp } : {}),
-    stock_state: stockState(scalar(src, f.stock_state, "stock_state"), ctx.supplier.mapping, warnings),
+    stock_state: stockState(
+      scalar(src, f.stock_state, "stock_state"),
+      ctx.supplier.mapping,
+      warnings
+    ),
     ...(quantity !== undefined ? { quantity } : {}),
   }
 }
@@ -264,7 +390,12 @@ function provenance(
   return out
 }
 
-function quarantined(raw: RawRecord, ctx: MapContext, e: unknown, externalId?: string): MapResult<never> {
+function quarantined(
+  raw: RawRecord,
+  ctx: MapContext,
+  e: unknown,
+  externalId?: string
+): MapResult<never> {
   if (!(e instanceof Quarantine)) throw e
   return {
     ok: false,
@@ -272,7 +403,9 @@ function quarantined(raw: RawRecord, ctx: MapContext, e: unknown, externalId?: s
       supplier_id: ctx.supplier.id,
       ...(externalId ? { external_record_id: externalId } : {}),
       position: raw.position,
-      errors: [{ code: e.code, path: e.path.slice(0, 200), message: e.message }],
+      errors: [
+        { code: e.code, path: e.path.slice(0, 200), message: e.message },
+      ],
     },
   }
 }
@@ -281,7 +414,9 @@ function quarantined(raw: RawRecord, ctx: MapContext, e: unknown, externalId?: s
 function safeId(data: unknown, path: string | undefined): string | undefined {
   if (!path) return undefined
   const v = getPath(data, path)
-  return typeof v === "string" && EXTERNAL_RECORD_ID.test(v.trim()) ? v.trim() : undefined
+  return typeof v === "string" && EXTERNAL_RECORD_ID.test(v.trim())
+    ? v.trim()
+    : undefined
 }
 
 export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
@@ -291,21 +426,53 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
       const f = ctx.supplier.mapping.fields
       const warnings: string[] = []
       try {
-        const id = identifier(raw.data, f.external_product_id, "external_product_id")
+        const id = identifier(
+          raw.data,
+          f.external_product_id,
+          "external_product_id"
+        )
         const sources = variantSources(raw.data, f)
         if (sources.length > MAX_VARIANTS) {
-          throw new Quarantine("schema_invalid", f["@variants"] ?? "variants", `more than ${MAX_VARIANTS} variants`)
+          throw new Quarantine(
+            "schema_invalid",
+            f["@variants"] ?? "variants",
+            `more than ${MAX_VARIANTS} variants`
+          )
         }
         const single = sources.length === 1
-        const variants = sources.map((s) => variant(s, id, single, ctx, warnings))
-        const sourceUpdatedAt = scalar(raw.data, f.source_updated_at, "source_updated_at")?.trim()
-        const sourceSequence = scalar(raw.data, f.source_sequence, "source_sequence")?.trim()
+        const variants = sources.map((s) =>
+          variant(s, id, single, ctx, warnings)
+        )
+        const sourceUpdatedAt = scalar(
+          raw.data,
+          f.source_updated_at,
+          "source_updated_at"
+        )?.trim()
+        const sourceSequence = scalar(
+          raw.data,
+          f.source_sequence,
+          "source_sequence"
+        )?.trim()
         const brand = scalar(raw.data, f.brand, "brand")
         const manufacturer = scalar(raw.data, f.manufacturer, "manufacturer")
         const category = scalar(raw.data, f.category_ref, "category_ref")
-        const weight = integer(raw.data, f.weight_g, "weight_g", "schema_invalid")
-        const lead = integer(raw.data, f.lead_time_days, "lead_time_days", "schema_invalid")
-        const origin = scalar(raw.data, f.origin_country, "origin_country")?.trim()
+        const weight = integer(
+          raw.data,
+          f.weight_g,
+          "weight_g",
+          "schema_invalid"
+        )
+        const lead = integer(
+          raw.data,
+          f.lead_time_days,
+          "lead_time_days",
+          "schema_invalid"
+        )
+        const origin = scalar(
+          raw.data,
+          f.origin_country,
+          "origin_country"
+        )?.trim()
         const shipping = {
           ...(weight !== undefined ? { weight_g: weight } : {}),
           ...(lead !== undefined ? { lead_time_days: lead } : {}),
@@ -329,7 +496,11 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
           provenance: provenance(ctx, id, sourceUpdatedAt, [
             ["identity", f.external_product_id],
             ["content", f["title.de-DE"] ?? f.title ?? f["title.nl-NL"]],
-            ["attributes", f.attributes ?? Object.entries(f).find(([k]) => k.startsWith("attr."))?.[1]],
+            [
+              "attributes",
+              f.attributes ??
+                Object.entries(f).find(([k]) => k.startsWith("attr."))?.[1],
+            ],
             ["images", f.images],
             ["category", f.category_ref],
             ["cost", f.cost],
@@ -339,7 +510,11 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
           ]),
         }
         if (hooks.product) return hooks.product(product, ctx)
-        return { ok: true, value: product, warnings: warn(warnings, hooks.product) }
+        return {
+          ok: true,
+          value: product,
+          warnings: warn(warnings, hooks.product),
+        }
       } catch (e) {
         return quarantined(raw, ctx, e, safeId(raw.data, f.external_product_id))
       }
@@ -351,30 +526,56 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
       try {
         const obs: StockObservation = {
           supplier_id: ctx.supplier.id,
-          external_variant_id: identifier(raw.data, f.external_variant_id ?? f.external_product_id, "external_variant_id"),
-          stock_state: stockState(scalar(raw.data, f.stock_state, "stock_state"), ctx.supplier.mapping, warnings),
+          external_variant_id: identifier(
+            raw.data,
+            f.external_variant_id ?? f.external_product_id,
+            "external_variant_id"
+          ),
+          stock_state: stockState(
+            scalar(raw.data, f.stock_state, "stock_state"),
+            ctx.supplier.mapping,
+            warnings
+          ),
           observed_at: ctx.observed_at,
           run_id: ctx.run_id,
         }
         const q = integer(raw.data, f.quantity, "quantity", "invalid_quantity")
         if (q !== undefined) obs.quantity = q
-        const u = scalar(raw.data, f.source_updated_at, "source_updated_at")?.trim()
+        const u = scalar(
+          raw.data,
+          f.source_updated_at,
+          "source_updated_at"
+        )?.trim()
         if (u) obs.source_updated_at = u
         const s = scalar(raw.data, f.source_sequence, "source_sequence")?.trim()
         if (s) obs.source_sequence = s
         if (hooks.stock) return hooks.stock(obs, ctx)
         return { ok: true, value: obs, warnings: warn(warnings, hooks.stock) }
       } catch (e) {
-        return quarantined(raw, ctx, e, safeId(raw.data, f.external_variant_id ?? f.external_product_id))
+        return quarantined(
+          raw,
+          ctx,
+          e,
+          safeId(raw.data, f.external_variant_id ?? f.external_product_id)
+        )
       }
     },
 
     cost(raw, ctx) {
       const f = ctx.supplier.mapping.fields
       try {
-        const id = identifier(raw.data, f.external_variant_id ?? f.external_product_id, "external_variant_id")
+        const id = identifier(
+          raw.data,
+          f.external_variant_id ?? f.external_product_id,
+          "external_variant_id"
+        )
         const cost = money(raw.data, f.cost, f.cost_currency, "cost", ctx)
-        if (!cost) throw new Quarantine("missing_required", f.cost ?? "cost", "cost is missing")
+        if (!cost)
+          throw new Quarantine(
+            "missing_required",
+            f.cost ?? "cost",
+            "cost is missing"
+          )
         const rrp = money(raw.data, f.rrp, f.rrp_currency, "rrp", ctx)
         const obs: CostObservation = {
           supplier_id: ctx.supplier.id,
@@ -385,14 +586,23 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
           observed_at: ctx.observed_at,
           run_id: ctx.run_id,
         }
-        const u = scalar(raw.data, f.source_updated_at, "source_updated_at")?.trim()
+        const u = scalar(
+          raw.data,
+          f.source_updated_at,
+          "source_updated_at"
+        )?.trim()
         if (u) obs.source_updated_at = u
         const s = scalar(raw.data, f.source_sequence, "source_sequence")?.trim()
         if (s) obs.source_sequence = s
         if (hooks.cost) return hooks.cost(obs, ctx)
         return { ok: true, value: obs, warnings: warn([], hooks.cost) }
       } catch (e) {
-        return quarantined(raw, ctx, e, safeId(raw.data, f.external_variant_id ?? f.external_product_id))
+        return quarantined(
+          raw,
+          ctx,
+          e,
+          safeId(raw.data, f.external_variant_id ?? f.external_product_id)
+        )
       }
     },
   }

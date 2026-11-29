@@ -26,7 +26,11 @@ export type SupplierServerMode =
   | "oversized"
   | "deep_json"
 
-export type RecordedRequest = { path: string; query: Record<string, string>; authPresent: boolean }
+export type RecordedRequest = {
+  path: string
+  query: Record<string, string>
+  authPresent: boolean
+}
 
 export type AcmeVariant = {
   variant_id: string
@@ -126,19 +130,38 @@ export class SupplierTestServer {
     this.server = undefined
   }
 
-  private json(res: http.ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  private json(
+    res: http.ServerResponse,
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {}
+  ) {
     const text = JSON.stringify(body)
-    res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text), ...headers })
+    res.writeHead(status, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(text),
+      ...headers,
+    })
     res.end(text)
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = new URL(req.url ?? "/", this.baseUrl)
     const query = Object.fromEntries(url.searchParams)
-    const authPresent = !!(this.requireHeader && req.headers[this.requireHeader.name.toLowerCase()])
-    this.requests.push({ path: url.pathname, query, authPresent: authPresent || !!req.headers.authorization })
+    const authPresent = !!(
+      this.requireHeader && req.headers[this.requireHeader.name.toLowerCase()]
+    )
+    this.requests.push({
+      path: url.pathname,
+      query,
+      authPresent: authPresent || !!req.headers.authorization,
+    })
 
-    if (this.requireHeader && req.headers[this.requireHeader.name.toLowerCase()] !== this.requireHeader.value) {
+    if (
+      this.requireHeader &&
+      req.headers[this.requireHeader.name.toLowerCase()] !==
+        this.requireHeader.value
+    ) {
       return this.json(res, 401, { error: "unauthorized" })
     }
 
@@ -150,7 +173,12 @@ export class SupplierTestServer {
         case "unauthorized":
           return this.json(res, 401, { error: "unauthorized" })
         case "rate_limited":
-          return this.json(res, 429, { error: "slow down" }, { "retry-after": this.retryAfter })
+          return this.json(
+            res,
+            429,
+            { error: "slow down" },
+            { "retry-after": this.retryAfter }
+          )
         case "server_error":
         case "partial":
           return this.json(res, 503, { error: "unavailable" })
@@ -175,10 +203,14 @@ export class SupplierTestServer {
           }
           break
         case "redirect_other_host":
-          res.writeHead(302, { location: `http://localhost:${this.port}${url.pathname}${url.search}` })
+          res.writeHead(302, {
+            location: `http://localhost:${this.port}${url.pathname}${url.search}`,
+          })
           return res.end()
         case "redirect_loop":
-          res.writeHead(302, { location: `${url.pathname}?loop=${Number(query.loop ?? 0) + 1}` })
+          res.writeHead(302, {
+            location: `${url.pathname}?loop=${Number(query.loop ?? 0) + 1}`,
+          })
           return res.end()
         case "oversized": {
           res.writeHead(200, { "content-type": "application/json" })
@@ -194,18 +226,33 @@ export class SupplierTestServer {
 
     switch (url.pathname) {
       case "/v1/products":
-        return this.list(res, query, this.products.map((p) => ({ ...p })))
+        return this.list(
+          res,
+          query,
+          this.products.map((p) => ({ ...p }))
+        )
       case "/v1/updates": {
         const since = Date.parse(query.changed_since ?? "")
-        if (Number.isNaN(since)) return this.json(res, 400, { error: "changed_since required" })
-        return this.list(res, query, this.products.filter((p) => Date.parse(p.updated_at) >= since))
+        if (Number.isNaN(since))
+          return this.json(res, 400, { error: "changed_since required" })
+        return this.list(
+          res,
+          query,
+          this.products.filter((p) => Date.parse(p.updated_at) >= since)
+        )
       }
       case "/v1/stock":
         return this.list(
           res,
           query,
           this.products.flatMap((p) =>
-            p.variants.map((v) => ({ variant_id: v.variant_id, availability: v.availability, qty: v.qty, updated_at: p.updated_at, seq: p.seq }))
+            p.variants.map((v) => ({
+              variant_id: v.variant_id,
+              availability: v.availability,
+              qty: v.qty,
+              updated_at: p.updated_at,
+              seq: p.seq,
+            }))
           )
         )
       case "/v1/prices":
@@ -213,7 +260,12 @@ export class SupplierTestServer {
           res,
           query,
           this.products.flatMap((p) =>
-            p.variants.map((v) => ({ variant_id: v.variant_id, net_price: v.net_price, currency: v.currency, updated_at: p.updated_at }))
+            p.variants.map((v) => ({
+              variant_id: v.variant_id,
+              net_price: v.net_price,
+              currency: v.currency,
+              updated_at: p.updated_at,
+            }))
           )
         )
       default:
@@ -225,16 +277,26 @@ export class SupplierTestServer {
     const limit = Number(q.limit ?? this.pageSize)
     if (q.page) return Number(q.page)
     if (q.offset) return Math.floor(Number(q.offset) / limit) + 1
-    if (q.cursor) return Math.floor(Number(Buffer.from(q.cursor, "base64url").toString()) / limit) + 1
+    if (q.cursor)
+      return (
+        Math.floor(
+          Number(Buffer.from(q.cursor, "base64url").toString()) / limit
+        ) + 1
+      )
     return 1
   }
 
   /** Serves every pagination style at once: page, offset, cursor and link. */
-  private list(res: http.ServerResponse, q: Record<string, string>, all: unknown[]) {
+  private list(
+    res: http.ServerResponse,
+    q: Record<string, string>,
+    all: unknown[]
+  ) {
     const limit = Math.max(1, Math.min(100, Number(q.limit ?? this.pageSize)))
     let offset = 0
     if (q.offset) offset = Number(q.offset)
-    else if (q.cursor) offset = Number(Buffer.from(q.cursor, "base64url").toString())
+    else if (q.cursor)
+      offset = Number(Buffer.from(q.cursor, "base64url").toString())
     else if (q.page) offset = (Number(q.page) - 1) * limit
     const data = all.slice(offset, offset + limit)
     const more = offset + limit < all.length
@@ -249,8 +311,12 @@ export class SupplierTestServer {
       data,
       meta: {
         total: all.length,
-        next_cursor: more ? Buffer.from(String(offset + limit)).toString("base64url") : null,
-        next: more ? `/v1/${res.req.url?.split("?")[0].split("/").pop()}?${next}` : null,
+        next_cursor: more
+          ? Buffer.from(String(offset + limit)).toString("base64url")
+          : null,
+        next: more
+          ? `/v1/${res.req.url?.split("?")[0].split("/").pop()}?${next}`
+          : null,
       },
     })
   }

@@ -27,8 +27,13 @@ export const NO_CAPABILITIES: Capabilities = {
 }
 
 /** Declared capabilities the connector cannot serve. */
-export function missingCapabilities(declared: Capabilities, actual: Capabilities): string[] {
-  return (Object.keys(declared) as (keyof Capabilities)[]).filter((k) => declared[k] && !actual[k])
+export function missingCapabilities(
+  declared: Capabilities,
+  actual: Capabilities
+): string[] {
+  return (Object.keys(declared) as (keyof Capabilities)[]).filter(
+    (k) => declared[k] && !actual[k]
+  )
 }
 
 /** Shared connection-check wrapper: capability gaps first, then the probe. */
@@ -51,9 +56,19 @@ export async function checkConnection(
     return { ok: true, capabilities: actual }
   } catch (e) {
     if (e instanceof ConnectorError) {
-      return { ok: false, code: e.code, message: e.message, capabilities: actual }
+      return {
+        ok: false,
+        code: e.code,
+        message: e.message,
+        capabilities: actual,
+      }
     }
-    return { ok: false, code: "invalid_response", message: "connection check failed", capabilities: actual }
+    return {
+      ok: false,
+      code: "invalid_response",
+      message: "connection check failed",
+      capabilities: actual,
+    }
   }
 }
 
@@ -64,7 +79,8 @@ export function singlePage(
   cursor: string | undefined,
   feedGeneratedAt?: string
 ): Page<RawRecord> {
-  if (cursor !== undefined) return { items: [], checkpoint: { run_id: ctx.run_id } }
+  if (cursor !== undefined)
+    return { items: [], checkpoint: { run_id: ctx.run_id } }
   if (!items.length && !ctx.supplier.mapping.empty_feed_valid) {
     throw new ConnectorError("empty_feed", "feed contains no records")
   }

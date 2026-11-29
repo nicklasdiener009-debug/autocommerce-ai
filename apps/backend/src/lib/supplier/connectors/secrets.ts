@@ -10,15 +10,24 @@ export function createSecretResolver(
 ): (ref: string) => string {
   return (ref: string) => {
     if (!SECRET_REF.test(ref)) {
-      throw new ConnectorError("config_invalid", "secret_ref is not a SUPPLIER_* variable name")
+      throw new ConnectorError(
+        "config_invalid",
+        "secret_ref is not a SUPPLIER_* variable name"
+      )
     }
     const value = env[ref]
     if (value === undefined || value === "") {
       // The ref name is not secret and helps the operator; the value never appears.
-      throw new ConnectorError("auth_secret_missing", `secret ${ref} is not set`)
+      throw new ConnectorError(
+        "auth_secret_missing",
+        `secret ${ref} is not set`
+      )
     }
     if (/[\r\n\u0000]/.test(value)) {
-      throw new ConnectorError("config_invalid", `secret ${ref} contains a line break`)
+      throw new ConnectorError(
+        "config_invalid",
+        `secret ${ref} contains a line break`
+      )
     }
     return value
   }
