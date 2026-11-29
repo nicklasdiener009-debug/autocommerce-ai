@@ -269,7 +269,7 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
               return finish(() => resolveP({ kind: "redirect", location }))
             }
             if (status === 401 || status === 403) {
-              res.destroy()
+              // fail() destroys the request and with it the response.
               return fail(new ConnectorError("auth_failed", `supplier rejected the credentials (${status})`, { status }))
             }
             if (status === 429) {
@@ -278,25 +278,25 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
               return fail(new ConnectorError("rate_limited", "supplier rate limit reached", { status, retry_after_s: retryAfter }))
             }
             if (status === 408) {
-              res.destroy()
+              // fail() destroys the request and with it the response.
               return fail(new ConnectorError("timeout", "supplier reported a request timeout", { status }))
             }
             if (status >= 500) {
-              res.destroy()
+              // fail() destroys the request and with it the response.
               return fail(new ConnectorError("unavailable", `supplier server error (${status})`, { status }))
             }
             if (status < 200 || status >= 300) {
-              res.destroy()
+              // fail() destroys the request and with it the response.
               return fail(new ConnectorError("invalid_response", `unexpected status ${status}`, { status }))
             }
             const encoding = (headerValue(res.headers["content-encoding"]) ?? "identity").toLowerCase()
             if (encoding !== "identity") {
-              res.destroy()
+              // fail() destroys the request and with it the response.
               return fail(new ConnectorError("invalid_response", "compressed responses are not accepted", { status }))
             }
             const declared = Number(headerValue(res.headers["content-length"]) ?? NaN)
             if (Number.isFinite(declared) && declared > maxBytes) {
-              res.destroy()
+              // fail() destroys the request and with it the response.
               return fail(new ConnectorError("too_large", `response exceeds ${maxBytes} bytes`, { status }))
             }
             const chunks: Buffer[] = []
@@ -304,8 +304,8 @@ export function createSafeHttpClient(opts: SafeHttpClientOptions): SafeHttpClien
             res.on("data", (chunk: Buffer) => {
               size += chunk.length
               if (size > maxBytes) {
-                res.destroy()
-                return fail(new ConnectorError("too_large", `response exceeds ${maxBytes} bytes`, { status }))
+                fail(new ConnectorError("too_large", `response exceeds ${maxBytes} bytes`, { status }))
+                return res.destroy()
               }
               chunks.push(chunk)
             })

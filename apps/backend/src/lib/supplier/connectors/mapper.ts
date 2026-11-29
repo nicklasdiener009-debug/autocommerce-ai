@@ -115,7 +115,7 @@ function money(
 }
 
 function slug(s: string): string {
-  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "x"
+  return s.toLowerCase().replace(/ß/g, "ss").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "x"
 }
 
 function attributes(data: unknown, f: Record<string, string>, mapping: MappingConfig): Attribute[] {

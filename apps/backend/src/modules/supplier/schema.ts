@@ -149,7 +149,7 @@ export const MAPPING_FIELD = new RegExp(
       "(title|subtitle|description)(\\.(de-DE|nl-NL))?",
       "images",
       "attributes",
-      "attr\\.[A-Za-z0-9 _-]{1,40}",
+      "attr\\.[\\p{L}\\p{N} _-]{1,40}",
       "source_updated_at",
       "source_sequence",
       "weight_g",
@@ -168,7 +168,8 @@ export const MAPPING_FIELD = new RegExp(
       "stock_state",
       "quantity",
     ].join("|") +
-    ")$"
+    ")$",
+  "u"
 )
 
 const stockStateSchema = z.enum([

@@ -25,7 +25,23 @@ import { createRestApiConnector } from "./rest-api"
 export type AnyConnector = SupplierConnector &
   Partial<ProductSource & ProductUpdateSource & StockSource & PriceSource & MetadataSource>
 
+/** Feed-structure keys of MappingConfig.fields (supplier-pipeline.md v1.1 section 5.2). */
+export const RESERVED_FIELD_KEYS = [
+  "@items",
+  "@stock_items",
+  "@price_items",
+  "@generated_at",
+  "@variants",
+  "@list_separator",
+] as const
+
 export function connectorFor(config: SupplierConfig, opts: ConnectorOptions = {}): AnyConnector {
+  const unknown = Object.keys(config.mapping?.fields ?? {}).filter(
+    (k) => k.startsWith("@") && !(RESERVED_FIELD_KEYS as readonly string[]).includes(k)
+  )
+  if (unknown.length) {
+    throw new ConnectorError("config_invalid", `unknown reserved mapping key: ${unknown[0].slice(0, 40)}`)
+  }
   switch (config.integration_type) {
     case "csv_feed":
       return createCsvFeedConnector(config, opts)
