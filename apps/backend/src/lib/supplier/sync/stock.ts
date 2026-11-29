@@ -1,6 +1,7 @@
 import {
   EXTERNAL_RECORD_ID,
   type ApplyResult,
+  type OrderingMode,
   type StockObservation,
   type StockState,
   type StockSync,
@@ -12,11 +13,10 @@ import {
   groupBy,
   keyFor,
   payloadText,
-  selectNewest,
   setResult,
   type Candidate,
 } from "./batch"
-import { freshness, isoOrNull, toStored, type OrderKey } from "./ordering"
+import { compareKeys, freshness, isoOrNull, toStored, type OrderKey, type StoredOrder } from "./ordering"
 import {
   DEFAULT_STOCK_MAX_AGE_MINUTES,
   SyncError,
@@ -115,13 +115,65 @@ export function targetLevel(
   }
 }
 
-type Decision = {
-  cand: Candidate<{ obs: StockObservation; v: ValidStock }>
+type Cand = Candidate<{ obs: StockObservation; v: ValidStock }>
+
+/** What one variant's observations ask for after folding them in key order. */
+type Plan = {
   offer: OfferRow
-  kind: "apply" | "touch"
-  writes: LevelWrite[]
-  patch: OfferPatch
-  stateChanged: boolean
+  /** Newest observation newer than the stored state (sets state fields). */
+  state: Cand | null
+  /** Newest level-setting observation newer than the stored level evidence. */
+  level: Cand | null
+  /** Latest observed time among non-stale observations (freshness). */
+  observed_at: string | null
+}
+
+type Decision = { plan: Plan; writes: LevelWrite[]; patch: OfferPatch }
+
+const setsLevel = (v: ValidStock) => targetLevel(v.state, v.quantity, 1) !== null
+
+/**
+ * Folds one variant's observations (any input order) against the stored
+ * offer and records per-observation results for the ones that lose. Pure.
+ */
+export function foldVariant(mode: OrderingMode, offer: OfferRow, group: Cand[], results: ApplyResult[]): Plan | null {
+  const id = offer.external_variant_id
+  const sorted = [...group].sort((a, b) => compareKeys(a.key, b.key) || (a.payload < b.payload ? -1 : a.payload > b.payload ? 1 : a.index - b.index))
+  let st: StoredOrder = { sequence: offer.stock_source_sequence, at: offer.stock_order_at }
+  let lv: StoredOrder = { sequence: offer.stock_level_sequence, at: offer.stock_level_order_at }
+  let state: Cand | null = null
+  let level: Cand | null = null
+  let observed_at: string | null = null
+  let fresh = false
+  const storedPayload = payloadText({ s: offer.stock_state, q: offer.stock_quantity })
+  for (const c of sorted) {
+    const fs = freshness(mode, c.key, st)
+    const fl = setsLevel(c.obs.v) ? freshness(mode, c.key, lv) : "older"
+    if (fs === "older" && fl !== "newer") {
+      if (fs === "older") setResult(results, c.index, id, "stale_update")
+      continue
+    }
+    fresh = true
+    if (!observed_at || Date.parse(c.obs.v.observed_at) > Date.parse(observed_at)) observed_at = c.obs.v.observed_at
+    if (fs === "newer") {
+      if (state) setResult(results, state.index, id, "stale_update", "superseded_in_batch")
+      state = c
+      st = toStored(c.key)
+    } else if (fs === "equal") {
+      const winner = state ?? null
+      if (winner) {
+        setResult(results, c.index, id, winner.payload === c.payload ? "unchanged" : "stale_update", winner.payload === c.payload ? "duplicate_in_batch" : "superseded_in_batch")
+      } else {
+        setResult(results, c.index, id, "unchanged", c.payload === storedPayload ? undefined : "order_key_equal_conflict")
+      }
+    }
+    if (fl === "newer") {
+      if (level && level !== state) setResult(results, level.index, id, "stale_update", "superseded_in_batch")
+      level = c
+      lv = toStored(c.key)
+    }
+  }
+  return fresh ? { offer, state, level, observed_at } : null
 }
 
 export function createStockSync(deps: StockSyncDeps): StockSync & {
@@ -155,7 +207,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     const results: ApplyResult[] = new Array(observations.length)
 
     // 1. Validate and key every observation.
-    const cands: Candidate<{ obs: StockObservation; v: ValidStock }>[] = []
+    const cands: Cand[] = []
     observations.forEach((obs, index) => {
       const id = typeof obs?.external_variant_id === "string" ? obs.external_variant_id : ""
       const valid = validateStock(supplierId, obs)
@@ -184,7 +236,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       }
     }
 
-    // 3. One winner per variant; links; offers.
+    // 3. Links and offers.
     const groups = groupBy(cands, (c) => c.obs.obs.external_variant_id)
     const ids = [...groups.keys()]
     const links = ids.length ? await deps.links.findVariantLinks(supplierId, ids) : []
@@ -207,93 +259,86 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       : []
     const offerById = new Map(offers.map((o) => [o.external_variant_id, o]))
 
-    const toApply: { cand: Decision["cand"]; offer: OfferRow }[] = []
-    const touches: Decision[] = []
+    // 4. Fold each variant's observations in key order. Two pieces of
+    //    evidence are tracked: the newest state (any observation) and the
+    //    newest level (observations whose state sets a level; `unknown`
+    //    does not). The result equals one-by-one application in any order.
+    const plans: Plan[] = []
     for (const id of linkedIds) {
       const offer = offerById.get(id)
-      const sel = selectNewest(groups.get(id)!)
+      const group = groups.get(id)!
       if (!offer) {
-        for (const c of groups.get(id)!) setResult(results, c.index, id, "failed", "offer_missing")
+        for (const c of group) setResult(results, c.index, id, "failed", "offer_missing")
         continue
       }
-      for (const c of sel.duplicates) setResult(results, c.index, id, "unchanged", "duplicate_in_batch")
-      for (const c of sel.superseded) setResult(results, c.index, id, "stale_update", "superseded_in_batch")
-      const w = sel.winner
-      const f = freshness(mode, w.key, { sequence: offer.stock_source_sequence, at: offer.stock_order_at })
-      if (f === "older") {
-        setResult(results, w.index, id, "stale_update")
-        continue
-      }
-      if (f === "equal") {
-        const same = payloadText({ s: offer.stock_state, q: offer.stock_quantity }) === w.payload
-        touches.push({
-          cand: w,
-          offer,
-          kind: "touch",
-          writes: [],
-          patch: touchPatch(offer, w.obs.v),
-          stateChanged: false,
-        })
-        setResult(results, w.index, id, "unchanged", same ? undefined : "order_key_equal_conflict")
-        continue
-      }
-      toApply.push({ cand: w, offer })
+      const plan = foldVariant(mode, offer, group, results)
+      if (plan) plans.push(plan)
     }
 
-    // 4. Medusa variants: ownership, inventory items, current levels.
-    const variantIds = [...new Set(toApply.map((t) => t.offer.variant_id!))]
+    // 5. Medusa variants: ownership, inventory items, current levels.
+    const variantIds = [...new Set(plans.filter((p) => p.state || p.level).map((p) => p.offer.variant_id!))]
     const variants = variantIds.length ? await deps.inventory.loadVariants(variantIds) : new Map()
     const decisions: Decision[] = []
-    for (const { cand, offer } of toApply) {
+    for (const plan of plans) {
+      const { offer } = plan
       const id = offer.external_variant_id
+      const main = plan.state ?? plan.level
+      if (!main) {
+        decisions.push({ plan, writes: [], patch: touchPatch(offer, plan.observed_at) })
+        continue
+      }
       const variant = variants.get(offer.variant_id!)
-      if (!variant) {
-        setResult(results, cand.index, id, "not_linked", "variant_missing")
+      const refuse = !variant
+        ? (["not_linked", "variant_missing"] as const)
+        : !variant.product_external_id?.startsWith(`${supplierId}:`)
+          ? (["rejected", "not_owned"] as const) // seed, admin and other sources' products
+          : !variant.items.length
+            ? (["rejected", "no_inventory_item"] as const)
+            : null
+      if (refuse) {
+        for (const c of [plan.state, plan.level]) if (c) setResult(results, c.index, id, refuse[0], refuse[1])
         continue
       }
-      if (!variant.product_external_id?.startsWith(`${supplierId}:`)) {
-        // Seed, admin and other sources' products are never touched.
-        setResult(results, cand.index, id, "rejected", "not_owned")
-        continue
-      }
-      if (!variant.items.length) {
-        setResult(results, cand.index, id, "rejected", "no_inventory_item")
-        continue
-      }
-      const v = cand.obs.v
       const writes: LevelWrite[] = []
       for (const item of variant.items) {
-        const target = targetLevel(v.state, v.quantity, item.level)
+        const target = plan.level
+          ? targetLevel(plan.level.obs.v.state, plan.level.obs.v.quantity, item.level)
+          : item.level === null
+            ? 0 // a variant that never had a level gets 0, never "unlimited"
+            : null
         if (target !== null && target !== item.level) {
           writes.push({ inventory_item_id: item.inventory_item_id, quantity: target, create: item.level === null })
         }
       }
-      const stateChanged = offer.stock_state !== v.state || offer.stock_quantity !== v.quantity
-      decisions.push({
-        cand,
-        offer,
-        kind: "apply",
-        writes,
-        stateChanged,
-        patch: {
-          ...touchPatch(offer, v),
-          ...orderPatch(cand.key),
+      const patch: OfferPatch = touchPatch(offer, plan.observed_at)
+      if (plan.state) {
+        const v = plan.state.obs.v
+        const k = toStored(plan.state.key)
+        Object.assign(patch, {
           stock_state: v.state,
           stock_quantity: v.quantity,
           stock_source_updated_at: v.source_updated_at,
-          stock_source_sequence: cand.obs.obs.source_sequence ?? null,
+          stock_source_sequence: plan.state.obs.obs.source_sequence ?? k.sequence,
+          stock_order_at: k.at,
           stock_run_id: opts.run_id,
-        },
-      })
+        })
+      }
+      if (plan.level) {
+        const k = toStored(plan.level.key)
+        Object.assign(patch, { stock_level_sequence: k.sequence, stock_level_order_at: k.at })
+      }
+      decisions.push({ plan, writes, patch })
     }
 
-    // 5. Medusa first, then the offer: a failed offer write is re-applied
+    // 6. Medusa first, then the offer: a failed offer write is re-applied
     //    idempotently by the next run; a failed level write leaves no trace.
     const failedLevels = await writeLevelsIsolated(deps, decisions)
-    const committed = [...touches, ...decisions.filter((_, i) => !failedLevels.has(i))]
+    const committed = decisions.filter((_, i) => !failedLevels.has(i))
     for (const i of failedLevels) {
       const d = decisions[i]
-      setResult(results, d.cand.index, d.offer.external_variant_id, "failed", "inventory_write_failed")
+      for (const c of [d.plan.state, d.plan.level]) {
+        if (c) setResult(results, c.index, d.plan.offer.external_variant_id, "failed", "inventory_write_failed")
+      }
     }
     const failedCommits = await commitIsolated(
       deps.store,
@@ -301,16 +346,21 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       deps.logger
     )
     committed.forEach((d, i) => {
-      const id = d.offer.external_variant_id
+      const { offer, state, level } = d.plan
+      const id = offer.external_variant_id
       if (failedCommits.has(i)) {
-        setResult(results, d.cand.index, id, "failed", "offer_write_failed")
-      } else if (d.kind === "apply") {
-        const changed = d.stateChanged || d.writes.length > 0
-        setResult(results, d.cand.index, id, changed ? "applied" : "unchanged")
+        for (const c of [state, level]) if (c) setResult(results, c.index, id, "failed", "offer_write_failed")
+        return
+      }
+      const stateChanged =
+        !!state && (offer.stock_state !== state.obs.v.state || offer.stock_quantity !== state.obs.v.quantity)
+      if (state) setResult(results, state.index, id, stateChanged || d.writes.length ? "applied" : "unchanged")
+      if (level && level !== state) {
+        setResult(results, level.index, id, d.writes.length ? "applied" : "unchanged", "level_from_older_state")
       }
     })
 
-    // 6. Full reconciliation: offers absent from a complete snapshot become
+    // 7. Full reconciliation: offers absent from a complete snapshot become
     //    unknown (never 0; the Medusa level is left as it is).
     if (full) {
       const present = new Set(
@@ -356,19 +406,11 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
   return { applyStock, markStale }
 }
 
-function orderPatch(key: OrderKey): Partial<OfferRow> {
-  const s = toStored(key)
-  return { stock_source_sequence: s.sequence, stock_order_at: s.at }
-}
-
 /** Fresh evidence: newer observed time, stale flag cleared. */
-function touchPatch(offer: OfferRow, v: ValidStock): OfferPatch {
-  const newer = !offer.stock_observed_at || Date.parse(v.observed_at) > Date.parse(offer.stock_observed_at)
-  return {
-    id: offer.id,
-    stock_stale: false,
-    ...(newer ? { stock_observed_at: v.observed_at } : {}),
-  }
+function touchPatch(offer: OfferRow, observed_at: string | null): OfferPatch {
+  const newer =
+    observed_at !== null && (!offer.stock_observed_at || Date.parse(observed_at) > Date.parse(offer.stock_observed_at))
+  return { id: offer.id, stock_stale: false, ...(newer ? { stock_observed_at: observed_at } : {}) }
 }
 
 async function writeLevelsIsolated(deps: StockSyncDeps, decisions: Decision[]): Promise<Set<number>> {

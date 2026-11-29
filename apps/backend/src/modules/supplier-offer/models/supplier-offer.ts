@@ -24,6 +24,10 @@ const SupplierOffer = model
     stock_order_at: model.dateTime().nullable(),
     stock_observed_at: model.dateTime().nullable(),
     stock_run_id: model.text().nullable(),
+    /** Ordering key of the newest observation that set the Medusa level
+     * (`unknown` keeps the level, so it can be older than the state). */
+    stock_level_sequence: model.text().nullable(),
+    stock_level_order_at: model.dateTime().nullable(),
     stock_stale: model.boolean().default(false),
     // Supplier cost (section 9); never a selling price
     cost_currency: model.text().nullable(),

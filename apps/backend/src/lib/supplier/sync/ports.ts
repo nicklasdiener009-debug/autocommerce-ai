@@ -86,6 +86,9 @@ export type OfferRow = {
   stock_order_at: string | null
   stock_observed_at: string | null
   stock_run_id: string | null
+  /** Ordering key of the newest observation that set the Medusa level. */
+  stock_level_sequence: string | null
+  stock_level_order_at: string | null
   stock_stale: boolean
   cost_currency: string | null
   cost_amount_minor: string | null

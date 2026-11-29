@@ -37,6 +37,7 @@ const OFFER_DATES = [
   "stock_source_updated_at",
   "stock_order_at",
   "stock_observed_at",
+  "stock_level_order_at",
   "cost_source_updated_at",
   "cost_order_at",
   "cost_observed_at",
