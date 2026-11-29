@@ -8,3 +8,7 @@ c57776a5e1efb2562a462bf7e4c40129f6805ff6:docs/operations/staging/backup.env.exam
 # unit test of an unreachable Stripe endpoint; never a real key. The next
 # commit shortens it below the rule's length.
 9283da04e64207b8339139b6be20e16e9230c14d:apps/backend/src/modules/stripe-checkout/__tests__/provider.unit.spec.ts:stripe-access-token:748
+# Commit d746a10 (AG-004-03 branch) sets a synthetic test value
+# ("SYNTHETIC-KEY-123") for SUPPLIER_ACME_TEST_API_KEY in a unit test of the
+# test-only "acme-test" supplier; never a real key.
+d746a102c586d8655449183cfdbb023d41a46573:apps/backend/src/lib/supplier/connectors/__tests__/connectors.unit.spec.ts:generic-api-key:31
