@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -215,9 +213,7 @@
         },
         {
           "keyName": "product_quality_score_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -275,11 +271,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "catalogue",
-            "stock",
-            "cost"
-          ],
+          "enumItems": ["catalogue", "stock", "cost"],
           "mappedType": "enum"
         },
         "cursor": {
@@ -418,9 +410,7 @@
         },
         {
           "keyName": "supplier_sync_checkpoint_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -494,11 +484,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "catalogue",
-            "stock",
-            "cost"
-          ],
+          "enumItems": ["catalogue", "stock", "cost"],
           "mappedType": "enum"
         },
         "type": {
@@ -631,9 +617,7 @@
         },
         {
           "keyName": "supplier_sync_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -691,11 +675,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "catalogue",
-            "stock",
-            "cost"
-          ],
+          "enumItems": ["catalogue", "stock", "cost"],
           "mappedType": "enum"
         },
         "kind": {
@@ -750,10 +730,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "manual",
-            "scheduled"
-          ],
+          "enumItems": ["manual", "scheduled"],
           "mappedType": "enum"
         },
         "status": {
@@ -1036,9 +1013,7 @@
         },
         {
           "keyName": "supplier_sync_run_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

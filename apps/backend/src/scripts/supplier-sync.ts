@@ -4,7 +4,11 @@ import {
   ContainerRegistrationKeys,
   MedusaError,
 } from "@medusajs/framework/utils"
-import { SUPPLIER_ID, type RunKind, type SyncDomain } from "../lib/supplier/contract"
+import {
+  SUPPLIER_ID,
+  type RunKind,
+  type SyncDomain,
+} from "../lib/supplier/contract"
 import { containerDeps, executeRun } from "../lib/supplier/orchestrator/run"
 import { researchExport } from "../lib/supplier/quality/export"
 
@@ -33,7 +37,8 @@ const DOMAINS: SyncDomain[] = ["catalogue", "stock", "cost"]
 const USAGE =
   "usage: supplier:sync <supplier> <kind> [domain=<d>] [file=<path>] [confirm-updates] [report-out=<path>] | supplier:sync research-export [supplier=<id>] out=<path>"
 
-const invalid = (m: string) => new MedusaError(MedusaError.Types.INVALID_DATA, m)
+const invalid = (m: string) =>
+  new MedusaError(MedusaError.Types.INVALID_DATA, m)
 
 export type CliCommand =
   | {
@@ -73,10 +78,14 @@ export function parseCliArgs(args: string[]): CliCommand {
   }
   for (const a of opts) {
     if (a === "confirm-updates") out.confirm_updates = true
-    else if (a.startsWith("domain=") && DOMAINS.includes(a.slice(7) as SyncDomain))
+    else if (
+      a.startsWith("domain=") &&
+      DOMAINS.includes(a.slice(7) as SyncDomain)
+    )
       out.domain = a.slice(7) as SyncDomain
     else if (a.startsWith("file=") && a.length > 5) out.file = a.slice(5)
-    else if (a.startsWith("report-out=") && a.length > 11) out.report_out = a.slice(11)
+    else if (a.startsWith("report-out=") && a.length > 11)
+      out.report_out = a.slice(11)
     else throw invalid(`unexpected argument "${a.slice(0, 40)}". ${USAGE}`)
   }
   return out
@@ -84,14 +93,21 @@ export function parseCliArgs(args: string[]): CliCommand {
 
 type Logger = { info(m: string): void; error(m: string): void }
 
-export default async function supplierSyncScript({ container, args }: ExecArgs) {
+export default async function supplierSyncScript({
+  container,
+  args,
+}: ExecArgs) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
   const cmd = parseCliArgs(args ?? [])
   const deps = containerDeps(container)
   if (cmd.cmd === "export") {
     const data = await researchExport(deps, { supplier_id: cmd.supplier_id })
-    writeFileSync(cmd.out, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 })
-    logger.info(`[supplier-sync] research export: ${data.items.length} products written to ${cmd.out}`)
+    writeFileSync(cmd.out, JSON.stringify(data, null, 2) + "\n", {
+      mode: 0o600,
+    })
+    logger.info(
+      `[supplier-sync] research export: ${data.items.length} products written to ${cmd.out}`
+    )
     return
   }
   let upload: string | undefined
@@ -114,9 +130,13 @@ export default async function supplierSyncScript({ container, args }: ExecArgs) 
   )
   const codes = Object.entries(run.error_summary)
   if (codes.length)
-    logger.info(`[supplier-sync] codes: ${codes.map(([k, v]) => `${k}=${v}`).join(", ")}`)
+    logger.info(
+      `[supplier-sync] codes: ${codes.map(([k, v]) => `${k}=${v}`).join(", ")}`
+    )
   if (cmd.report_out) {
-    writeFileSync(cmd.report_out, JSON.stringify(run, null, 2) + "\n", { mode: 0o600 })
+    writeFileSync(cmd.report_out, JSON.stringify(run, null, 2) + "\n", {
+      mode: 0o600,
+    })
   }
   if (run.status !== "succeeded") process.exitCode = 1
 }

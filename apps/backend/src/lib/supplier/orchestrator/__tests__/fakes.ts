@@ -35,7 +35,9 @@ export const ALL_CAPS: Capabilities = {
   metadata: false,
 }
 
-export function supplierConfig(over: Partial<SupplierConfig> = {}): SupplierConfig {
+export function supplierConfig(
+  over: Partial<SupplierConfig> = {}
+): SupplierConfig {
   return {
     id: "acme-test",
     name: "Acme test supplier (synthetic)",
@@ -81,7 +83,10 @@ export function memoryStore(): SyncStore & {
     scores,
     async createRun(r) {
       n += 1
-      const run = clone({ ...r, id: `ssrun_${String(n).padStart(4, "0")}` }) as StoredRun
+      const run = clone({
+        ...r,
+        id: `ssrun_${String(n).padStart(4, "0")}`,
+      }) as StoredRun
       runs.push(run)
       return clone(run)
     },
@@ -105,7 +110,9 @@ export function memoryStore(): SyncStore & {
               (!f.exclude_kinds || !f.exclude_kinds.includes(r.kind))
           )
           .map((r, i) => ({ r, i }))
-          .sort((a, b) => b.r.started_at.localeCompare(a.r.started_at) || b.i - a.i)
+          .sort(
+            (a, b) => b.r.started_at.localeCompare(a.r.started_at) || b.i - a.i
+          )
           .map((x) => x.r)
           .slice(0, take)
       )
@@ -120,7 +127,11 @@ export function memoryStore(): SyncStore & {
       events.push(...clone(es))
     },
     async listEvents(s, since) {
-      return clone(events.filter((e) => e.supplier_id === s && new Date(e.occurred_at) >= since))
+      return clone(
+        events.filter(
+          (e) => e.supplier_id === s && new Date(e.occurred_at) >= since
+        )
+      )
     },
     async upsertQualityScores(rows) {
       for (const r of rows) scores.set(r.link_id, clone(r))
@@ -138,7 +149,10 @@ export function memoryStore(): SyncStore & {
   }
 }
 
-export function memoryLock(): LockPort & { held: Map<string, string>; failRenewal?: boolean } {
+export function memoryLock(): LockPort & {
+  held: Map<string, string>
+  failRenewal?: boolean
+} {
   const held = new Map<string, string>()
   const lock = {
     held,
@@ -164,7 +178,10 @@ export type FeedScript = {
   checkpoints?: boolean
 }
 
-export function rec(position: number, data: Record<string, unknown>): RawRecord {
+export function rec(
+  position: number,
+  data: Record<string, unknown>
+): RawRecord {
   return { position, data }
 }
 
@@ -182,7 +199,10 @@ export class FakeConnector {
   async validateConnection() {
     return { ok: true, capabilities: this.caps }
   }
-  private async page(d: SyncDomain | "updates", cursor?: string): Promise<Page<RawRecord>> {
+  private async page(
+    d: SyncDomain | "updates",
+    cursor?: string
+  ): Promise<Page<RawRecord>> {
     await this.onFetch?.()
     const f = this.feeds[d]
     if (!f) throw new ConnectorError("capability_missing", "no feed")
@@ -193,7 +213,10 @@ export class FakeConnector {
     return {
       items,
       next_cursor: next,
-      checkpoint: f.checkpoints === false ? undefined : { cursor: next, since: `2026-11-27T00:0${i}:00.000Z`, run_id: "" },
+      checkpoint:
+        f.checkpoints === false
+          ? undefined
+          : { cursor: next, since: `2026-11-27T00:0${i}:00.000Z`, run_id: "" },
     }
   }
   fetchProducts = async (_ctx: unknown, cursor?: string) => {
@@ -320,20 +343,34 @@ export class FakeStock {
     obs: StockObservation[],
     opts: { mode: string; complete_snapshot: boolean }
   ): Promise<ApplyResult[]> {
-    this.calls.push({ mode: opts.mode, complete: opts.complete_snapshot, n: obs.length })
+    this.calls.push({
+      mode: opts.mode,
+      complete: opts.complete_snapshot,
+      n: obs.length,
+    })
     if (this.failNext) {
       this.failNext = false
       throw new Error("db down")
     }
     return obs.map((o) => {
       if (!this.linked(o.external_variant_id))
-        return { external_variant_id: o.external_variant_id, outcome: "not_linked" }
+        return {
+          external_variant_id: o.external_variant_id,
+          outcome: "not_linked",
+        }
       const cur = this.levels.get(o.external_variant_id)
       if (cur?.at && o.source_updated_at && o.source_updated_at < cur.at)
-        return { external_variant_id: o.external_variant_id, outcome: "stale_update" }
-      const qty = o.stock_state === "in_stock" ? (o.quantity ?? cur?.qty ?? 0) : 0
+        return {
+          external_variant_id: o.external_variant_id,
+          outcome: "stale_update",
+        }
+      const qty =
+        o.stock_state === "in_stock" ? (o.quantity ?? cur?.qty ?? 0) : 0
       if (cur && cur.qty === qty && cur.at === o.source_updated_at)
-        return { external_variant_id: o.external_variant_id, outcome: "unchanged" }
+        return {
+          external_variant_id: o.external_variant_id,
+          outcome: "unchanged",
+        }
       this.levels.set(o.external_variant_id, { qty, at: o.source_updated_at })
       return { external_variant_id: o.external_variant_id, outcome: "applied" }
     })
@@ -350,10 +387,16 @@ export class FakeCost {
     this.calls += 1
     return obs.map((o) => {
       if (this.costs.get(o.external_variant_id) === o.cost.amount_minor)
-        return { external_variant_id: o.external_variant_id, outcome: "unchanged" }
+        return {
+          external_variant_id: o.external_variant_id,
+          outcome: "unchanged",
+        }
       const prev = this.costs.get(o.external_variant_id)
       if (prev && Number(o.cost.amount_minor) > Number(prev) * 2)
-        return { external_variant_id: o.external_variant_id, outcome: "pending_review" }
+        return {
+          external_variant_id: o.external_variant_id,
+          outcome: "pending_review",
+        }
       this.costs.set(o.external_variant_id, o.cost.amount_minor)
       return { external_variant_id: o.external_variant_id, outcome: "applied" }
     })
@@ -372,12 +415,19 @@ export class FakeCatalogue {
     opts: { confirm_updates: boolean }
   ) {
     this.calls.push({ n: products.length, confirm: opts.confirm_updates })
-    const counts = { applied: 0, unchanged: 0, needs_confirmation: 0, failed: 0, conflict: 0 }
+    const counts = {
+      applied: 0,
+      unchanged: 0,
+      needs_confirmation: 0,
+      failed: 0,
+      conflict: 0,
+    }
     for (const p of products) {
       const title = p.content["de-DE"]?.title ?? ""
       const cur = this.products.get(p.external_product_id)
       if (cur === title) counts.unchanged += 1
-      else if (cur !== undefined && !opts.confirm_updates) counts.needs_confirmation += 1
+      else if (cur !== undefined && !opts.confirm_updates)
+        counts.needs_confirmation += 1
       else {
         this.products.set(p.external_product_id, title)
         counts.applied += 1
@@ -394,7 +444,12 @@ export class FakeCatalogue {
 
 export class FakeRegistry {
   suppliers = new Map<string, SupplierConfig>()
-  attempts: { id: string; domain: SyncDomain; succeeded: boolean; health: string }[] = []
+  attempts: {
+    id: string
+    domain: SyncDomain
+    succeeded: boolean
+    health: string
+  }[] = []
   constructor(...s: SupplierConfig[]) {
     for (const x of s) this.suppliers.set(x.id, x)
   }
@@ -403,7 +458,9 @@ export class FakeRegistry {
     return s ? JSON.parse(JSON.stringify(s)) : null
   }
   async listSuppliers(f?: { status?: string[] }) {
-    return [...this.suppliers.values()].filter((s) => !f?.status || f.status.includes(s.status))
+    return [...this.suppliers.values()].filter(
+      (s) => !f?.status || f.status.includes(s.status)
+    )
   }
   async createSupplier(input: any) {
     const s = supplierConfig(input)
@@ -420,13 +477,23 @@ export class FakeRegistry {
     s.status = status
     return s
   }
-  async recordSyncAttempt(id: string, domain: SyncDomain, a: { attempted_at: Date; succeeded: boolean; health: any }) {
+  async recordSyncAttempt(
+    id: string,
+    domain: SyncDomain,
+    a: { attempted_at: Date; succeeded: boolean; health: any }
+  ) {
     this.attempts.push({ id, domain, succeeded: a.succeeded, health: a.health })
     const s = this.suppliers.get(id)!
     s.health = a.health
-    s.last_attempted_sync_at = { ...s.last_attempted_sync_at, [domain]: a.attempted_at.toISOString() }
+    s.last_attempted_sync_at = {
+      ...s.last_attempted_sync_at,
+      [domain]: a.attempted_at.toISOString(),
+    }
     if (a.succeeded)
-      s.last_successful_sync_at = { ...s.last_successful_sync_at, [domain]: a.attempted_at.toISOString() }
+      s.last_successful_sync_at = {
+        ...s.last_successful_sync_at,
+        [domain]: a.attempted_at.toISOString(),
+      }
   }
   secretStatus(s: SupplierConfig): Record<string, boolean> {
     const a = s.auth as any
@@ -478,5 +545,16 @@ export function harness(
       return new Date(clock.t)
     },
   }
-  return { deps, store, lock, registry, connector, stock, cost, catalogue, clock, ports }
+  return {
+    deps,
+    store,
+    lock,
+    registry,
+    connector,
+    stock,
+    cost,
+    catalogue,
+    clock,
+    ports,
+  }
 }

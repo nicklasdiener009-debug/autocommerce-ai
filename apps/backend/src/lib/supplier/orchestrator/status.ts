@@ -69,5 +69,7 @@ export function healthFrom(
 ): SupplierHealth {
   if (failureStreak >= FAILING_AFTER) return "failing"
   if (!latestPerDomain.length) return "unknown"
-  return latestPerDomain.every((s) => s === "succeeded") ? "healthy" : "degraded"
+  return latestPerDomain.every((s) => s === "succeeded")
+    ? "healthy"
+    : "degraded"
 }

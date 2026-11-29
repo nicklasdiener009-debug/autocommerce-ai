@@ -8,7 +8,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     const d = deps(req)
     const link = await d.ports.links.getLink(req.params.link_id)
     if (!link) return notFound(res, "link")
-    const [quality] = await d.store.listQualityScores({ link_ids: [link.id], take: 1 })
+    const [quality] = await d.store.listQualityScores({
+      link_ids: [link.id],
+      take: 1,
+    })
     res.json({ link, quality: quality ?? null })
   } catch (e) {
     sendError(res, e)

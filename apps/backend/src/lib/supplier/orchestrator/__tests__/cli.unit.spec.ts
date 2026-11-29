@@ -2,13 +2,30 @@ import { parseCliArgs } from "../../../../scripts/supplier-sync"
 
 describe("supplier:sync CLI arguments", () => {
   it("parses a sync with plain-word options", () => {
-    expect(parseCliArgs(["acme-test", "full_import", "file=feed.json", "confirm-updates", "report-out=r.json"])).toEqual({
-      cmd: "sync", supplier_id: "acme-test", kind: "full_import", file: "feed.json", confirm_updates: true, report_out: "r.json",
+    expect(
+      parseCliArgs([
+        "acme-test",
+        "full_import",
+        "file=feed.json",
+        "confirm-updates",
+        "report-out=r.json",
+      ])
+    ).toEqual({
+      cmd: "sync",
+      supplier_id: "acme-test",
+      kind: "full_import",
+      file: "feed.json",
+      confirm_updates: true,
+      report_out: "r.json",
     })
-    expect(parseCliArgs(["acme-test", "recovery", "domain=stock"])).toMatchObject({ kind: "recovery", domain: "stock" })
+    expect(
+      parseCliArgs(["acme-test", "recovery", "domain=stock"])
+    ).toMatchObject({ kind: "recovery", domain: "stock" })
   })
   it("parses the research export", () => {
-    expect(parseCliArgs(["research-export", "supplier=acme-test", "out=x.json"])).toEqual({ cmd: "export", supplier_id: "acme-test", out: "x.json" })
+    expect(
+      parseCliArgs(["research-export", "supplier=acme-test", "out=x.json"])
+    ).toEqual({ cmd: "export", supplier_id: "acme-test", out: "x.json" })
   })
   it.each([
     [[]],

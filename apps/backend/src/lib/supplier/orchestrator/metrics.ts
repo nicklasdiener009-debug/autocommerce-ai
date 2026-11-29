@@ -50,7 +50,8 @@ export function computeMetrics(input: {
 }): ReliabilityMetrics {
   const days = input.window_days ?? DEFAULT_METRICS_WINDOW_DAYS
   const from = new Date(input.now.getTime() - days * 86400000)
-  const inWindow = (t: string) => new Date(t) >= from && new Date(t) <= input.now
+  const inWindow = (t: string) =>
+    new Date(t) >= from && new Date(t) <= input.now
   const runs = input.runs.filter(
     (r) =>
       inWindow(r.started_at) && r.status !== "running" && r.status !== "queued"
@@ -88,7 +89,10 @@ export function computeMetrics(input: {
   const by = (s: string) => runs.filter((r) => r.status === s).length
   const durations = runs
     .filter((r) => r.finished_at)
-    .map((r) => new Date(r.finished_at!).getTime() - new Date(r.started_at).getTime())
+    .map(
+      (r) =>
+        new Date(r.finished_at!).getTime() - new Date(r.started_at).getTime()
+    )
   const newest = (xs: StoredRun[]) =>
     xs.reduce<string | null>(
       (m, r) => (!m || r.started_at > m ? r.started_at : m),
@@ -98,18 +102,24 @@ export function computeMetrics(input: {
   const quarantined = runs.reduce((n, r) => n + (r.counts?.quarantined ?? 0), 0)
   const missing = runs.reduce(
     (n, r) =>
-      n + MISSING_FIELD_CODES.reduce((m, c) => m + (r.error_summary?.[c] ?? 0), 0),
+      n +
+      MISSING_FIELD_CODES.reduce((m, c) => m + (r.error_summary?.[c] ?? 0), 0),
     0
   )
   const domainRate = (d: SyncDomain) => {
-    const xs = runs.filter((r) => r.domain === d && r.kind !== "validation_only")
+    const xs = runs.filter(
+      (r) => r.domain === d && r.kind !== "validation_only"
+    )
     return ratio(xs.filter((r) => r.status === "succeeded").length, xs.length)
   }
   const freshness = {} as Record<SyncDomain, number | null>
   for (const d of ["catalogue", "stock", "cost"] as SyncDomain[]) {
     const inRuns = newest(
       runs.filter(
-        (r) => r.domain === d && r.status === "succeeded" && r.kind !== "validation_only"
+        (r) =>
+          r.domain === d &&
+          r.status === "succeeded" &&
+          r.kind !== "validation_only"
       )
     )
     const reg = input.last_successful_sync_at?.[d] ?? null
@@ -118,7 +128,8 @@ export function computeMetrics(input: {
       ? Math.floor((input.now.getTime() - new Date(last).getTime()) / 60000)
       : null
   }
-  const count = (t: SyncEvent["type"]) => events.filter((e) => e.type === t).length
+  const count = (t: SyncEvent["type"]) =>
+    events.filter((e) => e.type === t).length
   return {
     ...base,
     success_rate: ratio(by("succeeded"), runs.length),
@@ -145,7 +156,10 @@ export function computeMetrics(input: {
 
 export async function supplierMetrics(
   deps: { store: import("./store").SyncStore; now(): Date },
-  supplier: { id: SupplierId; last_successful_sync_at?: Partial<Record<SyncDomain, string>> },
+  supplier: {
+    id: SupplierId
+    last_successful_sync_at?: Partial<Record<SyncDomain, string>>
+  },
   windowDays = DEFAULT_METRICS_WINDOW_DAYS
 ): Promise<ReliabilityMetrics> {
   const now = deps.now()

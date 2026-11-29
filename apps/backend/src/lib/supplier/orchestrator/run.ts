@@ -51,7 +51,12 @@ import {
   healthFrom,
 } from "./status"
 import { refreshQuality } from "../quality/refresh"
-import { serviceStore, type StoredRun, type SyncEvent, type SyncStore } from "./store"
+import {
+  serviceStore,
+  type StoredRun,
+  type SyncEvent,
+  type SyncStore,
+} from "./store"
 
 /**
  * The supplier sync orchestrator (supplier-pipeline.md section 11): runs one
@@ -270,10 +275,7 @@ async function plan(
   return { ...base, effective_kind: req.kind }
 }
 
-function capabilityMissing(
-  p: Plan,
-  connector: Connector
-): boolean {
+function capabilityMissing(p: Plan, connector: Connector): boolean {
   const caps = p.supplier.capabilities
   const kind =
     p.effective_kind === "validation_only"
@@ -482,7 +484,10 @@ async function execute(
     } catch (e) {
       throw e instanceof ConnectorError || e instanceof PipelineNotWiredError
         ? e
-        : new ConnectorError("config_invalid", "connector configuration invalid")
+        : new ConnectorError(
+            "config_invalid",
+            "connector configuration invalid"
+          )
     }
     if (capabilityMissing(p, connector)) {
       throw new ConnectorError(
@@ -590,7 +595,11 @@ async function execute(
     clearTimeout(budget)
   }
 
-  if (fetchComplete && counts.fetched === 0 && !supplier.mapping.empty_feed_valid) {
+  if (
+    fetchComplete &&
+    counts.fetched === 0 &&
+    !supplier.mapping.empty_feed_valid
+  ) {
     bump(errors, "empty_feed")
     fatal = true
   }
@@ -614,7 +623,8 @@ async function execute(
         const c = res.counts
         counts.applied += c.applied ?? 0
         counts.unchanged += (c.unchanged ?? 0) + (c.needs_confirmation ?? 0)
-        if (c.needs_confirmation) bump(errors, "needs_confirmation", c.needs_confirmation)
+        if (c.needs_confirmation)
+          bump(errors, "needs_confirmation", c.needs_confirmation)
         if (c.conflict) {
           counts.quarantined += c.conflict
           bump(errors, "conflict", c.conflict)
@@ -622,8 +632,12 @@ async function execute(
         counts.failed += c.failed ?? 0
         if (res.status === "failed" && !c.applied) {
           const rest =
-            counts.valid - (c.applied ?? 0) - (c.unchanged ?? 0) -
-            (c.needs_confirmation ?? 0) - (c.conflict ?? 0) - (c.failed ?? 0)
+            counts.valid -
+            (c.applied ?? 0) -
+            (c.unchanged ?? 0) -
+            (c.needs_confirmation ?? 0) -
+            (c.conflict ?? 0) -
+            (c.failed ?? 0)
           if (rest > 0) counts.failed += rest
           bump(errors, "catalogue_import_failed")
         }
@@ -634,7 +648,8 @@ async function execute(
         await deps.store.saveCheckpoint(supplier.id, domain, checkpointOut)
       }
     } catch (e) {
-      counts.failed += domain === "catalogue" ? products.length : observations.length
+      counts.failed +=
+        domain === "catalogue" ? products.length : observations.length
       bump(errors, errorCode(e))
       aborted = true
     }
@@ -762,8 +777,10 @@ type Logger = { info(m: string): void; warn(m: string): void }
 /** Codes and counts only, through the redacting `formatLog`. */
 export function safeLogger(logger: Logger): SafeLogger {
   return {
-    info: (code, fields = {}) => logger.info(formatLog("supplier-sync", code, fields)),
-    warn: (code, fields = {}) => logger.warn(formatLog("supplier-sync", code, fields)),
+    info: (code, fields = {}) =>
+      logger.info(formatLog("supplier-sync", code, fields)),
+    warn: (code, fields = {}) =>
+      logger.warn(formatLog("supplier-sync", code, fields)),
   }
 }
 
@@ -801,7 +818,8 @@ export async function validateSupplierConnection(
   supplierId: string
 ) {
   const supplier = await deps.ports.registry.getSupplier(supplierId)
-  if (!supplier) throw new SyncRequestError("not_found", "supplier not found", 404)
+  if (!supplier)
+    throw new SyncRequestError("not_found", "supplier not found", 404)
   const ctl = new AbortController()
   const t = setTimeout(() => ctl.abort(), 60_000)
   t.unref?.()
@@ -817,18 +835,27 @@ export async function validateSupplierConnection(
       run_id: `validate-${randomUUID()}`,
     })
     const declared = supplier.capabilities
-    const mismatched = (Object.keys(declared) as (keyof typeof declared)[]).filter(
-      (k) => declared[k] && !check.capabilities[k]
-    )
+    const mismatched = (
+      Object.keys(declared) as (keyof typeof declared)[]
+    ).filter((k) => declared[k] && !check.capabilities[k])
     return {
       ok: check.ok && mismatched.length === 0,
-      code: check.ok ? (mismatched.length ? "capability_missing" : undefined) : check.code,
+      code: check.ok
+        ? mismatched.length
+          ? "capability_missing"
+          : undefined
+        : check.code,
       capabilities: check.capabilities,
       declared_not_supported: mismatched,
     }
   } catch (e) {
     if (e instanceof PipelineNotWiredError) throw e
-    return { ok: false, code: errorCode(e), capabilities: null, declared_not_supported: [] }
+    return {
+      ok: false,
+      code: errorCode(e),
+      capabilities: null,
+      declared_not_supported: [],
+    }
   } finally {
     clearTimeout(t)
   }

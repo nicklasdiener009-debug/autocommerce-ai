@@ -251,7 +251,9 @@ export function unwiredPorts(
   }
 }
 
-export function resolvePorts(container: MedusaContainer): SupplierPipelinePorts {
+export function resolvePorts(
+  container: MedusaContainer
+): SupplierPipelinePorts {
   const c = container as unknown as {
     hasRegistration?(key: string): boolean
     resolve(key: string): unknown

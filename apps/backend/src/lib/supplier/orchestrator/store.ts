@@ -166,7 +166,11 @@ export function serviceStore(svc: any): SyncStore {
       )
       if (row) await svc.updateSupplierSyncCheckpoints({ id: row.id, ...data })
       else
-        await svc.createSupplierSyncCheckpoints({ supplier_id, domain, ...data })
+        await svc.createSupplierSyncCheckpoints({
+          supplier_id,
+          domain,
+          ...data,
+        })
     },
     async addEvents(events) {
       if (!events.length) return

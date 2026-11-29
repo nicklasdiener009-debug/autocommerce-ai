@@ -6,7 +6,9 @@ import { deps, notFound, sendError, validSupplierId } from "../../shared"
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!validSupplierId(req.params.id)) return notFound(res)
   try {
-    res.json({ check: await validateSupplierConnection(deps(req), req.params.id) })
+    res.json({
+      check: await validateSupplierConnection(deps(req), req.params.id),
+    })
   } catch (e) {
     sendError(res, e)
   }

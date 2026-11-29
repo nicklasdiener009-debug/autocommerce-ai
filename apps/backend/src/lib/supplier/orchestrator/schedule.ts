@@ -109,12 +109,17 @@ export async function candidatesFor(
           ? new Date(Math.max(lastRun.getTime(), regAt.getTime()))
           : (lastRun ?? regAt)
       let kind: Candidate["kind"] =
-        domain === "stock" ? "stock_only" : domain === "cost" ? "price_only" : "full_import"
+        domain === "stock"
+          ? "stock_only"
+          : domain === "cost"
+            ? "price_only"
+            : "full_import"
       if (domain === "catalogue") {
         const hasCheckpoint = runs.some(
           (r) => r.status === "succeeded" && r.checkpoint_out
         )
-        if (s.capabilities.product_updates && hasCheckpoint) kind = "incremental"
+        if (s.capabilities.product_updates && hasCheckpoint)
+          kind = "incremental"
         else if (!s.capabilities.products) continue
       }
       out.push({
@@ -124,7 +129,9 @@ export async function candidatesFor(
         every_minutes: s.schedule[domain]!.every_minutes,
         last_attempt_at: last,
         failures: consecutiveFailures(runs.map((r) => r.status)),
-        running: runs.some((r) => r.status === "running" || r.status === "queued"),
+        running: runs.some(
+          (r) => r.status === "running" || r.status === "queued"
+        ),
       })
     }
   }
@@ -136,7 +143,9 @@ export async function candidatesFor(
  * live run always holds its lock, which a crashed process loses after at most
  * the lease (300 s).
  */
-export async function cleanupAbandoned(deps: OrchestratorDeps): Promise<StoredRun[]> {
+export async function cleanupAbandoned(
+  deps: OrchestratorDeps
+): Promise<StoredRun[]> {
   const open = await deps.store.listRuns({ status: ["running", "queued"] }, 100)
   const now = deps.now()
   const cleaned: StoredRun[] = []
@@ -186,11 +195,19 @@ export async function cleanupAbandoned(deps: OrchestratorDeps): Promise<StoredRu
 
 export type TickResult = {
   abandoned: number
-  started: { supplier_id: string; domain: SyncDomain; run_id?: string; status?: string; code?: string }[]
+  started: {
+    supplier_id: string
+    domain: SyncDomain
+    run_id?: string
+    status?: string
+    code?: string
+  }[]
 }
 
 /** One scheduler tick: cleanup, then up to MAX_STARTS_PER_TICK due runs in parallel. */
-export async function schedulerTick(deps: OrchestratorDeps): Promise<TickResult> {
+export async function schedulerTick(
+  deps: OrchestratorDeps
+): Promise<TickResult> {
   const abandoned = await cleanupAbandoned(deps)
   const suppliers = await deps.ports.registry.listSuppliers({
     status: [...SCHEDULABLE_STATUSES],
@@ -208,7 +225,12 @@ export async function schedulerTick(deps: OrchestratorDeps): Promise<TickResult>
   const started = settled.map((s, i) => {
     const c = due[i]
     if (s.status === "fulfilled") {
-      return { supplier_id: c.supplier_id, domain: c.domain, run_id: s.value.id, status: s.value.status }
+      return {
+        supplier_id: c.supplier_id,
+        domain: c.domain,
+        run_id: s.value.id,
+        status: s.value.status,
+      }
     }
     const code =
       s.reason instanceof SyncRequestError ? s.reason.code : errorCode(s.reason)
@@ -221,4 +243,3 @@ export async function schedulerTick(deps: OrchestratorDeps): Promise<TickResult>
   })
   return { abandoned: abandoned.length, started }
 }
-

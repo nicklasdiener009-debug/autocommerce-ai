@@ -1,7 +1,10 @@
 import type { SupplierId } from "../contract"
 import type { SupplierPipelinePorts } from "../orchestrator/ports"
 import type { SyncStore } from "../orchestrator/store"
-import { supplierMetrics, type ReliabilityMetrics } from "../orchestrator/metrics"
+import {
+  supplierMetrics,
+  type ReliabilityMetrics,
+} from "../orchestrator/metrics"
 
 /**
  * Research export (supplier-pipeline.md section 12, "AI preparation"):
@@ -31,11 +34,16 @@ export async function researchExport(
     for (let skip = 0; items.length < limit; skip += PAGE) {
       const links = await deps.ports.links.listLinks(s.id, { skip, take: PAGE })
       if (!links.length) break
-      const vids = links.flatMap((l) => l.variants.map((v) => v.external_variant_id))
+      const vids = links.flatMap((l) =>
+        l.variants.map((v) => v.external_variant_id)
+      )
       const [offers, history, scores] = await Promise.all([
         deps.ports.offers.listOffers(s.id, vids),
         deps.ports.offers.costHistorySummary(s.id, vids),
-        deps.store.listQualityScores({ link_ids: links.map((l) => l.id), take: PAGE }),
+        deps.store.listQualityScores({
+          link_ids: links.map((l) => l.id),
+          take: PAGE,
+        }),
       ])
       const scoreOf = new Map(scores.map((q) => [q.link_id, q]))
       const offerOf = new Map(offers.map((o) => [o.external_variant_id, o]))
@@ -70,7 +78,12 @@ export async function researchExport(
             }
           }),
           quality: q
-            ? { score: q.score, rules_version: q.rules_version, components: q.components, computed_at: q.computed_at }
+            ? {
+                score: q.score,
+                rules_version: q.rules_version,
+                components: q.components,
+                computed_at: q.computed_at,
+              }
             : null,
           provenance: l.provenance,
           last_seen_at: l.last_seen_at ?? null,

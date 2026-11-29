@@ -7,7 +7,9 @@ const STATUSES = ["proposed", "confirmed_same", "different", "ignored"] as const
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const status = req.query.status
   if (status !== undefined && !STATUSES.includes(status as any)) {
-    res.status(400).json({ code: "invalid_request", message: "status: invalid" })
+    res
+      .status(400)
+      .json({ code: "invalid_request", message: "status: invalid" })
     return
   }
   try {

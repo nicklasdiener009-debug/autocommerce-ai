@@ -2,7 +2,10 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
-import { SUPPLIER_ID, type SupplierConfig } from "../../../../lib/supplier/contract"
+import {
+  SUPPLIER_ID,
+  type SupplierConfig,
+} from "../../../../lib/supplier/contract"
 import {
   PipelineNotWiredError,
   RegistryInputError,
@@ -32,7 +35,8 @@ export const supplierAdminRateLimit = rateLimit({
   key: (req) => clientIp(req),
 })
 
-export const deps = (req: MedusaRequest): OrchestratorDeps => containerDeps(req.scope)
+export const deps = (req: MedusaRequest): OrchestratorDeps =>
+  containerDeps(req.scope)
 
 export const statusBody = z.strictObject({
   status: z.enum(["active", "paused", "disabled"]),
@@ -118,14 +122,20 @@ export function sendError(res: MedusaResponse, e: unknown) {
     e instanceof RegistryInputError ||
     (e instanceof MedusaError && e.type === MedusaError.Types.INVALID_DATA)
   ) {
-    res.status(400).json({ code: "invalid_request", message: (e as Error).message.slice(0, 300) })
+    res.status(400).json({
+      code: "invalid_request",
+      message: (e as Error).message.slice(0, 300),
+    })
     return
   }
   if (e instanceof MedusaError && e.type === MedusaError.Types.NOT_FOUND) {
     res.status(404).json({ code: "not_found", message: "not found" })
     return
   }
-  if (e instanceof MedusaError && e.type === MedusaError.Types.DUPLICATE_ERROR) {
+  if (
+    e instanceof MedusaError &&
+    e.type === MedusaError.Types.DUPLICATE_ERROR
+  ) {
     res.status(409).json({ code: "duplicate", message: "already exists" })
     return
   }

@@ -9,7 +9,9 @@ import { PipelineNotWiredError } from "../lib/supplier/orchestrator/ports"
  * suppliers with backoff. Runs in the worker process; per-run locks keep
  * overlapping ticks safe.
  */
-export default async function supplierSyncScheduler(container: MedusaContainer) {
+export default async function supplierSyncScheduler(
+  container: MedusaContainer
+) {
   const deps = containerDeps(container)
   try {
     const r = await schedulerTick(deps)

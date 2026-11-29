@@ -21,7 +21,9 @@ export async function qualityInputs(
   links: LinkView[],
   successRate: number | null
 ): Promise<QualityInput[]> {
-  const variantIds = links.flatMap((l) => l.variants.map((v) => v.external_variant_id))
+  const variantIds = links.flatMap((l) =>
+    l.variants.map((v) => v.external_variant_id)
+  )
   const offers = variantIds.length
     ? await deps.ports.offers.listOffers(supplier.id, variantIds)
     : []
@@ -68,9 +70,17 @@ export async function refreshQuality(
   let skip = 0
   let stored = 0
   for (;;) {
-    const links = await deps.ports.links.listLinks(supplierId, { skip, take: PAGE })
+    const links = await deps.ports.links.listLinks(supplierId, {
+      skip,
+      take: PAGE,
+    })
     if (!links.length) break
-    const inputs = await qualityInputs(deps, supplier, links, metrics.success_rate)
+    const inputs = await qualityInputs(
+      deps,
+      supplier,
+      links,
+      metrics.success_rate
+    )
     const computed_at = deps.now().toISOString()
     const rows: QualityScoreRow[] = links.map((l, i) => {
       const s = scoreProduct(inputs[i])

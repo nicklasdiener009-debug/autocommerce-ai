@@ -48,7 +48,9 @@ export function medusaLock(container: MedusaContainer): LockPort {
       try {
         await locking.acquire(key, { ownerId: owner, expire: ttl })
       } catch (e) {
-        throw isContention(e) ? new LockContentionError() : new LockUnavailableError()
+        throw isContention(e)
+          ? new LockContentionError()
+          : new LockUnavailableError()
       }
     },
     async release(key, owner) {

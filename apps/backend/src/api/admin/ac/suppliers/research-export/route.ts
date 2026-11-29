@@ -9,7 +9,9 @@ import { deps, intQuery, sendError, validSupplierId } from "../shared"
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.query.supplier_id
   if (sid !== undefined && !validSupplierId(sid)) {
-    res.status(400).json({ code: "invalid_request", message: "supplier_id: invalid" })
+    res
+      .status(400)
+      .json({ code: "invalid_request", message: "supplier_id: invalid" })
     return
   }
   try {

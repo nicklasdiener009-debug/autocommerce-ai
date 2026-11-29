@@ -95,7 +95,10 @@ const share = (ok: number, total: number, what: string): Eval =>
         : { result: "fail", reason: `0/${total} ${what}` }
 
 const plainLength = (s?: string | null) =>
-  (s ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().length
+  (s ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim().length
 
 const fresh = (at: string | null | undefined, maxMin: number, now: Date) =>
   !!at && now.getTime() - new Date(at).getTime() <= maxMin * 60000
@@ -107,8 +110,7 @@ function evaluate(rule: RuleId, q: QualityInput): Eval {
     case "identifiers":
       return share(
         q.variants.filter(
-          (v) =>
-            !!v.sku && SKU_PATTERN.test(v.sku) && !v.raw_identifiers?.gtin
+          (v) => !!v.sku && SKU_PATTERN.test(v.sku) && !v.raw_identifiers?.gtin
         ).length,
         q.variants.length,
         "variants with a valid SKU and no invalid GTIN"
@@ -116,10 +118,14 @@ function evaluate(rule: RuleId, q: QualityInput): Eval {
     case "variants":
       if (!q.variants.length) return { result: "fail", reason: "no variants" }
       return q.quarantine?.length
-        ? { result: "partial", reason: `quarantined: ${q.quarantine.slice(0, 5).join(",")}` }
+        ? {
+            result: "partial",
+            reason: `quarantined: ${q.quarantine.slice(0, 5).join(",")}`,
+          }
         : { result: "pass", reason: `${q.variants.length} valid variants` }
     case "cost": {
-      if (!q.offers.length) return { result: "fail", reason: "no supplier cost observed" }
+      if (!q.offers.length)
+        return { result: "fail", reason: "no supplier cost observed" }
       return share(
         offers.filter(
           (o) =>
@@ -137,11 +143,15 @@ function evaluate(rule: RuleId, q: QualityInput): Eval {
         (c) => !CURRENCY.test(c) || !q.supplier_currencies.includes(c)
       )
       return bad.length
-        ? { result: "fail", reason: `unexpected currency ${bad[0].slice(0, 3)}` }
+        ? {
+            result: "fail",
+            reason: `unexpected currency ${bad[0].slice(0, 3)}`,
+          }
         : { result: "pass", reason: "currencies match the supplier" }
     }
     case "stock":
-      if (!q.offers.length) return { result: "fail", reason: "no stock observed" }
+      if (!q.offers.length)
+        return { result: "fail", reason: "no stock observed" }
       return share(
         offers.filter(
           (o) =>
@@ -154,33 +164,41 @@ function evaluate(rule: RuleId, q: QualityInput): Eval {
         "variants with known, fresh stock"
       )
     case "images":
-      if (!q.content) return { result: "no_data", reason: "no catalogue product yet" }
+      if (!q.content)
+        return { result: "no_data", reason: "no catalogue product yet" }
       return q.content.images > 0
         ? { result: "pass", reason: `${q.content.images} images` }
         : { result: "fail", reason: "no image" }
     case "description": {
-      if (!q.content) return { result: "no_data", reason: "no catalogue product yet" }
+      if (!q.content)
+        return { result: "no_data", reason: "no catalogue product yet" }
       const n = plainLength(q.content.de.description)
       return n >= DESCRIPTION_GOOD
         ? { result: "pass", reason: `${n} characters` }
         : n >= DESCRIPTION_MIN
-          ? { result: "partial", reason: `${n} characters (aim ${DESCRIPTION_GOOD})` }
+          ? {
+              result: "partial",
+              reason: `${n} characters (aim ${DESCRIPTION_GOOD})`,
+            }
           : { result: "fail", reason: `${n} characters` }
     }
     case "attributes":
-      if (q.attributes === null) return { result: "no_data", reason: "no attribute data" }
+      if (q.attributes === null)
+        return { result: "no_data", reason: "no attribute data" }
       return q.attributes >= 3
         ? { result: "pass", reason: `${q.attributes} attributes` }
         : q.attributes > 0
           ? { result: "partial", reason: `${q.attributes} attributes (aim 3)` }
           : { result: "fail", reason: "no attributes" }
     case "content_de":
-      if (!q.content) return { result: "no_data", reason: "no catalogue product yet" }
+      if (!q.content)
+        return { result: "no_data", reason: "no catalogue product yet" }
       return q.content.de.title?.trim()
         ? { result: "pass", reason: "German title present" }
         : { result: "fail", reason: "no German title" }
     case "content_nl": {
-      if (!q.content) return { result: "no_data", reason: "no catalogue product yet" }
+      if (!q.content)
+        return { result: "no_data", reason: "no catalogue product yet" }
       const t = !!q.content.nl.title?.trim()
       const d = plainLength(q.content.nl.description) > 0
       return t && d
@@ -191,7 +209,8 @@ function evaluate(rule: RuleId, q: QualityInput): Eval {
     }
     case "supplier_reliability": {
       const r = q.supplier_success_rate
-      if (r === null) return { result: "no_data", reason: "no runs in the window" }
+      if (r === null)
+        return { result: "no_data", reason: "no runs in the window" }
       const pct = `${Math.round(r * 100)}% successful runs`
       return r >= 0.95
         ? { result: "pass", reason: pct }
@@ -202,7 +221,12 @@ function evaluate(rule: RuleId, q: QualityInput): Eval {
   }
 }
 
-const FACTOR: Record<RuleResult, number> = { pass: 1, partial: 0.5, fail: 0, no_data: 0 }
+const FACTOR: Record<RuleResult, number> = {
+  pass: 1,
+  partial: 0.5,
+  fail: 0,
+  no_data: 0,
+}
 
 export function scoreProduct(q: QualityInput): QualityScore {
   const evals = (Object.keys(RULES) as RuleId[]).map((rule) => ({
@@ -213,7 +237,8 @@ export function scoreProduct(q: QualityInput): QualityScore {
   const withData = evals.filter((e) => e.result !== "no_data")
   const total = withData.reduce((n, e) => n + e.weight, 0)
   const components: QualityComponent[] = evals.map((e) => {
-    const effective = e.result === "no_data" || !total ? 0 : (e.weight * 100) / total
+    const effective =
+      e.result === "no_data" || !total ? 0 : (e.weight * 100) / total
     return {
       rule: e.rule,
       weight: e.weight,

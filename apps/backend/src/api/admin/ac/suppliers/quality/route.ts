@@ -8,14 +8,18 @@ import { deps, intQuery, sendError, validSupplierId } from "../shared"
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.query.supplier_id
   if (sid !== undefined && !validSupplierId(sid)) {
-    res.status(400).json({ code: "invalid_request", message: "supplier_id: invalid" })
+    res
+      .status(400)
+      .json({ code: "invalid_request", message: "supplier_id: invalid" })
     return
   }
   try {
     const scores = await deps(req).store.listQualityScores({
       supplier_id: sid as string | undefined,
       max_score:
-        req.query.max_score === undefined ? undefined : intQuery(req.query.max_score, 100, 0, 100),
+        req.query.max_score === undefined
+          ? undefined
+          : intQuery(req.query.max_score, 100, 0, 100),
       take: intQuery(req.query.limit, 50, 1, 200),
       skip: intQuery(req.query.offset, 0, 0, 1_000_000),
     })

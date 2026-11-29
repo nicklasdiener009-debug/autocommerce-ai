@@ -1,13 +1,18 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import type { ProductContentPort, ProductContentView } from "../orchestrator/ports"
+import type {
+  ProductContentPort,
+  ProductContentView,
+} from "../orchestrator/ports"
 
 /**
  * Read-only Medusa facts for the quality score: German base content on the
  * product, Dutch content from the Translation Module (as the catalogue
  * importer writes them), image count. Nothing is written.
  */
-export function medusaContentPort(container: MedusaContainer): ProductContentPort {
+export function medusaContentPort(
+  container: MedusaContainer
+): ProductContentPort {
   return {
     async contentOf(ids) {
       const out = new Map<string, ProductContentView>()
