@@ -58,7 +58,8 @@ class Collector {
   warnings: string[] = []
   normalised = new Set<FieldGroup>()
   add(code: QuarantineCode, path: string, message: string) {
-    if (this.errors.length < MAX_ERRORS) this.errors.push({ code, path, message })
+    if (this.errors.length < MAX_ERRORS)
+      this.errors.push({ code, path, message })
   }
   /** Runs a normaliser; a NormaliseError becomes a record error. */
   run<T>(path: string, fn: () => T): T | undefined {
@@ -83,14 +84,22 @@ function zodCode(issue: { code: string; input?: unknown }): QuarantineCode {
 
 function shapeErrors(
   c: Collector,
-  issues: { code: string; path: PropertyKey[]; message: string; input?: unknown }[]
+  issues: {
+    code: string
+    path: PropertyKey[]
+    message: string
+    input?: unknown
+  }[]
 ) {
   for (const issue of issues)
     c.add(zodCode(issue), issue.path.map(String).join("."), issue.message)
 }
 
 /** The https-only image rules of catalogue-import.md section 3; null = allowed. */
-export function imageProblem(url: string, hosts: readonly string[]): string | null {
+export function imageProblem(
+  url: string,
+  hosts: readonly string[]
+): string | null {
   let u: URL
   try {
     u = new URL(url)
@@ -101,8 +110,10 @@ export function imageProblem(url: string, hosts: readonly string[]): string | nu
   if (u.username || u.password) return "image URL must not contain credentials"
   if (u.search || u.hash) return "image URL must not have a query or fragment"
   if (u.port) return "image URL must not set a port"
-  if (!hosts.includes(u.hostname.toLowerCase())) return "image host is not in the allow-list"
-  if (!IMAGE_EXT.test(u.pathname)) return "image must be .jpg, .jpeg, .png, .webp or .avif"
+  if (!hosts.includes(u.hostname.toLowerCase()))
+    return "image host is not in the allow-list"
+  if (!IMAGE_EXT.test(u.pathname))
+    return "image must be .jpg, .jpeg, .png, .webp or .avif"
   return null
 }
 
@@ -131,7 +142,12 @@ function attributes(
 ): Attribute[] {
   const r = c.run(path, () =>
     normaliseAttributes(
-      list.map((a) => ({ name: a.key, value: a.value, unit: a.unit, original: a.original })),
+      list.map((a) => ({
+        name: a.key,
+        value: a.value,
+        unit: a.unit,
+        original: a.original,
+      })),
       keys
     )
   )
@@ -144,7 +160,11 @@ function attributes(
 
 function identifier(c: Collector, path: string, value: string) {
   if (!EXTERNAL_RECORD_ID.test(value))
-    c.add("invalid_identifier", path, "external id does not match ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+    c.add(
+      "invalid_identifier",
+      path,
+      "external id does not match ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+    )
 }
 
 function variant(
@@ -157,13 +177,24 @@ function variant(
   identifier(c, `${at}.external_variant_id`, v.external_variant_id)
   const out: CanonicalVariant = {
     external_variant_id: v.external_variant_id,
-    attributes: attributes(c, "attributes", `${at}.attributes`, v.attributes, rules.attribute_keys),
+    attributes: attributes(
+      c,
+      "attributes",
+      `${at}.attributes`,
+      v.attributes,
+      rules.attribute_keys
+    ),
     stock_state: v.stock_state as StockState,
   }
   const raw: Record<string, string> = { ...(v.raw_identifiers ?? {}) }
   if (v.sku !== undefined) {
     const sku = v.sku.trim()
-    if (!SKU.test(sku)) c.add("invalid_identifier", `${at}.sku`, "SKU does not match the catalogue SKU pattern")
+    if (!SKU.test(sku))
+      c.add(
+        "invalid_identifier",
+        `${at}.sku`,
+        "SKU does not match the catalogue SKU pattern"
+      )
     else out.sku = sku
   }
   if (v.gtin !== undefined) {
@@ -186,7 +217,13 @@ function variant(
   if (v.title) {
     const title: Partial<Record<Locale, string>> = {}
     for (const l of LOCALES) {
-      const t = text(c, "content", `${at}.title.${l}`, v.title[l], TEXT_LIMITS.option)
+      const t = text(
+        c,
+        "content",
+        `${at}.title.${l}`,
+        v.title[l],
+        TEXT_LIMITS.option
+      )
       if (t) title[l] = t
     }
     if (Object.keys(title).length) out.title = title
@@ -195,9 +232,19 @@ function variant(
     const options: Record<string, string> = {}
     for (const [k, val] of Object.entries(v.options)) {
       const name = text(c, "content", `${at}.options`, k, TEXT_LIMITS.option)
-      const value = text(c, "content", `${at}.options.${k}`, val, TEXT_LIMITS.option)
+      const value = text(
+        c,
+        "content",
+        `${at}.options.${k}`,
+        val,
+        TEXT_LIMITS.option
+      )
       if (!name || !value) {
-        c.add("missing_required", `${at}.options`, "option names and values must not be empty")
+        c.add(
+          "missing_required",
+          `${at}.options`,
+          "option names and values must not be empty"
+        )
         continue
       }
       if (options[name] !== undefined)
@@ -205,7 +252,11 @@ function variant(
       options[name] = value
     }
     if (Object.keys(options).length > LIMITS.options)
-      c.add("schema_invalid", `${at}.options`, `more than ${LIMITS.options} options`)
+      c.add(
+        "schema_invalid",
+        `${at}.options`,
+        `more than ${LIMITS.options} options`
+      )
     if (Object.keys(options).length) out.options = options
   }
   const allowed = rules.currencies ?? []
@@ -217,7 +268,9 @@ function variant(
     const m = c.run(`${at}.rrp`, () => validateMoney(v.rrp!, allowed))
     if (m) out.rrp = m
   }
-  const st = c.run(`${at}.quantity`, () => normaliseStock(v.stock_state, v.quantity))
+  const st = c.run(`${at}.quantity`, () =>
+    normaliseStock(v.stock_state, v.quantity)
+  )
   if (st) {
     out.stock_state = st.stock_state
     if (st.quantity !== undefined) out.quantity = st.quantity
@@ -231,7 +284,10 @@ function quarantined(
   position: number | undefined,
   errors: Err[]
 ): { ok: false; quarantine: QuarantinedRecord } {
-  const rec = input as { external_product_id?: unknown; external_variant_id?: unknown }
+  const rec = input as {
+    external_product_id?: unknown
+    external_variant_id?: unknown
+  }
   const ext =
     typeof rec?.external_product_id === "string"
       ? rec.external_product_id
@@ -242,7 +298,9 @@ function quarantined(
     ok: false,
     quarantine: {
       supplier_id: supplierId,
-      ...(ext !== undefined && EXTERNAL_RECORD_ID.test(ext) ? { external_record_id: ext } : {}),
+      ...(ext !== undefined && EXTERNAL_RECORD_ID.test(ext)
+        ? { external_record_id: ext }
+        : {}),
       ...(position !== undefined ? { position } : {}),
       errors,
     },
@@ -255,7 +313,7 @@ export function validateProduct(
   position?: number
 ): MapResult<CanonicalProduct> {
   const c = new Collector()
-  const res = productSchema.safeParse(input)
+  const res = productSchema.safeParse(input, { reportInput: true })
   if (!res.success) {
     shapeErrors(c, res.error.issues as any)
     return quarantined(rules.supplier_id, input, position, c.errors)
@@ -269,26 +327,56 @@ export function validateProduct(
   for (const l of LOCALES) {
     const lc = p.content[l]
     if (!lc) continue
-    const title = text(c, "content", `content.${l}.title`, lc.title, TEXT_LIMITS.title)
+    const title = text(
+      c,
+      "content",
+      `content.${l}.title`,
+      lc.title,
+      TEXT_LIMITS.title
+    )
     if (!title) {
-      if (l !== BASE_LOCALE) c.warnings.push(`content.${l}: dropped (empty title)`)
+      if (l !== BASE_LOCALE)
+        c.warnings.push(`content.${l}: dropped (empty title)`)
       continue
     }
     const out: LocalisedContent = { title }
-    const sub = text(c, "content", `content.${l}.subtitle`, lc.subtitle, TEXT_LIMITS.subtitle)
-    const desc = text(c, "content", `content.${l}.description`, lc.description, TEXT_LIMITS.description, true)
+    const sub = text(
+      c,
+      "content",
+      `content.${l}.subtitle`,
+      lc.subtitle,
+      TEXT_LIMITS.subtitle
+    )
+    const desc = text(
+      c,
+      "content",
+      `content.${l}.description`,
+      lc.description,
+      TEXT_LIMITS.description,
+      true
+    )
     if (sub) out.subtitle = sub
     if (desc) out.description = desc
     content[l] = out
   }
   if (!content[BASE_LOCALE])
-    c.add("missing_base_locale", "content.de-DE", "German base content with a title is required")
+    c.add(
+      "missing_base_locale",
+      "content.de-DE",
+      "German base content with a title is required"
+    )
 
   const out: CanonicalProduct = {
     supplier_id: p.supplier_id,
     external_product_id: p.external_product_id,
     content,
-    attributes: attributes(c, "attributes", "attributes", p.attributes, rules.attribute_keys),
+    attributes: attributes(
+      c,
+      "attributes",
+      "attributes",
+      p.attributes,
+      rules.attribute_keys
+    ),
     images: [],
     variants: [],
     observed_at: p.observed_at,
@@ -296,7 +384,13 @@ export function validateProduct(
     provenance: {},
   }
   for (const f of ["brand", "manufacturer", "category_ref"] as const) {
-    const v = text(c, f === "category_ref" ? "category" : "identity", f, p[f], 120)
+    const v = text(
+      c,
+      f === "category_ref" ? "category" : "identity",
+      f,
+      p[f],
+      120
+    )
     if (v) out[f] = v
   }
   const seenImages = new Set<string>()
@@ -308,10 +402,13 @@ export function validateProduct(
   out.images = [...seenImages]
   if (out.images.length > LIMITS.images) {
     out.images = out.images.slice(0, LIMITS.images)
-    c.warnings.push(`images: images_truncated (kept the first ${LIMITS.images})`)
+    c.warnings.push(
+      `images: images_truncated (kept the first ${LIMITS.images})`
+    )
     c.normalised.add("images")
   }
-  if (p.shipping && Object.keys(p.shipping).length) out.shipping = { ...p.shipping }
+  if (p.shipping && Object.keys(p.shipping).length)
+    out.shipping = { ...p.shipping }
   if (p.source_updated_at) out.source_updated_at = p.source_updated_at
   if (p.source_sequence) out.source_sequence = p.source_sequence
 
@@ -321,36 +418,67 @@ export function validateProduct(
   const ids = new Set<string>()
   const skus = new Set<string>()
   const combos = new Set<string>()
-  const optionNames = JSON.stringify(Object.keys(out.variants[0]?.options ?? {}).sort())
+  const optionNames = JSON.stringify(
+    Object.keys(out.variants[0]?.options ?? {}).sort()
+  )
   out.variants.forEach((v, i) => {
     if (ids.has(v.external_variant_id))
-      c.add("duplicate_external_id", `variants.${i}.external_variant_id`, "variant external id appears twice in the product")
+      c.add(
+        "duplicate_external_id",
+        `variants.${i}.external_variant_id`,
+        "variant external id appears twice in the product"
+      )
     ids.add(v.external_variant_id)
     if (v.sku) {
-      if (skus.has(v.sku)) c.add("duplicate_sku", `variants.${i}.sku`, "SKU appears twice in the product")
+      if (skus.has(v.sku))
+        c.add(
+          "duplicate_sku",
+          `variants.${i}.sku`,
+          "SKU appears twice in the product"
+        )
       skus.add(v.sku)
     }
     const names = Object.keys(v.options ?? {}).sort()
     if (JSON.stringify(names) !== optionNames)
-      c.add("schema_invalid", `variants.${i}.options`, "all variants must name the same options")
+      c.add(
+        "schema_invalid",
+        `variants.${i}.options`,
+        "all variants must name the same options"
+      )
     else if (names.length) {
       const combo = names.map((n) => v.options![n]).join("\u0000")
-      if (combos.has(combo)) c.add("schema_invalid", `variants.${i}.options`, "two variants have the same option values")
+      if (combos.has(combo))
+        c.add(
+          "schema_invalid",
+          `variants.${i}.options`,
+          "two variants have the same option values"
+        )
       combos.add(combo)
     }
   })
 
   // Provenance: keep what the connector reported, mark groups changed here.
-  for (const [g, prov] of Object.entries(p.provenance) as [FieldGroup, FieldProvenance][]) {
+  for (const [g, prov] of Object.entries(p.provenance) as [
+    FieldGroup,
+    FieldProvenance,
+  ][]) {
     if (prov.supplier_id !== p.supplier_id)
-      c.add("schema_invalid", `provenance.${g}.supplier_id`, "provenance names another supplier")
+      c.add(
+        "schema_invalid",
+        `provenance.${g}.supplier_id`,
+        "provenance names another supplier"
+      )
     out.provenance[g] = {
       ...prov,
-      status: c.normalised.has(g) && prov.status === "valid" ? "normalised" : prov.status,
+      status:
+        c.normalised.has(g) && prov.status === "valid"
+          ? "normalised"
+          : prov.status,
     }
   }
 
-  if (c.errors.length) return quarantined(rules.supplier_id, input, position, c.errors)
+  if (c.errors.length)
+    return quarantined(rules.supplier_id, input, position, c.errors)
   return { ok: true, value: out, warnings: c.warnings }
 }
 
@@ -370,7 +498,7 @@ export function validateStockObservation(
   position?: number
 ): MapResult<StockObservation> {
   const c = new Collector()
-  const res = stockObservationSchema.safeParse(input)
+  const res = stockObservationSchema.safeParse(input, { reportInput: true })
   if (!res.success) {
     shapeErrors(c, res.error.issues as any)
     return quarantined(rules.supplier_id, input, position, c.errors)
@@ -378,7 +506,8 @@ export function validateStockObservation(
   const o = res.data as unknown as StockObservation
   observationCommon(c, o, rules)
   const st = c.run("quantity", () => normaliseStock(o.stock_state, o.quantity))
-  if (c.errors.length || !st) return quarantined(rules.supplier_id, input, position, c.errors)
+  if (c.errors.length || !st)
+    return quarantined(rules.supplier_id, input, position, c.errors)
   const { quantity: _q, ...rest } = o
   return {
     ok: true,
@@ -397,7 +526,7 @@ export function validateCostObservation(
   position?: number
 ): MapResult<CostObservation> {
   const c = new Collector()
-  const res = costObservationSchema.safeParse(input)
+  const res = costObservationSchema.safeParse(input, { reportInput: true })
   if (!res.success) {
     shapeErrors(c, res.error.issues as any)
     return quarantined(rules.supplier_id, input, position, c.errors)
@@ -406,10 +535,17 @@ export function validateCostObservation(
   observationCommon(c, o, rules)
   const allowed = rules.currencies ?? []
   const cost = c.run("cost", () => validateMoney(o.cost, allowed))
-  const rrp = o.rrp ? c.run("rrp", () => validateMoney(o.rrp!, allowed)) : undefined
-  if (c.errors.length || !cost) return quarantined(rules.supplier_id, input, position, c.errors)
+  const rrp = o.rrp
+    ? c.run("rrp", () => validateMoney(o.rrp!, allowed))
+    : undefined
+  if (c.errors.length || !cost)
+    return quarantined(rules.supplier_id, input, position, c.errors)
   const { rrp: _r, ...rest } = o
-  return { ok: true, value: { ...rest, cost, ...(rrp ? { rrp } : {}) }, warnings: [] }
+  return {
+    ok: true,
+    value: { ...rest, cost, ...(rrp ? { rrp } : {}) },
+    warnings: [],
+  }
 }
 
 export type ValidatedBatch = {
@@ -448,10 +584,18 @@ export function validateProductBatch(
         errors: [{ code: "duplicate_external_id", path, message }],
       })
     if (seenProducts.has(p.external_product_id))
-      return dupe("external_product_id", "external product id appears earlier in the feed (first wins)")
-    const reused = p.variants.find((v) => seenVariants.has(v.external_variant_id))
+      return dupe(
+        "external_product_id",
+        "external product id appears earlier in the feed (first wins)"
+      )
+    const reused = p.variants.find((v) =>
+      seenVariants.has(v.external_variant_id)
+    )
     if (reused)
-      return dupe("variants.external_variant_id", "variant external id belongs to an earlier product in the feed")
+      return dupe(
+        "variants.external_variant_id",
+        "variant external id belongs to an earlier product in the feed"
+      )
     seenProducts.add(p.external_product_id)
     p.variants.forEach((v) => seenVariants.add(v.external_variant_id))
     valid.push({ position, product: p, warnings: r.warnings })
@@ -460,18 +604,30 @@ export function validateProductBatch(
   for (const v of valid)
     for (const variant of v.product.variants)
       if (variant.sku)
-        bySku.set(variant.sku, (bySku.get(variant.sku) ?? new Set()).add(v.position))
+        bySku.set(
+          variant.sku,
+          (bySku.get(variant.sku) ?? new Set()).add(v.position)
+        )
   const clash = new Set<number>()
-  for (const positions of bySku.values()) if (positions.size > 1) positions.forEach((p) => clash.add(p))
+  for (const positions of bySku.values())
+    if (positions.size > 1) positions.forEach((p) => clash.add(p))
   for (const v of valid.filter((x) => clash.has(x.position)))
     quarantine.push({
       supplier_id: rules.supplier_id,
       external_record_id: v.product.external_product_id,
       position: v.position,
-      errors: [{ code: "duplicate_sku", path: "variants.sku", message: "SKU is used by more than one product in the feed" }],
+      errors: [
+        {
+          code: "duplicate_sku",
+          path: "variants.sku",
+          message: "SKU is used by more than one product in the feed",
+        },
+      ],
     })
   return {
     valid: valid.filter((v) => !clash.has(v.position)),
-    quarantine: quarantine.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
+    quarantine: quarantine.sort(
+      (a, b) => (a.position ?? 0) - (b.position ?? 0)
+    ),
   }
 }

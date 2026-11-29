@@ -30,11 +30,15 @@ const code = (fn: () => unknown) => {
 
 describe("text (section 6.1)", () => {
   it("collapses whitespace, trims and NFC-normalises", () => {
-    expect(normaliseText("  Tee\t  Becher \n rot ").value).toBe("Tee Becher rot")
+    expect(normaliseText("  Tee\t  Becher \n rot ").value).toBe(
+      "Tee Becher rot"
+    )
     expect(normaliseText("Café").value).toBe("Café")
   })
   it("keeps at most one blank line in descriptions", () => {
-    expect(normaliseText("a\r\n\r\n\r\n\r\nb  \n c", { multiline: true }).value).toBe("a\n\nb\nc")
+    expect(
+      normaliseText("a\r\n\r\n\r\n\r\nb  \n c", { multiline: true }).value
+    ).toBe("a\n\nb\nc")
   })
   it("removes control, zero-width and bidi characters", () => {
     expect(normaliseText("a\u0000b​c‮d\u0007").value).toBe("abcd")
@@ -64,8 +68,11 @@ describe("text (section 6.1)", () => {
     expect(r.value).toBe("ab")
   })
   it("strips HTML: scripts removed, block tags to newlines, entities decoded", () => {
-    const html = '<p>Gro&szlig;e <b>Tasse</b></p><script>alert("x")</script><ul><li>rot &amp; blau</li></ul><!-- c -->'
-    expect(normaliseText(html, { multiline: true }).value).toBe("Große Tasse\n\nrot & blau")
+    const html =
+      '<p>Gro&szlig;e <b>Tasse</b></p><script>alert("x")</script><ul><li>rot &amp; blau</li></ul><!-- c -->'
+    expect(normaliseText(html, { multiline: true }).value).toBe(
+      "Große Tasse\n\nrot & blau"
+    )
     expect(normaliseText(html).value).toBe("Große Tasse rot & blau")
     expect(stripHtml("<style>p{}</style>ok")).toBe(" ok")
     expect(stripHtml("unclosed <script>evil")).toBe("unclosed  ")
@@ -75,56 +82,122 @@ describe("text (section 6.1)", () => {
     expect(normaliseText("&#55296;x").value).toBe("x")
     expect(normaliseText("&unknown; stays").value).toBe("&unknown; stays")
     // Found by the property tests: names must not resolve through Object.prototype.
-    expect(normaliseText("&constructor; &toString;").value).toBe("&constructor; &toString;")
+    expect(normaliseText("&constructor; &toString;").value).toBe(
+      "&constructor; &toString;"
+    )
   })
   it("reaches a fixed point for escaped markup", () => {
     expect(normaliseText("&amp;lt;b&amp;gt;bold").value).toBe("bold")
     expect(normaliseText("5 < 6 and 7 > 3").value).toBe("5 < 6 and 7 > 3")
   })
   it("refuses markup nested too deeply", () => {
-    expect(code(() => normaliseText("&" + "amp;".repeat(40) + "lt;"))).toBe("invalid_encoding")
+    expect(code(() => normaliseText("&" + "amp;".repeat(40) + "lt;"))).toBe(
+      "invalid_encoding"
+    )
   })
 })
 
 describe("money (section 6.3)", () => {
   const dot = { decimal_separator: "." as const }
-  const de = { decimal_separator: "," as const, thousands_separator: "." as const }
+  const de = {
+    decimal_separator: "," as const,
+    thousands_separator: "." as const,
+  }
   it("parses into integer minor units", () => {
-    expect(parseMoney("12.95", "EUR", dot)).toEqual({ currency: "EUR", amount_minor: "1295" })
+    expect(parseMoney("12.95", "EUR", dot)).toEqual({
+      currency: "EUR",
+      amount_minor: "1295",
+    })
     expect(parseMoney("12.9", "EUR", dot).amount_minor).toBe("1290")
     expect(parseMoney("12", "EUR", dot).amount_minor).toBe("1200")
     expect(parseMoney("1.234,50", "EUR", de).amount_minor).toBe("123450")
     expect(parseMoney("1234,50", "EUR", de).amount_minor).toBe("123450")
-    expect(parseMoney("1 234,50", "EUR", { decimal_separator: ",", thousands_separator: " " }).amount_minor).toBe("123450")
-    expect(parseMoney("1 234,50", "EUR", { decimal_separator: ",", thousands_separator: " " }).amount_minor).toBe("123450")
+    expect(
+      parseMoney("1 234,50", "EUR", {
+        decimal_separator: ",",
+        thousands_separator: " ",
+      }).amount_minor
+    ).toBe("123450")
+    expect(
+      parseMoney("1 234,50", "EUR", {
+        decimal_separator: ",",
+        thousands_separator: " ",
+      }).amount_minor
+    ).toBe("123450")
   })
   it("uses the currency's minor digits", () => {
-    expect(parseMoney("1500", "JPY", { ...dot, allowed_currencies: ["JPY"] }).amount_minor).toBe("1500")
-    expect(code(() => parseMoney("15.5", "JPY", { ...dot, allowed_currencies: ["JPY"] }))).toBe("invalid_amount")
-    expect(parseMoney("1.234", "KWD", { ...dot, allowed_currencies: ["KWD"] }).amount_minor).toBe("1234")
+    expect(
+      parseMoney("1500", "JPY", { ...dot, allowed_currencies: ["JPY"] })
+        .amount_minor
+    ).toBe("1500")
+    expect(
+      code(() =>
+        parseMoney("15.5", "JPY", { ...dot, allowed_currencies: ["JPY"] })
+      )
+    ).toBe("invalid_amount")
+    expect(
+      parseMoney("1.234", "KWD", { ...dot, allowed_currencies: ["KWD"] })
+        .amount_minor
+    ).toBe("1234")
   })
   it("rejects malformed, zero, negative, exponent and over-bound amounts", () => {
-    for (const t of ["", "abc", "-1.00", "+1", "1e3", "0", "0.00", "1.999", "12,95", ".5", "5.", "1.234.5", "10000000.01", "Infinity", "NaN"])
+    for (const t of [
+      "",
+      "abc",
+      "-1.00",
+      "+1",
+      "1e3",
+      "0",
+      "0.00",
+      "1.999",
+      "12,95",
+      ".5",
+      "5.",
+      "1.234.5",
+      "10000000.01",
+      "Infinity",
+      "NaN",
+    ])
       expect(code(() => parseMoney(t, "EUR", dot))).toBe("invalid_amount")
-    expect(parseMoney("10000000.00", "EUR", dot).amount_minor).toBe("1000000000")
+    expect(parseMoney("10000000.00", "EUR", dot).amount_minor).toBe(
+      "1000000000"
+    )
     expect(code(() => parseMoney("1.23", "EUR", de))).toBe("invalid_amount")
     expect(code(() => parseMoney("1,234.5", "EUR", dot))).toBe("invalid_amount")
-    expect(code(() => parseMoney("1.00", "EUR", { decimal_separator: ".", thousands_separator: "." }))).toBe("invalid_amount")
+    expect(
+      code(() =>
+        parseMoney("1.00", "EUR", {
+          decimal_separator: ".",
+          thousands_separator: ".",
+        })
+      )
+    ).toBe("invalid_amount")
     expect(code(() => parseMoney(12 as any, "EUR", dot))).toBe("invalid_amount")
   })
   it("validates currencies: ISO list, upper case, configured", () => {
     expect(normaliseCurrency("EUR")).toBe("EUR")
     expect(code(() => normaliseCurrency("eur"))).toBe("invalid_currency")
-    expect(code(() => normaliseCurrency("XYZ", ["XYZ"]))).toBe("invalid_currency")
+    expect(code(() => normaliseCurrency("XYZ", ["XYZ"]))).toBe(
+      "invalid_currency"
+    )
     expect(code(() => normaliseCurrency("USD"))).toBe("invalid_currency")
     expect(normaliseCurrency("USD", ["USD"])).toBe("USD")
     expect(code(() => normaliseCurrency(undefined))).toBe("invalid_currency")
   })
   it("validates canonical Money and formats it back", () => {
-    expect(validateMoney({ currency: "EUR", amount_minor: "0095" })).toEqual({ currency: "EUR", amount_minor: "95" })
-    expect(code(() => validateMoney({ currency: "EUR", amount_minor: "12.5" }))).toBe("invalid_amount")
-    expect(code(() => validateMoney({ currency: "EUR", amount_minor: "0" }))).toBe("invalid_amount")
-    expect(code(() => validateMoney({ currency: "EUR", amount_minor: 5 as any }))).toBe("invalid_amount")
+    expect(validateMoney({ currency: "EUR", amount_minor: "0095" })).toEqual({
+      currency: "EUR",
+      amount_minor: "95",
+    })
+    expect(
+      code(() => validateMoney({ currency: "EUR", amount_minor: "12.5" }))
+    ).toBe("invalid_amount")
+    expect(
+      code(() => validateMoney({ currency: "EUR", amount_minor: "0" }))
+    ).toBe("invalid_amount")
+    expect(
+      code(() => validateMoney({ currency: "EUR", amount_minor: 5 as any }))
+    ).toBe("invalid_amount")
     expect(formatMinor({ currency: "EUR", amount_minor: "5" })).toBe("0.05")
     expect(formatMinor({ currency: "JPY", amount_minor: "5" })).toBe("5")
   })
@@ -132,55 +205,114 @@ describe("money (section 6.3)", () => {
     const m = (a: string) => ({ currency: "EUR", amount_minor: a })
     expect(changeBasisPoints(m("1000"), m("1100"))).toBe(1000)
     expect(changeBasisPoints(m("1000"), m("999"))).toBe(-10)
-    expect(code(() => changeBasisPoints(m("1"), { currency: "USD", amount_minor: "1" }))).toBe("invalid_currency")
+    expect(
+      code(() =>
+        changeBasisPoints(m("1"), { currency: "USD", amount_minor: "1" })
+      )
+    ).toBe("invalid_currency")
   })
   it("tryParseMoney and attempt return outcomes", () => {
-    expect(tryParseMoney("1.00", "EUR", dot)).toEqual({ ok: true, value: { currency: "EUR", amount_minor: "100" }, warnings: [] })
-    expect(tryParseMoney("x", "EUR", dot)).toMatchObject({ ok: false, code: "invalid_amount" })
-    expect(() => attempt(() => { throw new TypeError("boom") })).toThrow(TypeError)
+    expect(tryParseMoney("1.00", "EUR", dot)).toEqual({
+      ok: true,
+      value: { currency: "EUR", amount_minor: "100" },
+      warnings: [],
+    })
+    expect(tryParseMoney("x", "EUR", dot)).toMatchObject({
+      ok: false,
+      code: "invalid_amount",
+    })
+    expect(() =>
+      attempt(() => {
+        throw new TypeError("boom")
+      })
+    ).toThrow(TypeError)
   })
 })
 
 describe("GTIN", () => {
   it("accepts valid GTIN-8/12/13/14 and normalises to 14 digits", () => {
-    expect(validateGtin("4006381333931")).toEqual({ ok: true, gtin: "4006381333931", gtin14: "04006381333931" })
-    expect(validateGtin("96385074")).toMatchObject({ ok: true, gtin14: "00000096385074" })
-    expect(validateGtin("036000291452")).toMatchObject({ ok: true, gtin14: "00036000291452" })
-    expect(validateGtin(" 4006381-333931 ")).toMatchObject({ ok: true, gtin: "4006381333931" })
+    expect(validateGtin("4006381333931")).toEqual({
+      ok: true,
+      gtin: "4006381333931",
+      gtin14: "04006381333931",
+    })
+    expect(validateGtin("96385074")).toMatchObject({
+      ok: true,
+      gtin14: "00000096385074",
+    })
+    expect(validateGtin("036000291452")).toMatchObject({
+      ok: true,
+      gtin14: "00036000291452",
+    })
+    expect(validateGtin(" 4006381-333931 ")).toMatchObject({
+      ok: true,
+      gtin: "4006381333931",
+    })
   })
   it("rejects bad check digits, lengths, letters and all-zero codes", () => {
-    expect(validateGtin("4006381333932")).toEqual({ ok: false, reason: "check_digit" })
+    expect(validateGtin("4006381333932")).toEqual({
+      ok: false,
+      reason: "check_digit",
+    })
     expect(validateGtin("400638133393")).toMatchObject({ ok: false })
     expect(validateGtin("12345")).toEqual({ ok: false, reason: "length" })
-    expect(validateGtin("40063813339a1")).toEqual({ ok: false, reason: "format" })
+    expect(validateGtin("40063813339a1")).toEqual({
+      ok: false,
+      reason: "format",
+    })
     expect(validateGtin("0000000000000")).toEqual({ ok: false, reason: "zero" })
-    expect(validateGtin(4006381333931 as any)).toEqual({ ok: false, reason: "format" })
+    expect(validateGtin(4006381333931 as any)).toEqual({
+      ok: false,
+      reason: "format",
+    })
   })
 })
 
 describe("stock (section 6.4)", () => {
-  const map = { "auf Lager": "in_stock" as const, "Nicht lieferbar": "out_of_stock" as const }
+  const map = {
+    "auf Lager": "in_stock" as const,
+    "Nicht lieferbar": "out_of_stock" as const,
+  }
   it("maps supplier words case-insensitively", () => {
-    expect(normaliseStock("AUF  lager", "5", map)).toEqual({ stock_state: "in_stock", quantity: 5, warnings: [] })
-    expect(normaliseStock("preorder", undefined)).toEqual({ stock_state: "preorder", warnings: [] })
+    expect(normaliseStock("AUF  lager", "5", map)).toEqual({
+      stock_state: "in_stock",
+      quantity: 5,
+      warnings: [],
+    })
+    expect(normaliseStock("preorder", undefined)).toEqual({
+      stock_state: "preorder",
+      warnings: [],
+    })
   })
   it("missing state and quantity is unknown, never unlimited", () => {
-    expect(normaliseStock(undefined, undefined)).toEqual({ stock_state: "unknown", warnings: [] })
-    expect(normaliseStock("", "")).toEqual({ stock_state: "unknown", warnings: [] })
+    expect(normaliseStock(undefined, undefined)).toEqual({
+      stock_state: "unknown",
+      warnings: [],
+    })
+    expect(normaliseStock("", "")).toEqual({
+      stock_state: "unknown",
+      warnings: [],
+    })
   })
   it("derives the state from a quantity only when no state is given", () => {
     expect(normaliseStock(undefined, 3).stock_state).toBe("in_stock")
     expect(normaliseStock(null, 0).stock_state).toBe("out_of_stock")
   })
   it("unmapped words are unknown with a warning", () => {
-    expect(normaliseStock("vielleicht", 4)).toEqual({ stock_state: "unknown", quantity: 4, warnings: ["unmapped_stock_state"] })
+    expect(normaliseStock("vielleicht", 4)).toEqual({
+      stock_state: "unknown",
+      quantity: 4,
+      warnings: ["unmapped_stock_state"],
+    })
   })
   it("rejects invalid quantities and conflicting stock", () => {
     expect(Object.is(normaliseQuantity(-0), 0)).toBe(true)
     for (const q of [-1, 1.5, 1_000_001, "1.0", "-2", "abc", NaN, {}])
       expect(code(() => normaliseQuantity(q))).toBe("invalid_quantity")
     expect(normaliseQuantity(1_000_000)).toBe(1_000_000)
-    expect(code(() => normaliseStock("out_of_stock", 2))).toBe("conflicting_stock")
+    expect(code(() => normaliseStock("out_of_stock", 2))).toBe(
+      "conflicting_stock"
+    )
     expect(normaliseStock("out_of_stock", 0).quantity).toBe(0)
     expect(code(() => normaliseStock(5 as any, 1))).toBe("invalid_quantity")
   })
@@ -191,7 +323,9 @@ describe("attributes (section 6.2)", () => {
     expect(attributeKey("Farbe")).toBe("colour")
     expect(attributeKey(" Maat ")).toBe("size")
     expect(attributeKey("Bezug", { bezug: "material" })).toBe("material")
-    expect(attributeKey("Akku", { akku: "Battery Type" })).toBe("spec:battery-type")
+    expect(attributeKey("Akku", { akku: "Battery Type" })).toBe(
+      "spec:battery-type"
+    )
     expect(attributeKey("spec:already-ok")).toBe("spec:already-ok")
     expect(attributeKey("Wasserdichtigkeit")).toBe("spec:wasserdichtigkeit")
     expect(attributeKey("constructor")).toBe("spec:constructor")
@@ -226,13 +360,31 @@ describe("attributes (section 6.2)", () => {
     expect(r.warnings).toEqual(["attribute_unit_mismatch", "empty_attribute"])
   })
   it("re-normalising its own output changes nothing", () => {
-    const once = normaliseAttributes([{ name: "Länge", value: "1,25 m" }, { name: "Material", value: "Steingut" }]).attributes
-    const twice = normaliseAttributes(once.map((a) => ({ name: a.key, value: a.value, unit: a.unit, original: a.original }))).attributes
+    const once = normaliseAttributes([
+      { name: "Länge", value: "1,25 m" },
+      { name: "Material", value: "Steingut" },
+    ]).attributes
+    const twice = normaliseAttributes(
+      once.map((a) => ({
+        name: a.key,
+        value: a.value,
+        unit: a.unit,
+        original: a.original,
+      }))
+    ).attributes
     expect(twice).toEqual(once)
   })
   it("rejects malformed lists", () => {
     expect(code(() => normaliseAttributes("x" as any))).toBe("schema_invalid")
-    expect(code(() => normaliseAttributes([{ name: "a", value: 3 as any }]))).toBe("schema_invalid")
-    expect(code(() => normaliseAttributes(Array.from({ length: 101 }, () => ({ name: "a", value: "b" }))))).toBe("too_long")
+    expect(
+      code(() => normaliseAttributes([{ name: "a", value: 3 as any }]))
+    ).toBe("schema_invalid")
+    expect(
+      code(() =>
+        normaliseAttributes(
+          Array.from({ length: 101 }, () => ({ name: "a", value: "b" }))
+        )
+      )
+    ).toBe("too_long")
   })
 })

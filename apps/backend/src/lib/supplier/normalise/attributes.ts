@@ -25,24 +25,51 @@ export const ATTRIBUTE_KEYS = [
 export const MAX_ATTRIBUTES = 100
 
 const SYNONYMS: Record<string, (typeof ATTRIBUTE_KEYS)[number]> = {
-  size: "size", "größe": "size", groesse: "size", maat: "size", grootte: "size",
-  colour: "colour", color: "colour", farbe: "colour", kleur: "colour",
-  material: "material", materiaal: "material", stoff: "material",
-  weight: "weight", gewicht: "weight",
-  length: "length", "länge": "length", laenge: "length", lengte: "length",
-  width: "width", breite: "width", breedte: "width",
-  height: "height", "höhe": "height", hoehe: "height", hoogte: "height",
-  model: "model", modell: "model",
-  manufacturer: "manufacturer", hersteller: "manufacturer", fabrikant: "manufacturer",
+  size: "size",
+  größe: "size",
+  groesse: "size",
+  maat: "size",
+  grootte: "size",
+  colour: "colour",
+  color: "colour",
+  farbe: "colour",
+  kleur: "colour",
+  material: "material",
+  materiaal: "material",
+  stoff: "material",
+  weight: "weight",
+  gewicht: "weight",
+  length: "length",
+  länge: "length",
+  laenge: "length",
+  lengte: "length",
+  width: "width",
+  breite: "width",
+  breedte: "width",
+  height: "height",
+  höhe: "height",
+  hoehe: "height",
+  hoogte: "height",
+  model: "model",
+  modell: "model",
+  manufacturer: "manufacturer",
+  hersteller: "manufacturer",
+  fabrikant: "manufacturer",
 }
 
 type Unit = "g" | "mm" | "ml"
 /** Unit word → canonical unit and the factor as a power of ten (may be negative). */
 const UNITS: Record<string, { unit: Unit; exp: number }> = {
-  mg: { unit: "g", exp: -3 }, g: { unit: "g", exp: 0 }, kg: { unit: "g", exp: 3 },
-  mm: { unit: "mm", exp: 0 }, cm: { unit: "mm", exp: 1 }, dm: { unit: "mm", exp: 2 },
+  mg: { unit: "g", exp: -3 },
+  g: { unit: "g", exp: 0 },
+  kg: { unit: "g", exp: 3 },
+  mm: { unit: "mm", exp: 0 },
+  cm: { unit: "mm", exp: 1 },
+  dm: { unit: "mm", exp: 2 },
   m: { unit: "mm", exp: 3 },
-  ml: { unit: "ml", exp: 0 }, cl: { unit: "ml", exp: 1 }, dl: { unit: "ml", exp: 2 },
+  ml: { unit: "ml", exp: 0 },
+  cl: { unit: "ml", exp: 1 },
+  dl: { unit: "ml", exp: 2 },
   l: { unit: "ml", exp: 3 },
 }
 const KEY_UNIT: Partial<Record<string, Unit>> = {
@@ -74,7 +101,10 @@ export function specSlug(name: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/, "")
-  return slug || `x${createHash("sha256").update(name, "utf8").digest("hex").slice(0, 8)}`
+  return (
+    slug ||
+    `x${createHash("sha256").update(name, "utf8").digest("hex").slice(0, 8)}`
+  )
 }
 
 export function attributeKey(
@@ -91,7 +121,9 @@ export function attributeKey(
     return `spec:${specSlug(m.replace(/^spec:/, ""))}`
   }
   // Own keys only: a supplier name like "constructor" must not hit Object.prototype.
-  return Object.hasOwn(SYNONYMS, f) ? SYNONYMS[f] : `spec:${specSlug(f)}`
+  return Object.prototype.hasOwnProperty.call(SYNONYMS, f)
+    ? SYNONYMS[f]
+    : `spec:${specSlug(f)}`
 }
 
 /**
@@ -108,7 +140,9 @@ export function convertQuantity(
   )
   if (!m) return null
   const word = (m[3] ?? unitHint ?? "").toLowerCase()
-  const u = Object.hasOwn(UNITS, word) ? UNITS[word] : undefined
+  const u = Object.prototype.hasOwnProperty.call(UNITS, word)
+    ? UNITS[word]
+    : undefined
   if (!u) return null
   const frac = m[2] ?? ""
   // value = int.frac × 10^exp, kept as an integer of thousandths.
@@ -121,7 +155,10 @@ export function convertQuantity(
   }
   const whole = scaled / 1000n
   const rest = scaled % 1000n
-  const value = rest === 0n ? `${whole}` : `${whole}.${rest.toString().padStart(3, "0").replace(/0+$/, "")}`
+  const value =
+    rest === 0n
+      ? `${whole}`
+      : `${whole}.${rest.toString().padStart(3, "0").replace(/0+$/, "")}`
   return { value, unit: u.unit }
 }
 
@@ -133,7 +170,10 @@ export function normaliseAttributes(
   if (!Array.isArray(input))
     throw new NormaliseError("schema_invalid", "attributes must be a list")
   if (input.length > MAX_ATTRIBUTES)
-    throw new NormaliseError("too_long", `more than ${MAX_ATTRIBUTES} attributes`)
+    throw new NormaliseError(
+      "too_long",
+      `more than ${MAX_ATTRIBUTES} attributes`
+    )
   const out: Attribute[] = []
   const seen = new Set<string>()
   for (const raw of input) {
@@ -143,14 +183,18 @@ export function normaliseAttributes(
       typeof raw.value !== "string" ||
       (raw.unit !== undefined && typeof raw.unit !== "string")
     )
-      throw new NormaliseError("schema_invalid", "attribute needs a name and a text value")
+      throw new NormaliseError(
+        "schema_invalid",
+        "attribute needs a name and a text value"
+      )
     const name = normaliseText(raw.name, { max: 100 }).value
     const text = normaliseText(raw.value, { max: TEXT_LIMITS.attribute })
     if (!name || !text.value) {
       warnings.push("empty_attribute")
       continue
     }
-    if (text.warnings.includes("truncated")) warnings.push("attribute_truncated")
+    if (text.warnings.includes("truncated"))
+      warnings.push("attribute_truncated")
     const key = attributeKey(name, configured)
     const original = boundedOriginal(
       typeof raw.original === "string"
@@ -160,7 +204,9 @@ export function normaliseAttributes(
           : raw.value
     )
     const conv = convertQuantity(text.value, raw.unit)
-    const wantUnit = Object.hasOwn(KEY_UNIT, key) ? KEY_UNIT[key] : undefined
+    const wantUnit = Object.prototype.hasOwnProperty.call(KEY_UNIT, key)
+      ? KEY_UNIT[key]
+      : undefined
     let attr: Attribute
     if (conv && (!wantUnit || wantUnit === conv.unit)) {
       attr = { key, value: conv.value, unit: conv.unit, original }

@@ -25,8 +25,7 @@ const MAX_PASSES = 16
 
 // Characters removed everywhere: C0/C1 controls except \t and \n, zero-width
 // characters, BOM, and bidirectional controls ("trojan source" text).
-const REMOVED =
-  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩؜﻿]/g
+const REMOVED = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩؜﻿]/g
 const SPACES = /[\t   -   　]/g
 const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
@@ -35,25 +34,91 @@ const SCRIPT_STYLE = /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g
 const DECLARATION = /<[!?][^<>]*>/g
 const TAG = /<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?\/?>/g
-const ENTITY = /&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/g
+const ENTITY =
+  /&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/g
 const BLOCK_TAGS = new Set([
-  "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt",
-  "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
-  "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table",
-  "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "br",
+  "dd",
+  "div",
+  "dl",
+  "dt",
+  "figcaption",
+  "figure",
+  "footer",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "li",
+  "main",
+  "nav",
+  "ol",
+  "p",
+  "pre",
+  "section",
+  "table",
+  "tbody",
+  "td",
+  "tfoot",
+  "th",
+  "thead",
+  "tr",
+  "ul",
 ])
 const NAMED: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
-  ndash: "–", mdash: "—", hellip: "…", lsquo: "‘",
-  rsquo: "’", ldquo: "“", rdquo: "”", bdquo: "„",
-  laquo: "«", raquo: "»", euro: "€", copy: "©",
-  reg: "®", trade: "™", deg: "°", times: "×",
-  middot: "·", bull: "•", sup2: "²", sup3: "³",
-  frac12: "½", micro: "µ", auml: "ä", ouml: "ö",
-  uuml: "ü", Auml: "Ä", Ouml: "Ö", Uuml: "Ü",
-  szlig: "ß", eacute: "é", egrave: "è", euml: "ë",
-  iuml: "ï", Eacute: "É", ccedil: "ç", aacute: "á",
-  oacute: "ó", uacute: "ú", iacute: "í",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  bdquo: "„",
+  laquo: "«",
+  raquo: "»",
+  euro: "€",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  deg: "°",
+  times: "×",
+  middot: "·",
+  bull: "•",
+  sup2: "²",
+  sup3: "³",
+  frac12: "½",
+  micro: "µ",
+  auml: "ä",
+  ouml: "ö",
+  uuml: "ü",
+  Auml: "Ä",
+  Ouml: "Ö",
+  Uuml: "Ü",
+  szlig: "ß",
+  eacute: "é",
+  egrave: "è",
+  euml: "ë",
+  iuml: "ï",
+  Eacute: "É",
+  ccedil: "ç",
+  aacute: "á",
+  oacute: "ó",
+  uacute: "ú",
+  iacute: "í",
 }
 
 /** Filters a decoded character exactly like raw text (no smuggled controls). */
@@ -71,7 +136,7 @@ function decodeEntity(match: string, body: string): string {
         : parseInt(body.slice(1), 10)
     return decodedChar(cp)
   }
-  return Object.hasOwn(NAMED, body) ? NAMED[body] : match
+  return Object.prototype.hasOwnProperty.call(NAMED, body) ? NAMED[body] : match
 }
 
 function stripOnce(s: string): string {

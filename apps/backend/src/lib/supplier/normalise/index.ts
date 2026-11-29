@@ -36,7 +36,12 @@ export {
   type MoneyFormat,
   type MoneyOptions,
 } from "./money"
-export { validateGtin, gs1CheckDigit, GTIN_LENGTHS, type GtinResult } from "./gtin"
+export {
+  validateGtin,
+  gs1CheckDigit,
+  GTIN_LENGTHS,
+  type GtinResult,
+} from "./gtin"
 export {
   normaliseStock,
   normaliseQuantity,

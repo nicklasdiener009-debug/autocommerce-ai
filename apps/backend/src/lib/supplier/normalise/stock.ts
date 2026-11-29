@@ -24,7 +24,8 @@ export type NormalisedStock = {
   warnings: string[]
 }
 
-const key = (s: string) => s.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ")
+const key = (s: string) =>
+  s.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ")
 
 /** Integer 0..1,000,000 from a number or a digits-only string; absent stays absent. */
 export function normaliseQuantity(q: unknown): number | undefined {
@@ -32,7 +33,8 @@ export function normaliseQuantity(q: unknown): number | undefined {
   let n: number
   if (typeof q === "number") n = q
   else if (typeof q === "string" && /^\s*[0-9]{1,7}\s*$/.test(q)) n = Number(q)
-  else throw new NormaliseError("invalid_quantity", "quantity must be an integer")
+  else
+    throw new NormaliseError("invalid_quantity", "quantity must be an integer")
   if (!Number.isSafeInteger(n) || n < 0 || n > MAX_QUANTITY)
     throw new NormaliseError(
       "invalid_quantity",

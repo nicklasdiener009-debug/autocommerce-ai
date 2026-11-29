@@ -96,9 +96,7 @@ export function parseMoney(
       "decimal and thousands separators must differ"
     )
   const s = text.replace(/[  ]/g, " ").trim()
-  const intPart = thou
-    ? `(?:\\d{1,3}(?:${escape(thou)}\\d{3})+|\\d+)`
-    : "\\d+"
+  const intPart = thou ? `(?:\\d{1,3}(?:${escape(thou)}\\d{3})+|\\d+)` : "\\d+"
   const frac = digits > 0 ? `(?:${escape(dec)}(\\d{1,${digits}}))?` : ""
   const m = new RegExp(`^(${intPart})${frac}$`).exec(s)
   if (!m)
