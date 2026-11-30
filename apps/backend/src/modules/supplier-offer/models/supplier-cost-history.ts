@@ -22,6 +22,9 @@ const SupplierCostHistory = model
     run_id: model.text(),
     reason: model.enum(["run", "accepted"]),
   })
-  .indexes([{ on: ["offer_id", "created_at"] }, { on: ["supplier_id", "created_at"] }])
+  .indexes([
+    { on: ["offer_id", "created_at"] },
+    { on: ["supplier_id", "created_at"] },
+  ])
 
 export default SupplierCostHistory

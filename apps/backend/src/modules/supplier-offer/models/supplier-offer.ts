@@ -15,7 +15,14 @@ const SupplierOffer = model
     product_id: model.text().nullable(),
     // Stock (section 8)
     stock_state: model
-      .enum(["in_stock", "out_of_stock", "backordered", "preorder", "discontinued", "unknown"])
+      .enum([
+        "in_stock",
+        "out_of_stock",
+        "backordered",
+        "preorder",
+        "discontinued",
+        "unknown",
+      ])
       .nullable(),
     stock_quantity: model.number().nullable(),
     stock_source_updated_at: model.dateTime().nullable(),
@@ -40,7 +47,9 @@ const SupplierOffer = model
     cost_run_id: model.text().nullable(),
     previous_cost_amount_minor: model.text().nullable(),
     previous_cost_currency: model.text().nullable(),
-    cost_status: model.enum(["valid", "invalid", "missing", "stale"]).nullable(),
+    cost_status: model
+      .enum(["valid", "invalid", "missing", "stale"])
+      .nullable(),
     rrp_currency: model.text().nullable(),
     rrp_amount_minor: model.text().nullable(),
   })

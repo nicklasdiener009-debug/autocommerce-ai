@@ -41,7 +41,14 @@ import {
  */
 
 /** Minor digits per currency; anything not listed uses 2. */
-const MINOR_DIGITS: Record<string, number> = { EUR: 2, JPY: 0, KRW: 0, CHF: 2, GBP: 2, USD: 2 }
+const MINOR_DIGITS: Record<string, number> = {
+  EUR: 2,
+  JPY: 0,
+  KRW: 0,
+  CHF: 2,
+  GBP: 2,
+  USD: 2,
+}
 const AMOUNT = /^[1-9][0-9]{0,17}$/
 const CURRENCY = /^[A-Z]{3}$/
 /** Upper bound per unit in major units (contract 6.3). */
@@ -61,18 +68,28 @@ export type ValidCost = {
   source_updated_at: string | null
 }
 
-export function allowedCurrencies(supplier: Pick<SupplierSettings, "currencies">): Set<string> {
-  return new Set(["EUR", ...supplier.currencies.filter((c) => CURRENCY.test(c))])
+export function allowedCurrencies(
+  supplier: Pick<SupplierSettings, "currencies">
+): Set<string> {
+  return new Set([
+    "EUR",
+    ...supplier.currencies.filter((c) => CURRENCY.test(c)),
+  ])
 }
 
 /** Validates a money value; returns the code on failure. Pure. */
 export function checkMoney(m: unknown, allowed: Set<string>): string | null {
   if (!m || typeof m !== "object") return "invalid_amount"
   const { currency, amount_minor } = m as Money
-  if (typeof currency !== "string" || !CURRENCY.test(currency) || !allowed.has(currency)) {
+  if (
+    typeof currency !== "string" ||
+    !CURRENCY.test(currency) ||
+    !allowed.has(currency)
+  ) {
     return "invalid_currency"
   }
-  if (typeof amount_minor !== "string" || !AMOUNT.test(amount_minor)) return "invalid_amount"
+  if (typeof amount_minor !== "string" || !AMOUNT.test(amount_minor))
+    return "invalid_amount"
   const max = MAX_MAJOR * 10n ** BigInt(MINOR_DIGITS[currency] ?? 2)
   return BigInt(amount_minor) > max ? "invalid_amount" : null
 }
@@ -81,8 +98,12 @@ export function validateCost(
   supplier: Pick<SupplierSettings, "id" | "currencies">,
   obs: CostObservation
 ): { ok: true; value: ValidCost } | { ok: false; code: string } {
-  if (obs.supplier_id !== supplier.id) return { ok: false, code: "supplier_mismatch" }
-  if (typeof obs.external_variant_id !== "string" || !EXTERNAL_RECORD_ID.test(obs.external_variant_id)) {
+  if (obs.supplier_id !== supplier.id)
+    return { ok: false, code: "supplier_mismatch" }
+  if (
+    typeof obs.external_variant_id !== "string" ||
+    !EXTERNAL_RECORD_ID.test(obs.external_variant_id)
+  ) {
     return { ok: false, code: "invalid_identifier" }
   }
   const observed_at = isoOrNull(obs.observed_at)
@@ -95,7 +116,8 @@ export function validateCost(
   const allowed = allowedCurrencies(supplier)
   const bad = checkMoney(obs.cost, allowed)
   if (bad) return { ok: false, code: bad }
-  if (typeof obs.cost_includes_vat !== "boolean") return { ok: false, code: "invalid_vat_flag" }
+  if (typeof obs.cost_includes_vat !== "boolean")
+    return { ok: false, code: "invalid_vat_flag" }
   let rrp: Money | null = null
   if (obs.rrp !== undefined && obs.rrp !== null) {
     if (checkMoney(obs.rrp, allowed)) return { ok: false, code: "invalid_rrp" }
@@ -140,7 +162,11 @@ export type CostSyncService = CostSync & {
     opts: CostApplyOptions
   ): Promise<ApplyResult[]>
   /** Operator decision on an alert (admin route of AG-004-06). */
-  acknowledgeAlert(alertId: string, decision: AckDecision, actor: string): Promise<AckResult>
+  acknowledgeAlert(
+    alertId: string,
+    decision: AckDecision,
+    actor: string
+  ): Promise<AckResult>
 }
 
 type Cand = Candidate<{ obs: CostObservation; v: ValidCost }>
@@ -164,19 +190,32 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
       throw new SyncError("empty_feed", "empty price feed")
     }
     const mode = supplier.mapping.ordering
-    const threshold = BigInt(supplier.mapping.price_alert_threshold_bp ?? DEFAULT_PRICE_ALERT_THRESHOLD_BP)
+    const threshold = BigInt(
+      supplier.mapping.price_alert_threshold_bp ??
+        DEFAULT_PRICE_ALERT_THRESHOLD_BP
+    )
     const at = now()
     const results: ApplyResult[] = new Array(observations.length)
 
     const cands: Cand[] = []
     const invalidById = new Map<string, { index: number; code: string }[]>()
     observations.forEach((obs, index) => {
-      const id = typeof obs?.external_variant_id === "string" ? obs.external_variant_id : ""
+      const id =
+        typeof obs?.external_variant_id === "string"
+          ? obs.external_variant_id
+          : ""
       const valid = validateCost(supplier, obs)
       if (!valid.ok) {
         setResult(results, index, id, "rejected", valid.code)
-        if (id && EXTERNAL_RECORD_ID.test(id) && obs.supplier_id === supplierId) {
-          invalidById.set(id, [...(invalidById.get(id) ?? []), { index, code: valid.code }])
+        if (
+          id &&
+          EXTERNAL_RECORD_ID.test(id) &&
+          obs.supplier_id === supplierId
+        ) {
+          invalidById.set(id, [
+            ...(invalidById.get(id) ?? []),
+            { index, code: valid.code },
+          ])
         }
         return
       }
@@ -186,14 +225,26 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
         now: at,
       })
       if (!key.ok) return setResult(results, index, id, "rejected", key.code)
-      cands.push({ index, obs: { obs, v: valid.value }, key: key.key, payload: costPayload(valid.value) })
+      cands.push({
+        index,
+        obs: { obs, v: valid.value },
+        key: key.key,
+        payload: costPayload(valid.value),
+      })
     })
 
     if (mode === "arrival" && cands.length) {
       const newest = await deps.store.maxOrderAt(supplierId, "cost")
       const runAt = (cands[0].key as Extract<OrderKey, { kind: "time" }>).at
       if (newest && Date.parse(runAt) < Date.parse(newest)) {
-        for (const c of cands) setResult(results, c.index, c.obs.obs.external_variant_id, "stale_update", "stale_run")
+        for (const c of cands)
+          setResult(
+            results,
+            c.index,
+            c.obs.obs.external_variant_id,
+            "stale_update",
+            "stale_run"
+          )
         return results
       }
     }
@@ -202,10 +253,16 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
     // Variants that only had invalid observations still get a cost_invalid flag.
     const invalidOnly = [...invalidById.keys()].filter((id) => !groups.has(id))
     const ids = [...new Set([...groups.keys(), ...invalidOnly])]
-    const links = ids.length ? await deps.links.findVariantLinks(supplierId, ids) : []
-    const linkById = new Map(links.filter((l) => l.variant_id).map((l) => [l.external_variant_id, l]))
+    const links = ids.length
+      ? await deps.links.findVariantLinks(supplierId, ids)
+      : []
+    const linkById = new Map(
+      links.filter((l) => l.variant_id).map((l) => [l.external_variant_id, l])
+    )
     for (const id of groups.keys()) {
-      if (!linkById.has(id)) for (const c of groups.get(id)!) setResult(results, c.index, id, "not_linked")
+      if (!linkById.has(id))
+        for (const c of groups.get(id)!)
+          setResult(results, c.index, id, "not_linked")
     }
     const linkedIds = ids.filter((id) => linkById.has(id))
     const offers = linkedIds.length
@@ -219,17 +276,26 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
         )
       : []
     const offerById = new Map(offers.map((o) => [o.external_variant_id, o]))
-    const openAlerts = offers.length ? await deps.store.listOpenAlerts(offers.map((o) => o.id)) : []
+    const openAlerts = offers.length
+      ? await deps.store.listOpenAlerts(offers.map((o) => o.id))
+      : []
     const alertsByOffer = groupBy(openAlerts, (a) => a.offer_id)
 
-    type Item = { commit: OfferCommit; index: number | null; id: string; outcome: ApplyResult["outcome"]; code?: string }
+    type Item = {
+      commit: OfferCommit
+      index: number | null
+      id: string
+      outcome: ApplyResult["outcome"]
+      code?: string
+    }
     const items: Item[] = []
 
     for (const id of linkedIds) {
       const offer = offerById.get(id)
       const alerts = (offer && alertsByOffer.get(offer.id)) || []
       if (!offer) {
-        for (const c of groups.get(id) ?? []) setResult(results, c.index, id, "failed", "offer_missing")
+        for (const c of groups.get(id) ?? [])
+          setResult(results, c.index, id, "failed", "offer_missing")
         continue
       }
       if (!groups.has(id)) {
@@ -238,16 +304,29 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
         const commit = EMPTY_COMMIT()
         commit.offers.push({ id: offer.id, cost_status: "invalid" })
         if (!alerts.some((a) => a.type === "cost_invalid")) {
-          commit.alerts_create.push(flagAlert(offer, "cost_invalid", first.code, opts.run_id))
+          commit.alerts_create.push(
+            flagAlert(offer, "cost_invalid", first.code, opts.run_id)
+          )
         }
-        items.push({ commit, index: first.index, id, outcome: "rejected", code: first.code })
+        items.push({
+          commit,
+          index: first.index,
+          id,
+          outcome: "rejected",
+          code: first.code,
+        })
         continue
       }
       const sel = selectNewest(groups.get(id)!)
-      for (const c of sel.duplicates) setResult(results, c.index, id, "unchanged", "duplicate_in_batch")
-      for (const c of sel.superseded) setResult(results, c.index, id, "stale_update", "superseded_in_batch")
+      for (const c of sel.duplicates)
+        setResult(results, c.index, id, "unchanged", "duplicate_in_batch")
+      for (const c of sel.superseded)
+        setResult(results, c.index, id, "stale_update", "superseded_in_batch")
       const w = sel.winner
-      const f = freshness(mode, w.key, { sequence: offer.cost_source_sequence, at: offer.cost_order_at })
+      const f = freshness(mode, w.key, {
+        sequence: offer.cost_source_sequence,
+        at: offer.cost_order_at,
+      })
       const pendingAlert = alerts.find((a) => a.pending)
       if (f === "older") {
         setResult(results, w.index, id, "stale_update")
@@ -256,64 +335,116 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
       if (f === "equal") {
         const commit = EMPTY_COMMIT()
         commit.offers.push(touch(offer, w.obs.v))
-        const awaiting = pendingAlert && costPayload(pendingAsValid(pendingAlert.pending!)) === w.payload
+        const awaiting =
+          pendingAlert &&
+          costPayload(pendingAsValid(pendingAlert.pending!)) === w.payload
         const same = offerPayload(offer) === w.payload
         items.push({
           commit,
           index: w.index,
           id,
           outcome: awaiting ? "pending_review" : "unchanged",
-          code: awaiting ? "awaiting_review" : same ? undefined : "order_key_equal_conflict",
+          code: awaiting
+            ? "awaiting_review"
+            : same
+              ? undefined
+              : "order_key_equal_conflict",
         })
         continue
       }
-      items.push({ index: w.index, id, ...decide(offer, w, pendingAlert, threshold, opts.run_id) })
+      items.push({
+        index: w.index,
+        id,
+        ...decide(offer, w, pendingAlert, threshold, opts.run_id),
+      })
     }
 
     // Complete price snapshot: linked offers that disappeared → cost_missing.
     const missing: OfferRow[] = []
     if (opts.complete_snapshot && supplier.capabilities.prices_full_snapshot) {
       const present = new Set(
-        observations.map((o) => (typeof o?.external_variant_id === "string" ? o.external_variant_id : ""))
+        observations.map((o) =>
+          typeof o?.external_variant_id === "string"
+            ? o.external_variant_id
+            : ""
+        )
       )
       const all = await deps.store.listOffers(supplierId)
       const flagged = all.filter(
-        (o) => !present.has(o.external_variant_id) && o.cost_amount_minor !== null && o.cost_status !== "missing"
+        (o) =>
+          !present.has(o.external_variant_id) &&
+          o.cost_amount_minor !== null &&
+          o.cost_status !== "missing"
       )
-      const open = flagged.length ? await deps.store.listOpenAlerts(flagged.map((o) => o.id)) : []
+      const open = flagged.length
+        ? await deps.store.listOpenAlerts(flagged.map((o) => o.id))
+        : []
       for (const o of flagged) {
         missing.push(o)
         const commit = EMPTY_COMMIT()
-        commit.offers.push({ id: o.id, cost_status: "missing", cost_run_id: opts.run_id })
-        if (!open.some((a) => a.offer_id === o.id && a.type === "cost_missing")) {
-          commit.alerts_create.push(flagAlert(o, "cost_missing", "absent_from_snapshot", opts.run_id))
+        commit.offers.push({
+          id: o.id,
+          cost_status: "missing",
+          cost_run_id: opts.run_id,
+        })
+        if (
+          !open.some((a) => a.offer_id === o.id && a.type === "cost_missing")
+        ) {
+          commit.alerts_create.push(
+            flagAlert(o, "cost_missing", "absent_from_snapshot", opts.run_id)
+          )
         }
-        items.push({ commit, index: null, id: o.external_variant_id, outcome: "applied", code: "cost_missing" })
+        items.push({
+          commit,
+          index: null,
+          id: o.external_variant_id,
+          outcome: "applied",
+          code: "cost_missing",
+        })
       }
     }
 
-    const failed = await commitIsolated(deps.store, items.map((i) => i.commit), deps.logger)
+    const failed = await commitIsolated(
+      deps.store,
+      items.map((i) => i.commit),
+      deps.logger
+    )
     items.forEach((item, i) => {
       const r: ApplyResult = failed.has(i)
-        ? { external_variant_id: item.id, outcome: "failed", code: "offer_write_failed" }
+        ? {
+            external_variant_id: item.id,
+            outcome: "failed",
+            code: "offer_write_failed",
+          }
         : item.code
-          ? { external_variant_id: item.id, outcome: item.outcome, code: item.code }
+          ? {
+              external_variant_id: item.id,
+              outcome: item.outcome,
+              code: item.code,
+            }
           : { external_variant_id: item.id, outcome: item.outcome }
       if (item.index === null) results.push(r)
       else results[item.index] = r
     })
-    deps.logger?.info("supplier_cost_applied", { observations: observations.length, missing: missing.length, run: opts.run_id })
+    deps.logger?.info("supplier_cost_applied", {
+      observations: observations.length,
+      missing: missing.length,
+      run: opts.run_id,
+    })
     return results
   }
 
   async function markStale(supplierId: SupplierId, at: Date): Promise<number> {
     const supplier = await supplierOf(supplierId)
-    const minutes = supplier.mapping.cost_max_age_minutes ?? DEFAULT_COST_MAX_AGE_MINUTES
+    const minutes =
+      supplier.mapping.cost_max_age_minutes ?? DEFAULT_COST_MAX_AGE_MINUTES
     const before = new Date(at.getTime() - minutes * 60_000).toISOString()
-    const stale = (await deps.store.listObservedBefore(supplierId, "cost", before)).filter(
-      (o) => o.cost_status === "valid" && o.cost_observed_at !== null
-    )
-    const open = stale.length ? await deps.store.listOpenAlerts(stale.map((o) => o.id)) : []
+    const stale = (
+      await deps.store.listObservedBefore(supplierId, "cost", before)
+    ).filter((o) => o.cost_status === "valid" && o.cost_observed_at !== null)
+    const open = stale.length
+      ? await deps.store.listOpenAlerts(stale.map((o) => o.id))
+      : []
     const commits = stale.map((o) => {
       const c = EMPTY_COMMIT()
       c.offers.push({ id: o.id, cost_status: "stale" })
@@ -326,32 +457,57 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
     return stale.length - failed.size
   }
 
-  async function acknowledgeAlert(alertId: string, decision: AckDecision, actor: string): Promise<AckResult> {
+  async function acknowledgeAlert(
+    alertId: string,
+    decision: AckDecision,
+    actor: string
+  ): Promise<AckResult> {
     if (decision !== "accept" && decision !== "reject") {
-      throw new SyncError("invalid_decision", "decision must be accept or reject")
+      throw new SyncError(
+        "invalid_decision",
+        "decision must be accept or reject"
+      )
     }
     const alert = await deps.store.getAlert(alertId)
     if (!alert) throw new SyncError("alert_not_found", "price alert not found")
-    if (alert.status !== "open") throw new SyncError("alert_not_open", "price alert already acknowledged")
-    const ack = { id: alert.id, status: "acknowledged" as const, acknowledged_at: now().toISOString(), acknowledged_by: actor }
+    if (alert.status !== "open")
+      throw new SyncError("alert_not_open", "price alert already acknowledged")
+    const ack = {
+      id: alert.id,
+      status: "acknowledged" as const,
+      acknowledged_at: now().toISOString(),
+      acknowledged_by: actor,
+    }
     if (!alert.pending || decision === "reject") {
       const resolution = alert.pending ? "rejected" : "noted"
-      await deps.store.commit({ ...EMPTY_COMMIT(), alerts_update: [{ ...ack, resolution }] })
+      await deps.store.commit({
+        ...EMPTY_COMMIT(),
+        alerts_update: [{ ...ack, resolution }],
+      })
       return { alert_id: alert.id, resolution, applied: false }
     }
     const supplier = await supplierOf(alert.supplier_id)
-    const [offer] = await deps.store.listOffers(alert.supplier_id, [alert.external_variant_id])
+    const [offer] = await deps.store.listOffers(alert.supplier_id, [
+      alert.external_variant_id,
+    ])
     const p = alert.pending
-    const pendingKey: OrderKey = p.source_sequence && supplier.mapping.ordering === "source_sequence"
-      ? { kind: "sequence", sequence: p.source_sequence }
-      : { kind: "time", at: p.order_at ?? p.observed_at }
+    const pendingKey: OrderKey =
+      p.source_sequence && supplier.mapping.ordering === "source_sequence"
+        ? { kind: "sequence", sequence: p.source_sequence }
+        : { kind: "time", at: p.order_at ?? p.observed_at }
     const f = offer
-      ? freshness(supplier.mapping.ordering, pendingKey, { sequence: offer.cost_source_sequence, at: offer.cost_order_at })
+      ? freshness(supplier.mapping.ordering, pendingKey, {
+          sequence: offer.cost_source_sequence,
+          at: offer.cost_order_at,
+        })
       : "older"
     if (!offer || f === "older") {
       // Newer supplier evidence arrived after the pending change: applying
       // the pending value now would roll the cost back.
-      await deps.store.commit({ ...EMPTY_COMMIT(), alerts_update: [{ ...ack, resolution: "superseded" }] })
+      await deps.store.commit({
+        ...EMPTY_COMMIT(),
+        alerts_update: [{ ...ack, resolution: "superseded" }],
+      })
       return { alert_id: alert.id, resolution: "superseded", applied: false }
     }
     const commit = EMPTY_COMMIT()
@@ -374,7 +530,12 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
       old_amount_minor: offer.cost_amount_minor,
       new_currency: p.currency,
       new_amount_minor: p.amount_minor,
-      change_bp: bpOrNull(offer.cost_currency, offer.cost_amount_minor, p.currency, p.amount_minor),
+      change_bp: bpOrNull(
+        offer.cost_currency,
+        offer.cost_amount_minor,
+        p.currency,
+        p.amount_minor
+      ),
       cost_includes_vat: p.cost_includes_vat,
       source_updated_at: p.source_updated_at,
       source_sequence: p.source_sequence,
@@ -392,7 +553,12 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
 // ------------------------------------------------------------- decisions
 
 function costPayload(v: ValidCost): string {
-  return payloadText({ c: v.currency, a: v.amount_minor, vat: v.includes_vat, rrp: v.rrp })
+  return payloadText({
+    c: v.currency,
+    a: v.amount_minor,
+    vat: v.includes_vat,
+    rrp: v.rrp,
+  })
 }
 
 function offerPayload(o: OfferRow): string {
@@ -400,7 +566,10 @@ function offerPayload(o: OfferRow): string {
     c: o.cost_currency,
     a: o.cost_amount_minor,
     vat: o.cost_includes_vat,
-    rrp: o.rrp_currency && o.rrp_amount_minor ? { currency: o.rrp_currency, amount_minor: o.rrp_amount_minor } : null,
+    rrp:
+      o.rrp_currency && o.rrp_amount_minor
+        ? { currency: o.rrp_currency, amount_minor: o.rrp_amount_minor }
+        : null,
   })
 }
 
@@ -409,17 +578,30 @@ function pendingAsValid(p: PendingCost): ValidCost {
     currency: p.currency,
     amount_minor: p.amount_minor,
     includes_vat: p.cost_includes_vat,
-    rrp: p.rrp_currency && p.rrp_amount_minor ? { currency: p.rrp_currency, amount_minor: p.rrp_amount_minor } : null,
+    rrp:
+      p.rrp_currency && p.rrp_amount_minor
+        ? { currency: p.rrp_currency, amount_minor: p.rrp_amount_minor }
+        : null,
     observed_at: p.observed_at,
     source_updated_at: p.source_updated_at,
   }
 }
 
-function bpOrNull(oc: string | null, oa: string | null, nc: string, na: string): string | null {
+function bpOrNull(
+  oc: string | null,
+  oa: string | null,
+  nc: string,
+  na: string
+): string | null {
   return oc === nc && oa ? changeBp(oa, na) : null
 }
 
-function orderFields(key: OrderKey, obs: CostObservation, v: ValidCost, run_id: string) {
+function orderFields(
+  key: OrderKey,
+  obs: CostObservation,
+  v: ValidCost,
+  run_id: string
+) {
   const s = toStored(key)
   return {
     cost_source_sequence: obs.source_sequence ?? s.sequence,
@@ -430,15 +612,24 @@ function orderFields(key: OrderKey, obs: CostObservation, v: ValidCost, run_id: 
 }
 
 function touch(offer: OfferRow, v: ValidCost) {
-  const newer = !offer.cost_observed_at || Date.parse(v.observed_at) > Date.parse(offer.cost_observed_at)
+  const newer =
+    !offer.cost_observed_at ||
+    Date.parse(v.observed_at) > Date.parse(offer.cost_observed_at)
   return {
     id: offer.id,
-    ...(offer.cost_amount_minor !== null ? { cost_status: "valid" as const } : {}),
+    ...(offer.cost_amount_minor !== null
+      ? { cost_status: "valid" as const }
+      : {}),
     ...(newer ? { cost_observed_at: v.observed_at } : {}),
   }
 }
 
-function flagAlert(o: OfferRow, type: AlertType, code: string, run_id: string | null): AlertInput {
+function flagAlert(
+  o: OfferRow,
+  type: AlertType,
+  code: string,
+  run_id: string | null
+): AlertInput {
   return {
     supplier_id: o.supplier_id,
     offer_id: o.id,
@@ -468,7 +659,10 @@ export function decide(
   const commit = EMPTY_COMMIT()
   const order = orderFields(w.key, obs, v, run_id)
   const observed = touch(offer, v)
-  const rrp = { rrp_currency: v.rrp?.currency ?? null, rrp_amount_minor: v.rrp?.amount_minor ?? null }
+  const rrp = {
+    rrp_currency: v.rrp?.currency ?? null,
+    rrp_amount_minor: v.rrp?.amount_minor ?? null,
+  }
   const supersede = () => {
     if (pendingAlert) {
       commit.alerts_update.push({
@@ -497,16 +691,29 @@ export function decide(
     return { commit, outcome: "applied", code: "first_cost" }
   }
 
-  let suspicious: { type: AlertType; code: string; bp: string | null } | null = null
+  let suspicious: { type: AlertType; code: string; bp: string | null } | null =
+    null
   let bp: string | null = null
   if (v.currency !== offer.cost_currency) {
-    suspicious = { type: "currency_changed", code: "currency_changed", bp: null }
+    suspicious = {
+      type: "currency_changed",
+      code: "currency_changed",
+      bp: null,
+    }
   } else if (v.includes_vat !== offer.cost_includes_vat) {
-    suspicious = { type: "cost_change_over_threshold", code: "vat_basis_changed", bp: changeBp(offer.cost_amount_minor, v.amount_minor) }
+    suspicious = {
+      type: "cost_change_over_threshold",
+      code: "vat_basis_changed",
+      bp: changeBp(offer.cost_amount_minor, v.amount_minor),
+    }
   } else if (v.amount_minor !== offer.cost_amount_minor) {
     bp = changeBp(offer.cost_amount_minor, v.amount_minor)
     if (absBig(bp) > thresholdBp) {
-      suspicious = { type: "cost_change_over_threshold", code: "over_threshold", bp }
+      suspicious = {
+        type: "cost_change_over_threshold",
+        code: "over_threshold",
+        bp,
+      }
     }
   }
 
@@ -537,7 +744,8 @@ export function decide(
       code: suspicious.code,
       run_id,
     }
-    if (pendingAlert) commit.alerts_update.push({ id: pendingAlert.id, ...fields })
+    if (pendingAlert)
+      commit.alerts_update.push({ id: pendingAlert.id, ...fields })
     else
       commit.alerts_create.push({
         supplier_id: offer.supplier_id,
@@ -583,7 +791,13 @@ export function decide(
   return { commit, outcome: "applied" }
 }
 
-function history(offer: OfferRow, v: ValidCost, obs: CostObservation, bp: string | null, run_id: string) {
+function history(
+  offer: OfferRow,
+  v: ValidCost,
+  obs: CostObservation,
+  bp: string | null,
+  run_id: string
+) {
   return {
     supplier_id: offer.supplier_id,
     offer_id: offer.id,

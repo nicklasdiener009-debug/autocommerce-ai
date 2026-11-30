@@ -1,6 +1,16 @@
 import { createStockSync, targetLevel, validateStock } from "../stock"
 import { SyncError, type SupplierSettings } from "../ports"
-import { FakeInventory, FakeLinks, MemoryStore, NOW, stock, SUP, supplier, suppliers, T0 } from "./fakes"
+import {
+  FakeInventory,
+  FakeLinks,
+  MemoryStore,
+  NOW,
+  stock,
+  SUP,
+  supplier,
+  suppliers,
+  T0,
+} from "./fakes"
 
 /** Stock synchronisation (supplier-pipeline.md section 8; PROMPT-004 11.3). */
 
@@ -8,9 +18,23 @@ function setup(s: SupplierSettings = supplier()) {
   const store = new MemoryStore()
   const links = new FakeLinks()
   const inventory = new FakeInventory()
-  const sync = createStockSync({ store, links, inventory, suppliers: suppliers(s), now: () => NOW })
-  const run = (obs: ReturnType<typeof stock>[], opts: Record<string, unknown> = {}) =>
-    sync.applyStock(SUP, obs, { mode: "incremental", run_id: "ssrun_1", complete_snapshot: false, ...opts } as any)
+  const sync = createStockSync({
+    store,
+    links,
+    inventory,
+    suppliers: suppliers(s),
+    now: () => NOW,
+  })
+  const run = (
+    obs: ReturnType<typeof stock>[],
+    opts: Record<string, unknown> = {}
+  ) =>
+    sync.applyStock(SUP, obs, {
+      mode: "incremental",
+      run_id: "ssrun_1",
+      complete_snapshot: false,
+      ...opts,
+    } as any)
   return { store, links, inventory, sync, run }
 }
 
@@ -27,7 +51,12 @@ function linked(s?: SupplierSettings) {
 describe("stock rules", () => {
   it("maps states to Medusa levels", () => {
     expect(targetLevel("in_stock", 7, 3)).toBe(7)
-    for (const s of ["out_of_stock", "discontinued", "backordered", "preorder"] as const) {
+    for (const s of [
+      "out_of_stock",
+      "discontinued",
+      "backordered",
+      "preorder",
+    ] as const) {
       expect(targetLevel(s, null, 3)).toBe(0)
     }
     expect(targetLevel("unknown", null, 3)).toBeNull()
@@ -37,15 +66,42 @@ describe("stock rules", () => {
   it("validates quantities, states and conflicts", () => {
     const v = (o: object) => validateStock(SUP, stock("A", o as any))
     expect(v({ quantity: -1 })).toEqual({ ok: false, code: "invalid_quantity" })
-    expect(v({ quantity: 1.5 })).toEqual({ ok: false, code: "invalid_quantity" })
-    expect(v({ quantity: 1_000_001 })).toEqual({ ok: false, code: "invalid_quantity" })
-    expect(v({ quantity: "5" })).toEqual({ ok: false, code: "invalid_quantity" })
-    expect(v({ stock_state: "out_of_stock", quantity: 2 })).toEqual({ ok: false, code: "conflicting_stock" })
-    expect(v({ stock_state: "lots" })).toEqual({ ok: false, code: "invalid_state" })
-    expect(v({ supplier_id: "other" })).toEqual({ ok: false, code: "supplier_mismatch" })
-    expect(v({ external_variant_id: "../x" })).toEqual({ ok: false, code: "invalid_identifier" })
-    expect(v({ observed_at: "yesterday" })).toEqual({ ok: false, code: "invalid_timestamp" })
-    expect(v({ source_updated_at: "2026-11-27" })).toEqual({ ok: false, code: "invalid_timestamp" })
+    expect(v({ quantity: 1.5 })).toEqual({
+      ok: false,
+      code: "invalid_quantity",
+    })
+    expect(v({ quantity: 1_000_001 })).toEqual({
+      ok: false,
+      code: "invalid_quantity",
+    })
+    expect(v({ quantity: "5" })).toEqual({
+      ok: false,
+      code: "invalid_quantity",
+    })
+    expect(v({ stock_state: "out_of_stock", quantity: 2 })).toEqual({
+      ok: false,
+      code: "conflicting_stock",
+    })
+    expect(v({ stock_state: "lots" })).toEqual({
+      ok: false,
+      code: "invalid_state",
+    })
+    expect(v({ supplier_id: "other" })).toEqual({
+      ok: false,
+      code: "supplier_mismatch",
+    })
+    expect(v({ external_variant_id: "../x" })).toEqual({
+      ok: false,
+      code: "invalid_identifier",
+    })
+    expect(v({ observed_at: "yesterday" })).toEqual({
+      ok: false,
+      code: "invalid_timestamp",
+    })
+    expect(v({ source_updated_at: "2026-11-27" })).toEqual({
+      ok: false,
+      code: "invalid_timestamp",
+    })
     const unknown = v({ quantity: undefined })
     expect(unknown.ok && unknown.value.state).toBe("unknown")
     const zero = v({ stock_state: "out_of_stock", quantity: 0 })
@@ -68,9 +124,19 @@ describe("applyStock", () => {
       { external_variant_id: "C", outcome: "applied" },
       { external_variant_id: "X", outcome: "not_linked" },
     ])
-    expect([t.inventory.level("var_A"), t.inventory.level("var_B"), t.inventory.level("var_C")]).toEqual([7, 0, 0])
+    expect([
+      t.inventory.level("var_A"),
+      t.inventory.level("var_B"),
+      t.inventory.level("var_C"),
+    ]).toEqual([7, 0, 0])
     const [a] = await t.store.listOffers(SUP, ["A"])
-    expect(a).toMatchObject({ stock_state: "in_stock", stock_quantity: 7, stock_source_sequence: "1", stock_run_id: "ssrun_1", variant_id: "var_A" })
+    expect(a).toMatchObject({
+      stock_state: "in_stock",
+      stock_quantity: 7,
+      stock_source_sequence: "1",
+      stock_run_id: "ssrun_1",
+      variant_id: "var_A",
+    })
     expect(await t.store.listOffers(SUP, ["X"])).toEqual([])
   })
 
@@ -87,15 +153,21 @@ describe("applyStock", () => {
     expect(t.inventory.level("var_A")).toBe(3)
     expect(t.inventory.level("var_B")).toBe(3)
     expect(t.inventory.level("var_N")).toBe(0)
-    expect(t.inventory.writes.flat()).toEqual([{ inventory_item_id: "item_var_N", quantity: 0, create: true }])
-    expect((await t.store.listOffers(SUP, ["B"]))[0].stock_state).toBe("unknown")
+    expect(t.inventory.writes.flat()).toEqual([
+      { inventory_item_id: "item_var_N", quantity: 0, create: true },
+    ])
+    expect((await t.store.listOffers(SUP, ["B"]))[0].stock_state).toBe(
+      "unknown"
+    )
   })
 
   it("writes every inventory item of a variant and backorder states as 0", async () => {
     const t = setup()
     t.links.add("K")
     t.inventory.add("var_K", { level: 9, items: ["i1", "i2"] })
-    await t.run([stock("K", { stock_state: "backordered", quantity: undefined })])
+    await t.run([
+      stock("K", { stock_state: "backordered", quantity: undefined }),
+    ])
     expect(t.inventory.levels.get("i1")).toBe(0)
     expect(t.inventory.levels.get("i2")).toBe(0)
   })
@@ -135,65 +207,164 @@ describe("applyStock", () => {
   it("orders by source sequence: older is stale, equal is a no-op, numeric comparison", async () => {
     const t = linked()
     await t.run([stock("A", { quantity: 9, source_sequence: "9" })])
-    expect(await t.run([stock("A", { quantity: 1, source_sequence: "8" })])).toEqual([
-      { external_variant_id: "A", outcome: "stale_update" },
-    ])
-    expect(await t.run([stock("A", { quantity: 9, source_sequence: "9" })])).toEqual([
-      { external_variant_id: "A", outcome: "unchanged" },
-    ])
-    expect(await t.run([stock("A", { quantity: 2, source_sequence: "9" })])).toEqual([
-      { external_variant_id: "A", outcome: "unchanged", code: "order_key_equal_conflict" },
+    expect(
+      await t.run([stock("A", { quantity: 1, source_sequence: "8" })])
+    ).toEqual([{ external_variant_id: "A", outcome: "stale_update" }])
+    expect(
+      await t.run([stock("A", { quantity: 9, source_sequence: "9" })])
+    ).toEqual([{ external_variant_id: "A", outcome: "unchanged" }])
+    expect(
+      await t.run([stock("A", { quantity: 2, source_sequence: "9" })])
+    ).toEqual([
+      {
+        external_variant_id: "A",
+        outcome: "unchanged",
+        code: "order_key_equal_conflict",
+      },
     ])
     expect(t.inventory.level("var_A")).toBe(9)
-    expect(await t.run([stock("A", { quantity: 10, source_sequence: "10" })])).toEqual([
-      { external_variant_id: "A", outcome: "applied" },
-    ])
+    expect(
+      await t.run([stock("A", { quantity: 10, source_sequence: "10" })])
+    ).toEqual([{ external_variant_id: "A", outcome: "applied" }])
     expect(t.inventory.level("var_A")).toBe(10)
   })
 
   it("requires the ordering key of the configured mode", async () => {
     const seqMode = linked()
-    expect((await seqMode.run([stock("A", { source_sequence: undefined })]))[0]).toMatchObject({ code: "ordering_key_missing" })
-    expect((await seqMode.run([stock("A", { source_sequence: "a b" })]))[0]).toMatchObject({ code: "invalid_sequence" })
+    expect(
+      (await seqMode.run([stock("A", { source_sequence: undefined })]))[0]
+    ).toMatchObject({ code: "ordering_key_missing" })
+    expect(
+      (await seqMode.run([stock("A", { source_sequence: "a b" })]))[0]
+    ).toMatchObject({ code: "invalid_sequence" })
 
     const ts = linked(supplier({ ordering: "source_timestamp" }))
-    expect((await ts.run([stock("A")]))[0]).toMatchObject({ outcome: "rejected", code: "ordering_key_missing" })
-    expect((await ts.run([stock("A", { source_updated_at: "2027-01-01T00:00:00Z" })]))[0]).toMatchObject({ code: "timestamp_in_future" })
-    await ts.run([stock("A", { quantity: 4, source_updated_at: "2026-11-27T09:00:00Z" })])
-    expect((await ts.run([stock("A", { quantity: 1, source_updated_at: "2026-11-27T08:00:00+00:00" })]))[0].outcome).toBe("stale_update")
+    expect((await ts.run([stock("A")]))[0]).toMatchObject({
+      outcome: "rejected",
+      code: "ordering_key_missing",
+    })
+    expect(
+      (
+        await ts.run([
+          stock("A", { source_updated_at: "2027-01-01T00:00:00Z" }),
+        ])
+      )[0]
+    ).toMatchObject({ code: "timestamp_in_future" })
+    await ts.run([
+      stock("A", { quantity: 4, source_updated_at: "2026-11-27T09:00:00Z" }),
+    ])
+    expect(
+      (
+        await ts.run([
+          stock("A", {
+            quantity: 1,
+            source_updated_at: "2026-11-27T08:00:00+00:00",
+          }),
+        ])
+      )[0].outcome
+    ).toBe("stale_update")
     expect(ts.inventory.level("var_A")).toBe(4)
 
     const feed = linked(supplier({ ordering: "feed_timestamp" }))
-    expect((await feed.run([stock("A")]))[0]).toMatchObject({ code: "ordering_key_missing" })
-    expect((await feed.run([stock("A", { quantity: 8 })], { feed_generated_at: "2026-11-27T09:00:00Z" }))[0].outcome).toBe("applied")
-    expect((await feed.run([stock("A", { quantity: 1 })], { feed_generated_at: "2026-11-27T08:00:00Z" }))[0].outcome).toBe("stale_update")
-    expect((await feed.run([stock("A")], { feed_generated_at: "not a time" }))[0]).toMatchObject({ code: "invalid_timestamp" })
+    expect((await feed.run([stock("A")]))[0]).toMatchObject({
+      code: "ordering_key_missing",
+    })
+    expect(
+      (
+        await feed.run([stock("A", { quantity: 8 })], {
+          feed_generated_at: "2026-11-27T09:00:00Z",
+        })
+      )[0].outcome
+    ).toBe("applied")
+    expect(
+      (
+        await feed.run([stock("A", { quantity: 1 })], {
+          feed_generated_at: "2026-11-27T08:00:00Z",
+        })
+      )[0].outcome
+    ).toBe("stale_update")
+    expect(
+      (await feed.run([stock("A")], { feed_generated_at: "not a time" }))[0]
+    ).toMatchObject({ code: "invalid_timestamp" })
   })
 
   it("keeps the newest known level when a newer unknown arrives first (out of order)", async () => {
     const inOrder = linked()
-    await inOrder.run([stock("A", { quantity: 0, stock_state: "out_of_stock", source_sequence: "1" })])
-    await inOrder.run([stock("A", { stock_state: "unknown", quantity: undefined, source_sequence: "2" })])
+    await inOrder.run([
+      stock("A", {
+        quantity: 0,
+        stock_state: "out_of_stock",
+        source_sequence: "1",
+      }),
+    ])
+    await inOrder.run([
+      stock("A", {
+        stock_state: "unknown",
+        quantity: undefined,
+        source_sequence: "2",
+      }),
+    ])
     const outOfOrder = linked()
-    await outOfOrder.run([stock("A", { stock_state: "unknown", quantity: undefined, source_sequence: "2" })])
-    const r = await outOfOrder.run([stock("A", { quantity: 0, stock_state: "out_of_stock", source_sequence: "1" })])
-    expect(r).toEqual([{ external_variant_id: "A", outcome: "applied", code: "level_from_older_state" }])
+    await outOfOrder.run([
+      stock("A", {
+        stock_state: "unknown",
+        quantity: undefined,
+        source_sequence: "2",
+      }),
+    ])
+    const r = await outOfOrder.run([
+      stock("A", {
+        quantity: 0,
+        stock_state: "out_of_stock",
+        source_sequence: "1",
+      }),
+    ])
+    expect(r).toEqual([
+      {
+        external_variant_id: "A",
+        outcome: "applied",
+        code: "level_from_older_state",
+      },
+    ])
     for (const t of [inOrder, outOfOrder]) {
       expect(t.inventory.level("var_A")).toBe(0)
-      expect((await t.store.listOffers(SUP, ["A"]))[0]).toMatchObject({ stock_state: "unknown", stock_source_sequence: "2", stock_level_sequence: "1" })
+      expect((await t.store.listOffers(SUP, ["A"]))[0]).toMatchObject({
+        stock_state: "unknown",
+        stock_source_sequence: "2",
+        stock_level_sequence: "1",
+      })
     }
     // Older than both pieces of evidence: stale.
-    expect((await outOfOrder.run([stock("A", { quantity: 9, source_sequence: "0" })]))[0].outcome).toBe("stale_update")
+    expect(
+      (
+        await outOfOrder.run([
+          stock("A", { quantity: 9, source_sequence: "0" }),
+        ])
+      )[0].outcome
+    ).toBe("stale_update")
   })
 
   it("arrival ordering rejects a run older than the newest applied run", async () => {
     const t = linked(supplier({ ordering: "arrival" }))
-    await t.run([stock("A", { quantity: 6 })], { run_started_at: "2026-11-27T11:00:00Z" })
-    const r = await t.run([stock("A", { quantity: 1 }), stock("B", { quantity: 1 })], { run_started_at: "2026-11-27T10:00:00Z" })
+    await t.run([stock("A", { quantity: 6 })], {
+      run_started_at: "2026-11-27T11:00:00Z",
+    })
+    const r = await t.run(
+      [stock("A", { quantity: 1 }), stock("B", { quantity: 1 })],
+      { run_started_at: "2026-11-27T10:00:00Z" }
+    )
     expect(r.map((x) => x.code)).toEqual(["stale_run", "stale_run"])
-    expect([t.inventory.level("var_A"), t.inventory.level("var_B")]).toEqual([6, 3])
+    expect([t.inventory.level("var_A"), t.inventory.level("var_B")]).toEqual([
+      6, 3,
+    ])
     // Without a run start, observed_at is the arrival time.
-    expect((await t.run([stock("B", { quantity: 2, observed_at: "2026-11-27T11:30:00Z" })]))[0].outcome).toBe("applied")
+    expect(
+      (
+        await t.run([
+          stock("B", { quantity: 2, observed_at: "2026-11-27T11:30:00Z" }),
+        ])
+      )[0].outcome
+    ).toBe("applied")
   })
 
   it("picks the newest observation per variant in one batch, whatever the feed order", async () => {
@@ -216,19 +387,36 @@ describe("applyStock", () => {
   it("fails an empty feed unless the supplier declares it valid; refuses unsafe reconciliation", async () => {
     const t = linked()
     await expect(t.run([])).rejects.toMatchObject({ code: "empty_feed" })
-    await expect(t.run([stock("A")], { mode: "full_reconciliation", complete_snapshot: true })).rejects.toMatchObject({
+    await expect(
+      t.run([stock("A")], {
+        mode: "full_reconciliation",
+        complete_snapshot: true,
+      })
+    ).rejects.toMatchObject({
       code: "full_reconciliation_not_allowed",
     })
     const full = linked(supplier({}, { stock_full_snapshot: true }))
-    await expect(full.run([stock("A")], { mode: "full_reconciliation", complete_snapshot: false })).rejects.toBeInstanceOf(SyncError)
-    expect(full.inventory.writes).toEqual([])
-    expect(await linked(supplier({ empty_feed_valid: true })).run([])).toEqual([])
     await expect(
-      createStockSync({ store: new MemoryStore(), links: new FakeLinks(), inventory: new FakeInventory(), suppliers: suppliers(null) }).applyStock(
-        SUP,
-        [stock("A")],
-        { mode: "incremental", run_id: "r", complete_snapshot: false }
-      )
+      full.run([stock("A")], {
+        mode: "full_reconciliation",
+        complete_snapshot: false,
+      })
+    ).rejects.toBeInstanceOf(SyncError)
+    expect(full.inventory.writes).toEqual([])
+    expect(await linked(supplier({ empty_feed_valid: true })).run([])).toEqual(
+      []
+    )
+    await expect(
+      createStockSync({
+        store: new MemoryStore(),
+        links: new FakeLinks(),
+        inventory: new FakeInventory(),
+        suppliers: suppliers(null),
+      }).applyStock(SUP, [stock("A")], {
+        mode: "incremental",
+        run_id: "r",
+        complete_snapshot: false,
+      })
     ).rejects.toMatchObject({ code: "supplier_not_found" })
   })
 
@@ -242,61 +430,108 @@ describe("applyStock", () => {
     })
     expect(r).toEqual([
       { external_variant_id: "A", outcome: "unchanged" },
-      { external_variant_id: "B", outcome: "applied", code: "absent_from_snapshot" },
+      {
+        external_variant_id: "B",
+        outcome: "applied",
+        code: "absent_from_snapshot",
+      },
     ])
-    expect((await t.store.listOffers(SUP, ["B"]))[0]).toMatchObject({ stock_state: "unknown", stock_quantity: null })
+    expect((await t.store.listOffers(SUP, ["B"]))[0]).toMatchObject({
+      stock_state: "unknown",
+      stock_quantity: null,
+    })
     expect(t.inventory.level("var_B")).toBe(6)
     // A second identical reconciliation does not repeat the change.
-    const again = await t.run([stock("A", { quantity: 4, source_sequence: "2" })], { mode: "full_reconciliation", complete_snapshot: true })
+    const again = await t.run(
+      [stock("A", { quantity: 4, source_sequence: "2" })],
+      { mode: "full_reconciliation", complete_snapshot: true }
+    )
     expect(again).toEqual([{ external_variant_id: "A", outcome: "unchanged" }])
   })
 
   it("isolates a failing inventory write and retries it on the next run", async () => {
     const t = linked()
     t.inventory.failItems.add("item_var_B")
-    const r = await t.run([stock("A", { quantity: 8 }), stock("B", { quantity: 8 })])
+    const r = await t.run([
+      stock("A", { quantity: 8 }),
+      stock("B", { quantity: 8 }),
+    ])
     expect(r).toEqual([
       { external_variant_id: "A", outcome: "applied" },
-      { external_variant_id: "B", outcome: "failed", code: "inventory_write_failed" },
+      {
+        external_variant_id: "B",
+        outcome: "failed",
+        code: "inventory_write_failed",
+      },
     ])
     expect(t.inventory.level("var_B")).toBe(3)
-    expect((await t.store.listOffers(SUP, ["B"]))[0].stock_source_sequence).toBeNull()
+    expect(
+      (await t.store.listOffers(SUP, ["B"]))[0].stock_source_sequence
+    ).toBeNull()
     t.inventory.failItems.clear()
-    expect((await t.run([stock("B", { quantity: 8 })]))[0].outcome).toBe("applied")
+    expect((await t.run([stock("B", { quantity: 8 })]))[0].outcome).toBe(
+      "applied"
+    )
     expect(t.inventory.level("var_B")).toBe(8)
   })
 
   it("reports a failed offer write; the next run re-applies idempotently", async () => {
     const t = linked()
     t.store.failCommitFor.add("A")
-    const r = await t.run([stock("A", { quantity: 8 }), stock("B", { quantity: 2 })])
+    const r = await t.run([
+      stock("A", { quantity: 8 }),
+      stock("B", { quantity: 2 }),
+    ])
     expect(r.map((x) => x.outcome)).toEqual(["failed", "applied"])
     expect(r[0].code).toBe("offer_write_failed")
     t.store.failCommitFor.clear()
-    expect((await t.run([stock("A", { quantity: 8 })]))[0].outcome).toBe("applied")
+    expect((await t.run([stock("A", { quantity: 8 })]))[0].outcome).toBe(
+      "applied"
+    )
     expect(t.inventory.level("var_A")).toBe(8)
   })
 
   it("reports unchanged when a newer observation changes nothing", async () => {
     const t = linked()
     await t.run([stock("A", { quantity: 3 })])
-    const r = await t.run([stock("A", { quantity: 3, source_sequence: "2", observed_at: "2026-11-27T11:00:00Z" })])
+    const r = await t.run([
+      stock("A", {
+        quantity: 3,
+        source_sequence: "2",
+        observed_at: "2026-11-27T11:00:00Z",
+      }),
+    ])
     expect(r).toEqual([{ external_variant_id: "A", outcome: "unchanged" }])
-    expect((await t.store.listOffers(SUP, ["A"]))[0].stock_observed_at).toBe("2026-11-27T11:00:00.000Z")
+    expect((await t.store.listOffers(SUP, ["A"]))[0].stock_observed_at).toBe(
+      "2026-11-27T11:00:00.000Z"
+    )
   })
 })
 
 describe("markStale", () => {
   it("flags offers without fresh data and leaves levels and state unchanged", async () => {
     const t = linked(supplier({ stock_max_age_minutes: 60 }))
-    await t.run([stock("A", { quantity: 4 }), stock("B", { quantity: 2, observed_at: "2026-11-27T11:30:00Z" })])
+    await t.run([
+      stock("A", { quantity: 4 }),
+      stock("B", { quantity: 2, observed_at: "2026-11-27T11:30:00Z" }),
+    ])
     expect(await t.sync.markStale(SUP, NOW)).toBe(1)
     const [a] = await t.store.listOffers(SUP, ["A"])
-    expect(a).toMatchObject({ stock_stale: true, stock_state: "in_stock", stock_quantity: 4 })
+    expect(a).toMatchObject({
+      stock_stale: true,
+      stock_state: "in_stock",
+      stock_quantity: 4,
+    })
     expect(t.inventory.level("var_A")).toBe(4)
     expect(await t.sync.markStale(SUP, NOW)).toBe(0)
     // Fresh evidence clears the flag.
-    await t.run([stock("A", { quantity: 4, source_sequence: "2", observed_at: "2026-11-27T11:59:00Z" })])
+    await t.run([
+      stock("A", {
+        quantity: 4,
+        source_sequence: "2",
+        observed_at: "2026-11-27T11:59:00Z",
+      }),
+    ])
     expect((await t.store.listOffers(SUP, ["A"]))[0].stock_stale).toBe(false)
   })
 
@@ -304,7 +539,11 @@ describe("markStale", () => {
     const t = linked()
     await t.run([stock("A", { observed_at: T0 })])
     expect(await t.sync.markStale(SUP, NOW)).toBe(0)
-    expect(await t.sync.markStale(SUP, new Date("2026-11-28T10:00:01Z"))).toBe(1)
-    await expect(t.sync.markStale("nobody", NOW)).rejects.toMatchObject({ code: "supplier_not_found" })
+    expect(await t.sync.markStale(SUP, new Date("2026-11-28T10:00:01Z"))).toBe(
+      1
+    )
+    await expect(t.sync.markStale("nobody", NOW)).rejects.toMatchObject({
+      code: "supplier_not_found",
+    })
   })
 })

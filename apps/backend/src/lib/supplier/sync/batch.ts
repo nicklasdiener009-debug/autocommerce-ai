@@ -1,5 +1,11 @@
 import type { ApplyResult, OrderingMode, SafeLogger } from "../contract"
-import { compareKeys, orderKey, stableText, type OrderKey, type RunOrderContext } from "./ordering"
+import {
+  compareKeys,
+  orderKey,
+  stableText,
+  type OrderKey,
+  type RunOrderContext,
+} from "./ordering"
 import type { OfferCommit, OfferStore } from "./ports"
 
 /**
@@ -29,7 +35,11 @@ export function selectNewest<T>(cands: Candidate<T>[]): Selection<T> {
   const sorted = [...cands].sort((a, b) => {
     const c = compareKeys(b.key, a.key)
     if (c !== 0) return c
-    return a.payload === b.payload ? a.index - b.index : a.payload < b.payload ? 1 : -1
+    return a.payload === b.payload
+      ? a.index - b.index
+      : a.payload < b.payload
+        ? 1
+        : -1
   })
   const [winner, ...rest] = sorted
   const duplicates: Candidate<T>[] = []
@@ -44,7 +54,10 @@ export function selectNewest<T>(cands: Candidate<T>[]): Selection<T> {
   return { winner, duplicates, superseded }
 }
 
-export function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
+export function groupBy<T>(
+  items: T[],
+  key: (t: T) => string
+): Map<string, T[]> {
   const m = new Map<string, T[]>()
   for (const t of items) {
     const k = key(t)
@@ -57,7 +70,11 @@ export function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> 
 
 export function keyFor(
   mode: OrderingMode,
-  obs: { source_sequence?: string; source_updated_at?: string; observed_at: string },
+  obs: {
+    source_sequence?: string
+    source_updated_at?: string
+    observed_at: string
+  },
   run: Omit<RunOrderContext, "observed_at">
 ) {
   return orderKey(mode, obs, { ...run, observed_at: obs.observed_at })
@@ -82,18 +99,29 @@ export async function commitIsolated(
 ): Promise<Set<number>> {
   const failed = new Set<number>()
   const nonEmpty = items.filter(
-    (c) => c.offers.length || c.history.length || c.alerts_create.length || c.alerts_update.length
+    (c) =>
+      c.offers.length ||
+      c.history.length ||
+      c.alerts_create.length ||
+      c.alerts_update.length
   )
   if (!nonEmpty.length) return failed
   try {
     await store.commit(merge(nonEmpty))
     return failed
   } catch {
-    logger?.warn("supplier_offer_batch_commit_failed", { items: nonEmpty.length })
+    logger?.warn("supplier_offer_batch_commit_failed", {
+      items: nonEmpty.length,
+    })
   }
   for (let i = 0; i < items.length; i++) {
     const c = items[i]
-    if (!(c.offers.length || c.history.length || c.alerts_create.length || c.alerts_update.length)) {
+    if (!(
+      c.offers.length ||
+      c.history.length ||
+      c.alerts_create.length ||
+      c.alerts_update.length
+    )) {
       continue
     }
     try {
@@ -127,5 +155,7 @@ export function setResult(
   outcome: ApplyResult["outcome"],
   code?: string
 ) {
-  results[index] = code ? { external_variant_id, outcome, code } : { external_variant_id, outcome }
+  results[index] = code
+    ? { external_variant_id, outcome, code }
+    : { external_variant_id, outcome }
 }

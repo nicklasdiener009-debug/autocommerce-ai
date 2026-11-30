@@ -44,9 +44,14 @@ const OFFER_DATES = [
 ] as const
 
 const iso = (v: unknown): string | null =>
-  v === null || v === undefined ? null : new Date(v as string | Date).toISOString()
+  v === null || v === undefined
+    ? null
+    : new Date(v as string | Date).toISOString()
 
-function toDates<T extends Record<string, unknown>>(row: T, keys: readonly string[]): T {
+function toDates<T extends Record<string, unknown>>(
+  row: T,
+  keys: readonly string[]
+): T {
   const out: Record<string, unknown> = { ...row }
   for (const k of keys) {
     if (typeof out[k] === "string") out[k] = new Date(out[k] as string)
@@ -57,7 +62,10 @@ function toDates<T extends Record<string, unknown>>(row: T, keys: readonly strin
 export function offerFromDb(r: any): OfferRow {
   const o = { ...r } as any
   for (const k of OFFER_DATES) o[k] = iso(r[k])
-  o.stock_quantity = r.stock_quantity === null || r.stock_quantity === undefined ? null : Number(r.stock_quantity)
+  o.stock_quantity =
+    r.stock_quantity === null || r.stock_quantity === undefined
+      ? null
+      : Number(r.stock_quantity)
   o.stock_stale = Boolean(r.stock_stale)
   delete o.created_at
   delete o.updated_at
@@ -77,7 +85,9 @@ function alertFromDb(r: any): AlertRow {
 const isUniqueViolation = (e: unknown) =>
   /unique|duplicate|already exists/i.test(String((e as Error)?.message ?? e))
 
-export function offerStoreFromModule(svc: SupplierOfferModuleService): OfferStore {
+export function offerStoreFromModule(
+  svc: SupplierOfferModuleService
+): OfferStore {
   const all = { take: null } as any
   return {
     async listOffers(supplierId, ids) {
@@ -89,7 +99,8 @@ export function offerStoreFromModule(svc: SupplierOfferModuleService): OfferStor
       return (await svc.listSupplierOffers(filter, all)).map(offerFromDb)
     },
     async listObservedBefore(supplierId, domain, before) {
-      const field = domain === "stock" ? "stock_observed_at" : "cost_observed_at"
+      const field =
+        domain === "stock" ? "stock_observed_at" : "cost_observed_at"
       const rows = await svc.listSupplierOffers(
         { supplier_id: supplierId, [field]: { $lt: new Date(before) } } as any,
         all
@@ -109,14 +120,21 @@ export function offerStoreFromModule(svc: SupplierOfferModuleService): OfferStor
       const supplierId = identities[0].supplier_id
       const ids = identities.map((i) => i.external_variant_id)
       const existing = new Map(
-        (await svc.listSupplierOffers({ supplier_id: supplierId, external_variant_id: ids } as any, all)).map(
-          (o: any) => [o.external_variant_id, o]
-        )
+        (
+          await svc.listSupplierOffers(
+            { supplier_id: supplierId, external_variant_id: ids } as any,
+            all
+          )
+        ).map((o: any) => [o.external_variant_id, o])
       )
-      const missing = identities.filter((i) => !existing.has(i.external_variant_id))
+      const missing = identities.filter(
+        (i) => !existing.has(i.external_variant_id)
+      )
       const relinked = identities.filter((i) => {
         const o: any = existing.get(i.external_variant_id)
-        return o && (o.variant_id !== i.variant_id || o.product_id !== i.product_id)
+        return (
+          o && (o.variant_id !== i.variant_id || o.product_id !== i.product_id)
+        )
       })
       for (const i of missing) {
         try {
@@ -136,15 +154,26 @@ export function offerStoreFromModule(svc: SupplierOfferModuleService): OfferStor
         )
       }
       return (
-        await svc.listSupplierOffers({ supplier_id: supplierId, external_variant_id: ids } as any, all)
+        await svc.listSupplierOffers(
+          { supplier_id: supplierId, external_variant_id: ids } as any,
+          all
+        )
       ).map(offerFromDb)
     },
     async listOpenAlerts(offerIds) {
       if (!offerIds.length) return []
-      return (await svc.listSupplierPriceAlerts({ offer_id: offerIds, status: "open" } as any, all)).map(alertFromDb)
+      return (
+        await svc.listSupplierPriceAlerts(
+          { offer_id: offerIds, status: "open" } as any,
+          all
+        )
+      ).map(alertFromDb)
     },
     async getAlert(id) {
-      const [row] = await svc.listSupplierPriceAlerts({ id } as any, { take: 1 } as any)
+      const [row] = await svc.listSupplierPriceAlerts(
+        { id } as any,
+        { take: 1 } as any
+      )
       return row ? alertFromDb(row) : null
     },
     async commit(c) {
@@ -152,14 +181,18 @@ export function offerStoreFromModule(svc: SupplierOfferModuleService): OfferStor
         offers: c.offers.map((o) => toDates(o, OFFER_DATES)),
         history: c.history.map((h) => toDates(h, ["source_updated_at"])),
         alerts_create: c.alerts_create as any,
-        alerts_update: c.alerts_update.map((a) => toDates(a, ["acknowledged_at"])),
+        alerts_update: c.alerts_update.map((a) =>
+          toDates(a, ["acknowledged_at"])
+        ),
       })
     },
   }
 }
 
 /** Name of the stock location the catalogue importer uses (one source of truth). */
-export function stockLocationName(env: NodeJS.ProcessEnv = process.env): string {
+export function stockLocationName(
+  env: NodeJS.ProcessEnv = process.env
+): string {
   return env.CATALOGUE_IMPORT_STOCK_LOCATION || DEFAULT_TARGETS.stockLocation
 }
 
@@ -170,17 +203,28 @@ export async function resolveStockLocationId(
   const [location] = await container
     .resolve(Modules.STOCK_LOCATION)
     .listStockLocations({ name: stockLocationName(env) })
-  if (!location) throw new SyncError("stock_location_missing", "import stock location not found")
+  if (!location)
+    throw new SyncError(
+      "stock_location_missing",
+      "import stock location not found"
+    )
   return location.id
 }
 
-export function medusaInventory(container: MedusaContainer, locationId: string): InventoryPort {
+export function medusaInventory(
+  container: MedusaContainer,
+  locationId: string
+): InventoryPort {
   return {
     async loadVariants(variantIds) {
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
       const { data } = await query.graph({
         entity: "product_variant",
-        fields: ["id", "product.external_id", "inventory_items.inventory_item_id"],
+        fields: [
+          "id",
+          "product.external_id",
+          "inventory_items.inventory_item_id",
+        ],
         filters: { id: variantIds },
       })
       const itemIds = (data as any[]).flatMap((v) =>
@@ -189,9 +233,14 @@ export function medusaInventory(container: MedusaContainer, locationId: string):
       const levels = itemIds.length
         ? await container
             .resolve(Modules.INVENTORY)
-            .listInventoryLevels({ inventory_item_id: itemIds, location_id: locationId }, { take: null })
+            .listInventoryLevels(
+              { inventory_item_id: itemIds, location_id: locationId },
+              { take: null }
+            )
         : []
-      const have = new Map(levels.map((l) => [l.inventory_item_id, Number(l.stocked_quantity)]))
+      const have = new Map(
+        levels.map((l) => [l.inventory_item_id, Number(l.stocked_quantity)])
+      )
       const out = new Map<string, InventoryVariant>()
       for (const v of data as any[]) {
         out.set(v.id, {
@@ -199,7 +248,9 @@ export function medusaInventory(container: MedusaContainer, locationId: string):
           product_external_id: v.product?.external_id ?? null,
           items: (v.inventory_items ?? []).map((i: any) => ({
             inventory_item_id: i.inventory_item_id,
-            level: have.has(i.inventory_item_id) ? have.get(i.inventory_item_id)! : null,
+            level: have.has(i.inventory_item_id)
+              ? have.get(i.inventory_item_id)!
+              : null,
           })),
         })
       }
@@ -239,13 +290,16 @@ export const SUPPLIER_REGISTRY_MODULE = "supplier"
 export const SUPPLIER_CATALOGUE_MODULE = "supplier_catalogue"
 
 /** The registry's `getSupplier`, with "not found" as null. */
-export function supplierLookupFrom(registry: { getSupplier(id: string): Promise<any> }): SupplierLookup {
+export function supplierLookupFrom(registry: {
+  getSupplier(id: string): Promise<any>
+}): SupplierLookup {
   return {
     async getSupplier(id) {
       try {
         return (await registry.getSupplier(id)) ?? null
       } catch (e) {
-        if ((e as MedusaError)?.type === MedusaError.Types.NOT_FOUND) return null
+        if ((e as MedusaError)?.type === MedusaError.Types.NOT_FOUND)
+          return null
         throw e
       }
     },
@@ -264,12 +318,23 @@ export type SupplierSyncServices = {
  */
 export async function supplierSyncServices(
   container: MedusaContainer,
-  overrides: { suppliers?: SupplierLookup; links?: VariantLinkLookup; logger?: SafeLogger } = {}
+  overrides: {
+    suppliers?: SupplierLookup
+    links?: VariantLinkLookup
+    logger?: SafeLogger
+  } = {}
 ): Promise<SupplierSyncServices> {
   const store = offerStoreFromModule(container.resolve(SUPPLIER_OFFER_MODULE))
-  const suppliers = overrides.suppliers ?? supplierLookupFrom(container.resolve(SUPPLIER_REGISTRY_MODULE))
-  const links = overrides.links ?? (container.resolve(SUPPLIER_CATALOGUE_MODULE) as VariantLinkLookup)
-  const inventory = medusaInventory(container, await resolveStockLocationId(container))
+  const suppliers =
+    overrides.suppliers ??
+    supplierLookupFrom(container.resolve(SUPPLIER_REGISTRY_MODULE))
+  const links =
+    overrides.links ??
+    (container.resolve(SUPPLIER_CATALOGUE_MODULE) as VariantLinkLookup)
+  const inventory = medusaInventory(
+    container,
+    await resolveStockLocationId(container)
+  )
   const deps = { store, suppliers, links, logger: overrides.logger }
   return {
     stock: createStockSync({ ...deps, inventory }),

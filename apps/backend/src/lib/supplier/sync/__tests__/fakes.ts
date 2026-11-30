@@ -20,11 +20,19 @@ export const SUP = "sup-a"
 export const T0 = "2026-11-27T10:00:00.000Z"
 export const NOW = new Date("2026-11-27T12:00:00.000Z")
 
-export function supplier(over: Partial<SupplierSettings["mapping"]> = {}, caps: Partial<SupplierSettings["capabilities"]> = {}, currencies = ["EUR"]): SupplierSettings {
+export function supplier(
+  over: Partial<SupplierSettings["mapping"]> = {},
+  caps: Partial<SupplierSettings["capabilities"]> = {},
+  currencies = ["EUR"]
+): SupplierSettings {
   return {
     id: SUP,
     currencies,
-    capabilities: { stock_full_snapshot: false, prices_full_snapshot: false, ...caps },
+    capabilities: {
+      stock_full_snapshot: false,
+      prices_full_snapshot: false,
+      ...caps,
+    },
     mapping: { ordering: "source_sequence", ...over },
   }
 }
@@ -37,12 +45,18 @@ export class FakeLinks implements VariantLinkLookup {
   links = new Map<string, VariantLink>()
   calls = 0
   add(ext: string, variant = `var_${ext}`, product = `prod_${ext}`) {
-    this.links.set(ext, { external_variant_id: ext, variant_id: variant, product_id: product })
+    this.links.set(ext, {
+      external_variant_id: ext,
+      variant_id: variant,
+      product_id: product,
+    })
     return this
   }
   async findVariantLinks(supplierId: string, ids: string[]) {
     this.calls++
-    return supplierId === SUP ? ids.flatMap((i) => (this.links.has(i) ? [this.links.get(i)!] : [])) : []
+    return supplierId === SUP
+      ? ids.flatMap((i) => (this.links.has(i) ? [this.links.get(i)!] : []))
+      : []
   }
 }
 
@@ -53,13 +67,18 @@ export class FakeInventory implements InventoryPort {
   failItems = new Set<string>()
   failAll = false
   /** Adds a variant owned by `<owner>:...` with one inventory item. */
-  add(variant: string, opts: { owner?: string | null; level?: number; items?: string[] } = {}) {
+  add(
+    variant: string,
+    opts: { owner?: string | null; level?: number; items?: string[] } = {}
+  ) {
     const items = opts.items ?? [`item_${variant}`]
     this.variants.set(variant, {
-      external: opts.owner === null ? null : `${opts.owner ?? SUP}:P-${variant}`,
+      external:
+        opts.owner === null ? null : `${opts.owner ?? SUP}:P-${variant}`,
       items,
     })
-    if (opts.level !== undefined) for (const i of items) this.levels.set(i, opts.level)
+    if (opts.level !== undefined)
+      for (const i of items) this.levels.set(i, opts.level)
     return this
   }
   level(variant: string) {
@@ -74,17 +93,24 @@ export class FakeInventory implements InventoryPort {
       out.set(id, {
         variant_id: id,
         product_external_id: v.external,
-        items: v.items.map((i) => ({ inventory_item_id: i, level: this.levels.has(i) ? this.levels.get(i)! : null })),
+        items: v.items.map((i) => ({
+          inventory_item_id: i,
+          level: this.levels.has(i) ? this.levels.get(i)! : null,
+        })),
       })
     }
     return out
   }
   async setLevels(writes: LevelWrite[]) {
-    if (this.failAll || writes.some((w) => this.failItems.has(w.inventory_item_id))) {
+    if (
+      this.failAll ||
+      writes.some((w) => this.failItems.has(w.inventory_item_id))
+    ) {
       throw new Error("inventory write failed")
     }
     for (const w of writes) {
-      if (w.create === this.levels.has(w.inventory_item_id)) throw new Error("create/update mismatch")
+      if (w.create === this.levels.has(w.inventory_item_id))
+        throw new Error("create/update mismatch")
       this.levels.set(w.inventory_item_id, w.quantity)
     }
     this.writes.push(writes)
@@ -101,22 +127,45 @@ export class MemoryStore implements OfferStore {
 
   async listOffers(supplierId: string, ids?: string[]) {
     return [...this.offers.values()]
-      .filter((o) => o.supplier_id === supplierId && (!ids || ids.includes(o.external_variant_id)))
+      .filter(
+        (o) =>
+          o.supplier_id === supplierId &&
+          (!ids || ids.includes(o.external_variant_id))
+      )
       .map((o) => ({ ...o }))
   }
-  async listObservedBefore(supplierId: string, domain: "stock" | "cost", before: string) {
+  async listObservedBefore(
+    supplierId: string,
+    domain: "stock" | "cost",
+    before: string
+  ) {
     const f = domain === "stock" ? "stock_observed_at" : "cost_observed_at"
-    return (await this.listOffers(supplierId)).filter((o) => o[f] && Date.parse(o[f]!) < Date.parse(before))
+    return (await this.listOffers(supplierId)).filter(
+      (o) => o[f] && Date.parse(o[f]!) < Date.parse(before)
+    )
   }
   async maxOrderAt(supplierId: string, domain: "stock" | "cost") {
     const f = domain === "stock" ? "stock_order_at" : "cost_order_at"
-    const ts = (await this.listOffers(supplierId)).map((o) => o[f]).filter(Boolean) as string[]
-    return ts.length ? ts.sort((a, b) => Date.parse(b) - Date.parse(a))[0] : null
+    const ts = (await this.listOffers(supplierId))
+      .map((o) => o[f])
+      .filter(Boolean) as string[]
+    return ts.length
+      ? ts.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+      : null
   }
-  async ensureOffers(identities: { supplier_id: string; external_variant_id: string; variant_id: string | null; product_id: string | null }[]) {
+  async ensureOffers(
+    identities: {
+      supplier_id: string
+      external_variant_id: string
+      variant_id: string | null
+      product_id: string | null
+    }[]
+  ) {
     for (const i of identities) {
       const existing = [...this.offers.values()].find(
-        (o) => o.supplier_id === i.supplier_id && o.external_variant_id === i.external_variant_id
+        (o) =>
+          o.supplier_id === i.supplier_id &&
+          o.external_variant_id === i.external_variant_id
       )
       if (existing) {
         existing.variant_id = i.variant_id
@@ -126,10 +175,15 @@ export class MemoryStore implements OfferStore {
       const id = `soffer_${++seq}`
       this.offers.set(id, { ...emptyOffer(), id, ...i })
     }
-    return this.listOffers(identities[0].supplier_id, identities.map((i) => i.external_variant_id))
+    return this.listOffers(
+      identities[0].supplier_id,
+      identities.map((i) => i.external_variant_id)
+    )
   }
   async listOpenAlerts(offerIds: string[]) {
-    return [...this.alerts.values()].filter((a) => a.status === "open" && offerIds.includes(a.offer_id)).map((a) => ({ ...a }))
+    return [...this.alerts.values()]
+      .filter((a) => a.status === "open" && offerIds.includes(a.offer_id))
+      .map((a) => ({ ...a }))
   }
   async getAlert(id: string) {
     const a = this.alerts.get(id)
@@ -139,29 +193,45 @@ export class MemoryStore implements OfferStore {
     // All or nothing, like the module's transaction.
     for (const o of c.offers) {
       if (!this.offers.has(o.id)) throw new Error("offer not found")
-      if (this.failCommitFor.has(this.offers.get(o.id)!.external_variant_id)) throw new Error("db error")
+      if (this.failCommitFor.has(this.offers.get(o.id)!.external_variant_id))
+        throw new Error("db error")
     }
-    for (const a of c.alerts_update) if (!this.alerts.has(a.id)) throw new Error("alert not found")
+    for (const a of c.alerts_update)
+      if (!this.alerts.has(a.id)) throw new Error("alert not found")
     this.commits++
     for (const o of c.offers) Object.assign(this.offers.get(o.id)!, o)
     for (const h of c.history) this.history.push({ ...h, id: `scost_${++seq}` })
     for (const a of c.alerts_create) {
       const id = `spalert_${++seq}`
-      this.alerts.set(id, { ...a, id, status: "open", resolution: null, acknowledged_at: null, acknowledged_by: null })
+      this.alerts.set(id, {
+        ...a,
+        id,
+        status: "open",
+        resolution: null,
+        acknowledged_at: null,
+        acknowledged_by: null,
+      })
     }
     for (const a of c.alerts_update) Object.assign(this.alerts.get(a.id)!, a)
   }
   /** State without bookkeeping, for comparisons. */
   snapshot() {
     return {
-      offers: [...this.offers.values()].sort((a, b) => a.external_variant_id.localeCompare(b.external_variant_id)),
+      offers: [...this.offers.values()].sort((a, b) =>
+        a.external_variant_id.localeCompare(b.external_variant_id)
+      ),
       history: this.history.length,
-      alerts: [...this.alerts.values()].map((a) => `${a.offer_id}:${a.type}:${a.status}`).sort(),
+      alerts: [...this.alerts.values()]
+        .map((a) => `${a.offer_id}:${a.type}:${a.status}`)
+        .sort(),
     }
   }
 }
 
-export function emptyOffer(): Omit<OfferRow, "id" | "supplier_id" | "external_variant_id" | "variant_id" | "product_id"> {
+export function emptyOffer(): Omit<
+  OfferRow,
+  "id" | "supplier_id" | "external_variant_id" | "variant_id" | "product_id"
+> {
   return {
     stock_state: null,
     stock_quantity: null,
@@ -189,7 +259,10 @@ export function emptyOffer(): Omit<OfferRow, "id" | "supplier_id" | "external_va
   }
 }
 
-export function stock(ext: string, over: Partial<StockObservation> = {}): StockObservation {
+export function stock(
+  ext: string,
+  over: Partial<StockObservation> = {}
+): StockObservation {
   return {
     supplier_id: SUP,
     external_variant_id: ext,
@@ -202,7 +275,11 @@ export function stock(ext: string, over: Partial<StockObservation> = {}): StockO
   }
 }
 
-export function cost(ext: string, amount: string, over: Partial<CostObservation> = {}): CostObservation {
+export function cost(
+  ext: string,
+  amount: string,
+  over: Partial<CostObservation> = {}
+): CostObservation {
   return {
     supplier_id: SUP,
     external_variant_id: ext,

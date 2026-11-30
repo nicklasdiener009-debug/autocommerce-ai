@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -227,10 +225,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "run",
-            "accepted"
-          ],
+          "enumItems": ["run", "accepted"],
           "mappedType": "enum"
         },
         "created_at": {
@@ -314,9 +309,7 @@
         },
         {
           "keyName": "supplier_cost_history_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -749,12 +742,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "valid",
-            "invalid",
-            "missing",
-            "stale"
-          ],
+          "enumItems": ["valid", "invalid", "missing", "stale"],
           "mappedType": "enum"
         },
         "rrp_currency": {
@@ -888,9 +876,7 @@
         },
         {
           "keyName": "supplier_offer_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1020,10 +1006,7 @@
           "scale": null,
           "default": "'open'",
           "comment": null,
-          "enumItems": [
-            "open",
-            "acknowledged"
-          ],
+          "enumItems": ["open", "acknowledged"],
           "mappedType": "enum"
         },
         "old_currency": {
@@ -1167,12 +1150,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "accepted",
-            "rejected",
-            "superseded",
-            "noted"
-          ],
+          "enumItems": ["accepted", "rejected", "superseded", "noted"],
           "mappedType": "enum"
         },
         "acknowledged_at": {
@@ -1288,9 +1266,7 @@
         },
         {
           "keyName": "supplier_price_alert_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

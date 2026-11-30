@@ -29,13 +29,12 @@ const SupplierPriceAlert = model
     pending: model.json().nullable(),
     code: model.text().nullable(),
     run_id: model.text().nullable(),
-    resolution: model.enum(["accepted", "rejected", "superseded", "noted"]).nullable(),
+    resolution: model
+      .enum(["accepted", "rejected", "superseded", "noted"])
+      .nullable(),
     acknowledged_at: model.dateTime().nullable(),
     acknowledged_by: model.text().nullable(),
   })
-  .indexes([
-    { on: ["supplier_id", "status"] },
-    { on: ["offer_id", "status"] },
-  ])
+  .indexes([{ on: ["supplier_id", "status"] }, { on: ["offer_id", "status"] }])
 
 export default SupplierPriceAlert

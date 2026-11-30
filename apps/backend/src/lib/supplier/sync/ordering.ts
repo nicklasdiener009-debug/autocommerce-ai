@@ -16,8 +16,7 @@ import type { OrderingMode } from "../contract"
  */
 
 export type OrderKey =
-  | { kind: "sequence"; sequence: string }
-  | { kind: "time"; at: string }
+  { kind: "sequence"; sequence: string } | { kind: "time"; at: string }
 
 /** What is stored on the offer to compare the next observation against. */
 export type StoredOrder = {
@@ -47,7 +46,14 @@ const DIGITS = /^[0-9]+$/
 
 export type KeyResult =
   | { ok: true; key: OrderKey }
-  | { ok: false; code: "ordering_key_missing" | "invalid_sequence" | "invalid_timestamp" | "timestamp_in_future" }
+  | {
+      ok: false
+      code:
+        | "ordering_key_missing"
+        | "invalid_sequence"
+        | "invalid_timestamp"
+        | "timestamp_in_future"
+    }
 
 /** Parses an ISO 8601 date-time; returns the normalised ISO string or null. */
 export function isoOrNull(value: unknown): string | null {
@@ -135,7 +141,9 @@ export function storedKey(
   stored: StoredOrder
 ): OrderKey | null {
   if (mode === "source_sequence") {
-    return stored.sequence ? { kind: "sequence", sequence: stored.sequence } : null
+    return stored.sequence
+      ? { kind: "sequence", sequence: stored.sequence }
+      : null
   }
   return stored.at ? { kind: "time", at: stored.at } : null
 }

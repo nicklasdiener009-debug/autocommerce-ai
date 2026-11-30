@@ -18,7 +18,10 @@ import type {
 export type SupplierSettings = {
   id: SupplierId
   currencies: string[]
-  capabilities: Pick<Capabilities, "stock_full_snapshot" | "prices_full_snapshot">
+  capabilities: Pick<
+    Capabilities,
+    "stock_full_snapshot" | "prices_full_snapshot"
+  >
   mapping: Pick<
     MappingConfig,
     | "ordering"
@@ -204,7 +207,10 @@ export interface OfferStore {
     before: string
   ): Promise<OfferRow[]>
   /** Latest stored ordering time of the supplier's offers in a domain. */
-  maxOrderAt(supplierId: SupplierId, domain: "stock" | "cost"): Promise<string | null>
+  maxOrderAt(
+    supplierId: SupplierId,
+    domain: "stock" | "cost"
+  ): Promise<string | null>
   /** Creates offers that do not exist yet; tolerates concurrent creators. */
   ensureOffers(identities: OfferIdentity[]): Promise<OfferRow[]>
   listOpenAlerts(offerIds: string[]): Promise<AlertRow[]>

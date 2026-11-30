@@ -1,5 +1,6 @@
 import type { Context } from "@medusajs/framework/types"
 import {
+  InjectManager,
   InjectTransactionManager,
   MedusaContext,
   MedusaService,
@@ -9,6 +10,12 @@ import SupplierCostHistory from "./models/supplier-cost-history"
 import SupplierPriceAlert from "./models/supplier-price-alert"
 
 type Row = Record<string, unknown>
+type OfferChanges = {
+  offers: Row[]
+  history: Row[]
+  alerts_create: Row[]
+  alerts_update: Row[]
+}
 
 /**
  * Supplier offers, cost history and price alerts. The sync logic lives in
@@ -20,27 +27,39 @@ class SupplierOfferModuleService extends MedusaService({
   SupplierCostHistory,
   SupplierPriceAlert,
 }) {
-  @InjectTransactionManager()
+  @InjectManager()
   async commitOfferChanges(
-    changes: {
-      offers: Row[]
-      history: Row[]
-      alerts_create: Row[]
-      alerts_update: Row[]
-    },
+    changes: OfferChanges,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    await this.commitOfferChanges_(changes, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async commitOfferChanges_(
+    changes: OfferChanges,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<void> {
     if (changes.offers.length) {
       await this.updateSupplierOffers(changes.offers as any, sharedContext)
     }
     if (changes.history.length) {
-      await this.createSupplierCostHistories(changes.history as any, sharedContext)
+      await this.createSupplierCostHistories(
+        changes.history as any,
+        sharedContext
+      )
     }
     if (changes.alerts_create.length) {
-      await this.createSupplierPriceAlerts(changes.alerts_create as any, sharedContext)
+      await this.createSupplierPriceAlerts(
+        changes.alerts_create as any,
+        sharedContext
+      )
     }
     if (changes.alerts_update.length) {
-      await this.updateSupplierPriceAlerts(changes.alerts_update as any, sharedContext)
+      await this.updateSupplierPriceAlerts(
+        changes.alerts_update as any,
+        sharedContext
+      )
     }
   }
 }
