@@ -1,5 +1,5 @@
-import fc from "fast-check";
-import { LifecycleError } from "../errors";
+import fc from "fast-check"
+import { LifecycleError } from "../errors"
 import {
   MAX_STATE,
   approvalValid,
@@ -8,105 +8,104 @@ import {
   effectiveDecision,
   type ApprovalDecision,
   type LifecycleState,
-} from "../rules";
+} from "../rules"
 
 const code = (fn: () => void): string | null => {
   try {
-    fn();
-    return null;
+    fn()
+    return null
   } catch (e) {
-    expect(e).toBeInstanceOf(LifecycleError);
-    return (e as LifecycleError).code;
+    expect(e).toBeInstanceOf(LifecycleError)
+    return (e as LifecycleError).code
   }
-};
-const s = (n: number) => n as LifecycleState;
+}
+const s = (n: number) => n as LifecycleState
 
 describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
   it("allows the first event null -> 1 only", () => {
-    expect(code(() => checkTransition(null, null, s(1)))).toBeNull();
-    expect(code(() => checkTransition(null, null, s(2)))).toBe("gate_not_met");
-  });
+    expect(code(() => checkTransition(null, null, s(1)))).toBeNull()
+    expect(code(() => checkTransition(null, null, s(2)))).toBe("gate_not_met")
+  })
 
   it("allows exactly one step forward", () => {
-    expect(code(() => checkTransition(s(2), s(2), s(3)))).toBeNull();
-    expect(code(() => checkTransition(s(2), s(2), s(4)))).toBe("gate_not_met");
-    expect(code(() => checkTransition(s(1), s(1), s(8)))).toBe("gate_not_met");
-  });
+    expect(code(() => checkTransition(s(2), s(2), s(3)))).toBeNull()
+    expect(code(() => checkTransition(s(2), s(2), s(4)))).toBe("gate_not_met")
+    expect(code(() => checkTransition(s(1), s(1), s(8)))).toBe("gate_not_met")
+  })
 
   it("allows any back move", () => {
-    expect(code(() => checkTransition(s(5), s(5), s(3)))).toBeNull();
-    expect(code(() => checkTransition(s(7), s(7), s(6)))).toBeNull();
-    expect(code(() => checkTransition(s(8), s(8), s(1)))).toBeNull();
-  });
+    expect(code(() => checkTransition(s(5), s(5), s(3)))).toBeNull()
+    expect(code(() => checkTransition(s(7), s(7), s(6)))).toBeNull()
+    expect(code(() => checkTransition(s(8), s(8), s(1)))).toBeNull()
+  })
 
   it("refuses a from that is not the current state (409)", () => {
-    expect(code(() => checkTransition(s(3), s(2), s(3)))).toBe("gate_not_met");
-    expect(code(() => checkTransition(null, s(1), s(2)))).toBe("gate_not_met");
-    expect(code(() => checkTransition(s(1), null, s(1)))).toBe("gate_not_met");
+    expect(code(() => checkTransition(s(3), s(2), s(3)))).toBe("gate_not_met")
+    expect(code(() => checkTransition(null, s(1), s(2)))).toBe("gate_not_met")
+    expect(code(() => checkTransition(s(1), null, s(1)))).toBe("gate_not_met")
     try {
-      checkTransition(s(3), s(2), s(3));
+      checkTransition(s(3), s(2), s(3))
     } catch (e) {
-      expect((e as LifecycleError).status).toBe(409);
+      expect((e as LifecycleError).status).toBe(409)
     }
-  });
+  })
 
   it("refuses non-states and no-op moves (400)", () => {
     expect(code(() => checkTransition(s(2), s(2), s(2)))).toBe(
-      "invalid_transition",
-    );
+      "invalid_transition"
+    )
     expect(code(() => checkTransition(null, null, s(0)))).toBe(
-      "invalid_transition",
-    );
+      "invalid_transition"
+    )
     expect(code(() => checkTransition(null, null, s(9)))).toBe(
-      "invalid_transition",
-    );
+      "invalid_transition"
+    )
     expect(code(() => checkTransition(s(2), s(2.5), s(3)))).toBe(
-      "invalid_transition",
-    );
-  });
+      "invalid_transition"
+    )
+  })
 
   it("property: random event sequences never skip a gate", () => {
-    const state = fc.oneof(fc.constant(null), fc.integer({ min: -1, max: 10 }));
+    const state = fc.oneof(fc.constant(null), fc.integer({ min: -1, max: 10 }))
     fc.assert(
       fc.property(
         fc.array(fc.tuple(state, fc.integer({ min: -1, max: 10 })), {
           maxLength: 60,
         }),
         (attempts) => {
-          let current: LifecycleState | null = null;
-          let highest = 0;
-          const visited = new Set<number>();
+          let current: LifecycleState | null = null
+          let highest = 0
+          const visited = new Set<number>()
           for (const [from, to] of attempts) {
-            let ok = true;
+            let ok = true
             try {
               checkTransition(
                 current,
                 from as LifecycleState | null,
-                to as LifecycleState,
-              );
+                to as LifecycleState
+              )
             } catch (e) {
-              if (!(e instanceof LifecycleError)) throw e;
-              ok = false;
+              if (!(e instanceof LifecycleError)) throw e
+              ok = false
             }
-            if (!ok) continue;
+            if (!ok) continue
             // Accepted: from was the current state, to is a real state.
-            expect(from).toBe(current);
-            expect(to).toBeGreaterThanOrEqual(1);
-            expect(to).toBeLessThanOrEqual(MAX_STATE);
+            expect(from).toBe(current)
+            expect(to).toBeGreaterThanOrEqual(1)
+            expect(to).toBeLessThanOrEqual(MAX_STATE)
             // Forward only one step: the highest state reached grows by <= 1
             // and every state below it was visited first.
-            expect(to).toBeLessThanOrEqual(highest + 1);
-            highest = Math.max(highest, to);
-            visited.add(to);
-            for (let k = 1; k <= highest; k++)
-              expect(visited.has(k)).toBe(true);
-            current = to as LifecycleState;
+            expect(to).toBeLessThanOrEqual(highest + 1)
+            highest = Math.max(highest, to)
+            visited.add(to)
+            for (let k = 1; k <= highest; k++) expect(visited.has(k)).toBe(true)
+            current = to as LifecycleState
           }
-        },
+        }
       ),
-      { numRuns: 500 },
-    );
-  });
+      { numRuns: 500 }
+    )
+  })
 
   it("property: from the current state, a forward move is accepted iff it is +1", () => {
     fc.assert(
@@ -114,91 +113,84 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
         fc.oneof(fc.constant(null), fc.integer({ min: 1, max: 8 })),
         fc.integer({ min: 1, max: 8 }),
         (cur, to) => {
-          const c = cur as LifecycleState | null;
+          const c = cur as LifecycleState | null
           const accepted =
-            code(() => checkTransition(c, c, to as LifecycleState)) === null;
-          const base = cur ?? 0;
-          expect(accepted).toBe(to === base + 1 || (to < base && to >= 1));
-        },
-      ),
-    );
-  });
-});
+            code(() => checkTransition(c, c, to as LifecycleState)) === null
+          const base = cur ?? 0
+          expect(accepted).toBe(to === base + 1 || (to < base && to >= 1))
+        }
+      )
+    )
+  })
+})
 
 describe("approval expiry and hash (section 4)", () => {
-  const now = new Date("2026-12-01T12:00:00Z");
+  const now = new Date("2026-12-01T12:00:00Z")
   const binding: ApprovalBinding = {
     subject_type: "price",
     subject_id: "sku_1",
     store_id: "store_1",
-  };
+  }
   const row = (decision: ApprovalDecision, expires: string, hash = "h1") => ({
     ...binding,
     decision,
     expires_at: expires,
     evidence_snapshot_hash: hash,
     consumed_at: null,
-  });
+  })
 
   it("reads pending/approved past expires_at as expired, without editing", () => {
-    const r = row("approved", "2026-12-01T11:59:59Z");
-    expect(effectiveDecision(r, now)).toBe("expired");
-    expect(r.decision).toBe("approved");
+    const r = row("approved", "2026-12-01T11:59:59Z")
+    expect(effectiveDecision(r, now)).toBe("expired")
+    expect(r.decision).toBe("approved")
     expect(effectiveDecision(row("pending", "2026-12-01T12:00:00Z"), now)).toBe(
-      "expired",
-    );
+      "expired"
+    )
     expect(effectiveDecision(row("pending", "2026-12-02T00:00:00Z"), now)).toBe(
-      "pending",
-    );
+      "pending"
+    )
     expect(
-      effectiveDecision(row("rejected", "2026-11-01T00:00:00Z"), now),
-    ).toBe("rejected");
-  });
+      effectiveDecision(row("rejected", "2026-11-01T00:00:00Z"), now)
+    ).toBe("rejected")
+  })
 
   it("is valid only when approved, unexpired and for the current hash", () => {
-    const future = "2026-12-02T00:00:00Z";
+    const future = "2026-12-02T00:00:00Z"
     expect(approvalValid(row("approved", future), binding, "h1", now)).toBe(
-      true,
-    );
+      true
+    )
     expect(approvalValid(row("approved", future), binding, "h2", now)).toBe(
-      false,
-    );
-    expect(approvalValid(row("approved", future), binding, "", now)).toBe(
-      false,
-    );
+      false
+    )
+    expect(approvalValid(row("approved", future), binding, "", now)).toBe(false)
     expect(
-      approvalValid(
-        row("approved", "2026-12-01T11:00:00Z"),
-        binding,
-        "h1",
-        now,
-      ),
-    ).toBe(false);
+      approvalValid(row("approved", "2026-12-01T11:00:00Z"), binding, "h1", now)
+    ).toBe(false)
     expect(approvalValid(row("pending", future), binding, "h1", now)).toBe(
-      false,
-    );
+      false
+    )
     expect(approvalValid(row("rejected", future), binding, "h1", now)).toBe(
-      false,
-    );
+      false
+    )
     expect(approvalValid(row("expired", future), binding, "h1", now)).toBe(
-      false,
-    );
-    expect(approvalValid(null, binding, "h1", now)).toBe(false);
-  });
+      false
+    )
+    expect(approvalValid(null, binding, "h1", now)).toBe(false)
+  })
 
   it("requires the exact subject and store binding and rejects consumed approvals", () => {
-    const approval = row("approved", "2026-12-02T00:00:00Z");
-    expect(approvalValid(approval, binding, "h1", now)).toBe(true);
+    const approval = row("approved", "2026-12-02T00:00:00Z")
+    expect(approvalValid(approval, binding, "h1", now)).toBe(true)
     expect(
-      approvalValid(approval, { ...binding, subject_id: "sku_2" }, "h1", now),
-    ).toBe(false);
+      approvalValid(approval, { ...binding, subject_id: "sku_2" }, "h1", now)
+    ).toBe(false)
     expect(
-      approvalValid(approval, { ...binding, store_id: null }, "h1", now),
-    ).toBe(false);
+      approvalValid(approval, { ...binding, store_id: null }, "h1", now)
+    ).toBe(false)
     expect(
-      approvalValid({ ...approval, consumed_at: now }, binding, "h1", now),
-    ).toBe(false);
-  });
+      approvalValid({ ...approval, consumed_at: now }, binding, "h1", now)
+    ).toBe(false)
+  })
 
   it("property: valid implies approved, unexpired and hash match", () => {
     fc.assert(
@@ -207,7 +199,7 @@ describe("approval expiry and hash (section 4)", () => {
           "pending",
           "approved",
           "rejected",
-          "expired",
+          "expired"
         ),
         fc.integer({ min: -1e6, max: 1e6 }),
         fc.constantFrom("a", "b", ""),
@@ -219,16 +211,16 @@ describe("approval expiry and hash (section 4)", () => {
             expires_at: new Date(now.getTime() + offset),
             evidence_snapshot_hash: stored,
             consumed_at: null,
-          };
-          const valid = approvalValid(r, binding, current, now);
+          }
+          const valid = approvalValid(r, binding, current, now)
           expect(valid).toBe(
             decision === "approved" &&
               offset > 0 &&
               current !== "" &&
-              stored === current,
-          );
-        },
-      ),
-    );
-  });
-});
+              stored === current
+          )
+        }
+      )
+    )
+  })
+})
