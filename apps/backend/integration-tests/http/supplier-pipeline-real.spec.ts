@@ -186,14 +186,14 @@ medusaIntegrationTestRunner({
       const identity = await container
         .resolve(Modules.AUTH)
         .createAuthIdentities({
-        provider_identities: [
-          {
-            provider: "emailpass",
-            entity_id: "supplier-real-e2e@example.test",
-          },
-        ],
-        app_metadata: { user_id: user.id },
-      })
+          provider_identities: [
+            {
+              provider: "emailpass",
+              entity_id: "supplier-real-e2e@example.test",
+            },
+          ],
+          app_metadata: { user_id: user.id },
+        })
       const token = generateJwtToken(
         {
           actor_id: user.id,
