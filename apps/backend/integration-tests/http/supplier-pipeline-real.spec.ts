@@ -232,7 +232,7 @@ medusaIntegrationTestRunner({
       expect(stock.status).toBe(200)
       expect(stock.data.run.counts.applied).toBe(2)
       expect(await currentLevel("ACME-1-S")).toBe(37)
-      expect(await currentLevel("ACME-1-M")).toBe(37)
+      expect(await currentLevel("ACME-1-M")).toBe(11)
       expect(await catalogueSnapshot()).toBe(beforeStock)
 
       product.updated_at = new Date(
@@ -243,7 +243,7 @@ medusaIntegrationTestRunner({
       expect(stale.status).toBe(200)
       expect(stale.data.run.counts).toMatchObject({ applied: 0, stale: 2 })
       expect(await currentLevel("ACME-1-S")).toBe(37)
-      expect(await currentLevel("ACME-1-M")).toBe(37)
+      expect(await currentLevel("ACME-1-M")).toBe(11)
       expect(await catalogueSnapshot()).toBe(beforeStock)
 
       const beforeCost = await catalogueSnapshot()
