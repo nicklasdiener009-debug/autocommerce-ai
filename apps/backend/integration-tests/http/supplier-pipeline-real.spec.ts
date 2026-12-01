@@ -6,10 +6,7 @@ import {
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
-import {
-  SupplierTestServer,
-  acmeCatalogue,
-} from "../fixtures/supplier-server"
+import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
 import { supplierSourceId } from "../../src/lib/supplier/source-id"
