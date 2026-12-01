@@ -335,7 +335,14 @@ export function offerPort(
         throw e
       }
       const [row] = await svc.listSupplierPriceAlerts({ id }, { take: 1 })
-      return row ? alertView(row) : null
+      if (!row) return null
+      const view = alertView(row)
+      // The alert keeps the event-time old cost. After accepting, the current
+      // cost is the value now stored on the offer; after rejecting it remains
+      // the previous value. Return the actual current offer in either case.
+      const [offer] = await listOffers(row.supplier_id, [row.external_variant_id])
+      view.current_cost = offer?.cost ?? null
+      return view
     },
   }
 }
