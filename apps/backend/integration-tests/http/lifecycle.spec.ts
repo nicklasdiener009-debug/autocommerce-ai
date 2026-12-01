@@ -235,7 +235,29 @@ medusaIntegrationTestRunner({
         "approval_forbidden",
       ])
       expect((await svc.getApproval(a.id))!.decision).toBe("pending")
-      // The service itself refuses non-user contexts too.
+      // The service itself refuses non-user contexts too, including a valid
+      // user actor whose ID does not resolve to a live admin user.
+      const userResolvers = [
+        {
+          retrieveUser: async () => {
+            throw new Error("not found")
+          },
+        },
+        { retrieveUser: async () => ({ id: userId, deleted_at: new Date() }) },
+        { retrieveUser: async () => ({ id: "user_other" }) },
+      ]
+      for (const users of userResolvers) {
+        expect(
+          await errCode(
+            svc.decideApproval(
+              a.id,
+              { decision: "approved" },
+              { actor_type: "user", actor_id: userId },
+              users as any
+            )
+          )
+        ).toBe("403 approval_forbidden")
+      }
       for (const ctx of [
         { actor_type: "api-key", actor_id: "apk_1" },
         { actor_type: "user", actor_id: "invalid.actor" },
