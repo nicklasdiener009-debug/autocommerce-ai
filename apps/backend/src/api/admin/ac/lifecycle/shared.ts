@@ -2,6 +2,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { LIFECYCLE_MODULE } from "../../../../modules/lifecycle"
+import { APPROVAL_NOTE_CODES } from "../../../../modules/lifecycle/rules"
 import { LifecycleError } from "../../../../modules/lifecycle/errors"
 import type LifecycleModuleService from "../../../../modules/lifecycle/service"
 
@@ -28,7 +29,12 @@ export const lifecycle = (req: MedusaRequest) =>
 
 export const decisionBody = z.strictObject({
   decision: z.enum(["approved", "rejected"]),
-  note: z.string().max(1000).nullable().optional(),
+  note: z
+    .string()
+    .max(1000)
+    .pipe(z.enum(APPROVAL_NOTE_CODES))
+    .nullable()
+    .optional(),
 })
 
 export const approvalsQuery = z.strictObject({

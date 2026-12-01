@@ -285,14 +285,14 @@ medusaIntegrationTestRunner({
 
       const r = await api.post(
         `/admin/ac/approvals/${a.id}/decision`,
-        { decision: "approved", note: "looks right" },
+        { decision: "approved", note: "evidence_reviewed" },
         { ...ok, ...admin }
       )
       expect(r.status).toBe(200)
       expect(r.data.approval).toMatchObject({
         decision: "approved",
         decided_by: userId,
-        note: "looks right",
+        note: "evidence_reviewed",
       })
       expect(await svc.isApprovalValid(a.id, launchBinding, "hash-1")).toBe(
         true
@@ -368,37 +368,70 @@ medusaIntegrationTestRunner({
       )
       expect(await svc.isApprovalValid(a.id, binding, "stale-hash")).toBe(false)
 
+      const staleWrite = await errCode(
+        svc.consumeApproval(
+          a.id,
+          binding,
+          async () => "stale-price-hash",
+          async () => "must not run"
+        )
+      )
+      expect(staleWrite).toBe("409 approval_invalid")
+
       const failedWrite = await errCode(
-        svc.consumeApproval(a.id, binding, "price-hash", async (tx) => {
-          await tx.execute(
-            `insert into "lifecycle_event" ("id", "link_id", "product_id", "store_id", "from", "to", "at", "actor_type", "actor_id", "evidence_ref", "rule_version")
-             values (?, ?, null, null, null, 1, ?, 'system', ?, ?, ?)`,
-            [
-              "lcevt_rollback",
-              "splink_consume_rollback",
-              new Date(),
-              "test",
-              "test",
-              "v1",
-            ]
-          )
-          throw new Error("guarded write failed")
-        })
+        svc.consumeApproval(
+          a.id,
+          binding,
+          async (tx) => {
+            await tx.execute("select 1")
+            return "price-hash"
+          },
+          async (tx) => {
+            await tx.execute(
+              `insert into "lifecycle_event" ("id", "link_id", "product_id", "store_id", "from", "to", "at", "actor_type", "actor_id", "evidence_ref", "rule_version")
+               values (?, ?, null, null, null, 1, ?, 'system', ?, ?, ?)`,
+              [
+                "lcevt_rollback",
+                "splink_consume_rollback",
+                new Date(),
+                "test",
+                "test",
+                "v1",
+              ]
+            )
+            throw new Error("guarded write failed")
+          }
+        )
       )
       expect(failedWrite).toContain("guarded write failed")
       expect(await svc.listEvents("splink_consume_rollback")).toEqual([])
       expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(true)
 
+      let hashTransaction: unknown
       expect(
-        await svc.consumeApproval(a.id, binding, "price-hash", async (tx) => {
-          await tx.execute("select 1")
-          return "guarded"
-        })
+        await svc.consumeApproval(
+          a.id,
+          binding,
+          async (tx) => {
+            hashTransaction = tx
+            await tx.execute("select 1")
+            return "price-hash"
+          },
+          async (tx) => {
+            expect(tx).toBe(hashTransaction)
+            return "guarded"
+          }
+        )
       ).toBe("guarded")
       expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(false)
       expect(
         await errCode(
-          svc.consumeApproval(a.id, binding, "price-hash", async () => "again")
+          svc.consumeApproval(
+              a.id,
+              binding,
+              async () => "price-hash",
+              async () => "again"
+            )
         )
       ).toBe("409 approval_invalid")
     })
@@ -426,7 +459,10 @@ medusaIntegrationTestRunner({
               await svc.consumeApproval(
                 a.id,
                 binding,
-                `hash_${subject_type}`,
+                async (tx) => {
+                  await tx.execute("select 1")
+                  return `hash_${subject_type}`
+                },
                 async () => {
                   effects += 1
                   await new Promise((resolve) => setTimeout(resolve, 20))

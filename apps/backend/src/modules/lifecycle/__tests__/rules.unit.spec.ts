@@ -4,8 +4,9 @@ import {
   MAX_STATE,
   approvalValid,
   approvalExpiryAllowed,
+  APPROVAL_NOTE_CODES,
   MAX_APPROVAL_DURATION_MS,
-  noteContainsPersonalData,
+  isApprovalNoteCode,
   type ApprovalBinding,
   checkTransition,
   effectiveDecision,
@@ -218,19 +219,23 @@ describe("approval expiry and hash (section 4)", () => {
     expect(approvalExpiryAllowed(new Date(Number.NaN), now)).toBe(false)
   })
 
-  it("rejects personal names, street addresses and direct identifiers in notes", () => {
+  it("accepts only fixed non-PII approval note codes", () => {
+    for (const note of APPROVAL_NOTE_CODES)
+      expect(isApprovalNoteCode(note)).toBe(true)
+
     for (const note of [
       "Jane Doe",
+      "Jan de Vries",
+      "Alice",
+      "M. Jansen",
       "Reviewed by Jane Doe",
       "123 Main Street",
       "Contact: jane@example.test",
       "Phone: +1 (555) 123-4567",
       "address: 42 Example Road",
+      "looks right",
     ])
-      expect(noteContainsPersonalData(note)).toBe(true)
-
-    for (const note of ["looks right", "Approved after review"])
-      expect(noteContainsPersonalData(note)).toBe(false)
+      expect(isApprovalNoteCode(note)).toBe(false)
   })
 
   it("property: valid implies approved, unexpired and hash match", () => {

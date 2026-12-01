@@ -17,10 +17,11 @@ import {
   effectiveDecision,
   isLifecycleState,
   approvalExpiryAllowed,
-  noteContainsPersonalData,
+  isApprovalNoteCode,
   type Actor,
   type ApprovalBinding,
   type ApprovalDecision,
+  type ApprovalNoteCode,
   type ApprovalSubject,
   type LifecycleState,
 } from "./rules"
@@ -81,9 +82,13 @@ export type ApprovalRequest = {
 
 export type DecisionInput = {
   decision: "approved" | "rejected"
-  note?: string | null
+  note?: ApprovalNoteCode | null
 }
 
+export type ApprovalHashReader = (
+  transaction: Sql,
+  approval: ApprovalRow
+) => Promise<string>
 export type ApprovalGuardedWrite<T> = (transaction: Sql) => Promise<T>
 export type AdminUserResolver = {
   retrieveUser(id: string): Promise<{
@@ -410,11 +415,9 @@ class LifecycleModuleService extends MedusaService({
     const note = input.note ?? null
     if (
       note !== null &&
-      (typeof note !== "string" ||
-        note.length > NOTE_MAX ||
-        noteContainsPersonalData(note))
+      (!isApprovalNoteCode(note) || note.length > NOTE_MAX)
     )
-      throw bad("note is invalid or contains personal data")
+      throw bad("note must be a non-personal approval note code")
     const sql = sharedContext.manager as unknown as Sql
     const now = new Date()
     // One conditional update: a concurrent second decision matches no row.
@@ -530,20 +533,21 @@ class LifecycleModuleService extends MedusaService({
   /**
    * Re-reads the approval under a row lock and runs the guarded write on the
    * same transaction. Price and publication approvals are consumed before the
-   * callback; a callback failure rolls consumption back with its write.
+   * callback; a callback failure rolls consumption back with its write. The
+   * current evidence hash is recomputed through a transaction-scoped reader.
    */
   @InjectManager()
   async consumeApproval<T>(
     id: string,
     binding: ApprovalBinding,
-    current_hash: string,
+    recomputeCurrentHash: ApprovalHashReader,
     guardedWrite: ApprovalGuardedWrite<T>,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<T> {
     return this.consumeApproval_(
       id,
       binding,
-      current_hash,
+      recomputeCurrentHash,
       guardedWrite,
       sharedContext
     )
@@ -553,7 +557,7 @@ class LifecycleModuleService extends MedusaService({
   protected async consumeApproval_<T>(
     id: string,
     binding: ApprovalBinding,
-    current_hash: string,
+    recomputeCurrentHash: ApprovalHashReader,
     guardedWrite: ApprovalGuardedWrite<T>,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<T> {
@@ -567,7 +571,8 @@ class LifecycleModuleService extends MedusaService({
       subject_id: requireId(binding.subject_id, "subject_id"),
       store_id: optionalId(binding.store_id, "store_id"),
     }
-    const hash = requireText(current_hash, "current_hash")
+    if (typeof recomputeCurrentHash !== "function")
+      throw bad("recomputeCurrentHash is required")
     if (typeof guardedWrite !== "function")
       throw bad("guardedWrite is required")
     const sql = sharedContext.transactionManager as unknown as Sql
@@ -579,7 +584,13 @@ class LifecycleModuleService extends MedusaService({
       [id]
     )
     const approval = rows[0] ? toApproval(rows[0]) : null
-    if (!approvalValid(approval, expected, hash, new Date()))
+    if (!approval)
+      throw new LifecycleError("approval_invalid", 409, "approval is not valid")
+    const current_hash = requireText(
+      await recomputeCurrentHash(sql, approval),
+      "current_hash"
+    )
+    if (!approvalValid(approval, expected, current_hash, new Date()))
       throw new LifecycleError("approval_invalid", 409, "approval is not valid")
     if (ONE_SHOT_SUBJECTS.has(approval!.subject_type)) {
       const consumed = await sql.execute(
