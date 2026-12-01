@@ -37,6 +37,8 @@ Owner: CEO
 
 7a. **Review fixes (2026-12-01):** after merging main (#46, #51, #52): AG8-30 (hooks required, `pipeline_not_wired` otherwise; default normalising hooks on AG-004-04's exports), AG8-31/32 (secret refs bound as `SUPPLIER_<ID>__<NAME>`; ids without `--` or a trailing `-`), security L1 (supplier host scope), L4 (localhost flag ignored outside tests), L5 (credential-like next links refused), L6 (per-process limiter documented), and the CEO-authorised one-line `QuarantineCode` addition in `contract.ts`. `pnpm check` exit 0 with 36 suites / 778 unit tests; `jest src/lib/supplier` 205 passed; supplier-connectors.spec.ts 5/5; check_docs exit 0.
 
+7b. **Follow-up PR #55 (AG8-33, merged 2026-12-01):** secret-ref `<NAME>` must match `^[A-Z0-9]+(_[A-Z0-9]+)*$`; `SUPPLIER_ID` in `contract.ts` (CEO-authorised) forbids `--` and a trailing `-` and allows at most 36 characters so the catalogue source id `sup-<id>` fits in 40 (contract v1.3, security M4); registry create and update run the same `isSupplierSecretRef` check as the resolver. Boundary tests (36 accepted, 37 rejected; `acme` vs `acme--x`; binding on update). `pnpm check` exit 0 with 778 unit tests; supplier suites 232/232; check_docs exit 0; PR CI green before merge.
+
 8. **Known defects:** none known. The DB-resolve path of the real `https.request` with a public host is covered only through an injected transport (no outbound network in tests).
 
 9. **Remaining work:** AG-004-04's normaliser is wired into the default `MapperHooks` (review fix, 2026-12-01); AG-004-06 must pass `defaultNormalisingHooks()` to `createRecordMapper` and await `secretStatus`; property-based tests for the mapper and paths (fast-check) are a candidate follow-up; raise branch coverage of `modules/supplier/service.ts` (60 % in the integration run: duplicate-key race and corrupt-row paths).
@@ -49,8 +51,9 @@ Owner: CEO
 
 13. **Recommended next steps:** security review of `src/lib/supplier/http/` (SSRF guard) by the review thread; merge after CI; then wire hooks and ports.
 
-14. **Git branch and commit reference:** branch `claude/project-thread-8f3e2f`, PR #50 (https://github.com/nicklasdiener009-debug/autocommerce-ai/pull/50); head after this report commit, see the PR.
+14. **Git branch and commit reference:** branch `claude/project-thread-8f3e2f`; PR #50 (https://github.com/nicklasdiener009-debug/autocommerce-ai/pull/50) merged as 7486fc8 (head d460209); PR #55 (https://github.com/nicklasdiener009-debug/autocommerce-ai/pull/55, AG8-33 and the 36-character id cap) merged as 8714252 (head bc607c3). This final report update follows in its own docs PR.
 
 ## Change log
 - 2026-12-01 AG-004-03: first report.
 - 2026-12-01: review fixes AG8-30/31/32 and L1/L4/L5/L6 added (item 7a); remaining work updated.
+- 2026-12-01: final. Follow-up PR #55 (AG8-33, 36-character id cap) added as item 7b; merge references in item 14.
