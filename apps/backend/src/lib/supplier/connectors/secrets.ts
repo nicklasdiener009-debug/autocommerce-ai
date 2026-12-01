@@ -9,6 +9,9 @@ export const RESERVED_SUPPLIER_VARS = new Set([
   "SUPPLIER_ADMIN_RATE_LIMIT",
 ])
 
+/** `<NAME>` after the prefix: upper-case words joined by single underscores (AG8-33). */
+export const SECRET_NAME = /^[A-Z0-9]+(_[A-Z0-9]+)*$/
+
 /** `SUPPLIER_<ID>__`: the supplier ID upper-cased, hyphens as underscores (contract v1.2, AG8-32). */
 export function secretRefPrefix(supplierId: string): string {
   return `SUPPLIER_${supplierId.toUpperCase().replace(/-/g, "_")}__`
@@ -21,7 +24,7 @@ export function isSupplierSecretRef(supplierId: string, ref: string): boolean {
     SECRET_REF.test(ref) &&
     !RESERVED_SUPPLIER_VARS.has(ref) &&
     ref.startsWith(prefix) &&
-    /^[A-Z0-9][A-Z0-9_]*$/.test(ref.slice(prefix.length))
+    SECRET_NAME.test(ref.slice(prefix.length))
   )
 }
 
