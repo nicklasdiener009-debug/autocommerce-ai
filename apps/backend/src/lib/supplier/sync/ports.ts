@@ -104,6 +104,9 @@ export type OfferRow = {
   previous_cost_amount_minor: string | null
   previous_cost_currency: string | null
   cost_status: CostStatus | null
+  /** Reference for cumulative drift alerts: first or last accepted cost (AG8-22). */
+  cost_baseline_currency: string | null
+  cost_baseline_amount_minor: string | null
   rrp_currency: string | null
   rrp_amount_minor: string | null
 }
@@ -215,7 +218,37 @@ export interface OfferStore {
   ensureOffers(identities: OfferIdentity[]): Promise<OfferRow[]>
   listOpenAlerts(offerIds: string[]): Promise<AlertRow[]>
   getAlert(id: string): Promise<AlertRow | null>
+  /**
+   * One write set in one transaction. An alert update that acknowledges an
+   * alert no longer open is dropped; any other update of such an alert
+   * makes the whole commit fail.
+   */
   commit(changes: OfferCommit): Promise<void>
+  /**
+   * Operator decision, atomically (security M3). Throws `SyncError`
+   * `alert_not_open` or `cost_changed` and writes nothing on a conflict.
+   */
+  acknowledge(write: AckWrite): Promise<void>
+}
+
+export type AckWrite = {
+  alert: {
+    id: string
+    resolution: AlertResolution
+    acknowledged_at: string
+    acknowledged_by: string
+  }
+  offer?: {
+    patch: OfferPatch
+    expect: Pick<
+      OfferRow,
+      | "cost_currency"
+      | "cost_amount_minor"
+      | "cost_source_sequence"
+      | "cost_order_at"
+    >
+  }
+  history?: CostHistoryInput
 }
 
 export type SyncDeps = {

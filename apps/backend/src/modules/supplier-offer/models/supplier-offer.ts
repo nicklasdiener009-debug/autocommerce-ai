@@ -50,6 +50,9 @@ const SupplierOffer = model
     cost_status: model
       .enum(["valid", "invalid", "missing", "stale"])
       .nullable(),
+    /** First or last operator-accepted cost: reference for drift alerts (AG8-22). */
+    cost_baseline_currency: model.text().nullable(),
+    cost_baseline_amount_minor: model.text().nullable(),
     rrp_currency: model.text().nullable(),
     rrp_amount_minor: model.text().nullable(),
   })

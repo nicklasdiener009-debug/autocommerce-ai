@@ -10,6 +10,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { SUPPLIER_OFFER_MODULE } from "../../../modules/supplier-offer"
 import type SupplierOfferModuleService from "../../../modules/supplier-offer/service"
+import { ACK_CONFLICT } from "../../../modules/supplier-offer/service"
 import { DEFAULT_TARGETS } from "../../../modules/catalogue-import/lib/state"
 import type { SafeLogger } from "../contract"
 import { createCostSync, type CostSyncService } from "./cost"
@@ -80,6 +81,15 @@ function alertFromDb(r: any): AlertRow {
   delete a.updated_at
   delete a.deleted_at
   return a as AlertRow
+}
+
+/** Maps the module's conflict errors to `SyncError` codes. */
+function conflict(e: unknown): SyncError | null {
+  const msg = String((e as Error)?.message ?? "")
+  for (const code of Object.values(ACK_CONFLICT)) {
+    if (msg === code || msg.endsWith(code)) return new SyncError(code, code)
+  }
+  return null
 }
 
 const isUniqueViolation = (e: unknown) =>
@@ -175,6 +185,23 @@ export function offerStoreFromModule(
         { take: 1 } as any
       )
       return row ? alertFromDb(row) : null
+    },
+    async acknowledge(w) {
+      try {
+        await svc.acknowledgeAlertAtomic({
+          alert: {
+            ...w.alert,
+            acknowledged_at: new Date(w.alert.acknowledged_at),
+          },
+          offer: w.offer && {
+            patch: toDates(w.offer.patch, OFFER_DATES) as any,
+            expect: w.offer.expect,
+          },
+          history: w.history && toDates(w.history, ["source_updated_at"]),
+        })
+      } catch (e) {
+        throw conflict(e) ?? e
+      }
     },
     async commit(c) {
       await svc.commitOfferChanges({

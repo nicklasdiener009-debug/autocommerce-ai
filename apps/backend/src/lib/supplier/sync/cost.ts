@@ -26,6 +26,7 @@ import {
   type AlertInput,
   type AlertRow,
   type AlertType,
+  type AckWrite,
   type OfferCommit,
   type OfferRow,
   type PendingCost,
@@ -56,10 +57,8 @@ const CURRENCY = /^[A-Z]{3}$/
 /** Upper bound per unit in major units (contract 6.3). */
 const MAX_MAJOR = 10_000_000n
 
-export type CostApplyOptions = Parameters<CostSync["applyCosts"]>[2] & {
-  feed_generated_at?: string
-  run_started_at?: string
-}
+/** The contract's options (v1.2: `feed_generated_at`, `run_started_at`). */
+export type CostApplyOptions = Parameters<CostSync["applyCosts"]>[2]
 
 export type ValidCost = {
   currency: string
@@ -481,23 +480,46 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
         "decision must be accept or reject"
       )
     }
+    if (typeof actor !== "string" || !actor.trim() || actor.length > 200) {
+      throw new SyncError("invalid_actor", "an actor id is required")
+    }
+    // The decision is written atomically: the store locks alert and offer
+    // and refuses if the alert is no longer open or the cost changed since
+    // it was read (security M3). On a cost change we read again and decide
+    // again (a newer cost now supersedes the pending one).
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await decideAck(alertId, decision, actor)
+      try {
+        await deps.store.acknowledge(result.write)
+        return result.result
+      } catch (e) {
+        if (e instanceof SyncError && e.code === "cost_changed") continue
+        throw e
+      }
+    }
+    throw new SyncError("cost_changed", "cost kept changing; try again")
+  }
+
+  async function decideAck(
+    alertId: string,
+    decision: AckDecision,
+    actor: string
+  ): Promise<{ write: AckWrite; result: AckResult }> {
     const alert = await deps.store.getAlert(alertId)
     if (!alert) throw new SyncError("alert_not_found", "price alert not found")
     if (alert.status !== "open")
       throw new SyncError("alert_not_open", "price alert already acknowledged")
     const ack = {
       id: alert.id,
-      status: "acknowledged" as const,
       acknowledged_at: now().toISOString(),
       acknowledged_by: actor,
     }
     if (!alert.pending || decision === "reject") {
       const resolution = alert.pending ? "rejected" : "noted"
-      await deps.store.commit({
-        ...EMPTY_COMMIT(),
-        alerts_update: [{ ...ack, resolution }],
-      })
-      return { alert_id: alert.id, resolution, applied: false }
+      return {
+        write: { alert: { ...ack, resolution } },
+        result: { alert_id: alert.id, resolution, applied: false },
+      }
     }
     const supplier = await supplierOf(alert.supplier_id)
     const [offer] = await deps.store.listOffers(alert.supplier_id, [
@@ -517,47 +539,63 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
     if (!offer || f === "older") {
       // Newer supplier evidence arrived after the pending change: applying
       // the pending value now would roll the cost back.
-      await deps.store.commit({
-        ...EMPTY_COMMIT(),
-        alerts_update: [{ ...ack, resolution: "superseded" }],
-      })
-      return { alert_id: alert.id, resolution: "superseded", applied: false }
+      return {
+        write: { alert: { ...ack, resolution: "superseded" } },
+        result: {
+          alert_id: alert.id,
+          resolution: "superseded",
+          applied: false,
+        },
+      }
     }
-    const commit = EMPTY_COMMIT()
-    commit.offers.push({
-      id: offer.id,
-      cost_currency: p.currency,
-      cost_amount_minor: p.amount_minor,
-      cost_includes_vat: p.cost_includes_vat,
-      previous_cost_currency: offer.cost_currency,
-      previous_cost_amount_minor: offer.cost_amount_minor,
-      rrp_currency: p.rrp_currency,
-      rrp_amount_minor: p.rrp_amount_minor,
-      cost_status: "valid",
-    })
-    commit.history.push({
-      supplier_id: offer.supplier_id,
-      offer_id: offer.id,
-      external_variant_id: offer.external_variant_id,
-      old_currency: offer.cost_currency,
-      old_amount_minor: offer.cost_amount_minor,
-      new_currency: p.currency,
-      new_amount_minor: p.amount_minor,
-      change_bp: bpOrNull(
-        offer.cost_currency,
-        offer.cost_amount_minor,
-        p.currency,
-        p.amount_minor
-      ),
-      cost_includes_vat: p.cost_includes_vat,
-      source_updated_at: p.source_updated_at,
-      source_sequence: p.source_sequence,
-      run_id: p.run_id,
-      reason: "accepted",
-    })
-    commit.alerts_update.push({ ...ack, resolution: "accepted" })
-    await deps.store.commit(commit)
-    return { alert_id: alert.id, resolution: "accepted", applied: true }
+    return {
+      write: {
+        alert: { ...ack, resolution: "accepted" },
+        offer: {
+          expect: {
+            cost_currency: offer.cost_currency,
+            cost_amount_minor: offer.cost_amount_minor,
+            cost_source_sequence: offer.cost_source_sequence,
+            cost_order_at: offer.cost_order_at,
+          },
+          patch: {
+            id: offer.id,
+            cost_currency: p.currency,
+            cost_amount_minor: p.amount_minor,
+            cost_includes_vat: p.cost_includes_vat,
+            previous_cost_currency: offer.cost_currency,
+            previous_cost_amount_minor: offer.cost_amount_minor,
+            rrp_currency: p.rrp_currency,
+            rrp_amount_minor: p.rrp_amount_minor,
+            cost_status: "valid",
+            // An accepted cost is the new baseline for drift (AG8-22).
+            cost_baseline_currency: p.currency,
+            cost_baseline_amount_minor: p.amount_minor,
+          },
+        },
+        history: {
+          supplier_id: offer.supplier_id,
+          offer_id: offer.id,
+          external_variant_id: offer.external_variant_id,
+          old_currency: offer.cost_currency,
+          old_amount_minor: offer.cost_amount_minor,
+          new_currency: p.currency,
+          new_amount_minor: p.amount_minor,
+          change_bp: bpOrNull(
+            offer.cost_currency,
+            offer.cost_amount_minor,
+            p.currency,
+            p.amount_minor
+          ),
+          cost_includes_vat: p.cost_includes_vat,
+          source_updated_at: p.source_updated_at,
+          source_sequence: p.source_sequence,
+          run_id: p.run_id,
+          reason: "accepted",
+        },
+      },
+      result: { alert_id: alert.id, resolution: "accepted", applied: true },
+    }
   }
 
   return { applyCosts, markStale, acknowledgeAlert }
@@ -698,6 +736,8 @@ export function decide(
       cost_amount_minor: v.amount_minor,
       cost_includes_vat: v.includes_vat,
       cost_status: "valid",
+      cost_baseline_currency: v.currency,
+      cost_baseline_amount_minor: v.amount_minor,
     })
     commit.history.push(history(offer, v, obs, null, run_id))
     supersede()
@@ -726,6 +766,23 @@ export function decide(
         type: "cost_change_over_threshold",
         code: "over_threshold",
         bp,
+      }
+    } else {
+      // Cumulative drift (AG8-22): small steps under the threshold must not
+      // add up unnoticed. Compare with the baseline, the first or last
+      // operator-accepted cost.
+      const base =
+        offer.cost_baseline_amount_minor &&
+        offer.cost_baseline_currency === v.currency
+          ? offer.cost_baseline_amount_minor
+          : offer.cost_amount_minor
+      const drift = changeBp(base, v.amount_minor)
+      if (absBig(drift) > thresholdBp) {
+        suspicious = {
+          type: "cost_change_over_threshold",
+          code: "cumulative_drift",
+          bp: drift,
+        }
       }
     }
   }

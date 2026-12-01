@@ -3,6 +3,7 @@ import {
   InjectManager,
   InjectTransactionManager,
   MedusaContext,
+  MedusaError,
   MedusaService,
 } from "@medusajs/framework/utils"
 import SupplierOffer from "./models/supplier-offer"
@@ -10,6 +11,36 @@ import SupplierCostHistory from "./models/supplier-cost-history"
 import SupplierPriceAlert from "./models/supplier-price-alert"
 
 type Row = Record<string, unknown>
+export type AckRows = {
+  alert: {
+    id: string
+    resolution: string
+    acknowledged_at: Date
+    acknowledged_by: string
+  }
+  /** Apply a pending cost only if the offer still holds the cost that was read. */
+  offer?: {
+    patch: Row & { id: string }
+    expect: {
+      cost_currency: string | null
+      cost_amount_minor: string | null
+      cost_source_sequence: string | null
+      cost_order_at: string | null
+    }
+  }
+  history?: Row
+}
+
+/** Conflict codes thrown inside the transaction (it rolls back). */
+export const ACK_CONFLICT = {
+  alert_not_open: "alert_not_open",
+  cost_changed: "cost_changed",
+} as const
+
+const LOCKABLE = new Set(["supplier_price_alert", "supplier_offer"])
+const ms = (v: unknown) =>
+  v === null || v === undefined ? null : new Date(v as string).getTime()
+
 type OfferChanges = {
   offers: Row[]
   history: Row[]
@@ -40,6 +71,29 @@ class SupplierOfferModuleService extends MedusaService({
     changes: OfferChanges,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<void> {
+    // Alerts are locked first (same order as acknowledgeAlertAtomic: alert,
+    // then offer) so a run and an operator cannot deadlock or overwrite each
+    // other. An acknowledgement of an alert that is no longer open is
+    // dropped; any other change to it fails the commit (security M3).
+    let alertUpdates = changes.alerts_update
+    if (alertUpdates.length) {
+      const rows = await this.lockRows(
+        "supplier_price_alert",
+        alertUpdates.map((a) => a.id as string),
+        sharedContext
+      )
+      const open = new Set(
+        rows.filter((r) => r.status === "open").map((r) => r.id as string)
+      )
+      alertUpdates = alertUpdates.filter((a) => {
+        if (open.has(a.id as string)) return true
+        if (a.status === "acknowledged") return false
+        throw new MedusaError(
+          MedusaError.Types.CONFLICT,
+          ACK_CONFLICT.alert_not_open
+        )
+      })
+    }
     if (changes.offers.length) {
       await this.updateSupplierOffers(changes.offers as any, sharedContext)
     }
@@ -55,12 +109,91 @@ class SupplierOfferModuleService extends MedusaService({
         sharedContext
       )
     }
-    if (changes.alerts_update.length) {
-      await this.updateSupplierPriceAlerts(
-        changes.alerts_update as any,
-        sharedContext
+    if (alertUpdates.length) {
+      await this.updateSupplierPriceAlerts(alertUpdates as any, sharedContext)
+    }
+  }
+
+  /**
+   * Operator decision on a price alert, atomically (security review M3):
+   * the alert and the offer are locked (`SELECT ... FOR UPDATE`), the alert
+   * must still be open and the offer must still hold the cost that was
+   * read; otherwise nothing is written and a conflict code is thrown.
+   */
+  @InjectManager()
+  async acknowledgeAlertAtomic(
+    rows: AckRows,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    await this.acknowledgeAlertAtomic_(rows, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async acknowledgeAlertAtomic_(
+    rows: AckRows,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const [alert] = await this.lockRows(
+      "supplier_price_alert",
+      [rows.alert.id],
+      sharedContext
+    )
+    if (!alert || alert.status !== "open") {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        ACK_CONFLICT.alert_not_open
       )
     }
+    if (rows.offer) {
+      const [offer] = await this.lockRows(
+        "supplier_offer",
+        [rows.offer.patch.id],
+        sharedContext
+      )
+      const e = rows.offer.expect
+      if (
+        !offer ||
+        offer.cost_currency !== e.cost_currency ||
+        offer.cost_amount_minor !== e.cost_amount_minor ||
+        offer.cost_source_sequence !== e.cost_source_sequence ||
+        ms(offer.cost_order_at) !== ms(e.cost_order_at)
+      ) {
+        throw new MedusaError(
+          MedusaError.Types.CONFLICT,
+          ACK_CONFLICT.cost_changed
+        )
+      }
+      await this.updateSupplierOffers([rows.offer.patch] as any, sharedContext)
+      if (rows.history) {
+        await this.createSupplierCostHistories(
+          [rows.history] as any,
+          sharedContext
+        )
+      }
+    }
+    await this.updateSupplierPriceAlerts(
+      [{ ...rows.alert, status: "acknowledged" }] as any,
+      sharedContext
+    )
+  }
+
+  /** Locks rows of one of this module's tables for the transaction. */
+  private async lockRows(
+    table: string,
+    ids: string[],
+    sharedContext: Context
+  ): Promise<Row[]> {
+    if (!LOCKABLE.has(table)) throw new Error("table not lockable")
+    if (!ids.length) return []
+    const em = sharedContext.transactionManager as any
+    return em
+      .getConnection()
+      .execute(
+        `select * from "${table}" where "id" in (${ids.map(() => "?").join(", ")}) and "deleted_at" is null for update`,
+        ids,
+        "all",
+        em.getTransactionContext()
+      )
   }
 }
 

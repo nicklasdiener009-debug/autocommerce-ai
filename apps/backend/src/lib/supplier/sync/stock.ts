@@ -54,12 +54,8 @@ export const STOCK_STATES: readonly StockState[] = [
 ]
 export const MAX_QUANTITY = 1_000_000
 
-export type StockApplyOptions = Parameters<StockSync["applyStock"]>[2] & {
-  /** Feed generation time; required when the supplier orders by `feed_timestamp`. */
-  feed_generated_at?: string
-  /** Run start time for `arrival` ordering (defaults to each `observed_at`). */
-  run_started_at?: string
-}
+/** The contract's options (v1.2: `feed_generated_at`, `run_started_at`). */
+export type StockApplyOptions = Parameters<StockSync["applyStock"]>[2]
 
 export type ValidStock = {
   state: StockState

@@ -1,5 +1,7 @@
 import type { CostObservation, StockObservation } from "../../contract"
+import { SyncError } from "../ports"
 import type {
+  AckWrite,
   AlertRow,
   CostHistoryInput,
   InventoryPort,
@@ -198,6 +200,13 @@ export class MemoryStore implements OfferStore {
     }
     for (const a of c.alerts_update)
       if (!this.alerts.has(a.id)) throw new Error("alert not found")
+    // Same rule as the module: acknowledging a closed alert is dropped,
+    // any other change to it fails the commit.
+    const alertUpdates = c.alerts_update.filter((a) => {
+      if (this.alerts.get(a.id)!.status === "open") return true
+      if (a.status === "acknowledged") return false
+      throw new Error("alert_not_open")
+    })
     this.commits++
     for (const o of c.offers) Object.assign(this.offers.get(o.id)!, o)
     for (const h of c.history) this.history.push({ ...h, id: `scost_${++seq}` })
@@ -212,8 +221,36 @@ export class MemoryStore implements OfferStore {
         acknowledged_by: null,
       })
     }
-    for (const a of c.alerts_update) Object.assign(this.alerts.get(a.id)!, a)
+    for (const a of alertUpdates) Object.assign(this.alerts.get(a.id)!, a)
   }
+  /** Runs before each acknowledge write (to simulate a concurrent run). */
+  beforeAcknowledge: (() => void) | null = null
+  acknowledges = 0
+  async acknowledge(w: AckWrite) {
+    this.beforeAcknowledge?.()
+    const alert = this.alerts.get(w.alert.id)
+    if (!alert || alert.status !== "open") {
+      throw new SyncError("alert_not_open", "alert_not_open")
+    }
+    if (w.offer) {
+      const o = this.offers.get(w.offer.patch.id)
+      const e = w.offer.expect
+      if (
+        !o ||
+        o.cost_currency !== e.cost_currency ||
+        o.cost_amount_minor !== e.cost_amount_minor ||
+        o.cost_source_sequence !== e.cost_source_sequence ||
+        o.cost_order_at !== e.cost_order_at
+      ) {
+        throw new SyncError("cost_changed", "cost_changed")
+      }
+      Object.assign(o, w.offer.patch)
+      if (w.history) this.history.push({ ...w.history, id: `scost_${++seq}` })
+    }
+    this.acknowledges++
+    Object.assign(alert, { ...w.alert, status: "acknowledged" })
+  }
+
   /** State without bookkeeping, for comparisons. */
   snapshot() {
     return {
@@ -254,6 +291,8 @@ export function emptyOffer(): Omit<
     previous_cost_amount_minor: null,
     previous_cost_currency: null,
     cost_status: null,
+    cost_baseline_currency: null,
+    cost_baseline_amount_minor: null,
     rrp_currency: null,
     rrp_amount_minor: null,
   }

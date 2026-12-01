@@ -487,6 +487,114 @@ describe("applyCosts", () => {
   })
 })
 
+describe("review fixes", () => {
+  it("alerts on cumulative drift under the threshold (AG8-22)", async () => {
+    const t = setup()
+    await t.run([cost("A", "1000")])
+    const steps = ["1049", "1098", "1150"]
+    const outcomes: unknown[] = []
+    for (const [i, a] of steps.entries()) {
+      const r = await t.run([cost("A", a, { source_sequence: String(i + 2) })])
+      outcomes.push([r[0].outcome, r[0].code])
+    }
+    expect(outcomes).toEqual([
+      ["applied", undefined],
+      ["applied", undefined],
+      ["pending_review", "cumulative_drift"],
+    ])
+    expect((await t.offer()).cost_amount_minor).toBe("1098")
+    const pending = t.alerts().find((a) => a.pending)!
+    expect(pending).toMatchObject({
+      change_bp: "1500",
+      code: "cumulative_drift",
+    })
+    await t.sync.acknowledgeAlert(pending.id, "accept", "user_1")
+    expect(await t.offer()).toMatchObject({
+      cost_amount_minor: "1150",
+      cost_baseline_amount_minor: "1150",
+    })
+    // The accepted cost is the new baseline: a small step applies again.
+    const r = await t.run([cost("A", "1200", { source_sequence: "9" })])
+    expect(r[0].outcome).toBe("applied")
+  })
+
+  it("never rolls back a cost applied between reading and accepting (M3)", async () => {
+    const t = setup()
+    await t.run([cost("A", "1000")])
+    await t.run([cost("A", "1500", { source_sequence: "2" })])
+    const [alert] = t.alerts()
+    const historyBefore = t.store.history.length
+    // A cost run commits a newer cost right after the operator's read.
+    let once = true
+    t.store.beforeAcknowledge = () => {
+      if (!once) return
+      once = false
+      const o = t.store.offers.get(alert.offer_id)!
+      Object.assign(o, { cost_amount_minor: "1010", cost_source_sequence: "3" })
+    }
+    expect(await t.sync.acknowledgeAlert(alert.id, "accept", "user_1")).toEqual(
+      {
+        alert_id: alert.id,
+        resolution: "superseded",
+        applied: false,
+      }
+    )
+    expect((await t.offer()).cost_amount_minor).toBe("1010")
+    expect(t.store.history).toHaveLength(historyBefore)
+  })
+
+  it("a double accept writes exactly one history row and then refuses (M3)", async () => {
+    const t = setup()
+    await t.run([cost("A", "1000")])
+    await t.run([cost("A", "1500", { source_sequence: "2" })])
+    const [alert] = t.alerts()
+    const results = await Promise.allSettled([
+      t.sync.acknowledgeAlert(alert.id, "accept", "user_1"),
+      t.sync.acknowledgeAlert(alert.id, "accept", "user_2"),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ])
+    const failed = results.find(
+      (r) => r.status === "rejected"
+    ) as PromiseRejectedResult
+    expect(failed.reason).toMatchObject({ code: "alert_not_open" })
+    expect(t.store.history.filter((h) => h.reason === "accepted")).toHaveLength(
+      1
+    )
+    expect(t.store.acknowledges).toBe(1)
+  })
+
+  it("requires an actor id", async () => {
+    const t = setup()
+    await t.run([cost("A", "1000")])
+    await t.run([cost("A", "1050", { source_sequence: "2" })])
+    const [alert] = t.alerts()
+    for (const actor of ["", "   ", "x".repeat(201), undefined as any]) {
+      await expect(
+        t.sync.acknowledgeAlert(alert.id, "accept", actor)
+      ).rejects.toMatchObject({
+        code: "invalid_actor",
+      })
+    }
+  })
+
+  it("a run never re-opens or overwrites an alert an operator closed", async () => {
+    const t = setup()
+    await t.run([cost("A", "1000")])
+    await t.run([cost("A", "1500", { source_sequence: "2" })])
+    const [alert] = t.alerts()
+    await t.sync.acknowledgeAlert(alert.id, "reject", "user_1")
+    // A newer normal observation would supersede an open pending alert.
+    await t.run([cost("A", "1000", { source_sequence: "3" })])
+    expect(t.store.alerts.get(alert.id)).toMatchObject({
+      status: "acknowledged",
+      resolution: "rejected",
+    })
+  })
+})
+
 describe("markStale and acknowledge", () => {
   it("flags stale costs once and keeps the cost", async () => {
     const t = setup(supplier({ cost_max_age_minutes: 60 }))
