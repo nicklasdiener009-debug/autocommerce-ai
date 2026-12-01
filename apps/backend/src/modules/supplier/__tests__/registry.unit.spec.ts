@@ -114,6 +114,47 @@ describe("supplier registry: create", () => {
     ).toBeGreaterThan(0)
   })
 
+  it("binds secret refs to the supplier id and keeps id prefixes unambiguous (AG8-31, AG8-32)", () => {
+    const bearer = (ref: string) => ({
+      auth: { method: "bearer", secret_ref: ref },
+    })
+    expect(
+      issues(() =>
+        prepareCreate(createInput(bearer("SUPPLIER_ACME_TEST__TOKEN")))
+      )
+    ).toEqual([])
+    for (const ref of [
+      "SUPPLIER_OTHER__TOKEN",
+      "SUPPLIER_ACME_TEST_TOKEN",
+      "SUPPLIER_ACME_TEST___TOKEN",
+      "SUPPLIER_API_HOSTS",
+    ]) {
+      expect(issues(() => prepareCreate(createInput(bearer(ref))))).toEqual([
+        expect.stringMatching(
+          /^auth: secret refs must be named SUPPLIER_ACME_TEST__/
+        ),
+      ])
+    }
+    expect(
+      issues(() =>
+        prepareCreate(
+          createInput({
+            auth: {
+              method: "basic",
+              username_ref: "SUPPLIER_ACME_TEST__U",
+              secret_ref: "SUPPLIER_OTHER__P",
+            },
+          })
+        )
+      )
+    ).not.toEqual([])
+    for (const id of ["acme--test", "acme-"]) {
+      expect(issues(() => prepareCreate(createInput({ id })))).toEqual(
+        expect.arrayContaining([expect.stringMatching(/^id:/)])
+      )
+    }
+  })
+
   it("rejects bad mapping keys, reserved keys and prototype paths", () => {
     const m = (fields: Record<string, string>) => ({
       mapping: { ...(createInput().mapping as object), fields },
@@ -382,9 +423,9 @@ describe("supplier registry: update, status, sync attempts, secrets", () => {
   })
 
   it("reports which secret refs are set, never the values", () => {
-    const env = { SUPPLIER_ACME_TEST_API_KEY: "zqv6", SUPPLIER_U: "" }
+    const env = { SUPPLIER_ACME_TEST__API_KEY: "zqv6", SUPPLIER_U: "" }
     expect(secretStatus(existing(), env)).toEqual({
-      SUPPLIER_ACME_TEST_API_KEY: true,
+      SUPPLIER_ACME_TEST__API_KEY: true,
     })
     expect(JSON.stringify(secretStatus(existing(), env))).not.toContain("zqv6")
     expect(

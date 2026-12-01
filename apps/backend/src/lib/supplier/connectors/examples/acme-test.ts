@@ -56,7 +56,7 @@ export function acmeTestSupplier(
     auth: {
       method: "api_key_header",
       header: "X-Api-Key",
-      secret_ref: "SUPPLIER_ACME_TEST_API_KEY",
+      secret_ref: "SUPPLIER_ACME_TEST__API_KEY",
     },
     markets: ["DE", "NL"],
     currencies: ["EUR"],

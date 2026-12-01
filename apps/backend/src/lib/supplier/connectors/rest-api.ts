@@ -28,6 +28,10 @@ import { getPath } from "./paths"
  * and `max_items` hold across calls and resumes.
  */
 
+/** Query names that suggest a credential (same rule as the registry's URL check). */
+const CREDENTIAL_PARAM =
+  /(^|[_-])(key|apikey|api_key|token|secret|password|passwd|pwd|auth|signature|sig|credential)s?($|[_-])/i
+
 export const REST_DEFAULTS = { max_pages: 1000, max_items: 50_000 } as const
 
 type Endpoint = "products" | "updates" | "stock" | "prices"
@@ -298,6 +302,16 @@ export function createRestApiConnector(
               "host_not_allowed",
               "next link points to another host"
             )
+          }
+          // Security review L5: next links carrying credentials would end up in
+          // checkpoints and run reports; refuse them.
+          for (const name of resolved.searchParams.keys()) {
+            if (CREDENTIAL_PARAM.test(name)) {
+              throw new ConnectorError(
+                "invalid_response",
+                "next link carries a credential-like parameter"
+              )
+            }
           }
           if (resolved.toString() === url.toString()) {
             throw new ConnectorError(

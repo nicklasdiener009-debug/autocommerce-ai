@@ -6,6 +6,7 @@ export {
   parseRetryAfter,
   pinnedLookup,
   resolvePinned,
+  supplierHostsOf,
   type Resolver,
   type SafeHttpClientOptions,
 } from "./client"

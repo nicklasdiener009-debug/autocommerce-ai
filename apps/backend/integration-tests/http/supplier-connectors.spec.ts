@@ -9,6 +9,7 @@ import {
   connectorFor,
   createConnectorContext,
   createRecordMapper,
+  defaultNormalisingHooks,
 } from "../../src/lib/supplier/connectors"
 import type { CanonicalProduct } from "../../src/lib/supplier/contract"
 
@@ -19,7 +20,6 @@ import type { CanonicalProduct } from "../../src/lib/supplier/contract"
 
 applyTestEnv()
 process.env.SUPPLIER_TEST_ALLOW_LOCALHOST = "1"
-process.env.SUPPLIER_ACME_TEST_API_KEY = "zqw9"
 jest.setTimeout(180 * 1000)
 
 function createInput(id: string, baseUrl = "https://api.acme.example.test") {
@@ -31,7 +31,18 @@ function createInput(id: string, baseUrl = "https://api.acme.example.test") {
     ...input
   } = acmeTestSupplier(baseUrl)
   ;(void status, health, last_attempted_sync_at, last_successful_sync_at)
-  return { ...input, id }
+  // Secret refs are bound to the supplier ID (SUPPLIER_<ID>__<NAME>, AG8-32).
+  const ref = `SUPPLIER_${id.toUpperCase().replace(/-/g, "_")}__API_KEY`
+  process.env[ref] = "zqw9"
+  return {
+    ...input,
+    id,
+    auth: {
+      method: "api_key_header" as const,
+      header: "X-Api-Key",
+      secret_ref: ref,
+    },
+  }
 }
 
 medusaIntegrationTestRunner({
@@ -147,7 +158,7 @@ medusaIntegrationTestRunner({
       it("reports secret refs as names and booleans only", async () => {
         const s = await registry.createSupplier(createInput("reg-secret"))
         const status = await registry.secretStatus(s)
-        expect(status).toEqual({ SUPPLIER_ACME_TEST_API_KEY: true })
+        expect(status).toEqual({ SUPPLIER_REG_SECRET__API_KEY: true })
         expect(JSON.stringify(s) + JSON.stringify(status)).not.toContain("zqw9")
       })
     })
@@ -164,7 +175,9 @@ medusaIntegrationTestRunner({
         })
         const connector = connectorFor(supplier)
         expect((await connector.validateConnection(ctx)).ok).toBe(true)
-        const mapper = createRecordMapper()
+        const mapper = createRecordMapper(
+          defaultNormalisingHooks({ CATALOGUE_IMAGE_HOSTS: "img.example.test" })
+        )
         const products: CanonicalProduct[] = []
         let cursor: string | undefined
         do {
@@ -175,6 +188,7 @@ medusaIntegrationTestRunner({
               run_id: ctx.run_id,
               observed_at: "2026-11-28T10:00:00.000Z",
             })
+            expect(r.ok).toBe(true)
             if (r.ok) products.push(r.value)
           }
           cursor = page.next_cursor

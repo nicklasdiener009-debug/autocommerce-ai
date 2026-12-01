@@ -87,3 +87,13 @@ export { readFeedFile, loadFeed, FEED_MAX_BYTES } from "./feed-source"
 export { authHeaders } from "./auth"
 export { missingCapabilities, type ConnectorOptions } from "./common"
 export { createConnectorContext } from "./context"
+export {
+  createNormalisingHooks,
+  defaultNormalisingHooks,
+} from "./normalising-hooks"
+export { PIPELINE_NOT_WIRED } from "./mapper"
+export {
+  isSupplierSecretRef,
+  secretRefPrefix,
+  RESERVED_SUPPLIER_VARS,
+} from "./secrets"

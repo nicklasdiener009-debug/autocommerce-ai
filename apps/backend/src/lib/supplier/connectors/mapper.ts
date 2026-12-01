@@ -22,19 +22,22 @@ import { getPath, isPlainObject } from "./paths"
 
 /**
  * Generic RecordMapper driven by MappingConfig (supplier-pipeline.md section
- * 5): it moves supplier fields into the canonical shape and does nothing
- * else. Values stay the supplier's raw text (RAW stage): amounts are NOT yet
- * minor units, text is not normalised, GTINs are not checked. Validation and
- * normalisation are AG-004-04's pure functions (section 6), plugged in through
- * `MapperHooks`; until they are wired, every result carries the warning
- * `raw_unnormalised` so nothing downstream mistakes it for validated data.
+ * 5): it moves supplier fields into the canonical shape. The candidate it
+ * builds is RAW: amounts are the supplier's text, text is not normalised,
+ * GTINs and attribute names are unchecked. A RAW candidate never leaves the
+ * mapper (contract v1.2, review AG8-30): it is handed to `MapperHooks`
+ * (normalise + validate, see normalising-hooks.ts), and a mapper without the
+ * hook for a domain returns a quarantine with code `pipeline_not_wired`.
  *
  * The mapper itself only quarantines what it cannot structurally map:
  * a missing or malformed external ID, a non-scalar where a scalar is
  * expected, a non-integer quantity, more than 100 variants.
  */
 
+/** Marks a RAW candidate; the orchestrator rejects any record that still carries it. */
 export const RAW_WARNING = "raw_unnormalised"
+/** Quarantine code for a mapper whose normalisation hook is missing (contract v1.2). */
+export const PIPELINE_NOT_WIRED = "pipeline_not_wired"
 export const MAX_VARIANTS = 100
 const LOCALES: Locale[] = ["de-DE", "nl-NL"]
 const STOCK_STATES: StockState[] = [
@@ -47,6 +50,10 @@ const STOCK_STATES: StockState[] = [
 ]
 const MAX_RAW_TEXT = 20_000
 
+/**
+ * Normalise-and-validate step per domain. Receives the RAW candidate (money
+ * as supplier text in `amount_minor`) and returns the final MapResult.
+ */
 export type MapperHooks = {
   product?: (
     p: CanonicalProduct,
@@ -169,35 +176,19 @@ function money(
   return { currency, amount_minor: amount }
 }
 
-function slug(s: string): string {
-  return (
-    s
-      .toLowerCase()
-      .replace(/ß/g, "ss")
-      .normalize("NFKD")
-      .replace(/\p{M}/gu, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "x"
-  )
-}
-
 function attributes(
   data: unknown,
   f: Record<string, string>,
   mapping: MappingConfig
 ): Attribute[] {
   const out: Attribute[] = []
-  const keyOf = (name: string) => {
-    const keys = mapping.attribute_keys ?? {}
-    return Object.prototype.hasOwnProperty.call(keys, name)
-      ? keys[name]
-      : `spec:${slug(name)}`
-  }
+  // RAW: the supplier's attribute name; the normaliser maps it through
+  // MappingConfig.attribute_keys to the fixed vocabulary.
+  void mapping
   const push = (name: string, value: string, path: string) => {
     if (value.length > 1000)
       throw new Quarantine("too_long", path, "attribute is too long")
-    out.push({ key: keyOf(name), value, original: value })
+    out.push({ key: name, value, original: value })
   }
   if (f.attributes) {
     const node = getPath(data, f.attributes)
@@ -419,8 +410,58 @@ function safeId(data: unknown, path: string | undefined): string | undefined {
     : undefined
 }
 
+function notWired(
+  raw: RawRecord,
+  ctx: MapContext,
+  domain: string,
+  externalId?: string
+): MapResult<never> {
+  return {
+    ok: false,
+    quarantine: {
+      supplier_id: ctx.supplier.id,
+      ...(externalId ? { external_record_id: externalId } : {}),
+      position: raw.position,
+      errors: [
+        {
+          // Not in contract.ts QuarantineCode yet (proposed for v1.2).
+          code: PIPELINE_NOT_WIRED as QuarantineCode,
+          path: domain,
+          message: `no normalisation hook for ${domain}`,
+        },
+      ],
+    },
+  }
+}
+
+/** Runs the hook and keeps the mapper's own warnings on success. */
+function finish<T>(
+  hook: ((v: T, ctx: MapContext) => MapResult<T>) | undefined,
+  value: T,
+  warnings: string[],
+  raw: RawRecord,
+  ctx: MapContext,
+  domain: string,
+  externalId: string
+): MapResult<T> {
+  if (!hook) return notWired(raw, ctx, domain, externalId)
+  const r = hook(value, ctx)
+  if (!r.ok) {
+    return {
+      ok: false,
+      quarantine: {
+        ...r.quarantine,
+        position: r.quarantine.position ?? raw.position,
+      },
+    }
+  }
+  if (r.warnings.includes(RAW_WARNING)) {
+    return notWired(raw, ctx, domain, externalId)
+  }
+  return { ok: true, value: r.value, warnings: [...warnings, ...r.warnings] }
+}
+
 export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
-  const warn = (w: string[], hook: unknown) => (hook ? w : [...w, RAW_WARNING])
   return {
     product(raw, ctx) {
       const f = ctx.supplier.mapping.fields
@@ -509,12 +550,7 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
             ["shipping", f.weight_g ?? f.lead_time_days ?? f.origin_country],
           ]),
         }
-        if (hooks.product) return hooks.product(product, ctx)
-        return {
-          ok: true,
-          value: product,
-          warnings: warn(warnings, hooks.product),
-        }
+        return finish(hooks.product, product, warnings, raw, ctx, "product", id)
       } catch (e) {
         return quarantined(raw, ctx, e, safeId(raw.data, f.external_product_id))
       }
@@ -549,8 +585,15 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
         if (u) obs.source_updated_at = u
         const s = scalar(raw.data, f.source_sequence, "source_sequence")?.trim()
         if (s) obs.source_sequence = s
-        if (hooks.stock) return hooks.stock(obs, ctx)
-        return { ok: true, value: obs, warnings: warn(warnings, hooks.stock) }
+        return finish(
+          hooks.stock,
+          obs,
+          warnings,
+          raw,
+          ctx,
+          "stock",
+          obs.external_variant_id
+        )
       } catch (e) {
         return quarantined(
           raw,
@@ -594,8 +637,7 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
         if (u) obs.source_updated_at = u
         const s = scalar(raw.data, f.source_sequence, "source_sequence")?.trim()
         if (s) obs.source_sequence = s
-        if (hooks.cost) return hooks.cost(obs, ctx)
-        return { ok: true, value: obs, warnings: warn([], hooks.cost) }
+        return finish(hooks.cost, obs, [], raw, ctx, "cost", id)
       } catch (e) {
         return quarantined(
           raw,

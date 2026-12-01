@@ -1,5 +1,5 @@
 import type { ConnectorContext, SafeLogger, SupplierConfig } from "../contract"
-import { createSafeHttpClient } from "../http"
+import { createSafeHttpClient, supplierHostsOf } from "../http"
 import { createSecretResolver } from "./secrets"
 
 /**
@@ -20,13 +20,17 @@ export function createConnectorContext(input: {
   const signal = input.signal ?? new AbortController().signal
   return {
     supplier: input.supplier,
-    resolveSecret: createSecretResolver(env),
+    resolveSecret: createSecretResolver(env, input.supplier.id),
     http: createSafeHttpClient({
       supplierId: input.supplier.id,
       rateLimit: input.supplier.rate_limit,
       env,
       logger: input.logger,
       signal,
+      supplierHosts: {
+        api: supplierHostsOf(input.supplier, "api"),
+        feed: supplierHostsOf(input.supplier, "feed"),
+      },
     }),
     logger: input.logger,
     signal,

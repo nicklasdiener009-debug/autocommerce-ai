@@ -322,7 +322,13 @@ const configurable = {
 }
 
 export const createSupplierSchema = z.strictObject({
-  id: z.string().regex(SUPPLIER_ID, { message: "invalid supplier id" }),
+  id: z
+    .string()
+    .regex(SUPPLIER_ID, { message: "invalid supplier id" })
+    // Keeps secret prefixes SUPPLIER_<ID>__ unambiguous (contract v1.2, AG8-32).
+    .refine((id) => !id.includes("--") && !id.endsWith("-"), {
+      message: "supplier id must not contain '--' or end with '-'",
+    }),
   ...configurable,
   markets: configurable.markets.default([]),
   currencies: configurable.currencies.default([]),
@@ -377,18 +383,48 @@ export const storedSupplierSchema = z.strictObject({
 export type CreateSupplierInput = z.input<typeof createSupplierSchema>
 export type UpdateSupplierInput = z.input<typeof updateSupplierSchema>
 
+const RESERVED_VARS = new Set([
+  "SUPPLIER_FEED_DIR",
+  "SUPPLIER_FEED_HOSTS",
+  "SUPPLIER_API_HOSTS",
+  "SUPPLIER_TEST_ALLOW_LOCALHOST",
+  "SUPPLIER_ADMIN_RATE_LIMIT",
+])
+
+function authRefs(auth: SupplierConfig["auth"]): string[] {
+  switch (auth.method) {
+    case "none":
+      return []
+    case "basic":
+      return [auth.username_ref, auth.secret_ref]
+    default:
+      return [auth.secret_ref]
+  }
+}
+
 /** Cross-field rules a single field schema cannot express. */
 export function crossFieldProblems(
   c: Omit<
     SupplierConfig,
-    | "id"
-    | "status"
-    | "health"
-    | "last_attempted_sync_at"
-    | "last_successful_sync_at"
+    "status" | "health" | "last_attempted_sync_at" | "last_successful_sync_at"
   >
 ): { path: string; message: string }[] {
   const out: { path: string; message: string }[] = []
+  const prefix = `SUPPLIER_${c.id.toUpperCase().replace(/-/g, "_")}__`
+  for (const ref of authRefs(c.auth)) {
+    const name = ref.slice(prefix.length)
+    if (
+      !ref.startsWith(prefix) ||
+      !/^[A-Z0-9][A-Z0-9_]*$/.test(name) ||
+      RESERVED_VARS.has(ref)
+    ) {
+      out.push({
+        path: "auth",
+        message: `secret refs must be named ${prefix}<NAME>`,
+      })
+      break
+    }
+  }
   if (c.integration_type === "rest_api") {
     if (!c.mapping.rest)
       out.push({ path: "mapping.rest", message: "required for rest_api" })

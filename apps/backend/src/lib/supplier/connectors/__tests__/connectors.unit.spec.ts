@@ -26,7 +26,6 @@ import {
   decodeCursor,
   encodeCursor,
   parseCsvFeed,
-  RAW_WARNING,
   readFeedFile,
 } from ".."
 import { acmeStockPriceSupplier, acmeTestSupplier } from "../examples/acme-test"
@@ -37,9 +36,15 @@ const sample = (f: string) => readFileSync(join(SAMPLES, f), "utf8")
 const TEST_ENV = {
   NODE_ENV: "test",
   SUPPLIER_TEST_ALLOW_LOCALHOST: "1",
-  SUPPLIER_ACME_TEST_API_KEY: "zqx7",
+  SUPPLIER_ACME_TEST__API_KEY: "zqx7",
 }
 const quiet: SafeLogger = { info() {}, warn() {} }
+/** Identity hooks: expose the RAW structure the mapper builds (tests only). */
+const rawMapper = createRecordMapper({
+  product: (p) => ({ ok: true, value: p, warnings: [] }),
+  stock: (o) => ({ ok: true, value: o, warnings: [] }),
+  cost: (o) => ({ ok: true, value: o, warnings: [] }),
+})
 
 async function codeOf(p: Promise<unknown>): Promise<string> {
   try {
@@ -167,7 +172,7 @@ describe("csv_feed", () => {
     )
     expect(page.items).toHaveLength(2)
     const mapped = page.items.map((r) =>
-      createRecordMapper().product(r, mapCtx(csvSupplier()))
+      rawMapper.product(r, mapCtx(csvSupplier()))
     )
     const [p1, p2] = mapped.map((m) => (m.ok ? m.value : null))
     expect(p1!.variants.map((v) => v.external_variant_id)).toEqual([
@@ -187,7 +192,18 @@ describe("csv_feed", () => {
     )
     expect(p2!.content["nl-NL"]).toBeUndefined()
     expect(p2!.variants[0].stock_state).toBe("out_of_stock")
-    expect(mapped[0].ok && mapped[0].warnings).toContain(RAW_WARNING)
+    // Without hooks nothing RAW leaves the mapper (AG8-30).
+    const unwired = createRecordMapper().product(
+      page.items[0],
+      mapCtx(csvSupplier())
+    )
+    expect(!unwired.ok && unwired.quarantine.errors[0].code).toBe(
+      "pipeline_not_wired"
+    )
+    expect(!unwired.ok && unwired.quarantine).toMatchObject({
+      external_record_id: "ACME-P1",
+      position: 2,
+    })
   })
 
   it("returns one record per row for stock and nothing after the only page", async () => {
@@ -203,7 +219,7 @@ describe("csv_feed", () => {
     const ctx = ctxFor(s, { upload: sample("acme-stock.csv") })
     const page = await c.fetchStock!(ctx)
     expect(page.items).toHaveLength(3)
-    const obs = createRecordMapper().stock(page.items[2], mapCtx(s))
+    const obs = rawMapper.stock(page.items[2], mapCtx(s))
     expect(obs.ok && obs.value).toMatchObject({
       external_variant_id: "ACME-P2-S",
       stock_state: "out_of_stock",
@@ -325,14 +341,14 @@ describe("json_feed", () => {
     )
     expect(page.feed_generated_at).toBe("2026-11-27T12:00:00Z")
     expect(page.items).toHaveLength(2)
-    const m = createRecordMapper().product(page.items[0], mapCtx(s))
+    const m = rawMapper.product(page.items[0], mapCtx(s))
     expect(m.ok && m.value).toMatchObject({
       external_product_id: "ACME-P1",
       brand: "Acme Test",
       images: ["https://img.example.test/acme/p1.jpg"],
       attributes: [
-        { key: "material", value: "Baumwolle", original: "Baumwolle" },
-        { key: "weight", value: "100 g", original: "100 g" },
+        { key: "Material", value: "Baumwolle", original: "Baumwolle" },
+        { key: "Gewicht", value: "100 g", original: "100 g" },
       ],
       content: {
         "de-DE": { title: "Testprodukt 1" },
@@ -389,7 +405,7 @@ describe("json_feed", () => {
 
 describe("record mapper quarantine and edge cases", () => {
   const s = jsonSupplier()
-  const mapper = createRecordMapper()
+  const mapper = rawMapper
   const product = (data: Record<string, unknown>) =>
     mapper.product({ position: 7, data }, mapCtx(s))
   const codes = (r: ReturnType<typeof product>) =>
@@ -541,8 +557,8 @@ describe("record mapper quarantine and edge cases", () => {
     expect(r.ok && r.value).toMatchObject({
       images: ["https://a/1.jpg", "https://a/2.jpg"],
       attributes: [
-        { key: "spec:grosse", value: "M" },
-        { key: "spec:farbe", value: "rot" },
+        { key: "Größe", value: "M" },
+        { key: "Farbe", value: "rot" },
       ],
       shipping: { weight_g: 250, lead_time_days: 3, origin_country: "DE" },
       source_sequence: "12",
@@ -751,7 +767,7 @@ describe("rest_api against the controlled supplier server", () => {
     const prices = await drain(s, "fetchPrices")
     expect(prices.ids).toHaveLength(10)
     const page = await (connectorFor(s) as any).fetchStock(restCtx(s))
-    const obs = createRecordMapper().stock(page.items[0], mapCtx(s))
+    const obs = rawMapper.stock(page.items[0], mapCtx(s))
     expect(obs.ok && obs.value).toMatchObject({
       external_variant_id: "ACME-P1-S",
       stock_state: "in_stock",
@@ -852,10 +868,18 @@ describe("rest_api against the controlled supplier server", () => {
 
   it("sends bearer and basic auth", async () => {
     server.requireHeader = undefined
-    const env = { ...TEST_ENV, SUPPLIER_U: "user", SUPPLIER_P: "pass" }
+    const env = {
+      ...TEST_ENV,
+      SUPPLIER_ACME_TEST__U: "user",
+      SUPPLIER_ACME_TEST__P: "pass",
+    }
     for (const auth of [
-      { method: "bearer", secret_ref: "SUPPLIER_P" },
-      { method: "basic", username_ref: "SUPPLIER_U", secret_ref: "SUPPLIER_P" },
+      { method: "bearer", secret_ref: "SUPPLIER_ACME_TEST__P" },
+      {
+        method: "basic",
+        username_ref: "SUPPLIER_ACME_TEST__U",
+        secret_ref: "SUPPLIER_ACME_TEST__P",
+      },
     ] as const) {
       const s = { ...acmeTestSupplier(base), auth }
       await connectorFor(s).fetchProducts!(restCtx(s, env))
@@ -868,7 +892,7 @@ describe("rest_api against the controlled supplier server", () => {
     expect(
       await codeOf(
         connectorFor(s).fetchProducts!(
-          restCtx(s, { SUPPLIER_ACME_TEST_API_KEY: "k" })
+          restCtx(s, { SUPPLIER_ACME_TEST__API_KEY: "k" })
         )
       )
     ).toBe("host_not_allowed")
@@ -876,7 +900,7 @@ describe("rest_api against the controlled supplier server", () => {
     expect(
       await codeOf(
         connectorFor(local).fetchProducts!(
-          restCtx(local, { SUPPLIER_ACME_TEST_API_KEY: "k" })
+          restCtx(local, { SUPPLIER_ACME_TEST__API_KEY: "k" })
         )
       )
     ).toBe("host_not_allowed")

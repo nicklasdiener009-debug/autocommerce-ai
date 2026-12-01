@@ -67,6 +67,8 @@ export type SafeHttpClientOptions = {
   random?: () => number
   limiter?: SupplierRateLimiter
   connectTimeoutMs?: number
+  /** Per-supplier host scope; when set, a request must match it as well as the env allow-list. */
+  supplierHosts?: { api: readonly string[]; feed: readonly string[] }
 }
 
 const defaultResolve: Resolver = async (host) =>
@@ -97,7 +99,9 @@ type Target = { url: URL; local: boolean }
 export function checkTarget(
   raw: string,
   allowList: "api" | "feed",
-  env: Record<string, string | undefined>
+  env: Record<string, string | undefined>,
+  /** The supplier's own hosts (from its config); a target must match these too. */
+  supplierHosts?: readonly string[]
 ): Target {
   let url: URL
   try {
@@ -120,6 +124,12 @@ export function checkTarget(
     url.port &&
     testLocalhostAllowed(env)
   ) {
+    if (supplierHosts && !supplierHosts.includes(url.host)) {
+      throw new ConnectorError(
+        "host_not_allowed",
+        "host is not this supplier's configured host"
+      )
+    }
     return { url, local: true }
   }
   if (url.protocol !== "https:") {
@@ -141,7 +151,43 @@ export function checkTarget(
       `host ${host.slice(0, 100)} is not in ${allowList === "api" ? "SUPPLIER_API_HOSTS" : "SUPPLIER_FEED_HOSTS"}`
     )
   }
+  // Scoped per supplier (security review L1): the global allow-list AND the
+  // host the supplier's own config names.
+  if (supplierHosts && !supplierHosts.includes(host)) {
+    throw new ConnectorError(
+      "host_not_allowed",
+      `host ${host.slice(0, 100)} is not this supplier's configured host`
+    )
+  }
   return { url, local: false }
+}
+
+/** Hosts a supplier's config names: its https feed host and its REST base URL host. */
+export function supplierHostsOf(
+  supplier: {
+    feed: { kind: string; url?: string }
+    mapping: { rest?: { base_url: string } }
+  },
+  allowList: "api" | "feed"
+): string[] {
+  const raw =
+    allowList === "api"
+      ? supplier.mapping.rest?.base_url
+      : supplier.feed.kind === "https"
+        ? supplier.feed.url
+        : undefined
+  if (!raw) return []
+  try {
+    const u = new URL(raw)
+    // 127.0.0.1 test URLs are compared with their port (url.host), real hosts by name.
+    return [
+      u.protocol === "http:"
+        ? u.host
+        : u.hostname.toLowerCase().replace(/^\[|\]$/g, ""),
+    ]
+  } catch {
+    return []
+  }
 }
 
 /** Resolves and checks every address; returns the one to pin. */
@@ -515,7 +561,12 @@ export function createSafeHttpClient(
     totalMs: number,
     maxBytes: number
   ): Promise<HttpResponse> {
-    let target = checkTarget(req.url, allowList, env)
+    let target = checkTarget(
+      req.url,
+      allowList,
+      env,
+      opts.supplierHosts?.[allowList]
+    )
     for (let hop = 0; ; hop++) {
       const r = await once(target, headers, totalMs, maxBytes)
       if (r.kind === "response") return r.res
@@ -567,7 +618,12 @@ export function createSafeHttpClient(
         allowList === "feed" ? LIMITS.feedMaxBytes : LIMITS.apiMaxBytes
       const maxBytes = Math.max(1, Math.min(req.max_bytes ?? cap, cap))
       // Validate before taking a token, so a config error never waits.
-      const first = checkTarget(req.url, allowList, env)
+      const first = checkTarget(
+        req.url,
+        allowList,
+        env,
+        opts.supplierHosts?.[allowList]
+      )
       const host = first.url.hostname.slice(0, 100)
 
       for (let attempt = 0; ; attempt++) {
