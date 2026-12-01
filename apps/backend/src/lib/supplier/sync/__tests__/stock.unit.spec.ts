@@ -192,16 +192,28 @@ describe("applyStock", () => {
     const t = setup()
     t.links.add("S").add("O").add("M").add("E")
     t.inventory.add("var_S", { owner: null, level: 4 })
-    t.inventory.add("var_O", { owner: "other-supplier", level: 4 })
+    t.inventory.add("var_O", { owner: "sup-other-supplier", level: 4 })
     t.inventory.add("var_E", { level: 4, items: [] })
-    const r = await t.run([stock("S"), stock("O"), stock("M"), stock("E")])
+    // An operator catalogue import under the bare supplier ID (`<id>:x`,
+    // contract v1.3 / security M4) is not the supplier's product.
+    t.links.add("X")
+    t.inventory.add("var_X", { owner: SUP, level: 4 })
+    const r = await t.run([
+      stock("S"),
+      stock("O"),
+      stock("M"),
+      stock("E"),
+      stock("X"),
+    ])
     expect(r.map((x) => [x.outcome, x.code])).toEqual([
       ["rejected", "not_owned"],
       ["rejected", "not_owned"],
       ["not_linked", "variant_missing"],
       ["rejected", "no_inventory_item"],
+      ["rejected", "not_owned"],
     ])
     expect(t.inventory.writes).toEqual([])
+    expect(t.inventory.level("var_X")).toBe(4)
   })
 
   it("orders by source sequence: older is stale, equal is a no-op, numeric comparison", async () => {

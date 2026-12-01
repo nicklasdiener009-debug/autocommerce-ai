@@ -13,6 +13,7 @@ import {
   SUP,
   supplier,
   suppliers,
+  FakeOwners,
 } from "./fakes"
 
 /**
@@ -273,6 +274,7 @@ describe("cost properties", () => {
     const store = new MemoryStore()
     const links = new FakeLinks().add("A").add("B").add("C")
     const sync = createCostSync({
+      owners: new FakeOwners(),
       store,
       links,
       suppliers: suppliers(supplier({ price_alert_threshold_bp: threshold })),

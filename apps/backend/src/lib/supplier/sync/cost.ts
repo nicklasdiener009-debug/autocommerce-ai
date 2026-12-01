@@ -31,7 +31,8 @@ import {
   type OfferRow,
   type PendingCost,
   type SupplierSettings,
-  type SyncDeps,
+  ownedBySupplier,
+  type CostSyncDeps,
 } from "./ports"
 
 /**
@@ -172,7 +173,7 @@ export type CostSyncService = CostSync & {
 
 type Cand = Candidate<{ obs: CostObservation; v: ValidCost }>
 
-export function createCostSync(deps: SyncDeps): CostSyncService {
+export function createCostSync(deps: CostSyncDeps): CostSyncService {
   const now = deps.now ?? (() => new Date())
 
   async function supplierOf(id: SupplierId) {
@@ -264,6 +265,25 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
       if (!linkById.has(id))
         for (const c of groups.get(id)!)
           setResult(results, c.index, id, "not_linked")
+    }
+    // Only products of the supplier's own `sup-<id>` source (contract v1.3):
+    // a link to a seed, admin or operator-import product stores nothing.
+    const variants = linkById.size
+      ? await deps.owners.loadVariants(
+          [...linkById.values()].map((l) => l.variant_id!)
+        )
+      : new Map()
+    for (const [id, link] of [...linkById]) {
+      const v = variants.get(link.variant_id!)
+      const refuse = !v
+        ? (["not_linked", "variant_missing"] as const)
+        : !ownedBySupplier(supplierId, v.product_external_id)
+          ? (["rejected", "not_owned"] as const)
+          : null
+      if (!refuse) continue
+      linkById.delete(id)
+      for (const c of groups.get(id) ?? [])
+        setResult(results, c.index, id, refuse[0], refuse[1])
     }
     const linkedIds = ids.filter((id) => linkById.has(id))
     const offers = linkedIds.length

@@ -264,7 +264,29 @@ export type SyncDeps = {
   logger?: SafeLogger
 }
 
+/** Product ownership reads (the product's `external_id` per variant). */
+export type ProductOwnerLookup = Pick<InventoryPort, "loadVariants">
+
+export type CostSyncDeps = SyncDeps & { owners: ProductOwnerLookup }
+
 export type StockSyncDeps = SyncDeps & { inventory: InventoryPort }
+
+/** Reserved catalogue source namespace of suppliers (contract v1.3, security M4). */
+export const SUPPLIER_SOURCE_PREFIX = "sup-"
+
+/** Catalogue source ID of a supplier: `sup-<supplier id>`. */
+export const supplierSourceId = (supplierId: string) =>
+  `${SUPPLIER_SOURCE_PREFIX}${supplierId}`
+
+/**
+ * True only for products the supplier's own catalogue source created
+ * (`external_id = "sup-<supplier id>:..."`). Seed, admin and operator
+ * import products (for example `<supplier id>:x`) are never owned.
+ */
+export const ownedBySupplier = (
+  supplierId: string,
+  productExternalId: string | null | undefined
+) => Boolean(productExternalId?.startsWith(`${supplierSourceId(supplierId)}:`))
 
 /** Thrown before any write when a sync cannot run safely at all. */
 export class SyncError extends Error {

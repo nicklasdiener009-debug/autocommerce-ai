@@ -9,6 +9,7 @@ import {
   supplier,
   suppliers,
   T0,
+  FakeOwners,
 } from "./fakes"
 
 /** Supplier cost synchronisation (supplier-pipeline.md section 9; PROMPT-004 11.3). */
@@ -16,7 +17,9 @@ import {
 function setup(s: SupplierSettings = supplier()) {
   const store = new MemoryStore()
   const links = new FakeLinks().add("A").add("B").add("C")
+  const owners = new FakeOwners()
   const sync = createCostSync({
+    owners,
     store,
     links,
     suppliers: suppliers(s),
@@ -33,8 +36,38 @@ function setup(s: SupplierSettings = supplier()) {
     } as any)
   const offer = async (ext = "A") => (await store.listOffers(SUP, [ext]))[0]
   const alerts = () => [...store.alerts.values()]
-  return { store, links, sync, run, offer, alerts }
+  return { store, links, owners, sync, run, offer, alerts }
 }
+
+describe("cost ownership (contract v1.3, security M4)", () => {
+  it("stores nothing for operator, seed or other suppliers' products", async () => {
+    const t = setup()
+    t.links.add("X").add("S").add("O").add("M")
+    t.owners.owner.set("var_X", SUP) // operator import product `<id>:x`
+    t.owners.owner.set("var_S", null) // seed or admin product
+    t.owners.owner.set("var_O", "sup-other-supplier")
+    t.owners.owner.set("var_M", "missing")
+    const r = await t.run([
+      cost("A", "100"),
+      cost("X", "100"),
+      cost("S", "100"),
+      cost("O", "100"),
+      cost("M", "100"),
+    ])
+    expect(r.map((x) => [x.external_variant_id, x.outcome, x.code])).toEqual([
+      ["A", "applied", "first_cost"],
+      ["X", "rejected", "not_owned"],
+      ["S", "rejected", "not_owned"],
+      ["O", "rejected", "not_owned"],
+      ["M", "not_linked", "variant_missing"],
+    ])
+    expect(
+      [...t.store.offers.values()].map((o) => o.external_variant_id)
+    ).toEqual(["A"])
+    expect(t.store.history).toHaveLength(1)
+    expect(t.alerts()).toEqual([])
+  })
+})
 
 describe("cost rules", () => {
   it("accepts only positive integer minor units in allowed currencies, never floats", () => {
@@ -435,6 +468,7 @@ describe("applyCosts", () => {
     )
     await expect(
       createCostSync({
+        owners: new FakeOwners(),
         store: new MemoryStore(),
         links: new FakeLinks(),
         suppliers: suppliers(null),

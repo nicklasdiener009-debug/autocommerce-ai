@@ -10,6 +10,7 @@ import type {
   OfferCommit,
   OfferRow,
   OfferStore,
+  ProductOwnerLookup,
   SupplierLookup,
   SupplierSettings,
   VariantLink,
@@ -69,7 +70,7 @@ export class FakeInventory implements InventoryPort {
   writes: LevelWrite[][] = []
   failItems = new Set<string>()
   failAll = false
-  /** Adds a variant owned by `<owner>:...` with one inventory item. */
+  /** Adds a variant whose product is `<owner>:P-...` (default `sup-<SUP>`), with one inventory item. */
   add(
     variant: string,
     opts: { owner?: string | null; level?: number; items?: string[] } = {}
@@ -77,7 +78,9 @@ export class FakeInventory implements InventoryPort {
     const items = opts.items ?? [`item_${variant}`]
     this.variants.set(variant, {
       external:
-        opts.owner === null ? null : `${opts.owner ?? SUP}:P-${variant}`,
+        opts.owner === null
+          ? null
+          : `${opts.owner ?? `sup-${SUP}`}:P-${variant}`,
       items,
     })
     if (opts.level !== undefined)
@@ -118,6 +121,28 @@ export class FakeInventory implements InventoryPort {
       this.levels.set(w.inventory_item_id, w.quantity)
     }
     this.writes.push(writes)
+  }
+}
+
+/**
+ * Product ownership for the cost sync: every variant belongs to a
+ * `sup-<SUP>` product unless `owner` maps it elsewhere (null = seed/admin
+ * product without external_id, `missing` = no such variant).
+ */
+export class FakeOwners implements ProductOwnerLookup {
+  owner = new Map<string, string | null | "missing">()
+  async loadVariants(ids: string[]) {
+    const out = new Map<string, InventoryVariant>()
+    for (const id of ids) {
+      const o = this.owner.has(id) ? this.owner.get(id)! : `sup-${SUP}`
+      if (o === "missing") continue
+      out.set(id, {
+        variant_id: id,
+        product_external_id: o === null ? null : `${o}:P-${id}`,
+        items: [],
+      })
+    }
+    return out
   }
 }
 

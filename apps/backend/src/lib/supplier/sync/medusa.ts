@@ -372,6 +372,6 @@ export async function supplierSyncServices(
   const deps = { store, suppliers, links, logger: overrides.logger }
   return {
     stock: createStockSync({ ...deps, inventory }),
-    cost: createCostSync(deps),
+    cost: createCostSync({ ...deps, owners: inventory }),
   }
 }

@@ -29,10 +29,12 @@ import {
 import {
   DEFAULT_STOCK_MAX_AGE_MINUTES,
   SyncError,
+  type InventoryVariant,
   type LevelWrite,
   type OfferCommit,
   type OfferPatch,
   type OfferRow,
+  ownedBySupplier,
   type StockSyncDeps,
 } from "./ports"
 
@@ -344,13 +346,34 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     const linkById = new Map(
       links.filter((l) => l.variant_id).map((l) => [l.external_variant_id, l])
     )
-    const linkedIds = ids.filter((id) => linkById.has(id))
     for (const id of ids) {
       if (!linkById.has(id)) {
         for (const c of groups.get(id)!)
           setResult(results, c.index, id, "not_linked")
       }
     }
+    // Medusa variants: ownership, inventory items, current levels. Links to
+    // products outside the supplier's `sup-<id>` source (seed, admin,
+    // operator imports, other suppliers) are refused before anything is
+    // stored (contract v1.3, security M4).
+    const variants = linkById.size
+      ? await deps.inventory.loadVariants([
+          ...new Set([...linkById.values()].map((l) => l.variant_id!)),
+        ])
+      : new Map<string, InventoryVariant>()
+    for (const [id, link] of [...linkById]) {
+      const variant = variants.get(link.variant_id!)
+      const refuse = !variant
+        ? (["not_linked", "variant_missing"] as const)
+        : !ownedBySupplier(supplierId, variant.product_external_id)
+          ? (["rejected", "not_owned"] as const)
+          : null
+      if (!refuse) continue
+      linkById.delete(id)
+      for (const c of groups.get(id)!)
+        setResult(results, c.index, id, refuse[0], refuse[1])
+    }
+    const linkedIds = ids.filter((id) => linkById.has(id))
     const offers = linkedIds.length
       ? await deps.store.ensureOffers(
           linkedIds.map((id) => ({
@@ -380,15 +403,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       if (plan) plans.push(plan)
     }
 
-    // 5. Medusa variants: ownership, inventory items, current levels.
-    const variantIds = [
-      ...new Set(
-        plans.filter((p) => p.state || p.level).map((p) => p.offer.variant_id!)
-      ),
-    ]
-    const variants = variantIds.length
-      ? await deps.inventory.loadVariants(variantIds)
-      : new Map()
+    // 5. Inventory decisions for owned variants.
     const decisions: Decision[] = []
     for (const plan of plans) {
       const { offer } = plan
@@ -403,10 +418,12 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
         continue
       }
       const variant = variants.get(offer.variant_id!)
+      // Ownership was checked before the offer was created; re-checked
+      // here in case the link changed the variant.
       const refuse = !variant
         ? (["not_linked", "variant_missing"] as const)
-        : !variant.product_external_id?.startsWith(`${supplierId}:`)
-          ? (["rejected", "not_owned"] as const) // seed, admin and other sources' products
+        : !ownedBySupplier(supplierId, variant.product_external_id)
+          ? (["rejected", "not_owned"] as const)
           : !variant.items.length
             ? (["rejected", "no_inventory_item"] as const)
             : null
@@ -417,7 +434,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       }
       const writes: LevelWrite[] = []
       let clamped = false
-      for (const item of variant.items) {
+      for (const item of variant!.items) {
         let target = plan.level
           ? targetLevel(
               plan.level.obs.v.state,

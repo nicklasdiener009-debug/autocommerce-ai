@@ -35,13 +35,15 @@ applyTestEnv()
 jest.setTimeout(180 * 1000)
 
 const SUP = "sync-sup"
+/** Catalogue source of the supplier (contract v1.3: reserved `sup-` namespace). */
+const SOURCE = `sup-${SUP}`
 const SAMPLES = join(__dirname, "../../src/scripts/catalogue-samples")
 
 function supplierFeed() {
   const f = JSON.parse(
     readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8")
   )
-  f.source.id = SUP
+  f.source.id = SOURCE
   for (const p of f.products) {
     p.external_id = `${SUP}-${p.external_id}`
     for (const v of p.variants) {
@@ -106,6 +108,7 @@ medusaIntegrationTestRunner({
     /** Feed variant external ID → Medusa variant ID. */
     const variantOf = new Map<string, string>()
     let seedVariantId: string
+    let operatorVariantId: string
     const run = {
       mode: "incremental" as const,
       run_id: "ssrun_int",
@@ -154,7 +157,7 @@ medusaIntegrationTestRunner({
           "variants.price_set.prices.currency_code",
           "variants.price_set.prices.rules_count",
         ],
-        filters: { external_id: { $like: `${SUP}:%` } },
+        filters: { external_id: { $like: `${SOURCE}:%` } },
       })
       const products = (data as any[]).sort((a, b) => a.id.localeCompare(b.id))
       const refIds = products.flatMap((p) => [
@@ -226,15 +229,33 @@ medusaIntegrationTestRunner({
       // A seed (non-supplier) variant, wrongly linked: must never be touched.
       const { data: seedVariants } = await query.graph({
         entity: "product_variant",
-        fields: ["id", "product.external_id"],
+        fields: ["id", "product.id", "product.external_id"],
       })
       seedVariantId = (seedVariants as any[]).find(
-        (v) => !v.product?.external_id?.startsWith(`${SUP}:`)
+        (v) => !v.product?.external_id?.startsWith(`${SOURCE}:`)
       ).id
       links.map.set("SEED-1", {
         external_variant_id: "SEED-1",
         variant_id: seedVariantId,
         product_id: "prod_seed",
+      })
+      // An operator-import product under the bare supplier ID (`<id>:x`):
+      // not the supplier's product (contract v1.3, security M4).
+      const productModule = container.resolve(Modules.PRODUCT)
+      const operatorVariant = (seedVariants as any[]).find(
+        (v) =>
+          v.product?.id !==
+            (seedVariants as any[]).find((x) => x.id === seedVariantId).product
+              ?.id && !v.product?.external_id
+      )
+      operatorVariantId = operatorVariant.id
+      await productModule.updateProducts(operatorVariant.product.id, {
+        external_id: `${SUP}:OP-1`,
+      })
+      links.map.set("OP-1", {
+        external_variant_id: "OP-1",
+        variant_id: operatorVariantId,
+        product_id: operatorVariant.product.id,
       })
       sync = await supplierSyncServices(container, {
         suppliers: {
@@ -733,6 +754,50 @@ medusaIntegrationTestRunner({
       expect((await store.listOffers(SUP, [a]))[0].cost_amount_minor).toBe(
         "1600"
       )
+    })
+
+    it("an operator product `<supplier id>:x` is not touched by stock or cost sync (M4)", async () => {
+      const before = await catalogueSnapshot()
+      const levelBefore = await level(operatorVariantId)
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const prices = async () =>
+        JSON.stringify(
+          (
+            await query.graph({
+              entity: "product_variant",
+              fields: [
+                "price_set.prices.amount",
+                "price_set.prices.currency_code",
+              ],
+              filters: { id: operatorVariantId },
+            })
+          ).data
+        )
+      const pricesBefore = await prices()
+      const s = await sync.stock.applyStock(
+        SUP,
+        [obs("OP-1", { quantity: 42 })],
+        run
+      )
+      const c = await sync.cost.applyCosts(SUP, [costObs("OP-1", "999")], {
+        run_id: "ssrun_op",
+        complete_snapshot: false,
+      })
+      for (const r of [s, c])
+        expect(r).toEqual([
+          {
+            external_variant_id: "OP-1",
+            outcome: "rejected",
+            code: "not_owned",
+          },
+        ])
+      expect(await level(operatorVariantId)).toBe(levelBefore)
+      expect(await prices()).toBe(pricesBefore)
+      expect(await catalogueSnapshot()).toBe(before)
+      const svc: any = container.resolve(SUPPLIER_OFFER_MODULE)
+      expect(
+        await svc.listSupplierOffers({ external_variant_id: "OP-1" })
+      ).toEqual([])
     })
   },
 })
