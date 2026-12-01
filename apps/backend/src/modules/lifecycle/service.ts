@@ -413,10 +413,7 @@ class LifecycleModuleService extends MedusaService({
     if (input?.decision !== "approved" && input?.decision !== "rejected")
       throw bad("decision must be approved or rejected")
     const note = input.note ?? null
-    if (
-      note !== null &&
-      (!isApprovalNoteCode(note) || note.length > NOTE_MAX)
-    )
+    if (note !== null && (!isApprovalNoteCode(note) || note.length > NOTE_MAX))
       throw bad("note must be a non-personal approval note code")
     const sql = sharedContext.manager as unknown as Sql
     const now = new Date()
