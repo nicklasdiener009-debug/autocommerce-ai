@@ -634,5 +634,105 @@ medusaIntegrationTestRunner({
         cost_baseline_amount_minor: "1600",
       })
     })
+
+    it("a failing write rolls back the whole decision or commit, and a later accept completes (M3)", async () => {
+      const [a] = [...variantOf.keys()]
+      const svc: any = container.resolve(SUPPLIER_OFFER_MODULE)
+      const store = offerStoreFromModule(svc)
+      await sync.cost.applyCosts(SUP, [costObs(a, "1000")], {
+        run_id: "ssrun_r1",
+        complete_snapshot: false,
+      })
+      await sync.cost.applyCosts(
+        SUP,
+        [costObs(a, "1600", { source_sequence: "2" })],
+        { run_id: "ssrun_r2", complete_snapshot: false }
+      )
+      const [alert] = await svc.listSupplierPriceAlerts({
+        supplier_id: SUP,
+        status: "open",
+      })
+      const historyCount = async () =>
+        (await svc.listSupplierCostHistories({ supplier_id: SUP })).length
+      const alertCount = async () =>
+        (await svc.listSupplierPriceAlerts({ supplier_id: SUP })).length
+      const before = {
+        history: await historyCount(),
+        alerts: await alertCount(),
+      }
+
+      // Accept: the last write (the alert update) fails after the offer and
+      // history writes; nothing of the decision may remain.
+      const failAlert = jest
+        .spyOn(svc, "updateSupplierPriceAlerts")
+        .mockRejectedValueOnce(new Error("forced failure"))
+      await expect(
+        sync.cost.acknowledgeAlert(alert.id, "accept", "user_a")
+      ).rejects.toThrow("forced failure")
+      failAlert.mockRestore()
+      expect(await historyCount()).toBe(before.history)
+      expect((await store.listOffers(SUP, [a]))[0].cost_amount_minor).toBe(
+        "1000"
+      )
+      const [still] = await svc.listSupplierPriceAlerts({ id: alert.id })
+      expect(still.status).toBe("open")
+
+      // Run commit: alert creation fails after the offer and history writes.
+      const [offer] = await store.listOffers(SUP, [a])
+      const failCreate = jest
+        .spyOn(svc, "createSupplierPriceAlerts")
+        .mockRejectedValueOnce(new Error("forced failure"))
+      await expect(
+        store.commit({
+          offers: [{ id: offer.id, cost_status: "stale" } as any],
+          history: [
+            {
+              offer_id: offer.id,
+              supplier_id: SUP,
+              external_variant_id: a,
+              old_currency: "EUR",
+              old_amount_minor: "1000",
+              new_currency: "EUR",
+              new_amount_minor: "1700",
+              change_bp: "7000",
+              cost_includes_vat: false,
+              source_updated_at: null,
+              source_sequence: "3",
+              run_id: "ssrun_r3",
+              reason: "run",
+            } as any,
+          ],
+          alerts_create: [
+            {
+              offer_id: offer.id,
+              supplier_id: SUP,
+              external_variant_id: a,
+              variant_id: offer.variant_id,
+              type: "cost_stale",
+              run_id: "ssrun_r3",
+            } as any,
+          ],
+          alerts_update: [],
+        })
+      ).rejects.toThrow("forced failure")
+      failCreate.mockRestore()
+      expect(await historyCount()).toBe(before.history)
+      expect(await alertCount()).toBe(before.alerts)
+      expect((await store.listOffers(SUP, [a]))[0].cost_status).toBe(
+        offer.cost_status
+      )
+
+      // Without the forced failure the accept completes.
+      await sync.cost.acknowledgeAlert(alert.id, "accept", "user_a")
+      expect(await historyCount()).toBe(before.history + 1)
+      const [done] = await svc.listSupplierPriceAlerts({ id: alert.id })
+      expect(done).toMatchObject({
+        status: "acknowledged",
+        resolution: "accepted",
+      })
+      expect((await store.listOffers(SUP, [a]))[0].cost_amount_minor).toBe(
+        "1600"
+      )
+    })
   },
 })

@@ -122,10 +122,16 @@ class SupplierOfferModuleService extends MedusaService({
       await this.updateSupplierOffers(changes.offers as any, sharedContext)
     }
     if (changes.history.length) {
-      await this.createSupplierCostHistories(changes.history as any)
+      await this.createSupplierCostHistories(
+        changes.history as any,
+        sharedContext
+      )
     }
     if (changes.alerts_create.length) {
-      await this.createSupplierPriceAlerts(changes.alerts_create as any)
+      await this.createSupplierPriceAlerts(
+        changes.alerts_create as any,
+        sharedContext
+      )
     }
     if (alertUpdates.length) {
       await this.updateSupplierPriceAlerts(alertUpdates as any, sharedContext)
@@ -183,12 +189,16 @@ class SupplierOfferModuleService extends MedusaService({
       }
       await this.updateSupplierOffers([rows.offer.patch] as any, sharedContext)
       if (rows.history) {
-        await this.createSupplierCostHistories([rows.history] as any)
+        await this.createSupplierCostHistories(
+          [rows.history] as any,
+          sharedContext
+        )
       }
     }
-    await this.updateSupplierPriceAlerts([
-      { ...rows.alert, status: "acknowledged" },
-    ] as any)
+    await this.updateSupplierPriceAlerts(
+      [{ ...rows.alert, status: "acknowledged" }] as any,
+      sharedContext
+    )
   }
 }
 
