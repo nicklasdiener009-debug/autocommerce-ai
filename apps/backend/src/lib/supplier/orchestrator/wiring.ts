@@ -325,7 +325,39 @@ export function offerPort(
         take: filter.take,
         order: { created_at: "DESC" },
       })
-      return rows.map(alertView)
+      const acknowledged = rows.filter((row) => row.status === "acknowledged")
+      const currentCosts = new Map<string, ReturnType<typeof money>>()
+      for (const supplierId of [
+        ...new Set(acknowledged.map((row) => row.supplier_id)),
+      ]) {
+        const supplierRows = acknowledged.filter(
+          (row) => row.supplier_id === supplierId
+        )
+        const offers = await svc.listSupplierOffers(
+          {
+            supplier_id: supplierId,
+            external_variant_id: supplierRows.map(
+              (row) => row.external_variant_id
+            ),
+          },
+          { take: null }
+        )
+        for (const offer of offers) {
+          currentCosts.set(
+            `${offer.supplier_id}:${offer.external_variant_id}`,
+            money(offer.cost_currency, offer.cost_amount_minor)
+          )
+        }
+      }
+      return rows.map((row) => {
+        const view = alertView(row)
+        if (row.status === "acknowledged") {
+          view.current_cost =
+            currentCosts.get(`${row.supplier_id}:${row.external_variant_id}`) ??
+            null
+        }
+        return view
+      })
     },
     async acknowledgePriceAlert(id, decision, actor) {
       try {
