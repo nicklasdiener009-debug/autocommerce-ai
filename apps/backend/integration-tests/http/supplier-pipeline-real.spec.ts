@@ -11,7 +11,9 @@ import {
   acmeCatalogue,
 } from "../fixtures/supplier-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
-import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
+import {
+  acmeTestSupplier,
+} from "../../src/lib/supplier/connectors/examples/acme-test"
 import { supplierSourceId } from "../../src/lib/supplier/source-id"
 import {
   buildPipelinePorts,
@@ -77,9 +79,32 @@ medusaIntegrationTestRunner({
           "variants.sku",
           "variants.manage_inventory",
           "variants.allow_backorder",
+          "variants.price_set.id",
+          "variants.price_set.prices.id",
           "variants.price_set.prices.amount",
+          "variants.price_set.prices.title",
           "variants.price_set.prices.currency_code",
+          "variants.price_set.prices.min_quantity",
+          "variants.price_set.prices.max_quantity",
           "variants.price_set.prices.rules_count",
+          "variants.price_set.prices.price_rules.id",
+          "variants.price_set.prices.price_rules.attribute",
+          "variants.price_set.prices.price_rules.value",
+          "variants.price_set.prices.price_rules.operator",
+          "variants.price_set.prices.price_rules.priority",
+          "variants.price_set.prices.price_list.id",
+          "variants.price_set.prices.price_list.title",
+          "variants.price_set.prices.price_list.status",
+          "variants.price_set.prices.price_list.type",
+          "variants.price_set.prices.price_list.starts_at",
+          "variants.price_set.prices.price_list.ends_at",
+          "variants.price_set.prices.price_list.metadata",
+          "variants.price_set.prices.price_list.rules_count",
+          "variants.price_set.prices.price_list.price_list_rules.id",
+          "variants.price_set.prices.price_list.price_list_rules.attribute",
+          "variants.price_set.prices.price_list.price_list_rules.value",
+          "variants.price_set.prices.price_list.price_list_rules.operator",
+          "variants.price_set.prices.price_list.price_list_rules.priority",
         ],
         filters: { external_id: { $like: `${SOURCE}:%` } },
       })
@@ -106,8 +131,29 @@ medusaIntegrationTestRunner({
           .map((v: any) => ({
             ...v,
             price_set: {
+              id: v.price_set?.id ?? null,
               prices: [...(v.price_set?.prices ?? [])]
-                .map((x: any) => ({ ...x, amount: String(x.amount) }))
+                .map((x: any) => ({
+                  ...x,
+                  amount: String(x.amount),
+                  price_rules: [...(x.price_rules ?? [])].sort((a: any, b: any) =>
+                    `${a.attribute}${a.operator}${a.value}${a.priority}`.localeCompare(
+                      `${b.attribute}${b.operator}${b.value}${b.priority}`
+                    )
+                  ),
+                  price_list: x.price_list
+                    ? {
+                        ...x.price_list,
+                        price_list_rules: [
+                          ...(x.price_list.price_list_rules ?? []),
+                        ].sort((a: any, b: any) =>
+                          `${a.attribute}${a.operator}${a.value}${a.priority}`.localeCompare(
+                            `${b.attribute}${b.operator}${b.value}${b.priority}`
+                          )
+                        ),
+                      }
+                    : null,
+                }))
                 .sort((a: any, b: any) =>
                   `${a.currency_code}${a.amount}`.localeCompare(
                     `${b.currency_code}${b.amount}`
