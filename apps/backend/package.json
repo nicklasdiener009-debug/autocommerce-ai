@@ -15,6 +15,7 @@
     "test:integration:modules": "TEST_TYPE=integration:modules NODE_OPTIONS=--experimental-vm-modules jest --silent=false --runInBand --forceExit",
     "seed:demo": "medusa exec ./src/scripts/seed-demo.ts",
     "catalogue:import": "medusa exec ./src/scripts/catalogue-import.ts",
+    "supplier:sync": "medusa exec ./src/scripts/supplier-sync.ts",
     "db:reset": "sh ./scripts/db-reset.sh"
   },
   "dependencies": {

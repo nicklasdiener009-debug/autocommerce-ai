@@ -15,6 +15,11 @@ import {
   IMPORT_PATH,
   catalogueImportRateLimit,
 } from "./admin/ac/catalogue-import/shared"
+import {
+  SUPPLIERS_PATH,
+  SYNC_BODY_LIMIT,
+  supplierAdminRateLimit,
+} from "./admin/ac/suppliers/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -34,6 +39,23 @@ export default defineMiddlewares({
       method: ["GET"],
       matcher: `${IMPORT_PATH}/*`,
       middlewares: [catalogueImportRateLimit],
+    },
+    // Supplier admin API (supplier-pipeline.md section 13): admin-only,
+    // shared limiter; the sync route takes upload feeds up to 5 MB.
+    {
+      method: ["POST"],
+      matcher: `${SUPPLIERS_PATH}/:id/sync`,
+      bodyParser: { sizeLimit: SYNC_BODY_LIMIT },
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: SUPPLIERS_PATH,
+      middlewares: [supplierAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPLIERS_PATH}/*`,
+      middlewares: [supplierAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {

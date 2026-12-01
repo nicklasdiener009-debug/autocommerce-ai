@@ -127,5 +127,9 @@ module.exports = defineConfig({
       // Supplier registry (docs/architecture/supplier-pipeline.md section 3)
       resolve: "./src/modules/supplier",
     },
+    {
+      // Supplier sync runs, checkpoints, events, quality (supplier-pipeline.md section 11)
+      resolve: "./src/modules/supplier-sync",
+    },
   ],
 })
