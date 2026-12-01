@@ -137,7 +137,7 @@ function requireActor(v: unknown): Actor {
     throw bad("actor is invalid")
   return {
     actor_type: a.actor_type,
-    actor_id: requireText(a.actor_id, "actor_id"),
+    actor_id: requireId(a.actor_id, "actor_id"),
   }
 }
 

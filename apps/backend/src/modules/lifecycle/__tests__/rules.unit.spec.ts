@@ -70,45 +70,58 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
   })
 
   it("property: random event sequences never skip a gate", () => {
-    const state = fc.oneof(fc.constant(null), fc.integer({ min: -1, max: 10 }))
-    fc.assert(
-      fc.property(
-        fc.array(fc.tuple(state, fc.integer({ min: -1, max: 10 })), {
-          maxLength: 60,
-        }),
-        (attempts) => {
-          let current: LifecycleState | null = null
-          let highest = 0
-          const visited = new Set<number>()
-          for (const [from, to] of attempts) {
-            let ok = true
-            try {
-              checkTransition(
-                current,
-                from as LifecycleState | null,
-                to as LifecycleState
-              )
-            } catch (e) {
-              if (!(e instanceof LifecycleError)) throw e
-              ok = false
-            }
-            if (!ok) continue
-            // Accepted: from was the current state, to is a real state.
-            expect(from).toBe(current)
-            expect(to).toBeGreaterThanOrEqual(1)
-            expect(to).toBeLessThanOrEqual(MAX_STATE)
-            // Forward only one step: the highest state reached grows by <= 1
-            // and every state below it was visited first.
-            expect(to).toBeLessThanOrEqual(highest + 1)
-            highest = Math.max(highest, to)
-            visited.add(to)
-            for (let k = 1; k <= highest; k++) expect(visited.has(k)).toBe(true)
-            current = to as LifecycleState
-          }
-        }
+    // Biased toward from = current (review AG8-52) so chains get deep; the
+    // other attempts use any state or a non-state.
+    const attempt = fc.record({
+      useCurrent: fc.integer({ min: 0, max: 9 }).map((n) => n < 8),
+      from: fc.oneof(fc.constant(null), fc.integer({ min: -1, max: 10 })),
+      // "next" = current + 1 (a valid forward step), else any value.
+      to: fc.oneof(
+        { arbitrary: fc.constant("next" as const), weight: 3 },
+        { arbitrary: fc.integer({ min: -1, max: 10 }), weight: 2 }
       ),
-      { numRuns: 500 }
+    })
+    let deepest = 0
+    fc.assert(
+      fc.property(fc.array(attempt, { maxLength: 80 }), (attempts) => {
+        let current: LifecycleState | null = null
+        let highest = 0
+        const visited = new Set<number>()
+        for (const a of attempts) {
+          const from = (
+            a.useCurrent ? current : a.from
+          ) as LifecycleState | null
+          const to = (
+            a.to === "next" ? (current ?? 0) + 1 : a.to
+          ) as LifecycleState
+          let ok = true
+          try {
+            checkTransition(current, from, to)
+          } catch (e) {
+            if (!(e instanceof LifecycleError)) throw e
+            ok = false
+          }
+          if (!ok) continue
+          // Accepted: from was the current state, to is a real state.
+          expect(from).toBe(current)
+          expect(to).toBeGreaterThanOrEqual(1)
+          expect(to).toBeLessThanOrEqual(MAX_STATE)
+          // A forward move is exactly one step.
+          expect(to).toBeLessThanOrEqual((from ?? 0) + 1)
+          // The highest state reached grows by <= 1, and every state below it
+          // was visited first.
+          expect(to).toBeLessThanOrEqual(highest + 1)
+          highest = Math.max(highest, to)
+          visited.add(to)
+          for (let k = 1; k <= highest; k++) expect(visited.has(k)).toBe(true)
+          current = to
+        }
+        deepest = Math.max(deepest, highest)
+      }),
+      { numRuns: 1000 }
     )
+    // The generator does reach the last state.
+    expect(deepest).toBe(MAX_STATE)
   })
 
   it("property: from the current state, a forward move is accepted iff it is +1", () => {
