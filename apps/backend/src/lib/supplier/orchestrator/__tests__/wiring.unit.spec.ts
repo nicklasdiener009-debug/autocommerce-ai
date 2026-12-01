@@ -96,7 +96,10 @@ describe("offerPort acknowledged alert view", () => {
         currency: "EUR",
         amount_minor: expectedAmount,
       })
-      const listed = await port.listPriceAlerts({ status: "acknowledged", take: 25 })
+      const listed = await port.listPriceAlerts({
+        status: "acknowledged",
+        take: 25,
+      })
       expect(listed[0].current_cost).toEqual({
         currency: "EUR",
         amount_minor: expectedAmount,
