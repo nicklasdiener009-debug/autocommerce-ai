@@ -4,6 +4,10 @@ import {
   SUPPLIER_ID,
   type SupplierConfig,
 } from "../../lib/supplier/contract"
+import {
+  isSupplierSecretRef,
+  secretRefPrefix,
+} from "../../lib/supplier/connectors/secrets"
 
 /**
  * Strict schemas for supplier registry writes (supplier-pipeline.md section 3).
@@ -383,14 +387,6 @@ export const storedSupplierSchema = z.strictObject({
 export type CreateSupplierInput = z.input<typeof createSupplierSchema>
 export type UpdateSupplierInput = z.input<typeof updateSupplierSchema>
 
-const RESERVED_VARS = new Set([
-  "SUPPLIER_FEED_DIR",
-  "SUPPLIER_FEED_HOSTS",
-  "SUPPLIER_API_HOSTS",
-  "SUPPLIER_TEST_ALLOW_LOCALHOST",
-  "SUPPLIER_ADMIN_RATE_LIMIT",
-])
-
 function authRefs(auth: SupplierConfig["auth"]): string[] {
   switch (auth.method) {
     case "none":
@@ -410,17 +406,11 @@ export function crossFieldProblems(
   >
 ): { path: string; message: string }[] {
   const out: { path: string; message: string }[] = []
-  const prefix = `SUPPLIER_${c.id.toUpperCase().replace(/-/g, "_")}__`
   for (const ref of authRefs(c.auth)) {
-    const name = ref.slice(prefix.length)
-    if (
-      !ref.startsWith(prefix) ||
-      !/^[A-Z0-9][A-Z0-9_]*$/.test(name) ||
-      RESERVED_VARS.has(ref)
-    ) {
+    if (!isSupplierSecretRef(c.id, ref)) {
       out.push({
         path: "auth",
-        message: `secret refs must be named ${prefix}<NAME>`,
+        message: `secret refs must be named ${secretRefPrefix(c.id)}<NAME>`,
       })
       break
     }

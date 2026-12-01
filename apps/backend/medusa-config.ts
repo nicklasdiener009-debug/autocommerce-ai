@@ -128,6 +128,15 @@ module.exports = defineConfig({
       resolve: "./src/modules/supplier",
     },
     {
+      // Supplier product identity, provenance and match candidates
+      // (docs/architecture/supplier-pipeline.md section 7)
+      resolve: "./src/modules/supplier-catalogue",
+    },
+    {
+      // Supplier sync runs, checkpoints, events, quality (supplier-pipeline.md section 11)
+      resolve: "./src/modules/supplier-sync",
+    },
+    {
       // Supplier stock and cost offers, cost history, price alerts
       // (docs/architecture/supplier-pipeline.md sections 8 and 9)
       resolve: "./src/modules/supplier-offer",

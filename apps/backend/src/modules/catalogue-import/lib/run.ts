@@ -21,6 +21,7 @@ import { planProduct, type PlanFlags, type PlanRecord } from "./plan"
 import { countRecords, type ImportReport } from "./report"
 import { ImportSetupError, loadState, resolveTargets } from "./state"
 import { parseImageHosts, validateFeed } from "./validate"
+import type { ImportProfile } from "./schema"
 import { CATALOGUE_IMPORT_MODULE } from "../index"
 
 /**
@@ -36,6 +37,13 @@ export type ImportRequest = {
   apply?: boolean
   confirm_updates?: boolean
   publish?: boolean
+  /**
+   * Programmatic only (the admin route and CLI never set it): `supplier` is
+   * the supplier-pipeline profile of section 10. It never publishes.
+   */
+  profile?: ImportProfile
+  /** Supplier sync run that started this import (run linkage, section 10). */
+  sync_run_id?: string
 }
 
 /** Lock lease; renewed before every product, so only a stalled run loses it. */
@@ -70,9 +78,11 @@ export async function runImport(
 ): Promise<ImportReport> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
   const runs = container.resolve(CATALOGUE_IMPORT_MODULE) as any
+  const supplier = req.profile === "supplier"
   const flags: PlanFlags = {
     confirm_updates: !!req.confirm_updates,
-    publish: !!req.publish,
+    // Supplier catalogue runs never publish (supplier-pipeline.md 7.2).
+    publish: !!req.publish && !supplier,
   }
   const mode = req.apply ? "apply" : "preview"
   const started = new Date()
@@ -92,6 +102,8 @@ export async function runImport(
     categories_created: 0,
     counts: {},
     records: [],
+    ...(supplier ? { profile: "supplier" as const } : {}),
+    ...(req.sync_run_id ? { sync_run_id: req.sync_run_id } : {}),
   }
   const owner = randomUUID()
   let locked = false
@@ -107,6 +119,7 @@ export async function runImport(
     const parsed = parseFeed(req.content, format)
     const feed = validateFeed(parsed, {
       imageHosts: parseImageHosts(env.CATALOGUE_IMAGE_HOSTS),
+      profile: supplier ? "supplier" : "feed",
     })
     report.source_id = feed.source.id
     const targets = await resolveTargets(container, env)
@@ -149,7 +162,7 @@ export async function runImport(
           warnings: [],
         })),
         ...feed.valid.map((vp) =>
-          planProduct(feed.source.id, vp, state, flags)
+          planProduct(feed.source.id, vp, state, flags, { supplier })
         ),
       ].sort((a, b) => a.index - b.index)
       report.records = records
@@ -167,6 +180,7 @@ export async function runImport(
           sourceId: feed.source.id,
           targets,
           categoryIds: ids,
+          supplier,
         }
         let lockLost = false
         for (const rec of toApply) {
