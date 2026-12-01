@@ -41,10 +41,11 @@ import {
 } from "./lock"
 import {
   PipelineNotWiredError,
-  resolvePorts,
+  SyncRequestError,
   type Connector,
   type SupplierPipelinePorts,
 } from "./ports"
+import { resolvePorts } from "./wiring"
 import {
   FAILING_AFTER,
   consecutiveFailures,
@@ -79,16 +80,7 @@ export type SyncRequest = {
 }
 
 /** A request that cannot start a run (no run is recorded). */
-export class SyncRequestError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly status: 400 | 404 | 409 | 503
-  ) {
-    super(message)
-    this.name = "SyncRequestError"
-  }
-}
+export { SyncRequestError } from "./ports"
 
 /** Stops the page loop: lock lost or run budget exceeded. */
 class RunStop extends Error {
@@ -273,7 +265,8 @@ async function gate(deps: OrchestratorDeps, req: SyncRequest) {
       409
     )
   }
-  const isUpload = supplier.feed.kind === "upload"
+  const isUpload =
+    supplier.integration_type !== "rest_api" && supplier.feed.kind === "upload"
   if (isUpload && !req.upload) {
     throw new SyncRequestError(
       "upload_required",
@@ -794,9 +787,12 @@ async function execute(
         }
         const c = res.counts
         counts.applied += c.applied ?? 0
-        counts.unchanged += (c.unchanged ?? 0) + (c.needs_confirmation ?? 0)
-        if (c.needs_confirmation)
-          bump(errors, "needs_confirmation", c.needs_confirmation)
+        // Products held for an operator: import confirmations and GTIN
+        // changes waiting for confirmation (C's `gtin_needs_confirmation`).
+        const held =
+          (c.needs_confirmation ?? 0) + (c.gtin_needs_confirmation ?? 0)
+        counts.unchanged += (c.unchanged ?? 0) + held
+        if (held) bump(errors, "needs_confirmation", held)
         if (c.conflict) {
           counts.quarantined += c.conflict
           bump(errors, "conflict", c.conflict)
@@ -807,7 +803,7 @@ async function execute(
             counts.valid -
             (c.applied ?? 0) -
             (c.unchanged ?? 0) -
-            (c.needs_confirmation ?? 0) -
+            held -
             (c.conflict ?? 0) -
             (c.failed ?? 0)
           if (rest > 0) counts.failed += rest
@@ -960,9 +956,17 @@ export async function updateSupplierState(
   const fresh = await deps.ports.registry.getSupplier(run.supplier_id)
   if (!fresh) return
   if (fresh.status === "active" && streak >= FAILING_AFTER) {
-    await deps.ports.registry.setStatus(run.supplier_id, "failing")
+    await deps.ports.registry.setStatus(
+      run.supplier_id,
+      "failing",
+      "orchestrator"
+    )
   } else if (fresh.status === "failing" && run.status === "succeeded") {
-    await deps.ports.registry.setStatus(run.supplier_id, "active")
+    await deps.ports.registry.setStatus(
+      run.supplier_id,
+      "active",
+      "orchestrator"
+    )
   }
 }
 

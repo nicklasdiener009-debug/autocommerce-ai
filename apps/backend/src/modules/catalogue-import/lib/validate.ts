@@ -15,8 +15,10 @@ import {
 } from "./schema"
 import { FeedParseError } from "./parse"
 
+import { SUPPLIER_SOURCE_PREFIX } from "../../../lib/supplier/source-id"
+
 /** Catalogue source IDs of supplier runs: `sup-<supplier id>` (catalogue-import.md section 10). */
-export const SUPPLIER_SOURCE_PREFIX = "sup-"
+export { SUPPLIER_SOURCE_PREFIX }
 
 /**
  * Validation step (catalogue-import.md sections 3 and 6.2): strict schema per

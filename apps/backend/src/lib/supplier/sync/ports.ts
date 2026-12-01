@@ -271,12 +271,8 @@ export type CostSyncDeps = SyncDeps & { owners: ProductOwnerLookup }
 
 export type StockSyncDeps = SyncDeps & { inventory: InventoryPort }
 
-/** Reserved catalogue source namespace of suppliers (contract v1.3, security M4). */
-export const SUPPLIER_SOURCE_PREFIX = "sup-"
-
-/** Catalogue source ID of a supplier: `sup-<supplier id>`. */
-export const supplierSourceId = (supplierId: string) =>
-  `${SUPPLIER_SOURCE_PREFIX}${supplierId}`
+export { SUPPLIER_SOURCE_PREFIX, supplierSourceId } from "../source-id"
+import { supplierSourceId } from "../source-id"
 
 /**
  * True only for products the supplier's own catalogue source created

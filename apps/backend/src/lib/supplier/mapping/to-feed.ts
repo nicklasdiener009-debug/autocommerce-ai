@@ -6,7 +6,7 @@ import type {
   QuarantineCode,
   SupplierId,
 } from "../contract"
-import { SUPPLIER_SOURCE_PREFIX } from "../../../modules/catalogue-import/lib/validate"
+import { supplierSourceId } from "../source-id"
 
 /**
  * Canonical product → `autocommerce.catalogue.v1` product (supplier profile,
@@ -19,8 +19,7 @@ import { SUPPLIER_SOURCE_PREFIX } from "../../../modules/catalogue-import/lib/va
  * Catalogue source ID of a supplier: always `sup-<supplier id>`, derived in
  * code and never taken from feed input (supplier-pipeline.md section 2, v1.3).
  */
-export const supplierSourceId = (supplierId: SupplierId) =>
-  `${SUPPLIER_SOURCE_PREFIX}${supplierId}`
+export { supplierSourceId }
 
 export const FEED_FORMAT = "autocommerce.catalogue.v1"
 const HANDLE = /^[a-z0-9]+(-[a-z0-9]+)*$/
