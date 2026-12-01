@@ -41,6 +41,30 @@ const LOCKABLE = new Set(["supplier_price_alert", "supplier_offer"])
 const ms = (v: unknown) =>
   v === null || v === undefined ? null : new Date(v as string).getTime()
 
+/** Locks rows of one of this module's tables for the running transaction. */
+async function lockRows(
+  manager: unknown,
+  table: string,
+  ids: string[]
+): Promise<Row[]> {
+  if (!LOCKABLE.has(table)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_ARGUMENT,
+      "table not lockable"
+    )
+  }
+  if (!ids.length) return []
+  const em = manager as any
+  return em
+    .getConnection()
+    .execute(
+      `select * from "${table}" where "id" in (${ids.map(() => "?").join(", ")}) and "deleted_at" is null for update`,
+      ids,
+      "all",
+      em.getTransactionContext()
+    )
+}
+
 type OfferChanges = {
   offers: Row[]
   history: Row[]
@@ -77,10 +101,10 @@ class SupplierOfferModuleService extends MedusaService({
     // dropped; any other change to it fails the commit (security M3).
     let alertUpdates = changes.alerts_update
     if (alertUpdates.length) {
-      const rows = await this.lockRows(
+      const rows = await lockRows(
+        sharedContext.transactionManager,
         "supplier_price_alert",
-        alertUpdates.map((a) => a.id as string),
-        sharedContext
+        alertUpdates.map((a) => a.id as string)
       )
       const open = new Set(
         rows.filter((r) => r.status === "open").map((r) => r.id as string)
@@ -98,16 +122,10 @@ class SupplierOfferModuleService extends MedusaService({
       await this.updateSupplierOffers(changes.offers as any, sharedContext)
     }
     if (changes.history.length) {
-      await this.createSupplierCostHistories(
-        changes.history as any,
-        sharedContext
-      )
+      await this.createSupplierCostHistories(changes.history as any)
     }
     if (changes.alerts_create.length) {
-      await this.createSupplierPriceAlerts(
-        changes.alerts_create as any,
-        sharedContext
-      )
+      await this.createSupplierPriceAlerts(changes.alerts_create as any)
     }
     if (alertUpdates.length) {
       await this.updateSupplierPriceAlerts(alertUpdates as any, sharedContext)
@@ -133,10 +151,10 @@ class SupplierOfferModuleService extends MedusaService({
     rows: AckRows,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<void> {
-    const [alert] = await this.lockRows(
+    const [alert] = await lockRows(
+      sharedContext.transactionManager,
       "supplier_price_alert",
-      [rows.alert.id],
-      sharedContext
+      [rows.alert.id]
     )
     if (!alert || alert.status !== "open") {
       throw new MedusaError(
@@ -145,10 +163,10 @@ class SupplierOfferModuleService extends MedusaService({
       )
     }
     if (rows.offer) {
-      const [offer] = await this.lockRows(
+      const [offer] = await lockRows(
+        sharedContext.transactionManager,
         "supplier_offer",
-        [rows.offer.patch.id],
-        sharedContext
+        [rows.offer.patch.id]
       )
       const e = rows.offer.expect
       if (
@@ -165,35 +183,12 @@ class SupplierOfferModuleService extends MedusaService({
       }
       await this.updateSupplierOffers([rows.offer.patch] as any, sharedContext)
       if (rows.history) {
-        await this.createSupplierCostHistories(
-          [rows.history] as any,
-          sharedContext
-        )
+        await this.createSupplierCostHistories([rows.history] as any)
       }
     }
-    await this.updateSupplierPriceAlerts(
-      [{ ...rows.alert, status: "acknowledged" }] as any,
-      sharedContext
-    )
-  }
-
-  /** Locks rows of one of this module's tables for the transaction. */
-  private async lockRows(
-    table: string,
-    ids: string[],
-    sharedContext: Context
-  ): Promise<Row[]> {
-    if (!LOCKABLE.has(table)) throw new Error("table not lockable")
-    if (!ids.length) return []
-    const em = sharedContext.transactionManager as any
-    return em
-      .getConnection()
-      .execute(
-        `select * from "${table}" where "id" in (${ids.map(() => "?").join(", ")}) and "deleted_at" is null for update`,
-        ids,
-        "all",
-        em.getTransactionContext()
-      )
+    await this.updateSupplierPriceAlerts([
+      { ...rows.alert, status: "acknowledged" },
+    ] as any)
   }
 }
 

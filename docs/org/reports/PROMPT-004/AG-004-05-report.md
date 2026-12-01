@@ -38,6 +38,14 @@ Owner: CEO
 
 12. **Confidence and limitations:** high for the rules covered by unit, property and integration tests. Local runs used PostgreSQL 16 from apt (the stack pins 17; CI uses 17). No real supplier, no network, no paid API. Token figures: n/a (not reported).
 
-13. **Recommended next steps:** CEO decides D1 and D2 (contract change); AG-004-06 integrates.
+13. **Recommended next steps:** AG-004-06 integrates (the price-alert route can map `alert_not_open` and `cost_changed` to 409).
+
+## Review revisions (2026-12-01)
+CEO accepted D1-D3 (contract v1.2, PR #51); the option types now alias the contract's `StockSync`/`CostSync` opts. Fixes for the independent review (AG-004-08) and security review:
+- **AG8-20 (Medium):** a complete snapshot marks an offer absent (stock `unknown`, cost `cost_missing`) only if the offer's stored ordering key is older than the snapshot's key (the newest key in the snapshot, and for time modes also `feed_generated_at`). If any offer holds newer evidence, the snapshot is stale and marks nothing. Absent stock offers take the snapshot key, so replaying it is a no-op. Unit tests cover feed-time and sequence ordering, and a property test checks that an older snapshot never changes absent offers.
+- **AG8-21 (Low):** the integration test shows that Medusa **accepts** `stocked_quantity` below `reserved_quantity` (logged as evidence in the run), so the write does not fail. The stock sync now never writes below the reserved quantity: it writes the reserved quantity (nothing more is available) and reports `applied` with code `level_clamped_to_reserved`. There is a unit test and a real-database test.
+- **AG8-22 (Low):** each offer has a cost baseline (`cost_baseline_*`: the first cost, or the last cost an operator accepted). A change within the threshold relative to the current cost, but over it relative to the baseline, is held as pending with code `cumulative_drift`. Accepting resets the baseline. Tested: three +4.9 % steps, then accept.
+- **Security M3 (Medium):** `acknowledgeAlert` writes through `OfferStore.acknowledge`, one transaction that locks the alert and then the offer (`SELECT ... FOR UPDATE`). It refuses with `alert_not_open` (already decided) or `cost_changed` (the offer's cost or ordering key changed since it was read: the decision is recomputed, so a newer cost supersedes the pending one and is never rolled back). Run commits lock alerts first (same order, no deadlock): they drop a system "superseded" acknowledgement of an alert an operator already closed, and fail on any other change to a closed alert. An actor ID is required (`invalid_actor`). Tests: a concurrent double accept gives one acceptance and one history row (unit and real database), accept-after-change gives `superseded` or `cost_changed`, and an operator's rejection is not overwritten by a later run.
+- Migration regenerated (`Migration20261201035634`, new columns `cost_baseline_currency`, `cost_baseline_amount_minor`).
 
 14. **Git branch and commit:** `claude/project-thread-vojmli`; PR link in the CEO thread.
