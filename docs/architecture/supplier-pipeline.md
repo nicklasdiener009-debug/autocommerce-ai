@@ -1,6 +1,6 @@
 # Supplier integration and product data pipeline: contract (PROMPT-004)
 
-Status: authoritative (CEO, 2026-12-01, v1.2)
+Status: authoritative (CEO, 2026-12-01, v1.3)
 Owner: CEO
 
 The contract every PROMPT-004 workstream builds against. It extends the catalogue import contract in [catalogue-import.md](catalogue-import.md) and changes none of its ownership, publication or protection rules. The shared TypeScript types are in `apps/backend/src/lib/supplier/contract.ts`; this document explains them and is the tie-breaker if the two differ. A workstream that finds this contract wrong stops that part, records why in its report and asks the CEO; only the CEO changes this file.
@@ -38,7 +38,7 @@ Model `supplier` (`SupplierConfig` in contract.ts):
 
 | Field | Rule |
 |---|---|
-| `id` | Stable internal ID, same pattern as catalogue `source.id` (`^[a-z0-9][a-z0-9-]{1,39}$`). It is also the catalogue **source** ID, so products a supplier creates have `external_id = "<supplier id>:<external product id>"` exactly as today. Never changed after create. |
+| `id` | Stable internal ID, `^[a-z0-9][a-z0-9-]{1,35}$` with no `--` and no trailing `-` (`SUPPLIER_ID` in contract.ts). Its catalogue **source** ID is `sup-<supplier id>` (at most 40 characters, so still a valid catalogue `source.id`), and products a supplier creates have `external_id = "sup-<supplier id>:<external product id>"`. The `sup-` prefix is reserved: the operator catalogue import (admin route and CLI) rejects any `source.id` starting with `sup-` with `config_invalid`, so a supplier and an operator feed can never manage the same products (security review M4). Stock and cost sync match products only by the `sup-<supplier id>:` prefix. Never changed after create. |
 | `name` | 1 to 120 characters |
 | `integration_type` | `csv_feed`, `json_feed` or `rest_api` |
 | `status` | `configured` (saved, never activated), `active`, `paused` (by an operator), `failing` (set by the orchestrator after repeated failures, still retried with backoff), `disabled` (off for good until re-activated). Only `active` and `failing` suppliers are synchronised by the scheduler; manual runs need `active`, `failing` or `paused` (an operator may test a paused supplier with a validation-only run). `configured` and `disabled` never run. |
@@ -128,7 +128,7 @@ Module `supplier_catalogue`, model `supplier_product_link`: one row per (`suppli
 
 Rules, in order:
 1. **Same supplier, same external product ID** = the same product (the link row). This is the only identity that leads to an update.
-2. The Medusa product is the one with `external_id = "<supplier>:<external_product_id>"` (existing catalogue rule). The importer never touches products owned by another source, seed or admin products.
+2. The Medusa product is the one with `external_id = "sup-<supplier>:<external_product_id>"` (existing catalogue rule, with the reserved supplier source namespace from section 2). The importer never touches products owned by another source, seed or admin products.
 3. **Variants** within a product are identified by `external_variant_id`; a SKU or GTIN change on the same external variant is an update (needs `confirm_updates` as in catalogue-import.md); the same SKU on two different external variants in one feed is `duplicate_sku` (both quarantined); a SKU that already belongs to a product of another source is a `conflict` (existing catalogue rule).
 4. **Duplicates in one feed:** two records with the same external product ID → the later is quarantined `duplicate_external_id` (deterministic: first wins, by feed order).
 5. **Across suppliers:** records from different suppliers with the same valid GTIN, or same brand + MPN, create a `supplier_match_candidate` row (`kind: same_gtin | same_brand_mpn`, both link IDs, `status: proposed`). Similar titles alone create nothing. Candidates are never merged automatically; an operator can mark one `confirmed_same`, `different` or `ignored`, which only records the decision (merging catalogues is a later, owner-approved feature).
@@ -211,3 +211,4 @@ Library: `fast-check` (MIT, maintained, no runtime dependency; dev dependency on
 - 2026-11-27 CEO: v1.0 for PROMPT-004 workstreams.
 - 2026-11-29 programme CEO: v1.1, reserved `@` mapping keys (section 5.2); PROMPT-004 is now stage 1 of the PROMPT-004..008 programme ([product-lifecycle.md](product-lifecycle.md)).
 - 2026-12-01 programme CEO: v1.2, D1 staleness with unknown (section 8), D2 `feed_generated_at`/`run_started_at` options (contract.ts), D3 derived results (section 8); AG8-20 snapshot ordering, AG8-30 no raw values past the mapper, AG8-31/AG8-32 secret refs bound to the supplier (`SUPPLIER_<ID>__<NAME>`).
+- 2026-12-01 programme CEO: v1.3, security review M4: supplier catalogue source ID is `sup-<supplier id>` (reserved prefix rejected for operator imports), supplier IDs at most 36 characters.
