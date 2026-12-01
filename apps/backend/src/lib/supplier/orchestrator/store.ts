@@ -18,6 +18,11 @@ import type {
 export type StoredRun = SyncRunReport & {
   effective_kind: Exclude<RunKind, "recovery">
   recovers_run_id?: string | null
+  /**
+   * Results without an input observation, by code (absent_from_snapshot,
+   * cost_missing): counted apart from `counts`, never as fetched records.
+   */
+  derived_results?: Record<string, number>
 }
 
 export type SyncEvent = {
@@ -99,6 +104,7 @@ export function rowToRun(r: any): StoredRun {
     source_meta: r.source_meta ?? {},
     catalogue_import_run_id: r.catalogue_import_run_id ?? undefined,
     quarantine: r.quarantine ?? [],
+    derived_results: r.derived_results ?? {},
   }
 }
 

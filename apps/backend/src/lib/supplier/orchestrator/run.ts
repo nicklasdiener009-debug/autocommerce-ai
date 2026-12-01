@@ -114,6 +114,23 @@ export const MAX_PAGES_PER_RUN = 1000
 export const QUARANTINE_STORED = 500
 const DEFAULT_RUN_BUDGET_MS = 30 * 60 * 1000
 
+/**
+ * Codes of stock/cost results that have no input observation (CEO decision
+ * D3, PROMPT-004): an offer absent from a complete snapshot, a cost missing
+ * from a full price snapshot.
+ */
+export const DERIVED_RESULT_CODES: readonly string[] = [
+  "absent_from_snapshot",
+  "cost_missing",
+]
+
+export function isDerived(r: ApplyResult, inputs: Set<string>): boolean {
+  return (
+    (!!r.code && DERIVED_RESULT_CODES.includes(r.code)) ||
+    !inputs.has(r.external_variant_id)
+  )
+}
+
 const EVENT_FOR_CODE: Record<string, ReliabilityEventType> = {
   auth_failed: "auth_failed",
   rate_limited: "rate_limited",
@@ -408,8 +425,15 @@ async function execute(
     for (const e of q.errors) bump(errors, e.code)
     if (quarantine.length < QUARANTINE_STORED) quarantine.push(q)
   }
-  const tally = (results: ApplyResult[]) => {
+  const derived: Record<string, number> = {}
+  const tally = (results: ApplyResult[], inputs: Set<string>) => {
     for (const r of results) {
+      // Results without an input observation (full reconciliation,
+      // `cost_missing`) are derived: reported apart, never as records.
+      if (isDerived(r, inputs)) {
+        bump(derived, r.code ?? `derived_${r.outcome}`)
+        continue
+      }
       switch (r.outcome) {
         case "applied":
           counts.applied += 1
@@ -459,20 +483,23 @@ async function execute(
     complete: boolean
   ) => {
     if (!batch.length) return
+    const inputs = new Set(batch.map((o) => o.external_variant_id))
     if (domain === "stock") {
       tally(
         await ports.stock.applyStock(supplier.id, batch as StockObservation[], {
           mode: complete ? "full_reconciliation" : "incremental",
           run_id: run.id,
           complete_snapshot: complete,
-        })
+        }),
+        inputs
       )
     } else {
       tally(
         await ports.cost.applyCosts(supplier.id, batch as CostObservation[], {
           run_id: run.id,
           complete_snapshot: complete,
-        })
+        }),
+        inputs
       )
     }
   }
@@ -691,6 +718,7 @@ async function execute(
     finished_at: deps.now().toISOString(),
     counts,
     error_summary: errors,
+    derived_results: derived,
     checkpoint_out: checkpointOut,
     source_meta: {
       feed_sha256: pages > 0 ? hash.digest("hex") : undefined,

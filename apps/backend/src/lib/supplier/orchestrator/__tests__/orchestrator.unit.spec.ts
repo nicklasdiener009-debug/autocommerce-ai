@@ -839,3 +839,51 @@ describe("validateSupplierConnection", () => {
     ).rejects.toMatchObject({ status: 404 })
   })
 })
+
+describe("derived results (CEO decision D3)", () => {
+  it("counts results without an input observation apart from fetched/processed records", async () => {
+    const sup = supplierConfig({
+      capabilities: {
+        ...supplierConfig().capabilities,
+        stock_full_snapshot: true,
+      },
+    })
+    const h = harness(sup, {
+      stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] },
+    })
+    const orig = h.stock.applyStock.bind(h.stock)
+    h.stock.applyStock = async (...a: Parameters<typeof orig>) => [
+      ...(await orig(...a)),
+      {
+        external_variant_id: "GONE-1",
+        outcome: "applied",
+        code: "absent_from_snapshot",
+      },
+      {
+        external_variant_id: "GONE-2",
+        outcome: "applied",
+        code: "absent_from_snapshot",
+      },
+      { external_variant_id: "A", outcome: "unchanged", code: "cost_missing" },
+      { external_variant_id: "NOT-IN-INPUT", outcome: "unchanged" },
+    ]
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
+    expect(r.counts).toMatchObject({
+      fetched: 1,
+      valid: 1,
+      applied: 1,
+      unchanged: 0,
+    })
+    expect(r.derived_results).toEqual({
+      absent_from_snapshot: 2,
+      cost_missing: 1,
+      derived_unchanged: 1,
+    })
+    expect(r.status).toBe("succeeded")
+    expect(r.error_summary).toEqual({})
+  })
+})

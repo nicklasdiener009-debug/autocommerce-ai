@@ -41,6 +41,8 @@ const SupplierSyncRun = model
     catalogue_import_run_id: model.text().nullable(),
     /** At most QUARANTINE_STORED records; counts.quarantined has the total. */
     quarantine: model.json(),
+    /** Derived results by code (no input observation), apart from counts. */
+    derived_results: model.json().nullable(),
   })
   .indexes([
     { on: ["supplier_id", "domain", "started_at"] },

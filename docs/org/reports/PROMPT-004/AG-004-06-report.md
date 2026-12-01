@@ -35,8 +35,10 @@ Owner: CEO
    - A run that cannot start records nothing: unknown or non-runnable supplier, a bad request or a lock that is held.
    - Validation-only runs do not touch registry attempt times, health or status.
    - Run rows hold at most 500 quarantine records; `counts.quarantined` has the total.
+   - (CEO D3, 2026-12-01) Stock/cost results without an input observation (`absent_from_snapshot`, `cost_missing`, or any result whose variant was not in the batch) are counted in the run's `derived_results` by code, never in `counts` or `error_summary` (migration `Migration20261201004128`).
 
 6. **Tests performed:**
+
    ```
    python3 scripts/check_docs.py
    python3 -m unittest discover -s scripts/tests -v
@@ -65,17 +67,17 @@ Owner: CEO
 
 8. **Coverage (actual runs):**
 
-   | Path | Unit lines / branches | HTTP integration lines / branches |
-   |---|---|---|
+   | Path                        | Unit lines / branches                                                                   | HTTP integration lines / branches                             |
+   | --------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
    | `lib/supplier/orchestrator` | run.ts 91.6 / 85.5; schedule.ts 98.9 / 90.9; metrics.ts 100 / 88.2; status.ts 100 / 100 | folder 78.6 / 61.1; store.ts 78.3 / 69.6; lock.ts 73.9 / 57.1 |
-   | `lib/supplier/quality` | rules.ts 100 / 95.9; refresh.ts 94.6 / 78.9; export.ts 100 / 72.7 | content.ts 0 (see 9) |
-   | `api/admin/ac/suppliers/**` | — | folder 83.3 / 53.3; each route 80–100 lines |
-   | `modules/supplier-sync` | 100 lines | — |
+   | `lib/supplier/quality`      | rules.ts 100 / 95.9; refresh.ts 94.6 / 78.9; export.ts 100 / 72.7                       | content.ts 0 (see 9)                                          |
+   | `api/admin/ac/suppliers/**` | —                                                                                       | folder 83.3 / 53.3; each route 80–100 lines                   |
+   | `modules/supplier-sync`     | 100 lines                                                                               | —                                                             |
 
    No combined report was produced; the two runs are reported separately as measured.
 
 9. **Known defects / gaps:**
-   - `quality/content.ts` (Medusa read adapter for German and Dutch content and image counts) is not exercised by any test yet, because the fakes replace it. It is first used when the ports are wired.
+   - `quality/content.ts` has a unit test with a mocked container (2026-12-01); its first real-Medusa run comes with the wiring slice.
    - The e2e test uses fakes for the registry, connector, mapper, stock, cost and links, plus a minimal canonical-to-catalogue adapter onto `runImport` (C owns the real one). The AG-004-03 test server is not used yet.
 
 10. **Remaining work:** wire the real B/C/D implementations into `supplierPipelinePorts`. Then re-point the e2e test at the AG-004-03 test server and the real mapping, stock and cost services, and add the stock-only byte-identical content check once D's real inventory write exists.
@@ -89,4 +91,6 @@ Owner: CEO
 14. **Git:** branch `claude/project-thread-xynvqv`, PR linked in the programme CEO thread.
 
 ## Change log
+
 - 2026-11-30 AG-004-06: first report.
+- 2026-12-01 AG-004-06: CEO follow-ups: derived results apart (D3), content.ts and scheduler job unit tests (the `src/jobs/` 100 % threshold from #47).
