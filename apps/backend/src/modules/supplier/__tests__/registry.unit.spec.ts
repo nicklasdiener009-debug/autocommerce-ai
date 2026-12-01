@@ -127,6 +127,7 @@ describe("supplier registry: create", () => {
       "SUPPLIER_OTHER__TOKEN",
       "SUPPLIER_ACME_TEST_TOKEN",
       "SUPPLIER_ACME_TEST___TOKEN",
+      "SUPPLIER_ACME_TEST__API__TOKEN",
       "SUPPLIER_API_HOSTS",
     ]) {
       expect(issues(() => prepareCreate(createInput(bearer(ref))))).toEqual([
@@ -148,7 +149,7 @@ describe("supplier registry: create", () => {
         )
       )
     ).not.toEqual([])
-    for (const id of ["acme--test", "acme-"]) {
+    for (const id of ["acme--test", "acme-", "acme--x"]) {
       expect(issues(() => prepareCreate(createInput({ id })))).toEqual(
         expect.arrayContaining([expect.stringMatching(/^id:/)])
       )
@@ -339,7 +340,30 @@ describe("supplier registry: update, status, sync attempts, secrets", () => {
     expect(issues(() => prepareUpdate(existing(), {}))).not.toEqual([])
     expect(
       issues(() => prepareUpdate(existing(), { integration_type: "csv_feed" }))
-    ).not.toEqual([])
+    ).not.toEqual([]) // AG8-33: the secret_ref binding is checked on update too.
+    for (const secret_ref of [
+      "SUPPLIER_OTHER__API_KEY",
+      "SUPPLIER_ACME_TEST__API__KEY",
+    ]) {
+      expect(
+        issues(() =>
+          prepareUpdate(existing(), {
+            auth: { method: "bearer", secret_ref },
+          })
+        )
+      ).toEqual([
+        expect.stringMatching(
+          /^auth: secret refs must be named SUPPLIER_ACME_TEST__/
+        ),
+      ])
+    }
+    expect(
+      issues(() =>
+        prepareUpdate(existing(), {
+          auth: { method: "bearer", secret_ref: "SUPPLIER_ACME_TEST__TOKEN" },
+        })
+      )
+    ).toEqual([])
   })
 
   it("allows only the documented status transitions", () => {
