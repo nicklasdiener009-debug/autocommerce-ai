@@ -14,6 +14,8 @@ import {
   keyFor,
   payloadText,
   setResult,
+  absentOffers,
+  snapshotKey,
   type Candidate,
 } from "./batch"
 import {
@@ -507,7 +509,9 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     })
 
     // 7. Full reconciliation: offers absent from a complete snapshot become
-    //    unknown (never 0; the Medusa level is left as it is).
+    //    unknown (never 0; the Medusa level is left as it is), but only if
+    //    their stored evidence is older than the snapshot (AG8-20). A stale
+    //    snapshot marks nothing.
     if (full) {
       const present = new Set(
         observations.map((o) =>
@@ -516,12 +520,29 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
             : ""
         )
       )
-      const absent = (await deps.store.listOffers(supplierId)).filter(
-        (o) =>
-          !present.has(o.external_variant_id) &&
-          o.stock_state !== null &&
-          o.stock_state !== "unknown"
+      const snap = snapshotKey(
+        mode,
+        cands.map((c) => c.key),
+        opts.feed_generated_at
       )
+      const all = await deps.store.listOffers(supplierId)
+      const absent =
+        absentOffers(
+          mode,
+          snap,
+          all,
+          (o) => ({ sequence: o.stock_source_sequence, at: o.stock_order_at }),
+          (o) =>
+            !present.has(o.external_variant_id) &&
+            o.stock_state !== null &&
+            o.stock_state !== "unknown"
+        ) ?? []
+      if (snap && !absent.length && all.length) {
+        deps.logger?.info("supplier_stock_snapshot_marked_none", {
+          run: opts.run_id,
+        })
+      }
+      const snapStored = snap ? toStored(snap) : null
       const commits: OfferCommit[] = absent.map((o) => ({
         ...EMPTY_COMMIT(),
         offers: [
@@ -530,6 +551,9 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
             stock_state: "unknown",
             stock_quantity: null,
             stock_run_id: opts.run_id,
+            // The snapshot is the newest evidence for this offer now.
+            stock_source_sequence: snapStored!.sequence,
+            stock_order_at: snapStored!.at,
           },
         ],
       }))

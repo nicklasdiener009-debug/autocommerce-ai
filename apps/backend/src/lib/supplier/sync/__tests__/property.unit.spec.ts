@@ -198,6 +198,61 @@ describe("stock properties", () => {
   })
 })
 
+describe("snapshot properties (AG8-20)", () => {
+  it("a complete snapshot older than stored evidence never marks offers absent", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        stockEvents,
+        fc.subarray(VARIANTS, { minLength: 1 }),
+        async (events, snapVariants) => {
+          const store = new MemoryStore()
+          const links = new FakeLinks()
+          const inventory = new FakeInventory()
+          for (const v of VARIANTS) {
+            links.add(v)
+            inventory.add(`var_${v}`, { level: 3 })
+          }
+          const sync = createStockSync({
+            store,
+            links,
+            inventory,
+            suppliers: suppliers(supplier({}, { stock_full_snapshot: true })),
+            now: () => NOW,
+          })
+          await sync.applyStock(SUP, events, {
+            mode: "incremental",
+            run_id: "r1",
+            complete_snapshot: false,
+          })
+          const maxSeq = Math.max(
+            ...events.map((e) => Number(e.source_sequence))
+          )
+          fc.pre(maxSeq > 1)
+          const before = store
+            .snapshot()
+            .offers.filter((o) => !snapVariants.includes(o.external_variant_id))
+          const snapshot = snapVariants.map((v, i) =>
+            stock(v, {
+              source_sequence: String(1 + (i % (maxSeq - 1))),
+              quantity: 1,
+            })
+          )
+          await sync.applyStock(SUP, snapshot, {
+            mode: "full_reconciliation",
+            run_id: "r2",
+            complete_snapshot: true,
+          })
+          const after = store
+            .snapshot()
+            .offers.filter((o) => !snapVariants.includes(o.external_variant_id))
+          expect(after).toEqual(before)
+        }
+      ),
+      { numRuns: Number(process.env.FC_RUNS || 150) }
+    )
+  })
+})
+
 describe("cost properties", () => {
   const costEvents = fc
     .uniqueArray(

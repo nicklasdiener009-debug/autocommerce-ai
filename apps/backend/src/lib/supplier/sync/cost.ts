@@ -14,6 +14,8 @@ import {
   payloadText,
   selectNewest,
   setResult,
+  absentOffers,
+  snapshotKey,
   type Candidate,
 } from "./batch"
 import { freshness, isoOrNull, toStored, type OrderKey } from "./ordering"
@@ -369,13 +371,24 @@ export function createCostSync(deps: SyncDeps): CostSyncService {
             : ""
         )
       )
+      // Only offers whose cost evidence is older than the snapshot; a stale
+      // snapshot flags nothing (AG8-20).
       const all = await deps.store.listOffers(supplierId)
-      const flagged = all.filter(
-        (o) =>
-          !present.has(o.external_variant_id) &&
-          o.cost_amount_minor !== null &&
-          o.cost_status !== "missing"
-      )
+      const flagged =
+        absentOffers(
+          mode,
+          snapshotKey(
+            mode,
+            cands.map((c) => c.key),
+            opts.feed_generated_at
+          ),
+          all,
+          (o) => ({ sequence: o.cost_source_sequence, at: o.cost_order_at }),
+          (o) =>
+            !present.has(o.external_variant_id) &&
+            o.cost_amount_minor !== null &&
+            o.cost_status !== "missing"
+        ) ?? []
       const open = flagged.length
         ? await deps.store.listOpenAlerts(flagged.map((o) => o.id))
         : []

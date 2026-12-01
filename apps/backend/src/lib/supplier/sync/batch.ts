@@ -1,10 +1,13 @@
 import type { ApplyResult, OrderingMode, SafeLogger } from "../contract"
 import {
   compareKeys,
+  freshness,
+  isoOrNull,
   orderKey,
   stableText,
   type OrderKey,
   type RunOrderContext,
+  type StoredOrder,
 } from "./ordering"
 import type { OfferCommit, OfferStore } from "./ports"
 
@@ -158,4 +161,47 @@ export function setResult(
   results[index] = code
     ? { external_variant_id, outcome, code }
     : { external_variant_id, outcome }
+}
+
+/**
+ * The ordering key of a complete snapshot (AG8-20; contract v1.2 section
+ * 8): the newest key among its valid observations, and for time-based modes
+ * also the feed's generation time. Null when nothing in it is comparable.
+ */
+export function snapshotKey(
+  mode: OrderingMode,
+  keys: OrderKey[],
+  feed_generated_at?: string
+): OrderKey | null {
+  let best: OrderKey | null = null
+  for (const k of keys) if (!best || compareKeys(k, best) > 0) best = k
+  const feed = mode === "source_sequence" ? null : isoOrNull(feed_generated_at)
+  if (feed) {
+    const k: OrderKey = { kind: "time", at: feed }
+    if (!best || compareKeys(k, best) > 0) best = k
+  }
+  return best
+}
+
+/**
+ * Offers a complete snapshot may mark absent: only those whose stored key is
+ * older than the snapshot's. Returns null (mark nothing) when the snapshot
+ * has no key or is itself stale, i.e. any offer holds newer evidence.
+ */
+export function absentOffers<T>(
+  mode: OrderingMode,
+  snap: OrderKey | null,
+  offers: T[],
+  stored: (o: T) => StoredOrder,
+  eligible: (o: T) => boolean
+): T[] | null {
+  if (!snap) return null
+  const fresh = offers.map((o) => {
+    const s = stored(o)
+    return s.sequence === null && s.at === null
+      ? "newer"
+      : freshness(mode, snap, s)
+  })
+  if (fresh.some((f) => f === "older")) return null
+  return offers.filter((o, i) => fresh[i] === "newer" && eligible(o))
 }

@@ -378,7 +378,9 @@ describe("applyCosts", () => {
 
     const t = setup(supplier({}, { prices_full_snapshot: true }))
     await t.run([cost("A", "1000"), cost("B", "1000")])
-    const r = await t.run([cost("A", "1000")], { complete_snapshot: true })
+    const r = await t.run([cost("A", "1000", { source_sequence: "2" })], {
+      complete_snapshot: true,
+    })
     expect(r).toEqual([
       { external_variant_id: "A", outcome: "unchanged" },
       { external_variant_id: "B", outcome: "applied", code: "cost_missing" },
@@ -389,9 +391,40 @@ describe("applyCosts", () => {
     })
     expect(t.alerts().map((a) => a.type)).toEqual(["cost_missing"])
     expect(
-      await t.run([cost("A", "1000")], { complete_snapshot: true })
+      await t.run([cost("A", "1000", { source_sequence: "3" })], {
+        complete_snapshot: true,
+      })
     ).toHaveLength(1)
     expect(t.alerts()).toHaveLength(1)
+  })
+
+  it("an old complete snapshot after a newer update flags nothing (AG8-20)", async () => {
+    const t = setup(
+      supplier({ ordering: "feed_timestamp" }, { prices_full_snapshot: true })
+    )
+    const T1 = "2026-11-27T09:00:00Z"
+    const T2 = "2026-11-27T10:00:00Z"
+    await t.run([cost("A", "1000"), cost("B", "1000")], {
+      feed_generated_at: T2,
+    })
+    const r = await t.run([cost("A", "990")], {
+      complete_snapshot: true,
+      feed_generated_at: T1,
+    })
+    expect(r).toEqual([{ external_variant_id: "A", outcome: "stale_update" }])
+    expect((await t.offer("B")).cost_status).toBe("valid")
+    expect(t.alerts()).toEqual([])
+    // A newer snapshot still flags the absent offer.
+    const T3 = "2026-11-27T11:00:00Z"
+    const r3 = await t.run([cost("A", "1000")], {
+      complete_snapshot: true,
+      feed_generated_at: T3,
+    })
+    expect(r3[1]).toEqual({
+      external_variant_id: "B",
+      outcome: "applied",
+      code: "cost_missing",
+    })
   })
 
   it("fails an empty feed, needs a registered supplier and reports failed writes", async () => {

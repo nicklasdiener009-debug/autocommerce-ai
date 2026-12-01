@@ -449,6 +449,48 @@ describe("applyStock", () => {
     expect(again).toEqual([{ external_variant_id: "A", outcome: "unchanged" }])
   })
 
+  it("an old complete snapshot after a newer update changes nothing (AG8-20)", async () => {
+    const full = supplier(
+      { ordering: "feed_timestamp" },
+      { stock_full_snapshot: true }
+    )
+    const t = linked(full)
+    const T1 = "2026-11-27T09:00:00Z"
+    const T2 = "2026-11-27T10:00:00Z"
+    await t.run([stock("A", { quantity: 4 }), stock("B", { quantity: 6 })], {
+      feed_generated_at: T2,
+    })
+    const before = JSON.stringify(t.store.snapshot())
+    const r = await t.run([stock("A", { quantity: 1 })], {
+      mode: "full_reconciliation",
+      complete_snapshot: true,
+      feed_generated_at: T1,
+    })
+    expect(r).toEqual([{ external_variant_id: "A", outcome: "stale_update" }])
+    expect(JSON.stringify(t.store.snapshot())).toBe(before)
+    expect([t.inventory.level("var_A"), t.inventory.level("var_B")]).toEqual([
+      4, 6,
+    ])
+
+    // Sequence mode: a snapshot whose newest key is older than an offer's evidence is stale.
+    const s = linked(supplier({}, { stock_full_snapshot: true }))
+    await s.run([
+      stock("A", { quantity: 4, source_sequence: "3" }),
+      stock("B", { quantity: 6, source_sequence: "9" }),
+    ])
+    const r2 = await s.run(
+      [stock("A", { quantity: 4, source_sequence: "5" })],
+      {
+        mode: "full_reconciliation",
+        complete_snapshot: true,
+      }
+    )
+    expect(r2).toEqual([{ external_variant_id: "A", outcome: "unchanged" }])
+    expect((await s.store.listOffers(SUP, ["B"]))[0].stock_state).toBe(
+      "in_stock"
+    )
+  })
+
   it("isolates a failing inventory write and retries it on the next run", async () => {
     const t = linked()
     t.inventory.failItems.add("item_var_B")
