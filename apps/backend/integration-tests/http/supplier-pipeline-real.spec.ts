@@ -13,9 +13,7 @@ import {
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
 import { supplierSourceId } from "../../src/lib/supplier/source-id"
-import {
-  pipelineModulesRegistered,
-} from "../../src/lib/supplier/orchestrator/wiring"
+import { pipelineModulesRegistered } from "../../src/lib/supplier/orchestrator/wiring"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
 
@@ -128,10 +126,12 @@ medusaIntegrationTestRunner({
       const variant = (data as any[])[0]
       expect(variant).toBeDefined()
       const itemId = variant.inventory_items[0].inventory_item_id
-      const [level] = await container.resolve(Modules.INVENTORY).listInventoryLevels({
-        inventory_item_id: itemId,
-        location_id: seed.stock_location_id,
-      })
+      const [level] = await container
+        .resolve(Modules.INVENTORY)
+        .listInventoryLevels({
+          inventory_item_id: itemId,
+          location_id: seed.stock_location_id,
+        })
       return level ? Number(level.stocked_quantity) : null
     }
 
@@ -166,7 +166,18 @@ medusaIntegrationTestRunner({
         feed: { kind: "https", url: "https://feeds.example.test/acme.json" },
         categories: ["test-category"],
       })
-      await (container.resolve(SUPPLIER_MODULE) as any).createSupplier(supplier)
+      const createInput: Record<string, unknown> = { ...supplier }
+      for (const field of [
+        "status",
+        "health",
+        "last_attempted_sync_at",
+        "last_successful_sync_at",
+      ]) {
+        delete createInput[field]
+      }
+      const registry = container.resolve(SUPPLIER_MODULE) as any
+      await registry.createSupplier(createInput)
+      await registry.setStatus(SUPPLIER_ID, "active")
     })
 
     afterAll(async () => {
@@ -180,6 +191,7 @@ medusaIntegrationTestRunner({
       server.requireHeader = { name: "X-Api-Key", value: AUTH_VALUE }
       server.products = acmeCatalogue(1)
 
+      const observationNow = Date.now()
       const first = await sync(SUPPLIER_ID, { kind: "full_import" })
       expect(first.status).toBe(200)
       expect(first.data.run).toMatchObject({
@@ -204,28 +216,30 @@ medusaIntegrationTestRunner({
 
       const beforeStock = await catalogueSnapshot()
       const product = server.products[0]
-      product.updated_at = "2026-12-02T10:00:00.000Z"
+      product.updated_at = new Date(observationNow - 2 * 60 * 1000).toISOString()
       product.variants[0].qty = 37
       const stock = await sync(SUPPLIER_ID, { kind: "stock_only" })
       expect(stock.status).toBe(200)
-      expect(stock.data.run.counts.applied).toBe(1)
+      expect(stock.data.run.counts.applied).toBe(2)
       expect(await currentLevel("ACME-1-S")).toBe(37)
+      expect(await currentLevel("ACME-1-M")).toBe(37)
       expect(await catalogueSnapshot()).toBe(beforeStock)
 
-      product.updated_at = "2026-11-19T10:00:00.000Z"
+      product.updated_at = new Date(observationNow - 4 * 60 * 1000).toISOString()
       product.variants[0].qty = 12
       const stale = await sync(SUPPLIER_ID, { kind: "stock_only" })
       expect(stale.status).toBe(200)
-      expect(stale.data.run.counts).toMatchObject({ applied: 0, stale: 1 })
+      expect(stale.data.run.counts).toMatchObject({ applied: 0, stale: 2 })
       expect(await currentLevel("ACME-1-S")).toBe(37)
+      expect(await currentLevel("ACME-1-M")).toBe(37)
       expect(await catalogueSnapshot()).toBe(beforeStock)
 
       const beforeCost = await catalogueSnapshot()
-      product.updated_at = "2026-12-03T10:00:00.000Z"
+      product.updated_at = new Date(observationNow - 60 * 1000).toISOString()
       product.variants[0].net_price = "11,50"
       const price = await sync(SUPPLIER_ID, { kind: "price_only" })
       expect(price.status).toBe(200)
-      expect(price.data.run.counts.applied).toBe(1)
+      expect(price.data.run.counts.applied).toBe(2)
       const offers = await (await import("../../src/lib/supplier/orchestrator/wiring"))
         .buildPipelinePorts(container)
         .offers.listOffers(SUPPLIER_ID, ["ACME-P1-S"])
