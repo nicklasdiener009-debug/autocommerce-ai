@@ -16,4 +16,5 @@ export {
   MappingError,
   DEFAULT_OPTION,
   CATALOGUE_GROUPS,
+  supplierSourceId,
 } from "./to-feed"

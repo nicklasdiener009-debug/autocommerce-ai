@@ -4,7 +4,9 @@ import type {
   FieldGroup,
   FieldProvenance,
   QuarantineCode,
+  SupplierId,
 } from "../contract"
+import { SUPPLIER_SOURCE_PREFIX } from "../../../modules/catalogue-import/lib/validate"
 
 /**
  * Canonical product → `autocommerce.catalogue.v1` product (supplier profile,
@@ -12,6 +14,13 @@ import type {
  * stock: supplier cost is not a selling price, and stock is the stock
  * domain's. Never sets a status: publishing stays manual.
  */
+
+/**
+ * Catalogue source ID of a supplier: always `sup-<supplier id>`, derived in
+ * code and never taken from feed input (supplier-pipeline.md section 2, v1.3).
+ */
+export const supplierSourceId = (supplierId: SupplierId) =>
+  `${SUPPLIER_SOURCE_PREFIX}${supplierId}`
 
 export const FEED_FORMAT = "autocommerce.catalogue.v1"
 const HANDLE = /^[a-z0-9]+(-[a-z0-9]+)*$/

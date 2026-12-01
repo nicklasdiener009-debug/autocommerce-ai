@@ -39,5 +39,14 @@ Owner: CEO
 13. **Recommended next steps:** review section 10 of catalogue-import.md; decide AG8-04; decide whether supplier attributes should reach Medusa products in a later milestone; consider an admin-side publish guard for products without an EUR price.
 14. **Git branch and commit reference:** `claude/project-thread-fqnfzw` (rebuilt from `main` after #46 merged), PR 2 to `main` (link in the CEO thread). PR 1: #46, merge commit 0e6ad25.
 
+## Review AG-004-08 round 3 (#54) and revisions
+- AG8-34 (Medium): fixed. In the supplier profile an omitted subtitle or description is neither compared nor written, and product translation rows carry only the fields present (no `""`). Unit tests: an existing product with an operator subtitle, description and nl-NL translation stays `unchanged` on a supplier record without them; the feed profile still manages them. Integration test: a confirmed supplier update keeps the operator subtitle, description and Dutch description, and a repeat is a no-op. Both new tests fail without the fix.
+- AG8-35 (Low): fixed. `decideMatchCandidate(id, decision, actor)` takes `{ actor_id, note? }` or a plain actor ID string and refuses a missing actor, so `decided_by` is never null. Integration test covers both forms and the refusal.
+- AG8-36 (Low): fixed. A unique-index violation while creating match candidates falls back to row-by-row creation and counts an existing pair as already proposed. Integration test: three concurrent proposals of the same pairs create each pair once without an error; it fails without the fix.
+- Security review M4 (Medium): fixed per contract v1.3 (#56). Supplier runs use the catalogue source ID `sup-<supplier id>`, derived in code (`supplierSourceId`). `validateFeed` returns the fatal `config_invalid` for a `sup-` source in the operator feed profile, which covers the admin route and the CLI, and for any non-`sup-` source in the supplier profile. Unit tests cover both directions. Integration test: an operator feed with `sup-<supplier>` is refused, and an operator feed named like the supplier creates its own products and leaves the supplier's untouched.
+- AG8-08: documented in catalogue-import.md section 10: attributes must be merged or deduplicated before any future mapping into Medusa.
+- The CEO merged `main` (#50) into the branch to resolve a `medusa-config.ts` conflict (8310f91, both module entries kept).
+
 ## Change log
 - 2026-12-01 AG-004-04: first version (PR 1 #46 and PR 2).
+- 2026-12-01 AG-004-04: review round 3 fixes (AG8-34, -35, -36, -08) and security review M4.

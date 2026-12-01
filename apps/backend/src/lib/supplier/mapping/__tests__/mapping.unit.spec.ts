@@ -8,6 +8,7 @@ import {
   linkData,
   MappingError,
   quarantineCode,
+  supplierSourceId,
   toFeedProduct,
 } from ".."
 import { parseFeed } from "../../../../modules/catalogue-import/lib/parse"
@@ -63,7 +64,7 @@ const asFeed = (products: unknown[]) =>
     parseFeed(
       JSON.stringify({
         format: "autocommerce.catalogue.v1",
-        source: { id: "acme-test" },
+        source: { id: supplierSourceId("acme-test") },
         products,
       }),
       "json"
@@ -151,6 +152,13 @@ describe("toFeedProduct", () => {
     expect(() => toFeedProduct(canonical({ variants: many }))).toThrow(
       /more than 50/
     )
+  })
+})
+
+describe("supplierSourceId (contract v1.3, M4)", () => {
+  it("is always sup-<supplier id>, a valid catalogue source id", () => {
+    expect(supplierSourceId("acme-test")).toBe("sup-acme-test")
+    expect(supplierSourceId("acme-test")).toMatch(/^[a-z0-9][a-z0-9-]{1,39}$/)
   })
 })
 

@@ -105,18 +105,28 @@ export const translationKey = (reference: string, id: string, locale: string) =>
 export const normAmount = (a: number | string) => Number(a).toFixed(2)
 const norm = (s: string | null | undefined) => (s ?? "").trim()
 
-/** The translation rows an import wants for a product's own fields. */
+/**
+ * The translation rows an import wants for a product's own fields. In the
+ * supplier profile only the fields the feed carries are managed (AG8-34):
+ * an omitted subtitle or description is left out, never written as "".
+ */
 export function productTranslations(
   p: ValidProduct["product"],
-  locale: Locale
-) {
+  locale: Locale,
+  supplier = false
+): Record<string, string> | null {
   const c = p.content[locale]
   if (!c) return null
-  return {
-    title: c.title,
-    subtitle: c.subtitle ?? "",
-    description: c.description ?? "",
-  }
+  if (!supplier)
+    return {
+      title: c.title,
+      subtitle: c.subtitle ?? "",
+      description: c.description ?? "",
+    }
+  const out: Record<string, string> = { title: c.title }
+  if (c.subtitle !== undefined) out.subtitle = c.subtitle
+  if (c.description !== undefined) out.description = c.description
+  return out
 }
 
 function sameTranslation(
@@ -251,9 +261,15 @@ export function planProduct(
 
   if (norm(existing.title) !== norm(base.title))
     c({ field: "title", old: existing.title, new: base.title })
-  if (norm(existing.subtitle) !== norm(base.subtitle))
+  // Supplier profile: an omitted subtitle or description is not managed (AG8-34).
+  const subtitleManaged = !(opts.supplier && base.subtitle === undefined)
+  const descriptionManaged = !(opts.supplier && base.description === undefined)
+  if (subtitleManaged && norm(existing.subtitle) !== norm(base.subtitle))
     c({ field: "subtitle", old: existing.subtitle, new: base.subtitle ?? null })
-  if (norm(existing.description) !== norm(base.description))
+  if (
+    descriptionManaged &&
+    norm(existing.description) !== norm(base.description)
+  )
     c({ field: "description", new: "changed" })
   const imagesManaged = !(opts.supplier && p.images.length === 0)
   if (
@@ -304,7 +320,7 @@ export function planProduct(
 
   // Product translations: a missing row is a minor repair, a different one significant.
   for (const locale of LOCALES) {
-    const want = productTranslations(p, locale)
+    const want = productTranslations(p, locale, !!opts.supplier)
     if (!want) continue
     const have = state.translations.get(
       translationKey("product", existing.id, locale)

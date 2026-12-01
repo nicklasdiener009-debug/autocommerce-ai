@@ -23,6 +23,7 @@ import {
   MappingError,
   toFeedProduct,
   type FeedProductOut,
+  supplierSourceId,
 } from "./to-feed"
 
 /**
@@ -225,7 +226,7 @@ export class SupplierCatalogueSync implements CatalogueSync {
     for (const chunk of chunks) {
       const content = JSON.stringify({
         format: FEED_FORMAT,
-        source: { id: supplierId },
+        source: { id: supplierSourceId(supplierId) },
         products: chunk.map((c) => c.feed),
       })
       reports.push(

@@ -210,8 +210,13 @@ export async function applyUpdate(
           {
             id: existing.id,
             title: base.title,
-            subtitle: base.subtitle ?? null,
-            description: base.description,
+            // Supplier profile: omitted subtitle/description stay as they are (AG8-34).
+            ...(ctx.supplier && base.subtitle === undefined
+              ? {}
+              : { subtitle: base.subtitle ?? null }),
+            ...(ctx.supplier && base.description === undefined
+              ? {}
+              : { description: base.description }),
             status:
               rec.target_status === "published" && !publishAtEnd
                 ? ProductStatus.PUBLISHED
@@ -393,7 +398,7 @@ export async function syncTranslations(
     translations: Record<string, string>
   }[] = []
   for (const locale of LOCALES) {
-    const pt = productTranslations(p, locale)
+    const pt = productTranslations(p, locale, !!ctx.supplier)
     if (pt)
       wanted.push({
         reference: "product",

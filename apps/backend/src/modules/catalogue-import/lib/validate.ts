@@ -15,6 +15,9 @@ import {
 } from "./schema"
 import { FeedParseError } from "./parse"
 
+/** Catalogue source IDs of supplier runs: `sup-<supplier id>` (catalogue-import.md section 10). */
+export const SUPPLIER_SOURCE_PREFIX = "sup-"
+
 /**
  * Validation step (catalogue-import.md sections 3 and 6.2): strict schema per
  * product, then business rules, then feed-wide duplicate checks. Each invalid
@@ -100,6 +103,15 @@ export function validateFeed(
   }
   const source = env.data.source
   const supplier = options.profile === "supplier"
+  // Reserved supplier namespace (supplier-pipeline.md section 2, v1.3, M4):
+  // operator feeds may not use `sup-…`, supplier runs must.
+  if (supplier !== source.id.startsWith(SUPPLIER_SOURCE_PREFIX))
+    throw new FeedParseError({
+      code: "config_invalid",
+      message: supplier
+        ? `supplier catalogue source ids start with "${SUPPLIER_SOURCE_PREFIX}"`
+        : `source ids starting with "${SUPPLIER_SOURCE_PREFIX}" are reserved for supplier catalogues`,
+    })
   const schema = supplier ? supplierProductSchema : productSchema
   const valid: ValidProduct[] = []
   const invalid: InvalidProduct[] = []

@@ -1,11 +1,12 @@
-import { parseFeed } from "../lib/parse"
+import { FeedParseError, parseFeed } from "../lib/parse"
 import {
   planProduct,
+  productTranslations,
   translationKey,
   type CatalogueState,
   type ExistingProduct,
 } from "../lib/plan"
-import { validateFeed } from "../lib/validate"
+import { SUPPLIER_SOURCE_PREFIX, validateFeed } from "../lib/validate"
 
 /**
  * Supplier profile of the catalogue import (catalogue-import.md section 10,
@@ -14,7 +15,7 @@ import { validateFeed } from "../lib/validate"
  * feed profile is unchanged (its tests are in import.unit.spec.ts).
  */
 
-const SOURCE = "acme-test"
+const SOURCE = "sup-acme-test"
 const flags = { confirm_updates: false, publish: false }
 
 function supplierProduct(over: Record<string, unknown> = {}) {
@@ -37,9 +38,9 @@ function supplierProduct(over: Record<string, unknown> = {}) {
     ...over,
   }
 }
-const feed = (products: unknown[]) => ({
+const feed = (products: unknown[], source = SOURCE) => ({
   format: "autocommerce.catalogue.v1",
-  source: { id: SOURCE },
+  source: { id: source },
   products,
 })
 const validate = (f: unknown, profile: "feed" | "supplier") =>
@@ -133,7 +134,7 @@ describe("validate: supplier profile", () => {
     expect(v.valid).toHaveLength(1)
   })
   it("the same product is still invalid in the operator feed profile", () => {
-    const v = validate(feed([supplierProduct()]), "feed")
+    const v = validate(feed([supplierProduct()], "acme-test"), "feed")
     expect(v.valid).toEqual([])
     const codes = v.invalid[0].errors.map((e) => e.path)
     expect(codes).toEqual(
@@ -163,6 +164,36 @@ describe("validate: supplier profile", () => {
     expect(validate(feed([bad]), "supplier").invalid[0].errors[0].code).toBe(
       "invalid_currency"
     )
+  })
+})
+
+describe("validate: reserved supplier source namespace (contract v1.3, M4)", () => {
+  const fatal = (f: unknown, profile: "feed" | "supplier") => {
+    try {
+      validate(f, profile)
+    } catch (e) {
+      expect(e).toBeInstanceOf(FeedParseError)
+      return (e as FeedParseError).fatal
+    }
+    throw new Error("expected a fatal error")
+  }
+  it("an operator feed may not use a sup- source id", () => {
+    expect(SUPPLIER_SOURCE_PREFIX).toBe("sup-")
+    expect(fatal(feed([supplierProduct()], "sup-acme"), "feed")).toMatchObject({
+      code: "config_invalid",
+    })
+  })
+  it("a supplier run must use a sup- source id", () => {
+    expect(
+      fatal(feed([supplierProduct()], "acme-test"), "supplier")
+    ).toMatchObject({
+      code: "config_invalid",
+    })
+  })
+  it("other operator source ids are unaffected", () => {
+    expect(() =>
+      validate(feed([supplierProduct()], "supplier-demo"), "feed")
+    ).not.toThrow()
   })
 })
 
@@ -212,6 +243,67 @@ describe("plan: supplier profile", () => {
       "category",
       "images",
     ])
+  })
+
+  it("omitted subtitle, description and Dutch content leave operator text alone (AG8-34)", () => {
+    const st = createdState({
+      subtitle: "Handgemacht",
+      description: "Vom Operator geschrieben",
+    })
+    st.translations.set(translationKey("product", "prod_1", "de-DE"), {
+      id: "tr_product",
+      translations: {
+        title: "Tasse",
+        subtitle: "Handgemacht",
+        description: "Vom Operator geschrieben",
+      },
+    })
+    st.translations.set(translationKey("product", "prod_1", "nl-NL"), {
+      id: "tr_product_nl",
+      translations: {
+        title: "Mok",
+        subtitle: "Handgemaakt",
+        description: "Door de operator geschreven",
+      },
+    })
+    const p = validate(
+      feed([
+        supplierProduct({
+          content: { "de-DE": { title: "Tasse" }, "nl-NL": { title: "Mok" } },
+        }),
+      ]),
+      "supplier"
+    ).valid[0]
+    const rec = planProduct(SOURCE, p, st, flags, { supplier: true })
+    expect(rec.changes).toEqual([])
+    expect(rec).toMatchObject({ action: "unchanged", result: "no_change" })
+    // The operator profile still manages them (unchanged behaviour).
+    const fields = planProduct(SOURCE, p, st, flags).changes.map((c) => c.field)
+    expect(fields).toEqual(expect.arrayContaining(["subtitle", "description"]))
+  })
+
+  it("translation rows carry only the fields the supplier sent (AG8-34)", () => {
+    const p = validate(
+      feed([
+        supplierProduct({
+          content: {
+            "de-DE": { title: "Tasse", description: "Steingut" },
+            "nl-NL": { title: "Mok" },
+          },
+        }),
+      ]),
+      "supplier"
+    ).valid[0].product
+    expect(productTranslations(p, "de-DE", true)).toEqual({
+      title: "Tasse",
+      description: "Steingut",
+    })
+    expect(productTranslations(p, "nl-NL", true)).toEqual({ title: "Mok" })
+    expect(productTranslations(p, "nl-NL")).toEqual({
+      title: "Mok",
+      subtitle: "",
+      description: "",
+    })
   })
 
   it("a content change needs confirmation as before", () => {

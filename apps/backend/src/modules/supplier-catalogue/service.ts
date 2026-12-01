@@ -10,6 +10,12 @@ import {
   type VariantIdentity,
 } from "./identity"
 
+function isUniqueViolation(e: unknown): boolean {
+  const msg = String((e as Error)?.message ?? "")
+  const code = (e as { code?: string })?.code
+  return code === "23505" || /already exists|duplicate key|unique/i.test(msg)
+}
+
 /**
  * Identity, provenance and match candidates of supplier products
  * (supplier-pipeline.md section 7.1). Writes only its own tables; the
@@ -282,19 +288,40 @@ class SupplierCatalogueModuleService extends MedusaService({
     const fresh = proposed.filter(
       (p) => !have.has(`${p.kind}|${p.link_a_id}|${p.link_b_id}|${p.match_key}`)
     )
-    if (fresh.length)
-      await this.createSupplierMatchCandidates(
-        fresh.map((p) => ({ ...p, status: "proposed" as const }))
-      )
-    return fresh.length
+    if (!fresh.length) return 0
+    const rows = fresh.map((p) => ({ ...p, status: "proposed" as const }))
+    try {
+      await this.createSupplierMatchCandidates(rows)
+      return rows.length
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e
+    }
+    // Another supplier's run proposed some of these pairs at the same time
+    // (AG8-36): a unique violation means "already proposed", never a failure.
+    let created = 0
+    for (const row of rows) {
+      try {
+        await this.createSupplierMatchCandidates([row])
+        created++
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e
+      }
+    }
+    return created
   }
 
   /** Records an operator decision only; nothing is merged (section 7.1 rule 5). */
   async decideMatchCandidate(
     id: string,
     decision: MatchDecision,
-    by: { actor_id?: string; note?: string } = {}
+    actor: string | { actor_id: string; note?: string }
   ) {
+    // Who decided is required for the audit trail (AG8-35). A plain string is
+    // accepted as the actor ID too, so no caller can store a null decider.
+    const by = typeof actor === "string" ? { actor_id: actor } : (actor ?? {})
+    const actorId = typeof by.actor_id === "string" ? by.actor_id.trim() : ""
+    if (!actorId)
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, "actor required")
     if (!(MATCH_DECISIONS as readonly string[]).includes(decision))
       throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid decision")
     await this.retrieveSupplierMatchCandidate(id)
@@ -302,8 +329,8 @@ class SupplierCatalogueModuleService extends MedusaService({
       id,
       status: decision,
       decided_at: new Date(),
-      decided_by: by.actor_id ?? null,
-      note: by.note ? by.note.slice(0, 500) : null,
+      decided_by: actorId,
+      note: "note" in by && by.note ? String(by.note).slice(0, 500) : null,
     })
   }
 
