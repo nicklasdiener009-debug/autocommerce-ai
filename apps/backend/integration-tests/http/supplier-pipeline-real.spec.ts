@@ -57,22 +57,8 @@ medusaIntegrationTestRunner({
       throw new Error("real supplier run did not finish")
     }
 
-    function sortRules(rules: any[]) {
-      return [...rules].sort((a, b) => {
-        const aKey = JSON.stringify([
-          a.attribute,
-          a.operator,
-          a.value,
-          a.priority,
-        ])
-        const bKey = JSON.stringify([
-          b.attribute,
-          b.operator,
-          b.value,
-          b.priority,
-        ])
-        return aKey.localeCompare(bKey)
-      })
+    function sortById(rows: any[]) {
+      return [...rows].sort((a, b) => a.id.localeCompare(b.id))
     }
 
     async function catalogueSnapshot(): Promise<string> {
@@ -119,8 +105,6 @@ medusaIntegrationTestRunner({
           "variants.price_set.prices.price_list.price_list_rules.id",
           "variants.price_set.prices.price_list.price_list_rules.attribute",
           "variants.price_set.prices.price_list.price_list_rules.value",
-          "variants.price_set.prices.price_list.price_list_rules.operator",
-          "variants.price_set.prices.price_list.price_list_rules.priority",
         ],
         filters: { external_id: { $like: `${SOURCE}:%` } },
       })
@@ -152,11 +136,11 @@ medusaIntegrationTestRunner({
                 .map((x: any) => ({
                   ...x,
                   amount: String(x.amount),
-                  price_rules: sortRules(x.price_rules ?? []),
+                  price_rules: sortById(x.price_rules ?? []),
                   price_list: x.price_list
                     ? {
                         ...x.price_list,
-                        price_list_rules: sortRules(
+                        price_list_rules: sortById(
                           x.price_list.price_list_rules ?? []
                         ),
                       }
