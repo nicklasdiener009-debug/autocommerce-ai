@@ -172,6 +172,21 @@ export function toMinor(amount: unknown): string | null {
   return (BigInt(m[1]) * 100n + BigInt(cents)).toString()
 }
 
+/**
+ * VAT basis of operator-set EUR prices: the EUR currency price preference,
+ * unless an EUR region has its own tax-inclusive preference that disagrees,
+ * which makes the basis unknown (margin then reports `vat_basis_mismatch`).
+ */
+export function eurPriceBasis(
+  currencyPref: boolean | null,
+  regionPrefs: (boolean | null | undefined)[]
+): boolean | null {
+  if (currencyPref === null) return null
+  return regionPrefs.some((r) => typeof r === "boolean" && r !== currencyPref)
+    ? null
+    : currencyPref
+}
+
 export function buildInputs(
   raw: RawResearchData,
   rules: ResearchRules

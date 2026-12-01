@@ -469,6 +469,27 @@ describe("research-v1 scoring", () => {
         ).outcome
       ).toBe("scored")
     })
+    it("an equal pair keeps exactly one: the lower candidate id survives", () => {
+      const total = scoreCandidate(inputs()).total!
+      const tie = (self: string, peer: string) =>
+        scoreCandidate(
+          inputs({
+            candidate_id: self,
+            duplicate: { of_candidate_id: peer, of_total: total },
+          })
+        ).outcome
+      expect(tie("rcand_2", "rcand_1")).toBe("disqualified")
+      expect(tie("rcand_1", "rcand_2")).toBe("scored")
+      // One point lower is never a tie.
+      expect(
+        scoreCandidate(
+          inputs({
+            candidate_id: "rcand_2",
+            duplicate: { of_candidate_id: "rcand_1", of_total: total - 1 },
+          })
+        ).outcome
+      ).toBe("scored")
+    })
   })
 
   it("fingerprint changes on section 2 triggers only", () => {
@@ -492,10 +513,27 @@ describe("research-v1 scoring", () => {
     expect(
       scoreCandidate(
         inputs({
-          offers: [offer({ cost: { currency: "EUR", amount_minor: "601" } })],
+          offers: [offer({ cost: { currency: "GBP", amount_minor: "600" } })],
         })
       ).fingerprint
     ).not.toBe(f)
+    // A cost appearing or vanishing counts.
+    expect(
+      scoreCandidate(inputs({ offers: [offer({ cost: null })] })).fingerprint
+    ).not.toBe(f)
+  })
+
+  it("a cost change within the alert threshold is not a trigger", () => {
+    // PROMPT-004 applies it without an alert; beyond the threshold it opens
+    // an alert instead (covered by the alert evidence test below).
+    const f = scoreCandidate(inputs()).fingerprint
+    expect(
+      scoreCandidate(
+        inputs({
+          offers: [offer({ cost: { currency: "EUR", amount_minor: "601" } })],
+        })
+      ).fingerprint
+    ).toBe(f)
   })
 
   it("fingerprint includes pending cost-alert evidence at unchanged cost", () => {

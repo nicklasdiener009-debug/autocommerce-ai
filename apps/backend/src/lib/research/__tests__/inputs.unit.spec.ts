@@ -1,11 +1,21 @@
 import {
   buildInputs,
+  eurPriceBasis,
   quarantineCodes,
   toMinor,
   type RawResearchData,
 } from "../inputs"
 import { RESEARCH_V1 } from "../rules"
 import { NOW, RECENT } from "./fixtures"
+
+describe("EUR price VAT basis", () => {
+  it("uses the currency preference unless an EUR region disagrees", () => {
+    expect(eurPriceBasis(true, [])).toBe(true)
+    expect(eurPriceBasis(false, [false, null, undefined])).toBe(false)
+    expect(eurPriceBasis(true, [true, false])).toBeNull()
+    expect(eurPriceBasis(null, [true])).toBeNull()
+  })
+})
 
 describe("research inputs from stored rows", () => {
   it("converts Medusa major-unit amounts to integer cents without rounding", () => {

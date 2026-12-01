@@ -294,7 +294,14 @@ function disqualifiers(
     })
   }
   const d = i.duplicate
-  if (d && d.of_total !== null && d.of_total >= total) {
+  // Strictly better peer, or an equal one with the lower candidate id: of an
+  // equal pair exactly one survives, deterministically.
+  if (
+    d &&
+    d.of_total !== null &&
+    (d.of_total > total ||
+      (d.of_total === total && d.of_candidate_id < i.candidate_id))
+  ) {
     out.push({
       code: "duplicate_of_better_candidate",
       detail: `${d.of_candidate_id} scores ${d.of_total}`,
@@ -329,14 +336,19 @@ export function fingerprintOf(
       !o.stock_stale &&
       fresh(o.stock_observed_at, i.supplier.stock_max_age_minutes, now)
   )
+  // Cost trigger (section 2): a change beyond the supplier's alert threshold
+  // or a currency change. PROMPT-004 turns every such change (and cumulative
+  // drift, and a VAT basis change) into a price alert and keeps the stored
+  // cost until an operator accepts it, so the open alert set carries the
+  // trigger: opening, accepting or rejecting an alert changes it. A cost
+  // change within the threshold is applied without an alert and is not a
+  // trigger. The currency is kept so a cost appearing or vanishing counts.
   const costs = i.offers
     .map(
-      (o: OfferInput) =>
-        `${o.external_variant_id}=${o.cost?.currency ?? "-"}:${o.cost?.amount_minor ?? "-"}`
+      (o: OfferInput) => `${o.external_variant_id}=${o.cost?.currency ?? "-"}`
     )
     .sort()
-  // A pending cost alert changes cost stability without changing the
-  // stored cost, so open alerts are part of the cost evidence.
+  // A pending alert also lowers cost stability at unchanged cost.
   const alerts = [
     i.open_cost_alerts,
     i.open_cost_alert_refs.map((r) => r.id).sort(),

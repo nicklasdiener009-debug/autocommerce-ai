@@ -5,7 +5,12 @@ import { SUPPLIER_MODULE } from "../../modules/supplier"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../modules/supplier-catalogue"
 import { SUPPLIER_OFFER_MODULE } from "../../modules/supplier-offer"
 import { SUPPLIER_SYNC_MODULE } from "../../modules/supplier-sync"
-import type { RawLink, RawQuality, RawRef } from "./inputs"
+import {
+  eurPriceBasis,
+  type RawLink,
+  type RawQuality,
+  type RawRef,
+} from "./inputs"
 import {
   LifecycleNotWiredError,
   type AssumptionRow,
@@ -240,10 +245,26 @@ export function containerSource(container: MedusaContainer): ResearchSource {
         { attribute: "currency_code", value: "eur" },
         { take: 1 }
       )
-      const priceIncludesVat: boolean | null =
+      const currencyIncludesVat: boolean | null =
         pref && typeof pref.is_tax_inclusive === "boolean"
           ? pref.is_tax_inclusive
           : null
+      // An EUR region's own preference overrides the currency one in Medusa;
+      // a disagreeing one makes the basis unknown.
+      const eurRegions: any[] = await r(Modules.REGION).listRegions(
+        { currency_code: "eur" },
+        { take: null, select: ["id"] }
+      )
+      const regionPrefs: any[] = eurRegions.length
+        ? await pricing.listPricePreferences(
+            { attribute: "region_id", value: eurRegions.map((x) => x.id) },
+            { take: null }
+          )
+        : []
+      const priceIncludesVat = eurPriceBasis(
+        currencyIncludesVat,
+        regionPrefs.map((p) => p.is_tax_inclusive)
+      )
 
       const variantIds = links.flatMap((l) =>
         (Array.isArray(l.variants) ? l.variants : [])
