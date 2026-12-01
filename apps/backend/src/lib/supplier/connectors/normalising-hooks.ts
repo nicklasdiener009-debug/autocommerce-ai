@@ -11,7 +11,6 @@ import type {
   MapContext,
   MapResult,
   Money,
-  QuarantineCode,
   QuarantinedRecord,
 } from "../contract"
 import { parseHostList } from "../http"
@@ -165,7 +164,7 @@ export function createNormalisingHooks(opts: {
       if (c.errors.length || !cost) {
         if (!c.errors.length)
           c.errors.push({
-            code: "missing_required" as QuarantineCode,
+            code: "missing_required",
             path: "cost",
             message: "cost is missing",
           })

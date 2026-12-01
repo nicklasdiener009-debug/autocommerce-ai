@@ -276,6 +276,7 @@ export type QuarantineCode =
   | "conflicting_stock"
   | "image_not_allowed"
   | "too_long"
+  | "pipeline_not_wired"
 
 export type QuarantinedRecord = {
   supplier_id: SupplierId

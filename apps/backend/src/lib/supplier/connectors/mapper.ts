@@ -37,7 +37,7 @@ import { getPath, isPlainObject } from "./paths"
 /** Marks a RAW candidate; the orchestrator rejects any record that still carries it. */
 export const RAW_WARNING = "raw_unnormalised"
 /** Quarantine code for a mapper whose normalisation hook is missing (contract v1.2). */
-export const PIPELINE_NOT_WIRED = "pipeline_not_wired"
+export const PIPELINE_NOT_WIRED = "pipeline_not_wired" satisfies QuarantineCode
 export const MAX_VARIANTS = 100
 const LOCALES: Locale[] = ["de-DE", "nl-NL"]
 const STOCK_STATES: StockState[] = [
@@ -424,8 +424,7 @@ function notWired(
       position: raw.position,
       errors: [
         {
-          // Not in contract.ts QuarantineCode yet (proposed for v1.2).
-          code: PIPELINE_NOT_WIRED as QuarantineCode,
+          code: PIPELINE_NOT_WIRED,
           path: domain,
           message: `no normalisation hook for ${domain}`,
         },
