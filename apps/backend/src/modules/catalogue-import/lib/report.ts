@@ -17,6 +17,9 @@ export type ImportReport = {
   categories_created: number
   counts: Record<string, number>
   records: PlanRecord[]
+  /** Set for supplier-pipeline runs only (section 10). */
+  profile?: "supplier"
+  sync_run_id?: string
 }
 
 export function countRecords(records: PlanRecord[]): Record<string, number> {
