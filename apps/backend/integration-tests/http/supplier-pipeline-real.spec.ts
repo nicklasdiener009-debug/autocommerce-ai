@@ -43,15 +43,22 @@ medusaIntegrationTestRunner({
     const get = (path: string) => api.get(`${BASE}${path}`, { ...ok, ...admin })
 
     async function sync(id: string, body: Record<string, unknown>) {
-      const r = await post(`/${id}/sync`, body)
-      if (r.status !== 202) return r
-      expect(r.data.run.status).toBe("running")
-      for (let i = 0; i < 300; i++) {
-        const report = await get(`/runs/${r.data.run.id}`)
-        if (report.data.run?.status !== "running") return report
-        await new Promise((resolve) => setTimeout(resolve, 50))
+      for (let retry = 0; retry < 300; retry++) {
+        const r = await post(`/${id}/sync`, body)
+        if (r.status === 409 && r.data?.code === "sync_in_progress") {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+          continue
+        }
+        if (r.status !== 202) return r
+        expect(r.data.run.status).toBe("running")
+        for (let i = 0; i < 300; i++) {
+          const report = await get(`/runs/${r.data.run.id}`)
+          if (report.data.run?.status !== "running") return report
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        throw new Error("real supplier run did not finish")
       }
-      throw new Error("real supplier run did not finish")
+      throw new Error("real supplier run lock was not released")
     }
 
     function sortById(rows: any[]) {
