@@ -1,4 +1,8 @@
-import { ConnectorError, type SupplierConfig } from "../../contract"
+import {
+  ConnectorError,
+  SUPPLIER_ID,
+  type SupplierConfig,
+} from "../../contract"
 import { checkTarget, supplierHostsOf } from "../../http"
 import {
   createConnectorContext,
@@ -244,6 +248,9 @@ describe("secret refs bound to the supplier (AG8-31, AG8-32)", () => {
       "SUPPLIER_ACME_TEST_API_KEY",
       "SUPPLIER_ACME_TEST__",
       "SUPPLIER_ACME_TEST___X",
+      "SUPPLIER_ACME_TEST__API__KEY",
+      "SUPPLIER_ACME_TEST__KEY_",
+      "SUPPLIER_ACME_TEST__key",
       "SUPPLIER_API_HOSTS",
       "OTHER",
     ]) {
@@ -253,6 +260,12 @@ describe("secret refs bound to the supplier (AG8-31, AG8-32)", () => {
     expect(isSupplierSecretRef("acme", "SUPPLIER_ACME_TEST__API_KEY")).toBe(
       false
     )
+    // AG8-33: "acme--x" is not a valid id, and "acme" cannot claim its prefix.
+    expect(SUPPLIER_ID.test("acme--x")).toBe(false)
+    expect(SUPPLIER_ID.test("acme-")).toBe(false)
+    expect(SUPPLIER_ID.test("acme")).toBe(true)
+    expect(SUPPLIER_ID.test("acme-test")).toBe(true)
+    expect(isSupplierSecretRef("acme", "SUPPLIER_ACME__X__API_KEY")).toBe(false)
   })
 
   it("the resolver refuses another supplier's or a config variable", () => {

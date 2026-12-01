@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------- identifiers
 
 /** Same pattern as the catalogue `source.id`; the supplier ID is the source ID. */
-export const SUPPLIER_ID = /^[a-z0-9][a-z0-9-]{1,39}$/
+export const SUPPLIER_ID = /^(?!.*--)[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/
 /** Same pattern as catalogue `external_id`. */
 export const EXTERNAL_RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/
 /** Environment variable names that may hold supplier secrets. */
