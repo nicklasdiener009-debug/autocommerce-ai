@@ -238,7 +238,7 @@ medusaIntegrationTestRunner({
       await server.stop()
     })
 
-    it("runs the real registry, connector, mapper, catalogue, stock and cost ports against the local fixture", async () => {
+    it("runs the real supplier pipeline against the fixture", async () => {
       expect(pipelineModulesRegistered(container)).toBe(true)
 
       server.reset()
