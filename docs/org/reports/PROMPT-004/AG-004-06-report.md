@@ -37,6 +37,17 @@ Owner: CEO
    - Run rows hold at most 500 quarantine records; `counts.quarantined` has the total.
    - (CEO D3, 2026-12-01) Stock/cost results without an input observation (`absent_from_snapshot`, `cost_missing`, or any result whose variant was not in the batch) are counted in the run's `derived_results` by code, never in `counts` or `error_summary` (migration `Migration20261201004128`).
 
+   - Review fixes (AG-004-08 review of #48, security review AG-004-07), 2026-12-01:
+     - AG8-23 / M2: a lease heartbeat every 60 s for the whole run, a lease check before every apply, and the run budget timer kept through the final apply. A lost lease ends the run with `lock_lost`; a run row that is no longer `running` (for example marked `abandoned`) is never overwritten.
+     - AG8-24: `feed_generated_at` and `run_started_at` are passed to `StockSync` and `CostSync`.
+     - AG8-25 / L2: price-alert and match-candidate decisions need `actor_type` `user` (403 `forbidden` for secret API keys) and pass the actor id to the port.
+     - AG8-26: `not_linked` counts as unusable (it no longer counts as unchanged); derived results are never counted as applied.
+     - AG8-30: mapped records still marked `raw_unnormalised` are rejected with `pipeline_not_wired`.
+     - M1: the per-run connector context comes from `ports.connectorContext` when wired (its own rate limiter and the run's AbortSignal).
+     - L3: `POST /:id/sync` answers 202 with the run id and the report path, and the run continues in the background. Start errors (409, 503, gates) still answer at once.
+     - L5: a checkpoint cursor that is a URL with a query string is never stored.
+     - Wiring notes: `secretStatus` is awaited; coded 4xx errors from B (such as `SyncError`) keep their status instead of 500.
+
 6. **Tests performed:**
 
    ```
@@ -94,3 +105,4 @@ Owner: CEO
 
 - 2026-11-30 AG-004-06: first report.
 - 2026-12-01 AG-004-06: CEO follow-ups: derived results apart (D3), content.ts and scheduler job unit tests (the `src/jobs/` 100 % threshold from #47).
+- 2026-12-01 AG-004-06: review fixes AG8-23..26, AG8-30 and security M1, M2, L2, L3, L5.

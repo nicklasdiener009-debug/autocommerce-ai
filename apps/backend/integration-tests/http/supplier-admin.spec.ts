@@ -39,6 +39,7 @@ medusaIntegrationTestRunner({
     let container: MedusaContainer
     let seed: SeedResult
     let admin: { headers: Record<string, string> }
+    let userId = ""
     const ok = { validateStatus: () => true }
     const registry = new FakeRegistry(
       supplierConfig({
@@ -78,8 +79,8 @@ medusaIntegrationTestRunner({
             status: "proposed",
           },
         ],
-        decideMatchCandidate: async (id, d) => {
-          decided.push(`${id}:${d}`)
+        decideMatchCandidate: async (id, d, actor) => {
+          decided.push(`${id}:${d}:${actor}`)
           return id === "smc_1"
             ? {
                 id,
@@ -102,8 +103,8 @@ medusaIntegrationTestRunner({
             status: "open",
           },
         ],
-        acknowledgePriceAlert: async (id, d) => {
-          decided.push(`${id}:${d}`)
+        acknowledgePriceAlert: async (id, d, actor) => {
+          decided.push(`${id}:${d}:${actor}`)
           return id === "spa_1"
             ? {
                 id,
@@ -121,6 +122,17 @@ medusaIntegrationTestRunner({
     const get = (p: string) => api.get(`${BASE}${p}`, { ...ok, ...admin })
     const post = (p: string, b: unknown) =>
       api.post(`${BASE}${p}`, b, { ...ok, ...admin })
+    /** Starts a sync (202) and waits for its report. */
+    async function syncDone(p: string, b: unknown) {
+      const r = await post(p, b)
+      expect(r.status).toBe(202)
+      for (let i = 0; i < 300; i++) {
+        const report = await get(`/runs/${r.data.run.id}`)
+        if (report.data.run?.status !== "running") return report
+        await new Promise((res) => setTimeout(res, 50))
+      }
+      throw new Error("run did not finish")
+    }
 
     beforeAll(async () => {
       container = getContainer()
@@ -129,6 +141,7 @@ medusaIntegrationTestRunner({
       const user = await container
         .resolve(Modules.USER)
         .createUsers({ email: "supplier-routes@example.test" })
+      userId = user.id
       const identity = await container
         .resolve(Modules.AUTH)
         .createAuthIdentities({
@@ -230,7 +243,7 @@ medusaIntegrationTestRunner({
       expect((await get("/no-such-supplier")).status).toBe(404)
       expect((await get("/Bad_Id")).status).toBe(404)
       expect((await post("/no-such-supplier", { name: "x" })).status).toBe(404)
-      const runs = await post("/acme-admin/sync", { kind: "stock_only" })
+      const runs = await syncDone("/acme-admin/sync", { kind: "stock_only" })
       expect(runs.status).toBe(200)
       for (const [m, p] of ROUTES.filter(([, p]) => !p.includes("sync"))) {
         const r = m === "get" ? await get(p) : await post(p, {})
@@ -259,7 +272,7 @@ medusaIntegrationTestRunner({
     })
 
     it("serves the static routes (not shadowed by :id) and records review decisions only", async () => {
-      const sync = await post("/acme-admin/sync", { kind: "stock_only" })
+      const sync = await syncDone("/acme-admin/sync", { kind: "stock_only" })
       const runId = sync.data.run.id
       expect((await get(`/runs/${runId}`)).data.run).toMatchObject({
         id: runId,
@@ -297,9 +310,9 @@ medusaIntegrationTestRunner({
           .candidate.status
       ).toBe("different")
       expect(decided).toEqual([
-        "spa_1:accept",
-        "spa_404:reject",
-        "smc_1:different",
+        `spa_1:accept:${userId}`,
+        `spa_404:reject:${userId}`,
+        `smc_1:different:${userId}`,
       ])
       const exp = await get("/research-export?supplier_id=acme-admin")
       expect(exp.data).toMatchObject({
@@ -318,6 +331,32 @@ medusaIntegrationTestRunner({
         (await post("/acme-admin/sync", { kind: "stock_only" })).data.code
       ).toBe("supplier_not_runnable")
       await post("/acme-admin/status", { status: "active" })
+    })
+
+    it("lets only admin users decide price alerts and match candidates (403 for secret API keys)", async () => {
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "supplier-routes-test",
+        type: "secret",
+        created_by: userId,
+      })
+      const basic = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
+      // The key is a valid admin credential: reads succeed.
+      expect(
+        (await api.get(`${BASE}/price-alerts`, { ...ok, ...basic })).status
+      ).toBe(200)
+      const before = decided.length
+      for (const [p, b] of [
+        ["/price-alerts/spa_1", { decision: "accept" }],
+        ["/match-candidates/smc_1", { decision: "different" }],
+      ] as const) {
+        const r = await api.post(`${BASE}${p}`, b, { ...ok, ...basic })
+        expect([p, r.status, r.data.code]).toEqual([p, 403, "forbidden"])
+      }
+      expect(decided.length).toBe(before)
     })
 
     it("answers 429 over the shared supplier_admin_ip limit", async () => {

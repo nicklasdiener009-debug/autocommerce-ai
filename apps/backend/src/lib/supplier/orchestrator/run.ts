@@ -168,7 +168,11 @@ export function guardRaw<T>(
  */
 export function safeCheckpoint(cp: Checkpoint, runId: string): Checkpoint {
   const out: Checkpoint = { ...cp, run_id: runId }
-  if (out.cursor && /^[a-z][a-z0-9+.-]*:\/\//i.test(out.cursor) && out.cursor.includes("?")) {
+  if (
+    out.cursor &&
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(out.cursor) &&
+    out.cursor.includes("?")
+  ) {
     delete out.cursor
   }
   return out
@@ -179,7 +183,10 @@ export function withTiming<T extends object>(
   opts: T,
   timing: { feed_generated_at?: string; run_started_at: string }
 ): T {
-  const out: Record<string, unknown> = { ...opts, run_started_at: timing.run_started_at }
+  const out: Record<string, unknown> = {
+    ...opts,
+    run_started_at: timing.run_started_at,
+  }
   if (timing.feed_generated_at) out.feed_generated_at = timing.feed_generated_at
   return out as T
 }
@@ -428,12 +435,9 @@ export function startLease(
       ctl.abort()
     }
   }
-  const timer = setInterval(
-    () => {
-      if (!lost) void renew()
-    },
-    deps.lock_renew_ms ?? LEASE_RENEW_MS
-  )
+  const timer = setInterval(() => {
+    if (!lost) void renew()
+  }, deps.lock_renew_ms ?? LEASE_RENEW_MS)
   timer.unref?.()
   return {
     get lost() {

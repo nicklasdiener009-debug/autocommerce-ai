@@ -35,9 +35,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const { ports } = deps(req)
     const s = await ports.registry.createSupplier(body)
-    res
-      .status(201)
-      .json({ supplier: await publicSupplier(ports.registry, s) })
+    res.status(201).json({ supplier: await publicSupplier(ports.registry, s) })
   } catch (e) {
     sendError(res, e)
   }

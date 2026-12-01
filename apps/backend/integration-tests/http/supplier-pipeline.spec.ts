@@ -134,7 +134,23 @@ medusaIntegrationTestRunner({
     const post = (path: string, body: unknown) =>
       api.post(`${BASE}${path}`, body, { ...ok, ...admin })
     const get = (path: string) => api.get(`${BASE}${path}`, { ...ok, ...admin })
-    const sync = (body: Record<string, unknown>) => post(`/${SUP}/sync`, body)
+    /**
+     * POST /sync answers 202 with the run id and runs in the background
+     * (security review L3). Errors (409, 503, gates) answer at once. On 202
+     * this polls the run report until the run is no longer `running`.
+     */
+    async function sync(body: Record<string, unknown>) {
+      const r = await post(`/${SUP}/sync`, body)
+      if (r.status !== 202) return r
+      expect(r.data.run.status).toBe("running")
+      expect(r.data.report).toBe(`${BASE}/runs/${r.data.run.id}`)
+      for (let i = 0; i < 300; i++) {
+        const report = await get(`/runs/${r.data.run.id}`)
+        if (report.data.run?.status !== "running") return report
+        await new Promise((res) => setTimeout(res, 50))
+      }
+      throw new Error("run did not finish")
+    }
 
     async function productsOf(source: string) {
       const query = container.resolve(ContainerRegistrationKeys.QUERY)

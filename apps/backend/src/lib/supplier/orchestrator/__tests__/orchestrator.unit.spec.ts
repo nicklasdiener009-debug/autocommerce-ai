@@ -892,7 +892,9 @@ describe("derived results (CEO decision D3)", () => {
 
 describe("review fixes (AG-004-08, AG-004-07)", () => {
   it("AG8-23: the lease is renewed on a timer through a long final apply", async () => {
-    const h = harness(undefined, { catalogue: { pages: [[rec(1, { id: "P1" })]] } })
+    const h = harness(undefined, {
+      catalogue: { pages: [[rec(1, { id: "P1" })]] },
+    })
     h.deps.lock_renew_ms = 5
     const renewals: number[] = []
     const acquire = h.lock.acquire.bind(h.lock)
@@ -905,7 +907,11 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
       await new Promise((r) => setTimeout(r, 60))
       return orig(...a)
     }
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "full_import", trigger: "manual" })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "full_import",
+      trigger: "manual",
+    })
     expect(r.status).toBe("succeeded")
     // initial acquire + check before the apply + timer renewals during it
     expect(renewals.length).toBeGreaterThanOrEqual(5)
@@ -913,18 +919,26 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
   })
 
   it("AG8-23: a lease lost before the final apply writes nothing and stops as lock_lost", async () => {
-    const h = harness(undefined, { catalogue: { pages: [[rec(1, { id: "P1" })]] } })
+    const h = harness(undefined, {
+      catalogue: { pages: [[rec(1, { id: "P1" })]] },
+    })
     h.connector.onFetch = async () => {
       h.lock.failRenewal = true
     }
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "full_import", trigger: "manual" })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "full_import",
+      trigger: "manual",
+    })
     expect(h.catalogue.calls).toHaveLength(0)
     expect(r.error_summary.lock_lost).toBe(1)
     expect(r.status).toBe("failed")
   })
 
   it("AG8-23: a timer renewal failure aborts the connector and the run stops as lock_lost", async () => {
-    const h = harness(undefined, { stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] } })
+    const h = harness(undefined, {
+      stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] },
+    })
     h.deps.lock_renew_ms = 5
     h.connector.onFetch = () =>
       new Promise((_, reject) => {
@@ -935,21 +949,34 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
           reject(e)
         }, 30)
       })
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
     expect(r.error_summary).toMatchObject({ lock_lost: 1 })
     expect(r.error_summary.run_timeout).toBeUndefined()
     expect(r.status).toBe("failed")
   })
 
   it("AG8-23: never overwrites a run row that cleanup already closed", async () => {
-    const h = harness(undefined, { stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] } })
+    const h = harness(undefined, {
+      stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] },
+    })
     h.connector.onFetch = async () => {
       const row = h.store.runs[0]
       row.status = "failed"
       row.error_summary = { abandoned: 1 }
     }
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" })
-    expect(r).toMatchObject({ status: "failed", error_summary: { abandoned: 1 } })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
+    expect(r).toMatchObject({
+      status: "failed",
+      error_summary: { abandoned: 1 },
+    })
     expect(h.store.runs[0].status).toBe("failed")
     expect(h.store.events).toHaveLength(0)
   })
@@ -975,24 +1002,60 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
       ...(await orig(ctx, c)),
       feed_generated_at: "2026-11-27T05:00:00.000Z",
     })
-    const r1 = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" })
-    const r2 = await executeRun(h.deps, { supplier_id: "acme-test", kind: "price_only", trigger: "manual" })
-    expect(seen[0]).toMatchObject({ feed_generated_at: "2026-11-27T05:00:00.000Z", run_started_at: r1.started_at, mode: "incremental" })
-    expect(seen[1]).toEqual({ run_id: r2.id, complete_snapshot: false, run_started_at: r2.started_at })
+    const r1 = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
+    const r2 = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "price_only",
+      trigger: "manual",
+    })
+    expect(seen[0]).toMatchObject({
+      feed_generated_at: "2026-11-27T05:00:00.000Z",
+      run_started_at: r1.started_at,
+      mode: "incremental",
+    })
+    expect(seen[1]).toEqual({
+      run_id: r2.id,
+      complete_snapshot: false,
+      run_started_at: r2.started_at,
+    })
   })
 
   it("AG8-26: an all-unlinked run is not succeeded", async () => {
     const h = harness(undefined, {
-      stock: { pages: [[rec(1, { id: "unlinked-1", qty: 1, at: "t1" }), rec(2, { id: "unlinked-2", qty: 1, at: "t1" })]] },
+      stock: {
+        pages: [
+          [
+            rec(1, { id: "unlinked-1", qty: 1, at: "t1" }),
+            rec(2, { id: "unlinked-2", qty: 1, at: "t1" }),
+          ],
+        ],
+      },
     })
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
     expect(r.counts).toMatchObject({ applied: 0, unchanged: 0 })
     expect(r.error_summary.not_linked).toBe(2)
     expect(r.status).toBe("failed")
   })
 
   it("AG8-30: records with raw_unnormalised never reach the domain services", async () => {
-    const h = harness(undefined, { stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" }), rec(2, { id: "B", qty: 1, at: "t1" })]] } })
+    const h = harness(undefined, {
+      stock: {
+        pages: [
+          [
+            rec(1, { id: "A", qty: 1, at: "t1" }),
+            rec(2, { id: "B", qty: 1, at: "t1" }),
+          ],
+        ],
+      },
+    })
     const base = h.ports.mapperFor
     h.deps.ports.mapperFor = (s) => {
       const m = base(s)
@@ -1000,42 +1063,92 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
         ...m,
         stock: (raw, ctx) => {
           const r = m.stock(raw, ctx)
-          return r.ok && (raw.data as any).id === "B" ? { ...r, warnings: ["raw_unnormalised"] } : r
+          return r.ok && (raw.data as any).id === "B"
+            ? { ...r, warnings: ["raw_unnormalised"] }
+            : r
         },
       }
     }
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" })
-    expect(r.counts).toMatchObject({ fetched: 2, valid: 1, quarantined: 1, applied: 1 })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
+    expect(r.counts).toMatchObject({
+      fetched: 2,
+      valid: 1,
+      quarantined: 1,
+      applied: 1,
+    })
     expect(r.error_summary.pipeline_not_wired).toBe(1)
     expect(h.stock.levels.has("B")).toBe(false)
   })
 
   it("L5: a cursor that is a URL with a query string is never stored in a checkpoint", async () => {
-    expect(safeCheckpoint({ cursor: "https://api.example.test/p?page=2&token=abc", since: "s", run_id: "x" }, "ssrun_1")).toEqual({ since: "s", run_id: "ssrun_1" })
-    expect(safeCheckpoint({ cursor: "opaque-123", run_id: "x" }, "ssrun_1")).toEqual({ cursor: "opaque-123", run_id: "ssrun_1" })
-    expect(safeCheckpoint({ cursor: "https://api.example.test/p/2", run_id: "x" }, "r")).toMatchObject({ cursor: "https://api.example.test/p/2" })
+    expect(
+      safeCheckpoint(
+        {
+          cursor: "https://api.example.test/p?page=2&token=abc",
+          since: "s",
+          run_id: "x",
+        },
+        "ssrun_1"
+      )
+    ).toEqual({ since: "s", run_id: "ssrun_1" })
+    expect(
+      safeCheckpoint({ cursor: "opaque-123", run_id: "x" }, "ssrun_1")
+    ).toEqual({ cursor: "opaque-123", run_id: "ssrun_1" })
+    expect(
+      safeCheckpoint(
+        { cursor: "https://api.example.test/p/2", run_id: "x" },
+        "r"
+      )
+    ).toMatchObject({ cursor: "https://api.example.test/p/2" })
   })
 
   it("M1: uses the per-run connector context port when wired", async () => {
-    const h = harness(undefined, { stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] } })
+    const h = harness(undefined, {
+      stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] },
+    })
     const inputs: any[] = []
     h.deps.ports.connectorContext = (input) => {
       inputs.push(input)
-      return { ...input, resolveSecret: () => "x", http: { get: async () => { throw new Error("unused") } } }
+      return {
+        ...input,
+        resolveSecret: () => "x",
+        http: {
+          get: async () => {
+            throw new Error("unused")
+          },
+        },
+      }
     }
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" })
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
     expect(r.status).toBe("succeeded")
     expect(inputs).toHaveLength(1)
-    expect(inputs[0]).toMatchObject({ run_id: r.id, supplier: { id: "acme-test" } })
+    expect(inputs[0]).toMatchObject({
+      run_id: r.id,
+      supplier: { id: "acme-test" },
+    })
     expect(inputs[0].signal).toBeInstanceOf(AbortSignal)
   })
 
   it("onStarted is called with the recorded run before the work", async () => {
-    const h = harness(undefined, { stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] } })
-    let seen: any
-    const r = await executeRun(h.deps, { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" }, {
-      onStarted: (run) => (seen = { id: run.id, status: run.status }),
+    const h = harness(undefined, {
+      stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] },
     })
+    let seen: any
+    const r = await executeRun(
+      h.deps,
+      { supplier_id: "acme-test", kind: "stock_only", trigger: "manual" },
+      {
+        onStarted: (run) => (seen = { id: run.id, status: run.status }),
+      }
+    )
     expect(seen).toEqual({ id: r.id, status: "running" })
   })
 })
