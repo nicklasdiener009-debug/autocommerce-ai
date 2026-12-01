@@ -16,6 +16,7 @@
     "seed:demo": "medusa exec ./src/scripts/seed-demo.ts",
     "catalogue:import": "medusa exec ./src/scripts/catalogue-import.ts",
     "supplier:sync": "medusa exec ./src/scripts/supplier-sync.ts",
+    "lifecycle:backfill": "medusa exec ./src/scripts/lifecycle-backfill.ts",
     "db:reset": "sh ./scripts/db-reset.sh"
   },
   "dependencies": {

@@ -20,6 +20,11 @@ import {
   SYNC_BODY_LIMIT,
   supplierAdminRateLimit,
 } from "./admin/ac/suppliers/shared"
+import {
+  APPROVALS_PATH,
+  LIFECYCLE_PATH,
+  lifecycleAdminRateLimit,
+} from "./admin/ac/lifecycle/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -56,6 +61,22 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${SUPPLIERS_PATH}/*`,
       middlewares: [supplierAdminRateLimit],
+    },
+    // Lifecycle and approvals (product-lifecycle.md 5.1): admin-only, shared limiter.
+    {
+      method: ["GET"],
+      matcher: `${LIFECYCLE_PATH}/*`,
+      middlewares: [lifecycleAdminRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: APPROVALS_PATH,
+      middlewares: [lifecycleAdminRateLimit],
+    },
+    {
+      method: ["POST"],
+      matcher: `${APPROVALS_PATH}/*`,
+      middlewares: [lifecycleAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
