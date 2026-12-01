@@ -557,8 +557,25 @@ class LifecycleModuleService extends MedusaService({
    * same transaction. Price and publication approvals are consumed before the
    * callback; a callback failure rolls consumption back with its write.
    */
-  @InjectTransactionManager()
+  @InjectManager()
   async consumeApproval<T>(
+    id: string,
+    binding: ApprovalBinding,
+    current_hash: string,
+    guardedWrite: ApprovalGuardedWrite<T>,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<T> {
+    return this.consumeApproval_(
+      id,
+      binding,
+      current_hash,
+      guardedWrite,
+      sharedContext
+    )
+  }
+
+  @InjectTransactionManager()
+  protected async consumeApproval_<T>(
     id: string,
     binding: ApprovalBinding,
     current_hash: string,
