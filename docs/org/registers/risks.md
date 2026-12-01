@@ -44,6 +44,7 @@ Owner: CEO
 | R-030 | Storefront renders only `/demo/*.svg` images, so allow-listed remote catalogue images are stored but not shown | L | L | Storefront image allow-list in a later prompt | CTO | OPEN |
 | R-031 | Unreconciled-payment detection (backstop) can be delayed by a flood of unpaid checkout sessions: never-checked sessions drain at 50 lookups per 5 min, and past 5,000 sessions in 48 h the newest are cut off (`detection.truncated`) | L | M | The webhook and the status-route flag stay the primary paths. Later: list paid sessions from Stripe (`checkout.sessions.list`, status complete, created since) and compare them with orders, so the cost follows real payments (security review S3-06 residual) | CTO | OPEN |
 | R-032 | Test coverage is below the testing strategy's 95% target for money and order code. The HTTP integration run measured stripe-checkout 74.5/57.3, order-access 81.0/70.4 and notifications 79.3/57.3 (lines/branches %); the gaps are mostly error and fallback branches | M | M | PR #42 (`85847cd`) added error and fallback unit tests: unit coverage is now stripe-checkout 98.8/97.9, order-access 100/88.9, start and status routes 100/97, lib/checkout 100/91.2 (lines/branches %). Integration-run branch coverage is still lower; thresholds not yet enforced | QA | MITIGATED |
+| R-033 | Dependabot alert #3 (critical): `cross-spawn` 7.0.6, GHSA-ghv9-86vm-4v8m, command injection on Windows only; patched in 7.1.0. Pulled in only by dev and build tooling (`eslint` 9.39.5 in both apps, `jest` 29.7.0 via `jest-changed-files` > `execa` 5.1.1); `pnpm why --prod` finds no production path | L | L | Not exploitable on Linux (CI, servers) and not in the runtime dependency tree. The patched 7.1.x releases date from 2026-11-28/29, younger than the ~two-week supply-chain wait, so no override yet: add `cross-spawn@>=7.0.0 <7.1.0` override on or after 2026-12-12 | CTO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -55,3 +56,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-002 CEO (close): R-014 reduced, R-016/R-017/R-020 mitigated, R-021 closed, R-022..R-024 added.
 - 2026-11-27 PROMPT-003 CEO: R-024 mitigated; R-025..R-032 added; R-014 blocked on owner (no VM yet), R-027 now B2.
 - 2026-11-27 CEO (PROMPT-004 prerequisites): R-028 and R-032 mitigated by #42; module seams AG7-13..15 fixed by #41.
+- 2026-12-01 AG-004-02: R-033 added (`cross-spawn` Windows-only advisory, bump on or after 2026-12-12); `glob` advisory GHSA-qxr8-q827-836c fixed by override to 14.0.6.
