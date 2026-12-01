@@ -127,8 +127,12 @@ function containsPersonalData(note: string): boolean {
   const hasPhone = [...note.matchAll(phone)].some(
     (match) => (match[0].match(/\d/g) ?? []).length >= 8
   )
-  const address =
-    /\b\d{1,6}\s+[\p{L}0-9.'-]+(?:\s+[\p{L}0-9.'-]+){0,4}\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\b/iu
+  const addressParts = [
+    "\\b\\d{1,6}\\s+[\\p{L}0-9.'-]+",
+    "(?:\\s+[\\p{L}0-9.'-]+){0,4}",
+    "\\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\\b",
+  ]
+  const address = new RegExp(addressParts.join(""), "iu")
   const labeledPersonalData = /\b(?:name|email|phone|address)\s*[:=]/i
   return (
     email.test(note) ||
@@ -365,7 +369,9 @@ class LifecycleModuleService extends MedusaService({
       expires_at <= requested_at ||
       expires_at.getTime() - requested_at.getTime() > MAX_APPROVAL_AGE_MS
     )
-      throw bad("expires_at must be in the future and no more than 30 days away")
+      throw bad(
+        "expires_at must be in the future and no more than 30 days away"
+      )
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
       `insert into "approval" ("id", "subject_type", "subject_id", "store_id", "validation_run_id", "requested_by", "requested_at", "expires_at", "decision", "evidence_snapshot_hash")
@@ -410,7 +416,9 @@ class LifecycleModuleService extends MedusaService({
         "only a signed-in admin user can decide an approval"
       )
     requireId(id, "id")
-    let user: Awaited<ReturnType<AdminUserResolver["retrieveUser"]>> | null = null
+    let user:
+      | Awaited<ReturnType<AdminUserResolver["retrieveUser"]>>
+      | null = null
     try {
       user = await users?.retrieveUser(auth_context.actor_id)
     } catch {

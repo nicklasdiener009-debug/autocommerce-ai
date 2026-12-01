@@ -156,25 +156,46 @@ describe("approval expiry and hash (section 4)", () => {
 
   it("is valid only when approved, unexpired and for the current hash", () => {
     const future = "2026-12-02T00:00:00Z"
-    expect(approvalValid(row("approved", future), binding, "h1", now)).toBe(true)
-    expect(approvalValid(row("approved", future), binding, "h2", now)).toBe(false)
-    expect(approvalValid(row("approved", future), binding, "", now)).toBe(false)
+    expect(
+      approvalValid(row("approved", future), binding, "h1", now)
+    ).toBe(true)
+    expect(
+      approvalValid(row("approved", future), binding, "h2", now)
+    ).toBe(false)
+    expect(
+      approvalValid(row("approved", future), binding, "", now)
+    ).toBe(false)
     expect(
       approvalValid(row("approved", "2026-12-01T11:00:00Z"), binding, "h1", now)
     ).toBe(false)
-    expect(approvalValid(row("pending", future), binding, "h1", now)).toBe(false)
-    expect(approvalValid(row("rejected", future), binding, "h1", now)).toBe(false)
-    expect(approvalValid(row("expired", future), binding, "h1", now)).toBe(false)
+    expect(
+      approvalValid(row("pending", future), binding, "h1", now)
+    ).toBe(false)
+    expect(
+      approvalValid(row("rejected", future), binding, "h1", now)
+    ).toBe(false)
+    expect(
+      approvalValid(row("expired", future), binding, "h1", now)
+    ).toBe(false)
     expect(approvalValid(null, binding, "h1", now)).toBe(false)
   })
 
-  it("requires the exact subject and store binding and rejects consumed approvals", () => {
-    const approval = row("approved", "2026-12-02T00:00:00Z")
-    expect(approvalValid(approval, binding, "h1", now)).toBe(true)
-    expect(approvalValid(approval, { ...binding, subject_id: "sku_2" }, "h1", now)).toBe(false)
-    expect(approvalValid(approval, { ...binding, store_id: null }, "h1", now)).toBe(false)
-    expect(approvalValid({ ...approval, consumed_at: now }, binding, "h1", now)).toBe(false)
-  })
+  it(
+    "requires the exact subject and store binding and rejects consumed approvals",
+    () => {
+      const approval = row("approved", "2026-12-02T00:00:00Z")
+      expect(approvalValid(approval, binding, "h1", now)).toBe(true)
+      expect(
+        approvalValid(approval, { ...binding, subject_id: "sku_2" }, "h1", now)
+      ).toBe(false)
+      expect(
+        approvalValid(approval, { ...binding, store_id: null }, "h1", now)
+      ).toBe(false)
+      expect(
+        approvalValid({ ...approval, consumed_at: now }, binding, "h1", now)
+      ).toBe(false)
+    }
+  )
 
   it("property: valid implies approved, unexpired and hash match", () => {
     fc.assert(

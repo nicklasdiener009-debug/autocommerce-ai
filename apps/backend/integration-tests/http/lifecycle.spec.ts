@@ -243,11 +243,22 @@ medusaIntegrationTestRunner({
       ])
         expect(
           await errCode(
-            svc.decideApproval(a.id, { decision: "approved" }, ctx as any, undefined as any)
+            svc.decideApproval(
+              a.id,
+              { decision: "approved" },
+              ctx as any,
+              undefined as any
+            )
           )
         ).toBe("403 approval_forbidden")
-      const launchBinding = { subject_type: "launch" as const, subject_id: "lpkg_1", store_id: null }
-      expect(await svc.isApprovalValid(a.id, launchBinding, "hash-1")).toBe(false)
+      const launchBinding = {
+        subject_type: "launch" as const,
+        subject_id: "lpkg_1",
+        store_id: null,
+      }
+      expect(
+        await svc.isApprovalValid(a.id, launchBinding, "hash-1")
+      ).toBe(false)
 
       const r = await api.post(
         `/admin/ac/approvals/${a.id}/decision`,
@@ -260,9 +271,13 @@ medusaIntegrationTestRunner({
         decided_by: userId,
         note: "looks right",
       })
-      expect(await svc.isApprovalValid(a.id, launchBinding, "hash-1")).toBe(true)
+      expect(
+        await svc.isApprovalValid(a.id, launchBinding, "hash-1")
+      ).toBe(true)
       // Hash mismatch and expiry are checked on read.
-      expect(await svc.isApprovalValid(a.id, launchBinding, "hash-2")).toBe(false)
+      expect(
+        await svc.isApprovalValid(a.id, launchBinding, "hash-2")
+      ).toBe(false)
       expect(
         await svc.isApprovalValid(
           a.id,
@@ -284,54 +299,81 @@ medusaIntegrationTestRunner({
       ])
     })
 
-    it("binds approvals to subject/store and consumes price approval atomically with the guarded write", async () => {
-      const a = await svc.requestApproval({
-        subject_type: "price",
-        subject_id: "price_consumable",
-        store_id: "store_1",
-        actor: SYSTEM,
-        expires_at: future(),
-        evidence_snapshot_hash: "price-hash",
-      })
-      const binding = {
-        subject_type: "price" as const,
-        subject_id: "price_consumable",
-        store_id: "store_1",
-      }
-      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(false)
-      const wrongSubject = { ...binding, subject_id: "price_other" }
-      const wrongStore = { ...binding, store_id: "store_2" }
-      await api.post(
-        `/admin/ac/approvals/${a.id}/decision`,
-        { decision: "approved" },
-        { ...ok, ...admin }
-      )
-      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(true)
-      expect(await svc.isApprovalValid(a.id, wrongSubject, "price-hash")).toBe(false)
-      expect(await svc.isApprovalValid(a.id, wrongStore, "price-hash")).toBe(false)
-      expect(await svc.isApprovalValid(a.id, binding, "stale-hash")).toBe(false)
-
-      const failedWrite = await errCode(
-        svc.consumeApproval(a.id, binding, "price-hash", async () => {
-          throw new Error("guarded write failed")
+    it(
+      "binds approvals to subject/store and consumes price approval atomically with the guarded write",
+      async () => {
+        const a = await svc.requestApproval({
+          subject_type: "price",
+          subject_id: "price_consumable",
+          store_id: "store_1",
+          actor: SYSTEM,
+          expires_at: future(),
+          evidence_snapshot_hash: "price-hash",
         })
-      )
-      expect(failedWrite).toContain("guarded write failed")
-      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(true)
-
-      expect(
-        await svc.consumeApproval(a.id, binding, "price-hash", async (tx) => {
-          await tx.execute("select 1")
-          return "guarded"
-        })
-      ).toBe("guarded")
-      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(false)
-      expect(
-        await errCode(
-          svc.consumeApproval(a.id, binding, "price-hash", async () => "again")
+        const binding = {
+          subject_type: "price" as const,
+          subject_id: "price_consumable",
+          store_id: "store_1",
+        }
+        expect(
+          await svc.isApprovalValid(a.id, binding, "price-hash")
+        ).toBe(false)
+        const wrongSubject = { ...binding, subject_id: "price_other" }
+        const wrongStore = { ...binding, store_id: "store_2" }
+        await api.post(
+          `/admin/ac/approvals/${a.id}/decision`,
+          { decision: "approved" },
+          { ...ok, ...admin }
         )
-      ).toBe("409 approval_invalid")
-    })
+        expect(
+          await svc.isApprovalValid(a.id, binding, "price-hash")
+        ).toBe(true)
+        expect(
+          await svc.isApprovalValid(a.id, wrongSubject, "price-hash")
+        ).toBe(false)
+        expect(
+          await svc.isApprovalValid(a.id, wrongStore, "price-hash")
+        ).toBe(false)
+        expect(
+          await svc.isApprovalValid(a.id, binding, "stale-hash")
+        ).toBe(false)
+
+        const failedWrite = await errCode(
+          svc.consumeApproval(a.id, binding, "price-hash", async () => {
+            throw new Error("guarded write failed")
+          })
+        )
+        expect(failedWrite).toContain("guarded write failed")
+        expect(
+          await svc.isApprovalValid(a.id, binding, "price-hash")
+        ).toBe(true)
+
+        expect(
+          await svc.consumeApproval(
+            a.id,
+            binding,
+            "price-hash",
+            async (tx) => {
+              await tx.execute("select 1")
+              return "guarded"
+            }
+          )
+        ).toBe("guarded")
+        expect(
+          await svc.isApprovalValid(a.id, binding, "price-hash")
+        ).toBe(false)
+        expect(
+          await errCode(
+            svc.consumeApproval(
+              a.id,
+              binding,
+              "price-hash",
+              async () => "again"
+            )
+          )
+        ).toBe("409 approval_invalid")
+      }
+    )
 
     it("validates decision bodies and query strictly (400) and answers 404 for unknown IDs", async () => {
       const a = await svc.requestApproval({
