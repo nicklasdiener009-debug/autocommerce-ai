@@ -109,6 +109,7 @@ test("@stripe nl: cancel on Stripe keeps the cart and is never paid", async ({
   page,
 }) => {
   test.setTimeout(120_000)
+  const viewport = page.viewportSize()
   await addProductFromCatalogue(page, "nl")
   await openCart(page)
   const { cartId, ref, token } = await startCheckout(page, "nl")
@@ -118,6 +119,9 @@ test("@stripe nl: cancel on Stripe keeps the cart and is never paid", async ({
       url.pathname === "/nl/checkout/cancelled" &&
       url.searchParams.get("ref") === ref
   )
+  // Stripe can return this tab with a zero-sized viewport; restore the configured
+  // Playwright viewport before checking visibility or interacting with the page.
+  if (viewport) await page.setViewportSize(viewport)
   await expect(tid(page, T.checkoutCancelled)).toBeVisible()
 
   const state = await expectNeverPaid(ref, token, 5_000)
