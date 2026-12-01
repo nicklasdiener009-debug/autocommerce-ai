@@ -13,7 +13,10 @@ import {
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
 import { supplierSourceId } from "../../src/lib/supplier/source-id"
-import { pipelineModulesRegistered } from "../../src/lib/supplier/orchestrator/wiring"
+import {
+  buildPipelinePorts,
+  pipelineModulesRegistered,
+} from "../../src/lib/supplier/orchestrator/wiring"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
 
@@ -145,9 +148,14 @@ medusaIntegrationTestRunner({
       const user = await container
         .resolve(Modules.USER)
         .createUsers({ email: "supplier-real-e2e@example.test" })
-      const identity = await container.resolve(Modules.AUTH).createAuthIdentities({
+      const identity = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
         provider_identities: [
-          { provider: "emailpass", entity_id: "supplier-real-e2e@example.test" },
+          {
+            provider: "emailpass",
+            entity_id: "supplier-real-e2e@example.test",
+          },
         ],
         app_metadata: { user_id: user.id },
       })
@@ -216,7 +224,9 @@ medusaIntegrationTestRunner({
 
       const beforeStock = await catalogueSnapshot()
       const product = server.products[0]
-      product.updated_at = new Date(observationNow - 2 * 60 * 1000).toISOString()
+      product.updated_at = new Date(
+        observationNow - 2 * 60 * 1000
+      ).toISOString()
       product.variants[0].qty = 37
       const stock = await sync(SUPPLIER_ID, { kind: "stock_only" })
       expect(stock.status).toBe(200)
@@ -225,7 +235,9 @@ medusaIntegrationTestRunner({
       expect(await currentLevel("ACME-1-M")).toBe(37)
       expect(await catalogueSnapshot()).toBe(beforeStock)
 
-      product.updated_at = new Date(observationNow - 4 * 60 * 1000).toISOString()
+      product.updated_at = new Date(
+        observationNow - 4 * 60 * 1000
+      ).toISOString()
       product.variants[0].qty = 12
       const stale = await sync(SUPPLIER_ID, { kind: "stock_only" })
       expect(stale.status).toBe(200)
@@ -240,10 +252,14 @@ medusaIntegrationTestRunner({
       const price = await sync(SUPPLIER_ID, { kind: "price_only" })
       expect(price.status).toBe(200)
       expect(price.data.run.counts.applied).toBe(2)
-      const offers = await (await import("../../src/lib/supplier/orchestrator/wiring"))
-        .buildPipelinePorts(container)
-        .offers.listOffers(SUPPLIER_ID, ["ACME-P1-S"])
-      expect(offers[0].cost).toEqual({ currency: "EUR", amount_minor: "1150" })
+      const offers = await buildPipelinePorts(container).offers.listOffers(
+        SUPPLIER_ID,
+        ["ACME-P1-S"]
+      )
+      expect(offers[0].cost).toEqual({
+        currency: "EUR",
+        amount_minor: "1150",
+      })
       expect(await catalogueSnapshot()).toBe(beforeCost)
     })
   },
