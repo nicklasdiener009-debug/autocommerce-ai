@@ -276,6 +276,7 @@ export type QuarantineCode =
   | "conflicting_stock"
   | "image_not_allowed"
   | "too_long"
+  | "pipeline_not_wired"
 
 export type QuarantinedRecord = {
   supplier_id: SupplierId
@@ -538,6 +539,10 @@ export interface StockSync {
       mode: "incremental" | "full_reconciliation"
       run_id: string
       complete_snapshot: boolean
+      /** Feed generation time (ISO 8601), needed by ordering "feed_timestamp" (contract v1.2, D2). */
+      feed_generated_at?: string
+      /** Run start time (ISO 8601), needed by ordering "arrival" (contract v1.2, D2). */
+      run_started_at?: string
     }
   ): Promise<ApplyResult[]>
   markStale(supplierId: SupplierId, now: Date): Promise<number>
@@ -548,7 +553,12 @@ export interface CostSync {
   applyCosts(
     supplierId: SupplierId,
     observations: CostObservation[],
-    opts: { run_id: string; complete_snapshot: boolean }
+    opts: {
+      run_id: string
+      complete_snapshot: boolean
+      feed_generated_at?: string
+      run_started_at?: string
+    }
   ): Promise<ApplyResult[]>
   markStale(supplierId: SupplierId, now: Date): Promise<number>
 }
