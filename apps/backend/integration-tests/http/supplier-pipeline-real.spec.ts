@@ -59,6 +59,24 @@ medusaIntegrationTestRunner({
       throw new Error("real supplier run did not finish")
     }
 
+    function sortRules(rules: any[]) {
+      return [...rules].sort((a, b) => {
+        const aKey = JSON.stringify([
+          a.attribute,
+          a.operator,
+          a.value,
+          a.priority,
+        ])
+        const bKey = JSON.stringify([
+          b.attribute,
+          b.operator,
+          b.value,
+          b.priority,
+        ])
+        return aKey.localeCompare(bKey)
+      })
+    }
+
     async function catalogueSnapshot(): Promise<string> {
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
       const { data } = await query.graph({
@@ -136,27 +154,19 @@ medusaIntegrationTestRunner({
                 .map((x: any) => ({
                   ...x,
                   amount: String(x.amount),
-                  price_rules: [...(x.price_rules ?? [])].sort((a: any, b: any) =>
-                    `${a.attribute}${a.operator}${a.value}${a.priority}`.localeCompare(
-                      `${b.attribute}${b.operator}${b.value}${b.priority}`
-                    )
-                  ),
+                  price_rules: sortRules(x.price_rules ?? []),
                   price_list: x.price_list
                     ? {
                         ...x.price_list,
-                        price_list_rules: [
-                          ...(x.price_list.price_list_rules ?? []),
-                        ].sort((a: any, b: any) =>
-                          `${a.attribute}${a.operator}${a.value}${a.priority}`.localeCompare(
-                            `${b.attribute}${b.operator}${b.value}${b.priority}`
-                          )
+                        price_list_rules: sortRules(
+                          x.price_list.price_list_rules ?? []
                         ),
                       }
                     : null,
                 }))
                 .sort((a: any, b: any) =>
-                  `${a.currency_code}${a.amount}`.localeCompare(
-                    `${b.currency_code}${b.amount}`
+                  `${a.currency_code}${a.amount}${a.id}`.localeCompare(
+                    `${b.currency_code}${b.amount}${b.id}`
                   )
                 ),
             },
