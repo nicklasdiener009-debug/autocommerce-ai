@@ -124,7 +124,14 @@ const NAMED: Record<string, string> = {
 /** Filters a decoded character exactly like raw text (no smuggled controls). */
 function decodedChar(cp: number): string {
   if (cp === 0x09 || cp === 0x0a || cp === 0x0d) return " "
-  if (cp <= 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return ""
+  // U+FFFD is refused in raw text, so it is never produced either (AG8-03).
+  if (
+    cp <= 0 ||
+    cp > 0x10ffff ||
+    (cp >= 0xd800 && cp <= 0xdfff) ||
+    cp === 0xfffd
+  )
+    return ""
   return String.fromCodePoint(cp).normalize("NFC").replace(REMOVED, "")
 }
 

@@ -80,6 +80,10 @@ describe("text (section 6.1)", () => {
   it("decodes numeric entities but never smuggles controls", () => {
     expect(normaliseText("&#65;&#x42;&#0;&#x202E;&#9;c").value).toBe("AB c")
     expect(normaliseText("&#55296;x").value).toBe("x")
+    // AG8-03: U+FFFD is never produced, so n(n(x)) = n(x) holds
+    const fffd = normaliseText("Bad &#65533; &#xFFFD;char").value!
+    expect(fffd).toBe("Bad char")
+    expect(normaliseText(fffd).value).toBe(fffd)
     expect(normaliseText("&unknown; stays").value).toBe("&unknown; stays")
     // Found by the property tests: names must not resolve through Object.prototype.
     expect(normaliseText("&constructor; &toString;").value).toBe(
@@ -359,6 +363,81 @@ describe("attributes (section 6.2)", () => {
     ])
     expect(r.warnings).toEqual(["attribute_unit_mismatch", "empty_attribute"])
   })
+  it("AG8-01: separators follow the supplier format; ambiguous numbers stay text", () => {
+    const de = {
+      decimal_separator: "," as const,
+      thousands_separator: "." as const,
+    }
+    const en = {
+      decimal_separator: "." as const,
+      thousands_separator: "," as const,
+    }
+    expect(convertQuantity("1.500 g", undefined, de)).toEqual({
+      value: "1500",
+      unit: "g",
+    })
+    expect(convertQuantity("1,500 g", undefined, de)).toEqual({
+      value: "1.5",
+      unit: "g",
+    })
+    expect(convertQuantity("1.500 g", undefined, en)).toEqual({
+      value: "1.5",
+      unit: "g",
+    })
+    expect(convertQuantity("1,500 g", undefined, en)).toEqual({
+      value: "1500",
+      unit: "g",
+    })
+    expect(
+      convertQuantity("1 500 g", undefined, {
+        decimal_separator: ",",
+        thousands_separator: " ",
+      })
+    ).toEqual({ value: "1500", unit: "g" })
+    expect(convertQuantity("1,5 kg", undefined, en)).toBeNull()
+    expect(convertQuantity("1.500 g")).toBe("ambiguous")
+    expect(convertQuantity("1,500 g")).toBe("ambiguous")
+    const r = normaliseAttributes([{ name: "Gewicht", value: "1.500 g" }])
+    expect(r.attributes).toEqual([
+      { key: "weight", value: "1.500 g", original: "1.500 g" },
+    ])
+    expect(r.warnings).toEqual(["attribute_number_ambiguous"])
+    expect(
+      normaliseAttributes(
+        [{ name: "Gewicht", value: "1.500 g" }],
+        {},
+        { format: de }
+      ).attributes[0]
+    ).toMatchObject({ value: "1500", unit: "g" })
+  })
+  it("AG8-02: only measure keys and spec:* keys are converted", () => {
+    const r = normaliseAttributes([
+      { name: "Größe", value: "18 M" },
+      { name: "Modell", value: "5 l" },
+      { name: "Volumen", value: "5 l" },
+    ])
+    expect(r.attributes).toEqual([
+      { key: "size", value: "18 M", original: "18 M" },
+      { key: "model", value: "5 l", original: "5 l" },
+      { key: "spec:volumen", value: "5000", unit: "ml", original: "5 l" },
+    ])
+  })
+  it("canonical mode converts only values with their own unit, with . decimals", () => {
+    const r = normaliseAttributes(
+      [
+        { name: "weight", value: "1.5", unit: "g", original: "1,5 g" },
+        { name: "weight", value: "2 kg", original: "2 kg" },
+        { name: "weight", value: "x", unit: "g", original: "x g" },
+      ],
+      {},
+      { canonical: true }
+    )
+    expect(r.attributes).toEqual([
+      { key: "weight", value: "1.5", unit: "g", original: "1,5 g" },
+      { key: "weight", value: "2 kg", original: "2 kg" },
+      { key: "weight", value: "x", original: "x g" },
+    ])
+  })
   it("re-normalising its own output changes nothing", () => {
     const once = normaliseAttributes([
       { name: "Länge", value: "1,25 m" },
@@ -370,7 +449,9 @@ describe("attributes (section 6.2)", () => {
         value: a.value,
         unit: a.unit,
         original: a.original,
-      }))
+      })),
+      {},
+      { canonical: true }
     ).attributes
     expect(twice).toEqual(once)
   })

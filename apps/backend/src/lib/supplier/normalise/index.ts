@@ -20,7 +20,10 @@ export {
   specSlug,
   ATTRIBUTE_KEYS,
   MAX_ATTRIBUTES,
+  CANONICAL_NUMBER,
   type RawAttribute,
+  type NumberFormat,
+  type AttributeOptions,
 } from "./attributes"
 export {
   parseMoney,

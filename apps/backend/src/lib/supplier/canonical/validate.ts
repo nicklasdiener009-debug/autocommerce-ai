@@ -122,7 +122,7 @@ function text(
   group: FieldGroup,
   path: string,
   value: string | undefined,
-  max: number,
+  max: number | undefined,
   multiline = false
 ): string | undefined {
   if (value === undefined) return undefined
@@ -148,7 +148,8 @@ function attributes(
         unit: a.unit,
         original: a.original,
       })),
-      keys
+      keys,
+      { canonical: true }
     )
   )
   if (!r) return []
@@ -323,6 +324,10 @@ export function validateProduct(
     c.add("schema_invalid", "supplier_id", "record belongs to another supplier")
   identifier(c, "external_product_id", p.external_product_id)
 
+  // Other locales are not mapped (contract section 4): dropped with a warning.
+  for (const l of Object.keys(p.content))
+    if (!(LOCALES as readonly string[]).includes(l))
+      c.warnings.push(`content.${l}: locale_not_mapped`)
   const content: Partial<Record<Locale, LocalisedContent>> = {}
   for (const l of LOCALES) {
     const lc = p.content[l]
@@ -389,9 +394,12 @@ export function validateProduct(
       f === "category_ref" ? "category" : "identity",
       f,
       p[f],
-      120
+      undefined
     )
-    if (v) out[f] = v
+    // Brand feeds brand + MPN matching, so it is never cut (AG8-07).
+    if (v && v.length > 120)
+      c.add("too_long", f, `${f} is longer than 120 characters`)
+    else if (v) out[f] = v
   }
   const seenImages = new Set<string>()
   p.images.forEach((url, i) => {
@@ -573,6 +581,30 @@ export function validateProductBatch(
     const r = validateProduct(input, rules, position)
     if (!r.ok) {
       quarantine.push(r.quarantine)
+      // A quarantined record still reserves its IDs: first wins (AG8-05).
+      const raw = input as {
+        supplier_id?: unknown
+        external_product_id?: unknown
+        variants?: unknown
+      }
+      if (raw?.supplier_id !== rules.supplier_id) return
+      const id = raw.external_product_id
+      if (typeof id === "string" && EXTERNAL_RECORD_ID.test(id)) {
+        if (seenProducts.has(id))
+          r.quarantine.errors.push({
+            code: "duplicate_external_id",
+            path: "external_product_id",
+            message:
+              "external product id appears earlier in the feed (first wins)",
+          })
+        seenProducts.add(id)
+      }
+      if (Array.isArray(raw.variants))
+        for (const v of raw.variants as { external_variant_id?: unknown }[]) {
+          const vid = v?.external_variant_id
+          if (typeof vid === "string" && EXTERNAL_RECORD_ID.test(vid))
+            seenVariants.add(vid)
+        }
       return
     }
     const p = r.value

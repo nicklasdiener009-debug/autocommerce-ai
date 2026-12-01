@@ -30,7 +30,9 @@ function product(
       "de-DE": { title: "Tasse", description: "<p>Eine <b>gute</b> Tasse</p>" },
       "nl-NL": { title: "Mok" },
     },
-    attributes: [{ key: "Gewicht", value: "0,3 kg", original: "0,3 kg" }],
+    attributes: [
+      { key: "Gewicht", value: "0.3", unit: "kg", original: "0,3 kg" },
+    ],
     images: ["https://img.example.test/a.jpg"],
     variants: [
       {
@@ -288,7 +290,26 @@ describe("validateProduct", () => {
           rules
         )
       )
-    ).toEqual(["schema_invalid@content"])
+    ).toEqual([])
+    // AG8-06: other locales are dropped with a warning, not a quarantine.
+    const fr = validateProduct(
+      product({
+        content: { "de-DE": { title: "T" }, "fr-FR": { title: "x" } } as any,
+      }),
+      rules
+    )
+    expect(fr.ok && fr.value.content).toEqual({ "de-DE": { title: "T" } })
+    expect(fr.ok && fr.warnings).toContain("content.fr-FR: locale_not_mapped")
+    expect(
+      errorsOf(
+        validateProduct(
+          product({
+            content: { "de-DE": { title: "T" }, xx: { title: "x" } } as any,
+          }),
+          rules
+        )
+      )
+    ).toEqual(["schema_invalid@content.xx"])
     const r = validateProduct(
       product({
         content: { "de-DE": { title: "Tasse" }, "nl-NL": { title: " " } },
@@ -551,5 +572,61 @@ describe("observations", () => {
       ok: false,
       quarantine: { errors: [{ code: "missing_required" }] },
     })
+  })
+})
+
+describe("review AG-004-08 regressions", () => {
+  it("AG8-07: brand, manufacturer, category_ref over 120 are quarantined, not cut", () => {
+    expect(
+      errorsOf(validateProduct(product({ brand: "b".repeat(121) }), rules))
+    ).toEqual(["too_long@brand"])
+    expect(
+      errorsOf(
+        validateProduct(product({ manufacturer: "m".repeat(121) }), rules)
+      )
+    ).toEqual(["too_long@manufacturer"])
+    expect(
+      errorsOf(
+        validateProduct(product({ category_ref: "c".repeat(121) }), rules)
+      )
+    ).toEqual(["too_long@category_ref"])
+    const ok = validateProduct(product({ brand: "b".repeat(120) }), rules)
+    expect(ok.ok && ok.value.brand).toHaveLength(120)
+  })
+  it("AG8-05: a quarantined first record still reserves its IDs", () => {
+    const bad = product({ images: ["http://img.example.test/a.jpg"] })
+    const b = validateProductBatch([bad, product()], rules)
+    expect(b.valid).toEqual([])
+    expect(b.quarantine.map((q) => [q.position, q.errors[0].code])).toEqual([
+      [1, "image_not_allowed"],
+      [2, "duplicate_external_id"],
+    ])
+    const v = validateProductBatch(
+      [bad, product({ external_product_id: "P-9" })],
+      rules
+    )
+    expect(v.valid).toEqual([])
+    expect(v.quarantine[1].errors[0].path).toBe("variants.external_variant_id")
+    const twice = validateProductBatch([bad, { ...bad }], rules)
+    expect(twice.quarantine[1].errors.map((e) => e.code)).toContain(
+      "duplicate_external_id"
+    )
+  })
+  it("AG8-01/02: canonical attributes are not re-parsed from text", () => {
+    const r = validateProduct(
+      product({
+        attributes: [
+          { key: "weight", value: "1.500 g", original: "1.500 g" },
+          { key: "size", value: "18 M", original: "18 M" },
+          { key: "weight", value: "1500", unit: "g", original: "1.500 g" },
+        ],
+      }),
+      rules
+    )
+    expect(r.ok && r.value.attributes).toEqual([
+      { key: "weight", value: "1.500 g", original: "1.500 g" },
+      { key: "size", value: "18 M", original: "18 M" },
+      { key: "weight", value: "1500", unit: "g", original: "1.500 g" },
+    ])
   })
 })

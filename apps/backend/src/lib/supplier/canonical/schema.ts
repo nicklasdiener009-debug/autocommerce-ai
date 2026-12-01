@@ -39,8 +39,12 @@ const contentSchema = z.strictObject({
   subtitle: rawText.optional(),
   description: rawText.optional(),
 })
+/** Locale tag such as `de-DE`; locales other than de-DE/nl-NL are dropped by validate.ts (AG8-06). */
+export const LOCALE_TAG = /^[a-z]{2,3}-[A-Z]{2}$/
 const localeRecord = <T extends z.ZodTypeAny>(v: T) =>
-  z.strictObject({ "de-DE": v.optional(), "nl-NL": v.optional() })
+  z
+    .record(z.string().regex(LOCALE_TAG), v)
+    .refine((r) => Object.keys(r).length <= 10, { message: "too many locales" })
 
 export const FIELD_GROUPS = [
   "identity",

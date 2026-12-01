@@ -126,28 +126,66 @@ export function attributeKey(
     : `spec:${specSlug(f)}`
 }
 
+/** How numbers in supplier attribute text are written (MappingConfig). */
+export type NumberFormat = {
+  decimal_separator: "." | ","
+  thousands_separator?: "" | "." | "," | " "
+}
+/** Canonical attribute values: `.` decimals, no grouping. */
+export const CANONICAL_NUMBER: NumberFormat = { decimal_separator: "." }
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * Splits a number written in `format` into whole and fraction digits. Without
+ * a format, one `.` or `,` followed by exactly three digits is ambiguous
+ * ("1.500" may be 1500 or 1.5) and returns "ambiguous"; never a guess
+ * (supplier-pipeline.md 6.3).
+ */
+function splitNumber(
+  num: string,
+  format?: NumberFormat
+): { whole: string; frac: string } | "ambiguous" | null {
+  if (format) {
+    const t = format.thousands_separator ?? ""
+    const d = format.decimal_separator
+    if (t === d) return null
+    const intPart = t ? `\\d{1,3}(?:${esc(t)}\\d{3})+|\\d+` : "\\d+"
+    const m = new RegExp(`^(${intPart})(?:${esc(d)}(\\d{1,6}))?$`).exec(num)
+    if (!m) return null
+    return { whole: t ? m[1].split(t).join("") : m[1], frac: m[2] ?? "" }
+  }
+  const m = /^(\d+)(?:[.,](\d{1,6}))?$/.exec(num)
+  if (!m) return null
+  if (m[2] !== undefined && m[2].length === 3) return "ambiguous"
+  return { whole: m[1], frac: m[2] ?? "" }
+}
+
 /**
  * Parses "1,5 kg", "250g", "12.5 cm" into a canonical unit value with at
- * most 3 decimals (half-up rounding, bigint). Returns null when the text is
- * not a single number with a known unit.
+ * most 3 decimals (half-up rounding, bigint), reading separators from
+ * `format`. Returns null when the text is not a single number with a known
+ * unit, and "ambiguous" when the separator cannot be decided without config.
  */
 export function convertQuantity(
   text: string,
-  unitHint?: string
-): { value: string; unit: Unit } | null {
-  const m = /^([0-9]{1,9})(?:[.,]([0-9]{1,6}))?\s*([A-Za-z]{1,2})?$/.exec(
-    text.trim()
-  )
+  unitHint?: string,
+  format?: NumberFormat
+): { value: string; unit: Unit } | "ambiguous" | null {
+  const m = /^([0-9][0-9., ]{0,14}?)\s*([A-Za-z]{1,2})?$/.exec(text.trim())
   if (!m) return null
-  const word = (m[3] ?? unitHint ?? "").toLowerCase()
+  const word = (m[2] ?? unitHint ?? "").toLowerCase()
   const u = Object.prototype.hasOwnProperty.call(UNITS, word)
     ? UNITS[word]
     : undefined
   if (!u) return null
-  const frac = m[2] ?? ""
-  // value = int.frac × 10^exp, kept as an integer of thousandths.
-  let scaled = BigInt(m[1] + frac)
-  let exp = u.exp + 3 - frac.length
+  const parts = splitNumber(m[1].trim(), format)
+  if (parts === null || parts === "ambiguous") return parts
+  const { whole: w, frac } = parts
+  if (w.length > 9) return null
+  // value = whole.frac × 10^exp, kept as an integer of thousandths.
+  let scaled = BigInt(w + frac)
+  const exp = u.exp + 3 - frac.length
   if (exp >= 0) scaled *= 10n ** BigInt(exp)
   else {
     const div = 10n ** BigInt(-exp)
@@ -162,9 +200,24 @@ export function convertQuantity(
   return { value, unit: u.unit }
 }
 
+export type AttributeOptions = {
+  /** Supplier number format for raw attribute text (MappingConfig separators). */
+  format?: NumberFormat
+  /**
+   * Re-validating canonical attributes: only a value with its own `unit` is
+   * (re)converted, with canonical `.` decimals; text is never parsed again.
+   */
+  canonical?: boolean
+}
+
+/** Keys whose values may carry a unit: the measure keys and `spec:*`. */
+const takesUnit = (key: string) =>
+  Object.prototype.hasOwnProperty.call(KEY_UNIT, key) || key.startsWith("spec:")
+
 export function normaliseAttributes(
   input: RawAttribute[],
-  configured: Record<string, string> = {}
+  configured: Record<string, string> = {},
+  opts: AttributeOptions = {}
 ): { attributes: Attribute[]; warnings: string[] } {
   const warnings: string[] = []
   if (!Array.isArray(input))
@@ -203,15 +256,24 @@ export function normaliseAttributes(
           ? `${raw.value} ${raw.unit}`
           : raw.value
     )
-    const conv = convertQuantity(text.value, raw.unit)
     const wantUnit = Object.prototype.hasOwnProperty.call(KEY_UNIT, key)
       ? KEY_UNIT[key]
       : undefined
+    let conv: ReturnType<typeof convertQuantity> = null
+    if (takesUnit(key)) {
+      conv = opts.canonical
+        ? raw.unit
+          ? convertQuantity(text.value, raw.unit, CANONICAL_NUMBER)
+          : null
+        : convertQuantity(text.value, raw.unit, opts.format)
+    }
+    if (conv === "ambiguous") warnings.push("attribute_number_ambiguous")
     let attr: Attribute
-    if (conv && (!wantUnit || wantUnit === conv.unit)) {
+    if (conv && conv !== "ambiguous" && (!wantUnit || wantUnit === conv.unit)) {
       attr = { key, value: conv.value, unit: conv.unit, original }
     } else {
-      if (wantUnit && conv) warnings.push("attribute_unit_mismatch")
+      if (wantUnit && conv && conv !== "ambiguous")
+        warnings.push("attribute_unit_mismatch")
       attr = { key, value: text.value, original }
     }
     const id = `${attr.key}\u0000${attr.value}\u0000${attr.unit ?? ""}`

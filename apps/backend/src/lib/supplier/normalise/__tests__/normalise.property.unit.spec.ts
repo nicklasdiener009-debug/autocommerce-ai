@@ -39,6 +39,9 @@ const nasty = fc
         "&#0;",
         "&nbsp;",
         "&amp;lt;",
+        "&#65533;",
+        "&#xFFFD;",
+        "&amp;#65533;",
         "\u0000",
         "\u0007",
         "​",
@@ -363,31 +366,61 @@ describe("attribute properties", () => {
       ),
     })
     fc.assert(
-      fc.property(fc.array(raw, { maxLength: 8 }), (list) => {
-        let once
-        try {
-          once = normaliseAttributes(list).attributes
-        } catch (e) {
-          expect(e).toBeInstanceOf(NormaliseError)
-          return
+      fc.property(
+        fc.array(raw, { maxLength: 8 }),
+        fc.option(
+          fc.constantFrom(
+            {
+              decimal_separator: "," as const,
+              thousands_separator: "." as const,
+            },
+            {
+              decimal_separator: "." as const,
+              thousands_separator: "," as const,
+            }
+          ),
+          { nil: undefined }
+        ),
+        (list, format) => {
+          let once
+          try {
+            once = normaliseAttributes(list, {}, { format }).attributes
+          } catch (e) {
+            expect(e).toBeInstanceOf(NormaliseError)
+            return
+          }
+          for (const a of once) {
+            expect(typeof a.original).toBe("string")
+            expect(a.key).toMatch(
+              /^(size|colour|material|weight|length|width|height|model|manufacturer|spec:[a-z0-9]+(-[a-z0-9]+)*)$/
+            )
+            if (a.unit) expect(a.value).toMatch(/^[0-9]+(\.[0-9]{1,3})?$/)
+          }
+          const twice = normaliseAttributes(
+            once.map((a) => ({
+              name: a.key,
+              value: a.value,
+              unit: a.unit,
+              original: a.original,
+            })),
+            {},
+            { canonical: true }
+          ).attributes
+          expect(twice).toEqual(once)
+          // canonical re-validation is a fixed point too
+          const thrice = normaliseAttributes(
+            twice.map((a) => ({
+              name: a.key,
+              value: a.value,
+              unit: a.unit,
+              original: a.original,
+            })),
+            {},
+            { canonical: true }
+          ).attributes
+          expect(thrice).toEqual(twice)
         }
-        for (const a of once) {
-          expect(typeof a.original).toBe("string")
-          expect(a.key).toMatch(
-            /^(size|colour|material|weight|length|width|height|model|manufacturer|spec:[a-z0-9]+(-[a-z0-9]+)*)$/
-          )
-          if (a.unit) expect(a.value).toMatch(/^[0-9]+(\.[0-9]{1,3})?$/)
-        }
-        const twice = normaliseAttributes(
-          once.map((a) => ({
-            name: a.key,
-            value: a.value,
-            unit: a.unit,
-            original: a.original,
-          }))
-        ).attributes
-        expect(twice).toEqual(once)
-      }),
+      ),
       params
     )
   })
