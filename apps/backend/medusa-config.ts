@@ -142,6 +142,10 @@ module.exports = defineConfig({
       resolve: "./src/modules/supplier-offer",
     },
     {
+      // Shared lifecycle events and approvals (product-lifecycle.md 5.1, 9)
+      resolve: "./src/modules/lifecycle",
+    },
+    {
       // Product research candidates, scores, assumptions, reports
       // (docs/architecture/product-lifecycle.md section 5.2)
       resolve: "./src/modules/product-research",

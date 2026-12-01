@@ -16,6 +16,7 @@
     "seed:demo": "medusa exec ./src/scripts/seed-demo.ts",
     "catalogue:import": "medusa exec ./src/scripts/catalogue-import.ts",
     "supplier:sync": "medusa exec ./src/scripts/supplier-sync.ts",
+    "lifecycle:backfill": "medusa exec ./src/scripts/lifecycle-backfill.ts",
     "research:generate": "medusa exec ./src/scripts/research-generate.ts",
     "research:score": "medusa exec ./src/scripts/research-score.ts",
     "research:report": "medusa exec ./src/scripts/research-report.ts",

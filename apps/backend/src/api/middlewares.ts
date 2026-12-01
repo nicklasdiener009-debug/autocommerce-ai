@@ -21,6 +21,11 @@ import {
   supplierAdminRateLimit,
 } from "./admin/ac/suppliers/shared"
 import {
+  APPROVALS_PATH,
+  LIFECYCLE_PATH,
+  lifecycleAdminRateLimit,
+} from "./admin/ac/lifecycle/shared"
+import {
   RESEARCH_PATH,
   researchAdminRateLimit,
 } from "./admin/ac/research/shared"
@@ -60,6 +65,22 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${SUPPLIERS_PATH}/*`,
       middlewares: [supplierAdminRateLimit],
+    },
+    // Lifecycle and approvals (product-lifecycle.md 5.1): admin-only, shared limiter.
+    {
+      method: ["GET"],
+      matcher: `${LIFECYCLE_PATH}/*`,
+      middlewares: [lifecycleAdminRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: APPROVALS_PATH,
+      middlewares: [lifecycleAdminRateLimit],
+    },
+    {
+      method: ["POST"],
+      matcher: `${APPROVALS_PATH}/*`,
+      middlewares: [lifecycleAdminRateLimit],
     },
     // Product research API (product-lifecycle.md section 5.2): admin-only,
     // shared limiter.
