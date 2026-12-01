@@ -124,6 +124,10 @@ module.exports = defineConfig({
       resolve: "./src/modules/catalogue-import",
     },
     {
+      // Supplier registry (docs/architecture/supplier-pipeline.md section 3)
+      resolve: "./src/modules/supplier",
+    },
+    {
       // Supplier product identity, provenance and match candidates
       // (docs/architecture/supplier-pipeline.md section 7)
       resolve: "./src/modules/supplier-catalogue",
