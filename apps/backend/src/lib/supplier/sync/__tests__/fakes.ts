@@ -65,6 +65,7 @@ export class FakeLinks implements VariantLinkLookup {
 export class FakeInventory implements InventoryPort {
   variants = new Map<string, { external: string | null; items: string[] }>()
   levels = new Map<string, number>()
+  reserved = new Map<string, number>()
   writes: LevelWrite[][] = []
   failItems = new Set<string>()
   failAll = false
@@ -98,6 +99,7 @@ export class FakeInventory implements InventoryPort {
         items: v.items.map((i) => ({
           inventory_item_id: i,
           level: this.levels.has(i) ? this.levels.get(i)! : null,
+          reserved: this.reserved.get(i) ?? 0,
         })),
       })
     }

@@ -148,7 +148,13 @@ type Plan = {
   observed_at: string | null
 }
 
-type Decision = { plan: Plan; writes: LevelWrite[]; patch: OfferPatch }
+type Decision = {
+  plan: Plan
+  writes: LevelWrite[]
+  patch: OfferPatch
+  /** The target was raised to the reserved quantity (AG8-21). */
+  clamped?: boolean
+}
 
 const setsLevel = (v: ValidStock) =>
   targetLevel(v.state, v.quantity, 1) !== null
@@ -410,8 +416,9 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
         continue
       }
       const writes: LevelWrite[] = []
+      let clamped = false
       for (const item of variant.items) {
-        const target = plan.level
+        let target = plan.level
           ? targetLevel(
               plan.level.obs.v.state,
               plan.level.obs.v.quantity,
@@ -420,6 +427,14 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
           : item.level === null
             ? 0 // a variant that never had a level gets 0, never "unlimited"
             : null
+        // Medusa keeps stocked >= reserved for open orders (AG8-21): write
+        // the reserved quantity instead, so nothing more is available, and
+        // report it rather than fail silently.
+        const reserved = item.reserved ?? 0
+        if (target !== null && target < reserved) {
+          target = reserved
+          clamped = true
+        }
         if (target !== null && target !== item.level) {
           writes.push({
             inventory_item_id: item.inventory_item_id,
@@ -449,7 +464,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
           stock_level_order_at: k.at,
         })
       }
-      decisions.push({ plan, writes, patch })
+      decisions.push({ plan, writes, patch, clamped })
     }
 
     // 6. Medusa first, then the offer: a failed offer write is re-applied
@@ -491,7 +506,8 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
           results,
           state.index,
           id,
-          stateChanged || d.writes.length ? "applied" : "unchanged"
+          stateChanged || d.writes.length ? "applied" : "unchanged",
+          d.clamped ? "level_clamped_to_reserved" : undefined
         )
       if (level && level !== state) {
         setResult(

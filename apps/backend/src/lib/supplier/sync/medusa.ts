@@ -268,6 +268,12 @@ export function medusaInventory(
       const have = new Map(
         levels.map((l) => [l.inventory_item_id, Number(l.stocked_quantity)])
       )
+      const reserved = new Map(
+        levels.map((l) => [
+          l.inventory_item_id,
+          Number(l.reserved_quantity ?? 0),
+        ])
+      )
       const out = new Map<string, InventoryVariant>()
       for (const v of data as any[]) {
         out.set(v.id, {
@@ -278,6 +284,7 @@ export function medusaInventory(
             level: have.has(i.inventory_item_id)
               ? have.get(i.inventory_item_id)!
               : null,
+            reserved: reserved.get(i.inventory_item_id) ?? 0,
           })),
         })
       }

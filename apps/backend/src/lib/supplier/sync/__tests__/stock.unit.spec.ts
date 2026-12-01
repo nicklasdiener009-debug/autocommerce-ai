@@ -491,6 +491,26 @@ describe("applyStock", () => {
     )
   })
 
+  it("never writes a level below the reserved quantity and reports it (AG8-21)", async () => {
+    const t = linked()
+    t.inventory.reserved.set("item_var_A", 2)
+    const r = await t.run([
+      stock("A", { stock_state: "out_of_stock", quantity: 0 }),
+    ])
+    expect(r).toEqual([
+      {
+        external_variant_id: "A",
+        outcome: "applied",
+        code: "level_clamped_to_reserved",
+      },
+    ])
+    expect(t.inventory.level("var_A")).toBe(2)
+    expect((await t.store.listOffers(SUP, ["A"]))[0]).toMatchObject({
+      stock_state: "out_of_stock",
+      stock_quantity: 0,
+    })
+  })
+
   it("isolates a failing inventory write and retries it on the next run", async () => {
     const t = linked()
     t.inventory.failItems.add("item_var_B")

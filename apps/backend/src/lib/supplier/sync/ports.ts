@@ -56,7 +56,12 @@ export type InventoryVariant = {
   variant_id: string
   /** `product.external_id` of the owning product (`<source>:<id>`). */
   product_external_id: string | null
-  items: { inventory_item_id: string; level: number | null }[]
+  items: {
+    inventory_item_id: string
+    level: number | null
+    /** Quantity reserved for open orders at the location (0 without a level). */
+    reserved?: number
+  }[]
 }
 
 export type LevelWrite = {

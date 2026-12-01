@@ -7,9 +7,11 @@ import { applyTestEnv } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { runImport } from "../../src/modules/catalogue-import/lib/run"
 import {
+  offerStoreFromModule,
   supplierSyncServices,
   type SupplierSyncServices,
 } from "../../src/lib/supplier/sync/medusa"
+import { updateInventoryLevelsWorkflow } from "@medusajs/medusa/core-flows"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import type {
   SupplierSettings,
@@ -478,6 +480,159 @@ medusaIntegrationTestRunner({
       expect(
         await Promise.all([a, b].map((i) => level(variantOf.get(i)!)))
       ).toEqual(levels)
+    })
+
+    it("out_of_stock with an open reservation keeps stocked at the reserved quantity (AG8-21)", async () => {
+      const [a] = [...variantOf.keys()]
+      const vid = variantOf.get(a)!
+      await sync.stock.applyStock(SUP, [obs(a, { quantity: 6 })], run)
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "product_variant",
+        fields: ["inventory_items.inventory_item_id"],
+        filters: { id: vid },
+      })
+      const item = (data[0] as any).inventory_items[0].inventory_item_id
+      const inventory = container.resolve(Modules.INVENTORY)
+      await inventory.createReservationItems([
+        {
+          inventory_item_id: item,
+          location_id: seed.stock_location_id,
+          quantity: 3,
+        },
+      ])
+      // Evidence of Medusa's own rule: a direct write below the reservation.
+      const direct = await updateInventoryLevelsWorkflow(container)
+        .run({
+          input: {
+            updates: [
+              {
+                inventory_item_id: item,
+                location_id: seed.stock_location_id,
+                stocked_quantity: 0,
+              },
+            ],
+          },
+          throwOnError: true,
+        })
+        .then(
+          () => "accepted",
+          () => "refused"
+        )
+      console.log(
+        `AG8-21 evidence: Medusa ${direct} stocked_quantity 0 below reserved 3`
+      )
+      if (direct === "accepted") {
+        await updateInventoryLevelsWorkflow(container).run({
+          input: {
+            updates: [
+              {
+                inventory_item_id: item,
+                location_id: seed.stock_location_id,
+                stocked_quantity: 6,
+              },
+            ],
+          },
+        })
+      }
+      const r = await sync.stock.applyStock(
+        SUP,
+        [
+          obs(a, {
+            stock_state: "out_of_stock",
+            quantity: 0,
+            source_sequence: "2",
+          }),
+        ],
+        run
+      )
+      expect(r).toEqual([
+        {
+          external_variant_id: a,
+          outcome: "applied",
+          code: "level_clamped_to_reserved",
+        },
+      ])
+      const [l] = await inventory.listInventoryLevels({
+        inventory_item_id: item,
+        location_id: seed.stock_location_id,
+      })
+      expect(Number(l.stocked_quantity)).toBe(3)
+      expect(Number(l.reserved_quantity)).toBe(3)
+    })
+
+    it("price-alert decisions are atomic on the real database (M3)", async () => {
+      const [a] = [...variantOf.keys()]
+      const svc: any = container.resolve(SUPPLIER_OFFER_MODULE)
+      const store = offerStoreFromModule(svc)
+      await sync.cost.applyCosts(SUP, [costObs(a, "1000")], {
+        run_id: "ssrun_m1",
+        complete_snapshot: false,
+      })
+      await sync.cost.applyCosts(
+        SUP,
+        [costObs(a, "1600", { source_sequence: "2" })],
+        {
+          run_id: "ssrun_m2",
+          complete_snapshot: false,
+        }
+      )
+      const [alert] = await svc.listSupplierPriceAlerts({
+        supplier_id: SUP,
+        status: "open",
+      })
+      expect(alert.pending).toMatchObject({ amount_minor: "1600" })
+
+      // A stale expectation (the offer changed after the read) writes nothing.
+      const [offer] = await store.listOffers(SUP, [a])
+      await expect(
+        store.acknowledge({
+          alert: {
+            id: alert.id,
+            resolution: "accepted",
+            acknowledged_at: new Date().toISOString(),
+            acknowledged_by: "user_test",
+          },
+          offer: {
+            patch: { id: offer.id, cost_amount_minor: "1600" },
+            expect: {
+              cost_currency: "EUR",
+              cost_amount_minor: "999",
+              cost_source_sequence: offer.cost_source_sequence,
+              cost_order_at: offer.cost_order_at,
+            },
+          },
+        })
+      ).rejects.toMatchObject({ code: "cost_changed" })
+      const [still] = await svc.listSupplierPriceAlerts({ id: alert.id })
+      expect(still.status).toBe("open")
+      expect((await store.listOffers(SUP, [a]))[0].cost_amount_minor).toBe(
+        "1000"
+      )
+
+      // Two concurrent accepts: exactly one wins, one history row.
+      const results = await Promise.allSettled([
+        sync.cost.acknowledgeAlert(alert.id, "accept", "user_a"),
+        sync.cost.acknowledgeAlert(alert.id, "accept", "user_b"),
+      ])
+      expect(results.map((r) => r.status).sort()).toEqual([
+        "fulfilled",
+        "rejected",
+      ])
+      expect(
+        (results.find((r) => r.status === "rejected") as PromiseRejectedResult)
+          .reason
+      ).toMatchObject({
+        code: "alert_not_open",
+      })
+      const accepted = (
+        await svc.listSupplierCostHistories({ supplier_id: SUP })
+      ).filter((h: any) => h.reason === "accepted")
+      expect(accepted).toHaveLength(1)
+      expect((await store.listOffers(SUP, [a]))[0]).toMatchObject({
+        cost_amount_minor: "1600",
+        cost_baseline_amount_minor: "1600",
+      })
     })
   },
 })
