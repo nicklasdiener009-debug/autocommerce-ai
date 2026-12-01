@@ -265,6 +265,11 @@ describe("secret refs bound to the supplier (AG8-31, AG8-32)", () => {
     expect(SUPPLIER_ID.test("acme-")).toBe(false)
     expect(SUPPLIER_ID.test("acme")).toBe(true)
     expect(SUPPLIER_ID.test("acme-test")).toBe(true)
+    // Contract v1.3 (M4): at most 36 characters, so "sup-<id>" fits in 40.
+    expect(SUPPLIER_ID.test("a".repeat(36))).toBe(true)
+    expect(SUPPLIER_ID.test("a".repeat(37))).toBe(false)
+    expect(SUPPLIER_ID.test(`${"a".repeat(17)}-${"b".repeat(18)}`)).toBe(true)
+    expect(SUPPLIER_ID.test("a")).toBe(false)
     expect(isSupplierSecretRef("acme", "SUPPLIER_ACME__X__API_KEY")).toBe(false)
   })
 
