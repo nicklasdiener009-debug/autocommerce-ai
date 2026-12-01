@@ -76,3 +76,11 @@ Finish every task with the 14-item report in [docs/org/templates/completion-repo
 
 ## Asking for approval
 Owner approvals go to ONE place: the thread "Approve pending AutoCommerce decisions" (see "Where approvals go" in [docs/org/02-constitution.md](docs/org/02-constitution.md)). Send: what to approve, why, options with a recommendation, and the requesting task/prompt ID. Keep working on anything that does not depend on the answer.
+
+## Claude–Codex coordination
+Claude and OpenAI Codex work this repository in parallel (owner, 2026-12-01). Codex reads [AGENTS.md](AGENTS.md), which points here; keep one copy of these rules.
+- **Where state lives.** Cloud sessions: GitHub issue #63 (persistent handoff) and each PR description. Local sessions on the owner's Mac: the shared `.coordination/` folder (`STATUS.md`, `claude.md`, `codex.md`, `claim.py`, `watch.sh`) outside this repo; mirror every meaningful local checkpoint to #63. Never commit coordination runtime files.
+- **Before editing or reviewing**, read the latest #63 checkpoint (and `.coordination/` when local), then verify the live PR/branch head on GitHub. Newer GitHub state wins over any checkpoint. If the head moved underneath you, stop, compare commits and coordinate.
+- **One writer per branch or shared file.** Edit another agent's branch only after it posts an explicit release ("#N branch released" with final SHA and file scope). Serialize shared interfaces, migrations, shared docs and merges behind one named owner.
+- **Checkpoint fields** (at start, on each head change, before a long run or context reset, at handoff): owner, task, branch/worktree, base and head SHA, files in scope, changed paths, tests and CI that actually ran (with run/head), blockers, exact next action, lane released yes/no, any local-only work and where it is saved.
+- **Reviews** go to an agent that did not implement the change and name the exact SHA inspected. Implementers never self-approve. D-019 and every owner gate in this file still apply to both agents.
