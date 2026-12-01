@@ -354,3 +354,181 @@ describe("notification dispatch", () => {
     expect(s.logs.some((l) => l.includes("notification.lease_lost"))).toBe(true)
   })
 })
+
+/**
+ * R-032 (PROMPT-004 AG-004-02): store and provider failure paths. Each case
+ * pins what happens to the row and what the caller sees; none may throw.
+ */
+describe("notification dispatch failure paths", () => {
+  const T = "order-confirmation"
+  const rowOf = (s: ReturnType<typeof setup>) => [...s.store.rows.values()][0]
+
+  it("a claim that throws (store down) is busy and logged, nothing sent", async () => {
+    const s = setup()
+    s.store.claim = async () => {
+      throw new Error("db down")
+    }
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("busy")
+    expect(s.sends).toHaveLength(0)
+    expect(s.logs.join("\n")).toContain("notification.store_unavailable")
+  })
+
+  it("a row that is not due (already sent) is busy and never re-sent", async () => {
+    const s = setup()
+    await enqueueAndAttempt(s.deps, T, "order_1")
+    expect(await attemptDispatch(s.deps, rowOf(s).id)).toBe("busy")
+    expect(s.sends).toHaveLength(1)
+  })
+
+  it("a prepare step that throws is retried with backoff, not failed", async () => {
+    const s = setup()
+    s.deps.prepare = async () => {
+      throw new Error("query down")
+    }
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("retry")
+    expect(rowOf(s)).toMatchObject({
+      status: "retry",
+      last_error: "prepare_failed",
+      next: s.clock.t + backoffSeconds(1) * 1000,
+    })
+    expect(s.sends).toHaveLength(0)
+  })
+
+  it("a skip (e.g. invalid recipient) is final, logged, and never sent", async () => {
+    const s = setup({
+      prepared: () => ({ kind: "skip", reason: "invalid_recipient" }),
+    })
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("skipped")
+    expect(rowOf(s)).toMatchObject({
+      status: "skipped",
+      last_error: "invalid_recipient",
+    })
+    expect(s.sends).toHaveLength(0)
+    expect(s.logs.join("\n")).toContain("notification.skipped")
+    // A skipped row is never due again.
+    expect(await s.store.listDueIds(10)).toEqual([])
+  })
+
+  it("an unknown template is a permanent failure after one attempt", async () => {
+    const s = setup({
+      send: async () => {
+        throw new Error("ac-mail:unknown_template")
+      },
+    })
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("failed")
+    expect(rowOf(s)).toMatchObject({ status: "failed", attempts: 1 })
+  })
+
+  it.each([
+    ["skip", () => ({ kind: "skip", reason: "order_not_found" }) as Prepared],
+    [
+      "not_ready",
+      () => ({ kind: "not_ready", reason: "not_paid" }) as Prepared,
+    ],
+    [
+      "send failure",
+      () => ({ kind: "ready", to: "g@example.com", data: {} }) as Prepared,
+    ],
+  ])(
+    "lease lost while recording a %s outcome: busy, outcome not written",
+    async (_label, prepared) => {
+      const s = setup({
+        prepared,
+        send: async () => {
+          throw new Error("ac-mail:ETIMEDOUT")
+        },
+      })
+      s.store.markFinal = async () => false
+      s.store.markRetry = async () => false
+      expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("busy")
+      expect(rowOf(s).status).toBe("sending")
+      expect(s.logs.join("\n")).toContain("notification.lease_lost")
+    }
+  )
+
+  it("not_ready on the last attempt: lease lost leaves the row to its holder", async () => {
+    const s = setup({
+      prepared: () => ({ kind: "not_ready", reason: "not_paid" }),
+    })
+    const { id } = await s.store.ensureDispatch(T, "order_1")
+    rowOf(s).attempts = MAX_ATTEMPTS - 1
+    s.store.markFinal = async () => false
+    expect(await attemptDispatch(s.deps, id)).toBe("busy")
+  })
+
+  it("permanent failure with the lease lost is busy, not failed", async () => {
+    const s = setup({
+      send: async () => {
+        throw new Error("ac-mail:smtp_5xx")
+      },
+    })
+    s.store.markFinal = async () => false
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("busy")
+    expect(s.logs.join("\n")).not.toContain("notification.failed")
+  })
+
+  it("sent but the lease was lost before markSent: busy, not reported sent", async () => {
+    const s = setup()
+    s.store.markSent = async () => false
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("busy")
+    expect(s.sends).toHaveLength(1)
+    expect(s.logs.join("\n")).not.toContain("notification.sent")
+  })
+
+  it("markSent failing after a successful send is retried: at least once, a second copy is possible (order-notifications.md section 4)", async () => {
+    const s = setup()
+    const real = s.store.markSent.bind(s.store)
+    s.store.markSent = async () => {
+      throw new Error("db down")
+    }
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("retry")
+    expect(rowOf(s).status).toBe("retry")
+    s.store.markSent = real
+    s.clock.t += backoffSeconds(1) * 1000
+    expect(await runDueDispatches(s.deps)).toMatchObject({ sent: 1 })
+    expect(s.sends).toHaveLength(2)
+  })
+
+  it("the store failing while recording any outcome is busy; the lease then lets the job retry", async () => {
+    const s = setup({
+      send: async () => {
+        throw new Error("ac-mail:ETIMEDOUT")
+      },
+    })
+    s.store.markRetry = async () => {
+      throw new Error("db down")
+    }
+    expect(await enqueueAndAttempt(s.deps, T, "order_1")).toBe("busy")
+    expect(s.logs.join("\n")).toContain("notification.store_unavailable")
+    expect(rowOf(s).status).toBe("sending")
+    expect(await runDueDispatches(s.deps)).toMatchObject({ busy: 0, sent: 0 })
+    s.clock.t += 121_000
+    expect(await s.store.listDueIds(10)).toEqual([rowOf(s).id])
+  })
+
+  it("the retry job returns zero counts when listing due rows fails", async () => {
+    const s = setup()
+    s.store.listDueIds = async () => {
+      throw new Error("db down")
+    }
+    expect(await runDueDispatches(s.deps)).toEqual({
+      sent: 0,
+      retry: 0,
+      failed: 0,
+      skipped: 0,
+      busy: 0,
+    })
+    expect(s.logs.join("\n")).toContain("notification.store_unavailable")
+  })
+
+  it("backoff clamps below 1 and above the table", () => {
+    expect(backoffSeconds(0)).toBe(backoffSeconds(1))
+    expect(backoffSeconds(99)).toBe(7200)
+  })
+
+  it("reads only well-formed ac-mail codes", () => {
+    expect(reasonFromError(new Error("x ac-mail:smtp_5xx y"))).toBe("smtp_5xx")
+    expect(reasonFromError("not an error")).toBe("send_failed")
+    expect(reasonFromError(undefined)).toBe("send_failed")
+  })
+})
