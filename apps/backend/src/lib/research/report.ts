@@ -1,4 +1,4 @@
-import type { Component, Disqualifier, MissingInput } from "./types"
+import type { Component, Disqualifier, MissingInput, SourceRef } from "./types"
 import { SAFETY_NOT_CHECKED } from "./score"
 
 /**
@@ -51,6 +51,9 @@ export type ReportRow = {
     evidence: string
     reason: string
     formula_id?: string
+    source_ref?: string
+    sources?: SourceRef[]
+    assumption_ids?: string[]
   }[]
   missing: MissingInput[]
   disqualifiers: Disqualifier[]
@@ -92,6 +95,13 @@ function row(
       evidence: x.evidence,
       reason: x.reason,
       ...(x.formula_id ? { formula_id: x.formula_id } : {}),
+      ...(x.source_ref ? { source_ref: x.source_ref } : {}),
+      ...(x.sources?.length
+        ? { sources: x.sources.map((r) => ({ ...r })) }
+        : {}),
+      ...(x.assumption_ids?.length
+        ? { assumption_ids: [...x.assumption_ids] }
+        : {}),
     })),
     missing: s.missing,
     disqualifiers: s.disqualifiers,
@@ -166,7 +176,7 @@ export function renderReportText(body: ReportBody): string {
     )
     for (const c of r.components) {
       out.push(
-        `  ${c.id} (weight ${c.weight} bp): ${pct(c.value)} [${c.evidence}]${c.formula_id ? ` formula ${c.formula_id}` : ""} - ${c.reason}`
+        `  ${c.id} (weight ${c.weight} bp): ${pct(c.value)} [${c.evidence}]${c.formula_id ? ` formula ${c.formula_id}` : ""} - ${c.reason}${c.source_ref ? ` (source ${c.source_ref}${c.sources && c.sources.length > 1 ? ` +${c.sources.length - 1} more` : ""})` : ""}`
       )
     }
     out.push(

@@ -5,7 +5,7 @@ import { SUPPLIER_MODULE } from "../../modules/supplier"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../modules/supplier-catalogue"
 import { SUPPLIER_OFFER_MODULE } from "../../modules/supplier-offer"
 import { SUPPLIER_SYNC_MODULE } from "../../modules/supplier-sync"
-import type { RawLink, RawQuality } from "./inputs"
+import type { RawLink, RawQuality, RawRef } from "./inputs"
 import {
   LifecycleNotWiredError,
   type AssumptionRow,
@@ -175,6 +175,14 @@ export function moduleStore(svc: any): ResearchStore {
 
 const FINISHED = ["succeeded", "partial", "failed"]
 
+const timeOf = (r: RawRef) => {
+  const t = r.at == null ? NaN : new Date(r.at).getTime()
+  return Number.isFinite(t) ? t : -Infinity
+}
+/** Newest first; equal times fall back to the larger id for a stable pick. */
+const newer = (a: RawRef, b: RawRef) =>
+  timeOf(a) > timeOf(b) || (timeOf(a) === timeOf(b) && a.id > b.id)
+
 export function containerSource(container: MedusaContainer): ResearchSource {
   const r = (k: string) => container.resolve(k) as any
   const catalogue = () => r(SUPPLIER_CATALOGUE_MODULE)
@@ -282,8 +290,8 @@ export function containerSource(container: MedusaContainer): ResearchSource {
           supplier: any
           runs: any[]
           offers: any[]
-          history: Map<string, number>
-          alerts: Map<string, number>
+          history: Map<string, { n: number; latest: RawRef }>
+          alerts: Map<string, RawRef[]>
         }
       >()
       const window = Math.max(
@@ -302,7 +310,7 @@ export function containerSource(container: MedusaContainer): ResearchSource {
           {
             order: { finished_at: "DESC" },
             take: window,
-            select: ["status", "finished_at", "started_at"],
+            select: ["id", "status", "finished_at", "started_at"],
           }
         )
         const ext = ls.flatMap((l) =>
@@ -317,23 +325,32 @@ export function containerSource(container: MedusaContainer): ResearchSource {
             )
           : []
         const offerIds = offerRows.map((o: any) => o.id)
-        const history = new Map<string, number>()
-        const alerts = new Map<string, number>()
+        const history = new Map<string, { n: number; latest: RawRef }>()
+        const alerts = new Map<string, RawRef[]>()
         if (offerIds.length) {
           const [h, a] = await Promise.all([
             offers().listSupplierCostHistories(
               { offer_id: offerIds },
-              { take: null, select: ["id", "offer_id"] }
+              { take: null, select: ["id", "offer_id", "created_at"] }
             ),
             offers().listSupplierPriceAlerts(
               { offer_id: offerIds, status: "open" },
-              { take: null, select: ["id", "offer_id"] }
+              { take: null, select: ["id", "offer_id", "created_at"] }
             ),
           ])
-          for (const x of h)
-            history.set(x.offer_id, (history.get(x.offer_id) ?? 0) + 1)
+          for (const x of h) {
+            const cur = history.get(x.offer_id)
+            const r: RawRef = { id: x.id, at: x.created_at ?? null }
+            history.set(x.offer_id, {
+              n: (cur?.n ?? 0) + 1,
+              latest: cur && !newer(r, cur.latest) ? cur.latest : r,
+            })
+          }
           for (const x of a)
-            alerts.set(x.offer_id, (alerts.get(x.offer_id) ?? 0) + 1)
+            alerts.set(x.offer_id, [
+              ...(alerts.get(x.offer_id) ?? []),
+              { id: x.id, at: x.created_at ?? null },
+            ])
         }
         supplierFacts.set(sid, {
           supplier,
@@ -376,12 +393,19 @@ export function containerSource(container: MedusaContainer): ResearchSource {
           runs: sf.runs,
           offers: mine,
           cost_history_rows: mine.reduce(
-            (n: number, o: any) => n + (sf.history.get(o.id) ?? 0),
+            (n: number, o: any) => n + (sf.history.get(o.id)?.n ?? 0),
             0
           ),
+          cost_history_latest: mine.reduce((best: RawRef | null, o: any) => {
+            const r = sf.history.get(o.id)?.latest
+            return r && (!best || newer(r, best)) ? r : best
+          }, null),
           open_cost_alerts: mine.reduce(
-            (n: number, o: any) => n + (sf.alerts.get(o.id) ?? 0),
+            (n: number, o: any) => n + (sf.alerts.get(o.id)?.length ?? 0),
             0
+          ),
+          open_cost_alert_refs: mine.flatMap(
+            (o: any) => sf.alerts.get(o.id) ?? []
           ),
           prices: prices.filter((p) => mineVariantIds.has(p.variant_id)),
           price_includes_vat: priceIncludesVat,

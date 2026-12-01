@@ -5,6 +5,7 @@ import type {
   OfferInput,
   QualityComponentRow,
   ResearchInputs,
+  SourceRef,
   StockState,
 } from "./types"
 import type { ResearchRules } from "./rules"
@@ -48,6 +49,7 @@ export type RawSupplier = {
 }
 
 export type RawRun = {
+  id?: string
   status: string
   finished_at?: string | Date | null
   started_at?: string | Date | null
@@ -66,6 +68,9 @@ export type RawOffer = {
   cost_status?: string | null
   cost_observed_at?: string | Date | null
 }
+
+/** A stored row by id and the time of its fact (created_at). */
+export type RawRef = { id: string; at: string | Date | null }
 
 export type RawAssumption = {
   id: string
@@ -88,7 +93,11 @@ export type RawResearchData = {
   runs: RawRun[]
   offers: RawOffer[]
   cost_history_rows: number
+  /** Newest cost history row of the candidate's offers (source reference). */
+  cost_history_latest?: RawRef | null
   open_cost_alerts: number
+  /** The open price alerts counted in `open_cost_alerts`. */
+  open_cost_alert_refs?: RawRef[]
   prices: { variant_id: string; currency_code: string; amount: unknown }[]
   price_includes_vat: boolean | null
   assumptions: RawAssumption[]
@@ -167,7 +176,7 @@ export function buildInputs(
   raw: RawResearchData,
   rules: ResearchRules
 ): ResearchInputs {
-  const runs = [...raw.runs]
+  const runRows = [...raw.runs]
     .filter((r): r is RawRun & { status: FinishedRunStatus } =>
       (FINISHED as readonly string[]).includes(r.status)
     )
@@ -183,7 +192,17 @@ export function buildInputs(
         rules.disqualify.failed_runs_in_a_row
       )
     )
-    .map((r) => r.status)
+  const runs = runRows.map((r) => r.status)
+  const run_refs: SourceRef[] = runRows.map((r) => ({
+    table: "supplier_sync_run",
+    id: r.id ?? "",
+    at: iso(r.finished_at) ?? iso(r.started_at),
+  }))
+  const ref = (table: string, r: RawRef): SourceRef => ({
+    table,
+    id: r.id,
+    at: iso(r.at),
+  })
 
   const offers: OfferInput[] = raw.offers.map((o) => ({
     external_variant_id: o.external_variant_id,
@@ -255,6 +274,7 @@ export function buildInputs(
     supplier: {
       status: raw.supplier.status,
       runs,
+      run_refs,
       stock_max_age_minutes:
         raw.supplier.mapping?.stock_max_age_minutes ??
         DEFAULT_STOCK_MAX_AGE_MINUTES,
@@ -264,7 +284,13 @@ export function buildInputs(
     },
     offers,
     cost_history_rows: raw.cost_history_rows,
+    cost_history_latest: raw.cost_history_latest
+      ? ref("supplier_cost_history", raw.cost_history_latest)
+      : null,
     open_cost_alerts: raw.open_cost_alerts,
+    open_cost_alert_refs: (raw.open_cost_alert_refs ?? [])
+      .map((r) => ref("supplier_price_alert", r))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     prices,
     price_includes_vat: raw.price_includes_vat,
     assumptions,

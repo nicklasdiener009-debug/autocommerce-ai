@@ -93,6 +93,7 @@ const inputsArb: fc.Arbitrary<ResearchInputs> = fc
       supplier: {
         status: g.status,
         runs: g.runs,
+        run_refs: [],
         stock_max_age_minutes: 1440,
         cost_max_age_minutes: 10080,
       },

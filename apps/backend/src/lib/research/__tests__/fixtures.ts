@@ -53,12 +53,23 @@ export function inputs(over: Partial<ResearchInputs> = {}): ResearchInputs {
     supplier: {
       status: "active",
       runs: ["succeeded", "succeeded", "partial", "failed"],
+      run_refs: ["ssrun_4", "ssrun_3", "ssrun_2", "ssrun_1"].map((id) => ({
+        table: "supplier_sync_run",
+        id,
+        at: RECENT,
+      })),
       stock_max_age_minutes: 1440,
       cost_max_age_minutes: 10080,
     },
     offers: [offer()],
     cost_history_rows: 2,
+    cost_history_latest: {
+      table: "supplier_cost_history",
+      id: "scost_2",
+      at: RECENT,
+    },
     open_cost_alerts: 0,
+    open_cost_alert_refs: [],
     prices: [
       { variant_id: "variant_1", currency: "EUR", amount_minor: "1000" },
     ],

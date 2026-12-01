@@ -9,7 +9,8 @@ import {
 } from "../run"
 import type { ResearchDeps } from "../ports"
 import { FakeLifecycle, FakeSource, FakeStore, link, quality } from "./fakes"
-import { NOW } from "./fixtures"
+import { renderReportText } from "../report"
+import { NOW, RECENT } from "./fixtures"
 
 /** Candidate generation, scoring transitions, reports and assumptions (section 5.2). */
 
@@ -186,6 +187,47 @@ describe("scoring", () => {
     expect(lifecycle.state.get("splink_2")).toBe(3)
   })
 
+  it("a new pending cost alert at unchanged cost moves 4 → 3 → 4 on the new score; unchanged data then moves nothing", async () => {
+    const { deps, store, source, lifecycle } = await generated(1)
+    await scoreCandidates(deps, { actor: ACTOR })
+    const first = store.scores[store.scores.length - 1]
+    source.facts.set("splink_1", {
+      open_cost_alerts: 1,
+      open_cost_alert_refs: [{ id: "spalert_1", at: RECENT }],
+    })
+    const events = lifecycle.events.length
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    const id = store.candidates[0].id
+    expect(r.transitions).toEqual([
+      { candidate_id: id, from: 4, to: 3 },
+      { candidate_id: id, from: 3, to: 4 },
+    ])
+    const newScore = r.scored[0].score_id
+    expect(newScore).not.toBe(first.id)
+    // The stored cost did not move; only the alert evidence did.
+    const scored = store.scores.find((s) => s.id === newScore)!
+    expect((scored.inputs as any).offers).toEqual((first.inputs as any).offers)
+    expect(
+      lifecycle.events.slice(events).map((e) => [e.from, e.to, e.evidence_ref])
+    ).toEqual([
+      [4, 3, newScore],
+      [3, 4, newScore],
+    ])
+    const stability = (scored.components as any[]).find(
+      (c) => c.id === "cost_stability"
+    )
+    expect(stability).toMatchObject({ value: 7500, evidence: "verified" })
+    expect(stability.sources.map((x: any) => x.id)).toEqual([
+      "scost_1",
+      "spalert_1",
+    ])
+
+    const again = await scoreCandidates(deps, { actor: ACTOR })
+    expect(again.transitions).toEqual([])
+    expect(lifecycle.events).toHaveLength(events + 2)
+    expect(lifecycle.state.get("splink_1")).toBe(4)
+  })
+
   it("a disqualified candidate stays in state 3", async () => {
     const { deps, source, lifecycle } = setup(1)
     source.facts.set("splink_1", { offers: [] })
@@ -348,6 +390,22 @@ describe("reports", () => {
       store.candidates[2].id,
     ])
     expect(r.candidate_ids).toHaveLength(3)
+    // Verified components keep their source rows and timestamps in reports.
+    const rel = body.ranked[0].components.find(
+      (c: any) => c.id === "supplier_reliability"
+    )
+    expect(rel).toMatchObject({
+      evidence: "verified",
+      source_ref: `supplier_sync_run:ssrun_1@${RECENT}`,
+      sources: [{ table: "supplier_sync_run", id: "ssrun_1", at: RECENT }],
+    })
+    const cost = body.ranked[0].components.find(
+      (c: any) => c.id === "cost_stability"
+    )
+    expect(cost.source_ref).toBe(`supplier_cost_history:scost_1@${RECENT}`)
+    expect(renderReportText(body)).toContain(
+      `(source supplier_sync_run:ssrun_1@${RECENT})`
+    )
     expect(r.scoring_version).toBe("research-v1")
     await expect(
       createReport(deps, { candidate_ids: ["rcand_nope"] })

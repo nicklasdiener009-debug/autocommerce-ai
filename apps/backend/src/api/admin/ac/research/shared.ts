@@ -112,12 +112,10 @@ export function sendError(res: MedusaResponse, e: unknown) {
     return
   }
   if (e instanceof LifecycleNotWiredError) {
-    res
-      .status(503)
-      .json({
-        code: e.code,
-        message: "the lifecycle module is not available yet",
-      })
+    res.status(503).json({
+      code: e.code,
+      message: "the lifecycle module is not available yet",
+    })
     return
   }
   if (e instanceof ResearchRulesError) {

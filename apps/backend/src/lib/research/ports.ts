@@ -3,6 +3,7 @@ import type {
   RawLink,
   RawOffer,
   RawQuality,
+  RawRef,
   RawRun,
   RawSupplier,
 } from "./inputs"
@@ -93,7 +94,9 @@ export type CandidateFacts = {
   runs: RawRun[]
   offers: RawOffer[]
   cost_history_rows: number
+  cost_history_latest?: RawRef | null
   open_cost_alerts: number
+  open_cost_alert_refs?: RawRef[]
   prices: { variant_id: string; currency_code: string; amount: unknown }[]
   price_includes_vat: boolean | null
 }

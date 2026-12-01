@@ -189,7 +189,7 @@ export class FakeSource implements ResearchSource {
         link: l,
         quality: this.quality.get(l.id) ?? null,
         supplier: { status: "active", mapping: {} },
-        runs: [{ status: "succeeded", finished_at: RECENT }],
+        runs: [{ id: `ssrun_${n}`, status: "succeeded", finished_at: RECENT }],
         offers: [
           {
             external_variant_id: `V${n}`,
@@ -205,7 +205,9 @@ export class FakeSource implements ResearchSource {
           },
         ],
         cost_history_rows: 1,
+        cost_history_latest: { id: `scost_${n}`, at: RECENT },
         open_cost_alerts: 0,
+        open_cost_alert_refs: [],
         prices: [
           { variant_id: `variant_${n}`, currency_code: "eur", amount: 10 },
         ],

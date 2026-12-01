@@ -282,6 +282,61 @@ describe("research-v1 scoring", () => {
         reason: "no_cost_history",
       })
     })
+    it("verified reliability and cost stability carry source rows and timestamps", () => {
+      const r = scoreCandidate(inputs())
+      const rel = comp(r, "supplier_reliability")
+      expect(rel.evidence).toBe("verified")
+      expect(rel.source_ref).toBe(
+        "supplier_sync_run:ssrun_4@2026-12-01T11:00:00.000Z"
+      )
+      expect(rel.sources?.map((x) => x.id)).toEqual([
+        "ssrun_4",
+        "ssrun_3",
+        "ssrun_2",
+        "ssrun_1",
+      ])
+      expect(rel.sources?.every((x) => x.at)).toBe(true)
+      // Only the runs inside the window are cited.
+      const short = scoreCandidate(
+        inputs({
+          supplier: { ...inputs().supplier, runs: ["succeeded", "failed"] },
+        })
+      )
+      expect(
+        comp(short, "supplier_reliability").sources?.map((x) => x.id)
+      ).toEqual(["ssrun_4", "ssrun_3"])
+
+      const alert = {
+        table: "supplier_price_alert",
+        id: "spalert_1",
+        at: "2026-12-01T11:30:00.000Z",
+      }
+      const cost = comp(
+        scoreCandidate(
+          inputs({ open_cost_alerts: 1, open_cost_alert_refs: [alert] })
+        ),
+        "cost_stability"
+      )
+      expect(cost).toMatchObject({
+        value: 7500,
+        evidence: "verified",
+        source_ref: "supplier_cost_history:scost_2@2026-12-01T11:00:00.000Z",
+      })
+      expect(cost.sources?.map((x) => x.id)).toEqual(["scost_2", "spalert_1"])
+    })
+    it("unknown reliability and cost stability cite no source", () => {
+      const r = scoreCandidate(
+        inputs({
+          supplier: { ...inputs().supplier, runs: [], run_refs: [] },
+          cost_history_rows: 0,
+          cost_history_latest: null,
+        })
+      )
+      for (const id of ["supplier_reliability", "cost_stability"] as const) {
+        expect(comp(r, id).source_ref).toBeUndefined()
+        expect(comp(r, id).sources).toBeUndefined()
+      }
+    })
     it("reliability uses at most the last 30 finished runs; none is unknown", () => {
       const runs = [...Array(30).fill("succeeded"), ...Array(10).fill("failed")]
       const r = scoreCandidate(
@@ -419,7 +474,12 @@ describe("research-v1 scoring", () => {
   it("fingerprint changes on section 2 triggers only", () => {
     const f = scoreCandidate(inputs()).fingerprint
     expect(scoreCandidate(inputs()).fingerprint).toBe(f)
-    expect(scoreCandidate(inputs({ open_cost_alerts: 1 })).fingerprint).toBe(f)
+    // Run history alone (reliability) does not move a candidate back to 3.
+    expect(
+      scoreCandidate(
+        inputs({ supplier: { ...inputs().supplier, runs: ["failed"] } })
+      ).fingerprint
+    ).toBe(f)
     expect(
       scoreCandidate(inputs({ link: { ...inputs().link, content_hash: "h2" } }))
         .fingerprint
@@ -436,6 +496,36 @@ describe("research-v1 scoring", () => {
         })
       ).fingerprint
     ).not.toBe(f)
+  })
+
+  it("fingerprint includes pending cost-alert evidence at unchanged cost", () => {
+    const f = scoreCandidate(inputs()).fingerprint
+    const a1 = { table: "supplier_price_alert", id: "spalert_1", at: NOW }
+    const a2 = { table: "supplier_price_alert", id: "spalert_2", at: NOW }
+    const one = scoreCandidate(
+      inputs({ open_cost_alerts: 1, open_cost_alert_refs: [a1] })
+    ).fingerprint
+    expect(one).not.toBe(f)
+    // A count change without references (older loaders) still counts.
+    expect(
+      scoreCandidate(inputs({ open_cost_alerts: 1 })).fingerprint
+    ).not.toBe(f)
+    // One alert replaced by another at the same count is new evidence.
+    expect(
+      scoreCandidate(
+        inputs({ open_cost_alerts: 1, open_cost_alert_refs: [a2] })
+      ).fingerprint
+    ).not.toBe(one)
+    // Same alerts in another order: same fingerprint.
+    expect(
+      scoreCandidate(
+        inputs({ open_cost_alerts: 2, open_cost_alert_refs: [a1, a2] })
+      ).fingerprint
+    ).toBe(
+      scoreCandidate(
+        inputs({ open_cost_alerts: 2, open_cost_alert_refs: [a2, a1] })
+      ).fingerprint
+    )
   })
 })
 

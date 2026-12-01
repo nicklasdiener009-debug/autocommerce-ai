@@ -16,6 +16,7 @@ import type {
   OfferInput,
   ResearchInputs,
   ScoreResult,
+  SourceRef,
 } from "./types"
 
 /**
@@ -88,6 +89,20 @@ function dataQuality(i: ResearchInputs): Known {
   }
 }
 
+/**
+ * Source reference of a `verified` value: the first (newest) contributing
+ * row as `table:id@time`, plus every contributing row in `sources`.
+ */
+function withSources(sources: SourceRef[]) {
+  const known = sources.filter((r) => r.id)
+  if (!known.length) return {}
+  const head = known[0]
+  return {
+    source_ref: `${head.table}:${head.id}@${head.at ?? "unknown"}`,
+    sources: known.map((r) => ({ ...r })),
+  }
+}
+
 function supplierReliability(i: ResearchInputs, rules: ResearchRules): Known {
   const runs = i.supplier.runs.slice(0, rules.reliability_window_runs)
   if (!runs.length) return unknown("no_finished_runs")
@@ -96,10 +111,12 @@ function supplierReliability(i: ResearchInputs, rules: ResearchRules): Known {
   const value = clampBp(
     Math.floor(((2 * s + p) * BP + runs.length) / (2 * runs.length))
   )
+  const sources = i.supplier.run_refs.slice(0, runs.length)
   return {
     value,
     evidence: "verified",
     reason: `${s} succeeded, ${p} partial, ${runs.length - s - p} failed of last ${runs.length} finished runs`,
+    ...withSources(sources),
   }
 }
 
@@ -131,10 +148,15 @@ function costStability(i: ResearchInputs, rules: ResearchRules): Known {
   const value = clampBp(
     BP - rules.cost_alert_penalty * Math.max(0, i.open_cost_alerts)
   )
+  const sources = [
+    ...(i.cost_history_latest ? [i.cost_history_latest] : []),
+    ...i.open_cost_alert_refs,
+  ]
   return {
     value,
     evidence: "verified",
     reason: `${i.open_cost_alerts} open cost alerts over ${i.cost_history_rows} cost history rows`,
+    ...withSources(sources),
   }
 }
 
@@ -313,11 +335,18 @@ export function fingerprintOf(
         `${o.external_variant_id}=${o.cost?.currency ?? "-"}:${o.cost?.amount_minor ?? "-"}`
     )
     .sort()
+  // A pending cost alert changes cost stability without changing the
+  // stored cost, so open alerts are part of the cost evidence.
+  const alerts = [
+    i.open_cost_alerts,
+    i.open_cost_alert_refs.map((r) => r.id).sort(),
+  ]
   const body = JSON.stringify([
     rules.version,
     i.link.content_hash,
     sellable,
     costs,
+    alerts,
   ])
   return createHash("sha256").update(body).digest("hex")
 }

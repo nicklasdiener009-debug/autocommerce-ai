@@ -55,10 +55,11 @@ describe("research inputs from stored rows", () => {
       },
       supplier: { status: "active", mapping: { stock_max_age_minutes: 60 } },
       runs: [
-        { status: "failed", finished_at: "2026-11-01T00:00:00Z" },
-        { status: "cancelled", finished_at: "2026-11-30T00:00:00Z" },
-        { status: "succeeded", finished_at: "2026-11-29T00:00:00Z" },
+        { id: "r1", status: "failed", finished_at: "2026-11-01T00:00:00Z" },
+        { id: "r2", status: "cancelled", finished_at: "2026-11-30T00:00:00Z" },
+        { id: "r3", status: "succeeded", finished_at: "2026-11-29T00:00:00Z" },
         {
+          id: "r4",
           status: "partial",
           finished_at: null,
           started_at: "2026-11-28T00:00:00Z",
@@ -77,7 +78,12 @@ describe("research inputs from stored rows", () => {
         { external_variant_id: "V2" },
       ],
       cost_history_rows: 1,
-      open_cost_alerts: 0,
+      cost_history_latest: { id: "scost_1", at: new Date(RECENT) },
+      open_cost_alerts: 2,
+      open_cost_alert_refs: [
+        { id: "spalert_b", at: "2026-11-30T00:00:00Z" },
+        { id: "spalert_a", at: null },
+      ],
       prices: [
         { variant_id: "variant_1", currency_code: "eur", amount: 12.5 },
         { variant_id: "variant_1", currency_code: "eur", amount: "1.234" },
@@ -104,6 +110,35 @@ describe("research inputs from stored rows", () => {
     }
     const i = buildInputs(raw, RESEARCH_V1)
     expect(i.supplier.runs).toEqual(["succeeded", "partial", "failed"])
+    // Source references follow the same runs, newest first, with timestamps.
+    expect(i.supplier.run_refs).toEqual([
+      { table: "supplier_sync_run", id: "r3", at: "2026-11-29T00:00:00.000Z" },
+      { table: "supplier_sync_run", id: "r4", at: "2026-11-28T00:00:00.000Z" },
+      { table: "supplier_sync_run", id: "r1", at: "2026-11-01T00:00:00.000Z" },
+    ])
+    expect(i.cost_history_latest).toEqual({
+      table: "supplier_cost_history",
+      id: "scost_1",
+      at: RECENT,
+    })
+    expect(i.open_cost_alert_refs).toEqual([
+      { table: "supplier_price_alert", id: "spalert_a", at: null },
+      {
+        table: "supplier_price_alert",
+        id: "spalert_b",
+        at: "2026-11-30T00:00:00.000Z",
+      },
+    ])
+    const bare = buildInputs(
+      {
+        ...raw,
+        cost_history_latest: undefined,
+        open_cost_alert_refs: undefined,
+      },
+      RESEARCH_V1
+    )
+    expect(bare.cost_history_latest).toBeNull()
+    expect(bare.open_cost_alert_refs).toEqual([])
     expect(i.supplier.stock_max_age_minutes).toBe(60)
     expect(i.supplier.cost_max_age_minutes).toBe(10080)
     expect(i.offers[0]).toMatchObject({
