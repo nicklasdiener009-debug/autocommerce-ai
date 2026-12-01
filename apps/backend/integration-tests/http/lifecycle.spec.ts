@@ -427,11 +427,11 @@ medusaIntegrationTestRunner({
       expect(
         await errCode(
           svc.consumeApproval(
-              a.id,
-              binding,
-              async () => "price-hash",
-              async () => "again"
-            )
+            a.id,
+            binding,
+            async () => "price-hash",
+            async () => "again"
+          )
         )
       ).toBe("409 approval_invalid")
     })
