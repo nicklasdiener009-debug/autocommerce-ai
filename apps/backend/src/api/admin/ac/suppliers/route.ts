@@ -19,8 +19,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         : undefined
     const list = await ports.registry.listSuppliers(filter)
     res.json({
-      suppliers: list.map((s) =>
-        publicSupplier(s, ports.registry.secretStatus(s))
+      suppliers: await Promise.all(
+        list.map((s) => publicSupplier(ports.registry, s))
       ),
     })
   } catch (e) {
@@ -37,7 +37,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const s = await ports.registry.createSupplier(body)
     res
       .status(201)
-      .json({ supplier: publicSupplier(s, ports.registry.secretStatus(s)) })
+      .json({ supplier: await publicSupplier(ports.registry, s) })
   } catch (e) {
     sendError(res, e)
   }

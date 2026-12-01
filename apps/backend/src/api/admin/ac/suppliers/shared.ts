@@ -9,6 +9,7 @@ import {
 import {
   PipelineNotWiredError,
   RegistryInputError,
+  type SupplierRegistryPort,
 } from "../../../../lib/supplier/orchestrator/ports"
 import {
   SyncRequestError,
@@ -98,11 +99,33 @@ export function intQuery(v: unknown, def: number, min: number, max: number) {
 }
 
 /** Supplier as returned by the API: config with `*_ref` names and set flags only. */
-export function publicSupplier(
-  s: SupplierConfig,
-  secretStatus: Record<string, boolean>
+export async function publicSupplier(
+  registry: SupplierRegistryPort,
+  s: SupplierConfig
 ) {
-  return { ...s, secrets: secretStatus }
+  return { ...s, secrets: await registry.secretStatus(s) }
+}
+
+/**
+ * Operator decisions (price alerts, match candidates) need a signed-in admin
+ * user: an API-key actor (a job or agent) gets 403 (review AG8-25 / L2).
+ * Returns the user ID recorded as the deciding actor.
+ */
+export function requireUser(
+  req: MedusaRequest,
+  res: MedusaResponse
+): string | undefined {
+  const auth = (
+    req as MedusaRequest & {
+      auth_context?: { actor_id?: string; actor_type?: string }
+    }
+  ).auth_context
+  if (auth?.actor_type === "user" && auth.actor_id) return auth.actor_id
+  res.status(403).json({
+    code: "forbidden",
+    message: "this decision needs a signed-in admin user",
+  })
+  return undefined
 }
 
 /** Known errors to their HTTP answer; anything else to Medusa's 500 handler. */
@@ -130,6 +153,19 @@ export function sendError(res: MedusaResponse, e: unknown) {
   }
   if (e instanceof MedusaError && e.type === MedusaError.Types.NOT_FOUND) {
     res.status(404).json({ code: "not_found", message: "not found" })
+    return
+  }
+  // Domain errors of other layers that carry their own 4xx status and code
+  // (e.g. the offer module's SyncError) keep it instead of becoming 500.
+  const coded = e as { status?: unknown; code?: unknown }
+  if (
+    typeof coded?.status === "number" &&
+    coded.status >= 400 &&
+    coded.status <= 409 &&
+    typeof coded.code === "string" &&
+    /^[a-z_]{1,64}$/.test(coded.code)
+  ) {
+    res.status(coded.status).json({ code: coded.code, message: coded.code })
     return
   }
   if (

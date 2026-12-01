@@ -17,6 +17,8 @@ import {
   type ConnectorContext,
   type CostObservation,
   type MapContext,
+  type MapResult,
+  type QuarantineCode,
   type Page,
   type QuarantinedRecord,
   type RawRecord,
@@ -104,9 +106,14 @@ export type OrchestratorDeps = {
   now(): Date
   /** Total time a run may take (default 30 min); then it stops as `run_timeout`. */
   run_budget_ms?: number
+  /** Lease renewal interval (default a third of the 300 s lease). */
+  lock_renew_ms?: number
   /** Called after a writing run is stored (quality refresh); errors are logged only. */
   after_run?(run: StoredRun): Promise<void>
 }
+
+/** Lease heartbeat (security review M2): every 60 s, well inside the 300 s lease. */
+export const LEASE_RENEW_MS = 60_000
 
 /** Safety net beside the connector's own `max_pages` (section 5). */
 export const MAX_PAGES_PER_RUN = 1000
@@ -123,6 +130,59 @@ export const DERIVED_RESULT_CODES: readonly string[] = [
   "absent_from_snapshot",
   "cost_missing",
 ]
+
+/** Warning a mapper sets when it passed supplier text through unnormalised. */
+export const RAW_UNNORMALISED = "raw_unnormalised"
+
+/**
+ * Review AG8-30: a mapped record still carrying raw, unnormalised supplier
+ * text never reaches the catalogue, stock or cost services. It is rejected
+ * (quarantined) with `pipeline_not_wired` until the normalising hooks are wired.
+ */
+export function guardRaw<T>(
+  m: MapResult<T>,
+  supplierId: string,
+  raw: RawRecord
+): MapResult<T> {
+  if (!m.ok || !m.warnings.includes(RAW_UNNORMALISED)) return m
+  return {
+    ok: false,
+    quarantine: {
+      supplier_id: supplierId,
+      position: raw.position,
+      errors: [
+        {
+          code: "pipeline_not_wired" as QuarantineCode,
+          path: "",
+          message: "record not normalised; normalisation is not wired",
+        },
+      ],
+    },
+  }
+}
+
+/**
+ * Security review L5: a cursor that is a URL with a query string (link
+ * pagination) may carry tokens, so it is never persisted; recovery then
+ * restarts the fetch from the beginning (applies are idempotent).
+ */
+export function safeCheckpoint(cp: Checkpoint, runId: string): Checkpoint {
+  const out: Checkpoint = { ...cp, run_id: runId }
+  if (out.cursor && /^[a-z][a-z0-9+.-]*:\/\//i.test(out.cursor) && out.cursor.includes("?")) {
+    delete out.cursor
+  }
+  return out
+}
+
+/** Adds the optional D2 timing fields (contract v1.2) to stock/cost options. */
+export function withTiming<T extends object>(
+  opts: T,
+  timing: { feed_generated_at?: string; run_started_at: string }
+): T {
+  const out: Record<string, unknown> = { ...opts, run_started_at: timing.run_started_at }
+  if (timing.feed_generated_at) out.feed_generated_at = timing.feed_generated_at
+  return out as T
+}
 
 export function isDerived(r: ApplyResult, inputs: Set<string>): boolean {
   return (
@@ -340,13 +400,63 @@ const bump = (m: Record<string, number>, code: string, n = 1) => {
 }
 
 /**
+ * The run's lease on its lock (review AG8-23): renewed on a timer for the
+ * whole run, not only between pages, so a long catalogue import or snapshot
+ * apply cannot outlive it. A failed renewal marks the lease lost and aborts
+ * the connector; `check()` renews now and throws `lock_lost` before any
+ * commit phase.
+ */
+export type Lease = {
+  readonly lost: boolean
+  readonly signal: AbortSignal
+  check(): Promise<void>
+  stop(): void
+}
+
+export function startLease(
+  deps: Pick<OrchestratorDeps, "lock" | "lock_renew_ms">,
+  key: string,
+  owner: string
+): Lease {
+  const ctl = new AbortController()
+  let lost = false
+  const renew = async () => {
+    try {
+      await deps.lock.acquire(key, owner, SYNC_LOCK_TTL_SECONDS)
+    } catch {
+      lost = true
+      ctl.abort()
+    }
+  }
+  const timer = setInterval(
+    () => {
+      if (!lost) void renew()
+    },
+    deps.lock_renew_ms ?? LEASE_RENEW_MS
+  )
+  timer.unref?.()
+  return {
+    get lost() {
+      return lost
+    },
+    signal: ctl.signal,
+    async check() {
+      if (!lost) await renew()
+      if (lost) throw new RunStop("lock_lost")
+    },
+    stop: () => clearInterval(timer),
+  }
+}
+
+/**
  * Runs one sync and returns its stored report. Throws `SyncRequestError`
  * (nothing recorded) when the run cannot start: unknown or non-runnable
  * supplier, bad request, lock held (`sync_in_progress`) or unavailable.
  */
 export async function executeRun(
   deps: OrchestratorDeps,
-  req: SyncRequest
+  req: SyncRequest,
+  hooks: { onStarted?(run: StoredRun): void } = {}
 ): Promise<StoredRun> {
   const domain = resolveDomain(req)
   const supplier = await gate(deps, req)
@@ -382,7 +492,13 @@ export async function executeRun(
       source_meta: {},
       quarantine: [],
     })
-    return await execute(deps, req, p, run, key, owner)
+    hooks.onStarted?.(run)
+    const lease = startLease(deps, key, owner)
+    try {
+      return await execute(deps, req, p, run, lease)
+    } finally {
+      lease.stop()
+    }
   } finally {
     await deps.lock.release(key, owner).catch(() => undefined)
   }
@@ -393,8 +509,7 @@ async function execute(
   req: SyncRequest,
   p: Plan,
   run: StoredRun,
-  key: string,
-  owner: string
+  lease: Lease
 ): Promise<StoredRun> {
   const { ports, logger } = deps
   const { supplier, domain } = p
@@ -426,6 +541,7 @@ async function execute(
     if (quarantine.length < QUARANTINE_STORED) quarantine.push(q)
   }
   const derived: Record<string, number> = {}
+  let unusable = 0
   const tally = (results: ApplyResult[], inputs: Set<string>) => {
     for (const r of results) {
       // Results without an input observation (full reconciliation,
@@ -446,8 +562,13 @@ async function execute(
           bump(errors, "stale_update")
           break
         case "not_linked":
+          // No linked variant: not applied and not unchanged (review AG8-26);
+          // counts against the run like quarantine (status rule).
+          unusable += 1
+          bump(errors, r.outcome)
+          break
         case "pending_review":
-          // Not applied by design (no linked variant yet / waits for an operator).
+          // Stored for an operator; the current value stays (unchanged).
           counts.unchanged += 1
           bump(errors, r.outcome)
           break
@@ -480,25 +601,37 @@ async function execute(
 
   const applyObservations = async (
     batch: (StockObservation | CostObservation)[],
-    complete: boolean
+    complete: boolean,
+    feed_generated_at: string | undefined
   ) => {
+    // Ordering inputs of contract v1.2 (D2): the feed's generation time for
+    // `feed_timestamp`, the run start for `arrival`.
+    const timing = { feed_generated_at, run_started_at: run.started_at }
     if (!batch.length) return
     const inputs = new Set(batch.map((o) => o.external_variant_id))
     if (domain === "stock") {
       tally(
-        await ports.stock.applyStock(supplier.id, batch as StockObservation[], {
-          mode: complete ? "full_reconciliation" : "incremental",
-          run_id: run.id,
-          complete_snapshot: complete,
-        }),
+        await ports.stock.applyStock(
+          supplier.id,
+          batch as StockObservation[],
+          withTiming(
+            {
+              mode: complete ? "full_reconciliation" : "incremental",
+              run_id: run.id,
+              complete_snapshot: complete,
+            },
+            timing
+          )
+        ),
         inputs
       )
     } else {
       tally(
-        await ports.cost.applyCosts(supplier.id, batch as CostObservation[], {
-          run_id: run.id,
-          complete_snapshot: complete,
-        }),
+        await ports.cost.applyCosts(
+          supplier.id,
+          batch as CostObservation[],
+          withTiming({ run_id: run.id, complete_snapshot: complete }, timing)
+        ),
         inputs
       )
     }
@@ -523,16 +656,20 @@ async function execute(
       )
     }
     const mapper = ports.mapperFor(supplier)
-    const ctx: ConnectorContext = {
+    // Per-run context (security review M1): the registry layer builds it
+    // with the supplier's own rate limiter when wired; the shared client is
+    // only the fallback.
+    const ctxInput = {
       supplier,
-      resolveSecret: ports.resolveSecret,
-      http: ports.http,
       logger,
-      signal: ctl.signal,
+      signal: AbortSignal.any([ctl.signal, lease.signal]),
       now: deps.now,
       run_id: run.id,
       upload: req.upload,
     }
+    const ctx: ConnectorContext = ports.connectorContext
+      ? ports.connectorContext(ctxInput)
+      : { ...ctxInput, resolveSecret: ports.resolveSecret, http: ports.http }
     const mapCtx: MapContext = {
       supplier,
       run_id: run.id,
@@ -543,14 +680,8 @@ async function execute(
     if (req.upload !== undefined) hash.update(req.upload, "utf8")
 
     for (;;) {
+      if (lease.lost) throw new RunStop("lock_lost")
       if (ctl.signal.aborted) throw new RunStop("run_timeout")
-      if (pages > 0) {
-        try {
-          await deps.lock.acquire(key, owner, SYNC_LOCK_TTL_SECONDS)
-        } catch {
-          throw new RunStop("lock_lost")
-        }
-      }
       const page = await fetchPage(cursor)
       pages += 1
       if (req.upload === undefined) hash.update(JSON.stringify(page.items))
@@ -560,16 +691,19 @@ async function execute(
       const pageBatch: (StockObservation | CostObservation)[] = []
       for (const raw of page.items) {
         if (domain === "catalogue") {
-          const m = mapper.product(raw, mapCtx)
+          const m = guardRaw(mapper.product(raw, mapCtx), supplier.id, raw)
           if (m.ok) {
             counts.valid += 1
             products.push(m.value)
           } else quarantined(m.quarantine)
         } else {
-          const m =
+          const m = guardRaw<StockObservation | CostObservation>(
             domain === "stock"
               ? mapper.stock(raw, mapCtx)
-              : mapper.cost(raw, mapCtx)
+              : mapper.cost(raw, mapCtx),
+            supplier.id,
+            raw
+          )
           if (m.ok) {
             counts.valid += 1
             pageBatch.push(m.value)
@@ -578,8 +712,9 @@ async function execute(
       }
 
       if (!validationOnly && !collectAll) {
+        await lease.check()
         try {
-          await applyObservations(pageBatch, false)
+          await applyObservations(pageBatch, false, feedGeneratedAt)
         } catch (e) {
           counts.failed += pageBatch.length
           bump(errors, errorCode(e))
@@ -587,13 +722,13 @@ async function execute(
           break
         }
         if (page.checkpoint) {
-          checkpointOut = { ...page.checkpoint, run_id: run.id }
+          checkpointOut = safeCheckpoint(page.checkpoint, run.id)
           await deps.store.saveCheckpoint(supplier.id, domain, checkpointOut)
         }
       } else {
         observations.push(...pageBatch)
         if (page.checkpoint) {
-          checkpointOut = { ...page.checkpoint, run_id: run.id }
+          checkpointOut = safeCheckpoint(page.checkpoint, run.id)
         }
       }
 
@@ -607,7 +742,7 @@ async function execute(
       cursor = page.next_cursor
     }
   } catch (e) {
-    const code = errorCode(e)
+    const code = lease.lost ? "lock_lost" : errorCode(e)
     bump(errors, code)
     const ev = EVENT_FOR_CODE[code]
     if (ev) event(ev, code)
@@ -618,8 +753,6 @@ async function execute(
       fatal = true
     }
     if (e instanceof PipelineNotWiredError) fatal = true
-  } finally {
-    clearTimeout(budget)
   }
 
   if (
@@ -633,7 +766,17 @@ async function execute(
 
   // Collected batches: applied once (also after a fetch error: each item is
   // independently correct and stays applied, the run is then partial).
+  let leaseHeld = true
   if (!validationOnly && !fatal && !aborted) {
+    try {
+      await lease.check()
+    } catch {
+      leaseHeld = false
+      if (!errors.lock_lost) bump(errors, "lock_lost")
+      aborted = true
+    }
+  }
+  if (!validationOnly && !fatal && !aborted && leaseHeld) {
     try {
       if (domain === "catalogue" && products.length) {
         const res = await ports.catalogue.applyProducts(supplier.id, products, {
@@ -669,7 +812,11 @@ async function execute(
           bump(errors, "catalogue_import_failed")
         }
       } else if (domain !== "catalogue" && collectAll) {
-        await applyObservations(observations, fetchComplete && fullSnapshot)
+        await applyObservations(
+          observations,
+          fetchComplete && fullSnapshot,
+          feedGeneratedAt
+        )
       }
       if (fetchComplete && collectAll && checkpointOut && counts.failed === 0) {
         await deps.store.saveCheckpoint(supplier.id, domain, checkpointOut)
@@ -698,6 +845,12 @@ async function execute(
     }
   }
 
+  clearTimeout(budget)
+  if (ctl.signal.aborted && !errors.run_timeout) {
+    // The budget ran out during the final apply or stale check.
+    bump(errors, "run_timeout")
+    aborted = true
+  }
   const status = decideStatus({
     counts,
     fetch_complete: fetchComplete,
@@ -705,6 +858,7 @@ async function execute(
     validation_only: validationOnly,
     fail_ratio: supplier.mapping.quarantine_fail_ratio,
     fatal,
+    unusable,
   })
   event(
     status === "succeeded"
@@ -727,6 +881,16 @@ async function execute(
     },
     catalogue_import_run_id: catalogueRunId,
     quarantine,
+  }
+  // A run whose row was meanwhile marked abandoned (lease lost) never
+  // overwrites that status (review AG8-23).
+  const current = await deps.store.getRun(run.id)
+  if (current && current.status !== "running") {
+    logger.warn("supplier_sync.run_row_closed", {
+      run_id: run.id,
+      status: current.status,
+    })
+    return current
   }
   await deps.store.updateRun(run.id, finished)
   await deps.store.addEvents(events)

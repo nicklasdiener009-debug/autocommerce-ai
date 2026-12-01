@@ -16,7 +16,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     const { ports } = deps(req)
     const s = await ports.registry.getSupplier(req.params.id)
     if (!s) return notFound(res)
-    res.json({ supplier: publicSupplier(s, ports.registry.secretStatus(s)) })
+    res.json({ supplier: await publicSupplier(ports.registry, s) })
   } catch (e) {
     sendError(res, e)
   }
@@ -31,7 +31,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const { ports } = deps(req)
     if (!(await ports.registry.getSupplier(req.params.id))) return notFound(res)
     const s = await ports.registry.updateSupplier(req.params.id, body)
-    res.json({ supplier: publicSupplier(s, ports.registry.secretStatus(s)) })
+    res.json({ supplier: await publicSupplier(ports.registry, s) })
   } catch (e) {
     sendError(res, e)
   }

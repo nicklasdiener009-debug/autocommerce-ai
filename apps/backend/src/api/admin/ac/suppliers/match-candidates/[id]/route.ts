@@ -5,6 +5,7 @@ import {
   matchDecisionBody,
   notFound,
   parseBody,
+  requireUser,
   sendError,
 } from "../../shared"
 
@@ -14,12 +15,15 @@ import {
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(req.params.id ?? "")) return notFound(res, "candidate")
+  const actor = requireUser(req, res)
+  if (!actor) return
   const body = parseBody(matchDecisionBody, req, res)
   if (!body) return
   try {
     const c = await deps(req).ports.links.decideMatchCandidate(
       req.params.id,
-      body.decision
+      body.decision,
+      actor
     )
     if (!c) return notFound(res, "candidate")
     res.json({ candidate: c })

@@ -33,11 +33,14 @@ export function decideStatus(input: {
   fail_ratio?: number
   /** A run-level error such as `empty_feed` or `capability_missing`. */
   fatal?: boolean
+  /** Valid records that could not be used (`not_linked`); count like quarantine. */
+  unusable?: number
 }): RunStatus {
   const { counts: c } = input
   const ratio = input.fail_ratio ?? DEFAULT_QUARANTINE_FAIL_RATIO
   if (input.fatal) return "failed"
-  const share = c.fetched > 0 ? c.quarantined / c.fetched : 0
+  const share =
+    c.fetched > 0 ? (c.quarantined + (input.unusable ?? 0)) / c.fetched : 0
   const problem =
     !input.fetch_complete || input.aborted || c.failed > 0 || share >= ratio
   if (!problem) return "succeeded"

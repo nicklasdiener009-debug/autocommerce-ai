@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import type {
   Attribute,
   CatalogueSync,
+  ConnectorContext,
   CostSync,
   FieldGroup,
   FieldProvenance,
@@ -11,6 +12,7 @@ import type {
   ProductUpdateSource,
   RecordMapper,
   SafeHttpClient,
+  SafeLogger,
   StockSource,
   StockState,
   StockSync,
@@ -63,7 +65,9 @@ export interface SupplierRegistryPort {
     attempt: { attempted_at: Date; succeeded: boolean; health: SupplierHealth }
   ): Promise<void>
   /** Which `*_ref` names are set in the environment; never values. */
-  secretStatus(config: SupplierConfig): Record<string, boolean>
+  secretStatus(
+    config: SupplierConfig
+  ): Record<string, boolean> | Promise<Record<string, boolean>>
 }
 
 /** A registry write was rejected by its schema (answered 400). */
@@ -125,7 +129,8 @@ export interface LinkPort {
   /** Records the operator decision only; never merges anything. */
   decideMatchCandidate(
     id: string,
-    decision: MatchDecision
+    decision: MatchDecision,
+    actor: string
   ): Promise<MatchCandidateView | null>
 }
 
@@ -183,7 +188,8 @@ export interface OfferPort {
   /** `accept` makes the pending cost current, `reject` keeps the current one. */
   acknowledgePriceAlert(
     id: string,
-    decision: "accept" | "reject"
+    decision: "accept" | "reject",
+    actor: string
   ): Promise<PriceAlertView | null>
 }
 
@@ -202,6 +208,19 @@ export interface ProductContentPort {
 export type SupplierPipelinePorts = {
   registry: SupplierRegistryPort
   connectorFor(config: SupplierConfig): Connector
+  /**
+   * Per-run connector context with the supplier's own rate limiter and the
+   * run's AbortSignal (B's `createConnectorContext`, security review M1).
+   * Optional: without it the shared `http` and `resolveSecret` are used.
+   */
+  connectorContext?(input: {
+    supplier: SupplierConfig
+    logger: SafeLogger
+    signal: AbortSignal
+    now(): Date
+    run_id: string
+    upload?: string
+  }): ConnectorContext
   mapperFor(config: SupplierConfig): RecordMapper
   http: SafeHttpClient
   resolveSecret(ref: string): string

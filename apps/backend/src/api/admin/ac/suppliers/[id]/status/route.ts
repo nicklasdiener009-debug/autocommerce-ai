@@ -21,7 +21,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const { ports } = deps(req)
     if (!(await ports.registry.getSupplier(req.params.id))) return notFound(res)
     const s = await ports.registry.setStatus(req.params.id, body.status)
-    res.json({ supplier: publicSupplier(s, ports.registry.secretStatus(s)) })
+    res.json({ supplier: await publicSupplier(ports.registry, s) })
   } catch (e) {
     sendError(res, e)
   }

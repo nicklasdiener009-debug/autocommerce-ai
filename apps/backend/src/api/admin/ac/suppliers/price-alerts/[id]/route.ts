@@ -5,6 +5,7 @@ import {
   deps,
   notFound,
   parseBody,
+  requireUser,
   sendError,
 } from "../../shared"
 
@@ -14,12 +15,15 @@ import {
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(req.params.id ?? "")) return notFound(res, "alert")
+  const actor = requireUser(req, res)
+  if (!actor) return
   const body = parseBody(decisionBody, req, res)
   if (!body) return
   try {
     const alert = await deps(req).ports.offers.acknowledgePriceAlert(
       req.params.id,
-      body.decision
+      body.decision,
+      actor
     )
     if (!alert) return notFound(res, "alert")
     res.json({ alert })
