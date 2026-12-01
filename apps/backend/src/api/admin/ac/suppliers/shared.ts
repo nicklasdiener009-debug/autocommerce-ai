@@ -129,6 +129,13 @@ export function requireUser(
 }
 
 /** Known errors to their HTTP answer; anything else to Medusa's 500 handler. */
+/** HTTP status for a SyncError code: missing rows 404, bad input 400, else 409. */
+export function syncErrorStatus(code: string): number {
+  if (code.endsWith("_not_found")) return 404
+  if (code.startsWith("invalid_")) return 400
+  return 409
+}
+
 export function sendError(res: MedusaResponse, e: unknown) {
   if (e instanceof SyncRequestError) {
     res.status(e.status).json({ code: e.code, message: e.message })
@@ -155,17 +162,26 @@ export function sendError(res: MedusaResponse, e: unknown) {
     res.status(404).json({ code: "not_found", message: "not found" })
     return
   }
-  // Domain errors of other layers that carry their own 4xx status and code
-  // (e.g. the offer module's SyncError) keep it instead of becoming 500.
-  const coded = e as { status?: unknown; code?: unknown }
-  if (
-    typeof coded?.status === "number" &&
-    coded.status >= 400 &&
-    coded.status <= 409 &&
-    typeof coded.code === "string" &&
-    /^[a-z_]{1,64}$/.test(coded.code)
-  ) {
-    res.status(coded.status).json({ code: coded.code, message: coded.code })
+  const coded = e as { name?: unknown; code?: unknown }
+  const code =
+    typeof coded?.code === "string" && /^[a-z_]{1,64}$/.test(coded.code)
+      ? coded.code
+      : null
+  // The sync layer's own coded errors (D's SyncError) are answered as 4xx.
+  // Only these: an HTTP status carried by any other error is not ours.
+  if (coded?.name === "SyncError" && code) {
+    res
+      .status(syncErrorStatus(code))
+      .json({ code, message: code.replace(/_/g, " ") })
+    return
+  }
+  // A supplier's answer (e.g. its 401/403) is never surfaced as our own
+  // status: it is an upstream failure (502), with our code only.
+  if (coded?.name === "ConnectorError") {
+    res.status(502).json({
+      code: "supplier_upstream_error",
+      message: code ?? "supplier request failed",
+    })
     return
   }
   if (

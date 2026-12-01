@@ -7,6 +7,7 @@ import {
   validateSupplierConnection,
 } from "../run"
 import { harness, rec, supplierConfig } from "./fakes"
+import { PipelineNotWiredError, unwiredPorts } from "../ports"
 
 /**
  * Orchestrator rules (supplier-pipeline.md section 11) with fakes of the
@@ -1135,6 +1136,25 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
       supplier: { id: "acme-test" },
     })
     expect(inputs[0].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it("M1: without a wired connector context the run fails with pipeline_not_wired (no shared fallback)", async () => {
+    const h = harness(undefined, {
+      stock: { pages: [[rec(1, { id: "A", qty: 1, at: "t1" })]] },
+    })
+    h.deps.ports.connectorContext = unwiredPorts().connectorContext
+    const r = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "stock_only",
+      trigger: "manual",
+    })
+    expect(r.status).toBe("failed")
+    expect(r.error_summary).toMatchObject({ pipeline_not_wired: 1 })
+    expect(h.connector.calls).toEqual([])
+    expect(h.stock.calls).toEqual([])
+    await expect(
+      validateSupplierConnection(h.deps, "acme-test")
+    ).rejects.toBeInstanceOf(PipelineNotWiredError)
   })
 
   it("onStarted is called with the recorded run before the work", async () => {

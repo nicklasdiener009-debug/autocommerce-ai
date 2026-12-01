@@ -660,9 +660,9 @@ async function execute(
       )
     }
     const mapper = ports.mapperFor(supplier)
-    // Per-run context (security review M1): the registry layer builds it
-    // with the supplier's own rate limiter when wired; the shared client is
-    // only the fallback.
+    // Per-run context (security review M1): built by the registry layer
+    // with the supplier's own rate limiter and secret binding; unwired, it
+    // throws pipeline_not_wired (no shared fallback).
     const ctxInput = {
       supplier,
       logger,
@@ -671,9 +671,7 @@ async function execute(
       run_id: run.id,
       upload: req.upload,
     }
-    const ctx: ConnectorContext = ports.connectorContext
-      ? ports.connectorContext(ctxInput)
-      : { ...ctxInput, resolveSecret: ports.resolveSecret, http: ports.http }
+    const ctx: ConnectorContext = ports.connectorContext(ctxInput)
     const mapCtx: MapContext = {
       supplier,
       run_id: run.id,
@@ -1021,15 +1019,15 @@ export async function validateSupplierConnection(
   t.unref?.()
   try {
     const connector = deps.ports.connectorFor(supplier)
-    const check = await connector.validateConnection({
-      supplier,
-      resolveSecret: deps.ports.resolveSecret,
-      http: deps.ports.http,
-      logger: deps.logger,
-      signal: ctl.signal,
-      now: deps.now,
-      run_id: `validate-${randomUUID()}`,
-    })
+    const check = await connector.validateConnection(
+      deps.ports.connectorContext({
+        supplier,
+        logger: deps.logger,
+        signal: ctl.signal,
+        now: deps.now,
+        run_id: `validate-${randomUUID()}`,
+      })
+    )
     const declared = supplier.capabilities
     const mismatched = (
       Object.keys(declared) as (keyof typeof declared)[]

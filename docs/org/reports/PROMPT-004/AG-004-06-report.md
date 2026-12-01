@@ -46,7 +46,9 @@ Owner: CEO
      - M1: the per-run connector context comes from `ports.connectorContext` when wired (its own rate limiter and the run's AbortSignal).
      - L3: `POST /:id/sync` answers 202 with the run id and the report path, and the run continues in the background. Start errors (409, 503, gates) still answer at once.
      - L5: a checkpoint cursor that is a URL with a query string is never stored.
-     - Wiring notes: `secretStatus` is awaited; coded 4xx errors from B (such as `SyncError`) keep their status instead of 500.
+     - Wiring notes: `secretStatus` is awaited.
+     - Security re-review: `connectorContext` is a required port with no shared fallback (the ports no longer carry a shared `http` or `resolveSecret`); unwired, runs fail and validation answers 503 with `pipeline_not_wired`. `sendError` maps only `SyncError` codes to 4xx (`*_not_found` 404, `invalid_*` 400, else 409); a `ConnectorError` (for example a supplier's 401/403) answers 502 `supplier_upstream_error`, and a status carried by any other error is ignored.
+     - AG8-35: match-candidate decisions pass `{ actor_id }`.
 
 6. **Tests performed:**
 
@@ -106,3 +108,4 @@ Owner: CEO
 - 2026-11-30 AG-004-06: first report.
 - 2026-12-01 AG-004-06: CEO follow-ups: derived results apart (D3), content.ts and scheduler job unit tests (the `src/jobs/` 100 % threshold from #47).
 - 2026-12-01 AG-004-06: review fixes AG8-23..26, AG8-30 and security M1, M2, L2, L3, L5.
+- 2026-12-01 AG-004-06: security re-review (no connector-context fallback, SyncError-only 4xx mapping) and AG8-35; main merged after #50.

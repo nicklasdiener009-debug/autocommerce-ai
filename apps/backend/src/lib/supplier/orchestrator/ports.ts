@@ -11,7 +11,6 @@ import type {
   ProductSource,
   ProductUpdateSource,
   RecordMapper,
-  SafeHttpClient,
   SafeLogger,
   StockSource,
   StockState,
@@ -130,7 +129,7 @@ export interface LinkPort {
   decideMatchCandidate(
     id: string,
     decision: MatchDecision,
-    actor: string
+    by: { actor_id: string }
   ): Promise<MatchCandidateView | null>
 }
 
@@ -209,11 +208,13 @@ export type SupplierPipelinePorts = {
   registry: SupplierRegistryPort
   connectorFor(config: SupplierConfig): Connector
   /**
-   * Per-run connector context with the supplier's own rate limiter and the
-   * run's AbortSignal (B's `createConnectorContext`, security review M1).
-   * Optional: without it the shared `http` and `resolveSecret` are used.
+   * Per-run connector context with the supplier's own rate limiter, the
+   * supplier-bound secret resolver and the run's AbortSignal (B's
+   * `createConnectorContext`, security review M1). There is no shared
+   * fallback: unwired, every run and validation fails with
+   * `pipeline_not_wired`.
    */
-  connectorContext?(input: {
+  connectorContext(input: {
     supplier: SupplierConfig
     logger: SafeLogger
     signal: AbortSignal
@@ -222,8 +223,6 @@ export type SupplierPipelinePorts = {
     upload?: string
   }): ConnectorContext
   mapperFor(config: SupplierConfig): RecordMapper
-  http: SafeHttpClient
-  resolveSecret(ref: string): string
   catalogue: CatalogueSync
   stock: StockSync
   cost: CostSync
@@ -256,9 +255,8 @@ export function unwiredPorts(
     mapperFor: () => {
       throw new PipelineNotWiredError("mapper")
     },
-    http: unwired("http") as SafeHttpClient,
-    resolveSecret: () => {
-      throw new PipelineNotWiredError("secrets")
+    connectorContext: () => {
+      throw new PipelineNotWiredError("connector_context")
     },
     catalogue: unwired("catalogue") as CatalogueSync,
     stock: unwired("stock") as StockSync,

@@ -514,6 +514,24 @@ export type Harness = {
   ports: SupplierPipelinePorts
 }
 
+/**
+ * A per-run connector context port for tests: the run's own inputs plus a
+ * fixed secret and an HTTP client that is never reached by the fakes.
+ */
+export function fakeConnectorContext(
+  secret = "unused"
+): SupplierPipelinePorts["connectorContext"] {
+  return (input) => ({
+    ...input,
+    resolveSecret: () => secret,
+    http: {
+      get: async () => {
+        throw new Error("the fake connector makes no HTTP requests")
+      },
+    } as any,
+  })
+}
+
 export function harness(
   supplier: SupplierConfig = supplierConfig(),
   feeds: FakeConnector["feeds"] = {}
@@ -530,7 +548,7 @@ export function harness(
     registry: registry as any,
     connectorFor: () => connector as any,
     mapperFor: () => fakeMapper,
-    resolveSecret: () => "unused",
+    connectorContext: fakeConnectorContext(),
     stock: stock as any,
     cost: cost as any,
     catalogue: catalogue as any,

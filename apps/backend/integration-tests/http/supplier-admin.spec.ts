@@ -13,6 +13,7 @@ import {
   FakeCost,
   FakeRegistry,
   FakeStock,
+  fakeConnectorContext,
   fakeMapper,
   rec,
   supplierConfig,
@@ -55,7 +56,7 @@ medusaIntegrationTestRunner({
       registry: registry as any,
       connectorFor: () => connector as any,
       mapperFor: () => fakeMapper,
-      resolveSecret: () => SECRET_VALUE,
+      connectorContext: fakeConnectorContext(SECRET_VALUE),
       stock: new FakeStock() as any,
       cost: new FakeCost() as any,
       links: {
@@ -79,8 +80,8 @@ medusaIntegrationTestRunner({
             status: "proposed",
           },
         ],
-        decideMatchCandidate: async (id, d, actor) => {
-          decided.push(`${id}:${d}:${actor}`)
+        decideMatchCandidate: async (id, d, by) => {
+          decided.push(`${id}:${d}:${by.actor_id}`)
           return id === "smc_1"
             ? {
                 id,

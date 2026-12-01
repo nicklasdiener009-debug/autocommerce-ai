@@ -23,7 +23,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const c = await deps(req).ports.links.decideMatchCandidate(
       req.params.id,
       body.decision,
-      actor
+      { actor_id: actor }
     )
     if (!c) return notFound(res, "candidate")
     res.json({ candidate: c })
