@@ -11,9 +11,7 @@ import {
   acmeCatalogue,
 } from "../fixtures/supplier-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
-import {
-  acmeTestSupplier,
-} from "../../src/lib/supplier/connectors/examples/acme-test"
+import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
 import { supplierSourceId } from "../../src/lib/supplier/source-id"
 import {
   buildPipelinePorts,
