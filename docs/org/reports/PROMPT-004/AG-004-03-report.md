@@ -35,9 +35,11 @@ Owner: CEO
 
 7. **Test results:** see the PR body for the output tails. Summary: check_docs exit 0; scripts 58 OK; `pnpm check` exit 0 with 22 suites / 540 unit tests (155 of them new: HTTP 69, connectors 60, registry 26); `pnpm test:integration:http` 5 suites / 66 tests passed (exit 0), including supplier-connectors.spec.ts 5/5; supplier `service.ts` reaches 94.2/60/100/94.0 in that run; gitleaks working tree: no leaks. Unit coverage (statements/branches/functions/lines) from the `pnpm check` run: `lib/supplier/http` 93.8/88.5/91.1/95.0, `lib/supplier/connectors` 90.9/84.5/95.0/92.6, `modules/supplier` 74.5/76.6/66.7/73.2 (the service is exercised by the integration spec; `registry.ts` and `schema.ts` by unit tests).
 
+7a. **Review fixes (2026-12-01):** after merging main (#46, #51, #52): AG8-30 (hooks required, `pipeline_not_wired` otherwise; default normalising hooks on AG-004-04's exports), AG8-31/32 (secret refs bound as `SUPPLIER_<ID>__<NAME>`; ids without `--` or a trailing `-`), security L1 (supplier host scope), L4 (localhost flag ignored outside tests), L5 (credential-like next links refused), L6 (per-process limiter documented), and the CEO-authorised one-line `QuarantineCode` addition in `contract.ts`. `pnpm check` exit 0 with 36 suites / 778 unit tests; `jest src/lib/supplier` 205 passed; supplier-connectors.spec.ts 5/5; check_docs exit 0.
+
 8. **Known defects:** none known. The DB-resolve path of the real `https.request` with a public host is covered only through an injected transport (no outbound network in tests).
 
-9. **Remaining work:** wire AG-004-04's normaliser into `MapperHooks` once #46 merges (AG-004-06's ports adapter or a small follow-up); property-based tests for the mapper and paths (fast-check) are a candidate follow-up; raise branch coverage of `modules/supplier/service.ts` (60 % in the integration run: duplicate-key race and corrupt-row paths).
+9. **Remaining work:** AG-004-04's normaliser is wired into the default `MapperHooks` (review fix, 2026-12-01); AG-004-06 must pass `defaultNormalisingHooks()` to `createRecordMapper` and await `secretStatus`; property-based tests for the mapper and paths (fast-check) are a candidate follow-up; raise branch coverage of `modules/supplier/service.ts` (60 % in the integration run: duplicate-key race and corrupt-row paths).
 
 10. **Risks:** a supplier host that legitimately serves IPv4-mapped or non-443 endpoints is refused (deliberate, documented); in-process rate limiting assumes one run per supplier and domain (the orchestrator's lock); Postgres 16 locally vs 17 in CI.
 
@@ -51,3 +53,4 @@ Owner: CEO
 
 ## Change log
 - 2026-12-01 AG-004-03: first report.
+- 2026-12-01: review fixes AG8-30/31/32 and L1/L4/L5/L6 added (item 7a); remaining work updated.
