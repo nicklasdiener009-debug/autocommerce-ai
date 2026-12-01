@@ -22,7 +22,10 @@ export const MIN_STATE = 1
 export const MAX_STATE = 8
 
 export const isLifecycleState = (v: unknown): v is LifecycleState =>
-  typeof v === "number" && Number.isInteger(v) && v >= MIN_STATE && v <= MAX_STATE
+  typeof v === "number" &&
+  Number.isInteger(v) &&
+  v >= MIN_STATE &&
+  v <= MAX_STATE
 
 export const ACTOR_TYPES = ["system", "admin", "agent"] as const
 export type ActorType = (typeof ACTOR_TYPES)[number]
@@ -57,11 +60,23 @@ export function checkTransition(
   to: LifecycleState
 ): void {
   if (from !== null && !isLifecycleState(from))
-    throw new LifecycleError("invalid_transition", 400, "from is not a lifecycle state")
+    throw new LifecycleError(
+      "invalid_transition",
+      400,
+      "from is not a lifecycle state"
+    )
   if (!isLifecycleState(to))
-    throw new LifecycleError("invalid_transition", 400, "to is not a lifecycle state")
+    throw new LifecycleError(
+      "invalid_transition",
+      400,
+      "to is not a lifecycle state"
+    )
   if (from === to)
-    throw new LifecycleError("invalid_transition", 400, "from and to are the same state")
+    throw new LifecycleError(
+      "invalid_transition",
+      400,
+      "from and to are the same state"
+    )
   if (from !== current)
     throw gateNotMet(
       `from ${from ?? "none"} is not the current state ${current ?? "none"}`

@@ -25,7 +25,10 @@ const link = (id: string, over: Partial<BackfillLink> = {}): BackfillLink => ({
 function fakePorts(links: BackfillLink[], runs = new Set(["ssrun_1"])) {
   const events: TransitionInput[] = []
   const state = new Map<string, LifecycleState>()
-  const ports: BackfillPorts & { events: TransitionInput[]; state: typeof state } = {
+  const ports: BackfillPorts & {
+    events: TransitionInput[]
+    state: typeof state
+  } = {
     events,
     state,
     links: async (after, limit) =>
@@ -71,7 +74,8 @@ describe("lifecycle back-fill (section 5.1)", () => {
     // Unknown run report: the link is the evidence.
     expect(planBackfill(link("a"), null, () => false)[0].evidence_ref).toBe("a")
     expect(
-      planBackfill(link("a", { last_run_id: null }), null, () => true)[0].evidence_ref
+      planBackfill(link("a", { last_run_id: null }), null, () => true)[0]
+        .evidence_ref
     ).toBe("a")
   })
 
@@ -79,12 +83,20 @@ describe("lifecycle back-fill (section 5.1)", () => {
     expect(planBackfill(link("a"), 2 as LifecycleState, () => true)).toEqual([])
     expect(planBackfill(link("a"), 5 as LifecycleState, () => true)).toEqual([])
     expect(
-      planBackfill(link("a", { quarantine: ["x"] }), 2 as LifecycleState, () => true)
+      planBackfill(
+        link("a", { quarantine: ["x"] }),
+        2 as LifecycleState,
+        () => true
+      )
     ).toEqual([])
     expect(
-      planBackfill(link("a", { product_id: null }), null, () => true).map((t) => t.to)
+      planBackfill(link("a", { product_id: null }), null, () => true).map(
+        (t) => t.to
+      )
     ).toEqual([1])
-    expect(planBackfill(link("a"), 1 as LifecycleState, () => true).map((t) => t.to)).toEqual([2])
+    expect(
+      planBackfill(link("a"), 1 as LifecycleState, () => true).map((t) => t.to)
+    ).toEqual([2])
   })
 
   it("is idempotent across pages: a second run writes nothing", async () => {
@@ -97,11 +109,19 @@ describe("lifecycle back-fill (section 5.1)", () => {
     ]
     const ports = fakePorts(links)
     const first = await runBackfill(ports, 2)
-    expect(first).toEqual({ links: 5, written: { to_1: 5, to_2: 3 }, conflicts: 0 })
+    expect(first).toEqual({
+      links: 5,
+      written: { to_1: 5, to_2: 3 },
+      conflicts: 0,
+    })
     expect(ports.events.find((e) => e.link_id === "c")!.evidence_ref).toBe("c")
     const before = ports.events.length
     const second = await runBackfill(ports, 2)
-    expect(second).toEqual({ links: 5, written: { to_1: 0, to_2: 0 }, conflicts: 0 })
+    expect(second).toEqual({
+      links: 5,
+      written: { to_1: 0, to_2: 0 },
+      conflicts: 0,
+    })
     expect(ports.events.length).toBe(before)
   })
 

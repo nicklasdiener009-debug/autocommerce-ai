@@ -50,10 +50,18 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
   })
 
   it("refuses non-states and no-op moves (400)", () => {
-    expect(code(() => checkTransition(s(2), s(2), s(2)))).toBe("invalid_transition")
-    expect(code(() => checkTransition(null, null, s(0)))).toBe("invalid_transition")
-    expect(code(() => checkTransition(null, null, s(9)))).toBe("invalid_transition")
-    expect(code(() => checkTransition(s(2), s(2.5), s(3)))).toBe("invalid_transition")
+    expect(code(() => checkTransition(s(2), s(2), s(2)))).toBe(
+      "invalid_transition"
+    )
+    expect(code(() => checkTransition(null, null, s(0)))).toBe(
+      "invalid_transition"
+    )
+    expect(code(() => checkTransition(null, null, s(9)))).toBe(
+      "invalid_transition"
+    )
+    expect(code(() => checkTransition(s(2), s(2.5), s(3)))).toBe(
+      "invalid_transition"
+    )
   })
 
   it("property: random event sequences never skip a gate", () => {
@@ -70,7 +78,11 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
           for (const [from, to] of attempts) {
             let ok = true
             try {
-              checkTransition(current, from as LifecycleState | null, to as LifecycleState)
+              checkTransition(
+                current,
+                from as LifecycleState | null,
+                to as LifecycleState
+              )
             } catch (e) {
               if (!(e instanceof LifecycleError)) throw e
               ok = false
@@ -123,9 +135,15 @@ describe("approval expiry and hash (section 4)", () => {
     const r = row("approved", "2026-12-01T11:59:59Z")
     expect(effectiveDecision(r, now)).toBe("expired")
     expect(r.decision).toBe("approved")
-    expect(effectiveDecision(row("pending", "2026-12-01T12:00:00Z"), now)).toBe("expired")
-    expect(effectiveDecision(row("pending", "2026-12-02T00:00:00Z"), now)).toBe("pending")
-    expect(effectiveDecision(row("rejected", "2026-11-01T00:00:00Z"), now)).toBe("rejected")
+    expect(effectiveDecision(row("pending", "2026-12-01T12:00:00Z"), now)).toBe(
+      "expired"
+    )
+    expect(effectiveDecision(row("pending", "2026-12-02T00:00:00Z"), now)).toBe(
+      "pending"
+    )
+    expect(
+      effectiveDecision(row("rejected", "2026-11-01T00:00:00Z"), now)
+    ).toBe("rejected")
   })
 
   it("is valid only when approved, unexpired and for the current hash", () => {
@@ -133,7 +151,9 @@ describe("approval expiry and hash (section 4)", () => {
     expect(approvalValid(row("approved", future), "h1", now)).toBe(true)
     expect(approvalValid(row("approved", future), "h2", now)).toBe(false)
     expect(approvalValid(row("approved", future), "", now)).toBe(false)
-    expect(approvalValid(row("approved", "2026-12-01T11:00:00Z"), "h1", now)).toBe(false)
+    expect(
+      approvalValid(row("approved", "2026-12-01T11:00:00Z"), "h1", now)
+    ).toBe(false)
     expect(approvalValid(row("pending", future), "h1", now)).toBe(false)
     expect(approvalValid(row("rejected", future), "h1", now)).toBe(false)
     expect(approvalValid(row("expired", future), "h1", now)).toBe(false)
@@ -143,7 +163,12 @@ describe("approval expiry and hash (section 4)", () => {
   it("property: valid implies approved, unexpired and hash match", () => {
     fc.assert(
       fc.property(
-        fc.constantFrom<ApprovalDecision>("pending", "approved", "rejected", "expired"),
+        fc.constantFrom<ApprovalDecision>(
+          "pending",
+          "approved",
+          "rejected",
+          "expired"
+        ),
         fc.integer({ min: -1e6, max: 1e6 }),
         fc.constantFrom("a", "b", ""),
         fc.constantFrom("a", "b", ""),
@@ -155,7 +180,10 @@ describe("approval expiry and hash (section 4)", () => {
           }
           const valid = approvalValid(r, current, now)
           expect(valid).toBe(
-            decision === "approved" && offset > 0 && current !== "" && stored === current
+            decision === "approved" &&
+              offset > 0 &&
+              current !== "" &&
+              stored === current
           )
         }
       )

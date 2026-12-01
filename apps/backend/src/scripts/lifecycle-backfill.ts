@@ -32,7 +32,9 @@ type Runs = {
   ): Promise<{ id: string }[]>
 }
 
-export function containerPorts(container: ExecArgs["container"]): BackfillPorts {
+export function containerPorts(
+  container: ExecArgs["container"]
+): BackfillPorts {
   const links = container.resolve<Listing>(SUPPLIER_CATALOGUE_MODULE)
   const runs = container.resolve<Runs>(SUPPLIER_SYNC_MODULE)
   const lifecycle = container.resolve<LifecycleModuleService>(LIFECYCLE_MODULE)
@@ -53,7 +55,10 @@ export function containerPorts(container: ExecArgs["container"]): BackfillPorts 
     existingRuns: async (ids) =>
       new Set(
         (
-          await runs.listSupplierSyncRuns({ id: ids }, { select: ["id"], take: null })
+          await runs.listSupplierSyncRuns(
+            { id: ids },
+            { select: ["id"], take: null }
+          )
         ).map((r) => r.id)
       ),
     currentStates: (ids) => lifecycle.currentStates(ids),

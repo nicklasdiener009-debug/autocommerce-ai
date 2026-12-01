@@ -51,7 +51,10 @@ export function parse<T>(
   const issue = r.error.issues[0]
   res.status(400).json({
     code: "invalid_request",
-    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(0, 300),
+    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(
+      0,
+      300
+    ),
   })
   return undefined
 }

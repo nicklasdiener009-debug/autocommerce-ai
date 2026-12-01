@@ -75,13 +75,14 @@ export type ApprovalRequest = {
   evidence_snapshot_hash: string
 }
 
-export type DecisionInput = { decision: "approved" | "rejected"; note?: string | null }
+export type DecisionInput = {
+  decision: "approved" | "rejected"
+  note?: string | null
+}
 
 /** The parts of Medusa's `auth_context` a decision needs. */
 export type AuthContextLike =
-  | { actor_type?: string; actor_id?: string }
-  | null
-  | undefined
+  { actor_type?: string; actor_id?: string } | null | undefined
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const TEXT_MAX = 256
@@ -116,7 +117,10 @@ function requireActor(v: unknown): Actor {
     !(ACTOR_TYPES as readonly string[]).includes(a.actor_type)
   )
     throw bad("actor is invalid")
-  return { actor_type: a.actor_type, actor_id: requireText(a.actor_id, "actor_id") }
+  return {
+    actor_type: a.actor_type,
+    actor_id: requireText(a.actor_id, "actor_id"),
+  }
 }
 
 const toEvent = (r: Record<string, any>): LifecycleEventRow => ({
@@ -124,7 +128,10 @@ const toEvent = (r: Record<string, any>): LifecycleEventRow => ({
   link_id: r.link_id,
   product_id: r.product_id ?? null,
   store_id: r.store_id ?? null,
-  from: r.from === null || r.from === undefined ? null : Number(r.from) as LifecycleState,
+  from:
+    r.from === null || r.from === undefined
+      ? null
+      : (Number(r.from) as LifecycleState),
   to: Number(r.to) as LifecycleState,
   at: new Date(r.at),
   actor_type: r.actor_type,
@@ -140,7 +147,9 @@ const toApproval = (r: Record<string, any>): ApprovalRow => ({
   store_id: r.store_id ?? null,
   validation_run_id: r.validation_run_id ?? null,
   requested_by:
-    typeof r.requested_by === "string" ? JSON.parse(r.requested_by) : r.requested_by,
+    typeof r.requested_by === "string"
+      ? JSON.parse(r.requested_by)
+      : r.requested_by,
   requested_at: new Date(r.requested_at),
   expires_at: new Date(r.expires_at),
   decision: r.decision,
@@ -310,9 +319,15 @@ class LifecycleModuleService extends MedusaService({
       throw bad("subject_type is invalid")
     const subject_id = requireId(input.subject_id, "subject_id")
     const store_id = optionalId(input.store_id, "store_id")
-    const validation_run_id = optionalId(input.validation_run_id, "validation_run_id")
+    const validation_run_id = optionalId(
+      input.validation_run_id,
+      "validation_run_id"
+    )
     const actor = requireActor(input.actor)
-    const hash = requireText(input.evidence_snapshot_hash, "evidence_snapshot_hash")
+    const hash = requireText(
+      input.evidence_snapshot_hash,
+      "evidence_snapshot_hash"
+    )
     const requested_at = new Date()
     const expires_at = new Date(input.expires_at as string)
     if (Number.isNaN(expires_at.getTime()) || expires_at <= requested_at)
@@ -375,10 +390,15 @@ class LifecycleModuleService extends MedusaService({
     )
     if (rows[0]) return toApproval(rows[0])
     const existing = await this.getApproval(id, sharedContext)
-    if (!existing) throw new LifecycleError("not_found", 404, "approval not found")
+    if (!existing)
+      throw new LifecycleError("not_found", 404, "approval not found")
     if (effectiveDecision(existing, now) === "expired")
       throw new LifecycleError("approval_expired", 409, "approval has expired")
-    throw new LifecycleError("approval_already_decided", 409, "approval is already decided")
+    throw new LifecycleError(
+      "approval_already_decided",
+      409,
+      "approval is already decided"
+    )
   }
 
   @InjectManager()
@@ -416,7 +436,9 @@ class LifecycleModuleService extends MedusaService({
     const where: string[] = [`"deleted_at" is null`]
     const params: unknown[] = []
     if (filter.subject_type !== undefined) {
-      if (!(APPROVAL_SUBJECTS as readonly string[]).includes(filter.subject_type))
+      if (
+        !(APPROVAL_SUBJECTS as readonly string[]).includes(filter.subject_type)
+      )
         throw bad("subject_type is invalid")
       where.push(`"subject_type" = ?`)
       params.push(filter.subject_type)
@@ -460,7 +482,11 @@ class LifecycleModuleService extends MedusaService({
     return {
       approvals: rows.map((r) => {
         const a = toApproval(r)
-        return { ...a, stored_decision: a.decision, decision: effectiveDecision(a, now) }
+        return {
+          ...a,
+          stored_decision: a.decision,
+          decision: effectiveDecision(a, now),
+        }
       }),
       count: Number(count),
     }
@@ -477,7 +503,11 @@ class LifecycleModuleService extends MedusaService({
     now: Date = new Date(),
     @MedusaContext() sharedContext: Context = {}
   ): Promise<boolean> {
-    return approvalValid(await this.getApproval(id, sharedContext), current_hash, now)
+    return approvalValid(
+      await this.getApproval(id, sharedContext),
+      current_hash,
+      now
+    )
   }
 }
 

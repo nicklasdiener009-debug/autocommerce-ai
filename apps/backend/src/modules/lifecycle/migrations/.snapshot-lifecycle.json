@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -35,13 +33,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "launch",
-            "publication",
-            "price",
-            "campaign",
-            "policy"
-          ],
+          "enumItems": ["launch", "publication", "price", "campaign", "policy"],
           "mappedType": "enum"
         },
         "subject_id": {
@@ -153,12 +145,7 @@
           "scale": null,
           "default": "'pending'",
           "comment": null,
-          "enumItems": [
-            "pending",
-            "approved",
-            "rejected",
-            "expired"
-          ],
+          "enumItems": ["pending", "approved", "rejected", "expired"],
           "mappedType": "enum"
         },
         "decided_by": {
@@ -306,9 +293,7 @@
         },
         {
           "keyName": "approval_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -446,11 +431,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "system",
-            "admin",
-            "agent"
-          ],
+          "enumItems": ["system", "admin", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -573,9 +554,7 @@
         },
         {
           "keyName": "lifecycle_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

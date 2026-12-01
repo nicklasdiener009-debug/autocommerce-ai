@@ -1,9 +1,5 @@
 import { LifecycleError } from "./errors"
-import {
-  LIFECYCLE_STATES,
-  type Actor,
-  type LifecycleState,
-} from "./rules"
+import { LIFECYCLE_STATES, type Actor, type LifecycleState } from "./rules"
 import type { TransitionInput } from "./service"
 
 /**
@@ -41,9 +37,7 @@ const NOT_NORMALISED = new Set(["quarantined", "failed", "blocked"])
 export function isNormalised(link: BackfillLink): boolean {
   const q = link.quarantine
   const quarantined =
-    q !== null &&
-    q !== undefined &&
-    !(Array.isArray(q) && q.length === 0)
+    q !== null && q !== undefined && !(Array.isArray(q) && q.length === 0)
   return (
     !!link.product_id &&
     !!link.content_hash &&
@@ -120,12 +114,18 @@ export async function runBackfill(
     after = page[page.length - 1].id
     report.links += page.length
     const runIds = [
-      ...new Set(page.map((l) => l.last_run_id).filter((r): r is string => !!r)),
+      ...new Set(
+        page.map((l) => l.last_run_id).filter((r): r is string => !!r)
+      ),
     ]
-    const runs = runIds.length ? await ports.existingRuns(runIds) : new Set<string>()
+    const runs = runIds.length
+      ? await ports.existingRuns(runIds)
+      : new Set<string>()
     const states = await ports.currentStates(page.map((l) => l.id))
     for (const link of page) {
-      const plan = planBackfill(link, states.get(link.id) ?? null, (r) => runs.has(r))
+      const plan = planBackfill(link, states.get(link.id) ?? null, (r) =>
+        runs.has(r)
+      )
       for (const t of plan) {
         try {
           await ports.recordTransition(t)

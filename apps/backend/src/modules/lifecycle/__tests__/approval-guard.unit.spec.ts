@@ -16,13 +16,16 @@ const files = (dir: string): string[] =>
     return /\.(ts|tsx|js)$/.test(n) ? [p] : []
   })
 const rel = (p: string) => relative(SRC, p).split(sep).join("/")
-const SOURCES = files(SRC).map((p) => ({ path: rel(p), text: readFileSync(p, "utf8") }))
+const SOURCES = files(SRC).map((p) => ({
+  path: rel(p),
+  text: readFileSync(p, "utf8"),
+}))
 
 describe("approval control (product-lifecycle.md section 4)", () => {
   it("only the lifecycle service and the admin decision route call decideApproval", () => {
-    const users = SOURCES.filter((f) => /\bdecideApproval\s*\(/.test(f.text)).map(
-      (f) => f.path
-    )
+    const users = SOURCES.filter((f) =>
+      /\bdecideApproval\s*\(/.test(f.text)
+    ).map((f) => f.path)
     expect(users.sort()).toEqual([
       "api/admin/ac/approvals/[id]/decision/route.ts",
       "modules/lifecycle/service.ts",
@@ -34,8 +37,14 @@ describe("approval control (product-lifecycle.md section 4)", () => {
       /^(jobs|subscribers|workflows|scripts|lib)\//.test(f.path)
     )
     for (const f of background) {
-      expect([f.path, f.text.includes("decideApproval")]).toEqual([f.path, false])
-      expect([f.path, /approvals\/\[id\]\/decision/.test(f.text)]).toEqual([f.path, false])
+      expect([f.path, f.text.includes("decideApproval")]).toEqual([
+        f.path,
+        false,
+      ])
+      expect([f.path, /approvals\/\[id\]\/decision/.test(f.text)]).toEqual([
+        f.path,
+        false,
+      ])
     }
   })
 

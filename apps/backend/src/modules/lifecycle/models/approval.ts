@@ -31,9 +31,6 @@ const Approval = model
     note: model.text().nullable(),
     evidence_snapshot_hash: model.text(),
   })
-  .indexes([
-    { on: ["subject_type", "subject_id"] },
-    { on: ["decision"] },
-  ])
+  .indexes([{ on: ["subject_type", "subject_id"] }, { on: ["decision"] }])
 
 export default Approval
