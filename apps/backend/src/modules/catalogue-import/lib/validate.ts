@@ -7,6 +7,8 @@ import {
   MAX_AMOUNT,
   productSchema,
   REMOTE_IMAGE_EXT,
+  supplierProductSchema,
+  type ImportProfile,
   type FeedProduct,
   type FeedSource,
   type RecordError,
@@ -41,6 +43,8 @@ export type ValidatedFeed = {
 export type ValidateOptions = {
   /** Lower-case host names allowed for https images (CATALOGUE_IMAGE_HOSTS). */
   imageHosts: string[]
+  /** `supplier` only from the supplier pipeline (section 10); default `feed`. */
+  profile?: ImportProfile
 }
 
 export function parseImageHosts(value: string | undefined): string[] {
@@ -95,6 +99,8 @@ export function validateFeed(
     })
   }
   const source = env.data.source
+  const supplier = options.profile === "supplier"
+  const schema = supplier ? supplierProductSchema : productSchema
   const valid: ValidProduct[] = []
   const invalid: InvalidProduct[] = []
 
@@ -103,7 +109,7 @@ export function validateFeed(
     const err = (path: string, code: string, message: string) =>
       errors.push({ external_id: item.external_id, path, code, message })
 
-    const res = productSchema.safeParse(item.raw)
+    const res = schema.safeParse(item.raw)
     if (!res.success) {
       for (const issue of res.error.issues.slice(0, 20)) {
         err(issue.path.join("."), schemaCode(issue), issue.message)
@@ -117,6 +123,13 @@ export function validateFeed(
       const e = imageError(url, options.imageHosts)
       if (e) err(`images.${i}`, "invalid_image", e)
     })
+    if (supplier && p.status !== undefined) {
+      err(
+        "status",
+        "unknown_field",
+        "supplier catalogue runs never set a status (publishing stays manual)"
+      )
+    }
     if (p.status === "published" && !p.content["nl-NL"]) {
       err(
         "content.nl-NL",
@@ -202,7 +215,7 @@ export function validateFeed(
       }
       combos.add(combo)
 
-      if (v.prices.length !== 1) {
+      if (v.prices.length !== 1 && !(supplier && v.prices.length === 0)) {
         err(
           `${at}.prices`,
           "invalid_price",

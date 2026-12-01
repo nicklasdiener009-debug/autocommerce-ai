@@ -115,7 +115,7 @@ export function productTranslations(
   return {
     title: c.title,
     subtitle: c.subtitle ?? "",
-    description: c.description,
+    description: c.description ?? "",
   }
 }
 
@@ -129,11 +129,38 @@ function sameTranslation(
   )
 }
 
+export type PlanOptions = {
+  /** Supplier profile (section 10): absent images, category, prices and stock are not managed. */
+  supplier?: boolean
+}
+
+/**
+ * `publish_requires_price` (section 10): a product is published only when
+ * every variant has an EUR selling price, from the feed or already in Medusa.
+ */
+function lacksSellingPrice(
+  p: ValidProduct["product"],
+  existing?: ExistingProduct
+): boolean {
+  return p.variants.some((fv) => {
+    if (fv.prices.length) return false
+    const ev = existing?.variants.find((v) => v.external_id === fv.external_id)
+    return !ev?.prices.some((pr) => pr.currency_code === "eur" && !pr.has_rules)
+  })
+}
+
+const PRICE_WARNING = {
+  code: "publish_requires_price",
+  message:
+    "stays draft: every variant needs an EUR selling price set by an operator",
+}
+
 export function planProduct(
   sourceId: string,
   vp: ValidProduct,
   state: CatalogueState,
-  flags: PlanFlags
+  flags: PlanFlags,
+  opts: PlanOptions = {}
 ): PlanRecord {
   const p = vp.product
   const rec: PlanRecord = {
@@ -171,6 +198,10 @@ export function planProduct(
       })
     }
     rec.target_status = wantsPublish && flags.publish ? "published" : "draft"
+    if (rec.target_status === "published" && lacksSellingPrice(p)) {
+      rec.target_status = "draft"
+      rec.warnings.push(PRICE_WARNING)
+    }
     if (wantsPublish && !flags.publish) {
       rec.warnings.push({
         code: "publish_skipped",
@@ -224,14 +255,18 @@ export function planProduct(
     c({ field: "subtitle", old: existing.subtitle, new: base.subtitle ?? null })
   if (norm(existing.description) !== norm(base.description))
     c({ field: "description", new: "changed" })
+  const imagesManaged = !(opts.supplier && p.images.length === 0)
   if (
-    existing.images.join("|") !== p.images.join("|") ||
-    existing.thumbnail !== p.images[0]
+    imagesManaged &&
+    (existing.images.join("|") !== p.images.join("|") ||
+      existing.thumbnail !== p.images[0])
   ) {
     c({ field: "images", old: existing.images, new: p.images })
   }
   const wantCats = p.category ? [p.category] : []
+  const categoryManaged = !(opts.supplier && !p.category)
   if (
+    categoryManaged &&
     existing.category_handles.slice().sort().join("|") !== wantCats.join("|")
   ) {
     c({ field: "category", old: existing.category_handles, new: wantCats })
@@ -244,7 +279,9 @@ export function planProduct(
     (existing.metadata?.ac_import as any)?.pending_publish === true
   rec.target_status = haveStatus
   if (wantsPublish && haveStatus !== "published") {
-    if (flags.publish) {
+    if (flags.publish && lacksSellingPrice(p, existing)) {
+      rec.warnings.push(PRICE_WARNING)
+    } else if (flags.publish) {
       rec.target_status = "published"
       // Finishing a publish this import started (a run that failed before its
       // last step) is a repair, not a new decision.
@@ -288,7 +325,9 @@ export function planProduct(
         translationKey("product_option", o.id, locale)
       )
       const want = { title: fo.title[locale] }
-      if (!have)
+      if (want.title === undefined) {
+        // Supplier profile: no Dutch label supplied, nothing to translate.
+      } else if (!have)
         c({
           field: `option_translation.${locale}`,
           target: o.title,
@@ -308,6 +347,7 @@ export function planProduct(
           translationKey("product_option_value", v.id, locale)
         )
         const wv = { value: fv[locale] }
+        if (wv.value === undefined) continue
         if (!hv)
           c({
             field: `option_value_translation.${locale}`,
@@ -377,8 +417,12 @@ export function planProduct(
     const eur = ev.prices.find(
       (pr) => pr.currency_code === "eur" && !pr.has_rules
     )
-    const wantAmount = normAmount(fv.prices[0].amount)
-    if (!eur || normAmount(eur.amount) !== wantAmount) {
+    // No feed price (supplier profile): the selling price is not managed.
+    const wantAmount = fv.prices.length ? normAmount(fv.prices[0].amount) : null
+    if (
+      wantAmount !== null &&
+      (!eur || normAmount(eur.amount) !== wantAmount)
+    ) {
       if (ev.prices.some((pr) => pr !== eur)) {
         // Prices in other currencies or with rules are protected (section 5).
         conflict(
@@ -394,7 +438,7 @@ export function planProduct(
         new: wantAmount,
       })
     }
-    if (ev.stocked_quantity !== fv.stock) {
+    if (fv.stock !== undefined && ev.stocked_quantity !== fv.stock) {
       c({
         field: "variant.stock",
         target,
@@ -408,6 +452,7 @@ export function planProduct(
         translationKey("product_variant", ev.id, locale)
       )
       const want = { title: fv.title[locale] }
+      if (want.title === undefined) continue
       if (!have)
         c({
           field: `variant.translation.${locale}`,

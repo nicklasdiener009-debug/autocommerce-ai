@@ -1,6 +1,6 @@
 # Catalogue import: contract (PROMPT-003 workstream B)
 
-Status: authoritative (CEO approved 2026-11-27 with three additions, folded in as v1.1)
+Status: authoritative (CEO approved 2026-11-27 with three additions, folded in as v1.1; v1.4 supplier profile per supplier-pipeline.md 7.2, pending CEO review on the AG-004-04 PR)
 Owner: CEO
 
 The contract for the first controlled catalogue ingestion workflow (checklist P1-01, B1-01..B8-01). It builds on the catalogue contract in [first-shopping-journey.md](first-shopping-journey.md) section 3 and changes none of its rules. A workstream that finds this contract wrong stops and records why; the CEO changes this file.
@@ -155,8 +155,30 @@ The report holds catalogue data and operator flags only: no customer data, no se
 Unit (pure): CSV parser (quotes, newlines in quotes, BOM, malformed), CSV to canonical mapping, validation codes (missing fields, invalid price, invalid currency, invalid variants, duplicate external ids and SKUs, image allow-list), planner actions and confirmation rules, report CSV neutralisation.
 Integration (real Postgres and Redis): concurrent applies of one source (one runs, the other gets `import_in_progress`, no duplicates), apply re-plans from fresh state, first import, repeated import is a no-op, updated import (stock only, then significant with and without confirmation), publish flag, conflict with a seed product, partial failure and recovery by re-running, admin routes answer 401 without authentication and with a publishable store key, no import route exists under `/store`, seed and storefront catalogue unaffected.
 
+## 10. Supplier profile (v1.4)
+Supplier catalogue runs (PROMPT-004, [supplier-pipeline.md](supplier-pipeline.md) section 7.2) reuse this importer through `runImport` with `profile: "supplier"`. The default profile `feed` (operator feeds, CLI and admin routes) is unchanged; no route or CLI option selects the supplier profile. Supplier records reach it only through the mapping layer (`src/lib/supplier/mapping/`, `SupplierCatalogueSync`), which turns validated canonical records into `autocommerce.catalogue.v1` products.
+
+| Rule | Feed profile | Supplier profile |
+|---|---|---|
+| Variant prices | exactly one EUR price | 0 or 1 EUR price; none means the variant is created without a price set entry |
+| Variant stock | required | optional; a new variant gets a level of 0 at the import location, later stock comes only from stock sync (supplier-pipeline.md section 8) |
+| Images, description, `nl-NL` labels | required as in section 3 | optional |
+| `status` | `draft` or `published` | refused (`unknown_field`); the run is forced to `publish: false` |
+| Absent prices, stock, images, category, Dutch labels on update | proposed as changes (section 6) | not managed: whatever an operator set stays |
+| SKU, content, option changes | confirmation rules of section 6 | the same rules |
+
+Further rules:
+- **`publish_requires_price`** (planner, every profile): a product is published only when every variant has an EUR selling price, either in the feed or already in Medusa. Otherwise it stays (or is created) `draft` with the warning `publish_requires_price`. Supplier cost never becomes a selling price: the mapping layer never writes `prices`. Known limit: publishing by hand in the Medusa admin is not checked by this rule.
+- **`missing_base_locale`**: canonical validation quarantines a supplier record without `de-DE` content before the importer sees it. The importer itself still requires `de-DE` content in both profiles. No machine translation.
+- **Run linkage**: `ImportRequest.sync_run_id` stores the supplier sync run ID (`ssrun_…`) in the report (`profile`, `sync_run_id`); the supplier link row stores the catalogue import run ID (`last_catalogue_import_run_id`). Large batches run in chunks (500 products, 4,000 variants or 4 MB), each its own catalogue import run, all listed in the sync result.
+- **Mapping decisions** (`toFeedProduct`): external IDs and options map one to one; a variant without a supplier SKU gets the derived SKU `<supplier_id>-<external_variant_id>` (`:` becomes `_`; a hashed form when longer than 64 characters) and the warning `sku_derived`; variants that name no options get the one technical option `Variante` / `Variant`; `category_ref` maps only when it equals one of the supplier's configured category handles, otherwise warning `category_unmapped`; more than 50 variants is refused.
+- **Identity and links** (module `supplier_catalogue`): links are written only on apply and only for `applied` or `no_change` records; a variant ID already linked to another product of the same supplier is quarantined `duplicate_external_id`; a GTIN change on a linked variant needs `confirm_updates`; the same GTIN or brand + MPN across suppliers only proposes a match candidate, nothing is merged. Supplier attributes are kept on the link row (duplicates kept with their originals), not written to Medusa products.
+
+Tests: `src/modules/catalogue-import/__tests__/supplier-profile.unit.spec.ts`, `src/lib/supplier/mapping/__tests__/mapping.unit.spec.ts`, `integration-tests/http/supplier-catalogue.spec.ts`.
+
 ## Change log
 - 2026-11-27 AG-003-02: draft for CEO review.
 - 2026-11-27 AG-003-02: v1.1 after CEO review: per-source apply lock, fresh re-plan on apply, auth tests; `update_minor` replaces `update_stock`; protected-price conflict; plain-word CLI options.
 - 2026-11-27 AG-003-02: v1.2: admin routes wired to the shared rate limiter (AG-003-04), 429 test, `.env.example` variables.
 - 2026-11-27 AG-003-02: v1.3 after code review AG-003-06: publish as the last step (AG7-02), missing status keeps the current one (AG7-04), lock renewal per product and `lock_unavailable` / `lock_lost` (AG7-06).
+- 2026-12-01 AG-004-04: v1.4 supplier profile (section 10): optional prices, stock, images, description and Dutch labels for supplier runs; `publish_requires_price` for every profile; `missing_base_locale` at canonical validation; run linkage (`profile`, `sync_run_id`); feed profile unchanged.

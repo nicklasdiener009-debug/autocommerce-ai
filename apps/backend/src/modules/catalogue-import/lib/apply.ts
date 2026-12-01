@@ -35,9 +35,15 @@ export type ApplyContext = {
   targets: ImportTargets
   /** category handle -> id */
   categoryIds: Map<string, string>
+  /** Supplier profile (section 10): absent images, category, prices and stock are not managed. */
+  supplier?: boolean
 }
 
-const amount = (v: FeedVariant) => Number(v.prices[0].amount)
+/** The EUR selling price a feed variant sets; none in the supplier profile without a price. */
+const eurPrices = (v: FeedVariant) =>
+  v.prices.length
+    ? [{ currency_code: "eur", amount: Number(v.prices[0].amount) }]
+    : []
 const variantMetadata = (
   v: FeedVariant,
   existing: Record<string, unknown> = {}
@@ -118,7 +124,7 @@ export async function applyCreate(
             allow_backorder: false,
             metadata: variantMetadata(v),
             options: v.options,
-            prices: [{ currency_code: "eur", amount: amount(v) }],
+            prices: eurPrices(v),
           })),
         },
       ],
@@ -210,9 +216,19 @@ export async function applyUpdate(
               rec.target_status === "published" && !publishAtEnd
                 ? ProductStatus.PUBLISHED
                 : ProductStatus.DRAFT,
-            thumbnail: p.images[0],
-            images: p.images.map((url) => ({ url })),
-            category_ids: p.category ? [ctx.categoryIds.get(p.category)!] : [],
+            ...(ctx.supplier && !p.images.length
+              ? {}
+              : {
+                  thumbnail: p.images[0],
+                  images: p.images.map((url) => ({ url })),
+                }),
+            ...(ctx.supplier && !p.category
+              ? {}
+              : {
+                  category_ids: p.category
+                    ? [ctx.categoryIds.get(p.category)!]
+                    : [],
+                }),
           },
         ],
       },
@@ -235,7 +251,7 @@ export async function applyUpdate(
         allow_backorder: false,
         metadata: variantMetadata(fv),
         options: fv.options,
-        prices: [{ currency_code: "eur", amount: amount(fv) }],
+        prices: eurPrices(fv),
       })
       continue
     }
@@ -253,13 +269,17 @@ export async function applyUpdate(
       sku: fv.sku,
       title: fv.title[BASE_LOCALE],
       metadata: variantMetadata(fv, ev.metadata),
-      prices: [
-        {
-          ...(eur ? { id: eur.id } : {}),
-          currency_code: "eur",
-          amount: amount(fv),
-        },
-      ],
+      ...(fv.prices.length
+        ? {
+            prices: [
+              {
+                ...(eur ? { id: eur.id } : {}),
+                currency_code: "eur",
+                amount: Number(fv.prices[0].amount),
+              },
+            ],
+          }
+        : {}),
     })
   }
   if (updates.length) {
@@ -297,7 +317,7 @@ export async function syncStock(
     stockBySku.has(v.sku)
       ? (v.inventory_items ?? []).map((i: any) => ({
           item: i.inventory_item_id as string,
-          qty: stockBySku.get(v.sku)!,
+          qty: stockBySku.get(v.sku) as number | undefined,
         }))
       : []
   )
@@ -312,9 +332,13 @@ export async function syncStock(
   const have = new Map(
     levels.map((l) => [l.inventory_item_id, Number(l.stocked_quantity)])
   )
-  const create = items.filter((i) => !have.has(i.item))
+  // A variant without feed stock (supplier profile) gets level 0 once and is
+  // never updated here: stock belongs to the stock domain, never "unlimited".
+  const create = items
+    .filter((i) => !have.has(i.item))
+    .map((i) => ({ item: i.item, qty: i.qty ?? 0 }))
   const update = items.filter(
-    (i) => have.has(i.item) && have.get(i.item) !== i.qty
+    (i) => i.qty !== undefined && have.has(i.item) && have.get(i.item) !== i.qty
   )
   if (create.length) {
     await createInventoryLevelsWorkflow(ctx.container).run({
@@ -379,31 +403,32 @@ export async function syncTranslations(
       })
     for (const v of product.variants ?? []) {
       const fv = p.variants.find((x) => x.sku === v.sku)
-      if (fv)
+      if (fv && fv.title[locale] !== undefined)
         wanted.push({
           reference: "product_variant",
           reference_id: v.id,
           locale_code: locale,
-          translations: { title: fv.title[locale] },
+          translations: { title: fv.title[locale]! },
         })
     }
     for (const o of product.options ?? []) {
       const fo = p.options.find((x) => x.title[BASE_LOCALE] === o.title)
       if (!fo) continue
-      wanted.push({
-        reference: "product_option",
-        reference_id: o.id,
-        locale_code: locale,
-        translations: { title: fo.title[locale] },
-      })
+      if (fo.title[locale] !== undefined)
+        wanted.push({
+          reference: "product_option",
+          reference_id: o.id,
+          locale_code: locale,
+          translations: { title: fo.title[locale]! },
+        })
       for (const val of o.values ?? []) {
         const fv = fo.values.find((x) => x[BASE_LOCALE] === val.value)
-        if (fv)
+        if (fv && fv[locale] !== undefined)
           wanted.push({
             reference: "product_option_value",
             reference_id: val.id,
             locale_code: locale,
-            translations: { value: fv[locale] },
+            translations: { value: fv[locale]! },
           })
       }
     }
