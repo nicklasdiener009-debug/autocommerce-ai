@@ -206,7 +206,6 @@ medusaIntegrationTestRunner({
       admin = { headers: { authorization: `Bearer ${token}` } }
 
       const supplier = acmeTestSupplier(server.baseUrl, {
-        feed: { kind: "https", url: "https://feeds.example.test/acme.json" },
         categories: ["test-category"],
       })
       const createInput: Record<string, unknown> = { ...supplier }
