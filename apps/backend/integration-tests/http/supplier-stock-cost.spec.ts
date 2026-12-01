@@ -45,6 +45,8 @@ function supplierFeed() {
   )
   f.source.id = SOURCE
   for (const p of f.products) {
+    // Supplier catalogue runs never set a status (publishing stays manual).
+    delete p.status
     p.external_id = `${SUP}-${p.external_id}`
     for (const v of p.variants) {
       v.external_id = `${SUP}-${v.external_id}`
@@ -203,6 +205,8 @@ medusaIntegrationTestRunner({
         content: JSON.stringify(feed),
         format: "json",
         apply: true,
+        // The reserved `sup-` namespace is only open to the supplier profile (M4).
+        profile: "supplier",
       })
       expect(report.status).toBe("completed")
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
