@@ -238,6 +238,7 @@ medusaIntegrationTestRunner({
       // The service itself refuses non-user contexts too.
       for (const ctx of [
         { actor_type: "api-key", actor_id: "apk_1" },
+        { actor_type: "user", actor_id: "invalid.actor" },
         { actor_type: "user" },
         undefined,
       ])
@@ -274,6 +275,13 @@ medusaIntegrationTestRunner({
       expect(await svc.isApprovalValid(a.id, launchBinding, "hash-1")).toBe(
         true
       )
+      expect(
+        await svc.isApprovalValid(
+          a.id,
+          { ...launchBinding, store_id: "store_specific" },
+          "hash-1"
+        )
+      ).toBe(false)
       // Hash mismatch and expiry are checked on read.
       expect(await svc.isApprovalValid(a.id, launchBinding, "hash-2")).toBe(
         false
@@ -315,7 +323,9 @@ medusaIntegrationTestRunner({
       }
       expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(false)
       const wrongSubject = { ...binding, subject_id: "price_other" }
+      const wrongSubjectType = { ...binding, subject_type: "policy" as const }
       const wrongStore = { ...binding, store_id: "store_2" }
+      const missingStore = { ...binding, store_id: null }
       await api.post(
         `/admin/ac/approvals/${a.id}/decision`,
         { decision: "approved" },
@@ -325,17 +335,36 @@ medusaIntegrationTestRunner({
       expect(await svc.isApprovalValid(a.id, wrongSubject, "price-hash")).toBe(
         false
       )
+      expect(
+        await svc.isApprovalValid(a.id, wrongSubjectType, "price-hash")
+      ).toBe(false)
       expect(await svc.isApprovalValid(a.id, wrongStore, "price-hash")).toBe(
+        false
+      )
+      expect(await svc.isApprovalValid(a.id, missingStore, "price-hash")).toBe(
         false
       )
       expect(await svc.isApprovalValid(a.id, binding, "stale-hash")).toBe(false)
 
       const failedWrite = await errCode(
-        svc.consumeApproval(a.id, binding, "price-hash", async () => {
+        svc.consumeApproval(a.id, binding, "price-hash", async (tx) => {
+          await tx.execute(
+            `insert into "lifecycle_event" ("id", "link_id", "product_id", "store_id", "from", "to", "at", "actor_type", "actor_id", "evidence_ref", "rule_version")
+             values (?, ?, null, null, null, 1, ?, 'system', ?, ?, ?)`,
+            [
+              "lcevt_rollback",
+              "splink_consume_rollback",
+              new Date(),
+              "test",
+              "test",
+              "v1",
+            ]
+          )
           throw new Error("guarded write failed")
         })
       )
       expect(failedWrite).toContain("guarded write failed")
+      expect(await svc.listEvents("splink_consume_rollback")).toEqual([])
       expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(true)
 
       expect(
@@ -350,6 +379,54 @@ medusaIntegrationTestRunner({
           svc.consumeApproval(a.id, binding, "price-hash", async () => "again")
         )
       ).toBe("409 approval_invalid")
+    })
+
+    it("consumes price and publication approvals once under concurrent consumers", async () => {
+      for (const subject_type of ["price", "publication"] as const) {
+        const subject_id = `one_shot_${subject_type}`
+        const a = await svc.requestApproval({
+          subject_type,
+          subject_id,
+          actor: SYSTEM,
+          expires_at: future(),
+          evidence_snapshot_hash: `hash_${subject_type}`,
+        })
+        await api.post(
+          `/admin/ac/approvals/${a.id}/decision`,
+          { decision: "approved" },
+          { ...ok, ...admin }
+        )
+        const binding = { subject_type, subject_id, store_id: null }
+        let effects = 0
+        const outcomes = await Promise.all(
+          Array.from({ length: 2 }, async () => {
+            try {
+              await svc.consumeApproval(
+                a.id,
+                binding,
+                `hash_${subject_type}`,
+                async () => {
+                  effects += 1
+                  await new Promise((resolve) => setTimeout(resolve, 20))
+                  return "written"
+                }
+              )
+              return "written"
+            } catch (error) {
+              return error instanceof LifecycleError
+                ? error.code
+                : String(error)
+            }
+          })
+        )
+        expect(
+          outcomes.filter((outcome) => outcome === "written")
+        ).toHaveLength(1)
+        expect(effects).toBe(1)
+        expect(
+          await svc.isApprovalValid(a.id, binding, `hash_${subject_type}`)
+        ).toBe(false)
+      }
     })
 
     it("validates decision bodies and query strictly (400) and answers 404 for unknown IDs", async () => {
@@ -378,6 +455,30 @@ medusaIntegrationTestRunner({
           r.status,
           r.data.code,
         ]).toEqual([JSON.stringify(body).slice(0, 40), 400, "invalid_request"])
+      }
+      const piiErrorLog = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {})
+      try {
+        for (const note of [
+          "Jane Doe",
+          "Reviewed by Jane Doe",
+          "123 Main Street",
+        ]) {
+          const response = await api.post(
+            `/admin/ac/approvals/${a.id}/decision`,
+            { decision: "approved", note },
+            { ...ok, ...admin }
+          )
+          expect([response.status, response.data.code]).toEqual([
+            400,
+            "invalid_request",
+          ])
+          expect(JSON.stringify(response.data)).not.toContain(note)
+          expect(JSON.stringify(piiErrorLog.mock.calls)).not.toContain(note)
+        }
+      } finally {
+        piiErrorLog.mockRestore()
       }
       const unknown = await api.post(
         "/admin/ac/approvals/appr_missing/decision",

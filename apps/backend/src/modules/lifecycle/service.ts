@@ -16,6 +16,8 @@ import {
   checkTransition,
   effectiveDecision,
   isLifecycleState,
+  approvalExpiryAllowed,
+  noteContainsPersonalData,
   type Actor,
   type ApprovalBinding,
   type ApprovalDecision,
@@ -97,7 +99,6 @@ export type AuthContextLike =
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const TEXT_MAX = 256
 const NOTE_MAX = 1000
-const MAX_APPROVAL_AGE_MS = 30 * 24 * 60 * 60 * 1000
 const ONE_SHOT_SUBJECTS = new Set<ApprovalSubject>(["price", "publication"])
 
 const bad = (message: string) =>
@@ -121,27 +122,6 @@ function requireText(v: unknown, name: string): string {
     throw bad(`${name} is invalid`)
   return v
 }
-function containsPersonalData(note: string): boolean {
-  const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
-  const phone = /(?:\+?\d[\d\s().-]*\d)/g
-  const hasPhone = [...note.matchAll(phone)].some(
-    (match) => (match[0].match(/\d/g) ?? []).length >= 8
-  )
-  const addressParts = [
-    "\\b\\d{1,6}\\s+[\\p{L}0-9.'-]+",
-    "(?:\\s+[\\p{L}0-9.'-]+){0,4}",
-    "\\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\\b",
-  ]
-  const address = new RegExp(addressParts.join(""), "iu")
-  const labeledPersonalData = /\b(?:name|email|phone|address)\s*[:=]/i
-  return (
-    email.test(note) ||
-    hasPhone ||
-    address.test(note) ||
-    labeledPersonalData.test(note)
-  )
-}
-
 function requireActor(v: unknown): Actor {
   const a = v as Actor | undefined
   if (
@@ -364,11 +344,7 @@ class LifecycleModuleService extends MedusaService({
     )
     const requested_at = new Date()
     const expires_at = new Date(input.expires_at as string)
-    if (
-      Number.isNaN(expires_at.getTime()) ||
-      expires_at <= requested_at ||
-      expires_at.getTime() - requested_at.getTime() > MAX_APPROVAL_AGE_MS
-    )
+    if (!approvalExpiryAllowed(expires_at, requested_at))
       throw bad(
         "expires_at must be in the future and no more than 30 days away"
       )
@@ -436,7 +412,7 @@ class LifecycleModuleService extends MedusaService({
       note !== null &&
       (typeof note !== "string" ||
         note.length > NOTE_MAX ||
-        containsPersonalData(note))
+        noteContainsPersonalData(note))
     )
       throw bad("note is invalid or contains personal data")
     const sql = sharedContext.manager as unknown as Sql

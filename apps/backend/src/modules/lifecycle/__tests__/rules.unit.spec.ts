@@ -3,6 +3,9 @@ import { LifecycleError } from "../errors"
 import {
   MAX_STATE,
   approvalValid,
+  approvalExpiryAllowed,
+  MAX_APPROVAL_DURATION_MS,
+  noteContainsPersonalData,
   type ApprovalBinding,
   checkTransition,
   effectiveDecision,
@@ -185,11 +188,49 @@ describe("approval expiry and hash (section 4)", () => {
       approvalValid(approval, { ...binding, subject_id: "sku_2" }, "h1", now)
     ).toBe(false)
     expect(
+      approvalValid(approval, { ...binding, subject_type: "policy" }, "h1", now)
+    ).toBe(false)
+    expect(
       approvalValid(approval, { ...binding, store_id: null }, "h1", now)
     ).toBe(false)
+    const noStoreApproval = { ...approval, store_id: null }
+    expect(
+      approvalValid(noStoreApproval, { ...binding, store_id: null }, "h1", now)
+    ).toBe(true)
+    expect(approvalValid(noStoreApproval, binding, "h1", now)).toBe(false)
     expect(
       approvalValid({ ...approval, consumed_at: now }, binding, "h1", now)
     ).toBe(false)
+  })
+
+  it("accepts approvals expiring at or just under 30 days, but not after", () => {
+    const exactlyThirtyDays = new Date(now.getTime() + MAX_APPROVAL_DURATION_MS)
+    const justUnderThirtyDays = new Date(
+      now.getTime() + MAX_APPROVAL_DURATION_MS - 1
+    )
+    const justOverThirtyDays = new Date(
+      now.getTime() + MAX_APPROVAL_DURATION_MS + 1
+    )
+    expect(approvalExpiryAllowed(exactlyThirtyDays, now)).toBe(true)
+    expect(approvalExpiryAllowed(justUnderThirtyDays, now)).toBe(true)
+    expect(approvalExpiryAllowed(justOverThirtyDays, now)).toBe(false)
+    expect(approvalExpiryAllowed(now, now)).toBe(false)
+    expect(approvalExpiryAllowed(new Date(Number.NaN), now)).toBe(false)
+  })
+
+  it("rejects personal names, street addresses and direct identifiers in notes", () => {
+    for (const note of [
+      "Jane Doe",
+      "Reviewed by Jane Doe",
+      "123 Main Street",
+      "Contact: jane@example.test",
+      "Phone: +1 (555) 123-4567",
+      "address: 42 Example Road",
+    ])
+      expect(noteContainsPersonalData(note)).toBe(true)
+
+    for (const note of ["looks right", "Approved after review"])
+      expect(noteContainsPersonalData(note)).toBe(false)
   })
 
   it("property: valid implies approved, unexpired and hash match", () => {

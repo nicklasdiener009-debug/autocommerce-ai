@@ -99,6 +99,46 @@ export type ApprovalRow = ApprovalBinding & {
   consumed_at?: Date | string | null
 }
 
+export const MAX_APPROVAL_DURATION_MS = 30 * 24 * 60 * 60 * 1000
+
+export function approvalExpiryAllowed(
+  expiresAt: Date,
+  requestedAt: Date
+): boolean {
+  const expires = expiresAt.getTime()
+  const requested = requestedAt.getTime()
+  return (
+    Number.isFinite(expires) &&
+    Number.isFinite(requested) &&
+    expires > requested &&
+    expires - requested <= MAX_APPROVAL_DURATION_MS
+  )
+}
+
+export function noteContainsPersonalData(note: string): boolean {
+  const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
+  const phone = /(?:\+?\d[\d\s().-]*\d)/g
+  const hasPhone = [...note.matchAll(phone)].some(
+    (match) => (match[0].match(/\d/g) ?? []).length >= 8
+  )
+  const addressParts = [
+    "\\b\\d{1,6}\\s+[\\p{L}0-9.'-]+",
+    "(?:\\s+[\\p{L}0-9.'-]+){0,4}",
+    "\\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\\b",
+  ]
+  const address = new RegExp(addressParts.join(""), "iu")
+  const personName =
+    /\b\p{Lu}\p{Ll}{1,}(?:[-'’]\p{Lu}?\p{Ll}{1,})*\s+\p{Lu}\p{Ll}{1,}(?:[-'’]\p{Lu}?\p{Ll}{1,})*\b/u
+  const labeledPersonalData = /\b(?:name|email|phone|address)\s*[:=]/i
+  return (
+    email.test(note) ||
+    hasPhone ||
+    address.test(note) ||
+    personName.test(note) ||
+    labeledPersonalData.test(note)
+  )
+}
+
 const time = (d: Date | string) => new Date(d).getTime()
 
 /**
