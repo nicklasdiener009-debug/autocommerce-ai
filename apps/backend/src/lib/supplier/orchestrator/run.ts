@@ -265,7 +265,8 @@ async function gate(deps: OrchestratorDeps, req: SyncRequest) {
       409
     )
   }
-  const isUpload = supplier.feed.kind === "upload"
+  const isUpload =
+    supplier.integration_type !== "rest_api" && supplier.feed.kind === "upload"
   if (isUpload && !req.upload) {
     throw new SyncRequestError(
       "upload_required",
