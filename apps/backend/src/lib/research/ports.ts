@@ -138,14 +138,6 @@ export interface LifecyclePort {
   }): Promise<unknown>
 }
 
-export class LifecycleNotWiredError extends Error {
-  readonly code = "lifecycle_not_wired"
-  constructor() {
-    super("the lifecycle module is not available")
-    this.name = "LifecycleNotWiredError"
-  }
-}
-
 export type ResearchDeps = {
   store: ResearchStore
   source: ResearchSource

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { asValue } from "@medusajs/framework/awilix"
 import {
   ContainerRegistrationKeys,
   generateJwtToken,
@@ -17,17 +16,15 @@ import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import { SUPPLIER_SYNC_MODULE } from "../../src/modules/supplier-sync"
 import { PRODUCT_RESEARCH_MODULE } from "../../src/modules/product-research"
-import { RESEARCH_LIFECYCLE_PORT } from "../../src/lib/research/medusa"
-import { FakeLifecycle } from "../../src/lib/research/__tests__/fakes"
+import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
 import researchGenerate from "../../src/scripts/research-generate"
 
 /**
  * Research admin API and the PROMPT-005 lifecycle test (product-lifecycle.md
  * sections 5.2 and 9): real Postgres, Redis, Medusa and PROMPT-004 modules,
- * supplier products imported under the reserved `sup-<id>` source. The
- * shared `lifecycle` module (AG-005-01) is not merged yet: a stand-in with
- * the same gate rules is registered under RESEARCH_LIFECYCLE_PORT, states
- * 1-2 set as its back-fill would set them. Synthetic data only.
+ * supplier products imported under the reserved `sup-<id>` source, and the
+ * real shared `lifecycle` module (AG-005-01) enforcing the gates; states 1-2
+ * are written as its back-fill would write them. Synthetic data only.
  */
 
 applyTestEnv()
@@ -94,7 +91,26 @@ medusaIntegrationTestRunner({
     let apiKey: { headers: Record<string, string> }
     let userId = ""
     const ok = { validateStatus: () => true }
-    const lifecycle = new FakeLifecycle()
+    // The real lifecycle module (gates, append-only events).
+    const lifecycle = {
+      svc: () => container.resolve(LIFECYCLE_MODULE) as any,
+      recordTransition(i: Record<string, unknown>) {
+        return this.svc().recordTransition(i)
+      },
+      state(linkId: string): Promise<number | null> {
+        return this.svc().currentState(linkId)
+      },
+      /** Every event of the test's links, oldest first. */
+      async events(): Promise<any[]> {
+        const all = (
+          await Promise.all(linkIds.map((id) => this.svc().listEvents(id)))
+        ).flat()
+        return all.sort(
+          (a: any, b: any) =>
+            a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1)
+        )
+      },
+    }
     /** product external id → {product_id, variants: [{ext, id}]} */
     const products: {
       product_id: string
@@ -363,17 +379,7 @@ medusaIntegrationTestRunner({
       ).toBe(404)
     })
 
-    it("answers 503 while the lifecycle module is not wired", async () => {
-      const r = await post("/candidates/generate", {})
-      expect(r.status).toBe(503)
-      expect(r.data).toEqual({
-        code: "lifecycle_not_wired",
-        message: expect.any(String),
-      })
-    })
-
     it("rejects invalid bodies and queries with 400 and unknown IDs with 404", async () => {
-      container.register(RESEARCH_LIFECYCLE_PORT, asValue(lifecycle))
       const cases: [string, string, unknown][] = [
         ["post", "/candidates/generate", { all: true }],
         ["post", "/candidates/score", { candidate_ids: [] }],
@@ -441,8 +447,8 @@ medusaIntegrationTestRunner({
       const root = cands.find((c: any) => !c.duplicate_of)
       const dup = cands.find((c: any) => c.duplicate_of)
       expect(dup.duplicate_of).toBe(root.id)
-      expect(lifecycle.state.get(linkIds[0])).toBe(3)
-      expect(lifecycle.state.get(linkIds[2])).toBe(2)
+      expect(await lifecycle.state(linkIds[0])).toBe(3)
+      expect(await lifecycle.state(linkIds[2])).toBe(2)
 
       // Scoring by an admin user.
       const scored = await post("/candidates/score", {})
@@ -463,16 +469,17 @@ medusaIntegrationTestRunner({
           codes: ["duplicate_of_better_candidate"],
         },
       ])
-      expect(lifecycle.state.get(root.link_id)).toBe(4)
-      expect(lifecycle.state.get(dup.link_id)).toBe(3)
-      const ev = lifecycle.events.find(
+      expect(await lifecycle.state(root.link_id)).toBe(4)
+      expect(await lifecycle.state(dup.link_id)).toBe(3)
+      const ev = (await lifecycle.events()).find(
         (e) => e.link_id === root.link_id && e.to === 4
       )!
       expect(ev).toMatchObject({
         from: 3,
         evidence_ref: scored.data.scored[0].score_id,
         rule_version: "research-v1",
-        actor: { actor_type: "admin", actor_id: userId },
+        actor_type: "admin",
+        actor_id: userId,
       })
 
       // Real Medusa price 9.95 EUR (store prices include VAT) vs cost 5.00 EUR incl. VAT.
@@ -537,12 +544,12 @@ medusaIntegrationTestRunner({
         evidence: "assumed",
       })
       // A known Medusa price is not overridden by the assumption: same score, no new transition.
-      const n = lifecycle.events.length
+      const n = (await lifecycle.events()).length
       const rescored = await post("/candidates/score", {
         candidate_ids: [root.id],
       })
       expect(rescored.data.scored[0].total).toBe(scored.data.scored[0].total)
-      expect(lifecycle.events.length).toBe(n)
+      expect((await lifecycle.events()).length).toBe(n)
 
       // An API-key actor may run scoring; it is recorded as an agent, never as a user.
       const byKey = await post(
@@ -571,7 +578,7 @@ medusaIntegrationTestRunner({
         change_bp: "8000",
         pending: { currency: "EUR", amount_minor: "900" },
       })
-      const m = lifecycle.events.length
+      const m = (await lifecycle.events()).length
       const alerted = await post("/candidates/score", {
         candidate_ids: [root.id],
       })
@@ -581,7 +588,9 @@ medusaIntegrationTestRunner({
         { candidate_id: root.id, from: 3, to: 4 },
       ])
       expect(
-        lifecycle.events.slice(m).map((e) => [e.from, e.to, e.evidence_ref])
+        (await lifecycle.events())
+          .slice(m)
+          .map((e) => [e.from, e.to, e.evidence_ref])
       ).toEqual([
         [4, 3, newScore],
         [3, 4, newScore],
@@ -597,7 +606,7 @@ medusaIntegrationTestRunner({
       ).toBe("500")
       const same = await post("/candidates/score", { candidate_ids: [root.id] })
       expect(same.data.transitions).toEqual([])
-      expect(lifecycle.events.length).toBe(m + 2)
+      expect((await lifecycle.events()).length).toBe(m + 2)
 
       // Report: stored JSON plus a rendering with evidence classes.
       const rep = await post("/reports", {})

@@ -2,10 +2,9 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { containerResearchDeps } from "../../../../lib/research/medusa"
-import {
-  LifecycleNotWiredError,
-  type LifecycleActor,
-  type ResearchDeps,
+import type {
+  LifecycleActor,
+  ResearchDeps,
 } from "../../../../lib/research/ports"
 import { ResearchRulesError } from "../../../../lib/research/rules"
 import { MAX_IDS, ResearchError } from "../../../../lib/research/run"
@@ -109,13 +108,6 @@ export function intQuery(v: unknown, def: number, min: number, max: number) {
 export function sendError(res: MedusaResponse, e: unknown) {
   if (e instanceof ResearchError) {
     res.status(e.status).json({ code: e.code, message: e.message })
-    return
-  }
-  if (e instanceof LifecycleNotWiredError) {
-    res.status(503).json({
-      code: e.code,
-      message: "the lifecycle module is not available yet",
-    })
     return
   }
   if (e instanceof ResearchRulesError) {

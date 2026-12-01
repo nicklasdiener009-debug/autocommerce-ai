@@ -12,7 +12,10 @@ import {
   type RawRef,
 } from "./inputs"
 import {
-  LifecycleNotWiredError,
+  LIFECYCLE_MODULE,
+  type LifecycleModuleService,
+} from "../../modules/lifecycle"
+import {
   type AssumptionRow,
   type CandidateFacts,
   type CandidateRow,
@@ -28,13 +31,10 @@ import { rulesFromEnv, type ResearchRules } from "./rules"
 /**
  * Wiring of the research ports to the real modules. Reads PROMPT-004 module
  * services and Medusa prices only (no writes there); writes only the
- * `product_research` module; lifecycle events go to the `lifecycle` module
- * (AG-005-01) resolved by its registration key.
+ * `product_research` module; lifecycle events go through the shared
+ * `lifecycle` module service (AG-005-01, section 5.1), which enforces the
+ * gates.
  */
-
-export const LIFECYCLE_MODULE_KEY = "lifecycle"
-/** Container key tests use to register a lifecycle stand-in. */
-export const RESEARCH_LIFECYCLE_PORT = "researchLifecyclePort"
 
 const iso = (d: unknown) => new Date(d as string).toISOString()
 
@@ -437,32 +437,18 @@ export function containerSource(container: MedusaContainer): ResearchSource {
   }
 }
 
-/** Unwired: every call fails until the lifecycle module is registered. */
-export const unwiredLifecycle: LifecyclePort = {
-  currentState: async () => {
-    throw new LifecycleNotWiredError()
-  },
-  recordTransition: async () => {
-    throw new LifecycleNotWiredError()
-  },
-}
-
+/** The shared lifecycle module service as the research lifecycle port. */
 export function containerLifecycle(container: MedusaContainer): LifecyclePort {
-  const c = container as unknown as {
-    hasRegistration?(key: string): boolean
-    resolve(key: string): any
+  const svc = container.resolve<LifecycleModuleService>(LIFECYCLE_MODULE)
+  return {
+    currentState: (linkId) => svc.currentState(linkId),
+    // States are plain numbers in research; the module validates them
+    // (isLifecycleState) and the gates before writing.
+    recordTransition: (input) =>
+      svc.recordTransition(
+        input as Parameters<LifecycleModuleService["recordTransition"]>[0]
+      ),
   }
-  if (c.hasRegistration?.(RESEARCH_LIFECYCLE_PORT)) {
-    return c.resolve(RESEARCH_LIFECYCLE_PORT) as LifecyclePort
-  }
-  if (c.hasRegistration?.(LIFECYCLE_MODULE_KEY)) {
-    const svc = c.resolve(LIFECYCLE_MODULE_KEY)
-    return {
-      currentState: (linkId) => svc.currentState(linkId),
-      recordTransition: (input) => svc.recordTransition(input),
-    }
-  }
-  return unwiredLifecycle
 }
 
 export function containerResearchDeps(
