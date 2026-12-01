@@ -30,6 +30,7 @@ const Approval = model
     decided_at: model.dateTime().nullable(),
     note: model.text().nullable(),
     evidence_snapshot_hash: model.text(),
+    consumed_at: model.dateTime().nullable(),
   })
   .indexes([{ on: ["subject_type", "subject_id"] }, { on: ["decision"] }])
 

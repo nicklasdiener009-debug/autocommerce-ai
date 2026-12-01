@@ -17,6 +17,7 @@ import {
   effectiveDecision,
   isLifecycleState,
   type Actor,
+  type ApprovalBinding,
   type ApprovalDecision,
   type ApprovalSubject,
   type LifecycleState,
@@ -52,6 +53,7 @@ export type ApprovalRow = {
   decided_at: Date | null
   note: string | null
   evidence_snapshot_hash: string
+  consumed_at: Date | null
 }
 
 export type TransitionInput = {
@@ -80,13 +82,23 @@ export type DecisionInput = {
   note?: string | null
 }
 
+export type ApprovalGuardedWrite<T> = (transaction: Sql) => Promise<T>
+export type AdminUserResolver = {
+  retrieveUser(id: string): Promise<{
+    id: string
+    deleted_at?: Date | string | null
+  }>
+}
+
 /** The parts of Medusa's `auth_context` a decision needs. */
 export type AuthContextLike =
   { actor_type?: string; actor_id?: string } | null | undefined
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const TEXT_MAX = 256
-const NOTE_MAX = 2000
+const NOTE_MAX = 1000
+const MAX_APPROVAL_AGE_MS = 30 * 24 * 60 * 60 * 1000
+const ONE_SHOT_SUBJECTS = new Set<ApprovalSubject>(["price", "publication"])
 
 const bad = (message: string) =>
   new LifecycleError("invalid_request", 400, message)
@@ -109,6 +121,23 @@ function requireText(v: unknown, name: string): string {
     throw bad(`${name} is invalid`)
   return v
 }
+function containsPersonalData(note: string): boolean {
+  const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i
+  const phone = /(?:\+?\d[\d\s().-]*\d)/g
+  const hasPhone = [...note.matchAll(phone)].some(
+    (match) => (match[0].match(/\d/g) ?? []).length >= 8
+  )
+  const address =
+    /\b\d{1,6}\s+[\p{L}0-9.'-]+(?:\s+[\p{L}0-9.'-]+){0,4}\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd)\b/iu
+  const labeledPersonalData = /\b(?:name|email|phone|address)\s*[:=]/i
+  return (
+    email.test(note) ||
+    hasPhone ||
+    address.test(note) ||
+    labeledPersonalData.test(note)
+  )
+}
+
 function requireActor(v: unknown): Actor {
   const a = v as Actor | undefined
   if (
@@ -157,6 +186,7 @@ const toApproval = (r: Record<string, any>): ApprovalRow => ({
   decided_at: r.decided_at ? new Date(r.decided_at) : null,
   note: r.note ?? null,
   evidence_snapshot_hash: r.evidence_snapshot_hash,
+  consumed_at: r.consumed_at ? new Date(r.consumed_at) : null,
 })
 
 /**
@@ -330,8 +360,12 @@ class LifecycleModuleService extends MedusaService({
     )
     const requested_at = new Date()
     const expires_at = new Date(input.expires_at as string)
-    if (Number.isNaN(expires_at.getTime()) || expires_at <= requested_at)
-      throw bad("expires_at must be a future time")
+    if (
+      Number.isNaN(expires_at.getTime()) ||
+      expires_at <= requested_at ||
+      expires_at.getTime() - requested_at.getTime() > MAX_APPROVAL_AGE_MS
+    )
+      throw bad("expires_at must be in the future and no more than 30 days away")
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
       `insert into "approval" ("id", "subject_type", "subject_id", "store_id", "validation_run_id", "requested_by", "requested_at", "expires_at", "decision", "evidence_snapshot_hash")
@@ -362,12 +396,13 @@ class LifecycleModuleService extends MedusaService({
     id: string,
     input: DecisionInput,
     auth_context: AuthContextLike,
+    users: AdminUserResolver,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ApprovalRow> {
     if (
       auth_context?.actor_type !== "user" ||
       typeof auth_context.actor_id !== "string" ||
-      !auth_context.actor_id
+      !ID.test(auth_context.actor_id)
     )
       throw new LifecycleError(
         "approval_forbidden",
@@ -375,11 +410,28 @@ class LifecycleModuleService extends MedusaService({
         "only a signed-in admin user can decide an approval"
       )
     requireId(id, "id")
+    let user: Awaited<ReturnType<AdminUserResolver["retrieveUser"]>> | null = null
+    try {
+      user = await users?.retrieveUser(auth_context.actor_id)
+    } catch {
+      // Missing and deleted users are not allowed to decide.
+    }
+    if (!user || user.id !== auth_context.actor_id || user.deleted_at)
+      throw new LifecycleError(
+        "approval_forbidden",
+        403,
+        "only an existing admin user can decide an approval"
+      )
     if (input?.decision !== "approved" && input?.decision !== "rejected")
       throw bad("decision must be approved or rejected")
     const note = input.note ?? null
-    if (note !== null && (typeof note !== "string" || note.length > NOTE_MAX))
-      throw bad("note is invalid")
+    if (
+      note !== null &&
+      (typeof note !== "string" ||
+        note.length > NOTE_MAX ||
+        containsPersonalData(note))
+    )
+      throw bad("note is invalid or contains personal data")
     const sql = sharedContext.manager as unknown as Sql
     const now = new Date()
     // One conditional update: a concurrent second decision matches no row.
@@ -493,18 +545,73 @@ class LifecycleModuleService extends MedusaService({
   }
 
   /**
-   * True only for an approved approval that is not past `expires_at` and
-   * whose evidence hash equals `current_hash` (sections 4 and 5.1).
+   * Re-reads the approval under a row lock and runs the guarded write on the
+   * same transaction. Price and publication approvals are consumed before the
+   * callback; a callback failure rolls consumption back with its write.
+   */
+  @InjectTransactionManager()
+  async consumeApproval<T>(
+    id: string,
+    binding: ApprovalBinding,
+    current_hash: string,
+    guardedWrite: ApprovalGuardedWrite<T>,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<T> {
+    requireId(id, "id")
+    if (
+      !(APPROVAL_SUBJECTS as readonly string[]).includes(binding?.subject_type)
+    )
+      throw bad("subject_type is invalid")
+    const expected: ApprovalBinding = {
+      subject_type: binding.subject_type,
+      subject_id: requireId(binding.subject_id, "subject_id"),
+      store_id: optionalId(binding.store_id, "store_id"),
+    }
+    const hash = requireText(current_hash, "current_hash")
+    if (typeof guardedWrite !== "function")
+      throw bad("guardedWrite is required")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `approval_consumption:${id}`,
+    ])
+    const rows = await sql.execute(
+      `select * from "approval" where "id" = ? and "deleted_at" is null for share`,
+      [id]
+    )
+    const approval = rows[0] ? toApproval(rows[0]) : null
+    if (!approvalValid(approval, expected, hash, new Date()))
+      throw new LifecycleError("approval_invalid", 409, "approval is not valid")
+    if (ONE_SHOT_SUBJECTS.has(approval!.subject_type)) {
+      const consumed = await sql.execute(
+        `update "approval" set "consumed_at" = now(), "updated_at" = now()
+         where "id" = ? and "consumed_at" is null returning "id"`,
+        [id]
+      )
+      if (!consumed[0])
+        throw new LifecycleError(
+          "approval_already_consumed",
+          409,
+          "approval has already been consumed"
+        )
+    }
+    return guardedWrite(sql)
+  }
+
+  /**
+   * True only for an approved, unexpired, unconsumed approval that matches
+   * the bound subject, store and evidence hash (section 5.1).
    */
   @InjectManager()
   async isApprovalValid(
     id: string,
+    binding: ApprovalBinding,
     current_hash: string,
     now: Date = new Date(),
     @MedusaContext() sharedContext: Context = {}
   ): Promise<boolean> {
     return approvalValid(
       await this.getApproval(id, sharedContext),
+      binding,
       current_hash,
       now
     )

@@ -86,10 +86,17 @@ export function checkTransition(
     throw gateNotMet(`state ${to} skips state ${expectedNext}`)
 }
 
-export type ApprovalRow = {
+export type ApprovalBinding = {
+  subject_type: ApprovalSubject
+  subject_id: string
+  store_id: string | null
+}
+
+export type ApprovalRow = ApprovalBinding & {
   decision: ApprovalDecision
   expires_at: Date | string
   evidence_snapshot_hash: string
+  consumed_at?: Date | string | null
 }
 
 const time = (d: Date | string) => new Date(d).getTime()
@@ -113,11 +120,16 @@ export function effectiveDecision(
 /** An approval counts only if approved, unexpired and for the current evidence. */
 export function approvalValid(
   row: ApprovalRow | null | undefined,
+  binding: ApprovalBinding,
   currentHash: string,
   now: Date
 ): boolean {
   return (
     !!row &&
+    row.subject_type === binding.subject_type &&
+    row.subject_id === binding.subject_id &&
+    (row.store_id ?? null) === binding.store_id &&
+    row.consumed_at == null &&
     effectiveDecision(row, now) === "approved" &&
     typeof currentHash === "string" &&
     currentHash.length > 0 &&

@@ -243,10 +243,11 @@ medusaIntegrationTestRunner({
       ])
         expect(
           await errCode(
-            svc.decideApproval(a.id, { decision: "approved" }, ctx as any)
+            svc.decideApproval(a.id, { decision: "approved" }, ctx as any, undefined as any)
           )
         ).toBe("403 approval_forbidden")
-      expect(await svc.isApprovalValid(a.id, "hash-1")).toBe(false)
+      const launchBinding = { subject_type: "launch" as const, subject_id: "lpkg_1", store_id: null }
+      expect(await svc.isApprovalValid(a.id, launchBinding, "hash-1")).toBe(false)
 
       const r = await api.post(
         `/admin/ac/approvals/${a.id}/decision`,
@@ -259,12 +260,13 @@ medusaIntegrationTestRunner({
         decided_by: userId,
         note: "looks right",
       })
-      expect(await svc.isApprovalValid(a.id, "hash-1")).toBe(true)
+      expect(await svc.isApprovalValid(a.id, launchBinding, "hash-1")).toBe(true)
       // Hash mismatch and expiry are checked on read.
-      expect(await svc.isApprovalValid(a.id, "hash-2")).toBe(false)
+      expect(await svc.isApprovalValid(a.id, launchBinding, "hash-2")).toBe(false)
       expect(
         await svc.isApprovalValid(
           a.id,
+          launchBinding,
           "hash-1",
           new Date(Date.now() + 7200_000)
         )
@@ -282,6 +284,55 @@ medusaIntegrationTestRunner({
       ])
     })
 
+    it("binds approvals to subject/store and consumes price approval atomically with the guarded write", async () => {
+      const a = await svc.requestApproval({
+        subject_type: "price",
+        subject_id: "price_consumable",
+        store_id: "store_1",
+        actor: SYSTEM,
+        expires_at: future(),
+        evidence_snapshot_hash: "price-hash",
+      })
+      const binding = {
+        subject_type: "price" as const,
+        subject_id: "price_consumable",
+        store_id: "store_1",
+      }
+      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(false)
+      const wrongSubject = { ...binding, subject_id: "price_other" }
+      const wrongStore = { ...binding, store_id: "store_2" }
+      await api.post(
+        `/admin/ac/approvals/${a.id}/decision`,
+        { decision: "approved" },
+        { ...ok, ...admin }
+      )
+      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(true)
+      expect(await svc.isApprovalValid(a.id, wrongSubject, "price-hash")).toBe(false)
+      expect(await svc.isApprovalValid(a.id, wrongStore, "price-hash")).toBe(false)
+      expect(await svc.isApprovalValid(a.id, binding, "stale-hash")).toBe(false)
+
+      const failedWrite = await errCode(
+        svc.consumeApproval(a.id, binding, "price-hash", async () => {
+          throw new Error("guarded write failed")
+        })
+      )
+      expect(failedWrite).toContain("guarded write failed")
+      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(true)
+
+      expect(
+        await svc.consumeApproval(a.id, binding, "price-hash", async (tx) => {
+          await tx.execute("select 1")
+          return "guarded"
+        })
+      ).toBe("guarded")
+      expect(await svc.isApprovalValid(a.id, binding, "price-hash")).toBe(false)
+      expect(
+        await errCode(
+          svc.consumeApproval(a.id, binding, "price-hash", async () => "again")
+        )
+      ).toBe("409 approval_invalid")
+    })
+
     it("validates decision bodies and query strictly (400) and answers 404 for unknown IDs", async () => {
       const a = await svc.requestApproval({
         subject_type: "price",
@@ -294,8 +345,10 @@ medusaIntegrationTestRunner({
         {},
         { decision: "approve" },
         { decision: "approved", extra: 1 },
-        { decision: "approved", note: "x".repeat(2001) },
+        { decision: "approved", note: "x".repeat(1001) },
         { decision: "approved", decided_by: "someone" },
+        { decision: "approved", note: "contact jane@example.test" },
+        { decision: "approved", note: "phone +1 (555) 123-4567" },
       ]) {
         const r = await api.post(`/admin/ac/approvals/${a.id}/decision`, body, {
           ...ok,
@@ -322,17 +375,22 @@ medusaIntegrationTestRunner({
         const r = await api.get(`/admin/ac/approvals${q}`, { ...ok, ...admin })
         expect([q, r.status, r.data.code]).toEqual([q, 400, "invalid_request"])
       }
-      expect(
-        await errCode(
-          svc.requestApproval({
-            subject_type: "launch",
-            subject_id: "x",
-            actor: SYSTEM,
-            expires_at: new Date(Date.now() - 1000),
-            evidence_snapshot_hash: "h",
-          })
-        )
-      ).toBe("400 invalid_request")
+      for (const expires_at of [
+        new Date(Date.now() - 1000),
+        new Date(Date.now() + 31 * 24 * 60 * 60 * 1000),
+      ]) {
+        expect(
+          await errCode(
+            svc.requestApproval({
+              subject_type: "launch",
+              subject_id: "x",
+              actor: SYSTEM,
+              expires_at,
+              evidence_snapshot_hash: "h",
+            })
+          )
+        ).toBe("400 invalid_request")
+      }
     })
 
     it("reads expiry on list and refuses to decide an expired approval (409), never editing the row", async () => {

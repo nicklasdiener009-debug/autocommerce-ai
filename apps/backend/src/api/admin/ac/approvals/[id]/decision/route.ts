@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { Modules } from "@medusajs/framework/utils"
 import {
   ROUTE_ID,
   decisionBody,
@@ -19,7 +20,11 @@ type AuthedRequest = MedusaRequest & {
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const auth = (req as AuthedRequest).auth_context
-  if (auth?.actor_type !== "user") {
+  if (
+    auth?.actor_type !== "user" ||
+    typeof auth.actor_id !== "string" ||
+    !ROUTE_ID.test(auth.actor_id)
+  ) {
     res.status(403).json({
       code: "approval_forbidden",
       message: "only a signed-in admin user can decide an approval",
@@ -28,10 +33,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   }
   const id = req.params.id ?? ""
   if (!ROUTE_ID.test(id)) return notFound(res, "approval")
+  const users = req.scope.resolve(Modules.USER)
   const body = parse(decisionBody, req.body, res)
   if (!body) return
   try {
-    const approval = await lifecycle(req).decideApproval(id, body, auth)
+    const approval = await lifecycle(req).decideApproval(id, body, auth, users)
     res.json({ approval })
   } catch (e) {
     sendError(res, e)

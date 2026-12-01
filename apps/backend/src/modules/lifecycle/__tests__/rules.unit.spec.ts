@@ -3,6 +3,7 @@ import { LifecycleError } from "../errors"
 import {
   MAX_STATE,
   approvalValid,
+  type ApprovalBinding,
   checkTransition,
   effectiveDecision,
   type ApprovalDecision,
@@ -125,10 +126,17 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
 
 describe("approval expiry and hash (section 4)", () => {
   const now = new Date("2026-12-01T12:00:00Z")
+  const binding: ApprovalBinding = {
+    subject_type: "price",
+    subject_id: "sku_1",
+    store_id: "store_1",
+  }
   const row = (decision: ApprovalDecision, expires: string, hash = "h1") => ({
+    ...binding,
     decision,
     expires_at: expires,
     evidence_snapshot_hash: hash,
+    consumed_at: null,
   })
 
   it("reads pending/approved past expires_at as expired, without editing", () => {
@@ -148,16 +156,24 @@ describe("approval expiry and hash (section 4)", () => {
 
   it("is valid only when approved, unexpired and for the current hash", () => {
     const future = "2026-12-02T00:00:00Z"
-    expect(approvalValid(row("approved", future), "h1", now)).toBe(true)
-    expect(approvalValid(row("approved", future), "h2", now)).toBe(false)
-    expect(approvalValid(row("approved", future), "", now)).toBe(false)
+    expect(approvalValid(row("approved", future), binding, "h1", now)).toBe(true)
+    expect(approvalValid(row("approved", future), binding, "h2", now)).toBe(false)
+    expect(approvalValid(row("approved", future), binding, "", now)).toBe(false)
     expect(
-      approvalValid(row("approved", "2026-12-01T11:00:00Z"), "h1", now)
+      approvalValid(row("approved", "2026-12-01T11:00:00Z"), binding, "h1", now)
     ).toBe(false)
-    expect(approvalValid(row("pending", future), "h1", now)).toBe(false)
-    expect(approvalValid(row("rejected", future), "h1", now)).toBe(false)
-    expect(approvalValid(row("expired", future), "h1", now)).toBe(false)
-    expect(approvalValid(null, "h1", now)).toBe(false)
+    expect(approvalValid(row("pending", future), binding, "h1", now)).toBe(false)
+    expect(approvalValid(row("rejected", future), binding, "h1", now)).toBe(false)
+    expect(approvalValid(row("expired", future), binding, "h1", now)).toBe(false)
+    expect(approvalValid(null, binding, "h1", now)).toBe(false)
+  })
+
+  it("requires the exact subject and store binding and rejects consumed approvals", () => {
+    const approval = row("approved", "2026-12-02T00:00:00Z")
+    expect(approvalValid(approval, binding, "h1", now)).toBe(true)
+    expect(approvalValid(approval, { ...binding, subject_id: "sku_2" }, "h1", now)).toBe(false)
+    expect(approvalValid(approval, { ...binding, store_id: null }, "h1", now)).toBe(false)
+    expect(approvalValid({ ...approval, consumed_at: now }, binding, "h1", now)).toBe(false)
   })
 
   it("property: valid implies approved, unexpired and hash match", () => {
@@ -174,11 +190,13 @@ describe("approval expiry and hash (section 4)", () => {
         fc.constantFrom("a", "b", ""),
         (decision, offset, stored, current) => {
           const r = {
+            ...binding,
             decision,
             expires_at: new Date(now.getTime() + offset),
             evidence_snapshot_hash: stored,
+            consumed_at: null,
           }
-          const valid = approvalValid(r, current, now)
+          const valid = approvalValid(r, binding, current, now)
           expect(valid).toBe(
             decision === "approved" &&
               offset > 0 &&

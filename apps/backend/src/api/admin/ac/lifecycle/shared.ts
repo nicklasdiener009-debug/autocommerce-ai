@@ -28,7 +28,7 @@ export const lifecycle = (req: MedusaRequest) =>
 
 export const decisionBody = z.strictObject({
   decision: z.enum(["approved", "rejected"]),
-  note: z.string().max(2000).nullable().optional(),
+  note: z.string().max(1000).nullable().optional(),
 })
 
 export const approvalsQuery = z.strictObject({

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
+import { Modules } from "@medusajs/framework/utils"
 import { POST as decide } from "../../../api/admin/ac/approvals/[id]/decision/route"
 
 /**
@@ -53,6 +54,41 @@ describe("approval control (product-lifecycle.md section 4)", () => {
       /(insert\s+into|update)\s+"?approval"?\s/i.test(f.text)
     ).map((f) => f.path)
     expect(writers).toEqual(["modules/lifecycle/service.ts"])
+  })
+
+  it("rejects a user token that does not resolve to a live Medusa user", async () => {
+    for (const resolved of [
+      null,
+      { id: "user_1", deleted_at: new Date() },
+      { id: "user_other" },
+    ]) {
+      let status = 0
+      let body: any
+      const res: any = {
+        status: (s: number) => ((status = s), res),
+        json: (b: unknown) => ((body = b), res),
+      }
+      const req: any = {
+        auth_context: { actor_type: "user", actor_id: "user_1" },
+        params: { id: "appr_1" },
+        body: { decision: "approved" },
+        scope: {
+          resolve: (key: string) => {
+            if (key === Modules.USER) {
+              return {
+                retrieveUser: async () => {
+                  if (!resolved) throw new Error("not found")
+                  return resolved
+                },
+              }
+            }
+            throw new Error("lifecycle service must not be reached")
+          },
+        },
+      }
+      await decide(req, res)
+      expect([status, body.code]).toEqual([403, "approval_forbidden"])
+    }
   })
 
   it("the decision route answers 403 for any non-user actor before touching the service", async () => {
