@@ -481,13 +481,29 @@ describe("status: failed lookups", () => {
 
 /** R-032 (PROMPT-004 AG-004-02). */
 describe("status: missing order_ref", () => {
-  it("a request without an order_ref gets the same 404 and counts as a failed lookup", async () => {
+  it("a request without an order_ref gets the same 404 and counts against the per-IP failure budget", async () => {
     world.cartId = null
-    const q = req()
-    delete q.params.order_ref
-    const r = res()
-    await GET(q, r)
-    expect(r.code).toBe(404)
-    expect(r.body).toEqual({ code: "not_found", message: "Order not found" })
+    process.env.STATUS_RATE_LIMIT = "2"
+    const missingRef = async () => {
+      const q = req("192.0.2.77")
+      delete q.params.order_ref
+      const r = res()
+      await GET(q, r)
+      return r
+    }
+    try {
+      const first = await missingRef()
+      expect(first.code).toBe(404)
+      expect(first.body).toEqual({
+        code: "not_found",
+        message: "Order not found",
+      })
+      expect((await missingRef()).code).toBe(404)
+      const third = await missingRef()
+      expect(third.code).toBe(429)
+      expect(third.headers["Retry-After"]).toBe("60")
+    } finally {
+      process.env.STATUS_RATE_LIMIT = "100000"
+    }
   })
 })

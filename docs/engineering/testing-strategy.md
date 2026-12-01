@@ -105,6 +105,10 @@ Property tests (AG7-17, `fast-check` 4.10.2): `stripe-checkout/__tests__/money.p
 
 Raise a threshold when coverage rises. Lowering one needs a reason in this section and CEO acceptance.
 
+**Focused runs (AG8-17).** Thresholds only make sense for the full unit run: `pnpm --filter @autocommerce/backend test:unit` (CI and `pnpm check`). The script always passes `--coverage`, so a focused run such as `pnpm --filter @autocommerce/backend test:unit src/api/__tests__/status-route.unit.spec.ts` measures only the files that one suite imports and fails every folder threshold even when its tests pass. For a focused run add `--coverage=false` (Jest applies the last flag), e.g. `pnpm --filter @autocommerce/backend test:unit src/api/__tests__/status-route.unit.spec.ts --coverage=false`, or run `TEST_TYPE=unit npx jest <path>` from `apps/backend`. Report coverage only from a full run.
+
+**`ajv` override (R-023, AG8-15).** The root `pnpm.overrides` entry `@rushstack/node-core-library>ajv: 8.20.0` is scoped to that one package, but pnpm de-duplicates, so the lockfile now has a single `ajv` 8 version: every ajv 8 consumer (including `ajv-formats` 3.0.1, `ajv-draft-04` and the admin dashboard's form resolvers through their peer dependency) resolves to 8.20.0 instead of 8.13.0. `ajv` 6.15.0 (lint tooling) is outside the advisory range (>= 7, < 8.18) and unchanged. No application code imports `ajv`. A Medusa upgrade that needs another ajv 8 minor must re-check this override.
+
 ## End-to-end suite (PROMPT-002, T-002-03)
 The suite proves the first shopping journey ([contract](../architecture/first-shopping-journey.md)) against a real backend, storefront, Postgres, Redis and Stripe TEST mode.
 
@@ -134,6 +138,7 @@ With your own Stripe TEST key on a machine that can reach Stripe: run `stripe li
 | Stack-specific tooling | Stack test tooling (D-010) |
 
 ## Change log
+- 2026-12-01 AG-004-02 (review AG8-15, AG8-17): focused unit runs and thresholds; scope of the `ajv` override.
 - 2026-11-29 AG-004-02 (R-032, AG7-17): unit coverage thresholds per money and order folder, exclusions with reasons, property tests.
 - 2026-11-27 AG-003-04 (R-032): coverage after the error and fallback tests (unit before/after, integration).
 - 2026-11-27 AG-003-04 (AG7-16, AG7-18): status authoritative; current test state; coverage measurement and baseline numbers.
