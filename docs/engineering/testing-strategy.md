@@ -61,7 +61,7 @@ State on 2026-11-27 (after PROMPT-003):
 - Mutation and property testing are not adopted yet.
 
 ### Coverage measurement (AG7-16)
-The backend unit and HTTP integration runs pass `--coverage` (Jest's built-in istanbul; no extra dependency). CI prints the text table and summary in the job log; nothing is uploaded. Coverage covers `apps/backend/src` without tests, migrations and the admin folder, and is written to the git-ignored `apps/backend/coverage/<run>/`. There are **no failing thresholds yet**: the numbers below are the baseline, and thresholds per risk class (table above) come in a later prompt. The storefront is not measured yet.
+The backend unit and HTTP integration runs pass `--coverage` (Jest's built-in istanbul; no extra dependency). CI prints the text table and summary in the job log; nothing is uploaded. Coverage covers `apps/backend/src` without tests, migrations and the admin folder, and is written to the git-ignored `apps/backend/coverage/<run>/`. The unit run enforces per-folder thresholds for money and order code (see [Coverage thresholds](#coverage-thresholds-r-032-prompt-004)); the HTTP integration run has none. The storefront is not measured yet.
 
 Measured 2026-11-27 (lines / branches, %). "Before" is `main` a6c46d2; "after" adds the R-032 error and fallback tests (Stripe unreachable or unconfigured, Redis down, malformed provider data, amount, currency and livemode mismatches):
 
@@ -77,6 +77,33 @@ Measured 2026-11-27 (lines / branches, %). "Before" is `main` a6c46d2; "after" a
 | All of `src` | 52.0 / 45.7 | 67.7 / 64.3 | 78.1 / 58.4 |
 
 The unit run now reaches the ≥95 % line target for the money and order code. The routes are unit-tested with fakes for Query, Medusa's workflows and Stripe; the HTTP integration run proves the same paths against Medusa, Postgres, Redis and the Stripe fixture, and is unchanged by R-032 (no integration tests were added). The `api/store/ac` helper gap is the re-export shims left at the old paths by the module refactor (#41). Branch coverage is still below line coverage in the integration run, because its error branches are now proven in the unit run.
+
+### Coverage thresholds (R-032, PROMPT-004)
+Measured 2026-11-29 on the AG-004-02 branch (`main` 22d2bca plus the AG-004-02 tests), unit run, 29 suites, 546 tests. Values are per folder including subfolders, lines / branches, %. The threshold is the measured value rounded down to the integer and is set in `apps/backend/jest.config.js` (unit run only); a run below it fails `pnpm check` and CI.
+
+| Folder (`apps/backend/src/…`) | Unit at 7d00fe4 | Unit now | Threshold (lines / branches) |
+|---|---|---|---|
+| `modules/stripe-checkout` | 98.8 / 97.9 | 98.8 / 99.1 | 98 / 99 |
+| `modules/order-access` | 100 / 88.9 | 100 / 96.3 | 100 / 96 |
+| `lib/checkout` | 100 / 91.2 | 100 / 100 | 100 / 100 |
+| `api/store/ac` (helpers, shims, start and status routes) | 92.9 / 95.6 (helpers) | 100 / 99.5 | 100 / 99 |
+| `modules/notifications` (wiring, store, dispatch, detection, email provider, templates) | 57.6 / 31.2 | 99.3 / 95.5 | 99 / 95 |
+| `workflows/hooks` (complete-cart binding) | 0 / 0 | 100 / 100 | 100 / 100 |
+| `subscribers` | 0 / 0 | 100 / 100 | 100 / 100 |
+| `jobs` | 0 / 0 | 100 / 100 | 100 / 100 |
+
+Every critical folder reaches the 95 % line and branch target in the unit run. The HTTP integration run (61 tests, unchanged) still proves the same paths against Medusa, Postgres 16 locally / 17 in CI, Redis and the Stripe fixture; its numbers did not change because AG-004-02 added unit tests only.
+
+What is left uncovered, and why no test was written:
+- **Default parameters behind `@InjectManager`** (`notifications/service.ts` five, `order-access/service.ts` one): the decorator always passes a context, so `sharedContext = {}` can never run.
+- **Default `env = process.env` / `nowMs = Date.now()` / `alert = alertUnreconciled` arguments** in `stripe-checkout/client.ts`, `guard.ts`, `notifications/providers/email/options.ts` and `detection.ts`: tests pass explicit values on purpose so they do not depend on the machine's environment.
+- **Unreachable defensive branches**: `mapStripeEvent`'s final `not_supported` return (the type filter above it already rejects every other event type), the status route's `d.allowed ? 0` inside a list filtered to refused decisions, and `notification.data ?? {}` in the email provider (the dispatcher always passes data).
+- **Statement artefacts of SWC's CommonJS export getters** (`export const X = …` or `export class` lines whose value no other module under test reads, e.g. `DETECTION_WINDOW_SECONDS`, `HANDLED_EVENT_TYPES`): the code runs at import; istanbul counts the getter.
+- **One sort direction** in the detection fairness comparator (`ca < 0 ? -1 : 1` with a checked session first): the order of comparator calls is up to the engine; both outcomes of the rule are asserted by "never-checked sessions are looked up before due re-checks".
+
+Property tests (AG7-17, `fast-check` 4.10.2): `stripe-checkout/__tests__/money.property.unit.spec.ts` (round trip, one answer for every amount representation including exponent notation and BigNumber-like objects, exact half-up rounding against BigInt arithmetic, symmetry and monotonicity, refusal of malformed, non-finite and out-of-range input), `src/__tests__/cart-binding.property.unit.spec.ts` (binding hash independent of amount representation and line order, changes with any price, quantity or shipping change) and `catalogue-import/__tests__/amount.property.unit.spec.ts` (the validator accepts exactly 0.01 to 100000 with at most 2 decimals; `normAmount` agrees with exact cents, so an unchanged price is never an update).
+
+Raise a threshold when coverage rises. Lowering one needs a reason in this section and CEO acceptance.
 
 ## End-to-end suite (PROMPT-002, T-002-03)
 The suite proves the first shopping journey ([contract](../architecture/first-shopping-journey.md)) against a real backend, storefront, Postgres, Redis and Stripe TEST mode.
@@ -107,6 +134,7 @@ With your own Stripe TEST key on a machine that can reach Stripe: run `stripe li
 | Stack-specific tooling | Stack test tooling (D-010) |
 
 ## Change log
+- 2026-11-29 AG-004-02 (R-032, AG7-17): unit coverage thresholds per money and order folder, exclusions with reasons, property tests.
 - 2026-11-27 AG-003-04 (R-032): coverage after the error and fallback tests (unit before/after, integration).
 - 2026-11-27 AG-003-04 (AG7-16, AG7-18): status authoritative; current test state; coverage measurement and baseline numbers.
 - 2026-11-26 T-002-03 (AG-002-03): Playwright E2E suite, how to run it locally and in CI.
