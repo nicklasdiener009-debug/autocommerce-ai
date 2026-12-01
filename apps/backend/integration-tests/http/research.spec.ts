@@ -40,7 +40,9 @@ const SOURCE = `sup-${SUP}`
 const SAMPLES = join(__dirname, "../../src/scripts/catalogue-samples")
 
 function supplierFeed() {
-  const f = JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))
+  const f = JSON.parse(
+    readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8")
+  )
   f.source.id = SOURCE
   for (const p of f.products) {
     delete p.status
@@ -67,7 +69,11 @@ function supplierInput() {
   return {
     ...input,
     id: SUP,
-    auth: { method: "api_key_header" as const, header: "X-Api-Key", secret_ref: ref },
+    auth: {
+      method: "api_key_header" as const,
+      header: "X-Api-Key",
+      secret_ref: ref,
+    },
   }
 }
 
@@ -90,11 +96,16 @@ medusaIntegrationTestRunner({
     const ok = { validateStatus: () => true }
     const lifecycle = new FakeLifecycle()
     /** product external id → {product_id, variants: [{ext, id}]} */
-    const products: { product_id: string; variants: { ext: string; id: string }[] }[] = []
+    const products: {
+      product_id: string
+      variants: { ext: string; id: string }[]
+    }[] = []
     const linkIds: string[] = []
 
-    const get = (p: string, h = admin) => api.get(`${BASE}${p}`, { ...ok, ...h })
-    const post = (p: string, b: unknown, h = admin) => api.post(`${BASE}${p}`, b, { ...ok, ...h })
+    const get = (p: string, h = admin) =>
+      api.get(`${BASE}${p}`, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) =>
+      api.post(`${BASE}${p}`, b, { ...ok, ...h })
 
     async function catalogueSnapshot() {
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -112,15 +123,21 @@ medusaIntegrationTestRunner({
         filters: { external_id: { $like: `${SOURCE}:%` } },
       })
       return JSON.stringify(
-        (data as any[]).sort((a, b) => a.id.localeCompare(b.id)).map((p) => ({
-          ...p,
-          variants: [...p.variants]
-            .sort((a: any, b: any) => a.id.localeCompare(b.id))
-            .map((v: any) => ({
-              ...v,
-              price_set: { prices: (v.price_set?.prices ?? []).map((x: any) => `${x.currency_code}:${x.amount}`).sort() },
-            })),
-        }))
+        (data as any[])
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map((p) => ({
+            ...p,
+            variants: [...p.variants]
+              .sort((a: any, b: any) => a.id.localeCompare(b.id))
+              .map((v: any) => ({
+                ...v,
+                price_set: {
+                  prices: (v.price_set?.prices ?? [])
+                    .map((x: any) => `${x.currency_code}:${x.amount}`)
+                    .sort(),
+                },
+              })),
+          }))
       )
     }
 
@@ -139,7 +156,11 @@ medusaIntegrationTestRunner({
       const { data } = await query.graph({
         entity: "product_variant",
         fields: ["id", "sku", "product_id"],
-        filters: { sku: feed.products.flatMap((p: any) => p.variants.map((v: any) => v.sku)) },
+        filters: {
+          sku: feed.products.flatMap((p: any) =>
+            p.variants.map((v: any) => v.sku)
+          ),
+        },
       })
       for (const p of feed.products) {
         const vs = p.variants.map((v: any) => ({
@@ -152,42 +173,45 @@ medusaIntegrationTestRunner({
         })
       }
 
-      await container.resolve(SUPPLIER_MODULE).createSupplier(supplierInput())
+      await (container.resolve(SUPPLIER_MODULE) as any).createSupplier(
+        supplierInput()
+      )
 
       // PROMPT-004 rows as the supplier pipeline stores them.
       const catalogue = container.resolve(SUPPLIER_CATALOGUE_MODULE) as any
       const now = new Date()
-      const linkRows = await catalogue.createSupplierProductLinks(
-        [
-          ...products.map((p, i) => ({
-            // Fixed IDs: generation walks links by ID, so the first is the group root.
-            id: `splink_res_${"ab"[i]}`,
-            supplier_id: SUP,
-            external_product_id: `${SUP}-P${i + 1}`,
-            product_id: p.product_id,
-            variants: p.variants.map((v) => ({ external_variant_id: v.ext, variant_id: v.id })),
-            content_hash: `hash-${i + 1}`,
-            provenance: {},
-            data: {},
-            last_run_id: "ssrun_res",
-            last_result: "applied",
-            last_seen_at: now,
+      const linkRows = await catalogue.createSupplierProductLinks([
+        ...products.map((p, i) => ({
+          // Fixed IDs: generation walks links by ID, so the first is the group root.
+          id: `splink_res_${"ab"[i]}`,
+          supplier_id: SUP,
+          external_product_id: `${SUP}-P${i + 1}`,
+          product_id: p.product_id,
+          variants: p.variants.map((v) => ({
+            external_variant_id: v.ext,
+            variant_id: v.id,
           })),
-          // A third link without a quality score: never a candidate.
-          {
-            id: "splink_res_c",
-            supplier_id: SUP,
-            external_product_id: `${SUP}-P3`,
-            product_id: products[0].product_id,
-            variants: [],
-            provenance: {},
-            data: {},
-            last_run_id: "ssrun_res",
-            last_result: "applied",
-            last_seen_at: now,
-          },
-        ]
-      )
+          content_hash: `hash-${i + 1}`,
+          provenance: {},
+          data: {},
+          last_run_id: "ssrun_res",
+          last_result: "applied",
+          last_seen_at: now,
+        })),
+        // A third link without a quality score: never a candidate.
+        {
+          id: "splink_res_c",
+          supplier_id: SUP,
+          external_product_id: `${SUP}-P3`,
+          product_id: products[0].product_id,
+          variants: [],
+          provenance: {},
+          data: {},
+          last_run_id: "ssrun_res",
+          last_result: "applied",
+          last_seen_at: now,
+        },
+      ])
       linkIds.push(...linkRows.map((l: any) => l.id))
       await catalogue.createSupplierMatchCandidates({
         kind: "same_gtin",
@@ -259,18 +283,46 @@ medusaIntegrationTestRunner({
       }
       // States 1-2 as `lifecycle:backfill` would write them.
       for (const id of linkIds) {
-        await lifecycle.recordTransition({ link_id: id, from: null, to: 1, actor: { actor_type: "system", actor_id: "backfill" }, evidence_ref: id, rule_version: "backfill" })
-        await lifecycle.recordTransition({ link_id: id, from: 1, to: 2, actor: { actor_type: "system", actor_id: "backfill" }, evidence_ref: id, rule_version: "backfill" })
+        await lifecycle.recordTransition({
+          link_id: id,
+          from: null,
+          to: 1,
+          actor: { actor_type: "system", actor_id: "backfill" },
+          evidence_ref: id,
+          rule_version: "backfill",
+        })
+        await lifecycle.recordTransition({
+          link_id: id,
+          from: 1,
+          to: 2,
+          actor: { actor_type: "system", actor_id: "backfill" },
+          evidence_ref: id,
+          rule_version: "backfill",
+        })
       }
 
-      const user = await container.resolve(Modules.USER).createUsers({ email: "research-routes@example.test" })
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "research-routes@example.test" })
       userId = user.id
-      const identity = await container.resolve(Modules.AUTH).createAuthIdentities({
-        provider_identities: [{ provider: "emailpass", entity_id: "research-routes@example.test" }],
-        app_metadata: { user_id: user.id },
-      })
+      const identity = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
+          provider_identities: [
+            {
+              provider: "emailpass",
+              entity_id: "research-routes@example.test",
+            },
+          ],
+          app_metadata: { user_id: user.id },
+        })
       const token = generateJwtToken(
-        { actor_id: user.id, actor_type: "user", auth_identity_id: identity.id, app_metadata: { user_id: user.id } },
+        {
+          actor_id: user.id,
+          actor_type: "user",
+          auth_identity_id: identity.id,
+          app_metadata: { user_id: user.id },
+        },
         { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
       )
       admin = { headers: { authorization: `Bearer ${token}` } }
@@ -279,7 +331,11 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = { headers: { authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}` } }
+      apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
     })
 
     const ROUTES: [string, string][] = [
@@ -301,13 +357,19 @@ medusaIntegrationTestRunner({
           expect([p, r.status]).toEqual([p, 401])
         }
       }
-      expect((await api.get("/store/ac/research/candidates", { ...ok, ...pk })).status).toBe(404)
+      expect(
+        (await api.get("/store/ac/research/candidates", { ...ok, ...pk }))
+          .status
+      ).toBe(404)
     })
 
     it("answers 503 while the lifecycle module is not wired", async () => {
       const r = await post("/candidates/generate", {})
       expect(r.status).toBe(503)
-      expect(r.data).toEqual({ code: "lifecycle_not_wired", message: expect.any(String) })
+      expect(r.data).toEqual({
+        code: "lifecycle_not_wired",
+        message: expect.any(String),
+      })
     })
 
     it("rejects invalid bodies and queries with 400 and unknown IDs with 404", async () => {
@@ -318,9 +380,17 @@ medusaIntegrationTestRunner({
         ["post", "/candidates/score", { candidate_ids: ["bad id!"] }],
         ["post", "/candidates/score", { candidate_ids: "rcand_1" }],
         ["post", "/reports", { candidate_ids: ["x"], extra: 1 }],
-        ["post", "/candidates/rcand_x/assumptions", { key: "demand", value: "high" }],
+        [
+          "post",
+          "/candidates/rcand_x/assumptions",
+          { key: "demand", value: "high" },
+        ],
         ["post", "/candidates/rcand_x/assumptions", { key: "cost_vat_basis" }],
-        ["post", "/candidates/rcand_x/assumptions", { key: "cost_vat_basis", value: "net", entered_by: "x" }],
+        [
+          "post",
+          "/candidates/rcand_x/assumptions",
+          { key: "cost_vat_basis", value: "net", entered_by: "x" },
+        ],
         ["get", "/candidates?status=bogus", undefined],
         ["get", "/reports/rrep_x?format=pdf", undefined],
       ]
@@ -330,10 +400,23 @@ medusaIntegrationTestRunner({
       }
       expect((await get("/candidates/rcand_nope")).status).toBe(404)
       expect((await get("/reports/rrep_nope")).status).toBe(404)
-      expect((await post("/candidates/score", { candidate_ids: ["rcand_nope"] })).status).toBe(404)
-      const value = await post("/candidates/rcand_nope/assumptions", { key: "cost_vat_basis", value: "maybe" })
+      expect(
+        (await post("/candidates/score", { candidate_ids: ["rcand_nope"] }))
+          .status
+      ).toBe(404)
+      const value = await post("/candidates/rcand_nope/assumptions", {
+        key: "cost_vat_basis",
+        value: "maybe",
+      })
       expect([value.status, value.data.code]).toEqual([400, "invalid_request"])
-      expect((await post("/candidates/rcand_nope/assumptions", { key: "cost_vat_basis", value: "net" })).status).toBe(404)
+      expect(
+        (
+          await post("/candidates/rcand_nope/assumptions", {
+            key: "cost_vat_basis",
+            value: "net",
+          })
+        ).status
+      ).toBe(404)
     })
 
     it("lifecycle: sup-<id> products go 2 → 3 → 4, the duplicate is kept and disqualified, nothing in the catalogue changes", async () => {
@@ -352,7 +435,9 @@ medusaIntegrationTestRunner({
       const list = await get("/candidates")
       expect(list.data.label).toBe("research score, not a demand forecast")
       const cands = list.data.candidates
-      expect(cands.map((c: any) => c.link_id).sort()).toEqual(linkIds.slice(0, 2).sort())
+      expect(cands.map((c: any) => c.link_id).sort()).toEqual(
+        linkIds.slice(0, 2).sort()
+      )
       const root = cands.find((c: any) => !c.duplicate_of)
       const dup = cands.find((c: any) => c.duplicate_of)
       expect(dup.duplicate_of).toBe(root.id)
@@ -364,14 +449,25 @@ medusaIntegrationTestRunner({
       expect(scored.status).toBe(200)
       expect(scored.data.scoring_version).toBe("research-v1")
       expect(scored.data.scored).toEqual([
-        { candidate_id: root.id, score_id: expect.any(String), total: expect.any(Number), confidence: "medium" },
+        {
+          candidate_id: root.id,
+          score_id: expect.any(String),
+          total: expect.any(Number),
+          confidence: "medium",
+        },
       ])
       expect(scored.data.disqualified).toEqual([
-        { candidate_id: dup.id, score_id: expect.any(String), codes: ["duplicate_of_better_candidate"] },
+        {
+          candidate_id: dup.id,
+          score_id: expect.any(String),
+          codes: ["duplicate_of_better_candidate"],
+        },
       ])
       expect(lifecycle.state.get(root.link_id)).toBe(4)
       expect(lifecycle.state.get(dup.link_id)).toBe(3)
-      const ev = lifecycle.events.find((e) => e.link_id === root.link_id && e.to === 4)!
+      const ev = lifecycle.events.find(
+        (e) => e.link_id === root.link_id && e.to === 4
+      )!
       expect(ev).toMatchObject({
         from: 3,
         evidence_ref: scored.data.scored[0].score_id,
@@ -383,26 +479,56 @@ medusaIntegrationTestRunner({
       const detail = await get(`/candidates/${root.id}`)
       const s = detail.data.scores[0]
       const margin = s.components.find((c: any) => c.id === "gross_margin")
-      expect(margin).toMatchObject({ value: 4974, evidence: "estimated", formula_id: "margin-v1" })
-      expect(s.components.find((c: any) => c.id === "supplier_reliability")).toMatchObject({ value: 6250, evidence: "verified" })
-      expect(s.components.find((c: any) => c.id === "stock_availability")).toMatchObject({ value: 10000, evidence: "supplier_reported" })
-      expect(s.missing.map((m: any) => m.input)).toEqual(["demand", "competition", "conversion", "safety_legal_ip"])
+      expect(margin).toMatchObject({
+        value: 4974,
+        evidence: "estimated",
+        formula_id: "margin-v1",
+      })
+      expect(
+        s.components.find((c: any) => c.id === "supplier_reliability")
+      ).toMatchObject({ value: 6250, evidence: "verified" })
+      expect(
+        s.components.find((c: any) => c.id === "stock_availability")
+      ).toMatchObject({ value: 10000, evidence: "supplier_reported" })
+      expect(s.missing.map((m: any) => m.input)).toEqual([
+        "demand",
+        "competition",
+        "conversion",
+        "safety_legal_ip",
+      ])
       expect(Number.isInteger(s.total)).toBe(true)
 
       // Assumptions: a secret API key (job or agent) is refused; an admin user records one.
-      const denied = await post(`/candidates/${root.id}/assumptions`, { key: "cost_vat_basis", value: "net" }, apiKey)
+      const denied = await post(
+        `/candidates/${root.id}/assumptions`,
+        { key: "cost_vat_basis", value: "net" },
+        apiKey
+      )
       expect(denied.status).toBe(403)
-      const asm = await post(`/candidates/${root.id}/assumptions`, { key: "selling_price_eur_minor", value: "1999" })
+      const asm = await post(`/candidates/${root.id}/assumptions`, {
+        key: "selling_price_eur_minor",
+        value: "1999",
+      })
       expect(asm.status).toBe(201)
-      expect(asm.data.assumption).toMatchObject({ entered_by: userId, unit: "EUR_minor", evidence: "assumed" })
+      expect(asm.data.assumption).toMatchObject({
+        entered_by: userId,
+        unit: "EUR_minor",
+        evidence: "assumed",
+      })
       // A known Medusa price is not overridden by the assumption: same score, no new transition.
       const n = lifecycle.events.length
-      const rescored = await post("/candidates/score", { candidate_ids: [root.id] })
+      const rescored = await post("/candidates/score", {
+        candidate_ids: [root.id],
+      })
       expect(rescored.data.scored[0].total).toBe(scored.data.scored[0].total)
       expect(lifecycle.events.length).toBe(n)
 
       // An API-key actor may run scoring; it is recorded as an agent, never as a user.
-      const byKey = await post("/candidates/score", { candidate_ids: [root.id] }, apiKey)
+      const byKey = await post(
+        "/candidates/score",
+        { candidate_ids: [root.id] },
+        apiKey
+      )
       expect(byKey.status).toBe(200)
 
       // Report: stored JSON plus a rendering with evidence classes.
@@ -414,18 +540,24 @@ medusaIntegrationTestRunner({
       expect(body.ranked[0]).toMatchObject({ candidate_id: root.id, rank: 1 })
       expect(body.disqualified[0]).toMatchObject({ candidate_id: dup.id })
       const shown = await get(`/reports/${id}`)
-      expect(shown.data.rendered).toContain("research score, not a demand forecast")
+      expect(shown.data.rendered).toContain(
+        "research score, not a demand forecast"
+      )
       const text = await get(`/reports/${id}?format=text`)
       expect(text.headers["content-type"]).toMatch(/text\/plain/)
       expect(text.data).toContain("safety/legal/IP: not checked [unknown]")
-      expect(text.data).toMatch(/gross_margin \(weight 3000 bp\): 49\.74% \[estimated\]/)
+      expect(text.data).toMatch(
+        /gross_margin \(weight 3000 bp\): 49\.74% \[estimated\]/
+      )
       const reports = await get("/reports")
       expect(reports.data.reports.map((r: any) => r.id)).toContain(id)
       expect(reports.data.reports[0].body_json).toBeUndefined()
 
       // Score history is append-only.
       const svc = container.resolve(PRODUCT_RESEARCH_MODULE) as any
-      expect(await svc.listResearchScores({ candidate_id: root.id })).toHaveLength(3)
+      expect(
+        await svc.listResearchScores({ candidate_id: root.id })
+      ).toHaveLength(3)
 
       // Research never publishes or changes a price, title or sales channel.
       expect(await catalogueSnapshot()).toBe(before)
