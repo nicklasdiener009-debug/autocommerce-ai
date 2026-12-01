@@ -1,0 +1,4 @@
+variant_id,availability,qty,updated_at
+ACME-P1-S,auf Lager,10,2026-11-20T08:01:00Z
+ACME-P1-M,auf Lager,11,2026-11-20T08:01:00Z
+ACME-P2-S,nicht verfügbar,0,2026-11-20T08:02:00Z

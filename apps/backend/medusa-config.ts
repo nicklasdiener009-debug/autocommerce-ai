@@ -124,6 +124,10 @@ module.exports = defineConfig({
       resolve: "./src/modules/catalogue-import",
     },
     {
+      // Supplier registry (docs/architecture/supplier-pipeline.md section 3)
+      resolve: "./src/modules/supplier",
+    },
+    {
       // Supplier stock and cost offers, cost history, price alerts
       // (docs/architecture/supplier-pipeline.md sections 8 and 9)
       resolve: "./src/modules/supplier-offer",

@@ -1,0 +1,4 @@
+product_id,variant_id,sku,ean,size,name_de,name_nl,description_de,brand,category,images,net_price,currency,availability,qty,updated_at
+ACME-P1,ACME-P1-S,ACME-1-S,2000000000015,S,Testprodukt 1,Testproduct 1,Synthetisches Testprodukt.,Acme Test,test-category,https://img.example.test/acme/p1.jpg,"11,50",EUR,auf Lager,10,2026-11-20T08:01:00Z
+ACME-P1,ACME-P1-M,ACME-1-M,,M,Testprodukt 1,Testproduct 1,Synthetisches Testprodukt.,Acme Test,test-category,https://img.example.test/acme/p1.jpg,"11,90",EUR,auf Lager,11,2026-11-20T08:01:00Z
+ACME-P2,ACME-P2-S,ACME-2-S,,S,Testprodukt 2,,"Mit Komma, und ""Anführungszeichen"".",Acme Test,test-category,,"12,50",EUR,nicht verfügbar,0,2026-11-20T08:02:00Z
