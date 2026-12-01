@@ -123,5 +123,10 @@ module.exports = defineConfig({
       // Catalogue import run reports (docs/architecture/catalogue-import.md)
       resolve: "./src/modules/catalogue-import",
     },
+    {
+      // Supplier product identity, provenance and match candidates
+      // (docs/architecture/supplier-pipeline.md section 7)
+      resolve: "./src/modules/supplier-catalogue",
+    },
   ],
 })
