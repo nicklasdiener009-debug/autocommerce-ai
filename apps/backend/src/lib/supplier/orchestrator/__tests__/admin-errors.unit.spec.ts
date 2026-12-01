@@ -1,4 +1,5 @@
 import { ConnectorError } from "../../contract"
+import { SyncError } from "../../sync"
 import { PipelineNotWiredError } from "../ports"
 import {
   sendError,
@@ -20,16 +21,6 @@ function capture(e: unknown) {
   }
   sendError(res, e)
   return out
-}
-
-class SyncError extends Error {
-  constructor(
-    readonly code: string,
-    message: string
-  ) {
-    super(message)
-    this.name = "SyncError"
-  }
 }
 
 describe("sendError", () => {

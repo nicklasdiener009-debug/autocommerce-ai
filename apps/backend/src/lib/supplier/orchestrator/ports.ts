@@ -57,7 +57,12 @@ export interface SupplierRegistryPort {
   /** Strict validation is the registry's; invalid input throws `RegistryInputError`. */
   createSupplier(input: unknown): Promise<SupplierConfig>
   updateSupplier(id: SupplierId, input: unknown): Promise<SupplierConfig>
-  setStatus(id: SupplierId, status: SupplierStatus): Promise<SupplierConfig>
+  /** `orchestrator` only for its own active/failing moves (section 3). */
+  setStatus(
+    id: SupplierId,
+    status: SupplierStatus,
+    actor?: "operator" | "orchestrator"
+  ): Promise<SupplierConfig>
   recordSyncAttempt(
     id: SupplierId,
     domain: SyncDomain,
@@ -75,6 +80,18 @@ export class RegistryInputError extends Error {
   constructor(message: string) {
     super(message)
     this.name = "RegistryInputError"
+  }
+}
+
+/** A request that cannot be served, with the status the admin answers. */
+export class SyncRequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: 400 | 404 | 409 | 503
+  ) {
+    super(message)
+    this.name = "SyncRequestError"
   }
 }
 
@@ -266,17 +283,4 @@ export function unwiredPorts(
     content: unwired("content") as ProductContentPort,
     ...overrides,
   }
-}
-
-export function resolvePorts(
-  container: MedusaContainer
-): SupplierPipelinePorts {
-  const c = container as unknown as {
-    hasRegistration?(key: string): boolean
-    resolve(key: string): unknown
-  }
-  if (c.hasRegistration?.(SUPPLIER_PIPELINE_PORTS)) {
-    return c.resolve(SUPPLIER_PIPELINE_PORTS) as SupplierPipelinePorts
-  }
-  return unwiredPorts()
 }
