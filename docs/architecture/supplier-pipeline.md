@@ -1,6 +1,6 @@
 # Supplier integration and product data pipeline: contract (PROMPT-004)
 
-Status: authoritative (CEO, 2026-11-27, v1.0)
+Status: authoritative (CEO, 2026-11-29, v1.1)
 Owner: CEO
 
 The contract every PROMPT-004 workstream builds against. It extends the catalogue import contract in [catalogue-import.md](catalogue-import.md) and changes none of its ownership, publication or protection rules. The shared TypeScript types are in `apps/backend/src/lib/supplier/contract.ts`; this document explains them and is the tie-breaker if the two differ. A workstream that finds this contract wrong stops that part, records why in its report and asks the CEO; only the CEO changes this file.
@@ -100,6 +100,8 @@ Used by REST and `https` feeds; no other outbound HTTP in the pipeline.
 1. `csv_feed`: RFC 4180, UTF-8 (BOM allowed), header row required, column mapping from `MappingConfig`; reuses the catalogue CSV parser where it fits. File up to 5 MB, 50,000 rows.
 2. `json_feed`: a JSON document with a configured items path (for example `$.products`); 5 MB.
 3. `rest_api`: generic, configured by `MappingConfig` plus `rest: { base_url, products_path, stock_path?, prices_path?, updates_path?, pagination, items_path, updated_since_param? }`. Example adapter: `src/lib/supplier/connectors/examples/` with a synthetic supplier and its controlled test server (`integration-tests/fixtures/supplier-server.ts`).
+
+Reserved `MappingConfig.fields` keys (v1.1, CEO decision for AG-004-03): `@items`, `@stock_items`, `@price_items` (JSON path of the record list in a JSON or REST document), `@generated_at` (feed generation time, used by `ordering: "feed_timestamp"`), `@variants` (path of the variant list inside a record) and `@list_separator` (CSV multi-value separator). Any other key starting with `@` is `config_invalid`.
 
 No real supplier is connected without owner approval (Part 16).
 
@@ -205,3 +207,4 @@ Library: `fast-check` (MIT, maintained, no runtime dependency; dev dependency on
 
 ## Change log
 - 2026-11-27 CEO: v1.0 for PROMPT-004 workstreams.
+- 2026-11-29 programme CEO: v1.1, reserved `@` mapping keys (section 5.2); PROMPT-004 is now stage 1 of the PROMPT-004..008 programme ([product-lifecycle.md](product-lifecycle.md)).
