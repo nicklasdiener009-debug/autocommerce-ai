@@ -141,5 +141,9 @@ module.exports = defineConfig({
       // (docs/architecture/supplier-pipeline.md sections 8 and 9)
       resolve: "./src/modules/supplier-offer",
     },
+    {
+      // Shared lifecycle events and approvals (product-lifecycle.md 5.1, 9)
+      resolve: "./src/modules/lifecycle",
+    },
   ],
 })
