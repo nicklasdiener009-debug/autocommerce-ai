@@ -1,0 +1,55 @@
+{
+  "generated_at": "2026-11-27T12:00:00Z",
+  "products": [
+    {
+      "product_id": "ACME-P1",
+      "updated_at": "2026-11-20T08:01:00Z",
+      "brand": "Acme Test",
+      "name_de": "Testprodukt 1",
+      "name_nl": "Testproduct 1",
+      "category": "test-category",
+      "images": ["https://img.example.test/acme/p1.jpg"],
+      "specs": { "Material": "Baumwolle", "Gewicht": "100 g" },
+      "variants": [
+        {
+          "variant_id": "ACME-P1-S",
+          "sku": "ACME-1-S",
+          "size": "S",
+          "net_price": "11,50",
+          "currency": "EUR",
+          "availability": "auf Lager",
+          "qty": 10
+        },
+        {
+          "variant_id": "ACME-P1-M",
+          "sku": "ACME-1-M",
+          "size": "M",
+          "net_price": "11,90",
+          "currency": "EUR",
+          "availability": "auf Lager",
+          "qty": 11
+        }
+      ]
+    },
+    {
+      "product_id": "ACME-P2",
+      "updated_at": "2026-11-20T08:02:00Z",
+      "brand": "Acme Test",
+      "name_de": "Testprodukt 2",
+      "category": "test-category",
+      "images": [],
+      "specs": {},
+      "variants": [
+        {
+          "variant_id": "ACME-P2-S",
+          "sku": "ACME-2-S",
+          "size": "S",
+          "net_price": "12,50",
+          "currency": "EUR",
+          "availability": "nicht verfügbar",
+          "qty": 0
+        }
+      ]
+    }
+  ]
+}
