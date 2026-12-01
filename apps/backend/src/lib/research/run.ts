@@ -1,0 +1,507 @@
+import { buildInputs } from "./inputs"
+import {
+  STATE_CANDIDATE,
+  STATE_EVALUATED,
+  STATE_NORMALISED,
+  type CandidateRow,
+  type LifecycleActor,
+  type ResearchDeps,
+  type ScoreRow,
+} from "./ports"
+import { buildReport, type ReportBody, type ReportScore } from "./report"
+import { scoreCandidate } from "./score"
+import {
+  ASSUMPTION_KEYS,
+  type AssumptionKey,
+  type ResearchInputs,
+} from "./types"
+
+/**
+ * Research service (product-lifecycle.md section 5.2): candidate generation,
+ * scoring and reports. Lifecycle transitions 2 → 3, 3 → 4 and 4 → 3 go only
+ * through the lifecycle port. Nothing here publishes, prices, orders or
+ * approves anything.
+ */
+
+export class ResearchError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: number
+  ) {
+    super(message)
+    this.name = "ResearchError"
+  }
+}
+
+const PAGE = 200
+export const MAX_IDS = 500
+
+async function allCandidates(
+  deps: ResearchDeps,
+  filter: Parameters<ResearchDeps["store"]["listCandidates"]>[0]
+): Promise<CandidateRow[]> {
+  const out: CandidateRow[] = []
+  for (let skip = 0; ; skip += PAGE) {
+    const page = await deps.store.listCandidates(filter, { skip, take: PAGE })
+    out.push(...page)
+    if (page.length < PAGE) return out
+  }
+}
+
+const older = (a: CandidateRow, b: CandidateRow) =>
+  a.created_at < b.created_at || (a.created_at === b.created_at && a.id < b.id)
+
+export type GenerateResult = {
+  created: string[]
+  /** Existing candidates whose 2 → 3 transition was missing and is now recorded. */
+  repaired: string[]
+  skipped: Record<string, number>
+  duplicates_marked: { candidate_id: string; duplicate_of: string }[]
+}
+
+/**
+ * Every link in state 2 with a Medusa product and a stored quality score and
+ * no candidate yet becomes a candidate (2 → 3). Idempotent: a second run
+ * creates nothing. Match candidates mark the newer candidate `duplicate_of`
+ * the older one; nothing is merged.
+ */
+export async function generateCandidates(
+  deps: ResearchDeps,
+  actor: LifecycleActor
+): Promise<GenerateResult> {
+  const result: GenerateResult = {
+    created: [],
+    repaired: [],
+    skipped: {},
+    duplicates_marked: [],
+  }
+  const skip = (reason: string) => {
+    result.skipped[reason] = (result.skipped[reason] ?? 0) + 1
+  }
+  for (let offset = 0; ; offset += PAGE) {
+    const links = await deps.source.listLinksWithProduct({
+      skip: offset,
+      take: PAGE,
+    })
+    if (!links.length) break
+    const ids = links.map((l) => l.id)
+    const [existing, quality] = await Promise.all([
+      deps.store.listCandidates(
+        { link_ids: ids },
+        { skip: 0, take: ids.length }
+      ),
+      deps.source.qualityRows(ids),
+    ])
+    const byLink = new Map(existing.map((c) => [c.link_id, c]))
+    for (const link of links) {
+      const state = await deps.lifecycle.currentState(link.id)
+      const have = byLink.get(link.id)
+      if (have) {
+        // Repair: a candidate whose transition was not recorded (crash between writes).
+        if (state === STATE_NORMALISED && have.status !== "archived") {
+          await transition(
+            deps,
+            have,
+            STATE_NORMALISED,
+            STATE_CANDIDATE,
+            have.id,
+            actor
+          )
+          result.repaired.push(have.id)
+        } else {
+          skip("candidate_exists")
+        }
+        continue
+      }
+      if (!link.product_id) {
+        skip("no_product")
+        continue
+      }
+      const q = quality.get(link.id)
+      if (!q || q.score === null || q.score === undefined) {
+        skip("quality_not_scored")
+        continue
+      }
+      if (state !== STATE_NORMALISED) {
+        skip(`lifecycle_state_${state ?? "none"}`)
+        continue
+      }
+      let created: CandidateRow
+      try {
+        created = await deps.store.createCandidate({
+          link_id: link.id,
+          product_id: link.product_id,
+          supplier_id: link.supplier_id,
+          status: "candidate",
+          duplicate_of: null,
+          created_from_run_id: link.last_run_id ?? null,
+        })
+      } catch (e) {
+        // A concurrent generation created it first (unique link_id).
+        if (isDuplicate(e)) {
+          skip("candidate_exists")
+          continue
+        }
+        throw e
+      }
+      try {
+        await transition(
+          deps,
+          created,
+          STATE_NORMALISED,
+          STATE_CANDIDATE,
+          created.id,
+          actor
+        )
+      } catch (e) {
+        // No candidate without its lifecycle event: undo our own new row.
+        await deps.store.deleteCandidate(created.id)
+        if (codeOf(e) === "gate_not_met") {
+          skip("lifecycle_gate_not_met")
+          continue
+        }
+        throw e
+      }
+      result.created.push(created.id)
+    }
+    if (links.length < PAGE) break
+  }
+  result.duplicates_marked = await markDuplicates(deps)
+  return result
+}
+
+async function markDuplicates(deps: ResearchDeps) {
+  const all = await allCandidates(deps, {})
+  const byLink = new Map(all.map((c) => [c.link_id, c]))
+  const byId = new Map(all.map((c) => [c.id, c]))
+  const open = all.filter((c) => !c.duplicate_of && c.status !== "archived")
+  const marked: { candidate_id: string; duplicate_of: string }[] = []
+  for (let i = 0; i < open.length; i += PAGE) {
+    const batch = open.slice(i, i + PAGE)
+    const partners = await deps.source.matchPartners(
+      batch.map((c) => c.link_id)
+    )
+    for (const c of batch) {
+      const others = (partners.get(c.link_id) ?? [])
+        .map((l) => byLink.get(l))
+        .filter(
+          (o): o is CandidateRow =>
+            !!o && o.id !== c.id && o.status !== "archived"
+        )
+        // Point at the root of a group, never at another duplicate.
+        .map((o) => (o.duplicate_of ? (byId.get(o.duplicate_of) ?? o) : o))
+        .filter((o) => o.id !== c.id && older(o, c))
+      if (!others.length) continue
+      const root = others.reduce((a, b) => (older(a, b) ? a : b))
+      await deps.store.updateCandidate(c.id, { duplicate_of: root.id })
+      c.duplicate_of = root.id
+      marked.push({ candidate_id: c.id, duplicate_of: root.id })
+    }
+  }
+  return marked
+}
+
+function codeOf(e: unknown): string | null {
+  const c = (e as { code?: unknown })?.code
+  return typeof c === "string" ? c : null
+}
+
+function isDuplicate(e: unknown): boolean {
+  const msg = String((e as Error)?.message ?? "")
+  const code = codeOf(e)
+  return (
+    code === "23505" ||
+    (e as { type?: string })?.type === "duplicate_error" ||
+    /already exists|duplicate key|unique/i.test(msg)
+  )
+}
+
+async function transition(
+  deps: ResearchDeps,
+  c: CandidateRow,
+  from: number,
+  to: number,
+  evidence: string,
+  actor: LifecycleActor
+) {
+  await deps.lifecycle.recordTransition({
+    link_id: c.link_id,
+    product_id: c.product_id,
+    from,
+    to,
+    actor,
+    evidence_ref: evidence,
+    rule_version: deps.rules.version,
+  })
+}
+
+export type ScoreSummary = {
+  scored: {
+    candidate_id: string
+    score_id: string
+    total: number
+    confidence: string
+  }[]
+  disqualified: { candidate_id: string; score_id: string; codes: string[] }[]
+  blocked: { candidate_id: string; reason: string }[]
+  transitions: { candidate_id: string; from: number; to: number }[]
+}
+
+/**
+ * Scores candidates (all non-archived, or the given IDs). Writes a new
+ * append-only score row per scored or disqualified candidate. Moves 3 → 4
+ * when there is no disqualifier, 4 → 3 when a candidate becomes
+ * disqualified or a section 2 trigger value changed (then 3 → 4 again when
+ * the new score has no disqualifier). Blocked results store nothing.
+ */
+export async function scoreCandidates(
+  deps: ResearchDeps,
+  opts: { candidate_ids?: string[]; actor: LifecycleActor }
+): Promise<ScoreSummary> {
+  if (opts.candidate_ids && opts.candidate_ids.length > MAX_IDS) {
+    throw new ResearchError(
+      "invalid_request",
+      `at most ${MAX_IDS} candidate_ids`,
+      400
+    )
+  }
+  const list = opts.candidate_ids
+    ? await allCandidates(deps, { ids: opts.candidate_ids })
+    : await allCandidates(deps, {
+        status: ["candidate", "evaluated", "disqualified"],
+      })
+  if (opts.candidate_ids) {
+    const found = new Set(list.map((c) => c.id))
+    const missing = opts.candidate_ids.find((id) => !found.has(id))
+    if (missing)
+      throw new ResearchError("not_found", "candidate not found", 404)
+  }
+  const active = list.filter((c) => c.status !== "archived")
+  // Group roots first so a duplicate compares against this run's root score.
+  active.sort(
+    (a, b) =>
+      Number(!!a.duplicate_of) - Number(!!b.duplicate_of) ||
+      a.id.localeCompare(b.id)
+  )
+
+  const summary: ScoreSummary = {
+    scored: [],
+    disqualified: [],
+    blocked: [],
+    transitions: [],
+  }
+  const runTotals = new Map<string, number | null>()
+  for (let i = 0; i < active.length; i += PAGE) {
+    const batch = active.slice(i, i + PAGE)
+    const ids = batch.map((c) => c.id)
+    const peerIds = batch
+      .map((c) => c.duplicate_of)
+      .filter((x): x is string => !!x && !runTotals.has(x))
+    const [facts, assumptions, previous, peers] = await Promise.all([
+      deps.source.loadFacts(batch, deps.rules),
+      deps.store.listAssumptions(ids),
+      deps.store.latestScores(ids),
+      peerIds.length
+        ? deps.store.latestScores(peerIds)
+        : Promise.resolve(new Map<string, ScoreRow>()),
+    ])
+    for (const c of batch) {
+      const f = facts.get(c.id)
+      if (!f) {
+        summary.blocked.push({ candidate_id: c.id, reason: "link_not_found" })
+        continue
+      }
+      let duplicate: ResearchInputs["duplicate"] = null
+      if (c.duplicate_of) {
+        const peer = peers.get(c.duplicate_of)
+        const ofTotal = runTotals.has(c.duplicate_of)
+          ? runTotals.get(c.duplicate_of)!
+          : peer && !(peer.disqualifiers as unknown[]).length
+            ? peer.total
+            : null
+        duplicate = { of_candidate_id: c.duplicate_of, of_total: ofTotal }
+      }
+      const inputs = buildInputs(
+        {
+          candidate: c,
+          ...f,
+          assumptions: assumptions.filter((a) => a.candidate_id === c.id),
+          duplicate,
+          now: deps.now(),
+        },
+        deps.rules
+      )
+      const result = scoreCandidate(inputs, deps.rules)
+      if (result.outcome === "blocked") {
+        summary.blocked.push({
+          candidate_id: c.id,
+          reason: "quality_not_scored",
+        })
+        runTotals.set(c.id, null)
+        continue
+      }
+      const row = await deps.store.addScore({
+        candidate_id: c.id,
+        scoring_version: result.scoring_version,
+        inputs: { ...inputs, fingerprint: result.fingerprint } as Record<
+          string,
+          unknown
+        >,
+        weights: { ...deps.rules.weights },
+        components: result.components,
+        total: result.total!,
+        confidence: result.confidence!,
+        missing: result.missing,
+        disqualifiers: result.disqualifiers,
+        reasons: result.reasons,
+        computed_at: deps.now().toISOString(),
+      })
+      const state = await deps.lifecycle.currentState(c.link_id)
+      const moves: [number, number][] = []
+      const prev = previous.get(c.id)
+      const changed =
+        !prev ||
+        (prev.inputs as { fingerprint?: string })?.fingerprint !==
+          result.fingerprint
+      if (result.outcome === "scored") {
+        runTotals.set(c.id, result.total)
+        if (state === STATE_CANDIDATE) moves.push([3, 4])
+        else if (state === STATE_EVALUATED && changed)
+          moves.push([4, 3], [3, 4])
+        summary.scored.push({
+          candidate_id: c.id,
+          score_id: row.id,
+          total: result.total!,
+          confidence: result.confidence!,
+        })
+      } else {
+        runTotals.set(c.id, null)
+        if (state === STATE_EVALUATED) moves.push([4, 3])
+        summary.disqualified.push({
+          candidate_id: c.id,
+          score_id: row.id,
+          codes: result.disqualifiers.map((d) => d.code),
+        })
+      }
+      for (const [from, to] of moves) {
+        await transition(deps, c, from, to, row.id, opts.actor)
+        summary.transitions.push({ candidate_id: c.id, from, to })
+      }
+      const status = result.outcome === "scored" ? "evaluated" : "disqualified"
+      if (c.status !== status)
+        await deps.store.updateCandidate(c.id, { status })
+    }
+  }
+  return summary
+}
+
+const toReportScore = (s: ScoreRow): ReportScore => ({
+  id: s.id,
+  candidate_id: s.candidate_id,
+  scoring_version: s.scoring_version,
+  total: s.total,
+  confidence: s.confidence,
+  components: s.components as ReportScore["components"],
+  missing: s.missing as ReportScore["missing"],
+  disqualifiers: s.disqualifiers as ReportScore["disqualifiers"],
+  computed_at: s.computed_at,
+})
+
+/** Builds and stores a report over the latest scores (all non-archived candidates, or the given IDs). */
+export async function createReport(
+  deps: ResearchDeps,
+  opts: { candidate_ids?: string[] } = {}
+) {
+  if (opts.candidate_ids && opts.candidate_ids.length > MAX_IDS) {
+    throw new ResearchError(
+      "invalid_request",
+      `at most ${MAX_IDS} candidate_ids`,
+      400
+    )
+  }
+  const list = opts.candidate_ids
+    ? await allCandidates(deps, { ids: opts.candidate_ids })
+    : await allCandidates(deps, {
+        status: ["candidate", "evaluated", "disqualified"],
+      })
+  if (opts.candidate_ids && list.length !== new Set(opts.candidate_ids).size) {
+    throw new ResearchError("not_found", "candidate not found", 404)
+  }
+  const latest = new Map<string, ReportScore>()
+  for (let i = 0; i < list.length; i += PAGE) {
+    const m = await deps.store.latestScores(
+      list.slice(i, i + PAGE).map((c) => c.id)
+    )
+    for (const [k, v] of m) latest.set(k, toReportScore(v))
+  }
+  const body: ReportBody = buildReport({
+    candidates: list,
+    latest,
+    now: deps.now(),
+  })
+  return deps.store.createReport({
+    scoring_version: body.scoring_versions.join(",") || deps.rules.version,
+    generated_at: body.generated_at,
+    candidate_ids: list.map((c) => c.id).sort(),
+    body_json: body as unknown as Record<string, unknown>,
+  })
+}
+
+const MAX_MINOR = 10n ** 12n
+
+/** Validates an operator assumption value; returns its unit. */
+export function assumptionUnit(key: AssumptionKey, value: string): string {
+  if (key === "selling_price_eur_minor") {
+    if (
+      !/^[0-9]{1,13}$/.test(value) ||
+      BigInt(value) <= 0n ||
+      BigInt(value) > MAX_MINOR
+    ) {
+      throw new ResearchError(
+        "invalid_request",
+        "value: a positive integer amount in euro cents",
+        400
+      )
+    }
+    return "EUR_minor"
+  }
+  if (value !== "net" && value !== "gross") {
+    throw new ResearchError("invalid_request", 'value: "net" or "gross"', 400)
+  }
+  return "vat_basis"
+}
+
+/**
+ * Records an operator assumption (evidence class `assumed`). It only fills
+ * an input the platform does not know; it never overrides stored data.
+ */
+export async function addAssumption(
+  deps: ResearchDeps,
+  candidateId: string,
+  input: { key: string; value: string; note?: string | null },
+  enteredBy: string
+) {
+  if (!(ASSUMPTION_KEYS as readonly string[]).includes(input.key)) {
+    throw new ResearchError(
+      "invalid_request",
+      "key: unknown assumption key",
+      400
+    )
+  }
+  const unit = assumptionUnit(input.key as AssumptionKey, input.value)
+  const [c] = await deps.store.listCandidates(
+    { ids: [candidateId] },
+    { skip: 0, take: 1 }
+  )
+  if (!c) throw new ResearchError("not_found", "candidate not found", 404)
+  return deps.store.addAssumption({
+    candidate_id: c.id,
+    key: input.key,
+    value: input.value,
+    unit,
+    entered_by: enteredBy,
+    entered_at: deps.now().toISOString(),
+    note: input.note ?? null,
+  })
+}

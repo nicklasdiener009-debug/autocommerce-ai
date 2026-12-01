@@ -141,5 +141,10 @@ module.exports = defineConfig({
       // (docs/architecture/supplier-pipeline.md sections 8 and 9)
       resolve: "./src/modules/supplier-offer",
     },
+    {
+      // Product research candidates, scores, assumptions, reports
+      // (docs/architecture/product-lifecycle.md section 5.2)
+      resolve: "./src/modules/product-research",
+    },
   ],
 })

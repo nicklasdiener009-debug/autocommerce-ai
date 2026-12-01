@@ -1,0 +1,363 @@
+import { RESEARCH_V1 } from "../rules"
+import {
+  MAX_IDS,
+  ResearchError,
+  addAssumption,
+  createReport,
+  generateCandidates,
+  scoreCandidates,
+} from "../run"
+import type { ResearchDeps } from "../ports"
+import { FakeLifecycle, FakeSource, FakeStore, link, quality } from "./fakes"
+import { NOW } from "./fixtures"
+
+/** Candidate generation, scoring transitions, reports and assumptions (section 5.2). */
+
+const ACTOR = { actor_type: "system" as const, actor_id: "test" }
+
+function setup(n = 3) {
+  const store = new FakeStore()
+  const source = new FakeSource()
+  const lifecycle = new FakeLifecycle()
+  for (let i = 1; i <= n; i++) {
+    source.links.push(link(i))
+    source.quality.set(`splink_${i}`, quality(i))
+    lifecycle.state.set(`splink_${i}`, 2)
+  }
+  const deps: ResearchDeps = {
+    store,
+    source,
+    lifecycle,
+    rules: RESEARCH_V1,
+    now: () => new Date(NOW),
+  }
+  return { store, source, lifecycle, deps }
+}
+
+describe("candidate generation", () => {
+  it("creates one candidate per eligible link (2 → 3) and is idempotent", async () => {
+    const { deps, store, lifecycle, source } = setup(3)
+    source.links.push(link(4, { product_id: null }))
+    source.links.push(link(5))
+    lifecycle.state.set("splink_5", 2) // no quality score
+    source.links.push(link(6))
+    source.quality.set("splink_6", quality(6, null)) // quality row, null score
+    lifecycle.state.set("splink_6", 2)
+    source.links.push(link(7))
+    source.quality.set("splink_7", quality(7))
+    lifecycle.state.set("splink_7", 1) // not normalised yet
+    source.links.push(link(8))
+    source.quality.set("splink_8", quality(8)) // no lifecycle events
+
+    const first = await generateCandidates(deps, ACTOR)
+    expect(first.created).toHaveLength(3)
+    expect(first.skipped).toEqual({
+      quality_not_scored: 2,
+      lifecycle_state_1: 1,
+      lifecycle_state_none: 1,
+    })
+    expect(
+      store.candidates.map((c) => [c.link_id, c.status, c.product_id])
+    ).toEqual([
+      ["splink_1", "candidate", "prod_1"],
+      ["splink_2", "candidate", "prod_2"],
+      ["splink_3", "candidate", "prod_3"],
+    ])
+    expect(
+      lifecycle.events.map((e) => [e.link_id, e.from, e.to, e.rule_version])
+    ).toEqual([
+      ["splink_1", 2, 3, "research-v1"],
+      ["splink_2", 2, 3, "research-v1"],
+      ["splink_3", 2, 3, "research-v1"],
+    ])
+    expect(lifecycle.events[0].evidence_ref).toBe(store.candidates[0].id)
+    expect(store.candidates[0].created_from_run_id).toBe("ssrun_1")
+
+    const second = await generateCandidates(deps, ACTOR)
+    expect(second.created).toEqual([])
+    expect(second.skipped.candidate_exists).toBe(3)
+    expect(store.candidates).toHaveLength(3)
+    expect(lifecycle.events).toHaveLength(3)
+  })
+
+  it("repairs a candidate whose 2 → 3 event is missing, without a second row", async () => {
+    const { deps, store, lifecycle } = setup(1)
+    await generateCandidates(deps, ACTOR)
+    lifecycle.state.set("splink_1", 2) // as if the event write was lost
+    const r = await generateCandidates(deps, ACTOR)
+    expect(r.repaired).toEqual([store.candidates[0].id])
+    expect(store.candidates).toHaveLength(1)
+    expect(lifecycle.state.get("splink_1")).toBe(3)
+  })
+
+  it("removes its own new row when the lifecycle gate refuses", async () => {
+    const { deps, store, lifecycle } = setup(1)
+    lifecycle.fail = Object.assign(new Error("gate"), {
+      code: "gate_not_met",
+      status: 409,
+    })
+    const r = await generateCandidates(deps, ACTOR)
+    expect(r.skipped).toEqual({ lifecycle_gate_not_met: 1 })
+    expect(store.candidates).toEqual([])
+    lifecycle.fail = new Error("db down")
+    await expect(generateCandidates(deps, ACTOR)).rejects.toThrow("db down")
+    expect(store.candidates).toEqual([])
+  })
+
+  it("skips a candidate a concurrent run created first", async () => {
+    const { deps, store } = setup(1)
+    const create = store.createCandidate.bind(store)
+    store.createCandidate = async (row) => {
+      await create(row)
+      return create(row) // the second insert hits the unique link_id
+    }
+    const r = await generateCandidates(deps, ACTOR)
+    expect(r.skipped).toEqual({ candidate_exists: 1 })
+  })
+
+  it("marks the newer candidate duplicate_of the older one; never merges", async () => {
+    const { deps, store, source } = setup(4)
+    source.partners.set("splink_1", ["splink_2", "splink_3"])
+    source.partners.set("splink_2", ["splink_1"])
+    source.partners.set("splink_3", ["splink_1", "splink_2"])
+    const r = await generateCandidates(deps, ACTOR)
+    const [a, b, c, d] = store.candidates
+    expect(r.duplicates_marked).toEqual([
+      { candidate_id: b.id, duplicate_of: a.id },
+      { candidate_id: c.id, duplicate_of: a.id },
+    ])
+    expect(store.candidates).toHaveLength(4)
+    expect(a.duplicate_of).toBeNull()
+    expect(d.duplicate_of).toBeNull()
+    const again = await generateCandidates(deps, ACTOR)
+    expect(again.duplicates_marked).toEqual([])
+  })
+})
+
+describe("scoring", () => {
+  async function generated(n = 2) {
+    const s = setup(n)
+    await generateCandidates(s.deps, ACTOR)
+    return s
+  }
+
+  it("moves scored candidates 3 → 4 with the score as evidence; re-scoring unchanged data moves nothing", async () => {
+    const { deps, store, lifecycle } = await generated(2)
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.scored).toHaveLength(2)
+    expect(r.transitions).toEqual([
+      { candidate_id: store.candidates[0].id, from: 3, to: 4 },
+      { candidate_id: store.candidates[1].id, from: 3, to: 4 },
+    ])
+    expect(lifecycle.events[lifecycle.events.length - 1].evidence_ref).toBe(
+      r.scored[1].score_id
+    )
+    expect(store.candidates.every((c) => c.status === "evaluated")).toBe(true)
+    const s = store.scores[0]
+    expect(s.scoring_version).toBe("research-v1")
+    expect(s.weights).toEqual(RESEARCH_V1.weights)
+    expect(Number.isInteger(s.total)).toBe(true)
+    expect((s.inputs as any).fingerprint).toMatch(/^[0-9a-f]{64}$/)
+
+    const again = await scoreCandidates(deps, { actor: ACTOR })
+    expect(again.transitions).toEqual([])
+    expect(store.scores).toHaveLength(4) // append-only history
+  })
+
+  it("a section 2 trigger change moves 4 → 3 → 4; a new disqualifier moves 4 → 3", async () => {
+    const { deps, store, source, lifecycle } = await generated(2)
+    await scoreCandidates(deps, { actor: ACTOR })
+    source.links[0].content_hash = "changed"
+    source.facts.set("splink_2", { supplier: { status: "paused" } })
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.transitions).toEqual([
+      { candidate_id: store.candidates[0].id, from: 4, to: 3 },
+      { candidate_id: store.candidates[0].id, from: 3, to: 4 },
+      { candidate_id: store.candidates[1].id, from: 4, to: 3 },
+    ])
+    expect(r.disqualified).toEqual([
+      {
+        candidate_id: store.candidates[1].id,
+        score_id: expect.any(String),
+        codes: ["supplier_paused"],
+      },
+    ])
+    expect(store.candidates[1].status).toBe("disqualified")
+    expect(lifecycle.state.get("splink_2")).toBe(3)
+  })
+
+  it("a disqualified candidate stays in state 3", async () => {
+    const { deps, source, lifecycle } = setup(1)
+    source.facts.set("splink_1", { offers: [] })
+    await generateCandidates(deps, ACTOR)
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.disqualified[0].codes).toEqual(["no_cost"])
+    expect(r.transitions).toEqual([])
+    expect(lifecycle.state.get("splink_1")).toBe(3)
+  })
+
+  it("a null quality score found at scoring is blocked: no score row, no transition", async () => {
+    const { deps, store, source } = await generated(1)
+    source.quality.set("splink_1", quality(1, null))
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.blocked).toEqual([
+      { candidate_id: store.candidates[0].id, reason: "quality_not_scored" },
+    ])
+    expect(store.scores).toEqual([])
+    expect(store.candidates[0].status).toBe("candidate")
+  })
+
+  it("a candidate whose link vanished is blocked (link_not_found)", async () => {
+    const { deps, source } = await generated(1)
+    source.links = []
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.blocked[0].reason).toBe("link_not_found")
+  })
+
+  it("a duplicate scoring no better than its root is disqualified, the root is not", async () => {
+    const { deps, store, source } = setup(2)
+    source.partners.set("splink_2", ["splink_1"])
+    source.facts.set("splink_2", { open_cost_alerts: 1 })
+    await generateCandidates(deps, ACTOR)
+    const r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.scored.map((x) => x.candidate_id)).toEqual([
+      store.candidates[0].id,
+    ])
+    expect(r.disqualified[0].codes).toEqual(["duplicate_of_better_candidate"])
+    // Scoring only the duplicate compares against the root's stored score.
+    const only = await scoreCandidates(deps, {
+      candidate_ids: [store.candidates[1].id],
+      actor: ACTOR,
+    })
+    expect(only.disqualified[0].codes).toEqual([
+      "duplicate_of_better_candidate",
+    ])
+  })
+
+  it("validates candidate_ids", async () => {
+    const { deps } = await generated(1)
+    await expect(
+      scoreCandidates(deps, { candidate_ids: ["rcand_nope"], actor: ACTOR })
+    ).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+    })
+    await expect(
+      scoreCandidates(deps, {
+        candidate_ids: Array(MAX_IDS + 1).fill("x"),
+        actor: ACTOR,
+      })
+    ).rejects.toBeInstanceOf(ResearchError)
+  })
+
+  it("uses operator assumptions (evidence assumed)", async () => {
+    const { deps, store, source } = await generated(1)
+    source.facts.set("splink_1", { price_includes_vat: null })
+    const c = store.candidates[0]
+    let r = await scoreCandidates(deps, { actor: ACTOR })
+    const margin = (i: number) =>
+      (store.scores[i].components as any[]).find((x) => x.id === "gross_margin")
+    expect(margin(0)).toMatchObject({
+      value: null,
+      reason: "vat_basis_mismatch",
+    })
+    const a = await addAssumption(
+      deps,
+      c.id,
+      { key: "selling_price_vat_basis", value: "gross" },
+      "user_1"
+    )
+    expect(a).toMatchObject({
+      unit: "vat_basis",
+      entered_by: "user_1",
+      entered_at: NOW,
+    })
+    r = await scoreCandidates(deps, { actor: ACTOR })
+    expect(r.scored).toHaveLength(1)
+    expect(margin(1)).toMatchObject({
+      value: 5000,
+      evidence: "assumed",
+      assumption_ids: [a.id],
+    })
+  })
+})
+
+describe("assumptions", () => {
+  it.each([
+    [{ key: "demand", value: "1" }, "invalid_request"],
+    [{ key: "selling_price_eur_minor", value: "12.50" }, "invalid_request"],
+    [{ key: "selling_price_eur_minor", value: "0" }, "invalid_request"],
+    [
+      { key: "selling_price_eur_minor", value: "10000000000001" },
+      "invalid_request",
+    ],
+    [{ key: "cost_vat_basis", value: "maybe" }, "invalid_request"],
+  ])("rejects %j", async (input, code) => {
+    const { deps } = setup(0)
+    await expect(
+      addAssumption(deps, "rcand_x", input, "u")
+    ).rejects.toMatchObject({ code, status: 400 })
+  })
+  it("404 for an unknown candidate; stores unit and note", async () => {
+    const { deps, store } = setup(1)
+    await expect(
+      addAssumption(
+        deps,
+        "rcand_x",
+        { key: "cost_vat_basis", value: "net" },
+        "u"
+      )
+    ).rejects.toMatchObject({ code: "not_found", status: 404 })
+    await generateCandidates(deps, ACTOR)
+    const a = await addAssumption(
+      deps,
+      store.candidates[0].id,
+      {
+        key: "selling_price_eur_minor",
+        value: "1999",
+        note: "planned shelf price",
+      },
+      "u"
+    )
+    expect(a).toMatchObject({ unit: "EUR_minor", note: "planned shelf price" })
+  })
+})
+
+describe("reports", () => {
+  it("stores a ranked report over the latest scores", async () => {
+    const { deps, store, source } = setup(3)
+    source.facts.set("splink_2", { open_cost_alerts: 2 })
+    source.facts.set("splink_3", { supplier: { status: "disabled" } })
+    await generateCandidates(deps, ACTOR)
+    await scoreCandidates(deps, {
+      candidate_ids: [
+        store.candidates[0].id,
+        store.candidates[1].id,
+        store.candidates[2].id,
+      ],
+      actor: ACTOR,
+    })
+    const r = await createReport(deps)
+    const body = r.body_json as any
+    expect(body.label).toBe("research score, not a demand forecast")
+    expect(body.ranked.map((x: any) => x.candidate_id)).toEqual([
+      store.candidates[0].id,
+      store.candidates[1].id,
+    ])
+    expect(body.disqualified.map((x: any) => x.candidate_id)).toEqual([
+      store.candidates[2].id,
+    ])
+    expect(r.candidate_ids).toHaveLength(3)
+    expect(r.scoring_version).toBe("research-v1")
+    await expect(
+      createReport(deps, { candidate_ids: ["rcand_nope"] })
+    ).rejects.toMatchObject({ status: 404 })
+    await expect(
+      createReport(deps, { candidate_ids: Array(MAX_IDS + 1).fill("x") })
+    ).rejects.toMatchObject({
+      status: 400,
+    })
+    const empty = await createReport({ ...deps, store: new FakeStore() })
+    expect(empty.scoring_version).toBe("research-v1")
+  })
+})
