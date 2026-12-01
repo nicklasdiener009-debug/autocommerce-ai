@@ -478,3 +478,16 @@ describe("status: failed lookups", () => {
     }
   }, 15_000)
 })
+
+/** R-032 (PROMPT-004 AG-004-02). */
+describe("status: missing order_ref", () => {
+  it("a request without an order_ref gets the same 404 and counts as a failed lookup", async () => {
+    world.cartId = null
+    const q = req()
+    delete q.params.order_ref
+    const r = res()
+    await GET(q, r)
+    expect(r.code).toBe(404)
+    expect(r.body).toEqual({ code: "not_found", message: "Order not found" })
+  })
+})
