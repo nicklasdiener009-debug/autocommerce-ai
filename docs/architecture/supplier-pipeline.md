@@ -1,6 +1,6 @@
 # Supplier integration and product data pipeline: contract (PROMPT-004)
 
-Status: authoritative (CEO, 2026-11-29, v1.1)
+Status: authoritative (CEO, 2026-12-01, v1.2)
 Owner: CEO
 
 The contract every PROMPT-004 workstream builds against. It extends the catalogue import contract in [catalogue-import.md](catalogue-import.md) and changes none of its ownership, publication or protection rules. The shared TypeScript types are in `apps/backend/src/lib/supplier/contract.ts`; this document explains them and is the tie-breaker if the two differ. A workstream that finds this contract wrong stops that part, records why in its report and asks the CEO; only the CEO changes this file.
@@ -148,8 +148,10 @@ Module `supplier_offer`, model `supplier_offer`: one row per (`supplier_id`, `ex
 - **Stock-only update:** touches only Medusa inventory levels of variants owned by the supplier's source (found through `supplier_product_link`), at the configured import stock location, through `updateInventoryLevelsWorkflow` / `createInventoryLevelsWorkflow`. Never titles, descriptions, translations, images, selling prices, publication or protected fields.
 - **Medusa level from state:** `in_stock` with quantity → that quantity; `in_stock` without quantity → treated as `unknown` (no invented number); `out_of_stock`, `discontinued` → 0; `backordered`, `preorder` → 0 (backorders stay off; state kept on the offer); `unknown` → **no change** to an existing level, 0 for a variant that never had one.
 - **Ordering (7.3):** an observation is applied only if it is newer than the stored one: by `source_sequence` when the supplier provides one; else by `source_updated_at`; else (`ordering: "feed_timestamp"`) by the feed's own generation time; else (`ordering: "arrival"`, documented as the weakest mode) by run start time, and then a run older than the newest applied run for that supplier and domain is rejected as `stale_run`. Equal = idempotent no-op. Older = `stale_update`, recorded and not applied.
+- **Staleness with `unknown` (v1.2, D1):** each offer stores the newest *state* evidence and the newest *level* evidence separately (an `unknown` observation can advance the state without carrying level evidence). An observation is stale, and not applied, only if it is older than **both**; this keeps the final level independent of arrival order (property-tested). For `feed_timestamp` and `arrival` ordering the orchestrator passes `feed_generated_at` and `run_started_at` in the `StockSync`/`CostSync` options (contract.ts, D2).
 - **Modes:** `incremental` (apply what is in the feed, keep the rest), `full_reconciliation` (only for suppliers whose `capabilities.stock_full_snapshot` is true: offers absent from a **complete** snapshot become `unknown`, not 0; a variant goes to 0 only on explicit `out_of_stock`/`discontinued`).
 - **Safety table:** supplier outage, missing feed, auth failure → run `failed`, no stock change; partial feed (run stopped mid-way) → applied items stay applied (each is independently correct), run `partial`, checkpoint allows resume; empty feed → run `failed` with `empty_feed` unless the supplier declares that empty is valid (never sets everything to 0); stale feed (no new data for longer than `stock_max_age_minutes`, default 1,440) → offers flagged `stale`, alert in the run report and quality score, **level unchanged**; invalid quantity → observation rejected; discontinued → 0; conflicting suppliers → cannot happen on one variant (one owner source per product); for products from different suppliers that are match candidates, each keeps its own stock.
+- **Derived results (v1.2, D3):** full reconciliation (`absent_from_snapshot`) and cost snapshots (`cost_missing`) return `ApplyResult`s that have no input observation. The run report counts them as derived results, separate from fetched, accepted, rejected and skipped records.
 - **Never** sets stock to 0 because a feed failed, never increases stock without a valid supplier observation.
 
 ## 9. Supplier cost synchronisation (owner D)
@@ -208,3 +210,4 @@ Library: `fast-check` (MIT, maintained, no runtime dependency; dev dependency on
 ## Change log
 - 2026-11-27 CEO: v1.0 for PROMPT-004 workstreams.
 - 2026-11-29 programme CEO: v1.1, reserved `@` mapping keys (section 5.2); PROMPT-004 is now stage 1 of the PROMPT-004..008 programme ([product-lifecycle.md](product-lifecycle.md)).
+- 2026-12-01 programme CEO: v1.2, D1 staleness with unknown (section 8), D2 `feed_generated_at`/`run_started_at` options (contract.ts), D3 derived results (section 8).
