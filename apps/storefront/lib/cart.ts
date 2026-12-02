@@ -1,4 +1,5 @@
 // Cart view model. Every amount is a backend value; nothing is computed here.
+import { readMoney } from "./money"
 import type { Money } from "./catalogue"
 import type { StoreCart } from "./medusa/types"
 
@@ -31,20 +32,6 @@ export interface LocalisedTitles {
   variants: Record<string, string>
 }
 
-function money(
-  amount: number | null | undefined,
-  currencyCode: string
-): Money | null {
-  if (
-    amount === null ||
-    amount === undefined ||
-    !Number.isFinite(Number(amount))
-  ) {
-    return null
-  }
-  return { amount: Number(amount), currencyCode }
-}
-
 export function toCartView(
   cart: StoreCart,
   titles: LocalisedTitles = { products: {}, variants: {} },
@@ -64,18 +51,18 @@ export function toCartView(
     handle: item.product_handle ?? null,
     image: toImage(item.thumbnail),
     quantity: item.quantity,
-    unitPrice: money(item.unit_price, currency),
-    lineTotal: money(item.total ?? item.subtotal, currency),
+    unitPrice: readMoney(item.unit_price, currency),
+    lineTotal: readMoney(item.total ?? item.subtotal, currency),
   }))
   return {
     id: cart.id,
     itemCount: lines.reduce((count, line) => count + line.quantity, 0),
     lines,
-    subtotal: money(cart.item_subtotal ?? cart.subtotal, currency),
-    shippingTotal: money(cart.shipping_total, currency),
+    subtotal: readMoney(cart.item_subtotal ?? cart.subtotal, currency),
+    shippingTotal: readMoney(cart.shipping_total, currency),
     hasShippingMethod: (cart.shipping_methods ?? []).length > 0,
-    taxTotal: money(cart.tax_total, currency),
-    total: money(cart.total, currency),
+    taxTotal: readMoney(cart.tax_total, currency),
+    total: readMoney(cart.total, currency),
   }
 }
 

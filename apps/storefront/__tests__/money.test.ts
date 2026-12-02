@@ -16,6 +16,8 @@ describe("formatMoney", () => {
   })
 
   it("returns null instead of guessing for missing values", () => {
+    expect(formatMoney("   ", "eur", "nl")).toBeNull()
+    expect(formatMoney(10, "EURO", "nl")).toBeNull()
     expect(formatMoney(null, "eur", "nl")).toBeNull()
     expect(formatMoney(undefined, "eur", "nl")).toBeNull()
     expect(formatMoney("abc", "eur", "nl")).toBeNull()
