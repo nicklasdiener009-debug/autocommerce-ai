@@ -15,6 +15,10 @@ describe("formatMoney", () => {
     expect(normalise(formatMoney("25.01", "eur", "nl"))).toBe("€ 25,01")
   })
 
+  it.each(["ABC", "USD"])("rejects unsupported currency %s", (code) => {
+    expect(formatMoney(10, code, "nl")).toBeNull()
+  })
+
   it("returns null instead of guessing for missing values", () => {
     expect(formatMoney("   ", "eur", "nl")).toBeNull()
     expect(formatMoney(10, "EURO", "nl")).toBeNull()
