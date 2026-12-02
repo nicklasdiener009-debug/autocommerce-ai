@@ -9,7 +9,7 @@ export function readMoney(
     (typeof amount !== "number" && typeof amount !== "string") ||
     (typeof amount === "string" && !amount.trim()) ||
     typeof currencyCode !== "string" ||
-    !/^[a-zA-Z]{3}$/.test(currencyCode)
+    currencyCode.toUpperCase() !== "EUR"
   ) {
     return null
   }
