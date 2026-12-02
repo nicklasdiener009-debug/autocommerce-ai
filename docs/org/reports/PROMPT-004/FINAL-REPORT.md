@@ -22,7 +22,7 @@ PROMPT-004 delivered a supplier data pipeline on `main`, tested with fixture sup
 - **Stock and cost sync** into a separate `supplier_offer` record. Supplier cost and selling price are never conflated: no code path writes a selling price (#49).
 - **Orchestration, scheduler, reliability metrics, quality score, admin API and CLI** (#48), and the **wiring of the real ports** with the end-to-end fixture test E-01 (#60, written by Codex under the owner's 2026-12-01 handoff).
 - **Carried-in QA:** money and order coverage raised to the 95 % target with enforced thresholds and property tests (#47, #52), and the `ajv` and `glob` advisories closed (#47, #59).
-- **Reviews:** independent security review (AG-004-07) and code and architecture review (AG-004-08), five rounds. One High (H1) and four Medium security findings, and twelve Medium code findings, were all fixed and re-verified before merge. **No Critical, High or Medium finding is open.**
+- **Reviews:** independent security review (AG-004-07) and code and architecture review (AG-004-08), five rounds. One High (H1) and four Medium security findings, and ten Medium code findings (AG8-01, 02, 09, 10, 20, 23, 24, 25, 30, 34), were all fixed and re-verified before merge. **No Critical, High or Medium finding is open.**
 - **Regression:** every merge had green CI on its exact head, including the Stripe TEST checkout E2E. `main` after the last merge (`14945bc`) is green (section G).
 
 Readiness: **READY WITH DISCLOSED EXCEPTIONS** (section S).
@@ -54,7 +54,7 @@ Data flow: connector fetch (RAW, kept as data) → normalise → canonical valid
 ## D. Features implemented
 Each item is Implemented, Tested (CI on the merged head) and Independently verified (AG-004-08 approve, AG-004-07 no Medium or higher), unless stated.
 - **Registry (S rows):** supplier records with status (configured, active, paused, failing, disabled), capabilities, schedules, secret references as names only (`SUPPLIER_<ID>__<NAME>`), supplier IDs of 2 to 36 characters with no `--`.
-- **Connectors (C rows):** CSV, JSON and REST. Retries only on retryable codes with capped full-jitter backoff; Retry-After capped at 300 s; credential-like URL parameters refused; link pagination never persists a URL with a query (L5).
+- **Connectors (C rows):** CSV, JSON and REST. Retries only on retryable codes with capped full-jitter backoff; a Retry-After above 300 s ends the request instead of waiting; credential-like URL parameters refused; link pagination never persists a URL with a query (L5).
 - **Normalisation and mapping (K rows):** money as integer minor units with currency, stock states (`in_stock`, `backordered`, `preorder`, `out_of_stock`, `discontinued`, `unknown`), attributes as `spec:` keys, HTML stripped, text length caps, provenance `source_path: "unreported"` instead of an invented origin.
 - **Catalogue links (P rows):** one link per supplier offer and variant, match candidates for operator decision (user actor required, AG8-25/35), unique-violation handling (AG8-36). Supplier runs never publish, never set prices, and leave omitted fields unmanaged (AG8-34).
 - **Stock and cost (O rows):** ordering by feed timestamp, source order or arrival with stale-update rejection; full-snapshot reconciliation only from a snapshot newer than every stored offer (AG8-20); levels clamped to reserved quantity (AG8-21); cost drift checked against a baseline (AG8-22); price alerts decided atomically with row locks (M3, H1).
@@ -85,7 +85,7 @@ Each item is Implemented, Tested (CI on the merged head) and Independently verif
 CEO-verified by reading the GitHub check runs.
 - Every PR in section M merged with all checks green on its exact head (D-019). The CI suite is `docs`, `secrets`, `workflow-lint`, `tooling-tests`, `stack`, `backend-integration`, `e2e` (Stripe TEST) and `stripe-gate`.
 - #60 (wiring and E-01) at `fd314cd`: 8 of 8 checks green before merge.
-- **REG-01, `main` after the final merge `14945bc`:** see the check-run record in section P. The CEO records the result there and on the checklist; the report is merged only after it is green.
+- **REG-01, `main` after the final merge `14945bc`:** all 8 checks green (docs, secrets, workflow-lint, tooling-tests, stack, backend-integration, e2e with Stripe TEST, stripe-gate), CEO-verified from the check runs on 2026-12-02. Existing catalogue, checkout, payment, notification and E2E tests are therefore still green.
 - Two failures were caught by CI and fixed before merge, not waived: H1 (two integration tests timed out on #49 `d479882`), and the #49 fixture that imported a `sup-` source under the operator profile after `main` was merged in.
 - Not run: no live supplier, no real server, no Arm run (R-014). The CEO did not run the suites locally (the container has Node 22, the repo needs Node 26), so test results come from CI only.
 
@@ -109,7 +109,7 @@ Register: [risks.md](../../registers/risks.md). Dispositions at the end of PROMP
 
 ## J. Owner decisions
 - No new owner decision was needed inside PROMPT-004. Contract choices D1 to D3 (stock ordering and snapshots) were CEO decisions recorded in contract v1.2, within the owner's delegated detail choices.
-- **Owner-confirmed inputs used:** free options only, AI budget €0, no server for now (2026-11-27), D-019 merge rule, and the owner's 2026-12-01 Claude–Codex handoff (Codex owned the #60 wiring).
+- **Owner-confirmed inputs used:** free options only, AI budget €0, no server for now (2026-11-27), D-019 merge rule, and the owner's 2026-12-01 Claude–Codex handoff (Codex owned the #60 wiring). That handoff has no decision-register entry yet; it is pending the owner's answer on Codex's permission class (AG8-57, PR #64) and will be linked here once recorded.
 - **Needed later (not blocking this report):** choice of a first real supplier and approval of its terms and credentials (LIVE-04).
 
 ## K. External services not connected
@@ -119,7 +119,7 @@ No supplier API, supplier feed host, server, object storage, email provider outs
 €0 spent. No paid service, subscription or AI call. Token and compute figures are not available to the CEO and are not reported (D-023: never fabricate them).
 
 ## M. Commits and pull requests
-All merged by the CEO under D-019 (merge commit, green CI on the exact head, review done, CEO acceptance), each reported to the owner.
+All merged by the CEO under D-019 (merge commit, green CI on the exact head, review done, CEO acceptance), each reported to the owner. AG-004-08 approved #49 at `95de668` and #54 at `e0cbba3`; the merged heads `77e638f` and `af5b99e` add only the CEO's merges of `main` (conflicts only in the `medusa-config.ts` module list, all four supplier modules kept) and, on #49, a 4-line fixture fix for M4. AG-004-08 re-checked both with a remerge diff after the resolutions.
 
 | PR | Merge | Head | Content |
 |---|---|---|---|
@@ -152,13 +152,13 @@ Completion reports in this folder. Counts and claims in them are agent-reported 
 - **CEO:** contracts #44, #45, #51, #53, #56; merge-conflict resolutions on #49 and #54 (keeping every module); merges and checklist.
 
 ## O. Reviewer findings
-- Code and architecture: [code-review-round-1.md](code-review-round-1.md) and [code-review.md](code-review.md). Medium findings AG8-01, AG8-02, AG8-20, AG8-23..25, AG8-30, AG8-34 and the contract findings were fixed and re-verified. AG8-04 (Info, `in_stock` with quantity 0): the CEO leaves it as is, because section 8 of the contract maps it to level 0, which is safe. AG8-08 was resolved in #54. AG8-17 became R-034.
+- Code and architecture: [code-review-round-1.md](code-review-round-1.md) and [code-review.md](code-review.md). The ten Medium findings (AG8-01, AG8-02, AG8-09, AG8-10, AG8-20, AG8-23..25, AG8-30, AG8-34) were fixed and re-verified. AG8-04 (Info, `in_stock` with quantity 0): the CEO leaves it as is, because section 8 of the contract maps it to level 0, which is safe. AG8-08 was resolved in #54. AG8-17 became R-034.
 - Security: [security-review.md](security-review.md), summarised in section H.
 
 ## P. Checklist totals and unresolved rows
 After this report's checklist update, stage `PROMPT-004` (106 rows): VERIFIED for every build, review, regression and report row once this PR merges; BLOCKED: LIVE-04, X-R-014, X-R-026, X-R-027; NOT STARTED (deferred to PROMPT-007): X-R-030; ACCEPTED RISK: X-R-031. The live counts are on the [checklist](https://claude.ai/artifact/G7eAEtKYfh8Eo61uz9NxM5).
 
-**REG-01 record (`main` `14945bc`):** recorded on the checklist row REG-01 with the check-run conclusions.
+**REG-01 record (`main` `14945bc`):** 8 of 8 checks green (section G); recorded on the checklist row REG-01.
 
 ## Q. Limitations
 - Fixture suppliers only; real supplier behaviour (formats, rate limits, error codes) is not known and was not invented.
