@@ -17,7 +17,12 @@ import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import { SUPPLIER_SYNC_MODULE } from "../../src/modules/supplier-sync"
 import { PRODUCT_RESEARCH_MODULE } from "../../src/modules/product-research"
 import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
-import researchGenerate from "../../src/scripts/research-generate"
+import researchGenerate, {
+  GENERATE_CLI_ACTOR_ID,
+} from "../../src/scripts/research-generate"
+import researchScore, {
+  SCORE_CLI_ACTOR_ID,
+} from "../../src/scripts/research-score"
 
 /**
  * Research admin API and the PROMPT-005 lifecycle test (product-lifecycle.md
@@ -433,6 +438,15 @@ medusaIntegrationTestRunner({
       expect(cli.created).toHaveLength(2)
       expect(cli.skipped).toMatchObject({ quality_not_scored: 1 })
       expect(cli.duplicates_marked).toHaveLength(1)
+      // The CLI's system actor passes the lifecycle ID rules: each new
+      // candidate has its 2 → 3 event.
+      const cliEvents = (await lifecycle.events()).filter(
+        (e) => e.to === 3 && e.actor_id === GENERATE_CLI_ACTOR_ID
+      )
+      expect(cliEvents.map((e) => e.evidence_ref).sort()).toEqual(
+        [...cli.created].sort()
+      )
+      expect(cliEvents.every((e) => e.actor_type === "system")).toBe(true)
       const again = await post("/candidates/generate", {})
       expect(again.status).toBe(200)
       expect(again.data.created).toEqual([])
@@ -579,9 +593,10 @@ medusaIntegrationTestRunner({
         pending: { currency: "EUR", amount_minor: "900" },
       })
       const m = (await lifecycle.events()).length
-      const alerted = await post("/candidates/score", {
-        candidate_ids: [root.id],
-      })
+      // Re-scored through the CLI entry point: its system actor is recorded.
+      const alerted = {
+        data: await researchScore({ container, args: [root.id] } as any),
+      }
       const newScore = alerted.data.scored[0].score_id
       expect(alerted.data.transitions).toEqual([
         { candidate_id: root.id, from: 4, to: 3 },
@@ -590,10 +605,10 @@ medusaIntegrationTestRunner({
       expect(
         (await lifecycle.events())
           .slice(m)
-          .map((e) => [e.from, e.to, e.evidence_ref])
+          .map((e) => [e.from, e.to, e.evidence_ref, e.actor_id])
       ).toEqual([
-        [4, 3, newScore],
-        [3, 4, newScore],
+        [4, 3, newScore, SCORE_CLI_ACTOR_ID],
+        [3, 4, newScore, SCORE_CLI_ACTOR_ID],
       ])
       const after = (await get(`/candidates/${root.id}`)).data.scores.find(
         (x: any) => x.id === newScore

@@ -42,6 +42,10 @@ export const assumptionBody = z.strictObject({
     "cost_vat_basis",
   ]),
   value: z.string().min(1).max(32),
+  // Free text for the operator's reason, at most 500 characters. It must not
+  // contain personal data (names, emails, phone numbers, addresses), as for
+  // approval notes (product-lifecycle.md section 5.1); it is stored and shown
+  // in candidate detail.
   note: z.string().max(500).optional(),
 })
 

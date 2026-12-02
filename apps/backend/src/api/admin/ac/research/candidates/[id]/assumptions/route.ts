@@ -12,6 +12,8 @@ import {
 /**
  * POST /admin/ac/research/candidates/:id/assumptions: an operator assumption
  * (evidence `assumed`, who and when recorded). Signed-in admin users only.
+ * Body `{key, value, note?}`; `note` is at most 500 characters and must not
+ * contain personal data.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = requireUser(req, res)

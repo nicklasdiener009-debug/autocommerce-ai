@@ -6,6 +6,8 @@ import {
   type RawResearchData,
 } from "../inputs"
 import { RESEARCH_V1 } from "../rules"
+import { GENERATE_CLI_ACTOR_ID } from "../../../scripts/research-generate"
+import { SCORE_CLI_ACTOR_ID } from "../../../scripts/research-score"
 import { NOW, RECENT } from "./fixtures"
 
 describe("EUR price VAT basis", () => {
@@ -180,5 +182,14 @@ describe("research inputs from stored rows", () => {
         RESEARCH_V1
       ).quality!.components
     ).toBeNull()
+  })
+})
+
+describe("CLI lifecycle actors", () => {
+  it("use IDs the lifecycle module accepts ([A-Za-z0-9_-], no ':')", () => {
+    // Same pattern as the lifecycle service's actor_id check (service.ts ID).
+    const LIFECYCLE_ID = /^[A-Za-z0-9_-]{1,128}$/
+    expect(GENERATE_CLI_ACTOR_ID).toMatch(LIFECYCLE_ID)
+    expect(SCORE_CLI_ACTOR_ID).toMatch(LIFECYCLE_ID)
   })
 })

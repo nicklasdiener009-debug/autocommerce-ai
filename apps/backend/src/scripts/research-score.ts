@@ -6,6 +6,9 @@ import {
 import { containerResearchDeps } from "../lib/research/medusa"
 import { MAX_IDS, scoreCandidates } from "../lib/research/run"
 
+/** Lifecycle actor of CLI runs (the lifecycle ID pattern allows [A-Za-z0-9_-]). */
+export const SCORE_CLI_ACTOR_ID = "cli-research-score"
+
 /**
  * Research scoring CLI (section 5.2), research-v1 unless RESEARCH_RULES_JSON
  * names another rule set:
@@ -32,7 +35,7 @@ export default async function researchScore({ container, args }: ExecArgs) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const result = await scoreCandidates(containerResearchDeps(container), {
     candidate_ids: parseScoreArgs(args),
-    actor: { actor_type: "system", actor_id: "cli:research-score" },
+    actor: { actor_type: "system", actor_id: SCORE_CLI_ACTOR_ID },
   })
   logger.info(
     `research:score scored=${result.scored.length} disqualified=${result.disqualified.length} blocked=${result.blocked.length} transitions=${result.transitions.length}`
