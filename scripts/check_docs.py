@@ -136,7 +136,7 @@ def check_links(root: Path, files: list[Path], cache: dict[Path, str]) -> list[s
     for f in files:
         rel = f.relative_to(root).as_posix()
         for no, target in extract_links(cache[f]):
-            if not target or SCHEME_RE.match(target):  # http(s), mailto, etc.
+            if not target or SCHEME_RE.match(target) or target.startswith("//"):
                 continue
             path_part, _, frag = target.partition("#")
             path_part = unquote(path_part.partition("?")[0])
