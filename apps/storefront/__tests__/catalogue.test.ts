@@ -93,4 +93,39 @@ describe("variant selection", () => {
     expect(findVariant(view, { opt_size: "S", opt_colour: "Blauw" })).toBeNull()
     expect(findVariant(view, { opt_size: "S" })).toBeNull()
   })
+
+  it("defaults only to inventory-managed, in-stock variants", () => {
+    const [smallRed, mediumBlue] = shirtProduct.variants!
+    const smallBlue = {
+      ...mediumBlue,
+      id: "variant_s_blue",
+      title: "S / Blauw",
+      sku: "DEMO-TS-S-B",
+      inventory_quantity: 2,
+      options: [smallRed.options![0], mediumBlue.options![1]],
+    }
+    expect(
+      toProductView({
+        ...shirtProduct,
+        variants: [smallBlue, { ...smallRed, manage_inventory: false }],
+      })
+    ).toBeNull()
+    const product = toProductView({
+      ...shirtProduct,
+      variants: [
+        smallRed,
+        { ...mediumBlue, allow_backorder: true, inventory_quantity: 0 },
+        smallBlue,
+      ],
+    })!
+
+    expect(product.variants.map((variant) => variant.available)).toEqual([
+      false,
+      false,
+      true,
+    ])
+    const selection = defaultSelection(product)
+    expect(selection).toEqual({ opt_size: "S", opt_colour: "Blauw" })
+    expect(findVariant(product, selection)?.id).toBe("variant_s_blue")
+  })
 })
