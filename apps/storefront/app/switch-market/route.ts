@@ -14,7 +14,8 @@ import { retrieveCart, setCartRegion } from "@/lib/store"
  * Market chooser and language switcher (contract section 8). A plain form
  * POST answered with 303, so the browser does a full page load in the new
  * language: `<html lang>` changes and no page of the old locale stays in the
- * DOM. Keeps the path (e.g. the product handle) and moves the cart's region.
+ * DOM. Keeps the path (e.g. the product handle) and in-page anchor, and moves
+ * the cart's region.
  */
 export async function POST(request: Request) {
   // Same-origin form posts only (the cart cookie is SameSite=Lax as well).

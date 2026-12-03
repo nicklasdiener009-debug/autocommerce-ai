@@ -52,21 +52,23 @@ export function localeFromAcceptLanguage(
 
 /**
  * Rewrite an in-app path to another locale, keeping the rest of the path and
- * the query string. Returns null for anything that is not a local store path,
+ * the query string and fragment. Returns null for anything that is not a local store path,
  * so a switcher can never become an open redirect.
  */
 export function switchLocalePath(path: string, to: Locale): string | null {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
     return null
   }
-  const [pathname, ...rest] = path.split("?")
-  const query = rest.length ? `?${rest.join("?")}` : ""
+  if (path.includes("\r") || path.includes("\n")) return null
+  const separator = path.search(/[?#]/)
+  const pathname = separator < 0 ? path : path.slice(0, separator)
+  const suffix = path.slice(pathname.length)
   const segments = pathname.split("/")
   // segments[0] is "" because the path starts with "/"
   if (isLocale(segments[1])) {
     segments[1] = to
-    return segments.join("/") + query
+    return segments.join("/") + suffix
   }
-  if (pathname === "/") return `/${to}`
+  if (pathname === "/") return `/${to}${suffix}`
   return null
 }
