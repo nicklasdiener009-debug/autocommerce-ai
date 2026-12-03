@@ -1,28 +1,54 @@
-import { describe, expect, it } from "vitest"
-import { cartFixture } from "./fixtures"
-import {
-  canAddLineQuantity,
-  isUnchangedOverLimitQuantity,
-} from "@/lib/cart-quantity"
+import { describe, expect, it, vi } from "vitest"
+import { addToCartAction } from "@/lib/actions"
+import { isUnchangedOverLimitQuantity } from "@/lib/cart-quantity"
+
+const { addItem, refresh } = vi.hoisted(() => ({
+  addItem: vi.fn(),
+  refresh: vi.fn(),
+}))
+vi.mock("next/cache", () => ({ refresh }))
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => ({ value: "cart_a" }) }),
+}))
+vi.mock("@/lib/store", () => ({
+  retrieveCart: async () => ({
+    status: "ok",
+    cart: {
+      id: "cart_a",
+      items: [
+        { variant_id: "variant_a", quantity: 10, metadata: { gift: true } },
+      ],
+    },
+  }),
+  addLineItem: addItem,
+}))
+
+async function addOne() {
+  const form = new FormData()
+  form.set("variant_id", "variant_a")
+  form.set("quantity", "1")
+  return addToCartAction({ status: "idle" }, form)
+}
 
 describe("cart line quantity limits", () => {
-  it("counts existing quantities before accepting another add", () => {
-    const items = cartFixture.items ?? []
-    expect(canAddLineQuantity(items, "variant_mug", 8)).toBe(true)
-    expect(canAddLineQuantity(items, "variant_mug", 9)).toBe(false)
-    expect(canAddLineQuantity(items, "variant_mug", 10)).toBe(false)
+  it("allows the API to create a line distinct from a full line", async () => {
+    addItem.mockResolvedValue({ ok: true })
+    expect(await addOne()).toEqual({ status: "added" })
+    expect(addItem).toHaveBeenLastCalledWith("cart_a", "variant_a", 1)
+    expect(refresh).toHaveBeenCalled()
   })
 
-  it("sums duplicate variant lines and ignores other variants", () => {
-    const items = [
-      { variant_id: "variant_mug", quantity: 5 },
-      { variant_id: "variant_mug", quantity: 5 },
-      { variant_id: "variant_shirt", quantity: 10 },
-    ]
-    expect(canAddLineQuantity(items, "variant_mug", 1)).toBe(false)
-    expect(canAddLineQuantity(items, "variant_shirt", 1)).toBe(false)
-    expect(canAddLineQuantity(items, "variant_new", 10)).toBe(true)
-  })
+  it.each([
+    [400, "invalid_quantity", "limit"],
+    [400, "invalid_data", "error"],
+    [500, "invalid_quantity", "error"],
+  ] as const)(
+    "maps backend response %s / %s to %s",
+    async (status, code, expected) => {
+      addItem.mockResolvedValue({ ok: false, status, code })
+      expect(await addOne()).toEqual({ status: expected })
+    }
+  )
 
   it("allows an unchanged legacy over-limit line to remain visible while it can be reduced", () => {
     expect(isUnchangedOverLimitQuantity("13", 13)).toBe(true)

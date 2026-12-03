@@ -5,10 +5,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { isLocale, marketCountry, type Locale } from "@/i18n/config"
 import { parseQuantity } from "./cart"
-import {
-  canAddLineQuantity,
-  isUnchangedOverLimitQuantity,
-} from "./cart-quantity"
+import { isUnchangedOverLimitQuantity } from "./cart-quantity"
 import { readId } from "./ids"
 import {
   emptyCheckoutState,
@@ -67,12 +64,6 @@ export async function addToCartAction(
   try {
     const store = await cookies()
     const lookup = await retrieveCart(await currentCartId())
-    if (
-      lookup.status === "ok" &&
-      !canAddLineQuantity(lookup.cart.items ?? [], variantId, quantity)
-    ) {
-      return { status: "limit" }
-    }
     let cartId = lookup.status === "ok" ? lookup.cart.id : null
     if (!cartId) {
       const cart = await createCart(locale)
@@ -81,7 +72,14 @@ export async function addToCartAction(
       store.set(CART_COOKIE, cartId, cartCookieOptions())
     }
     const res = await addLineItem(cartId, variantId, quantity)
-    if (!res.ok) return { status: "error" }
+    if (!res.ok) {
+      return {
+        status:
+          res.status === 400 && res.code === "invalid_quantity"
+            ? "limit"
+            : "error",
+      }
+    }
   } catch (error) {
     if (error instanceof BackendUnavailableError) return { status: "error" }
     throw error
