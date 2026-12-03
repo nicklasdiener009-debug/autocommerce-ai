@@ -158,7 +158,7 @@ export function CartContents({
                   </span>
                   <QuantitySelect
                     key={line.quantity}
-                    defaultValue={Math.min(line.quantity, MAX_LINE_QUANTITY)}
+                    defaultValue={line.quantity}
                     max={MAX_LINE_QUANTITY}
                   />
                 </label>

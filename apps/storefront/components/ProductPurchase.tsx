@@ -119,6 +119,15 @@ export function ProductPurchase({
           <p>{text.addError}</p>
         </StatusMessage>
       ) : null}
+      {state.status === "limit" && !pending ? (
+        <StatusMessage tone="error" testId="add-to-cart-limit">
+          <p>
+            {fill(text.quantityLimitReached, {
+              max: MAX_LINE_QUANTITY,
+            })}
+          </p>
+        </StatusMessage>
+      ) : null}
     </form>
   )
 }

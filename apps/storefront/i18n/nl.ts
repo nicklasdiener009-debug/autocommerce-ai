@@ -67,6 +67,8 @@ export const nl: Dictionary = {
     backToCatalogue: "Terug naar alle producten",
     imageAlt: "Afbeelding van {title}",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
+    quantityLimitReached:
+      "Je kunt maximaal {max} stuks van deze variant in je winkelwagen hebben.",
   },
   cart: {
     title: "Winkelwagen",

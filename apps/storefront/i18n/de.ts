@@ -68,6 +68,8 @@ export const de: Dictionary = {
     imageAlt: "Bild von {title}",
     addError:
       "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
+    quantityLimitReached:
+      "Du kannst höchstens {max} Stück dieser Variante im Warenkorb haben.",
   },
   cart: {
     title: "Warenkorb",
