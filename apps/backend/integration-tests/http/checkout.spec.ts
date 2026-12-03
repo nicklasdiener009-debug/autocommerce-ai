@@ -398,7 +398,9 @@ medusaIntegrationTestRunner({
         const variant_id = await variantId("DEMO-MUG-STD")
         expect((await post(path, { variant_id, quantity: 6 })).status).toBe(200)
         expect((await post(path, { variant_id, quantity: 4 })).status).toBe(200)
-        expect((await post(path, { variant_id, quantity: 1 })).status).toBe(400)
+        const rejected = await post(path, { variant_id, quantity: 1 })
+        expect(rejected.status).toBe(400)
+        expect(rejected.data.code).toBe("invalid_quantity")
 
         const cart = await get(`/store/carts/${cartId}`)
         expect(cart.data.cart.items).toEqual([
@@ -415,6 +417,9 @@ medusaIntegrationTestRunner({
         const results = await Promise.all([addOne(), addOne()])
         const statuses = results.map((result) => result.status).sort()
         expect(statuses).toEqual([200, 400])
+        expect(results.find((r) => r.status === 400)?.data.code).toBe(
+          "invalid_quantity"
+        )
 
         const cart = await get(`/store/carts/${cartId}`)
         expect(cart.data.cart.items).toEqual([
