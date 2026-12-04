@@ -44,6 +44,29 @@ test("locale switch on a product page keeps the page and the cart", async ({
   expect(cart.items).toHaveLength(1)
 })
 
+test("adding past the cart line cap shows the limit and preserves the cart", async ({
+  page,
+}) => {
+  await page.goto(productPath("nl", "demo-mug"))
+  const add = tid(page, T.addToCart)
+  const quantity = page.locator('form select[name="quantity"]:visible')
+  await quantity.selectOption("10")
+  await add.click()
+  await expect(tid(page, T.cartCount)).toHaveText("10")
+  const { cartId } = await cartCookies(page.context())
+
+  await quantity.selectOption("1")
+  await add.click()
+  await expect(tid(page, "add-to-cart-limit")).toContainText("10")
+  await openCart(page)
+  await expect(tid(page, T.cartLine)).toHaveCount(1)
+  await expect(tid(page, T.cartLineQuantity)).toHaveValue("10")
+  expect((await cartCookies(page.context())).cartId).toBe(cartId)
+  expect((await getCart(cartId)).items).toEqual([
+    expect.objectContaining({ quantity: 10 }),
+  ])
+})
+
 test("empty cart shows the empty state", async ({ page }) => {
   await page.goto("/de/cart")
   await expect(tid(page, T.cartEmpty)).toBeVisible()
