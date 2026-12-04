@@ -392,6 +392,63 @@ medusaIntegrationTestRunner({
         ).toBe(200)
       })
 
+      it("rejects a repeated addition that would take a line past ten", async () => {
+        const cartId = await newCart()
+        const path = `/store/carts/${cartId}/line-items`
+        const variant_id = await variantId("DEMO-MUG-STD")
+        expect((await post(path, { variant_id, quantity: 6 })).status).toBe(200)
+        expect((await post(path, { variant_id, quantity: 4 })).status).toBe(200)
+        const rejected = await post(path, { variant_id, quantity: 1 })
+        expect(rejected.status).toBe(400)
+        expect(rejected.data.code).toBe("invalid_quantity")
+
+        const cart = await get(`/store/carts/${cartId}`)
+        expect(cart.data.cart.items).toEqual([
+          expect.objectContaining({ variant_id, quantity: 10 }),
+        ])
+      })
+
+      it("allows only one concurrent addition into the final slot", async () => {
+        const cartId = await newCart()
+        const path = `/store/carts/${cartId}/line-items`
+        const variant_id = await variantId("DEMO-MUG-STD")
+        expect((await post(path, { variant_id, quantity: 9 })).status).toBe(200)
+        const addOne = () => post(path, { variant_id, quantity: 1 })
+        const results = await Promise.all([addOne(), addOne()])
+        const statuses = results.map((result) => result.status).sort()
+        expect(statuses).toEqual([200, 400])
+        expect(results.find((r) => r.status === 400)?.data.code).toBe(
+          "invalid_quantity"
+        )
+
+        const cart = await get(`/store/carts/${cartId}`)
+        expect(cart.data.cart.items).toEqual([
+          expect.objectContaining({ variant_id, quantity: 10 }),
+        ])
+      })
+
+      it("keeps a metadata-distinct line separate when applying the cap", async () => {
+        const cartId = await newCart()
+        const path = `/store/carts/${cartId}/line-items`
+        const variant_id = await variantId("DEMO-MUG-STD")
+        const added = await post(path, { variant_id, quantity: 10 })
+        expect(added.status).toBe(200)
+        const lineId = added.data.cart.items[0].id
+        await container.resolve(Modules.CART).updateLineItems(lineId, {
+          metadata: { gift_wrap: true },
+        })
+        expect((await post(path, { variant_id, quantity: 1 })).status).toBe(200)
+
+        const cart = await get(`/store/carts/${cartId}`)
+        expect(cart.data.cart.items).toHaveLength(2)
+        expect(cart.data.cart.items).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: lineId, quantity: 10 }),
+            expect.objectContaining({ variant_id, quantity: 1 }),
+          ])
+        )
+      })
+
       it("blocks store payment collection and session creation", async () => {
         const cartId = await readyCart()
         const pc = await post("/store/payment-collections", { cart_id: cartId })
