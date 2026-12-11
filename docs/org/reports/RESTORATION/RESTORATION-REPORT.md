@@ -6,7 +6,7 @@ Owner: CEO
 Phase F of the owner's [permanent operating instruction](../../prompts/OPERATING-INSTRUCTION-2026-12-11.md), written by the CEO session of the project thread "Restore the AutoCommerce dev organisation" (Claude Opus 5.5). **Recovered** means it existed in the previous organisation's records in this repository; **reconstructed** means rebuilt from repository evidence; **new** means created in this restoration.
 
 ## 1. Verdict
-**Organisation restored: READY WITH DISCLOSED EXCEPTIONS.** Repository, procedures, decisions, risks and reports were recovered intact. The checklist and its UPDATE STATUS control were rebuilt and work for the session that watches the page. A real acceptance exercise ran two concurrent agents, an independent reviewer found ten genuine defects, revisions fixed them, re-review accepted them. Exceptions: the old checklist statuses are lost, Claude Code CLI is not signed in inside the container, built-in worktree isolation is refused here, and UPDATE STATUS reaches only a session that has called `watch` (section 9).
+**Organisation restored: READY WITH DISCLOSED EXCEPTIONS.** UPDATE STATUS was proven end to end by the owner's own press (section 13). Repository, procedures, decisions, risks and reports were recovered intact. The checklist and its UPDATE STATUS control were rebuilt and work for the session that watches the page. A real acceptance exercise ran two concurrent agents, an independent reviewer found ten genuine defects, revisions fixed them, re-review accepted them. Exceptions: the old checklist statuses are lost, Claude Code CLI is not signed in inside the container, built-in worktree isolation is refused here, and UPDATE STATUS reaches only a session that has called `watch` (section 9).
 
 ## 2. Repository access
 Available and verified: clone, branches, pull requests, check runs, pushes including `.github/workflows`, merges through the REST API. Branch protection is unavailable on the Free plan, so D-019 stays procedural. Details: [capability-audit.md](capability-audit.md).
@@ -55,7 +55,8 @@ Mechanism (new, same platform feature as the old page v3): the button saves a re
 See [acceptance-exercise.md](acceptance-exercise.md): briefs, concurrent agents in separate worktrees, 130 tests passing on Python 3.11 and 3.13, independent review with ten genuine findings (one High, four Medium), revisions, re-review, CEO acceptance. PR, CI and merge are recorded in section 13.
 
 ## 13. Integration and live evidence
-Recorded by the CEO after the pull request ran; see checklist rows RST-E07 and RST-D05 and the change log below.
+- PR 89 merged as `0a1e6cb` (merge commit) at head `6bb7b0f`, with CI run 48822287764 green on that exact head, after code review AG-RST-03 and docs review AG-RST-06 (ACCEPT WITH FIXES, fixes applied). Reported to the owner.
+- **UPDATE STATUS end to end (owner-confirmed):** the owner pressed the button at 16:15:38 UTC. The page saved `reconcile_requests/REQ-20261211T161538Z` (state `sent`, no wake error) and posted comment thread `cefb456b…` through `sendToClaude`; this CEO session was woken at 16:15:41 UTC, checked PRs, check runs and branches live, and recorded reconciliation REC-0001 (32 of 48 rows verified; the environment-audit rows stay IMPLEMENTED because only the CEO reproduced them, per review AG-RST-07) in the page database and in `programme-checklist.json`, marked the request processed and answered in the comment thread.
 
 ## 14. Outstanding limitations and missing account-specific capabilities
 1. Old checklist databases lost; PROMPT-000..008 atomic statuses cannot be recovered.
@@ -77,3 +78,4 @@ None are required to continue. Optional: compare the copy of your instruction in
 
 ## Change log
 - 2026-12-11 Created (organisation restoration, RST-F01).
+- 2026-12-11 Section 13 completed after the merge of PR 89 and the first owner UPDATE STATUS (REC-0001).
