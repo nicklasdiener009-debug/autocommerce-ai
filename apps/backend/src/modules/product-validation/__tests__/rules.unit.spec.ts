@@ -1,0 +1,236 @@
+import { CHECKS, type CheckId } from "../../../lib/validation/checks"
+import type { CheckResult } from "../../../lib/validation/types"
+import { ProductValidationError } from "../errors"
+import {
+  checkAttestation,
+  checkCostInput,
+  checkCostValue,
+  checkFinishInput,
+  effectiveStatus,
+  requireCode,
+  requireId,
+  requireJsonObject,
+  requireText,
+} from "../rules"
+
+const result = (check_id: CheckId, over: Partial<CheckResult> = {}) =>
+  ({
+    check_id,
+    stage: CHECKS[check_id].stage,
+    mandatory: CHECKS[check_id].mandatory,
+    status: "passed",
+    evidence: "verified",
+    details: {},
+    message: "ok",
+    ...over,
+  }) as CheckResult
+
+const finish = (over: Record<string, unknown> = {}) =>
+  ({
+    status: "passed",
+    input_hash: "h1",
+    dependencies: { rule_version: "validation-v1" },
+    results: [result("data.not_quarantined")],
+    ...over,
+  }) as never
+
+function codeOf(fn: () => unknown) {
+  try {
+    fn()
+  } catch (e) {
+    expect(e).toBeInstanceOf(ProductValidationError)
+    const err = e as ProductValidationError
+    return [err.code, err.status]
+  }
+  throw new Error("did not throw")
+}
+
+describe("product validation input checks", () => {
+  describe("effectiveStatus", () => {
+    it("reads an expired run as expired, otherwise the stored status", () => {
+      expect(
+        effectiveStatus({ status: "passed", expired_at: new Date() })
+      ).toBe("expired")
+      expect(effectiveStatus({ status: "blocked", expired_at: null })).toBe(
+        "blocked"
+      )
+      expect(effectiveStatus({ status: "pending", expired_at: null })).toBe(
+        "pending"
+      )
+    })
+  })
+
+  describe("primitives", () => {
+    it("accepts IDs, codes and text, rejects the rest with 400", () => {
+      expect(requireId("link_01-A", "x")).toBe("link_01-A")
+      expect(requireCode("no_ip_risk", "x")).toBe("no_ip_risk")
+      expect(requireText("a", "x")).toBe("a")
+      for (const f of [
+        () => requireId("a b", "x"),
+        () => requireId("", "x"),
+        () => requireId(5, "x"),
+        () => requireCode("Has Caps", "x"),
+        () => requireText("", "x"),
+        () => requireText("a".repeat(257), "x"),
+        () => requireJsonObject([], "x"),
+        () => requireJsonObject(null, "x"),
+      ])
+        expect(codeOf(f)).toEqual(["invalid_request", 400])
+    })
+    it("rejects a value JSON cannot hold", () => {
+      const cyclic: Record<string, unknown> = {}
+      cyclic.self = cyclic
+      expect(codeOf(() => requireJsonObject(cyclic, "x"))).toEqual([
+        "invalid_request",
+        400,
+      ])
+    })
+  })
+
+  describe("cost values and inputs", () => {
+    it("accepts non-negative integer strings of at most 12 digits", () => {
+      for (const v of ["0", "7", "495", "999999999999"])
+        expect(checkCostValue("shipping_cost_minor", v)).toBe(v)
+    })
+    it.each([
+      "",
+      "-1",
+      "1.5",
+      "1e3",
+      " 1",
+      "007",
+      "1000000000000",
+      "abc",
+      12,
+      null,
+      undefined,
+    ])("rejects %p", (v) => {
+      expect(codeOf(() => checkCostValue("shipping_cost_minor", v))).toEqual([
+        "invalid_request",
+        400,
+      ])
+    })
+    it("limits payment_fee_bp to 10000", () => {
+      expect(checkCostValue("payment_fee_bp", "10000")).toBe("10000")
+      expect(codeOf(() => checkCostValue("payment_fee_bp", "10001"))[1]).toBe(
+        400
+      )
+      expect(checkCostValue("payment_fee_fixed_minor", "10001")).toBe("10001")
+    })
+    it("needs a link for shipping and forbids one on fees", () => {
+      const ok = {
+        market: "nl",
+        kind: "shipping_cost_minor",
+        value: "495",
+        entered_by: "user_1",
+      } as const
+      expect(checkCostInput({ ...ok, link_id: "l1" }).link_id).toBe("l1")
+      expect(codeOf(() => checkCostInput({ ...ok, link_id: null }))[1]).toBe(
+        400
+      )
+      expect(codeOf(() => checkCostInput({ ...ok }))[1]).toBe(400)
+      const fee = { ...ok, kind: "payment_fee_bp", value: "150" } as const
+      expect(checkCostInput(fee).link_id).toBeNull()
+      expect(codeOf(() => checkCostInput({ ...fee, link_id: "l1" }))[1]).toBe(
+        400
+      )
+      expect(
+        codeOf(() => checkCostInput({ ...fee, market: "fr" as never }))[1]
+      ).toBe(400)
+      expect(
+        codeOf(() => checkCostInput({ ...fee, kind: "x" as never }))[1]
+      ).toBe(400)
+    })
+  })
+
+  describe("attestations", () => {
+    const ok = {
+      link_id: "l1",
+      kind: "safety",
+      decision: "confirmed",
+      reason_code: "reviewed_ok",
+      catalogue_hash: "abc",
+      decided_by: "user_1",
+    }
+    it("accepts a valid attestation and rejects bad fields", () => {
+      expect(checkAttestation(ok).kind).toBe("safety")
+      for (const bad of [
+        { kind: "tax" },
+        { decision: "maybe" },
+        { reason_code: "Because I Said So" },
+        { catalogue_hash: "" },
+        { decided_by: "a b" },
+        { link_id: "" },
+      ])
+        expect(codeOf(() => checkAttestation({ ...ok, ...bad }))[1]).toBe(400)
+    })
+  })
+
+  describe("finish input", () => {
+    it("accepts a finished status with known, unique checks", () => {
+      const v = checkFinishInput(
+        finish({
+          results: [result("data.not_quarantined"), result("supplier.active")],
+        })
+      )
+      expect(v.results.map((r) => r.check_id)).toEqual([
+        "data.not_quarantined",
+        "supplier.active",
+      ])
+    })
+    it("refuses pending, expired and unknown statuses", () => {
+      for (const status of ["pending", "expired", "weird"])
+        expect(codeOf(() => checkFinishInput(finish({ status })))[1]).toBe(400)
+    })
+    it("refuses duplicate check IDs with duplicate_check", () => {
+      expect(
+        codeOf(() =>
+          checkFinishInput(
+            finish({
+              results: [
+                result("data.not_quarantined"),
+                result("data.not_quarantined"),
+              ],
+            })
+          )
+        )
+      ).toEqual(["duplicate_check", 400])
+    })
+    it("refuses unknown checks, catalogue mismatches and bad results", () => {
+      const bad = [
+        { results: [] },
+        { results: "x" },
+        { results: [{ ...result("data.not_quarantined"), check_id: "nope" }] },
+        {
+          results: [
+            { ...result("data.not_quarantined"), check_id: "constructor" },
+          ],
+        },
+        { results: [result("data.not_quarantined", { stage: 2 })] },
+        { results: [result("data.not_quarantined", { mandatory: false })] },
+        {
+          results: [
+            result("data.not_quarantined", { status: "pending" as never }),
+          ],
+        },
+        {
+          results: [
+            result("data.not_quarantined", { evidence: "guess" as never }),
+          ],
+        },
+        { results: [result("data.not_quarantined", { message: "" })] },
+        { results: [result("data.not_quarantined", { details: [] as never })] },
+        { results: [null] },
+        { input_hash: "" },
+        { dependencies: null },
+      ]
+      for (const over of bad)
+        expect(codeOf(() => checkFinishInput(finish(over)))[1]).toBe(400)
+    })
+    it("refuses more results than the catalogue has checks", () => {
+      const ids = Object.keys(CHECKS) as CheckId[]
+      const results = [...ids, ids[0]].map((id) => result(id))
+      expect(codeOf(() => checkFinishInput(finish({ results })))[1]).toBe(400)
+    })
+  })
+})

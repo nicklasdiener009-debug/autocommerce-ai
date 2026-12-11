@@ -150,5 +150,10 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 5.2)
       resolve: "./src/modules/product-research",
     },
+    {
+      // Validation runs, results, attestations, cost inputs
+      // (docs/architecture/product-lifecycle.md section 7.1)
+      resolve: "./src/modules/product-validation",
+    },
   ],
 })
