@@ -58,6 +58,8 @@ Evidence class of everything below: **agent-reported** (run by the AG-009-04 wor
 - LOW-3: `advanceOrder` always records automated steps as the system actor; only the admin's resume transition carries the admin; HTTP test checks the history.
 - LOW-4: the append-only test asserts TRUNCATE is refused.
 - SEC-W2-10: `src/jobs/order-ops-sweep.ts` and `src/jobs/supplier-order-sweep.ts` run only when `ORDER_OPS_SCHEDULE=on` (default off), documented in `.env.example`.
+- Coordinator addition: lost-order discovery pages through every order of the window (oldest first, 500 per page, at most 20 pages, logs `discovery.window_truncated` past that) and ingests at most the run limit; module tests with 1,100 orders and the caps.
+- Coordinator addition: a governance outage on `customer_message.send` is no longer a final `denied`: it retries with backoff (nothing sent), and after the last attempt the notice fails and opens a `governance_denied` exception with reason `governance_unavailable`. `integration-tests/http/order-ops-governance.spec.ts` (new file, beside order-ops.spec) runs against the real governance module: level 0 deny, a simulated outage (spy on the real instance), and requeue once it is back.
 - INFO-5: risk screening stays skipped (`risk_screening_not_configured`); AG-009-03 owns risk.ts, the lead wires `screenOrderRisk` at integration.
 - The list route is `GET /admin/ac/order-ops?store_id=` (not `/orders`); history is `GET /admin/ac/order-ops/:order_id?store_id=`.
 
