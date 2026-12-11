@@ -64,7 +64,10 @@ import {
   type Authorization,
   type AuthorizeRequest,
 } from "../../lib/ops/governance-port"
-import { MARKETING_OPS_MODULE, MarketingOpsError } from "../../modules/marketing-ops"
+import {
+  MARKETING_OPS_MODULE,
+  MarketingOpsError,
+} from "../../modules/marketing-ops"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
 import type { Actor } from "../../modules/marketing-ops/rules"
@@ -92,14 +95,20 @@ import {
  */
 
 type Resolver = { resolve: (key: string) => unknown }
-export type FlowCtx = { container: Resolver; store_id: string; actor: Actor; now?: Date }
+export type FlowCtx = {
+  container: Resolver
+  store_id: string
+  actor: Actor
+  now?: Date
+}
 
 export const CAMPAIGN_ACTION = "campaign.activate"
 /** An in-flight claim older than this is treated as possibly sent (reconciled, never resent). */
 export const STALE_IN_FLIGHT_MS = 10 * 60 * 1000
 const RESOURCE = "marketing_campaign"
 
-const ops = (c: Resolver) => c.resolve(MARKETING_OPS_MODULE) as MarketingOpsModuleService
+const ops = (c: Resolver) =>
+  c.resolve(MARKETING_OPS_MODULE) as MarketingOpsModuleService
 const today = (ctx: { now?: Date }) => dayOf(ctx.now ?? new Date())
 const fail = (code: string, status: 400 | 403 | 404 | 409, message: string) =>
   new MarketingOpsError(code, status, message)
@@ -130,7 +139,12 @@ async function openException(
     subject_id: campaign.id,
     dedupe_key: `marketing:${kind}:${campaign.id}:${reason_code}`,
     reason_code,
-    evidence: { campaign_id: campaign.id, channel: campaign.channel, kind: "simulation", ...evidence },
+    evidence: {
+      campaign_id: campaign.id,
+      channel: campaign.channel,
+      kind: "simulation",
+      ...evidence,
+    },
     responsible_role: "marketing_admin",
     recommended_action:
       kind === "budget_overrun" ? "review_spend_and_budget" : "review_campaign",
@@ -139,7 +153,10 @@ async function openException(
   })
 }
 
-function adapterFor(ctx: FlowCtx, campaign: CampaignRow): MarketingChannelAdapter {
+function adapterFor(
+  ctx: FlowCtx,
+  campaign: CampaignRow
+): MarketingChannelAdapter {
   const a = resolveAdapters(ctx.container).get(campaign.adapter_id)
   if (!a) throw fail("adapter_unavailable", 409, "no adapter for this campaign")
   return a
@@ -147,16 +164,29 @@ function adapterFor(ctx: FlowCtx, campaign: CampaignRow): MarketingChannelAdapte
 
 function toResult(e: unknown): SubmissionResult {
   if (isChannelError(e)) {
-    return { ok: false, code: e.code, outcome: e.outcome, retryable: e.retryable }
+    return {
+      ok: false,
+      code: e.code,
+      outcome: e.outcome,
+      retryable: e.retryable,
+    }
   }
   // An unexpected error after the call left: treat as maybe sent.
-  return { ok: false, code: "timeout_after_send", outcome: "maybe_sent", retryable: false }
+  return {
+    ok: false,
+    code: "timeout_after_send",
+    outcome: "maybe_sent",
+    retryable: false,
+  }
 }
 
 function governanceBlock(auth: Authorization): SubmissionResult {
   return {
     ok: false,
-    code: auth.decision === "require_approval" ? "approval_required" : "governance_denied",
+    code:
+      auth.decision === "require_approval"
+        ? "approval_required"
+        : "governance_denied",
     outcome: "definitely_not_sent",
     retryable: false,
   }
@@ -215,7 +245,10 @@ export async function createPlanFlow(
     idempotency_key: string
   }
 ): Promise<{ plan: PlanRow; created: boolean }> {
-  const facts = await resolveValidationFacts(ctx.container).read(input.link_id, ctx.store_id)
+  const facts = await resolveValidationFacts(ctx.container).read(
+    input.link_id,
+    ctx.store_id
+  )
   const result = evaluatePlan(facts, {
     store_id: ctx.store_id,
     market: input.market,
@@ -223,7 +256,11 @@ export async function createPlanFlow(
     target_cac_minor: input.target_cac_minor ?? null,
   })
   if (!result.eligible) {
-    throw fail("plan_not_eligible", 409, `plan not eligible: ${result.reasons.join(", ")}`)
+    throw fail(
+      "plan_not_eligible",
+      409,
+      `plan not eligible: ${result.reasons.join(", ")}`
+    )
   }
   return ops(ctx.container).createPlan(
     ctx.store_id,
@@ -257,7 +294,8 @@ export async function createCreativeFlow(
   }
 ) {
   const plan = await ops(ctx.container).getPlan(ctx.store_id, input.plan_id)
-  const facts = (await resolveProductFacts(ctx.container).read(plan.product_id)) ?? {}
+  const facts =
+    (await resolveProductFacts(ctx.container).read(plan.product_id)) ?? {}
   const result = checkCreative(input, facts)
   return ops(ctx.container).createCreative(
     ctx.store_id,
@@ -287,7 +325,15 @@ export async function stepCampaign(
     approve: [["awaiting_approval"], "approved"],
     schedule: [["approved"], "scheduled"],
     cancel: [
-      ["draft", "awaiting_review", "awaiting_approval", "approved", "scheduled", "active", "paused"],
+      [
+        "draft",
+        "awaiting_review",
+        "awaiting_approval",
+        "approved",
+        "scheduled",
+        "active",
+        "paused",
+      ],
       "cancelled",
     ],
   }
@@ -304,14 +350,25 @@ export async function stepCampaign(
     const ok = c.creative_ids.every((id) =>
       creatives.some((x) => x.id === id && x.status === "approved")
     )
-    if (!ok) throw fail("creative_not_approved", 409, "a creative is no longer approved")
+    if (!ok)
+      throw fail(
+        "creative_not_approved",
+        409,
+        "a creative is no longer approved"
+      )
   }
   if (step === "schedule" && c.end_day < today(ctx)) {
     throw fail("campaign_window_passed", 409, "the campaign window has ended")
   }
-  if (step === "cancel" && (c.status === "active" || c.status === "paused") && c.external_campaign_ref) {
+  if (
+    step === "cancel" &&
+    (c.status === "active" || c.status === "paused") &&
+    c.external_campaign_ref
+  ) {
     // Stop spend first; pausing is never governed.
-    await adapterFor(ctx, c).pause({ external_campaign_ref: c.external_campaign_ref })
+    await adapterFor(ctx, c).pause({
+      external_campaign_ref: c.external_campaign_ref,
+    })
   }
   const patch =
     step === "review"
@@ -319,9 +376,16 @@ export async function stepCampaign(
       : step === "approve"
         ? { approved_by: ctx.actor.id, approved_at: ctx.now ?? new Date() }
         : step === "cancel"
-          ? { budget_versions: closeOpenVersions(c.budget_versions, today(ctx), today(ctx)) }
+          ? {
+              budget_versions: closeOpenVersions(
+                c.budget_versions,
+                today(ctx),
+                today(ctx)
+              ),
+            }
           : undefined
   return svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: c.status,
     to,
     patch,
@@ -332,15 +396,29 @@ export async function stepCampaign(
 // ----- e-mail audience ------------------------------------------------------------------------------
 
 /** Stores the audience of an e-mail campaign after the consent and suppression check. */
-export async function setAudienceFlow(ctx: FlowCtx, campaign_id: string, subject_keys: string[]) {
+export async function setAudienceFlow(
+  ctx: FlowCtx,
+  campaign_id: string,
+  subject_keys: string[]
+) {
   const svc = ops(ctx.container)
   const c = await svc.getCampaign(ctx.store_id, campaign_id)
-  if (c.channel !== "email") throw fail("not_email", 409, "only e-mail campaigns have an audience")
-  if (!["draft", "awaiting_review", "awaiting_approval", "approved", "scheduled"].includes(c.status)) {
+  if (c.channel !== "email")
+    throw fail("not_email", 409, "only e-mail campaigns have an audience")
+  if (
+    ![
+      "draft",
+      "awaiting_review",
+      "awaiting_approval",
+      "approved",
+      "scheduled",
+    ].includes(c.status)
+  ) {
     throw fail("invalid_transition", 409, `campaign is ${c.status}`)
   }
   const plan = await audiencePlan(ctx, subject_keys)
   return svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: c.status,
     patch: {
       audience: {
@@ -354,14 +432,22 @@ export async function setAudienceFlow(ctx: FlowCtx, campaign_id: string, subject
     event: {
       type: "audience.checked",
       actor: ctx.actor,
-      data: { requested: plan.requested, eligible_count: plan.eligible.length, excluded: plan.excluded },
+      data: {
+        requested: plan.requested,
+        eligible_count: plan.eligible.length,
+        excluded: plan.excluded,
+      },
     },
   })
 }
 
 async function audiencePlan(ctx: FlowCtx, keys: string[]) {
   const svc = ops(ctx.container)
-  const consents = await svc.consentStatuses(ctx.store_id, keys, "marketing_email")
+  const consents = await svc.consentStatuses(
+    ctx.store_id,
+    keys,
+    "marketing_email"
+  )
   const suppressed = await svc.suppressedKeys(ctx.store_id, keys)
   return planAudience(
     keys,
@@ -374,7 +460,13 @@ async function audiencePlan(ctx: FlowCtx, keys: string[]) {
 
 export type ActivationResult = {
   campaign: CampaignRow
-  outcome: "active" | "already_active" | "blocked" | "failed" | "retry" | "reconciliation_required"
+  outcome:
+    | "active"
+    | "already_active"
+    | "blocked"
+    | "failed"
+    | "retry"
+    | "reconciliation_required"
   authorization?: Authorization
   mock_sends?: number
 }
@@ -397,16 +489,19 @@ export async function activateFlow(
     throw fail("invalid_transition", 409, `campaign is ${c.status}`)
   }
   const plan = planSubmission(c.provider_key, c.attempts)
-  if (plan.action === "reconcile") throw fail("reconciliation_required", 409, "reconcile first")
+  if (plan.action === "reconcile")
+    throw fail("reconciliation_required", 409, "reconcile first")
   if (plan.action === "wait_in_flight") {
     // A claim older than the stale window may have reached the provider before
     // a crash: it is never resent, it is reconciled.
-    const age = (ctx.now ?? new Date()).getTime() - c.status_changed_at.getTime()
+    const age =
+      (ctx.now ?? new Date()).getTime() - c.status_changed_at.getTime()
     if (c.status === "submission_pending" && age > STALE_IN_FLIGHT_MS) {
       const attempts = c.attempts.map((a) =>
         a.result === "in_flight" ? { ...a, result: "uncertain" as const } : a
       )
       const moved = await svc.applyCampaign(ctx.store_id, c.id, {
+        at: ctx.now,
         expect_status: "submission_pending",
         expect_governance_seq: c.governance_seq,
         to: "reconciliation_required",
@@ -417,11 +512,14 @@ export async function activateFlow(
     }
     throw fail("submission_in_flight", 409, "a submission is in flight")
   }
-  if (plan.action === "already_accepted") return { campaign: c, outcome: "already_active" }
-  if (plan.action === "stop") throw fail("submission_stopped", 409, `submission stopped: ${plan.reason}`)
+  if (plan.action === "already_accepted")
+    return { campaign: c, outcome: "already_active" }
+  if (plan.action === "stop")
+    throw fail("submission_stopped", 409, `submission stopped: ${plan.reason}`)
 
   const from = c.start_day > today(ctx) ? c.start_day : today(ctx)
-  if (from > c.end_day) throw fail("campaign_window_passed", 409, "the campaign window has ended")
+  if (from > c.end_day)
+    throw fail("campaign_window_passed", 409, "the campaign window has ended")
   const adapter = adapterFor(ctx, c)
 
   // E-mail: consent and suppression are checked again right before the send.
@@ -430,22 +528,40 @@ export async function activateFlow(
   if (c.channel === "email") {
     const stored = (c.audience?.eligible as string[] | undefined) ?? []
     const now = await audiencePlan(ctx, stored)
-    if (!now.eligible.length) throw fail("no_eligible_recipients", 409, "no recipient has a confirmed consent")
+    if (!now.eligible.length)
+      throw fail(
+        "no_eligible_recipients",
+        409,
+        "no recipient has a confirmed consent"
+      )
     recipients = now.eligible
-    audience = { ...(c.audience ?? {}), final_eligible_count: now.eligible.length, final_excluded: now.excluded }
+    audience = {
+      ...(c.audience ?? {}),
+      final_eligible_count: now.eligible.length,
+      final_excluded: now.excluded,
+    }
   }
 
   // Claim the attempt before anything leaves (crash-safe: an in-flight attempt is never resent).
   const attempts: SubmissionAttempt[] = [
     ...c.attempts,
-    { attempt: plan.attempt, idempotency_key: plan.idempotency_key, result: "in_flight" },
+    {
+      attempt: plan.attempt,
+      idempotency_key: plan.idempotency_key,
+      result: "in_flight",
+    },
   ]
   c = await svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: c.status,
     expect_governance_seq: c.governance_seq,
     to: "submission_pending",
     patch: { attempts, governance_seq: plan.attempt },
-    event: { type: "submission.claimed", actor: ctx.actor, data: { attempt: plan.attempt } },
+    event: {
+      type: "submission.claimed",
+      actor: ctx.actor,
+      data: { attempt: plan.attempt },
+    },
   })
 
   const request = authorizeRequest(ctx, c, adapter, {
@@ -487,7 +603,9 @@ export async function activateFlow(
   )
   const counts = {
     not_sent: settled.filter((a) => a.result === "not_sent").length,
-    governance_blocks: settled.filter((a) => a.result === "blocked_by_governance").length,
+    governance_blocks: settled.filter(
+      (a) => a.result === "blocked_by_governance"
+    ).length,
   }
   const next = stateAfterSubmission(result, counts)
 
@@ -496,7 +614,8 @@ export async function activateFlow(
       { idempotency_key: plan.governance_key },
       result.ok
         ? { status: "succeeded" } // committed: the provider reports spend later
-        : result.outcome === "maybe_sent" || result.outcome === "invalid_response"
+        : result.outcome === "maybe_sent" ||
+            result.outcome === "invalid_response"
           ? { status: "uncertain" }
           : { status: "failed" }
     )
@@ -514,6 +633,7 @@ export async function activateFlow(
         })
       : c.budget_versions
   c = await svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: "submission_pending",
     to: next,
     patch: {
@@ -538,17 +658,34 @@ export async function activateFlow(
     },
   })
 
-  if (!result.ok && next === "failed" && counts.governance_blocks > 0 && GOVERNANCE_BLOCK_CODES_HIT(result)) {
-    await openException(ctx, c, GOVERNANCE_BLOCK_EXCEPTION_KIND, "governance_block_limit", {
-      blocks: counts.governance_blocks,
-    })
+  if (
+    !result.ok &&
+    next === "failed" &&
+    counts.governance_blocks > 0 &&
+    GOVERNANCE_BLOCK_CODES_HIT(result)
+  ) {
+    await openException(
+      ctx,
+      c,
+      GOVERNANCE_BLOCK_EXCEPTION_KIND,
+      "governance_block_limit",
+      {
+        blocks: counts.governance_blocks,
+      }
+    )
   }
 
   let mock_sends: number | undefined
   if (result.ok && recipients) {
     const mailer = resolveMailer(ctx.container)
     for (const subject_key of recipients) {
-      await mailer.send({ store_id: c.store_id, subject_key, template: "campaign", campaign_id: c.id, kind: "mock" })
+      await mailer.send({
+        store_id: c.store_id,
+        subject_key,
+        template: "campaign",
+        campaign_id: c.id,
+        kind: "mock",
+      })
     }
     mock_sends = recipients.length
   }
@@ -567,7 +704,9 @@ export async function activateFlow(
 }
 
 function GOVERNANCE_BLOCK_CODES_HIT(r: SubmissionResult): boolean {
-  return !r.ok && (r.code === "governance_denied" || r.code === "approval_required")
+  return (
+    !r.ok && (r.code === "governance_denied" || r.code === "approval_required")
+  )
 }
 
 // ----- reconciliation ------------------------------------------------------------------------------------
@@ -593,29 +732,50 @@ export async function reconcileFlow(ctx: FlowCtx, campaign_id: string) {
 async function applyReconciliation(
   ctx: FlowCtx,
   c: CampaignRow,
-  r: ReconciliationResult | { state: "active" | "failed"; external_campaign_ref: string | null; evidence_ref: string },
+  r:
+    | ReconciliationResult
+    | {
+        state: "active" | "failed"
+        external_campaign_ref: string | null
+        evidence_ref: string
+      },
   admin: string | null
 ) {
   const svc = ops(ctx.container)
   const attempts = c.attempts.map((a) =>
     a.result === "uncertain"
-      ? { ...a, result: (r.state === "active" ? "accepted" : r.state === "failed" ? "not_sent" : "uncertain") as SubmissionAttempt["result"] }
+      ? {
+          ...a,
+          result: (r.state === "active"
+            ? "accepted"
+            : r.state === "failed"
+              ? "not_sent"
+              : "uncertain") as SubmissionAttempt["result"],
+        }
       : a
   )
   if (r.state === "reconciliation_required") {
     return svc.applyCampaign(ctx.store_id, c.id, {
+      at: ctx.now,
       expect_status: c.status,
       patch: { last_reconcile: r as unknown as Record<string, unknown> },
-      event: { type: "reconcile.undecided", actor: ctx.actor, data: { reason: r.reason } },
+      event: {
+        type: "reconcile.undecided",
+        actor: ctx.actor,
+        data: { reason: r.reason },
+      },
     })
   }
   // The uncertain reservation stays uncertain in governance until an admin
   // resolves it there (contract 6.1); the version records what we know.
   const versions: BudgetVersion[] =
     r.state === "failed"
-      ? c.budget_versions.map((v) => (v.state === "uncertain" ? { ...v, to: addDays(v.from, -1) } : v))
+      ? c.budget_versions.map((v) =>
+          v.state === "uncertain" ? { ...v, to: addDays(v.from, -1) } : v
+        )
       : c.budget_versions
   return svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: c.status,
     to: r.state,
     patch: {
@@ -629,7 +789,10 @@ async function applyReconciliation(
     event: {
       type: admin ? "reconcile.admin" : "reconcile.auto",
       actor: ctx.actor,
-      data: { state: r.state, ...("evidence_ref" in r ? { evidence_ref: r.evidence_ref } : {}) },
+      data: {
+        state: r.state,
+        ...("evidence_ref" in r ? { evidence_ref: r.evidence_ref } : {}),
+      },
     },
   })
 }
@@ -637,21 +800,32 @@ async function applyReconciliation(
 export async function adminReconcileFlow(
   ctx: FlowCtx,
   campaign_id: string,
-  input: { state: "active" | "failed"; evidence_ref: string; external_campaign_ref?: string }
+  input: {
+    state: "active" | "failed"
+    evidence_ref: string
+    external_campaign_ref?: string
+  }
 ) {
   const c = await ops(ctx.container).getCampaign(ctx.store_id, campaign_id)
   let r
   try {
     r = adminResolveReconciliation({
       current_state: c.status,
-      last_reconcile: (c.last_reconcile as unknown as ReconciliationResult) ?? { state: "active", external_campaign_ref: "" },
+      last_reconcile: (c.last_reconcile as unknown as ReconciliationResult) ?? {
+        state: "active",
+        external_campaign_ref: "",
+      },
       actor: ctx.actor,
       state: input.state,
       evidence_ref: input.evidence_ref,
       external_campaign_ref: input.external_campaign_ref,
     })
   } catch {
-    throw fail("reconciliation_not_undecided", 409, "automatic reconciliation has not been tried or has decided")
+    throw fail(
+      "reconciliation_not_undecided",
+      409,
+      "automatic reconciliation has not been tried or has decided"
+    )
   }
   if (!r.ok) throw fail(r.code, r.code === "admin_required" ? 403 : 400, r.code)
   return applyReconciliation(ctx, c, r, r.decided_by)
@@ -660,15 +834,29 @@ export async function adminReconcileFlow(
 // ----- pause, resume, budget change, completion --------------------------------------------------------
 
 /** Not governed: pausing stops spend (emergency stop). Closes the open budget version today. */
-export async function pauseFlow(ctx: FlowCtx, campaign_id: string, reason = "admin") {
+export async function pauseFlow(
+  ctx: FlowCtx,
+  campaign_id: string,
+  reason = "admin"
+) {
   const svc = ops(ctx.container)
   const c = await svc.getCampaign(ctx.store_id, campaign_id)
-  if (c.status !== "active") throw fail("invalid_transition", 409, `campaign is ${c.status}`)
-  await adapterFor(ctx, c).pause({ external_campaign_ref: c.external_campaign_ref! })
+  if (c.status !== "active")
+    throw fail("invalid_transition", 409, `campaign is ${c.status}`)
+  await adapterFor(ctx, c).pause({
+    external_campaign_ref: c.external_campaign_ref!,
+  })
   return svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: "active",
     to: "paused",
-    patch: { budget_versions: closeOpenVersions(c.budget_versions, today(ctx), today(ctx)) },
+    patch: {
+      budget_versions: closeOpenVersions(
+        c.budget_versions,
+        today(ctx),
+        today(ctx)
+      ),
+    },
     event: { type: "campaign.pause", actor: ctx.actor, data: { reason } },
   })
 }
@@ -679,21 +867,33 @@ async function governedCall(
   purpose: "budget_change" | "resume",
   daily_minor: number,
   approval_id: string | undefined,
-  call: (adapter: MarketingChannelAdapter, gov: { authorization: Authorization; request: AuthorizeRequest }) => Promise<unknown>,
-  onSuccess: (versions: BudgetVersion[]) => { to?: CampaignState; patch: Record<string, unknown> }
+  call: (
+    adapter: MarketingChannelAdapter,
+    gov: { authorization: Authorization; request: AuthorizeRequest }
+  ) => Promise<unknown>,
+  onSuccess: (versions: BudgetVersion[]) => {
+    to?: CampaignState
+    patch: Record<string, unknown>
+  }
 ) {
   const svc = ops(ctx.container)
   const from = today(ctx)
-  if (from > c.end_day) throw fail("campaign_window_passed", 409, "the campaign window has ended")
+  if (from > c.end_day)
+    throw fail("campaign_window_passed", 409, "the campaign window has ended")
   const adapter = adapterFor(ctx, c)
   const seq = c.governance_seq + 1
   const key = `${c.provider_key}:attempt:${seq}`
   // Reserve the key number first, so two concurrent calls cannot share it.
   const claimed = await svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: c.status,
     expect_governance_seq: c.governance_seq,
     patch: { governance_seq: seq },
-    event: { type: `${purpose}.claimed`, actor: ctx.actor, data: { daily_minor, governance_seq: seq } },
+    event: {
+      type: `${purpose}.claimed`,
+      actor: ctx.actor,
+      data: { daily_minor, governance_seq: seq },
+    },
   })
   const request = authorizeRequest(ctx, claimed, adapter, {
     key,
@@ -712,12 +912,19 @@ async function governedCall(
       data: {
         decision: authorization.decision,
         reasons: "reasons" in authorization ? authorization.reasons : [],
-        ...(authorization.decision === "require_approval" ? { approval_request_id: authorization.approval_request_id } : {}),
+        ...(authorization.decision === "require_approval"
+          ? { approval_request_id: authorization.approval_request_id }
+          : {}),
       },
     })
-    const code = authorization.decision === "require_approval" ? "approval_required" : "governance_denied"
+    const code =
+      authorization.decision === "require_approval"
+        ? "approval_required"
+        : "governance_denied"
     const err = fail(code, 403, `governance answered ${authorization.decision}`)
-    ;(err as MarketingOpsError & { authorization?: Authorization }).authorization = authorization
+    ;(
+      err as MarketingOpsError & { authorization?: Authorization }
+    ).authorization = authorization
     throw err
   }
   let result: SubmissionResult
@@ -742,7 +949,9 @@ async function governedCall(
       data: { code: result.code, outcome: result.outcome },
     })
     throw fail(
-      result.outcome === "maybe_sent" || result.outcome === "invalid_response" ? "provider_uncertain" : "provider_failed",
+      result.outcome === "maybe_sent" || result.outcome === "invalid_response"
+        ? "provider_uncertain"
+        : "provider_failed",
       409,
       `the provider call did not succeed (${result.code})`
     )
@@ -756,10 +965,15 @@ async function governedCall(
   })
   const s = onSuccess(versions)
   return svc.applyCampaign(ctx.store_id, c.id, {
+    at: ctx.now,
     expect_status: claimed.status,
     to: s.to,
     patch: { budget_versions: versions, ...s.patch },
-    event: { type: `${purpose}.done`, actor: ctx.actor, data: { daily_minor, governance_key: key } },
+    event: {
+      type: `${purpose}.done`,
+      actor: ctx.actor,
+      data: { daily_minor, governance_key: key },
+    },
   })
 }
 
@@ -769,8 +983,10 @@ export async function updateBudgetFlow(
   input: { daily_minor: number; approval_id?: string }
 ) {
   const c = await ops(ctx.container).getCampaign(ctx.store_id, campaign_id)
-  if (c.status !== "active") throw fail("invalid_transition", 409, `campaign is ${c.status}`)
-  if (!c.external_campaign_ref) throw fail("invalid_transition", 409, "campaign has no provider reference")
+  if (c.status !== "active")
+    throw fail("invalid_transition", 409, `campaign is ${c.status}`)
+  if (!c.external_campaign_ref)
+    throw fail("invalid_transition", 409, "campaign has no provider reference")
   return governedCall(
     ctx,
     c,
@@ -779,7 +995,11 @@ export async function updateBudgetFlow(
     input.approval_id,
     (adapter, gov) =>
       adapter.updateBudget(
-        { external_campaign_ref: c.external_campaign_ref!, campaign_id: c.id, idempotency_key: c.provider_key },
+        {
+          external_campaign_ref: c.external_campaign_ref!,
+          campaign_id: c.id,
+          idempotency_key: c.provider_key,
+        },
         { daily_minor: input.daily_minor, currency: c.currency },
         gov
       ),
@@ -787,9 +1007,14 @@ export async function updateBudgetFlow(
   )
 }
 
-export async function resumeFlow(ctx: FlowCtx, campaign_id: string, input: { approval_id?: string } = {}) {
+export async function resumeFlow(
+  ctx: FlowCtx,
+  campaign_id: string,
+  input: { approval_id?: string } = {}
+) {
   const c = await ops(ctx.container).getCampaign(ctx.store_id, campaign_id)
-  if (c.status !== "paused") throw fail("invalid_transition", 409, `campaign is ${c.status}`)
+  if (c.status !== "paused")
+    throw fail("invalid_transition", 409, `campaign is ${c.status}`)
   return governedCall(
     ctx,
     c,
@@ -798,7 +1023,11 @@ export async function resumeFlow(ctx: FlowCtx, campaign_id: string, input: { app
     input.approval_id,
     (adapter, gov) =>
       adapter.resume(
-        { external_campaign_ref: c.external_campaign_ref!, campaign_id: c.id, idempotency_key: c.provider_key },
+        {
+          external_campaign_ref: c.external_campaign_ref!,
+          campaign_id: c.id,
+          idempotency_key: c.provider_key,
+        },
         gov
       ),
     () => ({ to: "active", patch: {} })
@@ -824,7 +1053,10 @@ export type SyncReport = {
  * conversions per final day. Critical drift pauses the campaign at the
  * provider and opens an exception.
  */
-export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promise<SyncReport> {
+export async function syncCampaignFlow(
+  ctx: FlowCtx,
+  campaign_id: string
+): Promise<SyncReport> {
   const svc = ops(ctx.container)
   let c = await svc.getCampaign(ctx.store_id, campaign_id)
   const report: SyncReport = {
@@ -835,7 +1067,10 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
     conversion_days: 0,
     exceptions: 0,
   }
-  if (!["active", "paused", "completed", "cancelled"].includes(c.status) || !c.external_campaign_ref) {
+  if (
+    !["active", "paused", "completed", "cancelled"].includes(c.status) ||
+    !c.external_campaign_ref
+  ) {
     return report
   }
   const adapter = adapterFor(ctx, c)
@@ -847,7 +1082,10 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
   try {
     snapshot = await adapter.getStatus(ref)
   } catch {
-    await svc.recordCampaignEvent(ctx.store_id, c.id, { type: "sync.status_failed", actor: ctx.actor })
+    await svc.recordCampaignEvent(ctx.store_id, c.id, {
+      type: "sync.status_failed",
+      actor: ctx.actor,
+    })
   }
   const stopSpend = async (code: string, kind: ExceptionKind) => {
     if (snapshot?.status === "active") {
@@ -859,9 +1097,12 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
     }
     if (c.status === "active") {
       c = await svc.applyCampaign(ctx.store_id, c.id, {
+        at: ctx.now,
         expect_status: "active",
         to: "paused",
-        patch: { budget_versions: closeOpenVersions(c.budget_versions, day, day) },
+        patch: {
+          budget_versions: closeOpenVersions(c.budget_versions, day, day),
+        },
         event: { type: "drift.paused", actor: ctx.actor, data: { code } },
       })
     }
@@ -875,16 +1116,35 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
       await svc.recordCampaignEvent(ctx.store_id, c.id, {
         type: "drift.status",
         actor: ctx.actor,
-        data: { code: drift.code, severity: drift.severity, provider_status: snapshot.status },
+        data: {
+          code: drift.code,
+          severity: drift.severity,
+          provider_status: snapshot.status,
+        },
       })
       if (drift.severity === "critical") {
-        await stopSpend(drift.code, drift.code === "provider_rejected_by_policy" ? "reconciliation_discrepancy" : "budget_overrun")
-      } else if (drift.suggested_state && canTransition(c.status, drift.suggested_state)) {
+        await stopSpend(
+          drift.code,
+          drift.code === "provider_rejected_by_policy"
+            ? "reconciliation_discrepancy"
+            : "budget_overrun"
+        )
+      } else if (
+        drift.suggested_state &&
+        canTransition(c.status, drift.suggested_state)
+      ) {
         c = await svc.applyCampaign(ctx.store_id, c.id, {
+          at: ctx.now,
           expect_status: c.status,
           to: drift.suggested_state,
-          patch: { budget_versions: closeOpenVersions(c.budget_versions, day, day) },
-          event: { type: "drift.followed", actor: ctx.actor, data: { code: drift.code } },
+          patch: {
+            budget_versions: closeOpenVersions(c.budget_versions, day, day),
+          },
+          event: {
+            type: "drift.followed",
+            actor: ctx.actor,
+            data: { code: drift.code },
+          },
         })
       }
     }
@@ -893,11 +1153,19 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
   // 2. Budget and spend drift (channels with spend only).
   if (adapter.capabilities.get_spend) {
     const to = c.end_day < day ? c.end_day : day
-    let days: { day: string; amount_minor: number; currency: string; label: "actual" | "pending" }[] = []
+    let days: {
+      day: string
+      amount_minor: number
+      currency: string
+      label: "actual" | "pending"
+    }[] = []
     try {
       days = (await adapter.getSpend(ref, { from: c.start_day, to })).days
     } catch {
-      await svc.recordCampaignEvent(ctx.store_id, c.id, { type: "sync.spend_failed", actor: ctx.actor })
+      await svc.recordCampaignEvent(ctx.store_id, c.id, {
+        type: "sync.spend_failed",
+        actor: ctx.actor,
+      })
     }
     const findings = budgetFindings(
       c.budget_versions,
@@ -924,9 +1192,12 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
       // Completion is recorded anyway; the next sync flags spend after the end.
     }
     c = await svc.applyCampaign(ctx.store_id, c.id, {
+      at: ctx.now,
       expect_status: "active",
       to: "completed",
-      patch: { budget_versions: closeOpenVersions(c.budget_versions, c.end_day, day) },
+      patch: {
+        budget_versions: closeOpenVersions(c.budget_versions, c.end_day, day),
+      },
       event: { type: "campaign.completed", actor: ctx.actor },
     })
   }
@@ -950,25 +1221,45 @@ export async function syncCampaignFlow(ctx: FlowCtx, campaign_id: string): Promi
         ? ({ action: "confirm", amount_minor: 0 } as const) // e-mail: no media spend
         : ({ action: "wait", reason: "range_open" } as const)
     if (decision.action !== "confirm") continue
-    await governance.confirm({ idempotency_key: v.governance_key }, { status: "succeeded", amount_minor: decision.amount_minor })
+    await governance.confirm(
+      { idempotency_key: v.governance_key },
+      { status: "succeeded", amount_minor: decision.amount_minor }
+    )
     versions = versions.map((x) =>
-      x.n === v.n ? { ...x, state: "confirmed" as const, confirmed_minor: decision.amount_minor } : x
+      x.n === v.n
+        ? {
+            ...x,
+            state: "confirmed" as const,
+            confirmed_minor: decision.amount_minor,
+          }
+        : x
     )
     report.confirmed_versions.push(v.n)
     if (decision.amount_minor > v.reserved_minor) {
-      const e = await openException(ctx, c, "budget_overrun", `version_${v.n}_over_reservation`, {
-        reserved_minor: v.reserved_minor,
-        spent_minor: decision.amount_minor,
-        currency: v.currency,
-      })
+      const e = await openException(
+        ctx,
+        c,
+        "budget_overrun",
+        `version_${v.n}_over_reservation`,
+        {
+          reserved_minor: v.reserved_minor,
+          spent_minor: decision.amount_minor,
+          currency: v.currency,
+        }
+      )
       if (e?.created) report.exceptions += 1
     }
   }
   if (report.confirmed_versions.length) {
     c = await svc.applyCampaign(ctx.store_id, c.id, {
+      at: ctx.now,
       expect_status: c.status,
       patch: { budget_versions: versions },
-      event: { type: "spend.confirmed", actor: ctx.actor, data: { versions: report.confirmed_versions } },
+      event: {
+        type: "spend.confirmed",
+        actor: ctx.actor,
+        data: { versions: report.confirmed_versions },
+      },
     })
   }
 
@@ -1015,7 +1306,8 @@ export function spendOf(c: CampaignRow): CampaignSpend {
     campaign_id: c.id,
     amount_minor: versions.reduce((n, v) => n + (v.confirmed_minor ?? 0), 0),
     currency: c.currency,
-    complete: versions.length > 0 && versions.every((v) => v.state === "confirmed"),
+    complete:
+      versions.length > 0 && versions.every((v) => v.state === "confirmed"),
     kind: "mock",
   }
 }
@@ -1025,32 +1317,59 @@ export async function attributionFlow(
   filter: { plan_id?: string; campaign_ids?: string[] }
 ): Promise<AttributionSummary> {
   const svc = ops(ctx.container)
-  const { campaigns } = await svc.findCampaigns(ctx.store_id, { plan_id: filter.plan_id }, { limit: 100 })
+  const { campaigns } = await svc.findCampaigns(
+    ctx.store_id,
+    { plan_id: filter.plan_id },
+    { limit: 100 }
+  )
   const chosen = filter.campaign_ids
     ? campaigns.filter((c) => filter.campaign_ids!.includes(c.id))
     : campaigns
   const currency = chosen[0]?.currency ?? "eur"
-  const rows = await svc.providerConversions(ctx.store_id, { campaign_ids: chosen.map((c) => c.id) })
-  const claims = rows.filter((r) => r.record_type === "order_claim" && r.order_id)
-  const orders = await resolveOrderFacts(ctx.container).read(claims.map((r) => r.order_id!))
+  const rows = await svc.providerConversions(ctx.store_id, {
+    campaign_ids: chosen.map((c) => c.id),
+  })
+  const claims = rows.filter(
+    (r) => r.record_type === "order_claim" && r.order_id
+  )
+  const orders = await resolveOrderFacts(ctx.container).read(
+    claims.map((r) => r.order_id!)
+  )
   return summariseAttribution({
     store_id: ctx.store_id,
     currency,
     campaign_ids: chosen.map((c) => c.id),
     aggregates: rows
       .filter((r) => r.record_type === "aggregate")
-      .map((r) => ({ campaign_id: r.campaign_id, conversions: r.conversions, value_minor: r.value_minor, currency: r.currency, kind: r.kind })),
-    claims: claims.map((r) => ({ campaign_id: r.campaign_id, order_id: r.order_id! })),
+      .map((r) => ({
+        campaign_id: r.campaign_id,
+        conversions: r.conversions,
+        value_minor: r.value_minor,
+        currency: r.currency,
+        kind: r.kind,
+      })),
+    claims: claims.map((r) => ({
+      campaign_id: r.campaign_id,
+      order_id: r.order_id!,
+    })),
     orders,
     spend: chosen.map(spendOf),
   })
 }
 
-export async function recommendationsFlow(ctx: FlowCtx, plan_id: string, store: boolean) {
+export async function recommendationsFlow(
+  ctx: FlowCtx,
+  plan_id: string,
+  store: boolean
+) {
   const svc = ops(ctx.container)
   const plan = await svc.getPlan(ctx.store_id, plan_id)
   const summary = await attributionFlow(ctx, { plan_id })
-  const { campaigns } = await svc.findCampaigns(ctx.store_id, { plan_id }, { limit: 100 })
+  const { campaigns } = await svc.findCampaigns(
+    ctx.store_id,
+    { plan_id },
+    { limit: 100 }
+  )
   const out: Recommendation[] = summary.campaigns.map((a) => {
     const c = campaigns.find((x) => x.id === a.campaign_id)!
     const spend = spendOf(c)
@@ -1058,7 +1377,9 @@ export async function recommendationsFlow(ctx: FlowCtx, plan_id: string, store: 
       campaign_id: a.campaign_id,
       break_even_cac_minor: Number(plan.economics.break_even_cac_minor),
       break_even_roas_bp:
-        plan.economics.break_even_roas_bp === null ? null : Number(plan.economics.break_even_roas_bp),
+        plan.economics.break_even_roas_bp === null
+          ? null
+          : Number(plan.economics.break_even_roas_bp),
       verified_orders: a.verified.orders,
       verified_net_sales_minor: a.verified.net_sales_minor,
       provider_conversions: a.provider_reported.conversions,
@@ -1070,12 +1391,21 @@ export async function recommendationsFlow(ctx: FlowCtx, plan_id: string, store: 
     for (const r of out) {
       await svc.addProposal(
         ctx.store_id,
-        { plan_id, campaign_id: r.campaign_id, type: "recommendation", body: r as unknown as Record<string, unknown> },
+        {
+          plan_id,
+          campaign_id: r.campaign_id,
+          type: "recommendation",
+          body: r as unknown as Record<string, unknown>,
+        },
         ctx.actor
       )
     }
   }
-  return { recommendations: out, notice: summary.notice, causal: false as const }
+  return {
+    recommendations: out,
+    notice: summary.notice,
+    causal: false as const,
+  }
 }
 
 export async function experimentFlow(
@@ -1093,8 +1423,14 @@ export async function experimentFlow(
   const plan = await svc.getPlan(ctx.store_id, plan_id)
   const creatives = await svc.creativesOfPlan(ctx.store_id, plan_id)
   for (const a of input.arms) {
-    if (!creatives.some((c) => c.id === a.creative_id && c.status === "approved")) {
-      throw fail("creative_not_approved", 409, "every arm needs an approved creative of this plan")
+    if (
+      !creatives.some((c) => c.id === a.creative_id && c.status === "approved")
+    ) {
+      throw fail(
+        "creative_not_approved",
+        409,
+        "every arm needs an approved creative of this plan"
+      )
     }
   }
   let design
@@ -1109,7 +1445,11 @@ export async function experimentFlow(
   }
   return svc.addProposal(
     ctx.store_id,
-    { plan_id, type: "experiment", body: design as unknown as Record<string, unknown> },
+    {
+      plan_id,
+      type: "experiment",
+      body: design as unknown as Record<string, unknown>,
+    },
     ctx.actor
   )
 }
@@ -1134,7 +1474,8 @@ export async function signupFlow(
   let key: string
   try {
     checkConsentSource(input.source)
-    if (input.source !== "signup_form") throw new ConsentRuleError("invalid_source")
+    if (input.source !== "signup_form")
+      throw new ConsentRuleError("invalid_source")
     key = subjectKey(ctx.store_id, input.address)
   } catch (e) {
     throw ruleError(e)
@@ -1151,17 +1492,27 @@ export async function signupFlow(
   )
   const mailer = resolveMailer(ctx.container)
   if (step.written) {
-    await mailer.send({ store_id: ctx.store_id, subject_key: key, template: "double_opt_in", kind: "mock" })
+    await mailer.send({
+      store_id: ctx.store_id,
+      subject_key: key,
+      template: "double_opt_in",
+      kind: "mock",
+    })
   }
   return {
     subject_key: key,
     status: step.status,
     simulated: true as const,
-    ...(step.written && mailer.kind === "mock" ? { simulated_confirmation_token: token } : {}),
+    ...(step.written && mailer.kind === "mock"
+      ? { simulated_confirmation_token: token }
+      : {}),
   }
 }
 
-export async function confirmFlow(ctx: FlowCtx, input: { subject_key: string; token: string }) {
+export async function confirmFlow(
+  ctx: FlowCtx,
+  input: { subject_key: string; token: string }
+) {
   return ops(ctx.container).consentStep(
     ctx.store_id,
     input.subject_key,
@@ -1173,7 +1524,11 @@ export async function confirmFlow(ctx: FlowCtx, input: { subject_key: string; to
 
 export async function unsubscribeFlow(
   ctx: FlowCtx,
-  input: { subject_key?: string; address?: string; source: "unsubscribe_link" | "admin_withdrawal" }
+  input: {
+    subject_key?: string
+    address?: string
+    source: "unsubscribe_link" | "admin_withdrawal"
+  }
 ) {
   let key = input.subject_key
   if (!key) {
@@ -1183,7 +1538,15 @@ export async function unsubscribeFlow(
       throw ruleError(e)
     }
   }
-  return { subject_key: key, ...(await ops(ctx.container).unsubscribe(ctx.store_id, key, input.source, ctx.actor)) }
+  return {
+    subject_key: key,
+    ...(await ops(ctx.container).unsubscribe(
+      ctx.store_id,
+      key,
+      input.source,
+      ctx.actor
+    )),
+  }
 }
 
 export async function suppressFlow(
@@ -1198,7 +1561,15 @@ export async function suppressFlow(
       throw ruleError(e)
     }
   }
-  return { subject_key: key, ...(await ops(ctx.container).suppress(ctx.store_id, key, input.reason, ctx.actor)) }
+  return {
+    subject_key: key,
+    ...(await ops(ctx.container).suppress(
+      ctx.store_id,
+      key,
+      input.reason,
+      ctx.actor
+    )),
+  }
 }
 
 /** Provider postback simulation: a provider claims an order for a campaign (untrusted). */
@@ -1228,14 +1599,27 @@ export async function sweepCampaigns(
   limit = 100
 ): Promise<SyncReport[]> {
   const svc = ops(container)
-  const { campaigns } = await svc.findCampaigns(null, { status: ["active", "paused", "completed", "cancelled"] }, { limit })
+  const { campaigns } = await svc.findCampaigns(
+    null,
+    { status: ["active", "paused", "completed", "cancelled"] },
+    { limit }
+  )
   const out: SyncReport[] = []
   for (const c of campaigns) {
-    if (c.budget_versions.every((v) => v.state !== "committed") && c.status !== "active") continue
+    if (
+      c.budget_versions.every((v) => v.state !== "committed") &&
+      c.status !== "active"
+    )
+      continue
     try {
       out.push(
         await syncCampaignFlow(
-          { container, store_id: c.store_id, actor: { type: "system", id: "marketing-ops-sync" }, now },
+          {
+            container,
+            store_id: c.store_id,
+            actor: { type: "system", id: "marketing-ops-sync" },
+            now,
+          },
           c.id
         )
       )

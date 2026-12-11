@@ -222,6 +222,8 @@ export type CampaignChange = {
   expect_governance_seq?: number
   patch?: CampaignPatch
   event: { type: string; actor: Actor; data?: Record<string, unknown> }
+  /** Time of the change (the workflow clock); default: the database time. */
+  at?: Date
 }
 
 const d = (v: unknown) => (v ? new Date(v as string) : null)
@@ -809,7 +811,13 @@ class MarketingOpsModuleService extends MedusaService({
     }
     const sets = [`"status" = ?`, `"updated_at" = now()`]
     const params: unknown[] = [to]
-    if (to !== from) sets.push(`"status_changed_at" = now()`)
+    if (to !== from) {
+      if (change.at !== undefined && !(change.at instanceof Date && !Number.isNaN(change.at.getTime()))) {
+        throw invalid("at is invalid")
+      }
+      sets.push(`"status_changed_at" = coalesce(?::timestamptz, now())`)
+      params.push(change.at ?? null)
+    }
     for (const f of PATCH_FIELDS) {
       if (change.patch && f in change.patch) {
         const value = (change.patch as Record<string, unknown>)[f]

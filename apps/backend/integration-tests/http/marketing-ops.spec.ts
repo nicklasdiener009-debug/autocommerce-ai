@@ -11,10 +11,12 @@ import {
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
 import { MockChannelAdapter, type CampaignScript } from "../../src/lib/marketing-channels/mock"
+import { ChannelError } from "../../src/lib/marketing-channels/errors"
 import type { CampaignRef, DateRange, SpendReport } from "../../src/lib/marketing-channels/types"
 import type { ValidationFacts } from "../../src/lib/marketing-ops/plan"
 import type { VerifiedOrder } from "../../src/lib/marketing-ops/attribution"
 import { subjectKey } from "../../src/lib/marketing-ops/consent"
+import marketingOpsSync from "../../src/jobs/marketing-ops-sync"
 import {
   MARKETING_ADAPTERS_KEY,
   MARKETING_CLOCK_KEY,
@@ -87,6 +89,8 @@ medusaIntegrationTestRunner({
     let outbox = new MockMailOutbox()
     const validation = new Map<string, ValidationFacts>()
     const orders = new Map<string, VerifiedOrder>()
+    let lookupGuaranteed = true
+    let wrap: (a: MockChannelAdapter) => MockChannelAdapter = (a) => a
 
     const h = (store: string, who = admin) => ({ ...ok, headers: { ...who.headers, "x-ac-store-id": store } })
     const get = (p: string, store = A, who = admin) => api.get(`${BASE}${p}`, h(store, who))
@@ -109,7 +113,7 @@ medusaIntegrationTestRunner({
       container.register(MARKETING_MAILER_KEY, asValue(outbox))
       container.register(
         MARKETING_ADAPTERS_KEY,
-        asValue({ get: (id: string) => adapters[id] ?? null, keyLookupGuaranteed: () => true })
+        asValue({ get: (id: string) => (adapters[id] ? wrap(adapters[id]) : null), keyLookupGuaranteed: () => lookupGuaranteed })
       )
       container.register(
         MARKETING_VALIDATION_FACTS_KEY,
@@ -194,6 +198,8 @@ medusaIntegrationTestRunner({
       scripts = {}
       outbox = new MockMailOutbox()
       governance.decide = () => "allow"
+      lookupGuaranteed = true
+      wrap = (a) => a
       governance.calls = []
       governance.confirms = []
       exceptions.opened.length = 0
@@ -465,6 +471,192 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe("edges and recovery", () => {
+      it("refuses steps out of order and windows that have passed", async () => {
+        const { campaign } = await scheduled()
+        expect((await post(`/campaigns/${campaign.id}/submit`)).data.code).toBe("invalid_transition")
+        expect((await post(`/campaigns/${campaign.id}/reconcile`)).data.code).toBe("invalid_transition")
+        expect((await post(`/campaigns/${campaign.id}/pause`)).data.code).toBe("invalid_transition")
+        expect((await post(`/campaigns/${campaign.id}/resume`)).data.code).toBe("invalid_transition")
+        expect((await post(`/campaigns/${campaign.id}/budget`, { daily_minor: 10 })).data.code).toBe("invalid_transition")
+        expect((await post(`/campaigns/${campaign.id}/audience`, { subject_keys: [subjectKey(A, "x@example.test")] })).data.code).toBe("not_email")
+        clock = new Date(clock.getTime() + 30 * DAY_MS)
+        expect((await post(`/campaigns/${campaign.id}/activate`)).data.code).toBe("campaign_window_passed")
+        const sync = await post(`/campaigns/${campaign.id}/sync`)
+        expect(sync.data.sync).toMatchObject({ status: "scheduled", findings: [] })
+        const list = await get(`/campaigns?status=scheduled&plan_id=${campaign.plan_id}`)
+        expect(list.data.campaigns.map((c: { id: string }) => c.id)).toEqual([campaign.id])
+        expect((await get("/campaigns?status=nonsense")).status).toBe(400)
+        expect((await post(`/campaigns/${campaign.id}/cancel`)).data.campaign.status).toBe("cancelled")
+        expect((await post(`/campaigns/${campaign.id}/cancel`)).data.code).toBe("invalid_transition")
+      })
+
+      it("cancelling an active campaign stops spend at the provider first", async () => {
+        const { campaign } = await scheduled()
+        const active = (await post(`/campaigns/${campaign.id}/activate`)).data.campaign
+        const cancelled = await post(`/campaigns/${campaign.id}/cancel`, {}, A, apiKey)
+        expect(cancelled.data.campaign.status).toBe("cancelled")
+        expect((await adapters.mock_google_ads.getStatus({ external_campaign_ref: active.external_campaign_ref })).status).toBe("paused")
+        expect((await post(`/plans/${campaign.plan_id}/retire`)).data.plan.status).toBe("retired")
+      })
+
+      it("an admin settles an undecidable reconciliation with evidence", async () => {
+        const { campaign } = await scheduled()
+        scripts[`camp:${campaign.id}:v1`] = { create: ["invalid_response"] }
+        bind()
+        expect((await post(`/campaigns/${campaign.id}/activate`)).data.outcome).toBe("reconciliation_required")
+        expect((await post(`/campaigns/${campaign.id}/reconcile/resolve`, { state: "failed", evidence_ref: "ticket-1" })).data.code).toBe("reconciliation_not_undecided")
+        wrap = (a) => Object.assign(Object.create(a), { findCampaign: async () => { throw new Error("provider down") } })
+        const undecided = await post(`/campaigns/${campaign.id}/reconcile`)
+        expect(undecided.data.campaign).toMatchObject({ status: "reconciliation_required", last_reconcile: { reason: "lookup_failed" } })
+        expect((await post(`/campaigns/${campaign.id}/reconcile/resolve`, { state: "active", evidence_ref: "ticket-1" })).data.code).toBe("external_ref_required")
+        const done = await post(`/campaigns/${campaign.id}/reconcile/resolve`, { state: "failed", evidence_ref: "console-export-1" })
+        expect(done.data.campaign.status).toBe("failed")
+        expect(done.data.campaign.budget_versions[0].to < done.data.campaign.budget_versions[0].from).toBe(true)
+        const events = (await get(`/campaigns/${campaign.id}`)).data.events.map((e: { type: string }) => e.type)
+        expect(events).toEqual(expect.arrayContaining(["reconcile.undecided", "reconcile.admin"]))
+      })
+
+      it("a provider that keeps no key lookup leaves a missing campaign for a human", async () => {
+        const { campaign } = await scheduled()
+        scripts[`camp:${campaign.id}:v1`] = { create: ["timeout_after_create"] }
+        bind()
+        await post(`/campaigns/${campaign.id}/activate`)
+        lookupGuaranteed = false
+        wrap = (a) => Object.assign(Object.create(a), { findCampaign: async () => null })
+        const r = await post(`/campaigns/${campaign.id}/reconcile`)
+        expect(r.data.campaign.last_reconcile).toEqual({ state: "reconciliation_required", reason: "lookup_unsupported" })
+      })
+
+      it("treats an unexpected adapter error as maybe sent, and a stale claim as uncertain", async () => {
+        const one = await scheduled()
+        wrap = (a) => Object.assign(Object.create(a), { createCampaign: async () => { throw new Error("socket closed") } })
+        expect((await post(`/campaigns/${one.campaign.id}/activate`)).data.outcome).toBe("reconciliation_required")
+        wrap = (a) => a
+        const two = await scheduled()
+        const original = governance.authorize.bind(governance)
+        governance.authorize = async () => { throw new Error("crash after the claim") }
+        expect((await post(`/campaigns/${two.campaign.id}/activate`)).status).toBe(500)
+        governance.authorize = original
+        expect((await post(`/campaigns/${two.campaign.id}/activate`)).data.code).toBe("submission_in_flight")
+        clock = new Date(clock.getTime() + 11 * 60 * 1000)
+        const r = await post(`/campaigns/${two.campaign.id}/activate`)
+        expect(r.data).toMatchObject({ outcome: "reconciliation_required", campaign: { status: "reconciliation_required" } })
+      })
+
+      it("fails after too many governance blocks and opens governance_denied", async () => {
+        const { campaign } = await scheduled()
+        governance.decide = () => "deny"
+        let last
+        for (let i = 0; i < 10; i++) last = await post(`/campaigns/${campaign.id}/activate`)
+        expect(last!.data.outcome).toBe("failed")
+        expect((await get(`/campaigns/${campaign.id}`)).data.campaign.status).toBe("failed")
+        expect(exceptions.opened.map((e) => e.kind)).toEqual(["governance_denied"])
+        expect((await post(`/campaigns/${campaign.id}/activate`)).data.code).toBe("invalid_transition")
+      })
+
+      it("a failed budget change releases its reservation and keeps the old budget", async () => {
+        const { campaign } = await scheduled("google_ads", A, 1000, 5)
+        await post(`/campaigns/${campaign.id}/activate`)
+        wrap = (a) => Object.assign(Object.create(a), { updateBudget: async () => { throw new ChannelError("provider_rejected", "rejected", false) } })
+        const r = await post(`/campaigns/${campaign.id}/budget`, { daily_minor: 800 })
+        expect(r.data.code).toBe("provider_failed")
+        expect(governance.confirms[governance.confirms.length - 1]).toMatchObject({ status: "failed" })
+        expect((await get(`/campaigns/${campaign.id}`)).data.campaign.daily_minor).toBe(1000)
+        governance.decide = () => "require_approval"
+        wrap = (a) => a
+        expect((await post(`/campaigns/${campaign.id}/budget`, { daily_minor: 800 })).data).toMatchObject({ code: "approval_required", approval_request_id: "apr_fake_1" })
+      })
+
+      it("stops critical provider drift, survives provider read failures, and flags spend above the reservation", async () => {
+        const { campaign } = await scheduled("google_ads", A, 1000, 1)
+        scripts[`camp:${campaign.id}:v1`] = { drift: { after_s: 7200, to: "active" } }
+        bind()
+        await post(`/campaigns/${campaign.id}/activate`)
+        await post(`/campaigns/${campaign.id}/pause`)
+        clock = new Date(clock.getTime() + 3 * 3600 * 1000)
+        let s = (await post(`/campaigns/${campaign.id}/sync`)).data.sync
+        expect(s.findings).toContain("provider_running_while_paused")
+        expect(exceptions.opened.map((e) => e.reason_code)).toContain("provider_running_while_paused")
+        wrap = (a) => Object.assign(Object.create(a), {
+          getStatus: async () => { throw new Error("down") },
+          getSpend: async () => { throw new Error("down") },
+        })
+        s = (await post(`/campaigns/${campaign.id}/sync`)).data.sync
+        expect(s.confirmed_versions).toEqual([])
+        wrap = (a) => a
+        ;(adapters.mock_google_ads as OverspendingAdapter).extra = 2500
+        clock = new Date(clock.getTime() + 2 * DAY_MS)
+        s = (await post(`/campaigns/${campaign.id}/sync`)).data.sync
+        expect(s.confirmed_versions).toEqual([1])
+        expect(exceptions.opened.map((e) => e.reason_code)).toContain("version_1_over_reservation")
+        const events = (await get(`/campaigns/${campaign.id}`)).data.events.map((e: { type: string }) => e.type)
+        expect(events).toEqual(expect.arrayContaining(["sync.status_failed", "sync.spend_failed", "spend.confirmed"]))
+      })
+
+      it("the hourly job sweeps every store, settles spend and records provider conversions per final day", async () => {
+        const a = await scheduled("google_ads", A, 1000, 2)
+        const b = await scheduled("meta_ads", B, 500, 2)
+        scripts[`camp:${a.campaign.id}:v1`] = { conversions_per_day: 3, value_per_conversion_minor: 2000 }
+        bind()
+        await post(`/campaigns/${a.campaign.id}/activate`)
+        await post(`/campaigns/${b.campaign.id}/activate`, {}, B)
+        clock = new Date(clock.getTime() + 5 * DAY_MS)
+        await marketingOpsSync(container)
+        const ra = (await get(`/campaigns/${a.campaign.id}`)).data.campaign
+        const rb = (await get(`/campaigns/${b.campaign.id}`, B)).data.campaign
+        expect([ra.status, ra.budget_versions[0].state, ra.budget_versions[0].confirmed_minor]).toEqual(["completed", "confirmed", 2000])
+        expect([rb.status, rb.budget_versions[0].state, rb.budget_versions[0].confirmed_minor]).toEqual(["completed", "confirmed", 1000])
+        const attribution = (await get(`/attribution?plan_id=${a.plan.id}`)).data.attribution
+        expect(attribution.campaigns[0]).toMatchObject({
+          provider_reported: { conversions: 6, value_minor: 12000, label: "simulated" },
+          verified: { orders: 0 },
+          spend: { amount_minor: 2000, label: "simulated" },
+          verified_roas_bp: 0,
+        })
+        const rec = (await post(`/plans/${a.plan.id}/recommendations`)).data
+        expect(rec.recommendations[0].codes).toEqual(["insufficient_data", "review_attribution_gap"])
+        const exp = await post(`/plans/${a.plan.id}/experiments`, {
+          hypothesis_code: "material_headline",
+          metric: "verified_net_sales",
+          arms: [{ creative_id: a.creative.id, split_bp: 5000 }, { creative_id: a.creative.id, split_bp: 5000 }],
+          max_days: 14,
+        })
+        expect(exp.data.code).toBe("invalid_experiment")
+        // A second sweep changes nothing.
+        const confirms = governance.confirms.length
+        await marketingOpsSync(container)
+        expect(governance.confirms.length).toBe(confirms)
+      })
+
+      it("uses Medusa products and orders when no facts source is bound", async () => {
+        const one = await scheduled()
+        container.register(MARKETING_PRODUCT_FACTS_KEY, asValue(null))
+        container.register(MARKETING_ORDER_FACTS_KEY, asValue(null))
+        const [product] = await container.resolve(Modules.PRODUCT).createProducts([{ title: "Real tote", material: "cotton", origin_country: "PT", weight: 300 }])
+        validation.set("link_real", passing("link_real", A, { product_id: product.id }))
+        const plan = (await post("/plans", { link_id: "link_real", market: "nl", objective: "sales", channels: ["google_ads"], idempotency_key: k("plan") })).data.plan
+        const cr = await post("/creatives", { plan_id: plan.id, channel: "google_ads", locale: "nl-NL", headline: "Real tote", body: "Cotton.", claims: [{ key: "material", value: "cotton" }, { key: "weight_g", value: 300 }] })
+        expect(cr.data.creative).toMatchObject({ status: "checked", source_facts: { title: "Real tote", material: "cotton", origin_country: "pt", weight_g: 300 } })
+        await post(`/campaigns/${one.campaign.id}/activate`)
+        await post(`/campaigns/${one.campaign.id}/claims`, { order_id: "order_not_in_medusa", value_minor: 100 })
+        const at = (await get(`/attribution?plan_id=${one.plan.id}`)).data.attribution
+        expect(at.orders).toMatchObject({ claimed: 1, verified_paid: 0, unverified: { not_found: 1 } })
+      })
+
+      it("rejects bad addresses without echoing them and accepts unsubscribe by address", async () => {
+        const bad = await post("/consent/unsubscribe", { address: "not-an-address", source: "unsubscribe_link" })
+        expect(bad.data.code).toBe("invalid_address")
+        expect(JSON.stringify(bad.data)).not.toContain("not-an-address")
+        expect((await post("/suppressions", { address: "not-an-address", reason: "admin" })).data.code).toBe("invalid_address")
+        expect((await post("/consent/signups", { address: "nope", source: "signup_form", evidence_ref: "f" })).data.code).toBe("invalid_address")
+        expect((await post("/consent/signups", { address: "a@b.test", source: "unsubscribe_link", evidence_ref: "f" })).data.code).toBe("invalid_source")
+        const r = await post("/consent/unsubscribe", { address: "Someone@Example.test", source: "admin_withdrawal" })
+        expect(r.data).toMatchObject({ subject_key: subjectKey(A, "someone@example.test"), suppressed: true, status: "withdrawn" })
+        expect((await post("/suppressions", { subject_key: r.data.subject_key, reason: "complaint" })).data.created).toBe(false)
+        expect((await post("/consent/unsubscribe", { source: "admin_withdrawal" })).status).toBe(400)
+      })
+    })
     describe("attribution, recommendations, experiments", () => {
       it("keeps provider claims apart from verified paid orders, dedupes by order, never causal", async () => {
         const one = await scheduled("google_ads", A, 1000, 3)
