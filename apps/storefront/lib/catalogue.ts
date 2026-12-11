@@ -1,5 +1,6 @@
 // Product view model: turns Store API products into what the pages render.
 // Pure functions, no I/O, so they are testable with fixtures.
+import { readMoney } from "./money"
 import type { StoreProduct, StoreVariant } from "./medusa/types"
 
 export interface Money {
@@ -54,14 +55,7 @@ export function variantPrice(variant: StoreVariant): Money | null {
   const price = variant.calculated_price
   if (!price || !price.currency_code) return null
   const amount = price.calculated_amount_with_tax ?? price.calculated_amount
-  if (
-    amount === null ||
-    amount === undefined ||
-    !Number.isFinite(Number(amount))
-  ) {
-    return null
-  }
-  return { amount: Number(amount), currencyCode: price.currency_code }
+  return readMoney(amount, price.currency_code)
 }
 
 export function isVariantAvailable(variant: StoreVariant): boolean {
