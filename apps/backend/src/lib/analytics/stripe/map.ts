@@ -32,6 +32,7 @@ export const SKIP_CODES = [
   "refund_pending",
   "refund_needs_split",
   "refund_scan_failed",
+  "refund_unmapped",
   "stripe_error",
   "storage_error",
   "unknown",
@@ -39,7 +40,7 @@ export const SKIP_CODES = [
 export type SkipCode = (typeof SKIP_CODES)[number]
 
 const BP = 10000n
-const PI_ID = /^pi_[A-Za-z0-9]+$/
+const PI_ID = /^pi_[A-Za-z0-9_]+$/
 const SESSION_ID = /^payses_[0-9A-Z]{26}$/
 const CS_ID = /^cs_(test_)?[A-Za-z0-9]+$/
 /** Refund statuses that may still turn into money paid back. */

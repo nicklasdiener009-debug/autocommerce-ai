@@ -27,9 +27,15 @@ import { syncStripeMeasurement, type SyncResult } from "./sync"
 export const STRIPE_SYNC_ACTOR = "system_stripe_sync"
 export const STRIPE_SYNC_SOURCE = "stripe_dashboard"
 
-/** Order fields read: lines, tax rates and payments; nothing about the customer. */
+/**
+ * Order fields read: lines, tax rates and payments; nothing about the
+ * customer. `total` is asked for only because Medusa computes `items.total`
+ * when an order total field is requested; without it `items.total` is
+ * missing (seen against a real database in measurement-stripe.spec.ts).
+ */
 export const ORDER_FIELDS = [
   "id",
+  "total",
   "sales_channel_id",
   "currency_code",
   "items.id",

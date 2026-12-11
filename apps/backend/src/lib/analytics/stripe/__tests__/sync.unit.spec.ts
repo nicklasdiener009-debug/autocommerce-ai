@@ -573,11 +573,7 @@ describe("syncStripeMeasurement", () => {
     )
   })
 
-  it("ignores refunds that do not map to one of our captured orders", async () => {
-    const unpaid = order("order_unpaid", THREE, {
-      captured_at: "2026-11-20T08:00:00.000Z",
-    })
-    unpaid.payment_collections![0].status = "not_paid"
+  it("ignores refunds whose PaymentIntent is not ours", async () => {
     const otherStore = order("order_x", THREE, {
       sales_channel_id: "sc_undated",
       captured_at: "2026-11-20T08:00:00.000Z",
@@ -587,24 +583,20 @@ describe("syncStripeMeasurement", () => {
     })
     const at = unix("2026-12-05T00:00:00Z")
     const t = setup(
-      [unpaid, otherStore, newer],
+      [otherStore, newer],
       {
         account: [
           refund(1, { payment_intent: null, created: at }),
-          refund(1, { payment_intent: "not a pi", created: at }),
+          refund(1, { created: at }),
           refund(1, { payment_intent: "pi_nometa", created: at }),
-          refund(1, { payment_intent: "pi_unknown", created: at }),
-          refund(1, { payment_intent: piOf("order_unpaid"), created: at }),
+          refund(1, { payment_intent: "pi_foreign", created: at }),
           refund(1, { payment_intent: piOf("order_x"), created: at }),
           refund(1, { payment_intent: piOf("order_new"), created: at }),
           refund(2, { payment_intent: piOf("order_new"), created: at }),
         ],
         intents: {
           pi_nometa: intent(1),
-          pi_unknown: intent(1, {
-            metadata: { session_id: "payses_01ZZZZZZZZZZZZZZZZZZZZZZZZ" },
-          }),
-          [piOf("order_unpaid")]: tagged("order_unpaid"),
+          pi_foreign: intent(1, { metadata: { session_id: "sess_other_app" } }),
           [piOf("order_x")]: tagged("order_x"),
           [piOf("order_new")]: tagged("order_new", 3),
         },
@@ -632,6 +624,45 @@ describe("syncStripeMeasurement", () => {
       "payment_fee_minor",
       "refunds_checked_until",
     ])
+  })
+
+  it("holds every dated store when a refund of ours maps to no captured order", async () => {
+    const unpaid = order("order_unpaid", THREE, {
+      captured_at: "2026-11-20T08:00:00.000Z",
+    })
+    unpaid.payment_collections![0].status = "not_paid"
+    const at = unix("2026-12-05T00:00:00Z")
+    const t = setup(
+      [
+        unpaid,
+        order("order_u", [{ id: "ordli_u", total: "100" }], {
+          sales_channel_id: "sc_undated",
+        }),
+      ],
+      {
+        account: [
+          refund(1, { payment_intent: "pi_lost", created: at }),
+          refund(1, { payment_intent: "not a pi", created: at }),
+          refund(1, { payment_intent: piOf("order_unpaid"), created: at }),
+        ],
+        intents: {
+          pi_lost: intent(1, {
+            metadata: { session_id: "payses_01ZZZZZZZZZZZZZZZZZZZZZZZZ" },
+          }),
+          [piOf("order_unpaid")]: tagged("order_unpaid"),
+          [piOf("order_u")]: intent(1),
+        },
+      },
+      DATED
+    )
+    t.source.storeIds = async () => [STORE, "sc_undated"]
+    await t.run()
+    // The dated store keeps its date; the undated one still gets its first.
+    expect(t.entries.written.filter((e) => e.store_id === STORE)).toEqual([])
+    expect(checked(t.entries.written)).toEqual(["2026-12-10"])
+    expect(t.logger.lines).toContain(
+      "[measurement-stripe] measurement.stripe_blocked refund_unmapped=3"
+    )
   })
 
   it("scans from the earliest date of all stores and skips orders without a store", async () => {

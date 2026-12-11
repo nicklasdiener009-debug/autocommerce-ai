@@ -35,8 +35,10 @@ import type {
  *   account-wide `refunds.list` of refunds created since the earliest D of
  *   all stores minus `REFUND_SCAN_OVERLAP_DAYS`. D is written only after a
  *   sync, so it is never later than the last successful sync: the scan
- *   always covers every refund created since then. Refunds that do not map
- *   to one of our captured orders are ignored.
+ *   always covers every refund created since then. A refund whose
+ *   PaymentIntent has no payment session ID of ours is ignored; one that has
+ *   ours but maps to no captured order is `refund_unmapped` and holds D of
+ *   every dated store (its store is unknown).
  *
  * Fails closed: an order that cannot be read writes nothing and holds D
  * before its capture day; a failed refund scan holds D of every store that
@@ -121,6 +123,13 @@ async function orderFacts(stripe: StripeReadPort, payments: RawPayment[]) {
   return { fee, refunded }
 }
 
+type ScanResult = {
+  /** Orders captured on or before their store's D, by store. */
+  older: Map<string, RawOrder[]>
+  /** Refunds of ours (session ID present) that map to no captured order. */
+  unmapped: number
+}
+
 /**
  * Captured orders behind refunds created since `since`, by store. Only
  * orders captured on or before their store's D are kept: newer ones are read
@@ -130,12 +139,16 @@ async function scanRefunds(
   deps: SyncDeps & { stripe: StripeReadPort },
   since: Date,
   dates: Map<string, string | null>
-): Promise<Map<string, RawOrder[]>> {
+): Promise<ScanResult> {
   const out = new Map<string, RawOrder[]>()
+  let unmapped = 0
   const intents = new Set<string>()
   for (const r of await deps.stripe.listRefundsSince(since)) {
+    // A refund without a PaymentIntent is not from our Checkout.
+    if (r.payment_intent === null || r.payment_intent === undefined) continue
     const pi = refundPaymentIntent(r)
     if (pi) intents.add(pi)
+    else unmapped += 1
   }
   const seen = new Set<string>()
   for (const pi of intents) {
@@ -144,15 +157,21 @@ async function scanRefunds(
     )
     if (!session) continue
     const order = await deps.orders.orderForPaymentSession(session)
-    if (!order || seen.has(order.id)) continue
+    const payments = order ? capturedPayments(order) : []
+    if (!order || payments.length === 0) {
+      // Ours, but no captured order: the mapping cannot be trusted.
+      unmapped += 1
+      continue
+    }
+    if (seen.has(order.id)) continue
     const store = order.sales_channel_id ?? ""
     const d = dates.get(store)
-    const day = captureDay(capturedPayments(order))
+    const day = captureDay(payments)
     if (!d || day === null || day > d) continue
     seen.add(order.id)
     out.set(store, [...(out.get(store) ?? []), order])
   }
-  return out
+  return { older: out, unmapped }
 }
 
 type StoreTally = { orders: number; written: number; skipped: number }
@@ -162,6 +181,7 @@ async function syncStore(
   store_id: string,
   current: string | null,
   older: RawOrder[] | null,
+  unmapped: number,
   now: Date
 ): Promise<StoreTally> {
   const { stripe, entries, logger } = deps
@@ -239,6 +259,10 @@ async function syncStore(
 
   // The refund scan failed: older orders were not checked.
   if (older === null && current !== null) skip("refund_scan_failed", null)
+  // A refund of ours that maps to no order may belong to this store.
+  if (current !== null) {
+    for (let i = 0; i < unmapped; i++) skip("refund_unmapped", null)
+  }
   if (tally.skipped > 0) {
     logger.warn(formatLog(SCOPE, "measurement.stripe_blocked", reasons))
   }
@@ -283,13 +307,16 @@ export async function syncStripeMeasurement(
 
   const dated = [...dates.values()].filter((d): d is string => d !== null)
   let older: Map<string, RawOrder[]> | null = new Map()
+  let unmapped = 0
   if (dated.length > 0) {
     const earliest = dated.reduce((a, b) => (b < a ? b : a))
     const since = new Date(
       Date.parse(`${earliest}T00:00:00Z`) - REFUND_SCAN_OVERLAP_DAYS * DAY_MS
     )
     try {
-      older = await scanRefunds(full, since, dates)
+      const scan = await scanRefunds(full, since, dates)
+      older = scan.older
+      unmapped = scan.unmapped
     } catch {
       older = null
       deps.logger.warn(
@@ -306,6 +333,7 @@ export async function syncStripeMeasurement(
         store_id,
         dates.get(store_id) ?? null,
         older === null ? null : (older.get(store_id) ?? []),
+        unmapped,
         now
       )
       counts.orders += t.orders
