@@ -1,16 +1,16 @@
 # PROMPT-006 product validation: implementation plan
 
-Status: DRAFT, for owner decision
+Status: approved (owner, 2026-12-11, D-030)
 Owner: CEO (lead session)
 
-This plan covers lifecycle state 5, the checks a product must pass before the owner can approve it for launch. Nothing here is built. Implementation starts after the owner answers section 2 and [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7 is frozen (wave 0).
+This plan covers lifecycle state 5, the checks a product must pass before the owner can approve it for launch. The frozen rules are in [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.1, which wins over this plan where they differ.
 
 **Source limit.** The original PROMPT-006 text is not in the repository or on the owner's Mac. This plan uses product-lifecycle.md (sections 1-6 and 9 authoritative, 7 draft) and the 18 checklist rows V6-01 to V6-18. If the owner still has the original text, compare it in wave 0.
 
 ## 1. Outcome
 For each evaluated product (state 4), a run carries out 11 stages of checks and stores every result with its evidence. If all mandatory checks pass, the product moves 4 → 5. If something it depends on changes later, the validation expires and the product moves 5 → 3. Validation never publishes, changes a price or contacts a supplier.
 
-## 2. Owner decisions needed
+## 2. Owner decisions (all recommendations accepted, D-030)
 | ID | Question | Recommendation | Consequence |
 |---|---|---|---|
 | P6-01 | Lowest acceptable margin after supplier cost, shipping and payment fees | 20 % of the price excluding VAT: below 20 % fails, 20-30 % passes with a warning | No approved margin rule exists. Without one the commercial stage stays `blocked` |
@@ -52,12 +52,12 @@ Every check is mandatory unless marked (W), which can only warn. Missing evidenc
 Integer minor units only, calculated per variant and market:
 
     net_price    = round_half_up(gross_price * 10000 / (10000 + vat_bp))      P6-02
-    net_cost     = supplier cost, converted the same way only if it includes VAT
+    net_cost     = supplier cost excluding VAT (a cost that includes VAT is blocked)
     payment_fee  = ceil(gross_price * fee_bp / 10000) + fee_fixed             P6-03
     contribution = net_price - net_cost - shipping_cost - payment_fee
     margin_bp    = trunc(contribution * 10000 / net_price)
 
-A missing or stale input, a currency other than EUR or an unknown VAT basis gives `blocked` with the input named. Returns, advertising and overhead are listed as "not included" in every result, so the margin is not presented as profit. VAT on a cost that includes VAT depends on the supplier's country, so that case stays `blocked` unless P6-02 explicitly covers it.
+A missing or stale input, a currency other than EUR or an unknown VAT basis gives `blocked` with the input named. Returns, advertising and overhead are listed as "not included" in every result, so the margin is not presented as profit. VAT on a cost that includes VAT depends on the supplier's country, so that case stays `blocked`.
 
 ## 6. Design
 - **Module `product_validation`**: `validation_run` and `validation_result` as drafted in section 7, plus `dependencies` (the values expiry compares) and `input_hash` on the run. Add append-only `validation_attestation {id, link_id, kind: safety|legal|ip, decision, reason_code, content_hash, decided_by, decided_at}`. Runs are append-only; expiry is stored once and never removed.
@@ -100,3 +100,4 @@ One PR per wave. HTTP integration tests share a fixed port, so only one worktree
 
 ## Change log
 - 2026-12-11 CEO (lead session): first draft for owner decision.
+- 2026-12-11 CEO (lead session): approved with all recommendations; contract section 7.1 frozen.
