@@ -1,3 +1,5 @@
+import { prepareText } from "./helpers"
+
 /**
  * Flagged-claim keyword list for `content.claims` (product-lifecycle.md
  * section 7.1; plan risk: keyword screening misses things). It supports the
@@ -34,19 +36,34 @@ export const CLAIM_TERMS: Record<
       "medisch*",
       "therapeutisch*",
       "klinisch bewezen",
-      "klinisch getest",
-      "verlicht",
-      "voorkomt",
+      "klinisch getest*",
+      // Bare "verlicht" and "voorkomt" are everyday words: phrases only.
+      "verlicht pijn",
+      "verlicht klachten",
+      "verlicht symptomen",
+      "voorkomt ziekte*",
+      "voorkomt kanker",
       "ontgift*",
+      "pijnstillend*",
+      "pijnverlichtend*",
+      "ontstekingsremmend*",
+      "antibacteri*",
+      "geneeskrachtig*",
       "tegen kanker",
     ],
     certification: [
       "gecertificeerd*",
-      "gekeurd",
-      "goedgekeurd",
-      "gediplomeerd",
+      "gekeurd*",
+      "goedgekeurd*",
+      "gediplomeerd*",
     ],
-    guarantee: ["gegarandeerd*", "garantie", "geld terug"],
+    guarantee: [
+      "gegarandeerd*",
+      "garandeer*",
+      "garanderen",
+      "garanti*",
+      "geld terug",
+    ],
     superlative: [
       "beste",
       "nummer 1",
@@ -62,9 +79,9 @@ export const CLAIM_TERMS: Record<
       "duurzaam",
       "duurzame*",
       "biologisch afbreekbaar*",
-      "klimaatneutraal",
-      "co2-neutraal",
-      "plasticvrij",
+      "klimaatneutra*",
+      "co2-neutra*",
+      "plasticvrij*",
       "ecovriendelijk*",
       "eco-vriendelijk*",
       "eco",
@@ -78,9 +95,14 @@ export const CLAIM_TERMS: Record<
       "heilung",
       "medizinisch*",
       "therapeutisch*",
-      "klinisch getestet",
+      "klinisch getestet*",
       "klinisch bewiesen",
       "lindert",
+      "entzündungshemmend*",
+      "antibakteriell*",
+      "schmerzstillend*",
+      "schmerzlindernd*",
+      "heilkräftig*",
       "vorbeugend*",
       "entgiftet",
       "entgiftend*",
@@ -92,7 +114,7 @@ export const CLAIM_TERMS: Record<
       "tüv-geprüft*",
       "amtlich anerkannt*",
     ],
-    guarantee: ["garantiert*", "garantie", "geld-zurück"],
+    guarantee: ["garanti*", "geld-zurück"],
     superlative: [
       "beste",
       "bester",
@@ -133,15 +155,13 @@ export const CLAIM_TERMS: Record<
       "prevents",
       "detox*",
       "anti-cancer",
+      "anti-inflammatory",
+      "antibacterial",
+      "antimicrobial",
+      "pain relief",
     ],
     certification: ["certified", "certification", "approved by", "tested by"],
-    guarantee: [
-      "guarantee",
-      "guarantees",
-      "guaranteed",
-      "money-back",
-      "money back",
-    ],
+    guarantee: ["guarantee*", "money-back", "money back"],
     superlative: [
       "best",
       "number one",
@@ -187,6 +207,13 @@ function compile(term: string): RegExp {
   )
 }
 
+/**
+ * Everyday phrases that contain a flagged word but make no claim: "am
+ * besten" (best to, as in "am besten von Hand waschen") and "het best"
+ * ("het best te combineren"). They are blanked before matching.
+ */
+const BENIGN = /(?<![\p{L}\p{N}])(?:am besten|het best)(?![\p{L}\p{N}])/giu
+
 const COMPILED = CLAIM_LANGUAGES.flatMap((language) =>
   CLAIM_GROUPS.flatMap((group) =>
     CLAIM_TERMS[language][group].map((term) => ({
@@ -200,7 +227,10 @@ const COMPILED = CLAIM_LANGUAGES.flatMap((language) =>
 
 /** Every listed term found in `text`, in list order. */
 export function screenClaims(text: string): ClaimMatch[] {
-  const t = text.normalize("NFC")
+  const prepared = prepareText(text)
+  // Over-long text is the caller's to refuse (`blocked`), never scanned here.
+  if (prepared === null) return []
+  const t = prepared.replace(BENIGN, " ")
   return COMPILED.filter((c) => c.re.test(t)).map(
     ({ term, group, language }) => ({ term, group, language })
   )

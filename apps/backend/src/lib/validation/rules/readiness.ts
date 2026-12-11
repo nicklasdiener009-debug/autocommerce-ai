@@ -1,5 +1,5 @@
-import { CHECKS, type CheckId } from "../checks"
-import type { CheckResult, CheckStatus } from "../types"
+import { CHECKS, STAGES, type CheckId } from "../checks"
+import type { CheckResult, CheckStatus, EvidenceClass } from "../types"
 import { STATUS_ORDER, cmp, sorted, toResult, worstOf } from "./helpers"
 
 /**
@@ -10,6 +10,15 @@ import { STATUS_ORDER, cmp, sorted, toResult, worstOf } from "./helpers"
  */
 
 export const READINESS_ID = "readiness.all_mandatory" as const
+
+/**
+ * `unknown` and `ai_suggested` evidence never carries a mandatory pass, and
+ * stage 9 (legal screen) passes on an admin attestation (`assumed`) only.
+ */
+function carriesPass(id: CheckId, evidence: EvidenceClass): boolean {
+  if (evidence === "unknown" || evidence === "ai_suggested") return false
+  return CHECKS[id].stage !== STAGES.legal || evidence === "assumed"
+}
 
 export function readiness(results: readonly CheckResult[]): {
   result: CheckResult
@@ -27,20 +36,29 @@ export function readiness(results: readonly CheckResult[]): {
   const absent: string[] = []
   const notPassed: { check_id: string; status: CheckStatus }[] = []
   const invalidOptional: string[] = []
+  const weakEvidence: { check_id: string; evidence: string }[] = []
   let warnings = 0
 
   for (const id of expected) {
     const rows = byId.get(id) ?? []
     if (rows.length === 0) {
       // A check we expected but did not get is missing evidence.
+      // Optional checks included: "no result" is never a pass (section 7.1).
       absent.push(id)
-      if (CHECKS[id].mandatory) statuses.push("blocked")
+      statuses.push("blocked")
       continue
     }
-    const status = worstOf(rows.map((r) => r.status))
+    let status = worstOf(rows.map((r) => r.status))
     if (CHECKS[id].mandatory) {
+      const passing = status === "passed" || status === "passed_with_warnings"
+      // A pass must rest on evidence that can carry it.
+      const weak = rows.find((r) => !carriesPass(id, r.evidence))
+      if (passing && weak) {
+        weakEvidence.push({ check_id: id, evidence: weak.evidence })
+        status = "blocked"
+      }
       statuses.push(status)
-      if (status !== "passed" && status !== "passed_with_warnings")
+      if (!(status === "passed" || status === "passed_with_warnings"))
         notPassed.push({ check_id: id, status })
     } else if (status === "passed_with_warnings") {
       warnings++
@@ -63,6 +81,7 @@ export function readiness(results: readonly CheckResult[]): {
   const details = {
     absent: sorted(absent),
     not_passed: notPassed.sort((a, b) => cmp(a.check_id, b.check_id)),
+    weak_evidence: weakEvidence.sort((a, b) => cmp(a.check_id, b.check_id)),
     optional_with_invalid_status: sorted(invalidOptional),
     duplicate_results: duplicates,
     ignored_results: unexpected,

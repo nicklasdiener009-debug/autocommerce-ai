@@ -37,6 +37,10 @@ export const shippingCost: Rule = (i) => {
   const entered: Record<string, string> = {}
   for (const m of MARKETS) {
     // Latest row wins; ties break on ID so input order cannot matter.
+    const time = (c: { entered_at: string }) => {
+      const t = Date.parse(c.entered_at)
+      return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY
+    }
     const rows = i.cost_inputs
       .filter(
         (c) =>
@@ -44,7 +48,10 @@ export const shippingCost: Rule = (i) => {
           c.market === m &&
           c.link_id === i.link_id
       )
-      .sort((a, b) => cmp(b.entered_at + b.id, a.entered_at + a.id))
+      .sort((a, b) => {
+        const d = time(b) - time(a)
+        return Number.isNaN(d) || d === 0 ? cmp(b.id, a.id) : d < 0 ? -1 : 1
+      })
     const latest = rows[0]
     if (!latest) {
       missing.push(m)

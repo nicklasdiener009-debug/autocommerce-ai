@@ -4,13 +4,27 @@ import { blocked, outcome, type Rule } from "./helpers"
 
 const QUALITY_MIN = 40
 
+/** Import results that are a defect of the link itself. */
+const BAD_RESULTS = ["failed", "blocked", "quarantined"]
+
 export const dataNotQuarantined: Rule = (i) => {
   const q = i.link.quarantine ?? []
-  return q.length === 0
-    ? outcome("passed", "verified", "Link is not quarantined.")
-    : outcome("failed", "verified", "Link is quarantined.", {
-        reasons: [...q].sort(),
-      })
+  const result = i.link.last_result
+  if (q.length > 0)
+    return outcome("failed", "verified", "Link is quarantined.", {
+      reasons: [...q].sort(),
+    })
+  if (result !== null && BAD_RESULTS.includes(result))
+    return outcome("failed", "verified", "The last import did not succeed.", {
+      last_result: result,
+    })
+  if (result === null)
+    return blocked("The last import result is unknown.", {
+      reason: "last_result_missing",
+    })
+  return outcome("passed", "verified", "Link is not quarantined.", {
+    last_result: result,
+  })
 }
 
 export const dataQualityScore: Rule = (i) => {
