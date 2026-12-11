@@ -95,7 +95,6 @@ export const SWEEPABLE_STATUSES: readonly OrderOpsStatus[] = [
 const SIDE_STATES = new Set<OrderOpsStatus>(
   Object.keys(ORDER_OPS.resumable) as OrderOpsStatus[]
 )
-const TERMINAL = new Set<OrderOpsStatus>(ORDER_OPS.terminal)
 
 const ID = /^[A-Za-z0-9_:.-]{1,128}$/
 const REASON = /^[a-z0-9_:.-]{1,96}$/
@@ -646,9 +645,10 @@ class OrderOpsModuleService extends MedusaService({
       from = to
     }
     await this.insertTransition(sql, row, steps)
-    const terminal = TERMINAL.has(from)
+    // Side and terminal states are not swept: only an event or an admin wakes them.
+    const parked = !SWEEPABLE_STATUSES.includes(from)
     const nextSql =
-      terminal || input.next_attempt_at === null
+      parked || input.next_attempt_at === null
         ? "null"
         : input.next_attempt_at === undefined
           ? "clock_timestamp()"
@@ -676,7 +676,7 @@ class OrderOpsModuleService extends MedusaService({
     for (const s of steps) {
       await sql.execute(
         `insert into "order_ops_transition" ("id", "order_ops_id", "order_id", "from_status", "to_status", "actor_type", "actor_id", "reason_code", "evidence_ref", "at", "created_at", "updated_at")
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp(), clock_timestamp(), clock_timestamp())`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), clock_timestamp(), clock_timestamp())`,
         [
           generateEntityId(undefined, "ordtr"),
           row.id,
