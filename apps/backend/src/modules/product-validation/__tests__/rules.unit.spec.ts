@@ -6,6 +6,7 @@ import {
   checkCostInput,
   checkCostValue,
   checkFinishInput,
+  checkRuleVersion,
   effectiveStatus,
   requireCode,
   requireId,
@@ -372,6 +373,12 @@ describe("product validation input checks", () => {
       const keys = Object.keys(deps())
       const bad = (d: unknown, status = "passed") =>
         codeOf(() => checkFinishInput(finish({ status, dependencies: d })))
+      const cost = (over: Record<string, unknown> = {}) => ({
+        currency: "EUR",
+        amount_minor: "100",
+        includes_vat: false,
+        ...over,
+      })
       it("accepts a complete set for passed and passed_with_warnings", () => {
         expect(checkFinishInput(finish()).status).toBe("passed")
         expect(
@@ -379,8 +386,8 @@ describe("product validation input checks", () => {
             finish({
               status: "passed_with_warnings",
               dependencies: deps({
-                link_content_hash: null,
-                costs: { v1: null },
+                sellable: { v1: true, v2: false },
+                costs: { v2: cost({ amount_minor: "0" }), v1: cost() },
               }),
             })
           ).status
@@ -414,6 +421,54 @@ describe("product validation input checks", () => {
           "invalid_dependencies"
         )
         expect(bad(deps({ sellable: [] }))[0]).toBe("invalid_dependencies")
+      })
+      it.each([
+        ["research disqualifies", { research_disqualified: true }],
+        ["no link content hash", { link_content_hash: null }],
+        ["empty link content hash", { link_content_hash: "" }],
+        ["empty sellable", { sellable: {} }],
+        ["empty costs", { costs: {} }],
+        ["both maps empty", { sellable: {}, costs: {} }],
+        ["a variant without a cost", { sellable: { v1: true, v2: true } }],
+        ["a cost without a variant", { costs: { v1: cost(), v2: cost() } }],
+        ["different variants", { costs: { v2: cost() } }],
+        [
+          "no variant sellable",
+          {
+            sellable: { v1: false, v2: false },
+            costs: { v1: cost(), v2: cost() },
+          },
+        ],
+        ["a null cost", { costs: { v1: null } }],
+        ["a negative cost", { costs: { v1: cost({ amount_minor: "-1" }) } }],
+        ["a decimal cost", { costs: { v1: cost({ amount_minor: "1.5" }) } }],
+        ["a padded cost", { costs: { v1: cost({ amount_minor: "007" }) } }],
+        ["an empty cost", { costs: { v1: cost({ amount_minor: "" }) } }],
+        ["a numeric cost", { costs: { v1: cost({ amount_minor: 100 }) } }],
+        ["another currency", { costs: { v1: cost({ currency: "USD" }) } }],
+        ["a cost with VAT", { costs: { v1: cost({ includes_vat: true }) } }],
+        [
+          "an unknown VAT basis",
+          { costs: { v1: cost({ includes_vat: null }) } },
+        ],
+      ] as [string, Record<string, unknown>][])("refuses %s", (_name, over) => {
+        for (const status of ["passed", "passed_with_warnings"])
+          expect(bad(deps(over), status)).toEqual(["invalid_dependencies", 400])
+        // A run that does not pass may store the same facts.
+        expect(
+          checkFinishInput(
+            finish({ status: "failed", dependencies: deps(over) })
+          ).status
+        ).toBe("failed")
+      })
+      it("needs the run's own rule version, for a passing run only", () => {
+        for (const status of ["passed", "passed_with_warnings"] as const) {
+          checkRuleVersion(status, deps(), "validation-v1")
+          expect(
+            codeOf(() => checkRuleVersion(status, deps(), "validation-v2"))
+          ).toEqual(["invalid_dependencies", 400])
+        }
+        checkRuleVersion("failed", deps(), "validation-v2")
       })
       it("lets other statuses carry partial dependencies", () => {
         for (const status of ["failed", "blocked", "requires_owner_approval"])

@@ -167,6 +167,12 @@ export type ValidationInputs = {
     Locale,
     { title: string | null; description: string | null } | null
   >
+  /**
+   * Other texts a customer sees, as shown in that locale: subtitle, option
+   * titles and values, variant titles. `field` names the place, for example
+   * "subtitle" or "option.opt_1.title". Empty texts are left out.
+   */
+  other_texts: { locale: Locale; field: string; text: string }[]
   images: ImageFact[]
   /** Remote image hosts the storefront is configured to show. */
   storefront_image_hosts: string[]

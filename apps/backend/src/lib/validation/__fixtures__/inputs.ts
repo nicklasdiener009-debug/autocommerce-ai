@@ -97,6 +97,12 @@ export function validInputs(
         description: "Een blauwe mok van keramiek met 300 ml inhoud.",
       },
     },
+    other_texts: [
+      { locale: "de-DE", field: "option.opt_1.title", text: "Farbe" },
+      { locale: "de-DE", field: "option.opt_1.value.1", text: "Weiß" },
+      { locale: "nl-NL", field: "option.opt_1.title", text: "Kleur" },
+      { locale: "nl-NL", field: "option.opt_1.value.1", text: "Wit" },
+    ],
     images: [
       {
         url: "/demo/mug.svg",
