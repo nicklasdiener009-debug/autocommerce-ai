@@ -200,8 +200,7 @@ module.exports = defineConfig({
       resolve: "./src/modules/commerce-ceo",
     },
     {
-    // marketing plans, campaigns, consent, attribution (AG-013-02, simulation only)
-    {
+      // marketing plans, campaigns, consent, attribution (AG-013-02, simulation only)
       resolve: "./src/modules/marketing-ops",
     },
     {

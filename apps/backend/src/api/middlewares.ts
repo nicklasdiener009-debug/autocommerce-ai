@@ -155,7 +155,7 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${MARKETING_PATH}/*`,
       middlewares: [marketingAdminRateLimit],
-import {
+    },
     // Post-purchase API: risk, returns, refunds (commerce-operations.md 4.8):
     // admin-only, shared limiter; every POST checks for a signed-in admin user.
     {
