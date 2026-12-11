@@ -69,59 +69,115 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
     )
   })
 
-  it("property: random event sequences never skip a gate", () => {
-    // Biased toward from = current (review AG8-52) so chains get deep; the
-    // other attempts use any state or a non-state.
-    const attempt = fc.record({
-      useCurrent: fc.integer({ min: 0, max: 9 }).map((n) => n < 8),
-      from: fc.oneof(fc.constant(null), fc.integer({ min: -1, max: 10 })),
-      // "next" = current + 1 (a valid forward step), else any value.
-      to: fc.oneof(
-        { arbitrary: fc.constant("next" as const), weight: 3 },
-        { arbitrary: fc.integer({ min: -1, max: 10 }), weight: 2 }
-      ),
-    })
+  // Biased toward from = current (review AG8-52) so chains get deep; the
+  // other attempts use any state or a non-state.
+  const attemptArb = fc.record({
+    useCurrent: fc.integer({ min: 0, max: 9 }).map((n) => n < 8),
+    from: fc.oneof(fc.constant(null), fc.integer({ min: -1, max: 10 })),
+    // "next" = current + 1 (a valid forward step), else any value.
+    to: fc.oneof(
+      { arbitrary: fc.constant("next" as const), weight: 3 },
+      { arbitrary: fc.integer({ min: -1, max: 10 }), weight: 2 }
+    ),
+  })
+  type Attempt = {
+    useCurrent: boolean
+    from: number | null
+    to: number | "next"
+  }
+
+  // Replays one sequence of attempts against checkTransition, asserts the
+  // gate invariants on every accepted move and returns the highest state.
+  const replay = (attempts: Attempt[]): number => {
+    let current: LifecycleState | null = null
+    let highest = 0
+    const visited = new Set<number>()
+    for (const a of attempts) {
+      const from = (a.useCurrent ? current : a.from) as LifecycleState | null
+      const to = (a.to === "next" ? (current ?? 0) + 1 : a.to) as LifecycleState
+      let ok = true
+      try {
+        checkTransition(current, from, to)
+      } catch (e) {
+        if (!(e instanceof LifecycleError)) throw e
+        ok = false
+      }
+      if (!ok) continue
+      // Accepted: from was the current state, to is a real state. Plain
+      // throws rather than expect() per step keep 1000 runs of up to 80
+      // attempts fast; any violation still fails the property.
+      const fail = (rule: string) => {
+        throw new Error(
+          `gate skipped (${rule}): current ${current}, from ${from}, to ${to}, highest ${highest}`
+        )
+      }
+      if (from !== current) fail("from is not current")
+      if (!(to >= 1 && to <= MAX_STATE)) fail("to is not a state")
+      // A forward move is exactly one step.
+      if (to > (from ?? 0) + 1) fail("forward move of more than one step")
+      // The highest state reached grows by <= 1, and every state below it
+      // was visited first.
+      if (to > highest + 1) fail("highest grew by more than one")
+      highest = Math.max(highest, to)
+      visited.add(to)
+      for (let k = 1; k <= highest; k++)
+        if (!visited.has(k)) fail(`state ${k} never visited`)
+      current = to
+    }
+    return highest
+  }
+
+  // A chain that walks null -> 1 -> ... -> MAX_STATE, so the deepest gates
+  // are always exercised, whatever the random runs reach.
+  const fullChain: Attempt[] = Array.from({ length: MAX_STATE }, () => ({
+    useCurrent: true,
+    from: null,
+    to: "next" as const,
+  }))
+
+  // size "medium" lets arrays use their 80-attempt budget. With the default
+  // size ("small", at most about 10 attempts) only ~0.7% of runs reached
+  // state 8, and about 1 seed in 700 never did in 1000 runs (seed 6 did not),
+  // which made the depth check below flaky. With "medium" about two thirds of
+  // runs reach state 8.
+  const sequencesArb = fc.array(attemptArb, { maxLength: 80, size: "medium" })
+
+  const assertNeverSkips = (params: fc.Parameters<[Attempt[]]>) => {
     let deepest = 0
     fc.assert(
-      fc.property(fc.array(attempt, { maxLength: 80 }), (attempts) => {
-        let current: LifecycleState | null = null
-        let highest = 0
-        const visited = new Set<number>()
-        for (const a of attempts) {
-          const from = (
-            a.useCurrent ? current : a.from
-          ) as LifecycleState | null
-          const to = (
-            a.to === "next" ? (current ?? 0) + 1 : a.to
-          ) as LifecycleState
-          let ok = true
-          try {
-            checkTransition(current, from, to)
-          } catch (e) {
-            if (!(e instanceof LifecycleError)) throw e
-            ok = false
-          }
-          if (!ok) continue
-          // Accepted: from was the current state, to is a real state.
-          expect(from).toBe(current)
-          expect(to).toBeGreaterThanOrEqual(1)
-          expect(to).toBeLessThanOrEqual(MAX_STATE)
-          // A forward move is exactly one step.
-          expect(to).toBeLessThanOrEqual((from ?? 0) + 1)
-          // The highest state reached grows by <= 1, and every state below it
-          // was visited first.
-          expect(to).toBeLessThanOrEqual(highest + 1)
-          highest = Math.max(highest, to)
-          visited.add(to)
-          for (let k = 1; k <= highest; k++) expect(visited.has(k)).toBe(true)
-          current = to
-        }
-        deepest = Math.max(deepest, highest)
+      fc.property(sequencesArb, (attempts) => {
+        deepest = Math.max(deepest, replay(attempts))
       }),
-      { numRuns: 1000 }
+      params
     )
-    // The generator does reach the last state.
+    return deepest
+  }
+
+  it("property: random event sequences never skip a gate", () => {
+    const deepest = assertNeverSkips({ numRuns: 1000, examples: [[fullChain]] })
+    // The run does reach the last state.
     expect(deepest).toBe(MAX_STATE)
+  })
+
+  it("regression: seeds that never reached state 8 before the size fix", () => {
+    // Seed 6 failed on dc84afe with "expected 8, received 7"; 1102 and 1202
+    // also stayed below state 8 with the old generator. Random runs only
+    // (no fixed example), so this checks the generator itself gets deep.
+    for (const seed of [6, 1102, 1202]) {
+      expect(assertNeverSkips({ numRuns: 1000, seed })).toBe(MAX_STATE)
+    }
+  })
+
+  it("replays the full chain and refuses a skip at the top", () => {
+    expect(replay(fullChain)).toBe(MAX_STATE)
+    // From 7, a jump back to 1 is allowed but 7 -> 8 must then wait for 2..7.
+    expect(
+      replay([
+        ...fullChain.slice(0, 7),
+        { useCurrent: true, from: null, to: 1 },
+        { useCurrent: true, from: null, to: 8 },
+      ])
+    ).toBe(7)
   })
 
   it("property: from the current state, a forward move is accepted iff it is +1", () => {
