@@ -8,7 +8,8 @@ import {
  * A message of a case (5.1). `body` of an inbound message is untrusted
  * customer text: stored, shown to admins, never executed, logged or copied
  * into a draft. Drafts carry their template, evidence refs and tool calls;
- * the body never changes after insert; approval or rejection is recorded once.
+ * the body never changes after insert (except privacy redaction of
+ * inbound bodies, redactInbound); approval or rejection is recorded once.
  */
 const SupportMessage = model
   .define("support_message", {
