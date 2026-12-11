@@ -1,8 +1,8 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:14:24Z",
-  "last_reconciliation": null,
+  "updated_at": "2026-12-11T16:16:20Z",
+  "last_reconciliation": "REC-0001",
   "requirements": [
     {
       "id": "P004-STAGE",
@@ -198,7 +198,7 @@
       "agent": "thread: PROMPT-007",
       "status": "AWAITING REVIEW",
       "evidence_class": "agent-reported",
-      "evidence": "Draft PR 86 head 8fa5a32: plan, contract 7.2 frozen, launch types (wave 0), D-032; owner accepted P7-01..07",
+      "evidence": "Draft PR 86 head 8fa5a32: all 8 checks green; plan, contract 7.2, launch types, D-032; owner accepted P7-01..07",
       "files": [
         "docs/org/reports/PROMPT-007/implementation-plan.md"
       ],
@@ -224,9 +224,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO",
           "note": "wave 0 in PR 86"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING REVIEW",
+          "by": "CEO",
+          "note": "REC-0001: CI green, still draft"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "P008-IMPL",
@@ -241,7 +248,7 @@
       "agent": "",
       "status": "IN PROGRESS",
       "evidence_class": "agent-reported",
-      "evidence": "Wave 1 branches task/AG-008-01-analytics-module (91082c9), task/AG-008-02-analytics-rules (2f3c84c)",
+      "evidence": "Wave 1 branches task/AG-008-01-analytics-module (cf53867), task/AG-008-02-analytics-rules (2f3c84c); integration by the PROMPT-008 lead",
       "files": [],
       "commits": [],
       "prs": [],
@@ -263,9 +270,16 @@
           "to": "IN PROGRESS",
           "by": "CEO",
           "note": "PR 85 merged; wave 1 under way"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IN PROGRESS",
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "REC-0001: AG-008-01 head moved"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "P008-PLAN",
@@ -277,7 +291,7 @@
       "agent": "thread: PROMPT-008",
       "status": "VERIFIED",
       "evidence_class": "owner-confirmed",
-      "evidence": "Owner accepted P8-01..08 on 2026-12-11; plan and wave 0 (D-033, contract 8.1) in PR 88 head ca7b245",
+      "evidence": "PR 88 head ca7b245 (ready for review): all 8 checks green; plan, wave 0, D-033, contract 8.1; owner accepted P8-01..08",
       "files": [
         "docs/org/reports/PROMPT-008/implementation-plan.md"
       ],
@@ -303,9 +317,16 @@
           "to": "VERIFIED",
           "by": "CEO",
           "note": "wave 0 in PR 88"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "VERIFIED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: CI green"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A01",
@@ -315,16 +336,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "gh api reads PRs/check-runs; clone of main 8838100; push to claude/* branches",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -334,9 +357,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A02",
@@ -346,16 +376,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "bash in cloud container; /mnt/project-files mounted; owner device folder tools linked",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -365,9 +397,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A03",
@@ -377,16 +416,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "claude 2.1.345 installed; claude -p -> not signed in; claude auth status loggedIn false; Mac CLI only via Remote Control",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -403,9 +444,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "audit done"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A04",
@@ -415,16 +463,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "Subagents with model choice ran (sonnet x2 concurrently, opus, haiku); isolation:worktree refused; threads run in parallel",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -441,9 +491,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "audit done"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A05",
@@ -453,16 +510,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "describe_capabilities: db, comments.sendToClaude, watch; old artifacts return not found from this account",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -472,9 +531,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A06",
@@ -484,16 +550,18 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "Device link, built-in browser, memory, Claude Docs listed; memory read; others not needed and marked not yet verified",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -510,9 +578,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "audit done"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-A07",
@@ -529,16 +604,18 @@
         "RST-A06"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "docs/org/reports/RESTORATION/capability-audit.md classifies every capability",
       "files": [
         "docs/org/reports/RESTORATION/capability-audit.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -555,9 +632,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "audit written"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-B01",
@@ -567,7 +651,7 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "recovered-record",
       "evidence": "docs/org/03-organisation.md, 04-agent-lifecycle.md, registers/agents.md, .claude/agents/ present on main 8838100",
       "files": [
@@ -575,9 +659,11 @@
         "docs/org/registers/agents.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "recovered",
       "history": [
@@ -587,9 +673,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-B02",
@@ -599,16 +692,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "recovered-record",
       "evidence": "docs/org/procedures/*.md on main 8838100",
       "files": [
         "docs/org/procedures/"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "recovered",
       "history": [
@@ -618,9 +713,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-B03",
@@ -630,16 +732,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "recovered-record",
       "evidence": "D-001..D-028, D-030, D-031 on main (PR 85 merged); D-029 reserved in a change-log line only; D-032 on PR 86, D-033 on PR 88",
       "files": [
         "docs/org/registers/decisions.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "recovered",
       "history": [
@@ -656,9 +760,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "post-merge correction"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-B04",
@@ -668,16 +779,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "recovered-record",
       "evidence": "docs/org/registers/risks.md on main",
       "files": [
         "docs/org/registers/risks.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "recovered",
       "history": [
@@ -687,9 +800,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-B05",
@@ -699,17 +819,16 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "See rows P004..P008: 004 and 006 accepted, 005 merged without stage report, 007/008 in wave 0/1",
       "files": [],
       "commits": [],
       "prs": [
-        "85",
-        "86"
+        "89"
       ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -726,9 +845,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "post-merge correction"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-B06",
@@ -738,14 +864,16 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "origin field on every row; report sections marked recovered/reconstructed/new",
       "files": [],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -762,9 +890,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-C01",
@@ -814,16 +949,18 @@
         "RST-C01"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "CLAUDE.md: permanent instruction section, session start, checklist, current phase, scaling D-036, approvals",
       "files": [
         "CLAUDE.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -840,9 +977,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-C03",
@@ -852,16 +996,18 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "docs/org/README.md index: checklist/, prompts/, reports/RESTORATION/; CLAUDE.md links instead of copying",
       "files": [
         "docs/org/README.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -878,9 +1024,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-C04",
@@ -890,16 +1043,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "failure-recovery.md section Session start and account migration",
       "files": [
         "docs/org/procedures/failure-recovery.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -916,9 +1071,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-C05",
@@ -928,16 +1090,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "decisions.md D-034, D-035, D-036",
       "files": [
         "docs/org/registers/decisions.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -954,9 +1118,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-C06",
@@ -968,7 +1139,7 @@
         "RST-A04"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "CLAUDE.md Scaling (D-036); report section 9",
       "files": [
@@ -976,9 +1147,11 @@
         "docs/org/registers/decisions.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -995,9 +1168,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-C07",
@@ -1007,16 +1187,18 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "agent-brief.md: programme, stage, business and technical context, financial constraints added",
       "files": [
         "docs/org/templates/agent-brief.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1033,9 +1215,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D01",
@@ -1045,7 +1234,7 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "SCHEMA.md + programme-checklist.json; validator ok",
       "files": [
@@ -1053,9 +1242,11 @@
         "docs/org/checklist/programme-checklist.json"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1072,9 +1263,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D02",
@@ -1086,16 +1284,18 @@
         "RST-D01"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "Page published https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 (slug 3e5499f4); views All/Blocked/Awaiting review/Awaiting verification/Verified/Owner decisions; filters programme, stage, status, agent, search; source docs/org/checklist/programme-checklist.html",
       "files": [],
       "commits": [
         "a95c396"
       ],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "Owner (used the page), CEO",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1112,9 +1312,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "page published and capabilities db+comments declared"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: owner opened the page and pressed UPDATE STATUS; rows loaded from db"
         }
       ],
-      "last_reconciled": "2026-12-11T15:55:21Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D03",
@@ -1185,14 +1392,14 @@
         "RST-D02"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
-      "evidence_class": "agent-reported",
-      "evidence": "Page saves reconcile_requests doc then comments.sendToClaude; publish result wake armed for this session",
+      "status": "VERIFIED",
+      "evidence_class": "owner-confirmed",
+      "evidence": "Owner press 16:15:38 UTC saved reconcile_requests/REQ-20261211T161538Z (state sent) and posted comment thread cefb456b via sendToClaude; this CEO session was woken at 16:15:41 UTC",
       "files": [],
       "commits": [],
       "prs": [],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "CEO (read_comments, db_list)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1216,9 +1423,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "wake armed is not delivery; end-to-end test is RST-D05"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: real request received"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D05",
@@ -1230,14 +1444,14 @@
         "RST-D04"
       ],
       "agent": "CEO",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "VERIFIED",
+      "evidence_class": "owner-confirmed",
+      "evidence": "End to end: owner press -> request doc -> sendToClaude comment (source page, author owner) -> webhook wake of the CEO session 16:15:41 UTC -> reconciliation REC-0001 recorded in db and JSON, request marked processed",
       "files": [],
       "commits": [],
       "prs": [],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "CEO",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1247,9 +1461,16 @@
           "to": "NOT STARTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "NOT STARTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: UPDATE STATUS works end to end"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D06",
@@ -1261,14 +1482,16 @@
         "RST-D02"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "Fallback text on the page and in update-status.md v4",
       "files": [],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1285,9 +1508,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D07",
@@ -1297,14 +1527,14 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
-      "evidence": "No scheduled task created by this restoration; procedure forbids it",
+      "evidence": "list_triggers for this project returned no scheduled tasks at 16:15 UTC",
       "files": [],
       "commits": [],
       "prs": [],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "CEO",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1321,9 +1551,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "list_triggers check at final reconciliation"
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-D08",
@@ -1748,16 +1985,18 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "docs/org/reports/RESTORATION/RESTORATION-REPORT.md",
       "files": [
         "docs/org/reports/RESTORATION/RESTORATION-REPORT.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1774,9 +2013,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-F02",
@@ -1786,14 +2032,16 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "Report section 15: none required; Remote Control optional",
       "files": [],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1810,9 +2058,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-G01",
@@ -1824,14 +2079,16 @@
         "RST-F01"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "Report section 16: Phase Zero steps; checklist programme field ready for PROMPT-009..015",
       "files": [],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-06 (sonnet, docs review of PR 89)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1848,9 +2105,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:16:20Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0001: reviewed and merged in PR 89 (0a1e6cb), CI green on 6bb7b0f"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:16:20Z"
     },
     {
       "id": "RST-G02",
@@ -1882,5 +2146,160 @@
       "last_reconciled": "2026-12-11T15:44:37Z"
     }
   ],
-  "reconciliations": []
+  "reconciliations": [
+    {
+      "id": "REC-0001",
+      "requested_at": "2026-12-11T16:15:38Z",
+      "started_at": "2026-12-11T16:15:56Z",
+      "finished_at": "2026-12-11T16:16:20Z",
+      "trigger": "button",
+      "summary": "First UPDATE STATUS from the owner: 28 rows moved to VERIFIED (restoration items reviewed and merged in PR 89; UPDATE STATUS proven end to end); PR 86 and 88 green; 0 blocked except the missing PROMPT-009..015 master prompt.",
+      "changed": [
+        {
+          "id": "RST-A01",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-A02",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-A03",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-A04",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-A05",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-A06",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-A07",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-B01",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-B02",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-B03",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-B04",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-B05",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-B06",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-C02",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-C03",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-C04",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-C05",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-C06",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-C07",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-D01",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-D06",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-F01",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-F02",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-G01",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-D02",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-D04",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-D05",
+          "from": "NOT STARTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "RST-D07",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        }
+      ],
+      "blockers": [
+        "PROMPT-009..015 master prompt not supplied (RST-G02)",
+        "PROMPT-005 stage report missing (P005-REPORT)"
+      ]
+    }
+  ]
 }
