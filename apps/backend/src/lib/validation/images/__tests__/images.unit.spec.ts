@@ -221,7 +221,7 @@ describe("checkImages", () => {
 
   it.each(FORMATS)("reads %s over the network", async (format, buf, type) => {
     routes["/a"] = serve(buf, type)
-    const [f] = await run([`${base}/a?token=secret`])
+    const [f] = await run([`${base}/a`])
     const h = readImageHeader(buf)!
     expect(f).toMatchObject({
       kind: "remote",
@@ -232,8 +232,23 @@ describe("checkImages", () => {
       bytes: buf.length,
       checked_at: NOW.toISOString(),
     })
-    expect(f.url).not.toContain("secret")
-    expect(f.url).not.toContain("?")
+  })
+
+  it("never fetches a URL form the storefront would drop", async () => {
+    routes["/a"] = serve(png(800, 800), "image/png")
+    const out = await run([
+      `${base}/a?token=secret`,
+      `${base}/a#x`,
+      `${base}/a b`,
+      `${base}\\a`,
+    ])
+    expect(out.map((o) => o.outcome)).toEqual(Array(4).fill("unsafe"))
+    expect(JSON.stringify(out)).not.toContain("secret")
+    const port = await run(["https://img.example.test:443/a.png"], {
+      CATALOGUE_IMAGE_HOSTS: "img.example.test",
+    })
+    expect(port[0].outcome).toBe("unsafe")
+    expect(hits).toEqual([])
   })
 
   it("keeps input order, treats /demo/*.svg as local and never fetches it", async () => {
@@ -432,7 +447,7 @@ describe("checkImages", () => {
   it("checks at most 10 images and 3 at a time", async () => {
     let active = 0
     let peak = 0
-    routes["/s"] = (_, res) => {
+    const slow = (_: unknown, res: http.ServerResponse) => {
       active++
       peak = Math.max(peak, active)
       setTimeout(() => {
@@ -441,7 +456,10 @@ describe("checkImages", () => {
         res.end(png(900, 900))
       }, 30)
     }
-    const urls = Array.from({ length: 13 }, (_, i) => `${base}/s?i=${i}`)
+    const urls = Array.from({ length: 13 }, (_, i) => {
+      routes[`/s${i}`] = slow
+      return `${base}/s${i}`
+    })
     const out = await run(urls)
     expect(out.slice(0, 10).every((o) => o.outcome === "ok")).toBe(true)
     expect(out.slice(10).map((o) => o.outcome)).toEqual(

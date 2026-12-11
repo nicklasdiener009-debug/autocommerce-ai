@@ -3,10 +3,19 @@ import { blocked, isDemoPath, outcome, sorted, type Rule } from "./helpers"
 
 /** Stage 10: presentation. */
 
-function hostOf(url: string): { host: string; hostname: string } | null {
+/** The extensions the storefront accepts (apps/storefront/lib/catalogue-image.ts). */
+const SHOWN_EXTENSION = /\.(?:jpe?g|png|webp|avif)$/i
+
+function hostOf(
+  url: string
+): { host: string; hostname: string; shown: boolean } | null {
   try {
     const u = new URL(url)
-    return { host: u.host.toLowerCase(), hostname: u.hostname.toLowerCase() }
+    return {
+      host: u.host.toLowerCase(),
+      hostname: u.hostname.toLowerCase(),
+      shown: SHOWN_EXTENSION.test(u.pathname),
+    }
   } catch {
     return null
   }
@@ -27,6 +36,7 @@ export const presentationImages: Rule = (i) => {
     const h = hostOf(img.url)
     if (!h || !(allowed.has(h.host) || allowed.has(h.hostname)))
       notShown.push(h?.host ?? "invalid_url")
+    else if (!h.shown) notShown.push("unsupported_extension")
   }
   if (badDemo.length > 0)
     return outcome("failed", "verified", "A local image is not a demo image.", {

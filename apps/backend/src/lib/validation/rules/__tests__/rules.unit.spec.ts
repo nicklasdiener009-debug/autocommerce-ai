@@ -815,6 +815,15 @@ const cases: Case[] = [
     { images: [remote({ url: "not a url" })], storefront_image_hosts: ["x"] },
     "blocked",
   ],
+  [
+    "remote image without an extension the storefront shows",
+    "presentation.images",
+    {
+      images: [remote({ url: "https://img.example.test/a" })],
+      storefront_image_hosts: ["img.example.test"],
+    },
+    "blocked",
+  ],
   ["no images to present", "presentation.images", { images: [] }, "blocked"],
   ["locales have rows", "presentation.locales", {}, "passed"],
   [

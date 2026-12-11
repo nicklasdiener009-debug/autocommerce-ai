@@ -48,6 +48,15 @@ function safeUrl(raw: string, refusedHost: boolean): string {
   }
 }
 
+/**
+ * The storefront shows only plain URLs: no query, fragment, whitespace,
+ * backslash or explicit https port (apps/storefront/lib/catalogue-image.ts).
+ * The stored URL has no query, so accepting one here would hide the mismatch.
+ */
+function showableForm(raw: string): boolean {
+  return !/[?#\\\s]/.test(raw) && !/^https:\/\/[^/]*:/i.test(raw)
+}
+
 function contentTypeContradicts(
   header: string | undefined,
   format: string
@@ -83,6 +92,7 @@ async function checkRemote(
       return done("host_not_allowed", true)
     return done("unsafe", true)
   }
+  if (!showableForm(raw)) return done("unsafe", false)
   let res
   try {
     res = await deps.client.get(
