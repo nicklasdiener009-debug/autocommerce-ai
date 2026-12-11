@@ -22,7 +22,9 @@ import type {
   RecordShipmentInput,
   RecordShipmentStatusInput,
   SubmissionOutcome,
+  SupplierOrderRow,
 } from "../../modules/supplier-order/service"
+import { DEFAULT_RECONCILE_SETTLE_MS } from "../../modules/supplier-order/service"
 import {
   resolveOrderFacts,
   resolveRoutingOffers,
@@ -337,29 +339,22 @@ export async function submitSupplierOrder(
     claim.order.idempotency_key,
     timeout_ms
   )
-  const recorded = await service.recordSubmissionOutcome({
-    submission_id: submission.id,
-    store_id: input.store_id,
-    outcome,
-  })
-  await settle(container, recorded)
-  // Confirm what was recorded, not the raw connector answer: an ack in the
-  // wrong currency is recorded as uncertain, and an answer that arrived after
-  // the lease expired is not applied at all.
-  const status = recorded.order.status
-  await governance
-    .confirm(
-      ref,
-      status === "accepted" && recorded.applied
-        ? {
-            status: "succeeded",
-            amount_minor: recorded.order.confirmed_cost_minor ?? undefined,
-          }
-        : status === "submission_uncertain" || !recorded.applied
-          ? { status: "uncertain" }
-          : { status: "failed" }
-    )
-    .catch(() => undefined)
+  let recorded:
+    Awaited<ReturnType<typeof service.recordSubmissionOutcome>> | undefined
+  try {
+    recorded = await service.recordSubmissionOutcome({
+      submission_id: submission.id,
+      store_id: input.store_id,
+      outcome,
+    })
+    await settle(container, recorded)
+  } finally {
+    // Something was sent, so governance always hears back. Confirm what was
+    // recorded, not the raw connector answer: an ack in the wrong currency is
+    // recorded as uncertain, an answer after the lease expired is not
+    // applied, and a failed record leaves the attempt uncertain.
+    await governance.confirm(ref, confirmation(recorded)).catch(() => undefined)
+  }
   return {
     supplier_order: recorded.order,
     outcome: outcome.kind,
@@ -367,19 +362,50 @@ export async function submitSupplierOrder(
   }
 }
 
+/** The governance confirmation for a recorded send outcome (undefined: recording failed). */
+export function confirmation(
+  recorded: { applied: boolean; order: SupplierOrderRow } | undefined
+):
+  | { status: "succeeded"; amount_minor?: number }
+  | { status: "uncertain" }
+  | { status: "failed" } {
+  if (!recorded || !recorded.applied) return { status: "uncertain" }
+  const { status, confirmed_cost_minor } = recorded.order
+  if (status === "accepted")
+    return {
+      status: "succeeded",
+      amount_minor: confirmed_cost_minor ?? undefined,
+    }
+  if (status === "submission_uncertain") return { status: "uncertain" }
+  return { status: "failed" }
+}
+
+/** Contract 4.4 settle window for an "absent" reconciliation (env SUPPLIER_RECONCILE_SETTLE_MS). */
+export function reconcileSettleMs(env: NodeJS.ProcessEnv = process.env) {
+  const raw = env.SUPPLIER_RECONCILE_SETTLE_MS
+  const n = raw === undefined || raw === "" ? NaN : Number(raw)
+  return Number.isSafeInteger(n) && n >= 0 ? n : DEFAULT_RECONCILE_SETTLE_MS
+}
+
 // ----- reconcile -----------------------------------------------------------------------
 
 /**
  * Resolves an uncertain supplier order by asking the connector (contract
- * 4.4). Expired attempts are swept first, so a crashed worker's order can
- * be reconciled in the same call.
+ * 4.4). Expired attempts of this order are swept first under its lock, so
+ * a crashed worker's order can be reconciled in the same call.
  */
 export async function reconcileSupplierOrder(
   container: Container,
   input: { supplier_order_id: string; store_id: string; actor: Actor }
 ) {
   const service = supplierOrders(container)
-  await settle(container, await service.sweepExpiredSubmissions({ limit: 50 }))
+  await settle(
+    container,
+    await service.sweepSupplierOrder({
+      supplier_order_id: input.supplier_order_id,
+      store_id: input.store_id,
+    })
+  )
   const order = await service.getSupplierOrder(
     input.supplier_order_id,
     input.store_id
@@ -424,6 +450,7 @@ export async function reconcileSupplierOrder(
     store_id: input.store_id,
     actor: input.actor,
     result,
+    settle_ms: reconcileSettleMs(),
   })
   await settle(container, r)
   if (r.governance) {

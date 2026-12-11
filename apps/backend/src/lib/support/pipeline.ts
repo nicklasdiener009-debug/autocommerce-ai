@@ -158,7 +158,7 @@ export async function verifyCaseIdentity(
   case_id: string,
   input: { order_ref: string; token: string },
   actor: SupportActor
-): Promise<CaseRow> {
+): Promise<{ verified: boolean; case: CaseRow }> {
   const c = await store.getCase(store_id, case_id)
   // After the escalation for repeated failures, nobody may keep trying.
   if (c.escalation_reasons.includes("identity_uncertain"))
@@ -168,7 +168,7 @@ export async function verifyCaseIdentity(
       "identity checks are locked after repeated failures; a person handles this case"
     )
   const result = await verifyOrderAccess(deps, input, store_id)
-  return store.recordIdentity(
+  const updated = await store.recordIdentity(
     store_id,
     case_id,
     result.verified
@@ -176,4 +176,7 @@ export async function verifyCaseIdentity(
       : { verified: false },
     actor
   )
+  // This attempt's result, not the case state: a wrong token on an already
+  // verified case answers false (F3).
+  return { verified: result.verified, case: updated }
 }
