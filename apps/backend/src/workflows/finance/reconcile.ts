@@ -14,6 +14,7 @@ import {
   FINANCE_LEDGER_MODULE,
   RECON_MAX_ORDERS,
 } from "../../modules/finance-ledger"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import type FinanceLedgerModuleService from "../../modules/finance-ledger/service"
 import type {
   DiscrepancyRow,
@@ -44,7 +45,8 @@ export const collectReconInputStep = createStep(
       query as never,
       ledger as never,
       input,
-      RECON_MAX_ORDERS
+      RECON_MAX_ORDERS,
+      container.resolve(SUPPLIER_ORDER_MODULE) as never
     )
     return new StepResponse(orders)
   }

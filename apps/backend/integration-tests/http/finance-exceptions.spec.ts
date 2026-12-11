@@ -404,7 +404,7 @@ medusaIntegrationTestRunner({
         expect(r.data.run.summary).toMatchObject({
           orders: 1,
           discrepancies: 0,
-          supplier_cost_check: "not_run_no_source",
+          supplier_cost_check: "run",
         })
         expect(
           (await get(`/admin/ac/exceptions?store_id=${STORE_A}`)).data.count
