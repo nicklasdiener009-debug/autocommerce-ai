@@ -694,7 +694,8 @@ class SupportModuleService extends MedusaService({
     requireId(store_id, "store_id")
     requireId(case_id, "case_id")
     const a = requireActor(actor)
-    const body = requireText(draft?.body, "body", MAX_BODY_CHARS)
+    // A draft holds a knowledge body (max MAX_BODY_CHARS) plus fixed template text.
+    const body = requireText(draft?.body, "body", MAX_BODY_CHARS * 2)
     const template_id = requireText(draft?.template_id, "template_id", 128)
     if (!Array.isArray(draft.evidence_refs) || !Array.isArray(draft.tools_used)) throw bad("draft")
     const checked = (reasons ?? []).map((r) => requireOneOf(r, ESCALATION_REASONS, "reasons"))
@@ -952,17 +953,18 @@ class SupportModuleService extends MedusaService({
     return this.decideKnowledge(store_id, item_id, user_id, "retired", sharedContext)
   }
 
-  private async decideKnowledge(
+  @InjectTransactionManager()
+  protected async decideKnowledge(
     store_id: string,
     item_id: string,
     user_id: string,
     to: "approved" | "retired",
-    sharedContext: Context
+    @MedusaContext() sharedContext: Context = {}
   ): Promise<KnowledgeRow> {
     requireId(store_id, "store_id")
     requireId(item_id, "item_id")
     const user = requireId(user_id, "user_id")
-    const sql = sharedContext.manager as unknown as Sql
+    const sql = sharedContext.transactionManager as unknown as Sql
     const set =
       to === "approved"
         ? `"status" = 'approved', "approved_by" = ?, "approved_at" = now()`
