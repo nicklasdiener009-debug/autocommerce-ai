@@ -181,5 +181,173 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(p.stderr.strip().splitlines()), 1)
 
 
+ALL_V2 = cp.STATUSES_V2
+REAL = os.path.join(os.path.dirname(os.path.dirname(_ORG_DIR)),
+                    "docs", "org", "checklist", "programme-checklist.json")
+
+
+def v2(*rows, **extra):
+    """rows: statuses or (status, programme, stage) tuples."""
+    reqs = []
+    for i, r in enumerate(rows):
+        st, prog, stage = (r, "P1", "S1") if not isinstance(r, tuple) else r
+        reqs.append({"id": "R%d" % i, "status": st, "programme": prog, "stage": stage})
+    doc = {"schema": "ac-checklist/2", "requirements": reqs}
+    doc.update(extra)
+    return doc
+
+
+class ComputeV2Tests(unittest.TestCase):
+    def test_all_statuses(self):
+        self.assertEqual(len(ALL_V2), 12)
+        r = cp.compute_v2(v2(*ALL_V2))
+        self.assertEqual(r["schema"], "ac-checklist/2")
+        self.assertEqual(r["total"], 12)
+        self.assertEqual(r["applicable"], 11)
+        self.assertEqual(r["not_applicable"], 1)
+        self.assertEqual(r["implemented"], 4)
+        self.assertEqual(r["verified"], 1)
+        self.assertEqual(r["outstanding"], 10)
+        self.assertEqual(r["blocked"], 1)
+        self.assertEqual(r["awaiting_review"], 1)
+        self.assertEqual(r["awaiting_verification"], 1)
+        self.assertEqual(r["revision_required"], 1)
+        self.assertEqual(r["deferred_by_owner"], 1)
+        self.assertEqual(r["accepted_risk"], 1)
+        self.assertEqual(r["implementation_pct"], 36.4)
+        self.assertEqual(r["verified_pct"], 9.1)
+        self.assertEqual(list(r["by_status"]), list(ALL_V2))
+        self.assertTrue(all(v == 1 for v in r["by_status"].values()))
+        self.assertNotIn("groups", r)
+
+    def test_deferring_does_not_raise_pct(self):
+        before = cp.compute_v2(v2("VERIFIED", "NOT STARTED"))
+        after = cp.compute_v2(v2("VERIFIED", "DEFERRED BY OWNER"))
+        self.assertEqual(before["verified_pct"], 50.0)
+        self.assertEqual(after["verified_pct"], 50.0)
+        self.assertEqual(after["applicable"], 2)
+        risk = cp.compute_v2(v2("VERIFIED", "ACCEPTED RISK"))
+        self.assertEqual(risk["applicable"], 2)
+        na = cp.compute_v2(v2("VERIFIED", "NOT APPLICABLE"))
+        self.assertEqual(na["verified_pct"], 100.0)
+
+    def test_empty(self):
+        r = cp.compute_v2(v2())
+        self.assertEqual(r["total"], 0)
+        self.assertEqual(r["verified_pct"], 0.0)
+        self.assertEqual(r["implementation_pct"], 0.0)
+        self.assertEqual(len(r["by_status"]), 12)
+
+    def test_duplicate_id(self):
+        doc = v2("VERIFIED", "BLOCKED")
+        doc["requirements"][1]["id"] = "R0"
+        with self.assertRaises(ValueError) as c:
+            cp.compute_v2(doc)
+        self.assertIn("R0", str(c.exception))
+
+    def test_unknown_status(self):
+        for bad in ("COMPLETED", "verified", None, 3):
+            with self.subTest(status=bad):
+                with self.assertRaises(ValueError) as c:
+                    cp.compute_v2(v2(bad))
+                self.assertIn("R0", str(c.exception))
+
+    def test_bad_requirements(self):
+        for bad in (None, {}, "x"):
+            with self.assertRaises(ValueError):
+                cp.compute_v2({"schema": "ac-checklist/2", "requirements": bad})
+        with self.assertRaises(ValueError):
+            cp.compute_v2(v2("VERIFIED") | {"requirements": ["x"]})
+
+    def test_wrong_schema(self):
+        for doc in ({"requirements": []}, {"schema": "ac-checklist/1", "requirements": []},
+                    {"schema": 2, "requirements": []}):
+            with self.assertRaises(ValueError):
+                cp.compute_v2(doc)
+
+    def test_groups(self):
+        doc = v2(("VERIFIED", "A", "s1"), ("NOT STARTED", "A", "s2"), ("VERIFIED", "B", "s2"))
+        g = cp.compute_v2(doc, "programme")["groups"]
+        self.assertEqual(list(g), ["A", "B"])
+        self.assertEqual(g["A"]["total"], 2)
+        self.assertEqual(g["A"]["verified_pct"], 50.0)
+        self.assertEqual(g["B"]["verified_pct"], 100.0)
+        g = cp.compute_v2(doc, "stage")["groups"]
+        self.assertEqual(g["s2"]["total"], 2)
+        self.assertEqual(g["s1"]["verified"], 1)
+
+    def test_group_missing_key(self):
+        doc = v2("VERIFIED")
+        del doc["requirements"][0]["stage"]
+        with self.assertRaises(ValueError):
+            cp.compute_v2(doc, "stage")
+
+
+class CliV2Tests(CliTests):
+    def run_args(self, text, *extra):
+        path = self.write(text)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cp.main([path, *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_v2_ok(self):
+        code, out, _ = self.run_args(json.dumps(v2("VERIFIED", "BLOCKED")))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["schema"], "ac-checklist/2")
+
+    def test_v1_unchanged(self):
+        code, out, _ = self.run_args(json.dumps(items("VERIFIED", "COMPLETED")))
+        self.assertEqual(code, 0)
+        self.assertNotIn("schema", json.loads(out))
+
+    def test_by_programme_and_stage(self):
+        text = json.dumps(v2(("VERIFIED", "A", "x"), ("BLOCKED", "B", "x")))
+        for by, keys in (("programme", ["A", "B"]), ("stage", ["x"])):
+            for argv in (("--by", by), ):
+                code, out, _ = self.run_args(text, *argv)
+                self.assertEqual(code, 0)
+                self.assertEqual(list(json.loads(out)["groups"]), keys)
+
+    def test_by_before_file(self):
+        path = self.write(json.dumps(v2("VERIFIED")))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cp.main(["--by", "stage", path]), 0)
+        self.assertIn("groups", json.loads(out.getvalue()))
+
+    def test_by_with_v1_is_error(self):
+        code, out, err = self.run_args(json.dumps(items("VERIFIED")), "--by", "programme")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertTrue(err.startswith("error:"))
+        self.assertIn("ac-checklist/2", err)
+
+    def test_by_bad_value(self):
+        for argv in (("--by", "owner"), ("--by",)):
+            code, out, err = self.run_args(json.dumps(v2("VERIFIED")), *argv)
+            self.assertEqual((code, out), (2, ""))
+            self.assertTrue(err.startswith("error:"))
+
+    def test_wrong_schema_cli(self):
+        for text in ('{"requirements": []}', '{"schema": "ac-checklist/9", "requirements": []}'):
+            self.assert_fail(text, contains="schema")
+
+    def test_duplicate_and_unknown_cli(self):
+        doc = v2("VERIFIED", "BLOCKED")
+        doc["requirements"][1]["id"] = "R0"
+        self.assert_fail(json.dumps(doc), contains="R0")
+        self.assert_fail(json.dumps(v2("NOPE")), contains="R0")
+
+    def test_real_checklist(self):
+        p = subprocess.run([sys.executable, SCRIPT, REAL, "--by", "programme"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r = json.loads(p.stdout)
+        self.assertEqual(r["schema"], "ac-checklist/2")
+        self.assertGreater(r["total"], 0)
+        self.assertEqual(sum(g["total"] for g in r["groups"].values()), r["total"])
+
+
 if __name__ == "__main__":
     unittest.main()
