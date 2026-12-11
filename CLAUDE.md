@@ -75,7 +75,7 @@ Herdr's terminal command is `hc`, not `herdr`. If `orca` is not on PATH, use `/A
 Source of truth: [docs/org/registers/decisions.md](docs/org/registers/decisions.md). Stack: **approved** ([ADR-0001](docs/architecture/adr/ADR-0001-technology-stack.md), [ADR-0002](docs/architecture/adr/ADR-0002-architecture-style.md)); free options only (D-011). Rules: [docs/org/02-constitution.md](docs/org/02-constitution.md).
 
 ## Compute efficiency
-Follow the owner's [token and compute efficiency policy](docs/org/07-token-efficiency-policy.md) (D-023): most verified work per unit of compute, caching on, fresh evidence for current state, stronger models for high-risk work, never fabricate token figures.
+Follow the owner's [token and compute efficiency policy](docs/org/07-token-efficiency-policy.md) (D-023): most verified work per unit of compute, caching on, fresh evidence for current state, stronger models for high-risk work, never fabricate token figures. Its [standing efficiency rules](docs/org/07-token-efficiency-policy.md#standing-efficiency-rules-2026-12-11) (model per brief, targeted tests, diff-based reviews, one fix round, small batches) bind every brief. Workers start from the [context pack](docs/org/CONTEXT-PACK.md) and prepare a cloud container with `python3 scripts/org/cloud_setup.py`.
 
 ## Standards
 [docs/engineering/development-standards.md](docs/engineering/development-standards.md) · [testing-strategy.md](docs/engineering/testing-strategy.md) · [contribution-guide.md](docs/engineering/contribution-guide.md). Local setup: [local-development.md](docs/engineering/local-development.md).
