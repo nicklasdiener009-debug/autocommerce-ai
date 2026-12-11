@@ -24,6 +24,9 @@ ENV NEXT_PUBLIC_MEDUSA_BACKEND_URL=${NEXT_PUBLIC_MEDUSA_BACKEND_URL}
 # so a build arg is fine. Never pass backend secrets as build args.
 ARG NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=
 ENV NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=${NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY}
+# Read at build time by next.config.ts (image allow-list; empty = local images only).
+ARG CATALOGUE_IMAGE_HOSTS=
+ENV CATALOGUE_IMAGE_HOSTS=${CATALOGUE_IMAGE_HOSTS}
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/storefront/package.json apps/storefront/package.json

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseQuantity, toCartView } from "@/lib/cart"
-import { toLocalImagePath } from "@/lib/catalogue"
+import { toLocalImagePath } from "@/lib/catalogue-image"
 import { cartFixture } from "./fixtures"
 
 describe("toCartView", () => {
