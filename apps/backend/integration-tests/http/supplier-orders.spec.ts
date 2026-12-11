@@ -1,0 +1,424 @@
+import { asValue } from "@medusajs/framework/awilix"
+import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { applyTestEnv, TEST_ENV } from "../helpers"
+import {
+  EXCEPTION_PORT_KEY,
+  RecordingExceptionPort,
+} from "../../src/lib/ops/exception-port"
+import {
+  GOVERNANCE_PORT_KEY,
+  type Authorization,
+  type AuthorizeRequest,
+  type GovernancePort,
+} from "../../src/lib/ops/governance-port"
+import type { RoutingOffer } from "../../src/lib/order-ops/routing"
+import {
+  SUPPLIER_ORDER_CONNECTORS_KEY,
+  singleConnectorRegistry,
+} from "../../src/lib/supplier-orders/registry"
+import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
+import {
+  ORDER_FACTS_KEY,
+  ROUTING_OFFERS_KEY,
+  type OrderFacts,
+} from "../../src/workflows/supplier-orders/sources"
+
+/**
+ * Supplier order admin API (commerce-operations.md 4.4, 4.5): the real
+ * module, routes and workflow steps with fake ports bound in the app
+ * container — governance and exceptions (proving the bound ports are the
+ * ones used), order facts and routing offers (synthetic data), and the
+ * simulation connector. No real supplier, payment or message.
+ */
+
+applyTestEnv()
+process.env.SUPPLIER_ORDERS_ADMIN_RATE_LIMIT = "10000"
+jest.setTimeout(240 * 1000)
+
+const BASE = "/admin/ac/supplier-orders"
+const STORE_A = "sc_store_a"
+const STORE_B = "sc_store_b"
+
+class FakeGovernance implements GovernancePort {
+  decision: "allow" | "deny" | "require_approval" = "allow"
+  calls: AuthorizeRequest[] = []
+  confirms: { key: string; status: string; amount_minor?: number }[] = []
+  async authorize(req: AuthorizeRequest): Promise<Authorization> {
+    this.calls.push(req)
+    if (this.decision === "allow") return { decision: "allow", policy_version: "fake-v1" }
+    if (this.decision === "deny") return { decision: "deny", policy_version: "fake-v1", reasons: ["paused"] }
+    return { decision: "require_approval", policy_version: "fake-v1", reasons: ["level_3"], approval_request_id: "apr_fake_1" }
+  }
+  async confirm(ref: { idempotency_key: string }, o: { status: string; amount_minor?: number }) {
+    this.confirms.push({ key: ref.idempotency_key, ...o })
+  }
+  async isPaused() {
+    return false
+  }
+}
+
+const facts = (order_id: string, over: Partial<OrderFacts> = {}): OrderFacts => ({
+  order_id,
+  store_id: STORE_A,
+  currency: "eur",
+  destination_country: "NL",
+  lines: [
+    { order_line_id: `${order_id}_l1`, variant_id: "var_1", quantity: 2 },
+    { order_line_id: `${order_id}_l2`, variant_id: "var_2", quantity: 1 },
+  ],
+  payment: { verified: true, reason: "captured" },
+  ...over,
+})
+
+const offer = (variant_id: string, over: Partial<RoutingOffer> = {}): RoutingOffer => ({
+  variant_id,
+  supplier_id: "sup_sim",
+  supplier_variant_ref: `SIM-${variant_id}`,
+  supplier_active: true,
+  link_quarantined: false,
+  sellable: "in_stock",
+  stock_observed_at: new Date().toISOString(),
+  cost_minor: 700,
+  cost_currency: "eur",
+  approved_cost_minor: 700,
+  cost_alert_threshold_bp: 1000,
+  ships_to: ["NL", "DE"],
+  reliability_bp: null,
+  preferred: false,
+  ...over,
+})
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let admin: { headers: Record<string, string> }
+    let ghost: { headers: Record<string, string> }
+    let apiKey: { headers: Record<string, string> }
+    const ok = { validateStatus: () => true }
+    const governance = new FakeGovernance()
+    const exceptions = new RecordingExceptionPort()
+    const orders = new Map<string, OrderFacts>()
+    let offers: RoutingOffer[] = []
+    let connector = new SimulationSupplierOrderConnector()
+    let emitted: string[] = []
+
+    const get = (p: string, h = admin) => api.get(`${BASE}${p}`, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) => api.post(`${BASE}${p}`, b, { ...ok, ...h })
+
+    function bind() {
+      container.register(GOVERNANCE_PORT_KEY, asValue(governance))
+      container.register(EXCEPTION_PORT_KEY, asValue(exceptions))
+      container.register(ORDER_FACTS_KEY, asValue({ read: async (id: string) => orders.get(id) ?? null }))
+      container.register(ROUTING_OFFERS_KEY, asValue({ offersFor: async () => offers }))
+      container.register(SUPPLIER_ORDER_CONNECTORS_KEY, asValue(singleConnectorRegistry(connector)))
+    }
+
+    async function created(order_id: string, over: Partial<OrderFacts> = {}) {
+      orders.set(order_id, facts(order_id, over))
+      const r = await post("", { store_id: over.store_id ?? STORE_A, order_id })
+      expect(r.status).toBe(201)
+      return r.data.supplier_orders[0]
+    }
+
+    beforeAll(async () => {
+      container = getContainer()
+      const user = await container.resolve(Modules.USER).createUsers({ email: "supplier-orders@example.test" })
+      const bearer = (actor_id: string) => ({
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            { actor_id, actor_type: "user", auth_identity_id: "authid_test", app_metadata: { user_id: actor_id } },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      })
+      admin = bearer(user.id)
+      ghost = bearer("user_deleted")
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "supplier orders test agent key",
+        type: "secret",
+        created_by: user.id,
+      })
+      apiKey = { headers: { authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}` } }
+      const bus = container.resolve(Modules.EVENT_BUS) as any
+      const original = bus.emit.bind(bus)
+      bus.emit = async (msg: any, ...rest: unknown[]) => {
+        for (const m of Array.isArray(msg) ? msg : [msg]) if (String(m?.name).startsWith("ac.")) emitted.push(m.name)
+        return original(msg, ...rest)
+      }
+    })
+
+    beforeEach(() => {
+      governance.decision = "allow"
+      governance.calls = []
+      governance.confirms = []
+      exceptions.opened.length = 0
+      orders.clear()
+      offers = [offer("var_1"), offer("var_2")]
+      connector = new SimulationSupplierOrderConnector()
+      emitted = []
+      bind()
+    })
+
+    describe("auth", () => {
+      it("decision routes refuse a secret API key and a deleted user with 403", async () => {
+        const so = await created("order_auth")
+        const calls: Array<[string, unknown]> = [
+          ["", { store_id: STORE_A, order_id: "order_auth" }],
+          [`/${so.id}/submit`, { store_id: STORE_A }],
+          [`/${so.id}/reconcile`, { store_id: STORE_A }],
+          [`/${so.id}/reset`, { store_id: STORE_A }],
+          [`/${so.id}/sync`, { store_id: STORE_A }],
+          [`/${so.id}/shipments`, { store_id: STORE_A, items: [{ supplier_order_item_id: "x", quantity: 1 }] }],
+          [`/${so.id}/shipments/shpm_x/status`, { store_id: STORE_A, status: "in_transit" }],
+        ]
+        for (const [path, body] of calls) {
+          for (const h of [apiKey, ghost]) {
+            const r = await post(path, body, h)
+            expect([path, r.status, r.data.code]).toEqual([path, 403, "forbidden"])
+          }
+        }
+        expect(governance.calls).toHaveLength(0)
+        expect(connector.orderCount()).toBe(0)
+      })
+
+      it("reads are open to admin users and API keys, not to anonymous callers", async () => {
+        const so = await created("order_read")
+        expect((await get(`?store_id=${STORE_A}`, apiKey)).status).toBe(200)
+        expect((await get(`/${so.id}?store_id=${STORE_A}`, apiKey)).status).toBe(200)
+        expect((await api.get(`${BASE}?store_id=${STORE_A}`, ok)).status).toBe(401)
+      })
+    })
+
+    describe("create, submit, trace, ship", () => {
+      it("runs the whole simulated path with the bound governance and emits the events", async () => {
+        const so = await created("order_1")
+        expect(so).toMatchObject({ status: "draft", supplier_id: "sup_sim", connector_kind: "simulation", expected_cost_minor: 2100 })
+        const again = await post("", { store_id: STORE_A, order_id: "order_1" })
+        expect(again.status).toBe(200)
+        expect(again.data.supplier_orders[0].id).toBe(so.id)
+
+        const list = await get(`?store_id=${STORE_A}&order_id=order_1`)
+        expect(list.data.count).toBe(1)
+        const read = await get(`/${so.id}?store_id=${STORE_A}`)
+        expect(read.data.supplier_order.items).toHaveLength(2)
+
+        const sub = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(sub.status).toBe(200)
+        expect(sub.data).toMatchObject({ outcome: "accepted", attempt: 1, supplier_order: { status: "accepted", confirmed_cost_minor: 2100 } })
+        expect(governance.calls).toHaveLength(1)
+        expect(governance.calls[0]).toMatchObject({
+          action: "supplier_order.submit",
+          effect_mode: "simulation",
+          store_id: STORE_A,
+          supplier_id: "sup_sim",
+          amount_minor: 2100,
+          currency: "eur",
+          idempotency_key: `so:${so.id}:attempt:1`,
+          actor: { type: "admin" },
+          params: { supplier_order_id: so.id, connector_id: "simulation", expected_cost_minor: 2100 },
+        })
+        expect(governance.confirms).toEqual([{ key: `so:${so.id}:attempt:1`, status: "succeeded", amount_minor: 2100 }])
+        expect(connector.sendCount(so.idempotency_key)).toBe(1)
+
+        const sync = await post(`/${so.id}/sync`, { store_id: STORE_A })
+        expect(sync.status).toBe(200)
+        expect(sync.data.supplier_order.status).toBe("shipped")
+        expect(sync.data.tracking).toEqual([expect.objectContaining({ applied: true })])
+        const again2 = await post(`/${so.id}/sync`, { store_id: STORE_A })
+        expect(again2.data.shipments_recorded).toEqual([])
+
+        const trace = await get(`/orders/order_1/trace?store_id=${STORE_A}`)
+        expect(trace.status).toBe(200)
+        const t = trace.data.trace.supplier_orders[0]
+        expect(t.items.map((i: any) => i.order_line_id).sort()).toEqual(["order_1_l1", "order_1_l2"])
+        expect(t.submissions).toEqual([expect.objectContaining({ state: "accepted", attempt: 1 })])
+        expect(t.authorizations).toEqual([expect.objectContaining({ decision: "allow", governance_key: `so:${so.id}:attempt:1` })])
+        expect(t.shipments).toHaveLength(1)
+        expect(t.shipments[0]).toMatchObject({ connector_kind: "simulation", carrier_code: "simulation", status: "in_transit", source: "supplier" })
+        expect(t.shipments[0].items).toHaveLength(2)
+        const shipmentId = t.shipments[0].id
+
+        const out = await post(`/${so.id}/shipments/${shipmentId}/status`, { store_id: STORE_A, status: "out_for_delivery" })
+        expect(out.status).toBe(200)
+        const bad = await post(`/${so.id}/shipments/${shipmentId}/status`, { store_id: STORE_A, status: "pending" })
+        expect([bad.status, bad.data.code]).toEqual([409, "invalid_transition"])
+        const done = await post(`/${so.id}/shipments/${shipmentId}/status`, { store_id: STORE_A, status: "delivered" })
+        expect(done.data).toMatchObject({ applied: true, shipment: { status: "delivered" } })
+        expect((await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.status).toBe("delivered")
+        for (const type of [
+          "ac.supplier_order.created",
+          "ac.supplier_order.submitted",
+          "ac.supplier_order.accepted",
+          "ac.shipment.updated",
+          "ac.shipment.delivered",
+        ])
+          expect(emitted).toContain(type)
+      })
+
+      it("parallel submits over HTTP send exactly once", async () => {
+        connector = new SimulationSupplierOrderConnector({ latencyMs: 300 })
+        bind()
+        const so = await created("order_race")
+        const results = await Promise.all(Array.from({ length: 5 }, () => post(`/${so.id}/submit`, { store_id: STORE_A })))
+        const statuses = results.map((r) => r.status).sort()
+        expect(statuses).toEqual([200, 409, 409, 409, 409])
+        for (const r of results.filter((x) => x.status === 409)) expect(["claim_conflict", "invalid_state"]).toContain(r.data.code)
+        expect(connector.sendCount(so.idempotency_key)).toBe(1)
+      })
+
+      it("refuses an unpaid order and a payment that is no longer verified", async () => {
+        orders.set("order_unpaid", facts("order_unpaid", { payment: { verified: false, reason: "not_captured" } }))
+        const r = await post("", { store_id: STORE_A, order_id: "order_unpaid" })
+        expect(r.status).toBe(409)
+        expect(r.data).toMatchObject({ code: "payment_not_verified", reason: "not_captured" })
+        const so = await created("order_refunded")
+        orders.set("order_refunded", facts("order_refunded", { payment: { verified: false, reason: "captured_below_total" } }))
+        const s = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect([s.status, s.data.code]).toEqual([409, "payment_not_verified"])
+        expect(governance.calls).toHaveLength(0)
+        expect(connector.orderCount()).toBe(0)
+      })
+
+      it("blocked routing creates nothing and opens no_eligible_supplier", async () => {
+        offers = [offer("var_1", { sellable: "unknown" })]
+        orders.set("order_blocked", facts("order_blocked"))
+        const r = await post("", { store_id: STORE_A, order_id: "order_blocked" })
+        expect(r.status).toBe(409)
+        expect(r.data.code).toBe("routing_blocked")
+        expect(r.data.reasons).toEqual([
+          { order_line_id: "order_blocked_l1", code: "stock_unknown" },
+          { order_line_id: "order_blocked_l2", code: "no_offer" },
+        ])
+        expect(exceptions.opened).toEqual([expect.objectContaining({ kind: "no_eligible_supplier", order_id: "order_blocked" })])
+        expect((await get(`?store_id=${STORE_A}&order_id=order_blocked`)).data.count).toBe(0)
+        orders.set("order_nowhere", facts("order_nowhere", { destination_country: null }))
+        expect((await post("", { store_id: STORE_A, order_id: "order_nowhere" })).data.reasons[0].code).toBe("destination_unknown")
+      })
+    })
+
+    describe("governance", () => {
+      it("deny: 403, blocked_by_policy, governance_denied exception through the bound port, admin reset", async () => {
+        governance.decision = "deny"
+        const so = await created("order_deny")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.status).toBe(403)
+        expect(r.data).toMatchObject({ code: "governance_denied", reasons: ["paused"], supplier_order: { status: "blocked_by_policy" } })
+        expect(exceptions.opened).toEqual([expect.objectContaining({ kind: "governance_denied", subject_id: so.id })])
+        expect(connector.orderCount()).toBe(0)
+        expect(governance.confirms).toEqual([])
+        expect((await post(`/${so.id}/submit`, { store_id: STORE_A })).data.code).toBe("blocked_by_policy")
+        const reset = await post(`/${so.id}/reset`, { store_id: STORE_A })
+        expect(reset.data.supplier_order.status).toBe("draft")
+      })
+
+      it("require_approval: 403 with the request id; a retry with the approval is a new attempt", async () => {
+        governance.decision = "require_approval"
+        const so = await created("order_appr")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({ code: "approval_required", approval_request_id: "apr_fake_1", supplier_order: { status: "awaiting_approval" } })
+        governance.decision = "allow"
+        const ok2 = await post(`/${so.id}/submit`, { store_id: STORE_A, approval_id: "apr_fake_1" })
+        expect(ok2.data).toMatchObject({ outcome: "accepted", attempt: 2 })
+        expect(governance.calls.map((c) => [c.idempotency_key, c.approval_id])).toEqual([
+          [`so:${so.id}:attempt:1`, undefined],
+          [`so:${so.id}:attempt:2`, "apr_fake_1"],
+        ])
+      })
+
+      it("without a bound port, DenyAllGovernance denies", async () => {
+        const so = await created("order_noport")
+        container.register(GOVERNANCE_PORT_KEY, asValue(null))
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({ code: "governance_denied", reasons: ["governance_not_configured"] })
+        expect(connector.orderCount()).toBe(0)
+      })
+    })
+
+    describe("uncertainty and shipments", () => {
+      it("timeout after accept → uncertain → reconcile finds it by key", async () => {
+        connector.setDefaultScenario("timeout_after_accept")
+        const so = await created("order_unc")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({ outcome: "uncertain", supplier_order: { status: "submission_uncertain" } })
+        expect(governance.confirms).toEqual([{ key: `so:${so.id}:attempt:1`, status: "uncertain" }])
+        expect((await post(`/${so.id}/submit`, { store_id: STORE_A })).data.code).toBe("invalid_state")
+        const rec = await post(`/${so.id}/reconcile`, { store_id: STORE_A })
+        expect(rec.data).toMatchObject({ result: "found", supplier_order: { status: "accepted" } })
+        expect(connector.sendCount(so.idempotency_key)).toBe(1)
+        expect((await post(`/${so.id}/reconcile`, { store_id: STORE_A })).data.code).toBe("invalid_state")
+      })
+
+      it("partial shipment, then a lost parcel goes to manual intervention", async () => {
+        connector.setDefaultScenario("partial_shipment")
+        const so = await created("order_part")
+        await post(`/${so.id}/submit`, { store_id: STORE_A })
+        const s = await post(`/${so.id}/sync`, { store_id: STORE_A })
+        expect(s.data.supplier_order.status).toBe("partially_shipped")
+        connector.setDefaultScenario("lost_parcel")
+        const so2 = await created("order_lost")
+        await post(`/${so2.id}/submit`, { store_id: STORE_A })
+        const l = await post(`/${so2.id}/sync`, { store_id: STORE_A })
+        expect(l.data.supplier_order.status).toBe("manual_intervention")
+        expect(exceptions.opened).toEqual([expect.objectContaining({ kind: "shipment_delayed", reason_code: "shipment_lost" })])
+      })
+
+      it("an admin-recorded parcel keeps only allow-listed tracking URLs", async () => {
+        const so = await created("order_admin_ship")
+        await post(`/${so.id}/submit`, { store_id: STORE_A })
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.items
+        const r = await post(`/${so.id}/shipments`, {
+          store_id: STORE_A,
+          carrier_code: "postnl",
+          tracking_number: "3SABC12345",
+          tracking_url: "https://jouw.postnl.nl.evil.example/track",
+          items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.shipment).toMatchObject({ source: "admin", tracking_url: null, tracking_url_rejected: "host_not_allowed" })
+        expect(r.data.supplier_order.status).toBe("partially_shipped")
+        const over = await post(`/${so.id}/shipments`, {
+          store_id: STORE_A,
+          items: [{ supplier_order_item_id: items[0].id, quantity: 5 }],
+        })
+        expect([over.status, over.data.code]).toEqual([409, "quantity_exceeded"])
+      })
+    })
+
+    describe("store isolation and validation", () => {
+      it("store B cannot read or change store A's supplier order", async () => {
+        const so = await created("order_iso")
+        await post(`/${so.id}/submit`, { store_id: STORE_A })
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.items
+        expect((await get(`/${so.id}?store_id=${STORE_B}`)).status).toBe(404)
+        expect((await get(`?store_id=${STORE_B}`)).data.count).toBe(0)
+        expect((await get(`/orders/order_iso/trace?store_id=${STORE_B}`)).status).toBe(404)
+        for (const [path, body] of [
+          [`/${so.id}/submit`, { store_id: STORE_B }],
+          [`/${so.id}/reconcile`, { store_id: STORE_B }],
+          [`/${so.id}/reset`, { store_id: STORE_B }],
+          [`/${so.id}/sync`, { store_id: STORE_B }],
+          [`/${so.id}/shipments`, { store_id: STORE_B, items: [{ supplier_order_item_id: items[0].id, quantity: 1 }] }],
+        ] as const) {
+          const r = await post(path, body)
+          expect([path, r.status]).toEqual([path, 404])
+        }
+        // Creating for an order of store A from store B is a 404 as well.
+        expect((await post("", { store_id: STORE_B, order_id: "order_iso" })).status).toBe(404)
+        expect((await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.status).toBe("accepted")
+      })
+
+      it("validates input", async () => {
+        expect((await get("")).status).toBe(400)
+        expect((await get(`?store_id=${STORE_A}&status=nope`)).status).toBe(400)
+        expect((await post("", { order_id: "x" })).data.code).toBe("invalid_request")
+        expect((await post("", { store_id: STORE_A, order_id: "x", extra: 1 })).status).toBe(400)
+        expect((await post("", { store_id: STORE_A, order_id: "missing" })).status).toBe(404)
+        expect((await post(`/bad%20id/submit`, { store_id: STORE_A })).status).toBe(404)
+        expect((await post(`/suord_missing/submit`, { store_id: STORE_A })).status).toBe(404)
+        expect((await get(`/suord_missing/shipments/x/status`)).status).toBe(404)
+      })
+    })
+  },
+})
