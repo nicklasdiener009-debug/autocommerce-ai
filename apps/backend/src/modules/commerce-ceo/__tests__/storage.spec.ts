@@ -70,7 +70,8 @@ moduleIntegrationTestRunner<CommerceCeoModuleService>({
 
     describe("decisions", () => {
       it("are idempotent per key and invisible from another store", async () => {
-        const a = await service.recordDecision(A, null, draft(), "k:1")
+        const a = await service.recordDecision(A, null, draft(), "k:1", "governance-policy-v1")
+        expect(a.decision.policy_version).toBe("governance-policy-v1")
         const again = await service.recordDecision(A, null, draft(), "k:1")
         expect(a.created).toBe(true)
         expect(again).toEqual({ decision: a.decision, created: false })
@@ -188,6 +189,17 @@ moduleIntegrationTestRunner<CommerceCeoModuleService>({
         expect((await service.deadLetterCycle(c.id, A, "x", [])).error_code).toBe("step_failed")
         expect((await service.cycleLogsSince(A, new Date(Date.now() - 60_000)))[0]).toEqual(log)
         expect((await service.listCycles(A, { status: "dead_lettered" })).count).toBe(1)
+      })
+
+      it("hold a lease only while running and within runtime plus grace (review L2)", async () => {
+        const c = (await claim("l1")).cycle
+        expect(await service.holdsLease(c.id, A)).toBe(true)
+        expect(await service.holdsLease(c.id, B)).toBe(false)
+        await sql(`update "operating_cycle" set "started_at" = now() - interval '10 minutes' where "id" = ?`, [c.id])
+        expect(await service.holdsLease(c.id, A)).toBe(false)
+        await sql(`update "operating_cycle" set "started_at" = now() where "id" = ?`, [c.id])
+        await service.finishCycle(c.id, A, { status: "completed", stop_reason: null, steps_done: 0, log: [] })
+        expect(await service.holdsLease(c.id, A)).toBe(false)
       })
 
       it("validate claims", async () => {

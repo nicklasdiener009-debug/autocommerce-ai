@@ -43,6 +43,10 @@ function fakeCeo() {
     decisions,
     outcomes,
     objectives: [] as any[],
+    lease: true,
+    async holdsLease() {
+      return ceo.lease
+    },
     logs: [] as any[],
     async claimCycle(input: any, actor: any) {
       const existing = cycles.find((c) => c.idempotency_key === input.idempotency_key)
@@ -98,7 +102,7 @@ function fakeCeo() {
         ) ?? null
       )
     },
-    async recordDecision(store_id: string, cycle_id: string, draft: any, key: string) {
+    async recordDecision(store_id: string, cycle_id: string, draft: any, key: string, policy_version: string | null = null) {
       const found = decisions.find((d) => d.idempotency_key === key)
       if (found) return { decision: found, created: false }
       const d = {
@@ -107,6 +111,7 @@ function fakeCeo() {
         store_id,
         cycle_id,
         idempotency_key: key,
+        policy_version,
         approval_id: null,
         execution_status: "recorded",
         outcome: null,
@@ -154,9 +159,13 @@ const openGovernance = (paused: (s: PauseScope) => boolean = () => false): Gover
 function makeDeps(over: Partial<CeoDeps> = {}, s: BusinessState = state()) {
   const ceo = fakeCeo()
   const exceptions = new RecordingExceptionPort()
-  const approvals: ApprovalGateway & { requests: any[]; answers: Record<string, string> } = {
+  const approvals: ApprovalGateway & { requests: any[]; answers: Record<string, string>; pending: any[] } = {
     requests: [],
     answers: {},
+    pending: [],
+    async listApprovals() {
+      return this.pending
+    },
     async requestApproval(input, actor) {
       this.requests.push({ input, actor })
       return { id: `gapr_${this.requests.length}` }
@@ -207,6 +216,61 @@ describe("operating cycle executor", () => {
     })
     const fulfil = c.step_log.find((l) => l.step === "agent:fulfilment_monitor")!
     expect(fulfil.counts).toMatchObject({ recorded: 0 })
+  })
+
+  it("checks the pause of the requested action itself: an advertising pause holds campaign.draft (review M2)", async () => {
+    let advertising = true
+    const scopes: PauseScope[] = []
+    const { deps, ceo, approvals } = makeDeps(
+      {
+        governance: openGovernance((sc) => {
+          scopes.push(sc)
+          return advertising && sc.action.startsWith("campaign.")
+        }),
+      },
+      state(0, 0)
+    )
+    ceo.objectives = [{ key: "ops", version: 1, targets: [{ metric: "orders.count_24h", op: "min", value: 3 }] }]
+    const c1 = await runClaimedCycle(deps, await start(deps, "a"))
+    expect(c1.status).toBe("completed")
+    expect(approvals.requests).toHaveLength(0)
+    expect(ceo.decisions[0]).toMatchObject({ execution_status: "recorded", approval_id: null, policy_version: "governance-policy-v1" })
+    expect(c1.step_log.find((l) => l.step === "agent:ceo_planner")!.counts).toMatchObject({ held_by_pause: 1 })
+    expect(scopes).toContainEqual({ action: "campaign.draft", store_id: STORE, agent_id: "ceo_planner" })
+    advertising = false
+    await runClaimedCycle(deps, await start(deps, "b"))
+    expect(ceo.decisions).toHaveLength(1)
+    expect(approvals.requests).toHaveLength(1)
+    expect(ceo.decisions[0].execution_status).toBe("awaiting_approval")
+  })
+
+  it("reuses an approval already requested for the decision instead of asking twice (review L3)", async () => {
+    const { deps, ceo, approvals } = makeDeps({}, state(0, 0))
+    ceo.objectives = [{ key: "ops", version: 1, targets: [{ metric: "orders.count_24h", op: "min", value: 3 }] }]
+    ceo.linkApproval = async () => Promise.reject(new Error("crash after request"))
+    await runClaimedCycle(deps, await start(deps, "a"))
+    // The request reached governance but the link failed; the decision is open again.
+    ceo.decisions[0].execution_status = "recorded"
+    approvals.pending = [{ id: "gapr_1", evidence: { decision_id: ceo.decisions[0].id } }, { id: "gapr_other", evidence: null }]
+    ceo.linkApproval = async (id: string, _s: string, approval_id: string) => {
+      const d = ceo.decisions.find((x) => x.id === id)!
+      Object.assign(d, { approval_id, execution_status: "awaiting_approval" })
+      return d
+    }
+    await runClaimedCycle(deps, await start(deps, "b"))
+    expect(approvals.requests).toHaveLength(1)
+    expect(ceo.decisions[0]).toMatchObject({ approval_id: "gapr_1", execution_status: "awaiting_approval" })
+  })
+
+  it("stops writing once it lost its lease, without dead-lettering again (review L2)", async () => {
+    const { deps, ceo, exceptions } = makeDeps({}, state(0, 99))
+    const cycle = await start(deps)
+    ceo.lease = false
+    cycle.status = "dead_lettered"
+    const c = await runClaimedCycle(deps, cycle)
+    expect(ceo.decisions).toHaveLength(0)
+    expect(c.status).toBe("dead_lettered")
+    expect(exceptions.opened).toHaveLength(0)
   })
 
   it("does not repeat an open decision in the next cycle and mirrors approval answers", async () => {

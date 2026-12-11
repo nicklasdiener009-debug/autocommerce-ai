@@ -31,7 +31,8 @@ medusaIntegrationTestRunner({
     let basic: { headers: Record<string, string> }
     let ghost: { headers: Record<string, string> }
     let storeA = ""
-    const storeB = "acstore_http_ceo_b"
+    let storeB = ""
+    const unknownStore = "acstore_http_ceo_unknown"
     const ok = { validateStatus: () => true }
     const q = (store: string) => `store_id=${encodeURIComponent(store)}`
     const get = (p: string, store = storeA, h = admin) =>
@@ -68,10 +69,11 @@ medusaIntegrationTestRunner({
       await container.resolve(Modules.USER).deleteUsers([g.user.id])
       ghost = { headers: g.headers }
       // Until store_profile resolution, a sales channel id stands in as the store key (2.3).
-      const [channel] = await container
+      const [a1, b1] = await container
         .resolve(Modules.SALES_CHANNEL)
-        .createSalesChannels([{ name: "commerce ceo http store" }])
-      storeA = channel.id
+        .createSalesChannels([{ name: "commerce ceo http store a" }, { name: "commerce ceo http store b" }])
+      storeA = a1.id
+      storeB = b1.id
     })
 
     it("lists the code-only agent catalogue with AI off", async () => {
@@ -115,9 +117,40 @@ medusaIntegrationTestRunner({
       expect(typeof by.orders.observed_at).toBe("string")
       for (const s of ["supplier_orders", "exceptions", "ledger", "support"]) expect(by[s].status).toBe("available")
       expect(by.campaigns).toMatchObject({ status: "unavailable", label: "unknown", reason: "source_not_installed", metrics: {} })
-      const other = await get("/state", storeB)
-      const orders = other.data.state.sources.find((s: any) => s.source === "orders")
-      expect(orders).toMatchObject({ status: "unavailable", reason: "store_not_resolved" })
+    })
+
+    it("answers 404 store_not_found for a store that does not exist, on reads and writes (review M1)", async () => {
+      const objective = { key: "operations", targets: [{ metric: "orders.count_24h", op: "min", value: 3 }] }
+      for (const r of [
+        await get("/state", unknownStore),
+        await get("/decisions", unknownStore),
+        await get("/cycles", unknownStore),
+        await post("/objectives", objective, unknownStore),
+        await post("/cycles", {}, unknownStore),
+        await post("/reports", { kind: "daily" }, unknownStore),
+      ]) {
+        expect(r.status).toBe(404)
+        expect(r.data.code).toBe("store_not_found")
+      }
+      expect(await ceo().storesWithObjectives()).toEqual([])
+    })
+
+    it("an advertising pause holds the campaign.draft approval request; the next cycle asks once lifted (review M2)", async () => {
+      await seed()
+      const pause = { scope: "advertising", reason: "owner_review" }
+      expect((await api.post("/admin/ac/governance/pauses", pause, { ...ok, ...admin })).status).toBe(201)
+      const r = await post("/cycles", { idempotency_key: "http-ads-0001" })
+      expect(r.data.cycle.status).toBe("completed")
+      const planner = r.data.cycle.step_log.find((l: any) => l.step === "agent:ceo_planner")
+      expect(planner.counts).toMatchObject({ recorded: 1, approvals_requested: 0, held_by_pause: 1 })
+      expect(await gov().listApprovals({ store_id: storeA, action: "campaign.draft" })).toHaveLength(0)
+      const held = (await get("/decisions?agent_id=ceo_planner")).data.decisions[0]
+      expect(held).toMatchObject({ execution_status: "recorded", approval_id: null, policy_version: "governance-policy-v1" })
+      expect((await api.post("/admin/ac/governance/pauses/lift", pause, { ...ok, ...admin })).status).toBeLessThan(300)
+      const r2 = await post("/cycles", { idempotency_key: "http-ads-0002" })
+      expect(r2.data.cycle.step_log.find((l: any) => l.step === "agent:ceo_planner").counts).toMatchObject({ deduped: 1, approvals_requested: 1 })
+      expect((await get(`/decisions/${held.id}`)).data.decision.execution_status).toBe("awaiting_approval")
+      expect(await gov().listApprovals({ store_id: storeA, action: "campaign.draft" })).toHaveLength(1)
     })
 
     /** The database is restored before every test, so each scenario seeds its own data. */

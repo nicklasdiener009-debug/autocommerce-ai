@@ -11,8 +11,13 @@ import {
   scheduleEnabled,
 } from "../schedule"
 
-const container = (stores: string[]) => ({
-  resolve: () => ({ storesWithObjectives: async () => stores }),
+const container = (stores: string[], existing: string[] = stores) => ({
+  resolve: (key: string) =>
+    key === "commerce_ceo"
+      ? { storesWithObjectives: async () => stores }
+      : key === "store_launch"
+        ? { getStore: async (id: string) => (existing.includes(id) ? { id } : Promise.reject(new Error("404"))) }
+        : { listSalesChannels: async () => [] },
 })
 
 describe("scheduled business operations", () => {
@@ -38,6 +43,13 @@ describe("scheduled business operations", () => {
     expect(r).toEqual({ stores: 4, ok: 1, failed: ["cycle_running", "TypeError", "unknown"] })
     expect(runCycle.mock.calls[0][1]).toEqual({ store_id: "a", kind: "scheduled", idempotency_key: "sched:2026-12-11T12:30:00.000Z" })
     expect(runCycle.mock.calls[0][2]).toEqual(CYCLE_JOB_ACTOR)
+  })
+
+  it("skips stores that no longer exist (review M1)", async () => {
+    runCycle.mockResolvedValue({})
+    const r = await runScheduledCycles(container(["a", "gone"], ["a"]) as never, new Date("2026-12-11T12:00:00Z"))
+    expect(r).toEqual({ stores: 1, ok: 1, failed: [] })
+    expect(runCycle.mock.calls.map((c) => c[1].store_id)).toEqual(["a"])
   })
 
   it("writes the previous day's report, and on Mondays the previous week's too", async () => {

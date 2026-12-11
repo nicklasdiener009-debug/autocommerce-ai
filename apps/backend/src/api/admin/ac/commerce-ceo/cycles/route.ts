@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { runOperatingCycle } from "../../../../../workflows/commerce-ceo/workflow"
-import { ceo, cycleBody, cyclesQuery, parse, requireUser, sendError, storeQuery } from "../shared"
+import { ceo, cycleBody, cyclesQuery, parse, requireUser, sendError, storeQuery, scoped } from "../shared"
 
 /** GET /admin/ac/commerce-ceo/cycles?store_id[&status&limit&offset]. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(cyclesQuery, req.query, res)
+  const q = await scoped(req, res, cyclesQuery)
   if (!q) return
   try {
     const { store_id, limit, offset, ...filter } = q
@@ -22,7 +22,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
  * the store runs; the same key returns the first cycle (200).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(storeQuery, req.query, res)
+  const q = await scoped(req, res, storeQuery)
   if (!q) return
   const user = await requireUser(req, res)
   if (!user) return

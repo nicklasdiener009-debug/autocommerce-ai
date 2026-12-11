@@ -36,6 +36,18 @@ export const OPEN_CASE_STATES = [
 
 class NotInstalled extends Error {}
 
+/** Medusa order statuses that are not sales (review L6). */
+export const EXCLUDED_ORDER_STATUSES = ["draft", "canceled", "archived"]
+/** Ledger entries scanned per query; above it the ledger source is unavailable. */
+export const LEDGER_SCAN_MAX = 200
+
+type LedgerRow = {
+  id: string
+  kind: string
+  amount_minor: number | string
+  corrects_entry_id: string | null
+}
+
 function service<T>(container: Container, key: string): T {
   try {
     const s = container.resolve(key)
@@ -80,6 +92,30 @@ async function salesChannelOf(container: Container, store_id: string): Promise<s
   }
 }
 
+/**
+ * True when the store exists (contract 12): a store_profile, or during the
+ * transition a sales channel (2.3). Unknown stores answer 404 and never
+ * join the scheduled jobs (review M1).
+ */
+export async function storeExists(container: Container, store_id: string): Promise<boolean> {
+  if (typeof store_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(store_id)) return false
+  try {
+    const launch = container.resolve("store_launch") as { getStore(id: string): Promise<unknown> }
+    if (await launch.getStore(store_id)) return true
+  } catch {
+    // not a store_profile id (or the module is absent): try the sales channel
+  }
+  try {
+    const channels = container.resolve(Modules.SALES_CHANNEL) as {
+      listSalesChannels(f: { id: string }, c: { take: number; select: string[] }): Promise<unknown[]>
+    }
+    const found = await channels.listSalesChannels({ id: store_id }, { take: 1, select: ["id"] })
+    return found.length > 0
+  } catch {
+    return false
+  }
+}
+
 export const READERS: Record<StateSource, SourceReader | null> = {
   async orders(container, store_id, now) {
     const sales_channel_id = await salesChannelOf(container, store_id)
@@ -88,8 +124,14 @@ export const READERS: Record<StateSource, SourceReader | null> = {
       Modules.ORDER
     )
     const count = async (since: Date) => {
+      // Draft, cancelled and archived orders are not sales (review L6).
       const [, n] = await orders.listAndCountOrders(
-        { sales_channel_id, created_at: { $gte: since } },
+        {
+          sales_channel_id,
+          created_at: { $gte: since },
+          status: { $nin: EXCLUDED_ORDER_STATUSES },
+          is_draft_order: false,
+        },
         { take: 1, select: ["id"] }
       )
       return Number(n)
@@ -120,13 +162,34 @@ export const READERS: Record<StateSource, SourceReader | null> = {
     }
   },
   async ledger(container, store_id, now) {
-    const ledger = service<{ listEntries: ListWithCount }>(container, "finance_ledger")
+    const ledger = service<{
+      listEntries: (f: Record<string, unknown>) => Promise<{ entries: LedgerRow[]; count: number }>
+    }>(container, "finance_ledger")
     const from = new Date(now.getTime() - 7 * 24 * HOUR)
-    const by = (status: string) =>
-      total(ledger.listEntries.bind(ledger), { store_id, status, from, limit: 1 })
+    // The ledger is insert-only: an estimate or pending entry replaced by a
+    // later status is superseded by a correction to net zero. Only entries
+    // that still count are reported (review L5). Corrections are dated at
+    // or after their target, so those from the window start cover it.
+    const scan = async (filter: Record<string, unknown>) => {
+      const r = await ledger.listEntries({ store_id, from, limit: LEDGER_SCAN_MAX, ...filter })
+      if (r.count > LEDGER_SCAN_MAX) {
+        throw Object.assign(new RangeError("ledger scan limit"), { reason: "ledger_scan_limit" })
+      }
+      return r.entries
+    }
+    const corrections = await scan({ kind: "correction" })
+    const live = (entries: LedgerRow[]) =>
+      entries.filter((e) => {
+        if (e.kind === "correction") return false
+        let net = Number(e.amount_minor)
+        for (const c of corrections) {
+          if (c.corrects_entry_id === e.id) net += Number(c.amount_minor)
+        }
+        return net !== 0
+      }).length
     return {
-      "ledger.estimated_entries_7d": await by("estimated"),
-      "ledger.pending_entries_7d": await by("pending"),
+      "ledger.estimated_entries_7d": live(await scan({ status: "estimated" })),
+      "ledger.pending_entries_7d": live(await scan({ status: "pending" })),
     }
   },
   async support(container, store_id) {

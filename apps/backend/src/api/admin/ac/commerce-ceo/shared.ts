@@ -15,6 +15,7 @@ import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import type { GovernanceActor } from "../../../../lib/ops/governance-port"
 import { COMMERCE_CEO_MODULE } from "../../../../modules/commerce-ceo"
 import type CommerceCeoModuleService from "../../../../modules/commerce-ceo/service"
+import { storeExists } from "../../../../workflows/commerce-ceo/sources"
 
 /**
  * Runtime commerce CEO admin API (commerce-operations.md 2.1, 6.7, 6.8).
@@ -108,6 +109,24 @@ export function parse<T>(
     message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(0, 300),
   })
   return undefined
+}
+
+/**
+ * Parses the query and checks that its `store_id` names an existing store
+ * (contract 12): unknown stores answer 404 `store_not_found`.
+ */
+export async function scoped<T extends { store_id: string }>(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  schema: z.ZodType<T>
+): Promise<T | undefined> {
+  const q = parse(schema, req.query, res)
+  if (!q) return undefined
+  if (!(await storeExists(req.scope, q.store_id))) {
+    res.status(404).json({ code: "store_not_found", message: "store not found" })
+    return undefined
+  }
+  return q
 }
 
 /** A signed-in admin user that still exists; anything else (an API key) gets 403. */

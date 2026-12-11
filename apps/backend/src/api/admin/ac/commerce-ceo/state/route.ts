@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { readBusinessState } from "../../../../../workflows/commerce-ceo/sources"
-import { parse, storeQuery } from "../shared"
+import { parse, storeQuery, scoped } from "../shared"
 
 /**
  * GET /admin/ac/commerce-ceo/state?store_id: the business state read model
@@ -8,7 +8,7 @@ import { parse, storeQuery } from "../shared"
  * unavailable source says why and shows no numbers.
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(storeQuery, req.query, res)
+  const q = await scoped(req, res, storeQuery)
   if (!q) return
   res.json({ state: await readBusinessState(req.scope, q.store_id) })
 }

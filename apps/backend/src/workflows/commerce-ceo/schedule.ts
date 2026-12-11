@@ -3,6 +3,7 @@ import type { GovernanceActor } from "../../lib/ops/governance-port"
 import { COMMERCE_CEO_MODULE } from "../../modules/commerce-ceo"
 import type CommerceCeoModuleService from "../../modules/commerce-ceo/service"
 import { generateReport } from "./reports"
+import { storeExists } from "./sources"
 import { runOperatingCycle } from "./workflow"
 
 /**
@@ -31,9 +32,14 @@ function errorName(e: unknown): string {
   return e instanceof Error ? e.name : "unknown"
 }
 
+/** Stores with an active objective that still exist (review M1). */
 async function stores(container: Container): Promise<string[]> {
   const ceo = container.resolve(COMMERCE_CEO_MODULE) as CommerceCeoModuleService
-  return ceo.storesWithObjectives()
+  const out: string[] = []
+  for (const id of await ceo.storesWithObjectives()) {
+    if (await storeExists(container, id)) out.push(id)
+  }
+  return out
 }
 
 /** One scheduled cycle per store and 30-minute slot (the slot is the idempotency key). */

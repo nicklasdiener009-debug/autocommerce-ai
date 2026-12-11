@@ -1,9 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ceo, learningQuery, parse, sendError } from "../shared"
+import { ceo, learningQuery, parse, sendError, scoped } from "../shared"
 
 /** GET /admin/ac/commerce-ceo/learning?store_id[&proposal_status&limit&offset]. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(learningQuery, req.query, res)
+  const q = await scoped(req, res, learningQuery)
   if (!q) return
   try {
     const { store_id, limit, offset, ...filter } = q

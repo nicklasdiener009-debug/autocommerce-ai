@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { periodFor } from "../../../../../lib/commerce-ceo/report"
 import { generateReport } from "../../../../../workflows/commerce-ceo/reports"
-import { ceo, parse, reportBody, reportsQuery, requireUser, sendError, storeQuery } from "../shared"
+import { ceo, parse, reportBody, reportsQuery, requireUser, sendError, storeQuery, scoped } from "../shared"
 
 /** GET /admin/ac/commerce-ceo/reports?store_id[&kind&limit&offset]: report headers, newest first. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(reportsQuery, req.query, res)
+  const q = await scoped(req, res, reportsQuery)
   if (!q) return
   try {
     const { store_id, limit, offset, ...filter } = q
@@ -22,7 +22,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
  * stores it. A record only; nothing is sent. Admin user only.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(storeQuery, req.query, res)
+  const q = await scoped(req, res, storeQuery)
   if (!q) return
   const user = await requireUser(req, res)
   if (!user) return

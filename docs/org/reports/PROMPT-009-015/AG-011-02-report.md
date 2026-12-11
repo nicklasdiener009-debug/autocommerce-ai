@@ -90,12 +90,32 @@ Owner: CEO
 
 14. **Git:** branch `task/AG-011-02-commerce-ceo`. The wiring commit is the last commit; head SHA is in the message to the lead.
 
+## Fix round after IR-W2-02 (ACCEPT WITH FIXES)
+The branch merges main `4076b02` (a merge, not a rebase). The first wiring commit was reverted before the merge and re-added as the last commit.
+- **M1:** every `/admin/ac/commerce-ceo` store route, reads and writes, answers 404 `store_not_found` unless `store_id` is a `store_profile` or, during the transition, a sales channel (`storeExists` in `sources.ts`). The scheduled jobs skip stores that no longer exist. Tested in the HTTP spec and in unit tests.
+- **M2:** before each approval request, the cycle checks `isPaused` for the requested action itself, with the agent's id. A paused request leaves the decision `recorded` (counted as `held_by_pause`). A later cycle asks again once the pause is lifted, because open decisions with an unrequested action are retried. The HTTP spec shows an `advertising` pause holding `campaign.draft` with no approval created, then the request made after the lift.
+- **L1:** `policy_version` is set to the governance `POLICY_VERSION` (`governance-policy-v1`) on every decision.
+- **L2:** a cycle checks its lease (`holdsLease`: still `running`, and within its runtime plus 60 s) before every write. A cycle that lost its lease stops writing and is not dead-lettered a second time.
+- **L3:** before requesting an approval, the cycle looks for a pending approval of the same action whose evidence names the decision id, and reuses it. This makes the request idempotent per decision, and the decision is per (cycle, agent, trigger).
+- **L4:** a known limitation, now stated in the report body. `by_agent` and `by_execution_status` count the decisions read (at most 100; the field `breakdown_of` gives the number), and cycle counts cover at most 100 cycles. A past-period report shows the state at generation time, and the label note says so.
+- **L5:** the ledger metrics count only entries whose net, after corrections, is not zero, so superseded estimates are left out. Above 200 entries per scan, the ledger source is unavailable (`ledger_scan_limit`) rather than undercounted.
+- **L6:** order counts exclude draft, cancelled and archived orders, and draft orders (`is_draft_order: false`).
+
+Gates, run once on the final code:
+- `tsc` clean.
+- lint: 0 errors, 10 warnings.
+- `pnpm test:unit`: 130 suites, 4212 tests passed, thresholds met. `lib/commerce-ceo` lines 99.03 %, branches 100 %; `workflows/commerce-ceo` lines 93.13 %, branches 83.33 %.
+- `pnpm test:integration:modules`: all 38 suites and 976 tests passed (commerce-ceo 14).
+- HTTP `commerce-ceo.spec.ts`: 8 of 8 passed.
+
 ## Contract text proposed (for v1.3)
 - **6.7** `AgentDefinition = {id, purpose, allowed_actions[] (≥1, catalogue actions, never governance.* / admin-only / ai.invoke), budget_category?, max_runs_per_day (1-288), escalation: owner_review | ops_exception, enabled, ai: "off"}`. The catalogue is code only and frozen. Governance `agent_actions` = `agentActionsMap()`.
 - **6.8 decisions:** `business_decision` as in 6.8, plus `store_id`, `cycle_id`, `agent_id`, `idempotency_key` (unique), `rules_version`, `financial_impact_label` and `execution_status: recorded | awaiting_approval | approved | rejected | expired | cancelled | blocked`. An agent requests approvals as `{type: "agent"}` and never executes; the owning package executes an approved action through its own governed flow.
 - **6.8 cycles:** `operating_cycle {store_id, kind: manual | scheduled, idempotency_key, status: running | completed | paused | limit_reached | dead_lettered, max_steps ≤ 50, max_runtime_ms ≤ 300000, steps_done, step_log, stop_reason, error_code, exception_id}`, with one running cycle per store. The limits and pause are checked before every step. A stale running cycle (older than max runtime + 60 s) is dead-lettered at the next claim. New exception kind `operating_cycle_failed`.
 - **6.8 objectives, learning and reports:** `business_objective {store_id, key, version, targets[{metric, op: max | min, value}], status}`. `learning_record {decision_id unique, rule_id, outcome_met, suggested_change?, proposal_status: none | proposed | accepted | rejected, decision_ref}`; accepting needs a D-number and changes nothing by itself. `business_report {store_id, kind: daily | weekly, period, idempotency_key, body}`.
-- **2.1:** the commerce CEO routes take the store from query `store_id`.
+- **2.1 and 12:** the commerce CEO routes take the store from query `store_id` and answer 404 `store_not_found` for an unknown store.
+- **6.8 cycles (more):** a cycle checks its lease before each write, and checks the pause of the requested action before each approval request.
 
 ## Change log
 - 2026-12-11 AG-011-02: created.
+- 2026-12-11 AG-011-02: fix round after IR-W2-02 (M1, M2, L1-L6).

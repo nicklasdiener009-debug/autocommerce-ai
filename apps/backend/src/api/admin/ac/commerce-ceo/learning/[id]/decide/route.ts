@@ -1,5 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ceo, parse, proposalBody, requireUser, sendError, storeQuery } from "../../../shared"
+import { ceo, parse, proposalBody, requireUser, sendError, storeQuery, scoped } from "../../../shared"
 
 /**
  * POST /admin/ac/commerce-ceo/learning/:id/decide?store_id {decision,
@@ -7,7 +7,7 @@ import { ceo, parse, proposalBody, requireUser, sendError, storeQuery } from "..
  * rejects a proposed rule change. Recorded only; nothing is applied.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(storeQuery, req.query, res)
+  const q = await scoped(req, res, storeQuery)
   if (!q) return
   const user = await requireUser(req, res)
   if (!user) return

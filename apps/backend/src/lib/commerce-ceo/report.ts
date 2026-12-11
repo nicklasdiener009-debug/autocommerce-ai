@@ -81,7 +81,8 @@ export function buildReport(input: ReportInput) {
     generated_at: input.generated_at.toISOString(),
     rules_version: RULES_VERSION,
     state: {
-      label_note: "metrics are actual as read at observed_at; unavailable sources are unknown, not zero",
+      label_note:
+        "metrics are actual as read at observed_at, when the report was generated (for a past period this is the state at generation, not at period end); unavailable sources are unknown, not zero",
       generated_at: input.state.generated_at,
       sources: input.state.sources.map((s) => ({
         source: s.source,
@@ -96,6 +97,8 @@ export function buildReport(input: ReportInput) {
       total: input.decisions_total,
       listed: items.length,
       truncated: input.decisions_total > items.length,
+      /** by_agent and by_execution_status count the decisions read (at most 100), not total. */
+      breakdown_of: input.decisions.length,
       by_agent: countBy(input.decisions, (d) => d.agent_id),
       by_execution_status: countBy(input.decisions, (d) => d.execution_status),
     },
@@ -108,6 +111,7 @@ export function buildReport(input: ReportInput) {
       actual: actualOf(d.outcome),
     })),
     cycles: {
+      /** At most the period's latest 100 cycles are counted. */
       total: input.cycles.length,
       by_status: countBy(input.cycles, (c) => c.status),
       by_kind: countBy(input.cycles, (c) => c.kind),

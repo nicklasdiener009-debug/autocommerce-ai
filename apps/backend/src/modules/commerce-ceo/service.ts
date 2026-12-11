@@ -386,6 +386,7 @@ class CommerceCeoModuleService extends MedusaService({
     cycle_id: string | null,
     draft: DecisionDraft,
     idempotency_key: string,
+    policy_version: string | null = null,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ decision: DecisionRow; created: boolean }> {
     requireId(store_id, "store_id")
@@ -398,8 +399,8 @@ class CommerceCeoModuleService extends MedusaService({
     }
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
-      `insert into "business_decision" ("id", "store_id", "cycle_id", "agent_id", "idempotency_key", "trigger", "objective_version", "evidence", "alternatives", "recommendation", "expected_impact", "risk", "confidence_bp", "financial_impact_minor", "raw_financial_impact_minor", "financial_impact_label", "rules_version", "execution_status")
-       values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, null, null, ?, ?, 'recorded')
+      `insert into "business_decision" ("id", "store_id", "cycle_id", "agent_id", "idempotency_key", "trigger", "objective_version", "evidence", "alternatives", "recommendation", "expected_impact", "risk", "confidence_bp", "financial_impact_minor", "raw_financial_impact_minor", "financial_impact_label", "rules_version", "policy_version", "execution_status")
+       values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, null, null, ?, ?, ?, 'recorded')
        on conflict ("idempotency_key") where "deleted_at" is null do nothing returning *`,
       [
         generateEntityId(undefined, "bdec"),
@@ -417,6 +418,7 @@ class CommerceCeoModuleService extends MedusaService({
         draft.confidence_bp,
         draft.financial_impact_label,
         draft.rules_version,
+        policy_version,
       ]
     )
     if (rows[0]) return { decision: toDecision(rows[0]), created: true }
@@ -737,6 +739,26 @@ class CommerceCeoModuleService extends MedusaService({
       ]
     )
     return { cycle: toCycle(rows[0]), created: true, stale: staleRows.map(toCycle) }
+  }
+
+  /**
+   * The cycle's lease (review L2): true while it is still `running` and not
+   * past its runtime plus the stale grace. A cycle checks this before each
+   * write, so one that was dead-lettered as stale stops writing.
+   */
+  @InjectManager()
+  async holdsLease(
+    id: string,
+    store_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select 1 from "operating_cycle" where "id" = ? and "store_id" = ? and "status" = 'running' and "deleted_at" is null
+       and "started_at" + (("max_runtime_ms" + ?) * interval '1 millisecond') >= now()`,
+      [requireId(id, "id"), requireId(store_id, "store_id"), CYCLE_LIMITS.stale_grace_ms]
+    )
+    return rows.length > 0
   }
 
   /** Ends a running cycle with its result; a cycle that is not running is left as it is. */
