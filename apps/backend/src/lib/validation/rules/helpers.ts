@@ -1,4 +1,5 @@
 import { CHECKS, type CheckId } from "../checks"
+import { marketsOf } from "../types"
 import type {
   Attestation,
   AttestationKind,
@@ -19,6 +20,12 @@ export type Outcome = {
   details: Record<string, unknown>
 }
 export type Rule = (i: ValidationInputs) => Outcome
+
+/** "NL and DE", or the store's market alone. */
+export const marketNames = (i: Pick<ValidationInputs, "markets">): string =>
+  marketsOf(i)
+    .map((m) => m.toUpperCase())
+    .join(" and ")
 
 export const outcome = (
   status: CheckStatus,

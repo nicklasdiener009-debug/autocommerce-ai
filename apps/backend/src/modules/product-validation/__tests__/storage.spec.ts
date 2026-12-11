@@ -88,6 +88,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
       rule_version: "validation-v1",
     })
     const start = (link_id?: string) => service.startRun(startInput(link_id))
+    /** Starts a run of link_1 for another store, or for none. */
+    const startFor = (store_id: string | null) =>
+      service.startRun({ ...startInput(), store_id })
     /** Starts a run of link_1 inside the caller's transaction. */
     const startIn = (context: Context) =>
       service.startRun(startInput(), context)
@@ -332,7 +335,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           const got = await service.getRun(a.id)
           expect(got).toMatchObject({ status: "pending", finished_at: null })
           expect(got.results).toHaveLength(0)
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(b.id)
         })
 
         it("refuses it even when the later run is still pending", async () => {
@@ -403,7 +408,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
             status: "pending",
             results: [],
           })
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(b.id)
         })
 
         it("makes a finish wait for a start in progress, which supersedes it", async () => {
@@ -422,7 +429,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           expect(await service.getRun(b.id)).toMatchObject({
             status: "pending",
           })
-          expect(await service.latestFinishedRun("link_1")).toBeNull()
+          expect(
+            await service.latestFinishedRun("link_1", "store_1")
+          ).toBeNull()
         })
 
         it("makes a start wait for a finish in progress", async () => {
@@ -432,7 +441,10 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
             async () => {
               const run = await start()
               // Read at once: the finish must be committed by now.
-              return { run, latest: await service.latestFinishedRun("link_1") }
+              return {
+                run,
+                latest: await service.latestFinishedRun("link_1", "store_1"),
+              }
             }
           )
           expect(done.status).toBe("passed")
@@ -480,7 +492,68 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
             Date.now() + 59_000
           )
           expect(doneA.finished_at).toBeInstanceOf(Date)
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(b.id)
+        })
+      })
+
+      describe("runs per store (section 7.2)", () => {
+        it("lets a later run of another store not supersede a run", async () => {
+          const a = await start()
+          const b = await startFor("store_2")
+          const none = await startFor(null)
+          await service.finishRun(b.id, finishInput(full(), "failed"))
+          await service.finishRun(none.id, finishInput(full(), "failed"))
+          await service.finishRun(a.id, finishInput(full()))
+          // A later run of the same store still does.
+          const c = await startFor("store_2")
+          await startFor("store_2")
+          expect(
+            await failure(service.finishRun(c.id, finishInput(full())))
+          ).toMatchObject({ code: "run_superseded", status: 409 })
+        })
+
+        it("reads the newest finished run per link and store", async () => {
+          const a = await start()
+          await service.finishRun(a.id, finishInput(full()))
+          const b = await startFor("store_2")
+          await service.finishRun(b.id, finishInput(full(), "failed"))
+          const none = await startFor(null)
+          await service.finishRun(none.id, finishInput(full()))
+          const b2 = await startFor("store_2")
+          await service.finishRun(b2.id, finishInput(full()))
+
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(a.id)
+          expect(
+            (await service.latestFinishedRun("link_1", "store_2"))?.id
+          ).toBe(b2.id)
+          // No store: only the runs without one (PROMPT-006).
+          expect((await service.latestFinishedRun("link_1"))?.id).toBe(none.id)
+          expect(
+            await service.latestFinishedRun("link_1", "store_3")
+          ).toBeNull()
+          expect(
+            (await service.latestFinishedRunsByStore("link_1")).map((r) => [
+              r.store_id,
+              r.id,
+            ])
+          ).toEqual([
+            ["store_1", a.id],
+            ["store_2", b2.id],
+            [null, none.id],
+          ])
+          expect(await service.latestFinishedRunsByStore("link_2")).toEqual([])
+          expect(
+            (await service.listRuns({ store_id: "store_2" })).runs.map(
+              (r) => r.id
+            )
+          ).toEqual([b2.id, b.id])
+          expect(
+            await failure(service.latestFinishedRun("link_1", "bad id!"))
+          ).toMatchObject({ status: 400 })
         })
       })
 
@@ -570,26 +643,31 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
 
       describe("reads", () => {
         it("returns the newest finished run per link", async () => {
-          expect(await service.latestFinishedRun("link_1")).toBeNull()
+          expect(
+            await service.latestFinishedRun("link_1", "store_1")
+          ).toBeNull()
           const a = await start()
           await service.finishRun(a.id, finishInput(full()))
           const pending = await start()
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(a.id)
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(a.id)
           await service.finishRun(
             pending.id,
             finishInput([result("data.not_quarantined")], "blocked")
           )
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(
-            pending.id
-          )
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(pending.id)
           const other = await start("link_2")
           await service.finishRun(other.id, finishInput(full()))
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(
-            pending.id
-          )
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(pending.id)
           await service.expireRun(pending.id, "x")
           expect(
-            (await service.latestFinishedRun("link_1"))?.effective_status
+            (await service.latestFinishedRun("link_1", "store_1"))
+              ?.effective_status
           ).toBe("expired")
         })
 
@@ -602,7 +680,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
             new Date("2026-12-01T00:00:00Z"),
           ])
           const expected = [a.id, b.id].sort().pop()
-          expect((await service.latestFinishedRun("link_1"))?.id).toBe(expected)
+          expect(
+            (await service.latestFinishedRun("link_1", "store_1"))?.id
+          ).toBe(expected)
         })
 
         it("lists runs newest first with filters and paging", async () => {

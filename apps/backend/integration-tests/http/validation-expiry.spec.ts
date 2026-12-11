@@ -32,11 +32,13 @@ import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
 import { PRODUCT_VALIDATION_MODULE } from "../../src/modules/product-validation"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
+import { storeSetup } from "../../src/modules/store-launch/setup"
 
 /**
- * Validation expiry against the real modules (product-lifecycle.md section
- * 7.1): the sweep job, the hooks after a sync run and an accepted cost alert,
- * and the CLI. The test runner restores the database after every test, so
+ * Validation expiry against the real modules (product-lifecycle.md sections
+ * 7.1 and 7.2): the sweep job, the hooks after a sync run and an accepted
+ * cost alert, and the CLI. The link is validated for one NL store with its
+ * own price list. The test runner restores the database after every test, so
  * each starts with a validated link (state 5) as `beforeAll` left it.
  */
 
@@ -58,6 +60,7 @@ medusaIntegrationTestRunner({
     let link_id = ""
     let product_id = ""
     let run_id = ""
+    let store_id = ""
     const server = new SupplierTestServer()
     const ok = { validateStatus: () => true }
 
@@ -154,7 +157,7 @@ medusaIntegrationTestRunner({
 
     beforeAll(async () => {
       container = getContainer()
-      await seedDemo(container)
+      const seed = await seedDemo(container)
       await createProductCategoriesWorkflow(container).run({
         input: {
           product_categories: [
@@ -237,6 +240,23 @@ medusaIntegrationTestRunner({
           },
         },
       })
+      // A store with its own price (section 7.2); runs are for it.
+      const { store } = await storeSetup(container).createStore({
+        name: "Expiry store",
+        market: "nl",
+        locales: ["nl-NL"],
+        storefront_url: "https://nl.expiry.example.test",
+        stock_location_id: seed.stock_location_id,
+      })
+      store_id = store.id
+      await storeSetup(container).setStorePrices(
+        store_id,
+        link.variants.map((v: any) => ({
+          variant_id: v.variant_id,
+          amount: 3995,
+          currency: "eur",
+        }))
+      )
       // No host is allowed from here on, so no image check opens a connection.
       process.env.CATALOGUE_IMAGE_HOSTS = ""
       await lifecycleBackfill({ container, args: [] } as any)
@@ -267,7 +287,7 @@ medusaIntegrationTestRunner({
           },
           user.id
         )
-      const r = await runValidation(deps(), link_id, ADMIN)
+      const r = await runValidation(deps(), link_id, ADMIN, store_id)
       expect(r.transition).toEqual({ from: 4, to: 5 })
       run_id = r.run.id
     })
@@ -311,9 +331,9 @@ medusaIntegrationTestRunner({
       supplierSays({ net_price: "15,00" })
       await withHook(() => sync("price_only", "cost"))
       await staysValid()
-      expect((await readEligibility(deps(), link_id)).warnings).toEqual([
-        "pending_cost_alert",
-      ])
+      expect(
+        (await readEligibility(deps(), link_id, store_id)).warnings
+      ).toEqual(["pending_cost_alert"])
 
       const { data } = await api.get(
         "/admin/ac/suppliers/price-alerts?status=open",

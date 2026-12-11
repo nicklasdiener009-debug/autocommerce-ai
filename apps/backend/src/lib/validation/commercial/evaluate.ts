@@ -6,7 +6,7 @@ import type {
   Market,
   ValidationInputs,
 } from "../types"
-import { MARKETS } from "../types"
+import { marketsOf } from "../types"
 import {
   COMMERCIAL_FORMULA_ID,
   MARGIN_THRESHOLDS,
@@ -238,7 +238,7 @@ function noPendingAlert(inputs: ValidationInputs): CheckResult {
 function margin(inputs: ValidationInputs): CheckResult {
   const variantIds = [...new Set(inputs.variants.map((v) => v.id))].sort(cmp)
   const pairs: Pair[] = variantIds.flatMap((id) =>
-    MARKETS.map((m) => evaluatePair(inputs, id, m))
+    marketsOf(inputs).map((m) => evaluatePair(inputs, id, m))
   )
   const status: CheckStatus =
     pairs.length === 0

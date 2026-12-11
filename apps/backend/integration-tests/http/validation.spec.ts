@@ -28,13 +28,16 @@ import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { translateOptionTitles } from "../fixtures/option-titles"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
+import { storeSetup } from "../../src/modules/store-launch/setup"
+import validationExpire from "../../src/scripts/validation-expire"
 
 /**
  * Validation admin API and the PROMPT-006 lifecycle test (product-lifecycle.md
- * sections 7.1 and 9): a synthetic supplier feed goes through the real
- * supplier pipeline, back-fill and research, then to state 5. The test runner
- * restores the database after every test, so each starts in state 4 as
- * `beforeAll` left it.
+ * sections 7.1, 7.2 and 9): a synthetic supplier feed goes through the real
+ * supplier pipeline, back-fill and research, then to state 5. Since PROMPT-007
+ * (AG-007-04) every run is for a store: store A sells in NL, store B in DE,
+ * each with its own `override` price list. The test runner restores the
+ * database after every test, so each starts in state 4 as `beforeAll` left it.
  */
 
 applyTestEnv()
@@ -49,6 +52,9 @@ const BASE = "/admin/ac/validation"
 /** Not shared: another spec's app can stop before it releases its Redis lock. */
 const SUPPLIER_ID = "acme-validation"
 const FEES = { payment_fee_bp: "200", payment_fee_fixed_minor: "25" }
+/** Store prices in minor units. */
+const PRICE_A = 3995
+const PRICE_B = 4495
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -62,6 +68,9 @@ medusaIntegrationTestRunner({
     /** Sound product, and one with a bad GTIN and a remote image. */
     let good: { link_id: string; product_id: string; variants: string[] }
     let bad: typeof good
+    /** Store A sells in NL, store B in DE (section 7.2). */
+    let storeA: { id: string; sales_channel_id: string }
+    let storeB: typeof storeA
     const server = new SupplierTestServer()
     const ok = { validateStatus: () => true }
 
@@ -69,8 +78,20 @@ medusaIntegrationTestRunner({
       api.get(`${BASE}${p}`, { ...ok, ...h })
     const post = (p: string, b: unknown, h = admin) =>
       api.post(`${BASE}${p}`, b, { ...ok, ...h })
-    const link = async () => (await get(`/links/${good.link_id}`)).data
-    const validate = (link_id = good.link_id) => post("/runs", { link_id })
+    const link = async (store_id = storeA.id) =>
+      (await get(`/links/${good.link_id}?store_id=${store_id}`)).data
+    const validate = (link_id = good.link_id, store_id = storeA.id) =>
+      post("/runs", { link_id, store_id })
+    /** A store's own price for every listed variant, in minor units. */
+    const setStorePrice = (
+      store_id: string,
+      variants: string[],
+      amount: number
+    ) =>
+      storeSetup(container).setStorePrices(
+        store_id,
+        variants.map((variant_id) => ({ variant_id, amount, currency: "eur" }))
+      )
     const state = (link_id = good.link_id): Promise<number | null> =>
       (container.resolve(LIFECYCLE_MODULE) as any).currentState(link_id)
 
@@ -302,6 +323,30 @@ medusaIntegrationTestRunner({
       await translateOptionTitles(container, [good.product_id, bad.product_id])
       for (const id of [...good.variants, ...bad.variants])
         await setPrice(id, 39.95)
+      // Two stores, each with its own price list (section 7.2).
+      const stores = []
+      for (const [name, market, locales] of [
+        ["Validation store A", "nl", ["nl-NL"]],
+        ["Validation store B", "de", ["de-DE"]],
+      ] as const)
+        stores.push(
+          (
+            await storeSetup(container).createStore({
+              name,
+              market,
+              locales,
+              storefront_url: `https://${market}.validation.example.test`,
+              stock_location_id: seed.stock_location_id,
+            })
+          ).store
+        )
+      ;[storeA, storeB] = stores
+      await setStorePrice(
+        storeA.id,
+        [...good.variants, ...bad.variants],
+        PRICE_A
+      )
+      await setStorePrice(storeB.id, good.variants, PRICE_B)
       await updateProductsWorkflow(container).run({
         input: {
           selector: { id: good.product_id },
@@ -369,8 +414,10 @@ medusaIntegrationTestRunner({
       const fee = { market: "nl", kind: "payment_fee_bp", value: "200" }
       const cases: [string, unknown][] = [
         ["/runs", {}],
-        ["/runs", { link_id: id, force: true }],
-        ["/runs", { link_id: "bad id!" }],
+        ["/runs", { link_id: id }],
+        ["/runs", { link_id: id, store_id: storeA.id, force: true }],
+        ["/runs", { link_id: "bad id!", store_id: storeA.id }],
+        ["/runs", { link_id: id, store_id: "bad id!" }],
         ["/cost-inputs", cost],
         ["/cost-inputs", { ...fee, value: "1.5" }],
         ["/cost-inputs", { ...fee, value: "10001" }],
@@ -396,12 +443,16 @@ medusaIntegrationTestRunner({
           "invalid_request",
         ])
       }
-      for (const q of ["status=bogus", "limit=0", "page=2"])
+      for (const q of ["status=bogus", "limit=0", "page=2", "store_id=bad!"])
         expect((await get(`/runs?${q}`)).status).toBe(400)
+      for (const q of ["store_id=bad!", "other=1"])
+        expect((await get(`/links/${id}?${q}`)).status).toBe(400)
       for (const r of [
         await get("/runs/vrun_nope"),
         await get("/links/splink_nope"),
         await validate("splink_nope"),
+        await validate(good.link_id, "acstore_nope"),
+        await get(`/links/${id}?store_id=acstore_nope`),
         await post("/links/splink_nope/cost-inputs", cost),
         await post("/links/splink_nope/attestations", body),
       ])
@@ -410,7 +461,11 @@ medusaIntegrationTestRunner({
 
     it("lets an API key run a validation but not enter costs or attest", async () => {
       const before = await untouchable()
-      const r = await post("/runs", { link_id: good.link_id }, apiKey)
+      const r = await post(
+        "/runs",
+        { link_id: good.link_id, store_id: storeA.id },
+        apiKey
+      )
       expect(r.status).toBe(201)
       // Nothing entered or attested yet.
       expect(r.data).toMatchObject({
@@ -445,7 +500,11 @@ medusaIntegrationTestRunner({
         await attest("safety", {}, apiKey),
         await attest("safety", {}, ghost),
         // A deleted admin's token is still valid, but nobody is behind it.
-        await post("/runs", { link_id: good.link_id }, ghost),
+        await post(
+          "/runs",
+          { link_id: good.link_id, store_id: storeA.id },
+          ghost
+        ),
       ])
         expect([x.status, x.data.code]).toEqual([403, "forbidden"])
       const data = await link()
@@ -521,16 +580,27 @@ medusaIntegrationTestRunner({
       const option = run.results.find(
         (x: any) => x.check_id === "shipping.option"
       )
-      expect(option.details.demo_markets).toEqual(["nl", "de"])
+      // Store A sells in NL only.
+      expect(option.details.demo_markets).toEqual(["nl"])
+      expect(r.data.run.store_id).toBe(storeA.id)
 
       const data = await link()
       expect(data).toMatchObject({
+        store_id: storeA.id,
         lifecycle_state: 5,
         effective_status: "passed_with_warnings",
         eligible: true,
         reasons: [],
         latest_run: { id: r.data.run.id },
       })
+      // Eligibility is per link and store.
+      expect(await link(storeB.id)).toMatchObject({
+        eligible: false,
+        reasons: ["no_finished_run"],
+      })
+      const noStore = (await get(`/links/${good.link_id}`)).data
+      expect(noStore).toMatchObject({ store_id: null, eligible: false })
+      expect(noStore.reasons).toContain("store_required")
       expect(data.attestations).toHaveLength(4)
       expect(data.attestations.every((a: any) => a.current)).toBe(true)
       expect(data.cost_inputs).toHaveLength(6)
@@ -548,7 +618,15 @@ medusaIntegrationTestRunner({
         container,
         args: [good.link_id],
       } as any)
-      expect(r).toMatchObject({ eligible: true, transition: null })
+      // The CLI passes no store: its run is eligible for no store and never
+      // moves the state. The PROMPT-006 inputs see the store lists as other
+      // prices, so it does not pass either.
+      expect(r).toMatchObject({
+        run: { store_id: null },
+        eligible: false,
+        transition: null,
+      })
+      expect((await link()).eligible).toBe(true)
       const events = await (
         container.resolve(LIFECYCLE_MODULE) as any
       ).listEvents(good.link_id)
@@ -568,16 +646,19 @@ medusaIntegrationTestRunner({
       expect((await validate()).status).toBe(201)
     })
 
-    it("is not eligible after a price edit, and eligible again when undone", async () => {
+    it("is not eligible after a store price edit, and eligible again when undone", async () => {
       await reachState5()
+      // The general price is not a store price: it changes nothing.
       await setPrice(good.variants[0], 41.95)
+      expect((await link()).eligible).toBe(true)
+      await setStorePrice(storeA.id, [good.variants[0]], 4195)
       expect(await link()).toMatchObject({
         lifecycle_state: 5,
         eligible: false,
         reasons: ["prices_changed"],
         rerun_required: true,
       })
-      await setPrice(good.variants[0], 39.95)
+      await setStorePrice(storeA.id, [good.variants[0]], PRICE_A)
       expect((await link()).eligible).toBe(true)
     })
 
@@ -711,6 +792,167 @@ medusaIntegrationTestRunner({
         lifecycle_state: 3,
       })
       expect(await state()).toBe(3)
+    })
+
+    // ----- validation per store (section 7.2, AG-007-04) -------------------
+
+    /** Reaches state 5 through store A, then validates for store B too. */
+    async function bothStoresEligible() {
+      await reachState5()
+      const b = await validate(good.link_id, storeB.id)
+      expect(b.status).toBe(201)
+      expect(b.data).toMatchObject({
+        eligible: true,
+        transition: null,
+        run: { store_id: storeB.id },
+      })
+      return b.data.run.id as string
+    }
+
+    it("prices each store's run with its own list", async () => {
+      await bothStoresEligible()
+      const runs = (await get(`/runs?link_id=${good.link_id}`)).data.runs
+      const amounts = async (store_id: string) => {
+        const run = runs.find((x: any) => x.store_id === store_id)
+        const margin = await resultOf(run.id, "commercial.margin")
+        return margin.details.pairs.map((p: any) => [
+          p.market,
+          p.calculation.gross_price,
+        ])
+      }
+      expect(await amounts(storeA.id)).toEqual(
+        good.variants.map(() => ["nl", String(PRICE_A)])
+      )
+      expect(await amounts(storeB.id)).toEqual(
+        good.variants.map(() => ["de", String(PRICE_B)])
+      )
+      const filtered = await get(
+        `/runs?link_id=${good.link_id}&store_id=${storeB.id}`
+      )
+      expect(filtered.data.count).toBe(1)
+    })
+
+    it("expires only store B when store B's price changes", async () => {
+      const runB = await bothStoresEligible()
+      await setStorePrice(storeB.id, [good.variants[0]], PRICE_B + 100)
+      expect(await link(storeA.id)).toMatchObject({
+        eligible: true,
+        reasons: [],
+      })
+      expect(await link(storeB.id)).toMatchObject({
+        lifecycle_state: 5,
+        eligible: false,
+        reasons: ["prices_changed"],
+        rerun_required: false,
+      })
+      const r = await validationExpire({
+        container,
+        args: [good.link_id],
+      } as any)
+      expect(r).toMatchObject({
+        outcome: "expired",
+        reasons: ["prices_changed"],
+        transition: null,
+      })
+      expect((await get(`/runs/${runB}`)).data.run.effective_status).toBe(
+        "expired"
+      )
+      expect((await link(storeA.id)).eligible).toBe(true)
+      expect(await state()).toBe(5)
+    })
+
+    it("does not block on the store's own list, but on a second list for its channel", async () => {
+      await bothStoresEligible()
+      await createPriceListsWorkflow(container).run({
+        input: {
+          price_lists_data: [
+            {
+              title: "Second list on store B",
+              description: "synthetic",
+              type: "override",
+              status: "active",
+              rules: { sales_channel_id: [storeB.sales_channel_id] },
+              prices: [
+                {
+                  variant_id: good.variants[0],
+                  currency_code: "eur",
+                  amount: 20,
+                },
+              ],
+            } as any,
+          ],
+        },
+      })
+      // Store A never sees store B's lists.
+      expect((await link(storeA.id)).eligible).toBe(true)
+      expect(await link(storeB.id)).toMatchObject({
+        eligible: false,
+        reasons: ["prices_changed"],
+      })
+      const r = await validate(good.link_id, storeB.id)
+      expect(r.data).toMatchObject({ eligible: false, transition: null })
+      expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
+        status: "blocked",
+      })
+      expect(await state()).toBe(5)
+    })
+
+    it("blocks a quantity tier on the store's channel", async () => {
+      await reachState5()
+      await createPriceListsWorkflow(container).run({
+        input: {
+          price_lists_data: [
+            {
+              title: "Tier on store A",
+              description: "synthetic",
+              type: "override",
+              status: "active",
+              rules: { sales_channel_id: [storeA.sales_channel_id] },
+              prices: [
+                {
+                  variant_id: good.variants[0],
+                  currency_code: "eur",
+                  amount: 30,
+                  min_quantity: 3,
+                },
+              ],
+            } as any,
+          ],
+        },
+      })
+      const r = await validate()
+      expect(r.data).toMatchObject({
+        eligible: false,
+        transition: { from: 5, to: 3 },
+      })
+      expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
+        status: "blocked",
+      })
+    })
+
+    it("fails a margin below 20 % in one store only", async () => {
+      await reachState5()
+      await setStorePrice(storeB.id, good.variants, 1000)
+      const r = await validate(good.link_id, storeB.id)
+      expect(r.data).toMatchObject({
+        eligible: false,
+        transition: null,
+        run: { status: "failed" },
+      })
+      expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
+        status: "failed",
+      })
+      expect((await link(storeA.id)).eligible).toBe(true)
+      expect(await state()).toBe(5)
+    })
+
+    it("refuses a store that fails its setup check, and writes nothing", async () => {
+      await container
+        .resolve(Modules.SALES_CHANNEL)
+        .updateSalesChannels(storeB.sales_channel_id, { is_disabled: true })
+      const r = await validate(good.link_id, storeB.id)
+      expect([r.status, r.data.code]).toEqual([409, "store_misconfigured"])
+      expect((await get(`/runs?link_id=${good.link_id}`)).data.count).toBe(0)
     })
   },
 })
