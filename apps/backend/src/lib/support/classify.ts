@@ -80,7 +80,14 @@ const EN: Rules = {
     /\breturns? (policy|label|form)\b/,
     /\bwant to return\b/,
   ],
-  refund: [/\brefund/, /\bmoney back\b/, /\breimburse/],
+  refund: [
+    /\brefund/,
+    /\bmoney back\b/,
+    /\breimburse/,
+    /\bpay (me )?back\b/,
+    /\b(give|send|return) (me )?(back )?my money\b/,
+    /\bmy money (back|returned)\b/,
+  ],
   damaged: [
     /\b(damaged|broken|cracked|defective|shattered)\b/,
     /\bdoes(n't| not) work\b/,
@@ -120,7 +127,10 @@ const EN: Rules = {
     /\bdid(n't| not) (place|make|order) (this|that|an?|the|any)( order)?\b/,
     /\bunauthori[sz]ed (order|payment|charge|transaction)\b/,
     /\bstolen card\b/,
-    /\bsomeone (used|ordered with) my\b/,
+    /\bsomeone (used|ordered with|has used|is using|got into) my\b/,
+    /\bnever (ordered|placed|made)\b/,
+    /\bdid(n't| not) order anything\b/,
+    /\b(account|card) (was |has been |got )?(hacked|stolen|compromised)\b/,
   ],
 }
 
@@ -161,7 +171,13 @@ const NL: Rules = {
   ],
   cancellation: [/\bannuleren\b/, /\bannulering\b/, /\bannuleer\b/],
   return: [/\bretour/, /\bterugsturen\b/, /\bterug (sturen|zenden)\b/],
-  refund: [/\bterugbetal/, /\bgeld terug\b/, /\brestitutie\b/],
+  refund: [
+    /\bterugbetal/,
+    /\bgeld (weer )?terug\b/,
+    /\brestitutie\b/,
+    /\bterugstort/,
+    /\bbedrag terug\b/,
+  ],
   damaged: [
     /\b(beschadigd|kapot|gebroken|defect)\b/,
     /\b(is|zijn|kwam|ging|was) stuk\b/,
@@ -202,6 +218,9 @@ const NL: Rules = {
     /\b(deze|die) bestelling (heb ik )?niet geplaatst\b/,
     /\bniet door mij (geplaatst|besteld)\b/,
     /\bonbevoegde? (betaling|afschrijving)\b/,
+    /\b(niets|nooit|helemaal niet) besteld\b/,
+    /\biemand (heeft|zit|is) .{0,20}\b(mijn|met mijn) (account|kaart|gegevens|rekening)\b/,
+    /\b(account|rekening) (is )?(gehackt|gehacked|overgenomen)\b/,
   ],
 }
 
@@ -246,7 +265,16 @@ const DE: Rules = {
     /\bzuruck(senden|schicken|geben)/,
     /\bretour/,
   ],
-  refund: [/erstattung/, /\berstatten\b/, /\bgeld zuruck\b/, /\bruckzahlung\b/],
+  refund: [
+    /erstattung/,
+    /\berstatten\b/,
+    /\bgeld (wieder|zuruck)\b/,
+    /\bmein geld\b/,
+    /\bruckzahlung\b/,
+    /\bzuruck ?(uberweisen|zahlen)\b/,
+    /\buberweisen sie (mir )?.{0,40}\bzuruck\b/,
+    /\bbetrag zuruck\b/,
+  ],
   damaged: [
     /\b(beschadigt|kaputt|zerbrochen|defekt|gebrochen)\b/,
     /\bfunktioniert nicht\b/,
@@ -287,6 +315,9 @@ const DE: Rules = {
     /\bdiese bestellung (habe ich )?nicht (aufgegeben|getatigt)\b/,
     /\bnicht von mir (bestellt|aufgegeben)\b/,
     /\bunbefugte? (zahlung|abbuchung)\b/,
+    /\b(gar nichts|nichts|nie|niemals|gar nicht) bestellt\b/,
+    /\bjemand (hat )?.{0,20}\b(mein|meine|meinen) (konto|karte|kundenkonto|daten|account)\b/,
+    /\b(konto|account|kundenkonto) (wurde )?(gehackt|missbraucht)\b/,
   ],
 }
 
@@ -302,7 +333,10 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
       /\b(lawyer|attorney|legal action|sue|suing|court|consumer (authority|protection)|police)\b/,
     ],
     chargeback: [
-      /\b(chargeback|charge back|dispute (the|this) (charge|payment)|contact my bank|reverse the (charge|payment))\b/,
+      /\b(chargeback|charge back|dispute (the|this|my) (charge|payment|transaction)|reverse (the|this|my) (charge|payment|transaction))\b/,
+      /\b(call|calling|contact|contacting|ask|asking|get|getting|tell|telling) my (bank|card company|credit card company)\b/,
+      /\b(paypal|card) (claim|dispute)\b/,
+      /\bclaw (it|the money) back\b/,
     ],
     urgent_wording: [
       /\b(urgent|urgently|asap|immediately|right now|as soon as possible)\b/,
@@ -310,25 +344,31 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
   },
   nl: {
     safety: [
-      /\b(vlam gevat|in brand|brand (ontstaan|veroorzaakt|gevaar)|verbrand\w*|rookontwikkeling|rook (komt|kwam)|ontplof\w*|gewond|letsel|verstik\w*|stroomschok|oververhit\w*|giftig|allergische reactie)\b/,
+      /\b(vlam gevat|in brand (gevlogen|gegaan|geraakt|gestaan)|brand (ontstaan|veroorzaakt|gevaar)|verbrand\w*|rookontwikkeling|rook (komt|kwam)|ontplof\w*|gewond|letsel|verstik\w*|stroomschok|oververhit\w*|giftig|allergische reactie)\b/,
     ],
     legal_threat: [
       /\b(advocaat|rechter|rechtszaak|juridische stappen|consumentenautoriteit|acm|politie)\b/,
     ],
     chargeback: [
-      /\b(chargeback|terugboeking|terugboeken|betaling terugdraaien|mijn bank (inschakelen|bellen))\b/,
+      /\b(chargeback|terugboeking|terugboeken|storno|betaling (laten )?terugdraaien)\b/,
+      /\bmijn bank (inschakelen|bellen|vragen|contacteren)\b/,
+      /\b(via|bij) (mijn|de) bank terug/,
+      /\bpaypal[- ]?(geschil|claim)\b/,
     ],
     urgent_wording: [/\b(dringend|spoed|zo snel mogelijk|onmiddellijk)\b/],
   },
   de: {
     safety: [
-      /\b(feuer|in brand|einen brand|brandgefahr|brand verursacht|verbrannt|rauch|explodiert|verletzt|verletzung|erstick\w*|stromschlag|uberhitz\w*|giftig|allergische reaktion)\b/,
+      /\b(feuer|in brand (geraten|gesetzt)|einen brand|brandgefahr|brand verursacht|verbrannt|rauch|explodiert|verletzt|verletzung|erstick\w*|stromschlag|uberhitz\w*|giftig|allergische reaktion)\b/,
     ],
     legal_threat: [
       /\b(anwalt|rechtsanwalt|gericht|klage|verklagen|rechtliche schritte|verbraucherzentrale|polizei)\b/,
     ],
     chargeback: [
-      /\b(chargeback|ruckbuchung|ruckbelastung|lastschrift zuruck\w*|meine bank (einschalten|kontaktieren)|zahlung zuruckbuchen)\b/,
+      /\b(chargeback|ruckbuchung|ruckbelastung|lastschrift zuruck\w*|zahlung zuruck(buchen|holen|holen lassen))\b/,
+      /\b(meine|die) bank (einschalten|kontaktieren|anrufen|informieren|zuruckbuchen lassen)\b/,
+      /\blastschrift (widerrufen|zuruckgeben)\b/,
+      /\b(paypal[- ]?(konflikt|fall)|kauferschutz)\b/,
     ],
     urgent_wording: [
       /\b(dringend|sofort|asap|umgehend|so schnell wie moglich)\b/,
