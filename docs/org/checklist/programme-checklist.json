@@ -1,7 +1,7 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:12:18Z",
+  "updated_at": "2026-12-11T16:14:24Z",
   "last_reconciliation": null,
   "requirements": [
     {
@@ -1126,9 +1126,9 @@
         "RST-D01"
       ],
       "agent": "AG-RST-01",
-      "status": "AWAITING VERIFICATION",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
-      "evidence": "Re-review: 0 rounding mismatches over 4,504,500 pairs vs page formula; 130 tests OK",
+      "evidence": "Merged in PR 89 (0a1e6cb); tooling-tests green on 6bb7b0f; re-review 0 rounding mismatches",
       "files": [
         "scripts/org/checklist_progress.py"
       ],
@@ -1136,7 +1136,9 @@
         "fe2573a",
         "33c0034"
       ],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "python3 -m unittest discover -s scripts/tests: 130 OK (CEO rerun on 1b7dd6b, also on Python 3.11)",
       "reviewer": "AG-RST-03 (opus)",
       "blocker": "",
@@ -1162,9 +1164,16 @@
           "to": "AWAITING VERIFICATION",
           "by": "CEO",
           "note": "review done; CI pending"
+        },
+        {
+          "at": "2026-12-11T16:14:24Z",
+          "from": "AWAITING VERIFICATION",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "CI green and merged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:14:24Z"
     },
     {
       "id": "RST-D04",
@@ -1326,9 +1335,9 @@
         "RST-D01"
       ],
       "agent": "AG-RST-02",
-      "status": "AWAITING VERIFICATION",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
-      "evidence": "Re-review: all validator findings fixed; CI step added",
+      "evidence": "Merged in PR 89 (0a1e6cb); CI step 'Validate programme checklists' green on 6bb7b0f",
       "files": [
         "scripts/org/checklist_validate.py"
       ],
@@ -1337,7 +1346,9 @@
         "afc5e07",
         "2cce2d7"
       ],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "python3 scripts/org/checklist_validate.py: ok (48 requirements)",
       "reviewer": "AG-RST-03 (opus)",
       "blocker": "",
@@ -1363,9 +1374,16 @@
           "to": "AWAITING VERIFICATION",
           "by": "CEO",
           "note": "review done; CI pending"
+        },
+        {
+          "at": "2026-12-11T16:14:24Z",
+          "from": "AWAITING VERIFICATION",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "CI green and merged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:14:24Z"
     },
     {
       "id": "RST-E01",
@@ -1453,7 +1471,7 @@
         "RST-E02"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "CEO reran the suite on integrated heads 1b7dd6b and 2cce2d7: 130 tests OK on Python 3.13 and 3.11; CI run 48821385199 green on 4e2239f",
       "files": [],
@@ -1462,7 +1480,7 @@
       ],
       "prs": [],
       "tests": "python3 -m unittest discover -s scripts/tests",
-      "reviewer": "",
+      "reviewer": "AG-RST-03 (opus) reran 130 tests; CI",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1486,9 +1504,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "CI green"
+        },
+        {
+          "at": "2026-12-11T16:14:24Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "CI green on merged head"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:14:24Z"
     },
     {
       "id": "RST-E04",
@@ -1593,14 +1618,14 @@
         "RST-E04"
       ],
       "agent": "CEO",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
       "evidence": "CEO read both diffs, reran 130 tests on 3.11 and 3.13, ran both tools on the real file; accepted head for PR",
       "files": [],
       "commits": [],
       "prs": [],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-03, AG-RST-06",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1617,9 +1642,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": ""
+        },
+        {
+          "at": "2026-12-11T16:14:24Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "accepted head merged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:14:24Z"
     },
     {
       "id": "RST-E07",
@@ -1631,16 +1663,18 @@
         "RST-E06"
       ],
       "agent": "CEO",
-      "status": "IN PROGRESS",
+      "status": "VERIFIED",
       "evidence_class": "independently-reproduced",
-      "evidence": "PR 89 open; CI green on 4e2239f (run 48821385199); docs review AG-RST-06 (sonnet) ACCEPT WITH FIXES, fixes applied; CI rerun on new head pending",
+      "evidence": "PR 89 merged as 0a1e6cb (merge commit) at head 6bb7b0f with CI run 48822287764 green on that exact head; reviews AG-RST-03 (code) and AG-RST-06 (docs) done; merge reported to owner",
       "files": [],
-      "commits": [],
+      "commits": [
+        "0a1e6cb"
+      ],
       "prs": [
         "89"
       ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "AG-RST-03 (opus), AG-RST-06 (sonnet)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -1657,9 +1691,16 @@
           "to": "IN PROGRESS",
           "by": "CEO",
           "note": "PR opened"
+        },
+        {
+          "at": "2026-12-11T16:14:24Z",
+          "from": "IN PROGRESS",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "merged under D-019"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:14:24Z"
     },
     {
       "id": "RST-E08",
@@ -1671,9 +1712,9 @@
         "RST-E07"
       ],
       "agent": "CEO",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "IMPLEMENTED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "Rows D03, D08, E01-E07 updated with commits, CI run ids and reviewers in the page database and JSON",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1688,9 +1729,16 @@
           "to": "NOT STARTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:14:24Z",
+          "from": "NOT STARTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": ""
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:14:24Z"
     },
     {
       "id": "RST-F01",
