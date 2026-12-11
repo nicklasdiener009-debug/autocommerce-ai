@@ -10,7 +10,7 @@ import {
   runValidation,
   validationLockKey,
 } from "../run"
-import { FakeWorld, attested } from "./fakes"
+import { FakeWorld, attested, translate } from "./fakes"
 
 const LINK = "splink_1"
 const ACTOR = { actor_type: "admin" as const, actor_id: "user_1" }
@@ -294,7 +294,7 @@ describe("runValidation", () => {
     it("marks attestations for older content", async () => {
       w.raw!.attestations = attested(w.raw!, ["safety"])
       expect((await read()).attestations[0].current).toBe(true)
-      w.raw!.nl!.title = "Andere mok"
+      translate(w.raw!, "nl-NL", "prod_1", { title: "Andere mok" })
       expect((await read()).attestations[0].current).toBe(false)
     })
     it("answers 404 for an unknown link", async () => {

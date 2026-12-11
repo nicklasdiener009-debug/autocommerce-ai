@@ -8,7 +8,7 @@ import {
 } from "../hash"
 import { buildInputs } from "../inputs"
 import type { RawValidation } from "../ports"
-import { attested, price, validRaw } from "./fakes"
+import { attested, price, translate, validRaw } from "./fakes"
 
 const FIXED = attested(validRaw())
 /** Attestations stay the same rows while the content around them changes. */
@@ -75,7 +75,13 @@ describe("decisions per content version", () => {
 
 describe("hashes", () => {
   it("do not depend on row order", () => {
+    const translateAll = (r: RawValidation) => {
+      translate(r, "nl-NL", "optval_1", { value: "Blauw" })
+      translate(r, "nl-NL", "optval_2", { value: "Wit" })
+    }
+    const before = build(translateAll)
     const i = build((r) => {
+      translateAll(r)
       const p = r.product!
       p.variants.reverse()
       p.image_urls.reverse()
@@ -90,22 +96,57 @@ describe("hashes", () => {
         "shipping_options",
         "cost_inputs",
         "attestations",
+        "translations",
       ] as const)
         r[k] = [...r[k]].reverse() as never
     })
-    expect(hashes(i)).toEqual({ catalogue: false, price: false, input: false })
+    expect(i.catalogue_hash).toBe(before.catalogue_hash)
+    expect(i.price_hash).toBe(before.price_hash)
+    expect(inputHash(i)).toBe(inputHash(before))
   })
 
   it.each<[string, (r: RawValidation) => void]>([
     ["German title", (r) => (r.product!.title = "Andere Tasse")],
     ["German description", (r) => (r.product!.description = "Neu.")],
-    ["Dutch title", (r) => (r.nl!.title = "Andere mok")],
-    ["Dutch description", (r) => (r.nl!.description = "Nieuw.")],
-    ["missing translation", (r) => (r.nl = null)],
+    [
+      "Dutch title",
+      (r) => translate(r, "nl-NL", "prod_1", { title: "Andere mok" }),
+    ],
+    [
+      "Dutch description",
+      (r) => translate(r, "nl-NL", "prod_1", { description: "Nieuw." }),
+    ],
+    ["missing translation", (r) => (r.translations = [])],
+    [
+      "German translation row",
+      (r) => translate(r, "de-DE", "prod_1", { title: "Andere Tasse" }),
+    ],
+    ["subtitle", (r) => (r.product!.subtitle = "Neu")],
+    [
+      "Dutch subtitle",
+      (r) => translate(r, "nl-NL", "prod_1", { subtitle: "Nieuw" }),
+    ],
+    [
+      "Dutch option title",
+      (r) => translate(r, "nl-NL", "opt_1", { title: "Kleur" }),
+    ],
+    [
+      "Dutch option value",
+      (r) => translate(r, "nl-NL", "optval_1", { value: "Blauw" }),
+    ],
+    ["variant title", (r) => (r.product!.variants[0].title = "Dunkelblau")],
+    [
+      "Dutch variant title",
+      (r) => translate(r, "nl-NL", "variant_1", { title: "Blauw" }),
+    ],
     ["image", (r) => r.product!.image_urls.push("/demo/socks.svg")],
     ["thumbnail", (r) => (r.product!.thumbnail = "/demo/poster.svg")],
     ["option title", (r) => (r.product!.options[0].title = "Color")],
-    ["option value", (r) => r.product!.options[0].values.push("Rot")],
+    [
+      "option value",
+      (r) =>
+        r.product!.options[0].values.push({ id: "optval_3", value: "Rot" }),
+    ],
     [
       "variant option value",
       (r) => (r.product!.variants[0].options.Farbe = "Rot"),
@@ -117,6 +158,30 @@ describe("hashes", () => {
       catalogue: true,
       price: false,
       input: true,
+    })
+  })
+
+  it.each<[string, (r: RawValidation) => void]>([
+    [
+      "base text behind a German row",
+      (r) => {
+        translate(r, "de-DE", "prod_1", { title: "Blaue Tasse" })
+        r.product!.title = "Nicht sichtbar"
+      },
+    ],
+    [
+      "blank translation",
+      (r) => translate(r, "nl-NL", "prod_1", { subtitle: " " }),
+    ],
+    [
+      "row in another locale",
+      (r) => translate(r, "fr-FR", "prod_1", { title: "Tasse" }),
+    ],
+  ])("%s changes nothing, because no customer sees it", (_n, change) => {
+    expect(hashes(build(change))).toEqual({
+      catalogue: false,
+      price: false,
+      input: false,
     })
   })
 

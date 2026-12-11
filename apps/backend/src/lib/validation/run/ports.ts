@@ -32,20 +32,33 @@ export type RawPrice = {
 
 export type RawProduct = {
   id: string
-  /** Base text, which is de-DE. */
+  /** Base text: what a customer reads where no translation applies. */
   title: string | null
+  subtitle: string | null
   description: string | null
   thumbnail: string | null
   image_urls: string[]
   category_ids: string[]
-  options: { title: string; values: string[] }[]
+  options: {
+    id: string
+    title: string
+    values: { id: string; value: string }[]
+  }[]
   variants: {
     id: string
+    title: string | null
     sku: string | null
     manage_inventory: boolean
     options: Record<string, string>
     prices: RawPrice[]
   }[]
+}
+
+/** A stored translation of the product, a variant, an option or its value. */
+export type RawTranslation = {
+  reference_id: string
+  locale_code: string
+  translations: Record<string, unknown> | null
 }
 
 export type RawShippingOption = {
@@ -90,8 +103,8 @@ export type RawValidation = {
   pending_cost_alert_ids: string[]
   /** Null when the Medusa product does not exist (any more). */
   product: RawProduct | null
-  /** The nl-NL product translation row, null when there is none. */
-  nl: { title: string | null; description: string | null } | null
+  /** The de-DE and nl-NL rows of the product and its parts. */
+  translations: RawTranslation[]
   regions: { id: string; currency_code: string; countries: string[] }[]
   price_preferences: {
     attribute: string

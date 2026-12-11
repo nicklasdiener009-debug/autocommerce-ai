@@ -1,8 +1,14 @@
 import { evaluate } from "../run"
 import { buildInputs, imageUrls } from "../inputs"
-import { defaultImageChecker } from "../medusa"
 import type { RawPrice, RawValidation } from "../ports"
-import { attested, price, regionPrice, validRaw } from "./fakes"
+import {
+  attested,
+  fakeImageChecker,
+  price,
+  regionPrice,
+  translate,
+  validRaw,
+} from "./fakes"
 
 const build = (patch: Partial<RawValidation> = {}) =>
   buildInputs(validRaw(patch), [])
@@ -19,7 +25,7 @@ const withPrices = (prices: RawPrice[], patch: Partial<RawValidation> = {}) => {
 describe("buildInputs", () => {
   it("builds inputs of a sound product that pass with warnings only", async () => {
     const raw = validRaw()
-    const images = await defaultImageChecker(imageUrls(raw))
+    const images = await fakeImageChecker(imageUrls(raw))
     expect(evaluate(buildInputs(raw, images)).status).toBe(
       "passed_with_warnings"
     )
@@ -110,13 +116,49 @@ describe("buildInputs", () => {
     })
   })
 
-  it("keeps a missing translation null, never the German text", () => {
-    const { content } = build({ nl: null })
-    expect(content["nl-NL"]).toBeNull()
-    expect(content["de-DE"]!.title).toBe("Blaue Tasse")
-    expect(
-      build({ nl: { title: "Mok", description: null } }).content["nl-NL"]
-    ).toEqual({ title: "Mok", description: null })
+  describe("text as the Store API shows it", () => {
+    const content = (change: (raw: RawValidation) => void) => {
+      const raw = validRaw()
+      change(raw)
+      return buildInputs(raw, []).content
+    }
+    const base = {
+      title: "Blaue Tasse",
+      description: "Eine blaue Tasse aus Keramik mit 300 ml Inhalt.",
+    }
+    it("lets a German row override the base text per field", () => {
+      expect(
+        content((r) => translate(r, "de-DE", "prod_1", { title: "Becher" }))[
+          "de-DE"
+        ]
+      ).toEqual({ ...base, title: "Becher" })
+    })
+    it.each([
+      ["blank", "  "],
+      ["null", null],
+      ["not text", 5],
+    ])("ignores a German value that is %s", (_, title) => {
+      expect(
+        content((r) => translate(r, "de-DE", "prod_1", { title }))["de-DE"]
+      ).toEqual(base)
+    })
+    it("never fills an empty base field from a row, as Medusa does not", () => {
+      const c = content((r) => {
+        r.product!.description = null
+        translate(r, "de-DE", "prod_1", { description: "Text" })
+      })
+      expect(c["de-DE"]!.description).toBeNull()
+      expect(c["nl-NL"]!.description).toBeNull()
+    })
+    it("keeps missing Dutch text missing where customers would read German", () => {
+      expect(content((r) => (r.translations = []))["nl-NL"]).toBeNull()
+      for (const description of [null, "", " "])
+        expect(
+          content((r) => translate(r, "nl-NL", "prod_1", { description }))[
+            "nl-NL"
+          ]
+        ).toEqual({ title: "Blauwe mok", description: null })
+    })
   })
 
   it("leaves a variant without an offer unknown", () => {
@@ -147,7 +189,10 @@ describe("buildInputs", () => {
   })
 
   it("is never eligible without a supplier or a product", () => {
-    for (const patch of [{ supplier: null }, { product: null, nl: null }])
+    for (const patch of [
+      { supplier: null },
+      { product: null, translations: [] },
+    ])
       expect(["blocked", "failed"]).toContain(evaluate(build(patch)).status)
   })
 
@@ -193,20 +238,5 @@ describe("buildInputs", () => {
     expect(attested(raw)[0].catalogue_hash).toBe(
       buildInputs(raw, []).catalogue_hash
     )
-  })
-})
-
-describe("defaultImageChecker", () => {
-  it("knows local demo images only", async () => {
-    const facts = await defaultImageChecker([
-      "/demo/mug.svg",
-      "/demo/../x.svg",
-      "https://img.example.test/a.jpg",
-    ])
-    expect(facts.map((f) => [f.kind, f.outcome])).toEqual([
-      ["local_demo", "ok"],
-      ["remote", "not_checked"],
-      ["remote", "not_checked"],
-    ])
   })
 })

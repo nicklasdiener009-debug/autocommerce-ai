@@ -8,10 +8,16 @@ import { DEFAULT_PRICE_ALERT_THRESHOLD_BP } from "../../supplier/sync/ports"
 import {
   MARKETS,
   type ImageFact,
+  type Locale,
   type Market,
   type ValidationInputs,
 } from "../types"
-import { catalogueHash, priceHash, type CatalogueView } from "./hash"
+import {
+  catalogueHash,
+  priceHash,
+  type CatalogueView,
+  type OtherTexts,
+} from "./hash"
 import type { RawPrice, RawShippingOption, RawValidation } from "./ports"
 
 /**
@@ -31,22 +37,96 @@ export const imageUrls = (raw: RawValidation): string[] => [
   ),
 ]
 
-export const catalogueView = (raw: RawValidation): CatalogueView => ({
-  content: {
-    "de-DE": raw.product && {
-      title: raw.product.title,
-      description: raw.product.description,
+/**
+ * The translated text of a field, or null when the Store API shows the base
+ * text. Same rule as Medusa 2.23.0 `applyTranslations` (@medusajs/utils): a
+ * row replaces a field only with a value of the same type that is not blank,
+ * so it never fills a base field that is null.
+ */
+function translated(
+  raw: RawValidation,
+  locale: Locale,
+  id: string,
+  field: string,
+  base: string | null
+): string | null {
+  const row = raw.translations.find(
+    (t) => t.reference_id === id && t.locale_code === locale
+  )
+  const value = row?.translations?.[field]
+  return typeof base === "string" &&
+    typeof value === "string" &&
+    value.trim() !== ""
+    ? value
+    : null
+}
+
+/**
+ * Title and description per locale. The base text is German: it counts for
+ * de-DE, but a Dutch customer reading it means the Dutch text is missing.
+ */
+function contentOf(raw: RawValidation): ValidationInputs["content"] {
+  const p = raw.product
+  if (!p) return { "de-DE": null, "nl-NL": null }
+  const text = (locale: Locale, field: "title" | "description") =>
+    translated(raw, locale, p.id, field, p[field])
+  const hasDutchRow = raw.translations.some(
+    (t) => t.reference_id === p.id && t.locale_code === "nl-NL"
+  )
+  return {
+    "de-DE": {
+      title: text("de-DE", "title") ?? p.title,
+      description: text("de-DE", "description") ?? p.description,
     },
-    "nl-NL": raw.nl && { title: raw.nl.title, description: raw.nl.description },
-  },
+    "nl-NL": hasDutchRow
+      ? {
+          title: text("nl-NL", "title"),
+          description: text("nl-NL", "description"),
+        }
+      : null,
+  }
+}
+
+/** As a customer reads them, the base text included where nothing is translated. */
+function otherTexts(raw: RawValidation, locale: Locale): OtherTexts {
+  const p = raw.product
+  if (!p) return { subtitle: null, options: [], variants: [] }
+  const shown = <T extends string | null>(
+    id: string,
+    field: string,
+    base: T
+  ): T | string => translated(raw, locale, id, field, base) ?? base
+  return {
+    subtitle: shown(p.id, "subtitle", p.subtitle),
+    options: p.options.map((o) => ({
+      id: o.id,
+      title: shown(o.id, "title", o.title),
+      values: o.values.map((v) => shown(v.id, "value", v.value)),
+    })),
+    variants: p.variants.map((v) => ({
+      id: v.id,
+      title: shown(v.id, "title", v.title),
+    })),
+  }
+}
+
+export const catalogueView = (raw: RawValidation): CatalogueView => ({
+  content: contentOf(raw),
   image_urls: imageUrls(raw),
-  options: raw.product?.options ?? [],
+  options: (raw.product?.options ?? []).map((o) => ({
+    title: o.title,
+    values: o.values.map((v) => v.value),
+  })),
   variants: (raw.product?.variants ?? []).map((v) => ({
     id: v.id,
     sku: v.sku,
     options: v.options,
   })),
   category_ids: raw.product?.category_ids ?? [],
+  other_texts: {
+    "de-DE": otherTexts(raw, "de-DE"),
+    "nl-NL": otherTexts(raw, "nl-NL"),
+  },
 })
 
 /** The lowest amount, as Medusa picks between equal candidates; null when one is unreadable. */

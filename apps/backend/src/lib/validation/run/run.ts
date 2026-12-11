@@ -31,7 +31,7 @@ import {
   type DependencyChange,
 } from "./dependencies"
 import { currentAttestations, inputHash } from "./hash"
-import { buildInputs, imageUrls } from "./inputs"
+import { buildInputs, catalogueView, imageUrls } from "./inputs"
 import type { RawValidation, ValidationDeps } from "./ports"
 
 /**
@@ -298,6 +298,7 @@ export async function readEligibility(deps: ValidationDeps, link_id: string) {
       image_urls: imageUrls(raw),
       variants: inputs.variants,
       category_ids: inputs.category_ids,
+      other_texts: catalogueView(raw).other_texts,
     },
     attestations: raw.attestations.map((a) => ({
       ...a,

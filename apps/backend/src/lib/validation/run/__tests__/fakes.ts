@@ -15,14 +15,38 @@ import {
 import type { AttestationKind, CheckResult } from "../../types"
 import { buildInputs } from "../inputs"
 import type {
+  ImageChecker,
   RawPrice,
   RawValidation,
   ValidationDeps,
   ValidationStore,
 } from "../ports"
-import { defaultImageChecker } from "../medusa"
+import { notChecked } from "../run"
 
 /** In-memory stand-ins for the validation ports (unit tests only). */
+
+/** Knows local demo images only and never opens a connection. */
+export const fakeImageChecker: ImageChecker = async (urls) =>
+  urls.map((url) =>
+    /^\/demo\/[A-Za-z0-9._-]+\.svg$/.test(url)
+      ? { ...notChecked(url), kind: "local_demo", outcome: "ok", format: "svg" }
+      : notChecked(url)
+  )
+
+/** Sets fields of a translation row, or adds the row. */
+export function translate(
+  raw: RawValidation,
+  locale_code: string,
+  reference_id: string,
+  fields: Record<string, unknown>
+) {
+  const row = raw.translations.find(
+    (t) => t.reference_id === reference_id && t.locale_code === locale_code
+  )
+  if (row) row.translations = { ...row.translations, ...fields }
+  else
+    raw.translations.push({ reference_id, locale_code, translations: fields })
+}
 
 export const NOW = new Date("2026-12-11T12:00:00.000Z")
 export const RECENT = new Date("2026-12-11T11:00:00.000Z")
@@ -125,14 +149,25 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
     product: {
       id: "prod_1",
       title: "Blaue Tasse",
+      subtitle: "Für jeden Tag",
       description: "Eine blaue Tasse aus Keramik mit 300 ml Inhalt.",
       thumbnail: "/demo/mug.svg",
       image_urls: ["/demo/mug.svg", "/demo/cap.svg"],
       category_ids: ["pcat_1", "pcat_2"],
-      options: [{ title: "Farbe", values: ["Blau", "Weiß"] }],
+      options: [
+        {
+          id: "opt_1",
+          title: "Farbe",
+          values: [
+            { id: "optval_1", value: "Blau" },
+            { id: "optval_2", value: "Weiß" },
+          ],
+        },
+      ],
       variants: [
         {
           id: "variant_1",
+          title: "Blau",
           sku: "SYN-MUG-1",
           manage_inventory: true,
           options: { Farbe: "Blau" },
@@ -140,6 +175,7 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
         },
         {
           id: "variant_2",
+          title: "Weiß",
           sku: "SYN-MUG-2",
           manage_inventory: true,
           options: { Farbe: "Weiß" },
@@ -147,10 +183,16 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
         },
       ],
     },
-    nl: {
-      title: "Blauwe mok",
-      description: "Een blauwe mok van keramiek met 300 ml inhoud.",
-    },
+    translations: [
+      {
+        reference_id: "prod_1",
+        locale_code: "nl-NL",
+        translations: {
+          title: "Blauwe mok",
+          description: "Een blauwe mok van keramiek met 300 ml inhoud.",
+        },
+      },
+    ],
     regions: [
       { id: "reg_nl", currency_code: "eur", countries: ["nl"] },
       { id: "reg_de", currency_code: "eur", countries: ["de"] },
@@ -306,6 +348,6 @@ export class FakeWorld {
       },
     },
     lock: this.lock,
-    checkImages: defaultImageChecker,
+    checkImages: fakeImageChecker,
   }
 }

@@ -1,6 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { LOCAL_IMAGE } from "../../../modules/catalogue-import/lib/schema"
 import { parseImageHosts } from "../../../modules/catalogue-import/lib/validate"
 import { PRODUCT_RESEARCH_MODULE } from "../../../modules/product-research"
 import {
@@ -18,8 +17,9 @@ import {
 import { RESEARCH_V1 } from "../../research/rules"
 import { medusaLock } from "../../supplier/orchestrator/lock"
 import { linkView } from "../../supplier/orchestrator/wiring"
+import { createImageChecker } from "../images"
+import { LOCALES } from "../types"
 import type {
-  ImageChecker,
   RawPrice,
   RawProduct,
   RawShippingOption,
@@ -27,7 +27,6 @@ import type {
   ValidationDeps,
   ValidationSource,
 } from "./ports"
-import { notChecked } from "./run"
 
 /**
  * Wiring of the validation ports to the real modules. The source only reads;
@@ -56,15 +55,18 @@ const priceOf = (p: any): RawPrice => ({
 const PRODUCT_FIELDS = [
   "id",
   "title",
+  "subtitle",
   "description",
   "thumbnail",
   "images.url",
   "categories.id",
   "options.id",
   "options.title",
+  "options.values.id",
   "options.values.value",
   "shipping_profile.id",
   "variants.id",
+  "variants.title",
   "variants.sku",
   "variants.manage_inventory",
   "variants.options.value",
@@ -87,16 +89,19 @@ function productOf(p: any): RawProduct {
   return {
     id: p.id,
     title: p.title ?? null,
+    subtitle: p.subtitle ?? null,
     description: p.description ?? null,
     thumbnail: p.thumbnail ?? null,
     image_urls: (p.images ?? []).map((i: any) => i.url),
     category_ids: (p.categories ?? []).map((c: any) => c.id),
     options: (p.options ?? []).map((o: any) => ({
+      id: o.id,
       title: o.title,
-      values: (o.values ?? []).map((v: any) => v.value),
+      values: (o.values ?? []).map((v: any) => ({ id: v.id, value: v.value })),
     })),
     variants: (p.variants ?? []).map((v: any) => ({
       id: v.id,
+      title: v.title ?? null,
       sku: v.sku ?? null,
       manage_inventory: v.manage_inventory === true,
       options: Object.fromEntries(
@@ -109,6 +114,13 @@ function productOf(p: any): RawProduct {
     })),
   }
 }
+
+/** Everything a translation row can belong to. */
+const translatedIds = (p: RawProduct): string[] => [
+  p.id,
+  ...p.variants.map((v) => v.id),
+  ...p.options.flatMap((o) => [o.id, ...o.values.map((v) => v.id)]),
+]
 
 export function containerValidationSource(
   container: MedusaContainer
@@ -227,7 +239,7 @@ export function containerValidationSource(
       const { variants } = linkView(link)
 
       const query = r(ContainerRegistrationKeys.QUERY)
-      const product = link.product_id
+      const row = link.product_id
         ? (
             await query.graph({
               entity: "product",
@@ -236,6 +248,7 @@ export function containerValidationSource(
             })
           ).data[0]
         : undefined
+      const product = row ? productOf(row) : null
       const validation = r(
         PRODUCT_VALIDATION_MODULE
       ) as ProductValidationModuleService
@@ -261,11 +274,10 @@ export function containerValidationSource(
         product
           ? r(Modules.TRANSLATION).listTranslations(
               {
-                reference: "product",
-                reference_id: product.id,
-                locale_code: "nl-NL",
+                reference_id: translatedIds(product),
+                locale_code: [...LOCALES],
               },
-              { take: 1 }
+              ALL
             )
           : [],
         r(Modules.REGION).listRegions({}, { ...ALL, relations: ["countries"] }),
@@ -273,11 +285,10 @@ export function containerValidationSource(
           { attribute: ["currency_code", "region_id"] },
           ALL
         ),
-        shippingOptions(product?.shipping_profile?.id),
+        shippingOptions((row as any)?.shipping_profile?.id),
         validation.latestCostInputs(link_id),
         validation.latestAttestations(link_id),
       ])
-      const nl = translations[0]?.translations
       return {
         now,
         link,
@@ -295,10 +306,12 @@ export function containerValidationSource(
         score,
         open_match_ids,
         pending_cost_alert_ids,
-        product: product ? productOf(product) : null,
-        nl: translations[0]
-          ? { title: nl?.title ?? null, description: nl?.description ?? null }
-          : null,
+        product,
+        translations: translations.map((t: any) => ({
+          reference_id: t.reference_id,
+          locale_code: t.locale_code,
+          translations: t.translations ?? null,
+        })),
         regions: regions.map((x: any) => ({
           id: x.id,
           currency_code: String(x.currency_code).toLowerCase(),
@@ -318,14 +331,6 @@ export function containerValidationSource(
   }
 }
 
-/** Until the image fetcher is wired in: only local demo images are known good. */
-export const defaultImageChecker: ImageChecker = async (urls) =>
-  urls.map((url) =>
-    LOCAL_IMAGE.test(url)
-      ? { ...notChecked(url), kind: "local_demo", outcome: "ok", format: "svg" }
-      : notChecked(url)
-  )
-
 export function containerValidationDeps(
   container: MedusaContainer
 ): ValidationDeps {
@@ -336,6 +341,6 @@ export function containerValidationDeps(
     ),
     lifecycle: containerLifecycle(container),
     lock: medusaLock(container),
-    checkImages: defaultImageChecker,
+    checkImages: createImageChecker(),
   }
 }

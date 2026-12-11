@@ -105,10 +105,18 @@ medusaIntegrationTestRunner({
           ],
         },
       })
-    const setTitle = (title: string) =>
-      updateProductsWorkflow(container).run({
-        input: { selector: { id: good.product_id }, update: { title } },
+    /** The German title a customer reads: the de-DE row overrides the base. */
+    async function setTitle(title: string) {
+      const translation = container.resolve(Modules.TRANSLATION) as any
+      const [row] = await translation.listTranslations({
+        reference_id: good.product_id,
+        locale_code: "de-DE",
       })
+      await translation.updateTranslations([
+        { id: row.id, translations: { ...row.translations, title } },
+      ])
+      expect((await link()).catalogue.content["de-DE"].title).toBe(title)
+    }
 
     async function attest(
       kind: string,
@@ -300,6 +308,8 @@ medusaIntegrationTestRunner({
       await researchScore({ container, args: [] } as any)
       expect(await state()).toBe(4)
       expect(await state(bad.link_id)).toBe(4)
+      // No host is allowed from here on, so no image check opens a connection.
+      process.env.CATALOGUE_IMAGE_HOSTS = ""
     })
     afterAll(() => server.stop())
 
@@ -431,7 +441,7 @@ medusaIntegrationTestRunner({
       expect(await untouchable()).toBe(before)
     })
 
-    it("fails an invalid GTIN and does not trust an unchecked image", async () => {
+    it("fails an invalid GTIN and does not trust an image from a host that is not listed", async () => {
       const r = await validate(bad.link_id)
       const { run } = (await get(`/runs/${r.data.run.id}`)).data
       const status = Object.fromEntries(

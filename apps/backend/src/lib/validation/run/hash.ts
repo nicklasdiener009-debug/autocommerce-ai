@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import type { Attestation, CostInput, ValidationInputs } from "../types"
+import type { Attestation, CostInput, Locale, ValidationInputs } from "../types"
 
 /**
  * Hashes of validation data (product-lifecycle.md section 7.1): sha256 over
@@ -42,6 +42,17 @@ export type CatalogueView = {
     options: Record<string, string>
   }[]
   category_ids: string[]
+  /**
+   * The other texts the storefront shows: subtitle (product list and page),
+   * options (product page) and variant titles (cart and order status).
+   */
+  other_texts: Record<Locale, OtherTexts>
+}
+
+export type OtherTexts = {
+  subtitle: string | null
+  options: { id: string; title: string; values: string[] }[]
+  variants: { id: string; title: string | null }[]
 }
 
 export const catalogueHash = (c: CatalogueView): string =>
@@ -55,6 +66,18 @@ export const catalogueHash = (c: CatalogueView): string =>
       c.variants.map((v) => ({ id: v.id, sku: v.sku, options: v.options }))
     ),
     category_ids: unordered(c.category_ids),
+    other_texts: Object.fromEntries(
+      Object.entries(c.other_texts).map(([locale, t]) => [
+        locale,
+        {
+          subtitle: t.subtitle,
+          options: unordered(
+            t.options.map((o) => ({ ...o, values: unordered(o.values) }))
+          ),
+          variants: unordered(t.variants),
+        },
+      ])
+    ),
   })
 
 export const priceHash = (prices: ValidationInputs["prices"]): string =>
