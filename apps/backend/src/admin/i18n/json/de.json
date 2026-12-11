@@ -134,7 +134,6 @@
       "decision": "Entscheidung",
       "params": "Parameter (vom Backend geschwärzt)",
       "reasonCode": "Grundcode",
-      "reasonHint": "Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben (z. B. owner_reviewed).",
       "approve": "Freigeben",
       "revision": "Überarbeitung anfordern",
       "reject": "Ablehnen",

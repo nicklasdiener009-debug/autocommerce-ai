@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 import { acRequest, acRequestOrThrow, type AcRequest, type AcResult } from "./ac-api"
 import { checkCapability, probeRequest, type Wave2Area } from "./ac-capability"
 import { queryKey } from "./ac-requests"
@@ -41,17 +41,35 @@ export function useCapability(area: Wave2Area, storeId?: string) {
   })
 }
 
-/** The selected store scope, kept in this browser only. */
+const scopeListeners = new Set<() => void>()
+/** Fallback when the browser refuses storage (private mode): this page only. */
+let memoryScope: string | null = null
+
+function currentScope(): string | null {
+  const storage = safeStorage()
+  return storage ? readStoredScope(storage) ?? memoryScope : memoryScope
+}
+
+function subscribeScope(cb: () => void): () => void {
+  scopeListeners.add(cb)
+  const onStorage = () => cb()
+  window.addEventListener("storage", onStorage)
+  return () => {
+    scopeListeners.delete(cb)
+    window.removeEventListener("storage", onStorage)
+  }
+}
+
+/**
+ * The selected store scope, kept in this browser only. One shared value:
+ * the picker and the page read the same scope, and a change re-renders both.
+ */
 export function useStoreScope(): [string | null, (v: string | null) => void] {
-  const [scope, setScope] = useState<string | null>(() => readStoredScope(safeStorage()))
-  useEffect(() => {
-    const onStorage = () => setScope(readStoredScope(safeStorage()))
-    window.addEventListener("storage", onStorage)
-    return () => window.removeEventListener("storage", onStorage)
-  }, [])
+  const scope = useSyncExternalStore(subscribeScope, currentScope, () => null)
   const set = useCallback((v: string | null) => {
+    memoryScope = v
     writeStoredScope(safeStorage(), v)
-    setScope(v)
+    scopeListeners.forEach((l) => l())
   }, [])
   return [scope, set]
 }

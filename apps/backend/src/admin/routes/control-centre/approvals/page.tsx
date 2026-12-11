@@ -1,9 +1,9 @@
-import { Input, Label, Text } from "@medusajs/ui"
-import { useId, useState } from "react"
+import { Text } from "@medusajs/ui"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTime, formatMinor, labelOf, prettyJson } from "../../../lib/ac-format"
 import { useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
-import { actions, isReasonCode, reads } from "../../../lib/ac-requests"
+import { actions, APPROVAL_DECISIONS, DECIDE_REASONS, reads, type ApprovalDecision } from "../../../lib/ac-requests"
 import { CcShell, ConfirmButton, LabelBadge, LabeledSelect, NeedStore, QueryState, Section } from "../components/ac-ui"
 
 type Approval = {
@@ -27,10 +27,12 @@ const DECISIONS = ["pending", "approved", "rejected", "revision_requested", "can
 
 function ApprovalCard({ a }: { a: Approval }) {
   const { t, i18n } = useTranslation()
-  const id = useId()
-  const [reason, setReason] = useState("")
-  const valid = isReasonCode(reason)
+  const [decision, setDecision] = useState<ApprovalDecision>("approved")
+  const [reason, setReason] = useState<string>(DECIDE_REASONS.approved[0])
+  const reasons: readonly string[] = DECIDE_REASONS[decision]
   const pending = a.decision === "pending"
+  const label =
+    decision === "approved" ? t("acControl.approvals.approve") : decision === "rejected" ? t("acControl.approvals.reject") : t("acControl.approvals.revision")
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-ui-border-base p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -56,16 +58,23 @@ function ApprovalCard({ a }: { a: Approval }) {
       </div>
       {pending && (
         <div className="flex flex-wrap items-end gap-2">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={id} size="small">{t("acControl.approvals.reasonCode")}</Label>
-            <Input id={id} size="small" value={reason} onChange={(e) => setReason(e.target.value.trim())} placeholder="owner_reviewed" aria-invalid={reason !== "" && !valid} aria-describedby={`${id}-hint`} />
-            <Text id={`${id}-hint`} size="xsmall" className={reason !== "" && !valid ? "text-ui-fg-error" : "text-ui-fg-muted"}>
-              {t("acControl.approvals.reasonHint")}
-            </Text>
-          </div>
-          <ConfirmButton label={t("acControl.approvals.approve")} request={valid ? actions.decideActionApproval(a.store_id ?? "global", a.id, "approved", reason) : null} />
-          <ConfirmButton label={t("acControl.approvals.revision")} request={valid ? actions.decideActionApproval(a.store_id ?? "global", a.id, "revision_requested", reason) : null} />
-          <ConfirmButton danger label={t("acControl.approvals.reject")} request={valid ? actions.decideActionApproval(a.store_id ?? "global", a.id, "rejected", reason) : null} />
+          <LabeledSelect
+            label={t("acControl.approvals.decision")}
+            value={decision}
+            options={APPROVAL_DECISIONS}
+            onChange={(v) => {
+              if (!v) return
+              setDecision(v)
+              setReason(DECIDE_REASONS[v][0])
+            }}
+            optionLabel={(v) => (v === "approved" ? t("acControl.approvals.approve") : v === "rejected" ? t("acControl.approvals.reject") : t("acControl.approvals.revision"))}
+          />
+          <LabeledSelect label={t("acControl.approvals.reasonCode")} value={reason} options={reasons} onChange={(v) => v && setReason(v)} />
+          <ConfirmButton
+            danger={decision === "rejected"}
+            label={label}
+            request={reasons.includes(reason) ? actions.decideActionApproval(a.store_id ?? "global", a.id, decision, reason) : null}
+          />
         </div>
       )}
     </li>

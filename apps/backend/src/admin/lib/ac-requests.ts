@@ -32,6 +32,12 @@ export const EXCEPTION_SEVERITIES = ["low", "medium", "high", "critical"] as con
 
 export const APPROVAL_DECISIONS = ["approved", "rejected", "revision_requested"] as const
 export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number]
+/** Reason codes the governance service accepts per decision (governance rules DECIDE_REASONS). */
+export const DECIDE_REASONS = {
+  approved: ["evidence_reviewed", "within_policy"],
+  rejected: ["evidence_reviewed", "outside_policy", "insufficient_evidence", "risk_too_high"],
+  revision_requested: ["insufficient_evidence", "parameters_wrong", "requires_follow_up"],
+} as const satisfies Record<ApprovalDecision, readonly string[]>
 
 /** Pause scopes the control centre offers (contract 6.5). */
 export const PAUSE_SCOPES = [

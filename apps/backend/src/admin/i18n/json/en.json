@@ -134,7 +134,6 @@
       "decision": "Decision",
       "params": "Parameters (redacted by the backend)",
       "reasonCode": "Reason code",
-      "reasonHint": "Lowercase letters, digits and _, starting with a letter (for example owner_reviewed).",
       "approve": "Approve",
       "revision": "Request revision",
       "reject": "Reject",

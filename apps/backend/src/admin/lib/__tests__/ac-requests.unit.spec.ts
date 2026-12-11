@@ -16,7 +16,7 @@ import { PAUSE_SCOPES } from "../../../lib/governance/policy"
 import { CASE_STATUSES, DRAFT_REJECT_REASONS } from "../../../lib/support/types"
 import { SUPPLIER_ORDER_STATUSES } from "../../../lib/order-ops/states"
 import { EXCEPTION_SEVERITIES, EXCEPTION_STATUSES, NOTE_CODES } from "../../../modules/ops-exception/rules"
-import { pauseInput } from "../../../modules/governance/rules"
+import { DECIDE_REASONS, pauseInput } from "../../../modules/governance/rules"
 
 type Schema = { safeParse: (v: unknown) => { success: boolean; error?: unknown } }
 
@@ -60,6 +60,7 @@ describe("control centre requests match the wave 1 routes", () => {
     expect(R.ACTION_CATEGORIES).toEqual(ACTION_CATEGORIES)
     for (const s of R.PAUSE_SCOPES) expect(PAUSE_SCOPES).toContain(s)
     expect(R.STORE_HEADER).toBe(STORE_HEADER)
+    expect(R.DECIDE_REASONS).toEqual(DECIDE_REASONS)
   })
 
   it("every read targets an existing route with a query the route accepts", () => {
@@ -99,9 +100,10 @@ describe("control centre requests match the wave 1 routes", () => {
       [actions.noteException(S, ID, "waiting_on_supplier"), decisionBody],
       [actions.resolveException(S, ID, "fixed_upstream"), decisionBody],
       [actions.dismissException(S, ID, "duplicate"), decisionBody],
-      [actions.decideActionApproval(S, ID, "approved", "owner_reviewed"), decideBody],
-      [actions.decideActionApproval(R.GLOBAL_SCOPE, ID, "rejected", "too_expensive"), decideBody],
-      [actions.decideActionApproval(S, ID, "revision_requested", "change_amount"), decideBody],
+      ...R.APPROVAL_DECISIONS.flatMap((d) =>
+        R.DECIDE_REASONS[d].map((r) => [actions.decideActionApproval(S, ID, d, r), decideBody] as [AcRequest, Schema])
+      ),
+      [actions.decideActionApproval(R.GLOBAL_SCOPE, ID, "rejected", "risk_too_high"), decideBody],
       [actions.resolveReservation(S, ID, "confirmed"), resolveBody],
       [actions.resolveReservation(R.GLOBAL_SCOPE, ID, "released"), resolveBody],
       [actions.resolveReservation(S, ID, "confirmed", 1234), resolveBody],

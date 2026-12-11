@@ -134,7 +134,6 @@
       "decision": "Beslissing",
       "params": "Parameters (afgeschermd door de backend)",
       "reasonCode": "Redencode",
-      "reasonHint": "Kleine letters, cijfers en _, beginnend met een letter (bijvoorbeeld owner_reviewed).",
       "approve": "Goedkeuren",
       "revision": "Herziening vragen",
       "reject": "Afwijzen",
