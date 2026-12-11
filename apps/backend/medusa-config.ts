@@ -194,5 +194,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.1 and 4.8)
       resolve: "./src/modules/post-purchase",
     },
+    {
+      // Order operations state, transitions, event dedupe, fulfilment notices
+      // (docs/architecture/commerce-operations.md sections 4.1, 2.4 and 4.8)
+      resolve: "./src/modules/order-ops",
+    },
   ],
 })
