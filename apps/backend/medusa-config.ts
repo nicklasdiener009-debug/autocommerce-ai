@@ -189,10 +189,5 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
       resolve: "./src/modules/supplier-order",
     },
-    {
-      // Privacy requests and storefront intake contacts (AG-010-02,
-      // docs/architecture/commerce-operations.md section 5, owner prompt 28/37)
-      resolve: "./src/modules/privacy-request",
-    },
   ],
 })
