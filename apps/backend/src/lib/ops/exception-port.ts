@@ -20,6 +20,7 @@ export type ExceptionKind =
   | "reconciliation_discrepancy"
   | "risk_review"
   | "governance_denied"
+  | "budget_overrun"
 
 export type OpenExceptionInput = {
   kind: ExceptionKind

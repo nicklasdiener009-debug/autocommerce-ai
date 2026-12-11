@@ -34,8 +34,10 @@ export type AuthorizeRequest = {
   approval_id?: string
   /**
    * Unique per attempt (for example "so:<id>:attempt:<n>"). Governance reserves
-   * budget and consumes the approval under this key; a repeat with the same key
-   * returns the stored decision, never a second reservation or consumption.
+   * budget and consumes the approval under this key. Only "allow" is stored: a
+   * repeat after "allow" returns it unchanged (no second reservation or
+   * consumption); after "deny" or "require_approval" the next call is
+   * evaluated afresh.
    */
   idempotency_key: string
 }

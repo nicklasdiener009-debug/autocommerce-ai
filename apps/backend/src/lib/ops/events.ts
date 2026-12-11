@@ -26,42 +26,64 @@ export type AcEvent<T extends string = string, P = Record<string, unknown>> = {
 export const AC_EVENT_TYPE = /^ac\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
 
 /**
- * Key fragments that must never appear in an event key (case-insensitive
- * substring match), so customer_email, shipping_address, phone_number and
- * access_token are caught too.
+ * Words that must never appear in an event key. Keys are split on "_" and
+ * camelCase boundaries and compared word by word, so customer_email,
+ * shipping_address, phoneNumber and access_token are caught while capacity
+ * or token_count are not.
  */
-export const FORBIDDEN_KEY_FRAGMENTS = [
+export const FORBIDDEN_KEY_WORDS = [
   "email",
-  "name",
   "phone",
   "address",
   "postal",
+  "postcode",
   "zip",
   "city",
   "street",
   "ip",
-  "user_agent",
-  "token",
-  "secret",
+  "useragent",
   "password",
-  "card",
+  "secret",
   "iban",
 ] as const
 
-/** Keys that contain a fragment but are known to be safe identifiers. */
-const ALLOWED_KEYS = new Set(["carrier_name", "template_name"])
+/** Multi-word keys that are forbidden as a whole (after normalising). */
+const FORBIDDEN_KEYS = new Set([
+  "name",
+  "first_name",
+  "last_name",
+  "full_name",
+  "customer_name",
+  "user_agent",
+  "access_token",
+  "token",
+  "card_number",
+  "card",
+])
 
 const EMAIL_VALUE = /[^\s@]+@[^\s@]+\.[^\s@]+/
-const PHONE_VALUE = /\+?\d[\d\s().-]{7,}\d/
+/** Phone-like text: a leading + or a 0 followed by digits with typical separators (spaces, dashes, brackets). */
+const PHONE_VALUE = /(^|\s)(\+\d[\d\s().-]{7,}\d|0\d{1,4}[\s-]\d[\d\s-]{5,}\d)(?=$|\s|[.,;])/
+
+function words(key: string): string[] {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
 
 function keyIsForbidden(key: string): boolean {
-  const k = key.toLowerCase()
-  if (ALLOWED_KEYS.has(k)) {
-    return false
+  const normalised = words(key).join("_")
+  if (FORBIDDEN_KEYS.has(normalised)) {
+    return true
   }
-  return FORBIDDEN_KEY_FRAGMENTS.some((fragment) =>
-    fragment === "ip" ? /(^|_)ip($|_)/.test(k) : k.includes(fragment)
-  )
+  const parts = normalised.split("_")
+  if ((FORBIDDEN_KEY_WORDS as readonly string[]).some((w) => parts.includes(w))) {
+    return true
+  }
+  // "user_agent" and "access_token"-style suffixes
+  return normalised.endsWith("_token") || normalised.endsWith("user_agent")
 }
 
 function findPersonalData(value: unknown, depth = 0): string | null {
