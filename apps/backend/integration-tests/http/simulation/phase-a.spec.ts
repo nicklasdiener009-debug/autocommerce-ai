@@ -47,6 +47,7 @@ import {
   PHASE_A_STEPS,
   SimulationRecorder,
   renderReport,
+  type Finding,
 } from "../../../src/lib/simulation"
 
 /**
@@ -66,7 +67,7 @@ import {
  * connector (the default registry outside production) and the in-memory mail
  * transport. No live service, no money, no personal data.
  *
- * Run alone: pnpm test:integration:http -- --testMatch '<rootDir>/integration-tests/http/simulation/phase-a.spec.ts'
+ * Run alone: pnpm test:integration:http --testMatch '<rootDir>/integration-tests/http/simulation/phase-a.spec.ts'
  * (the default testMatch only covers integration-tests/http/*.spec.ts). The
  * run writes docs/org/reports/PROMPT-009-015/simulation/phase-a-run.md unless
  * SIMULATION_REPORT=off.
@@ -99,6 +100,45 @@ const adversarial = new SimulationRecorder(
   PHASE_A_ADVERSARIAL
 )
 
+/** Defects outside this package; `reproduced` is set by the probes below. */
+const findings: Record<string, Finding> = {
+  "F-01": {
+    id: "F-01",
+    severity: "high",
+    owner: "stripe-checkout / order operations (refund package AG-009-03)",
+    text: "POST /admin/orders/:id/cancel on a paid order answers 200 and cancels the order and its payment collection, but the captured amount stays captured with no refund: our Stripe provider refuses automated refunds (warn payment.refund_required) and Medusa's cancel workflow does not fail on it. No exception is opened for the order, and recon-v1 has no rule for captured money on a cancelled order. Pinned by the it.failing probe F-01 in this spec.",
+    reproduced: null,
+  },
+  "F-02": {
+    id: "F-02",
+    severity: "medium",
+    owner: "supplier orders (AG-009-01) with governance (AG-011-01)",
+    text: "After a timeout-after-accept, POST /supplier-orders/:id/reconcile answers accepted, but the real governance module refuses confirm(succeeded) on the uncertain reservation (confirm_conflict, contract 6.1), so the reservation stays uncertain and counts as spent until an admin calls /governance/reservations/:id/resolve. The fake ports in supplier-orders.spec.ts do not show this; nothing points the admin at it.",
+    reproduced: null,
+  },
+  "F-03": {
+    id: "F-03",
+    severity: "medium",
+    owner: "finance ledger (AG-009-02) and supplier orders (AG-009-01)",
+    text: "No producer writes ledger entries: a paid order has no customer_capture_ref and an accepted supplier order no supplier_cost, so recon-v1 reports capture_ref_mismatch for every paid order and its supplier-cost check is not run (no accepted-supplier-order source). The simulation records both references itself (labelled).",
+    reproduced: null,
+  },
+  "F-04": {
+    id: "F-04",
+    severity: "low",
+    owner: "CEO (jest.config.js)",
+    text: "The HTTP testMatch is integration-tests/http/*.spec.[jt]s, so specs in integration-tests/http/simulation/ (this package's owned path) never run in CI. Proposed: **/integration-tests/http/**/*.spec.[jt]s, or run this spec with an explicit --testMatch.",
+    reproduced: true,
+  },
+  "F-05": {
+    id: "F-05",
+    severity: "low",
+    owner: "supplier orders (AG-009-01)",
+    text: "medusaRoutingOffers calls suppliersModule.listSuppliers({id: [...]}, {take}), but listSuppliers only filters by status, so every routing reads all suppliers; correct result, wasted reads at scale (code reading, not measured).",
+    reproduced: null,
+  },
+}
+
 const stripe = new StripeFixtureServer()
 beforeAll(async () => {
   await stripe.start(FIXTURE_PORT)
@@ -119,13 +159,17 @@ afterAll(async () => {
   mkdirSync(dir, { recursive: true })
   writeFileSync(
     join(dir, "phase-a-run.md"),
-    renderReport([scenario, adversarial], {
-      run_at: new Date().toISOString(),
-      base: `commit ${base}`,
-      command:
-        "pnpm test:integration:http -- --testMatch '<rootDir>/integration-tests/http/simulation/phase-a.spec.ts'",
-      environment: "AC_ENVIRONMENT=test, local Postgres and Redis",
-    }) + "\n"
+    renderReport(
+      [scenario, adversarial],
+      {
+        run_at: new Date().toISOString(),
+        base: `commit ${base}`,
+        command:
+          "pnpm test:integration:http --testMatch '<rootDir>/integration-tests/http/simulation/phase-a.spec.ts'",
+        environment: "AC_ENVIRONMENT=test, local Postgres and Redis",
+      },
+      Object.values(findings)
+    ) + "\n"
   )
 })
 
@@ -694,25 +738,38 @@ medusaIntegrationTestRunner({
               const draft = await createSupplierOrder(c.order_id)
               expect(draft.status).toBe(201)
               const cso = draft.data.supplier_orders[0]
-              // Medusa's own cancel refunds captured payments; our provider refuses
-              // automated refunds, so the admin cancel fails and changes nothing.
+              // Medusa's own admin cancel tries to refund captured payments;
+              // our Stripe provider refuses automated refunds.
               const cancel = await apost(
                 `/admin/orders/${c.order_id}/cancel`,
                 {}
               )
-              expect(cancel.status).toBeGreaterThanOrEqual(400)
               const { data } = await query().graph({
                 entity: "order",
-                fields: ["status"],
+                fields: [
+                  "status",
+                  "payment_collections.status",
+                  "payment_collections.payments.captures.amount",
+                  "payment_collections.payments.refunds.amount",
+                ],
                 filters: { id: c.order_id },
               })
-              expect(data[0].status).not.toBe("canceled")
-              ev(
-                `admin cancel of paid order ${c.order_id} refused (HTTP ${cancel.status}): refunds are not automated, order unchanged`
+              const pays = data[0].payment_collections.flatMap(
+                (pc: any) => pc.payments
               )
-              // The state after a manual refund and cancel by the operator, set
-              // through Medusa's order module (synthetic, labelled).
-              await container.resolve(Modules.ORDER).cancel(c.order_id)
+              const refunds = pays.flatMap((x: any) => x.refunds ?? [])
+              const captures = pays.flatMap((x: any) => x.captures ?? [])
+              ev(
+                `admin cancel of paid order ${c.order_id}: HTTP ${cancel.status}, order status ${data[0].status}, captures ${captures.length}, refunds ${refunds.length}`
+              )
+              if (data[0].status !== "canceled") {
+                // The state after a manual refund and cancel by the operator,
+                // set through Medusa's order module (synthetic, labelled).
+                await container.resolve(Modules.ORDER).cancel(c.order_id)
+                ev(
+                  `order cancelled through the order module (synthetic operator step)`
+                )
+              }
               const s = await submit(cso.id)
               expect([s.status, s.data.code]).toEqual([
                 409,
@@ -722,12 +779,12 @@ medusaIntegrationTestRunner({
               expect(connector().sendCount(cso.idempotency_key)).toBe(0)
               expect(await reservations(`so:${cso.id}:attempt:1`)).toEqual([])
               const again = await createSupplierOrder(c.order_id)
-              expect(again.status).toBe(200)
-              expect(again.data.supplier_orders.map((x: any) => x.id)).toEqual([
-                cso.id,
+              expect([again.status, again.data.reason]).toEqual([
+                409,
+                "order_cancelled",
               ])
               ev(
-                `after cancel: submit of ${cso.id} refused 409 order_cancelled, nothing sent, no reservation`
+                `after cancel: submit of ${cso.id} and a new create refused 409 order_cancelled, nothing sent, no reservation (see FINDING F-01 for the refund gap)`
               )
             },
           ],
@@ -737,6 +794,13 @@ medusaIntegrationTestRunner({
             async (ev) => {
               const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
               const occurred_at = new Date().toISOString()
+              const before = await aget(
+                `/admin/ac/finance/entries?store_id=${STORE_A}&order_id=${paid.order_id}`
+              )
+              findings["F-03"].reproduced = before.data.count === 0
+              ev(
+                `ledger entries for the paid, supplier-accepted order before the simulation records any: ${before.data.count}`
+              )
               // No producer writes ledger references on base 2890d4b (no
               // subscriber for captures or accepted supplier orders); the
               // simulation records them as such a producer would.
@@ -898,6 +962,12 @@ medusaIntegrationTestRunner({
         const [r1] = await reservations(`so:${s.id}:attempt:1`)
         expect(r1.state).toBe("released")
         connector().script(s.id, "accept")
+        // Bounded retry with backoff (RETRY_BACKOFF_BASE_S = 30): an
+        // immediate retry is refused, so nothing can loop.
+        const early = await submit(s.id)
+        expect([early.status, early.data.code]).toEqual([409, "retry_backoff"])
+        expect(await reservations(`so:${s.id}:attempt:2`)).toEqual([])
+        await new Promise((r) => setTimeout(r, 31_000))
         const second = await submit(s.id)
         expect(second.data).toMatchObject({
           outcome: "accepted",
@@ -915,7 +985,7 @@ medusaIntegrationTestRunner({
           [2, "accepted"],
         ])
         ev(
-          `attempt 1 timeout before send -> not_sent (HTTP ${first.status}, outcome ${first.data.outcome ?? first.data.code}), reservation released; attempt 2 accepted, reservation confirmed; supplier key ${s.idempotency_key} sent once`
+          `immediate retry 409 retry_backoff, after 31 s: attempt 1 timeout before send -> not_sent (HTTP ${first.status}, outcome ${first.data.outcome ?? first.data.code}), reservation released; attempt 2 accepted, reservation confirmed; supplier key ${s.idempotency_key} sent once`
         )
       })
 
@@ -941,11 +1011,25 @@ medusaIntegrationTestRunner({
           result: "found",
           supplier_order: { status: "accepted" },
         })
+        // Contract 6.1: uncertain counts as spent until an admin resolves
+        // it; governance refuses confirm(succeeded) on an uncertain
+        // reservation (confirm_conflict), so it stays uncertain.
         const [res2] = await reservations(`so:${s.id}:attempt:1`)
-        expect(res2.state).toBe("confirmed")
+        findings["F-02"].reproduced = res2.state === "uncertain"
+        expect(res2.state).toBe("uncertain")
+        const resolved = await apost(
+          `/admin/ac/governance/reservations/${res2.id}/resolve`,
+          {
+            state: "confirmed",
+            amount_minor: rec.data.supplier_order.confirmed_cost_minor,
+          }
+        )
+        expect(resolved.status).toBe(200)
+        const [res3] = await reservations(`so:${s.id}:attempt:1`)
+        expect(res3.state).toBe("confirmed")
         expect(connector().sendCount(s.idempotency_key)).toBe(1)
         ev(
-          `timeout after accept -> submission_uncertain, reservation uncertain; resubmit 409 invalid_state; reconcile found by key -> accepted, reservation confirmed; sends 1`
+          `timeout after accept -> submission_uncertain, reservation uncertain; resubmit 409 invalid_state; reconcile found by key -> accepted; reservation stays uncertain until an admin resolves it (resolved -> confirmed); sends 1`
         )
       })
 
@@ -974,9 +1058,18 @@ medusaIntegrationTestRunner({
           409,
           "invalid_transition",
         ])
-        expect(
-          (await apost(path, { store_id: STORE_A, status: "delivered" })).status
-        ).toBe(200)
+        const skip = await apost(path, {
+          store_id: STORE_A,
+          status: "delivered",
+        })
+        expect([skip.status, skip.data.code]).toEqual([
+          409,
+          "invalid_transition",
+        ])
+        for (const status of ["out_for_delivery", "delivered"])
+          expect(
+            (await apost(path, { store_id: STORE_A, status })).status
+          ).toBe(200)
         const fromTerminal = await apost(path, {
           store_id: STORE_A,
           status: "in_transit",
@@ -985,7 +1078,7 @@ medusaIntegrationTestRunner({
         expect(connector().sendCount(s.idempotency_key)).toBe(1)
         expect(before).toContain('"accepted"')
         ev(
-          `resubmit, reconcile and reset of an accepted order: 409 invalid_state; shipment in_transit -> pending and delivered -> in_transit: 409; still 1 send`
+          `resubmit, reconcile and reset of an accepted order: 409 invalid_state; shipment in_transit -> pending, in_transit -> delivered (skipping out_for_delivery) and delivered -> in_transit: 409; still 1 send`
         )
       })
 
@@ -1007,14 +1100,35 @@ medusaIntegrationTestRunner({
         expect((await createSupplierOrder(p.order_id, STORE_B)).status).toBe(
           404
         )
-        const anyA = (
-          await aget(`/admin/ac/exceptions?store_id=${STORE_A}&limit=1`)
-        ).data.exceptions[0]
-        if (anyA)
-          expect(
-            (await aget(`/admin/ac/exceptions/${anyA.id}?store_id=${STORE_B}`))
-              .status
-          ).toBe(404)
+        // A blocked routing in store A (no supplier offers this variant) opens
+        // a real exception there, which store B must not see.
+        const blocked = await paidOrder("DEMO-NOTE-A6", 1)
+        expect((await createSupplierOrder(blocked.order_id)).data.code).toBe(
+          "routing_blocked"
+        )
+        const [anyA] = (await exceptionsOf("no_eligible_supplier")).filter(
+          (e) => e.order_id === blocked.order_id
+        )
+        expect(anyA).toBeTruthy()
+        expect(
+          (await aget(`/admin/ac/exceptions/${anyA.id}?store_id=${STORE_B}`))
+            .status
+        ).toBe(404)
+        expect(
+          (await exceptionsOf("no_eligible_supplier", STORE_B)).length
+        ).toBe(0)
+        expect(
+          (
+            await apost(`/admin/ac/exceptions/${anyA.id}/resolve`, {
+              store_id: STORE_B,
+              note_code: "investigated",
+            })
+          ).status
+        ).toBe(404)
+        expect(
+          (await aget(`/admin/ac/exceptions/${anyA.id}?store_id=${STORE_A}`))
+            .data.exception.status
+        ).toBe("open")
         const entriesB = await aget(
           `/admin/ac/finance/entries?store_id=${STORE_B}&order_id=${p.order_id}`
         )
@@ -1038,7 +1152,7 @@ medusaIntegrationTestRunner({
             .status
         ).toBe("accepted")
         ev(
-          `store B scope on store A ids: supplier order read/submit/reconcile/reset/sync/create 404, trace 404, list empty, exception ${anyA ? "404" : "(none to probe)"}, ledger empty, reconciliation 404, reservations empty; store A order unchanged`
+          `store B scope on store A ids: supplier order read/submit/reconcile/reset/sync/create 404, trace 404, list empty, exception read/resolve 404 and list empty (store A exception stays open), ledger empty, reconciliation 404, reservations empty; store A order unchanged`
         )
       })
 
@@ -1166,6 +1280,46 @@ medusaIntegrationTestRunner({
           `routing blocked with ${seen.join(", ")}; one no_eligible_supplier exception per order; no supplier order created`
         )
       })
+    })
+
+    describe("findings (it.failing: green while the defect exists)", () => {
+      it.failing(
+        "F-01: an admin cancel of a paid order is refused, refunds the capture, or opens an exception",
+        async () => {
+          const c = await paidOrder()
+          const cancel = await apost(`/admin/orders/${c.order_id}/cancel`, {})
+          const { data } = await query().graph({
+            entity: "order",
+            fields: [
+              "status",
+              "payment_collections.payments.captures.amount",
+              "payment_collections.payments.refunds.amount",
+            ],
+            filters: { id: c.order_id },
+          })
+          const pays = data[0].payment_collections.flatMap(
+            (pc: any) => pc.payments
+          )
+          const sum = (xs: any[]) =>
+            xs.reduce((a, x) => a + majorToMinor(x.amount, "eur")!, 0)
+          const captured = sum(pays.flatMap((p: any) => p.captures ?? []))
+          const refunded = sum(pays.flatMap((p: any) => p.refunds ?? []))
+          const open = (
+            await aget(
+              `/admin/ac/exceptions?store_id=${STORE_A}&order_id=${c.order_id}&limit=100`
+            )
+          ).data.exceptions as any[]
+          const safe =
+            cancel.status >= 400 || refunded >= captured || open.length > 0
+          findings["F-01"].reproduced =
+            cancel.status === 200 &&
+            data[0].status === "canceled" &&
+            captured > 0 &&
+            refunded === 0 &&
+            open.length === 0
+          expect(safe).toBe(true)
+        }
+      )
     })
   },
 })

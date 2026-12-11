@@ -143,4 +143,26 @@ describe("simulation recorder and report", () => {
       })
     ).rejects.toThrow("personal data")
   })
+
+  it("renders findings with what this run observed and refuses personal data in them", () => {
+    const meta = { run_at: "t", base: "b", command: "c", environment: "e" }
+    const f = (reproduced: boolean | null, text = "cancel   keeps money") => ({
+      id: "F-01",
+      severity: "high" as const,
+      owner: "x | y",
+      text,
+      reproduced,
+    })
+    expect(renderReport([], meta)).not.toContain("Findings")
+    const md = renderReport([], meta, [f(true), f(false), f(null)])
+    expect(md).toContain("## Findings for the lead")
+    expect(md).toContain(
+      "- **F-01** (high, x \\| y; reproduced in this run): cancel keeps money"
+    )
+    expect(md).toContain("NOT reproduced in this run (may be fixed)")
+    expect(md).toContain("not probed in this run")
+    expect(() => renderReport([], meta, [f(true, "a@b.example")])).toThrow(
+      "personal data"
+    )
+  })
 })

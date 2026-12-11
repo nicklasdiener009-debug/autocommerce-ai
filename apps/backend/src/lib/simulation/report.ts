@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import { RESULT_TEXT, type StepResult } from "./labels"
 import type { Step } from "./scenario"
 
@@ -25,7 +26,10 @@ const PHONE = /(?:\+|00)\d[\d\s-]{7,}\d/
 
 export function assertEvidenceSafe(text: string): string {
   if (EMAIL.test(text) || PHONE.test(text))
-    throw new Error("simulation: evidence looks like personal data")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "simulation: evidence looks like personal data"
+    )
   return text.replace(/\s+/g, " ").trim().slice(0, 300)
 }
 
@@ -51,7 +55,11 @@ export class SimulationRecorder {
 
   private get(id: string): StepRecord {
     const r = this.records.get(id)
-    if (!r) throw new Error(`simulation: unknown step ${id}`)
+    if (!r)
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `simulation: unknown step ${id}`
+      )
     return r
   }
 
@@ -69,7 +77,10 @@ export class SimulationRecorder {
   ): Promise<void> {
     const r = this.get(id)
     if (r.step.label === "todo")
-      throw new Error(`simulation: step ${id} is todo and cannot run`)
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `simulation: step ${id} is todo and cannot run`
+      )
     const start = this.now()
     r.started_at = new Date(start).toISOString()
     try {
@@ -105,7 +116,20 @@ export class SimulationRecorder {
 
 const cell = (s: string) => s.replace(/\|/g, "\\|")
 
-/** Markdown report of one run: summary, one table row per step, evidence. */
+/**
+ * A defect found by the run in code outside this package. `reproduced` is
+ * what this run observed (null = the probe did not run), so the report never
+ * claims a finding the run did not see.
+ */
+export type Finding = {
+  id: string
+  severity: "low" | "medium" | "high"
+  owner: string
+  text: string
+  reproduced: boolean | null
+}
+
+/** Markdown report of one run: summary, one table row per step, evidence, findings. */
 export function renderReport(
   recorders: readonly SimulationRecorder[],
   meta: {
@@ -113,7 +137,8 @@ export function renderReport(
     base: string
     command: string
     environment: string
-  }
+  },
+  findings: readonly Finding[] = []
 ): string {
   const out: string[] = []
   out.push(`# AG-015-02 simulation run`, "")
@@ -149,6 +174,22 @@ export function renderReport(
         out.push(`  - blocked by: ${cell(r.step.blocked_by)}`)
       for (const e of r.evidence) out.push(`  - ${e}`)
       if (r.error) out.push(`  - error: ${r.error}`)
+    }
+    out.push("")
+  }
+  if (findings.length) {
+    out.push("## Findings for the lead", "")
+    for (const f of findings) {
+      const seen =
+        f.reproduced === null
+          ? "not probed in this run"
+          : f.reproduced
+            ? "reproduced in this run"
+            : "NOT reproduced in this run (may be fixed)"
+      assertEvidenceSafe(f.text)
+      out.push(
+        `- **${f.id}** (${f.severity}, ${cell(f.owner)}; ${seen}): ${f.text.replace(/\s+/g, " ").trim()}`
+      )
     }
     out.push("")
   }

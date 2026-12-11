@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import { labelFor, type StandIn, type StepLabel } from "./labels"
 
 /**
@@ -23,8 +24,15 @@ export function defineSteps(defs: readonly StepDefinition[]): Step[] {
   const seen = new Set<string>()
   return defs.map((d) => {
     if (!/^[A-Z]-\d{2}$/.test(d.id))
-      throw new Error(`simulation: bad step id ${d.id}`)
-    if (seen.has(d.id)) throw new Error(`simulation: duplicate step ${d.id}`)
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `simulation: bad step id ${d.id}`
+      )
+    if (seen.has(d.id))
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `simulation: duplicate step ${d.id}`
+      )
     seen.add(d.id)
     return { ...d, label: d.blocked_by ? "todo" : labelFor(d.stand_ins) }
   })
