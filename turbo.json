@@ -3,7 +3,8 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".medusa/server/**", ".next/**", "!.next/cache/**"]
+      "outputs": [".medusa/server/**", ".next/**", "!.next/cache/**"],
+      "env": ["CATALOGUE_IMAGE_HOSTS"]
     },
     "dev": { "cache": false, "persistent": true },
     "start": { "dependsOn": ["build"], "cache": false, "persistent": true },

@@ -1,7 +1,7 @@
-import Image from "next/image"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
+import { CatalogueImage } from "@/components/CatalogueImage"
 import { ProductPurchase } from "@/components/ProductPurchase"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
@@ -43,7 +43,7 @@ async function ProductDetail({
     <article className={styles.product} data-testid="product-detail">
       <div className={styles.gallery}>
         {product.images.map((src, index) => (
-          <Image
+          <CatalogueImage
             key={src}
             src={src}
             alt={
@@ -51,9 +51,8 @@ async function ProductDetail({
                 ? fill(dict.product.imageAlt, { title: product.title })
                 : ""
             }
-            width={600}
-            height={600}
-            unoptimized
+            size={600}
+            sizes="(min-width: 48rem) 50vw, 100vw"
             priority={index === 0}
             className={styles.image}
           />
