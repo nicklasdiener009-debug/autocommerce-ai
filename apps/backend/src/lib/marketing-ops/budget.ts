@@ -48,6 +48,8 @@ export type BudgetVersion = {
   reserved_minor: number
   state: VersionState
   confirmed_minor: number | null
+  /** Day the range was cut short (pause, budget change), null while it runs as opened. */
+  closed_on: string | null
 }
 
 const bad = (message: string) =>
@@ -93,6 +95,11 @@ export function reservationFor(
   return mulMinor(daily_minor, daysInRange(from, to))
 }
 
+/**
+ * Opens a version from `input.from`. Earlier versions whose range reaches
+ * `from` or later are cut to end the day before, so settlement ranges never
+ * overlap (a day's spend is confirmed once).
+ */
 export function openVersion(
   versions: readonly BudgetVersion[],
   input: {
@@ -101,41 +108,70 @@ export function openVersion(
     to: string
     daily_minor: number
     currency: string
+    state?: VersionState
   }
-): BudgetVersion {
-  return {
-    n: versions.length + 1,
-    governance_key: input.governance_key,
-    from: input.from,
-    to: input.to,
-    daily_minor: input.daily_minor,
-    currency: input.currency,
-    reserved_minor: reservationFor(input.daily_minor, input.from, input.to),
-    state: "committed",
-    confirmed_minor: null,
-  }
+): BudgetVersion[] {
+  const cut = addDays(input.from, -1)
+  const earlier = versions.map((v) =>
+    v.to > cut ? { ...v, to: cut, closed_on: v.closed_on ?? input.from } : v
+  )
+  return [
+    ...earlier,
+    {
+      n: versions.length + 1,
+      governance_key: input.governance_key,
+      from: input.from,
+      to: input.to,
+      daily_minor: input.daily_minor,
+      currency: input.currency,
+      reserved_minor: reservationFor(input.daily_minor, input.from, input.to),
+      state: input.state ?? "committed",
+      confirmed_minor: null,
+      closed_on: null,
+    },
+  ]
 }
 
-/** The version that is still open for new spend (the newest committed one ending on or after `day`). */
+/** The version open for new spend on `day` (not released, range covers the day). */
 export function currentVersion(
   versions: readonly BudgetVersion[],
   day: string
 ): BudgetVersion | null {
   for (let i = versions.length - 1; i >= 0; i--) {
     const v = versions[i]
-    if (v.state === "committed" && v.to >= day && v.from <= day) return v
+    if (v.state !== "released" && v.from <= day && v.to >= day) return v
   }
   return null
 }
 
-/** Ends the range of every still-open version at `last_day` (a pause or a budget change). */
+/** Ends every range still running past `last_day` (a pause or completion on `today`). */
 export function closeOpenVersions(
   versions: readonly BudgetVersion[],
-  last_day: string
+  last_day: string,
+  today: string
 ): BudgetVersion[] {
   return versions.map((v) =>
-    v.state === "committed" && v.to > last_day ? { ...v, to: last_day } : v
+    v.to > last_day ? { ...v, to: last_day, closed_on: v.closed_on ?? today } : v
   )
+}
+
+/**
+ * The highest daily budget any version allowed on `day`: a version covers its
+ * range plus the day it was cut short (spend that day happened before the
+ * change). null when no version covers the day.
+ */
+export function allowedDaily(
+  versions: readonly BudgetVersion[],
+  day: string
+): { daily_minor: number; currency: string } | null {
+  let best: { daily_minor: number; currency: string } | null = null
+  for (const v of versions) {
+    const end = v.closed_on && v.closed_on > v.to ? v.closed_on : v.to
+    if (v.from <= day && day <= end && (!best || v.daily_minor > best.daily_minor)) {
+      best = { daily_minor: v.daily_minor, currency: v.currency }
+    }
+  }
+  return best
 }
 
 export type SettleDecision =
@@ -169,10 +205,10 @@ export function settleVersion(
 }
 
 /**
- * Budget and spend drift per version with `detectBudgetDrift`: the provider's
- * budget must equal the open version's budget, and no day may spend more than
- * the version covering that day allows. A day no version covers (spend while
- * we consider the campaign closed) is drift too.
+ * Budget and spend drift with `detectBudgetDrift`: the provider's budget must
+ * equal the open version's budget, and no day may spend more than the
+ * highest budget a version allowed that day. Spend on a day no version
+ * covers (while we consider the campaign closed) is drift too.
  */
 export function budgetFindings(
   versions: readonly BudgetVersion[],
@@ -190,27 +226,25 @@ export function budgetFindings(
       )
     )
   }
-  for (const v of versions) {
-    const own = days.filter((d) => d.day >= v.from && d.day <= v.to)
-    if (!own.length) continue
+  for (const d of days) {
+    const allowed = allowedDaily(versions, d.day)
+    if (!allowed) {
+      if (d.amount_minor > 0) {
+        out.push({
+          code: "spend_over_budget",
+          severity: "critical",
+          suggested_state: "paused",
+          exception_kind: "budget_overrun",
+        })
+      }
+      continue
+    }
     out.push(
-      ...detectBudgetDrift(
-        { daily_minor: v.daily_minor, currency: v.currency },
-        { budget: { daily_minor: v.daily_minor, currency: v.currency } },
-        { days: own, currency: own[0].currency }
-      )
+      ...detectBudgetDrift(allowed, { budget: allowed }, {
+        days: [d],
+        currency: d.currency,
+      })
     )
-  }
-  const uncovered = days.some(
-    (d) => d.amount_minor > 0 && !versions.some((v) => d.day >= v.from && d.day <= v.to)
-  )
-  if (uncovered) {
-    out.push({
-      code: "spend_over_budget",
-      severity: "critical",
-      suggested_state: "paused",
-      exception_kind: "budget_overrun",
-    })
   }
   // One finding per code is enough for the caller.
   return out.filter((f, i) => out.findIndex((g) => g.code === f.code) === i)
