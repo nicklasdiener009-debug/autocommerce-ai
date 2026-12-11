@@ -21,6 +21,7 @@
     "research:score": "medusa exec ./src/scripts/research-score.ts",
     "research:report": "medusa exec ./src/scripts/research-report.ts",
     "validation:run": "medusa exec ./src/scripts/validation-run.ts",
+    "validation:expire": "medusa exec ./src/scripts/validation-expire.ts",
     "db:reset": "sh ./scripts/db-reset.sh"
   },
   "dependencies": {
