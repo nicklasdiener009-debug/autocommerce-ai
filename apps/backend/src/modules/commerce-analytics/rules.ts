@@ -14,20 +14,24 @@ export const SOURCE_NOTE_CODES = [
 ] as const
 export type SourceNoteCode = (typeof SOURCE_NOTE_CODES)[number]
 
-/** Keys a report body must not contain at any depth (section 8.1). */
+/**
+ * Keys a report body must not contain at any depth (section 8.1), compared
+ * after normalising (lowercase, only a-z0-9).
+ */
 export const REPORT_IDENTIFIER_KEYS = [
   "order_id",
   "cart_id",
   "customer_id",
   "email",
   "line_id",
+  "order_line_id",
 ] as const
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const VALUE = /^(0|[1-9][0-9]{0,11})$/
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 const ISO_TIME =
-  /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2}))?$/
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-](\d{2}):(\d{2})))?$/
 /** Largest stored report body, as JSON text. */
 export const REPORT_BODY_MAX_BYTES = 1024 * 1024
 
@@ -51,30 +55,51 @@ export function requireOneOf<T extends string>(
   return v as T
 }
 
+/**
+ * True when the written fields name a moment that exists: a round trip
+ * through `Date` gives back the same year, month, day, hour, minute and
+ * second (so no 2026-02-30, no 2026-02-29 and no 24:00).
+ */
+function isRealMoment(y: number, mo: number, d: number, h = 0, mi = 0, s = 0) {
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s))
+  return (
+    t.getUTCFullYear() === y &&
+    t.getUTCMonth() === mo - 1 &&
+    t.getUTCDate() === d &&
+    t.getUTCHours() === h &&
+    t.getUTCMinutes() === mi &&
+    t.getUTCSeconds() === s
+  )
+}
+
 /** A real calendar date written `YYYY-MM-DD`. */
 export function requireDay(v: unknown, name: string): string {
   const m = typeof v === "string" ? DAY.exec(v) : null
-  if (!m) throw invalid(`${name} must be a date YYYY-MM-DD`)
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  const t = new Date(Date.UTC(y, mo - 1, d))
-  if (
-    t.getUTCFullYear() !== y ||
-    t.getUTCMonth() !== mo - 1 ||
-    t.getUTCDate() !== d
-  )
+  if (!m || !isRealMoment(Number(m[1]), Number(m[2]), Number(m[3])))
     throw invalid(`${name} must be a date YYYY-MM-DD`)
   return v as string
 }
 
-/** A valid `Date`, or an ISO 8601 date or date-time string. */
+/**
+ * A valid `Date`, or an ISO 8601 date or date-time string whose date and
+ * time exist on the calendar (offset at most 23:59).
+ */
 export function requireTime(v: unknown, name: string): Date {
-  let t: Date | null = null
-  if (v instanceof Date) t = new Date(v.getTime())
-  else if (typeof v === "string" && ISO_TIME.test(v)) {
-    if (v.length === 10) requireDay(v, name)
-    t = new Date(v)
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) throw invalid(`${name} is invalid`)
+    return new Date(v.getTime())
   }
-  if (!t || Number.isNaN(t.getTime())) throw invalid(`${name} is invalid`)
+  const m = typeof v === "string" ? ISO_TIME.exec(v) : null
+  if (!m) throw invalid(`${name} is invalid`)
+  const n = (i: number) => (m[i] === undefined ? 0 : Number(m[i]))
+  if (
+    !isRealMoment(n(1), n(2), n(3), n(4), n(5), n(6)) ||
+    n(9) > 23 ||
+    n(10) > 59
+  )
+    throw invalid(`${name} is invalid`)
+  const t = new Date(v as string)
+  if (Number.isNaN(t.getTime())) throw invalid(`${name} is invalid`)
   return t
 }
 
@@ -131,19 +156,43 @@ export function checkEntry(input: EntryRequest) {
   }
 }
 
+/** A key name reduced to lowercase a-z0-9, so `orderId` equals `order_id`. */
+const normaliseKey = (k: string) => k.toLowerCase().replace(/[^a-z0-9]/g, "")
+const NORMALISED_IDENTIFIER_KEYS = new Set<string>(
+  REPORT_IDENTIFIER_KEYS.map(normaliseKey)
+)
+
 /**
- * The first forbidden identifier key found at any depth (objects and
- * arrays), compared case-insensitively, or null.
+ * A string that looks like a Medusa order, cart, customer or order line ID
+ * (prefix, then a ULID, which starts with a digit), anywhere in the text,
+ * or that contains "@" (an email address).
  */
-export function findIdentifierKey(value: unknown): string | null {
-  const forbidden = new Set<string>(REPORT_IDENTIFIER_KEYS)
+const ID_LIKE =
+  /(?:^|[^A-Za-z0-9_])(?:(?:order|ord|cart|cus|ordli)_[0-9][A-Za-z0-9]{3,}|ordli[0-9][0-9A-Z]{3,})/
+
+export function isIdentifierValue(v: string): boolean {
+  return v.includes("@") || ID_LIKE.test(v)
+}
+
+/**
+ * The first identifier found at any depth (objects and arrays): a key that
+ * normalises to an order, cart, customer, email or line key, or a string
+ * value that looks like such an ID or an email address. Returns what was
+ * found, without the value itself, or null.
+ */
+export function findIdentifier(
+  value: unknown
+): { kind: "key"; key: string } | { kind: "value" } | null {
   const stack: unknown[] = [value]
   while (stack.length) {
     const v = stack.pop()
-    if (Array.isArray(v)) stack.push(...v)
+    if (typeof v === "string") {
+      if (isIdentifierValue(v)) return { kind: "value" }
+    } else if (Array.isArray(v)) stack.push(...v)
     else if (v !== null && typeof v === "object")
       for (const [k, child] of Object.entries(v)) {
-        if (forbidden.has(k.toLowerCase())) return k
+        if (NORMALISED_IDENTIFIER_KEYS.has(normaliseKey(k)))
+          return { kind: "key", key: normaliseKey(k) }
         stack.push(child)
       }
   }
@@ -182,12 +231,14 @@ export function checkReport(input: ReportRequest) {
   if (Buffer.byteLength(text, "utf8") > REPORT_BODY_MAX_BYTES)
     throw invalid("body is too large")
   const body = JSON.parse(text) as Record<string, unknown>
-  const key = findIdentifierKey(body)
-  if (key !== null)
+  const found = findIdentifier(body)
+  if (found !== null)
     throw new CommerceAnalyticsError(
       "report_contains_identifier",
       400,
-      `report body must not contain the key ${key.toLowerCase()}`
+      found.kind === "key"
+        ? `report body must not contain the key ${found.key}`
+        : "report body must not contain an order, cart, customer or line ID or an email address"
     )
   return { store_id, market, period_from, period_to, rule_version, body }
 }

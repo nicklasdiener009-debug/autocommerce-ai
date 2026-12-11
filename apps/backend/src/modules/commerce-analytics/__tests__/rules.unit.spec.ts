@@ -1,7 +1,8 @@
 import {
   checkEntry,
   checkReport,
-  findIdentifierKey,
+  findIdentifier,
+  isIdentifierValue,
   requireDay,
   requireTime,
 } from "../rules"
@@ -99,6 +100,7 @@ describe("commerce_analytics rules", () => {
 
     it.each([
       ["bad date", { value: "2026-02-30" }],
+      ["no leap day", { value: "2026-02-29" }],
       ["not a date", { value: "1250" }],
       ["date-time", { value: "2026-12-01T00:00:00Z" }],
       ["no store", { store_id: null }],
@@ -126,7 +128,15 @@ describe("commerce_analytics rules", () => {
   describe("dates", () => {
     it("checks real calendar days", () => {
       expect(requireDay("2026-12-31", "d")).toBe("2026-12-31")
-      for (const bad of ["2026-13-01", "2026-00-10", "2025-02-29", "26-1-1", 7])
+      for (const bad of [
+        "2026-13-01",
+        "2026-00-10",
+        "2025-02-29",
+        "2026-02-29",
+        "2026-04-31",
+        "26-1-1",
+        7,
+      ])
         expect(failure(() => requireDay(bad, "d"))).toMatchObject({
           code: "invalid_data",
         })
@@ -141,10 +151,21 @@ describe("commerce_analytics rules", () => {
       )
       const d = new Date("2026-12-01T00:00:00Z")
       expect(requireTime(d, "t").getTime()).toBe(d.getTime())
+      expect(requireTime("2024-02-29T23:59:59.999Z", "t").toISOString()).toBe(
+        "2024-02-29T23:59:59.999Z"
+      )
       for (const bad of [
         "yesterday",
         "2026-02-30",
+        "2026-02-29",
+        "2026-02-30T10:00Z",
+        "2026-02-29T10:00:00Z",
+        "2026-12-01T24:00Z",
+        "2026-12-01T23:60Z",
+        "2026-12-01T23:59:60Z",
         "2026-12-01T25:00:00Z",
+        "2026-12-01T10:00+24:00",
+        "2026-12-01T10:00+01:60",
         new Date(NaN),
         123,
       ])
@@ -154,28 +175,61 @@ describe("commerce_analytics rules", () => {
     })
   })
 
-  describe("findIdentifierKey", () => {
+  describe("findIdentifier", () => {
     it.each([
-      [{ order_id: "o" }, "order_id"],
-      [{ a: { b: { cart_id: 1 } } }, "cart_id"],
-      [{ rows: [{ x: 1 }, { customer_id: null }] }, "customer_id"],
-      [[[{ Email: "x" }]], "Email"],
-      [{ lines: [[{ line_id: "l" }]] }, "line_id"],
+      [{ order_id: "o" }, "orderid"],
+      [{ orderId: "o" }, "orderid"],
+      [{ "order-id": "o" }, "orderid"],
+      [{ "customer_id ": "c" }, "customerid"],
+      [{ OrderLineId: 1 }, "orderlineid"],
+      [{ a: { b: { cart_id: 1 } } }, "cartid"],
+      [{ rows: [{ x: 1 }, { CustomerID: null }] }, "customerid"],
+      [[[{ "E-Mail": 2 }]], "email"],
+      [{ lines: [[{ x: [{ "line.id": "l" }] }]] }, "lineid"],
     ])("finds the key in %j", (body, key) => {
-      expect(findIdentifierKey(body)).toBe(key)
+      expect(findIdentifier(body)).toEqual({ kind: "key", key })
+    })
+
+    it.each([
+      [{ note: "ord_01JABC" }],
+      [{ a: ["order_01HZY8K2"] }],
+      [{ a: { b: [{ c: "see cart_01J0000ABCD" }] } }],
+      [{ who: "cus_01JXYZ12" }],
+      [{ line: "ordli_01JQWE99" }],
+      [{ line: "ordli01JQWE99" }],
+      [{ contact: "a@b" }],
+      [["x", ["@"]]],
+      ["ord_01JABC"],
+    ])("finds an identifier value in %j", (body) => {
+      expect(findIdentifier(body)).toEqual({ kind: "value" })
     })
 
     it("allows other keys and values that only mention identifiers", () => {
       expect(
-        findIdentifierKey({
-          product_id: "p",
+        findIdentifier({
+          product_id: "prod_01JABC",
+          variant: "variant_01JABC",
           order_count: 3,
           note: "order_id",
-          list: ["email", { line_ids_count: 2 }],
+          words: [
+            "order_line",
+            "ordering",
+            "cart_total",
+            "customer_paid_shipping",
+          ],
+          formula: "order-contribution-v1",
+          list: ["email", { line_ids_count: 2 }, "record_01JABC"],
           nothing: null,
+          flag: true,
         })
       ).toBeNull()
-      expect(findIdentifierKey("order_id")).toBeNull()
+      expect(findIdentifier("order_id")).toBeNull()
+    })
+
+    it("checks single values", () => {
+      expect(isIdentifierValue("x ord_01AB y")).toBe(true)
+      expect(isIdentifierValue("xord_01AB")).toBe(false)
+      expect(isIdentifierValue("refunds_not_checked")).toBe(false)
     })
   })
 
@@ -197,12 +251,30 @@ describe("commerce_analytics rules", () => {
           checkReport(report({ body: { a: [{ b: { email: "x" } }] } }))
         )
       ).toMatchObject({ code: "report_contains_identifier", status: 400 })
+      for (const body of [
+        { "Order-Id": 1 },
+        { a: ["x", { note: "ord_01JABC" }] },
+        { contact: "someone@example.test" },
+      ]) {
+        const e = failure(() => checkReport(report({ body }))) as unknown as {
+          code: string
+          message: string
+        }
+        expect(e).toMatchObject({
+          code: "report_contains_identifier",
+          status: 400,
+        })
+        expect(e.message).not.toContain("01JABC")
+        expect(e.message).not.toContain("example")
+      }
     })
 
     it.each([
       ["bad store", { store_id: "" }],
       ["bad market", { market: "fr" }],
       ["bad period", { period_from: "soon" }],
+      ["impossible period day", { period_to: "2026-02-30T10:00Z" }],
+      ["period at 24:00", { period_to: "2026-11-30T24:00Z" }],
       [
         "reversed period",
         { period_from: "2026-12-01", period_to: "2026-11-01" },

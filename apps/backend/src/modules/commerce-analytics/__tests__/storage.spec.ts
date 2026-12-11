@@ -230,9 +230,11 @@ moduleIntegrationTestRunner<CommerceAnalyticsModuleService>({
           })
         })
         it("refuses a bad date", async () => {
-          expect(await failure(checked("store_1", "2026-02-30"))).toMatchObject(
-            { code: "invalid_data", status: 400 }
-          )
+          for (const day of ["2026-02-30", "2026-02-29", "2026-12-01T00:00Z"])
+            expect(await failure(checked("store_1", day))).toMatchObject({
+              code: "invalid_data",
+              status: 400,
+            })
         })
         it("refuses an unknown note code", async () => {
           expect(
@@ -352,6 +354,15 @@ moduleIntegrationTestRunner<CommerceAnalyticsModuleService>({
           ["customer_id", { rows: [{ customer_id: "c" }] }],
           ["email", { a: [[{ b: { email: "x" } }]] }],
           ["line_id", { lines: [{ line_id: "l" }] }],
+          ["orderId", { orderId: "o" }],
+          ["order-id", { a: { "order-id": "o" } }],
+          ['"customer_id "', { "customer_id ": "c" }],
+          ["orderLineId in a nested array", { a: [[{ orderLineId: "l" }]] }],
+          ["an order ID value", { note: "ord_01JABC" }],
+          ["a cart ID value", { a: [{ b: ["cart_01JABCDEF"] }] }],
+          ["a customer ID value", { who: "cus_01JABCDEF" }],
+          ["a line ID value", { x: "ordli_01JABCDEF" }],
+          ["an email value", { a: { b: "someone@example.test" } }],
         ])("refuses a body with %s at any depth", async (_key, body) => {
           expect(
             await failure(service.storeReport(reportInput(body)))
