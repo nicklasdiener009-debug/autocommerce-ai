@@ -99,11 +99,69 @@ describe("readiness", () => {
     )
   })
 
-  it("an absent optional check does not block but is named", () => {
+  it("an absent optional check is blocked and named", () => {
     const missing = all().filter((r) => r.check_id !== "supplier.health")
     const { status, result } = readiness(missing)
-    expect(status).toBe("passed_with_warnings")
+    expect(status).toBe("blocked")
     expect(result.details.absent).toEqual(["supplier.health"])
+  })
+
+  it.each(["unknown", "ai_suggested"] as const)(
+    "a mandatory pass on %s evidence is blocked and listed",
+    (evidence) => {
+      for (const s of ["passed", "passed_with_warnings"] as const) {
+        const results = all().map((r) =>
+          r.check_id === "market.prices" ? { ...r, status: s, evidence } : r
+        )
+        const { status, result } = readiness(results)
+        expect(status).toBe("blocked")
+        expect(result.details.weak_evidence).toEqual([
+          { check_id: "market.prices", evidence },
+        ])
+        expect(result.details.not_passed).toEqual([
+          { check_id: "market.prices", status: "blocked" },
+        ])
+      }
+    }
+  )
+
+  it("an optional pass on unknown evidence is not held against the run", () => {
+    const results = all().map((r) =>
+      r.check_id === "supplier.health"
+        ? { ...r, status: "passed" as const, evidence: "unknown" as const }
+        : r
+    )
+    expect(readiness(results).status).toBe("passed_with_warnings")
+  })
+
+  it.each(["legal.safety", "legal.legal", "legal.ip"] as const)(
+    "%s passes only on assumed evidence",
+    (id) => {
+      for (const evidence of [
+        "verified",
+        "supplier_reported",
+        "estimated",
+      ] as const) {
+        const results = all().map((r) =>
+          r.check_id === id ? { ...r, evidence } : r
+        )
+        const { status, result } = readiness(results)
+        expect(status).toBe("blocked")
+        expect(result.details.weak_evidence).toEqual([
+          { check_id: id, evidence },
+        ])
+      }
+      expect(readiness(all()).status).toBe("passed_with_warnings")
+    }
+  )
+
+  it("a failed result on unknown evidence stays failed", () => {
+    const results = all().map((r) =>
+      r.check_id === "market.prices"
+        ? { ...r, status: "failed" as const, evidence: "unknown" as const }
+        : r
+    )
+    expect(readiness(results).status).toBe("failed")
   })
 
   it("does not hide duplicates, unknown results or an optional that is not pass or warn", () => {

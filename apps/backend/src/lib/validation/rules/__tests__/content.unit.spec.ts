@@ -69,7 +69,7 @@ describe("content.claims", () => {
     ["Diese Tasse ist zertifiziert.", "zertifiziert*", "certification"],
     ["Zertifizierte Qualität", "zertifiziert*", "certification"],
     ["Heilt Kopfschmerzen", "heilt", "health"],
-    ["Wir garantieren: lebenslang garantiert!", "garantiert*", "guarantee"],
+    ["Wir garantieren: lebenslang garantiert!", "garanti*", "guarantee"],
     ["Die beste Tasse der Welt", "beste", "superlative"],
     ["Das ist Nummer 1 im Markt", "nummer 1", "superlative"],
     ["Umweltfreundliche Verpackung", "umweltfreundlich*", "environmental"],
@@ -176,5 +176,188 @@ describe("content.claims", () => {
       })
     ).find((x) => x.check_id === "content.claims")!
     expect(r.status).toBe("blocked")
+  })
+})
+
+describe("review fixes: clean_text", () => {
+  it.each([
+    "Größen 0-3 3-6 6-9 9-12 Monate",
+    "Maten: 0-3 / 3-6 / 6-12 / 12-18 maanden",
+    "01.01.2026 - 31.12.",
+    "EAN 0012345678905",
+    "GTIN: 0401234567890",
+    "Artikelnummer 0123-456-789",
+    "keramiek.De mok",
+    "materiaal.Info over",
+    "Look.At home",
+  ])("does not flag %j", (text) => {
+    expect(clean(text)).toBe("passed")
+  })
+
+  it.each([
+    "24/7 0612345678",
+    "300\n030 1234567",
+    "06–12345678",
+    "+49 30 1234567",
+    "wa.me/31612345678",
+    "bit.ly/abc",
+    "beispiel.fr",
+    "<svg/onload=x>",
+    "Bild <img src=x",
+    "Tel.-Nr. 030 1234567",
+    "Telefonnummer 030 1234567",
+    "(030) 1234567",
+  ])("flags %j", (text) => {
+    expect(clean(text)).toBe("failed")
+  })
+
+  it("sees through soft hyphens and zero-width characters", () => {
+    expect(clean("Mail info@\u200Bbeispiel.de")).toBe("failed")
+    expect(clean("Schön <\u200Bb>fett")).toBe("failed")
+    expect(clean("Ruf +49\u00AD30\u200B1234567")).toBe("failed")
+  })
+})
+
+describe("review fixes: claims", () => {
+  const terms = (text: string) => screenClaims(text).map((m) => m.term)
+
+  it.each([
+    ["Klinisch getestete Creme", "klinisch getestet*"],
+    ["Klimaatneutrale mok", "klimaatneutra*"],
+    ["Plasticvrije verpakking", "plasticvrij*"],
+    ["Goedgekeurde mok", "goedgekeurd*"],
+    ["Gekeurde mok", "gekeurd*"],
+    ["Wir garantieren Qualität", "garanti*"],
+    ["Met twee garanties", "garanti*"],
+    ["Entzündungshemmende Salbe", "entzündungshemmend*"],
+    ["Pijnstillende crème", "pijnstillend*"],
+    ["Antibakterielle Oberfläche", "antibakteriell*"],
+    ["Antibacteriële coating", "antibacteri*"],
+    ["Geneeskrachtige kruiden", "geneeskrachtig*"],
+    ["Verlicht pijn snel", "verlicht pijn"],
+    ["Voorkomt ziekte", "voorkomt ziekte*"],
+  ])("flags %j", (text, term) => {
+    expect(terms(text)).toContain(term)
+  })
+
+  it("flags the inflections inside the full check", () => {
+    for (const t of ["Klinisch getestete Creme", "Pijnstillende crème"]) {
+      expect(check("content.claims", "Eine Tasse.", t).status).toBe(
+        "requires_owner_approval"
+      )
+    }
+  })
+
+  it("matches through soft hyphens and zero-width characters", () => {
+    expect(terms("Zer\u00ADtifiziert")).toContain("zertifiziert*")
+    expect(terms("gar\u200Banti\u200Be")).toContain("garanti*")
+  })
+
+  it.each([
+    "Am besten von Hand waschen",
+    "Het best te combineren met een bord",
+    "Das verlicht den Raum",
+    "Hij voorkomt dat het lekt",
+    "Het licht verlicht de tafel",
+  ])("does not flag %j", (text) => {
+    expect(screenClaims(text)).toEqual([])
+  })
+
+  it.each(["Die beste Tasse", "Een beste mok", "Het beste product"])(
+    "still flags %j",
+    (text) => {
+      expect(terms(text)).toContain("beste")
+    }
+  )
+
+  it("fails on a rejected claims attestation even without flagged terms", () => {
+    const base = validInputs()
+    const rejected = {
+      id: "vatt_claims",
+      kind: "claims" as const,
+      decision: "rejected" as const,
+      reason_code: "r",
+      catalogue_hash: base.catalogue_hash,
+      decided_by: "user_1",
+      decided_at: "2026-12-11T11:00:00.000Z",
+    }
+    const claims = (patch: Partial<typeof base>) =>
+      evaluateRules(validInputs(patch)).find(
+        (r) => r.check_id === "content.claims"
+      )!
+    const plain = {
+      "de-DE": { title: "Tasse", description: "Eine Tasse." },
+      "nl-NL": { title: "Mok", description: "Een mok." },
+    }
+    expect(claims({ content: plain }).status).toBe("passed")
+    expect(
+      claims({ content: plain, attestations: [...base.attestations, rejected] })
+        .status
+    ).toBe("failed")
+    // Missing locale: blocked, unless rejected.
+    const oneLocale = { ...plain, "nl-NL": null }
+    expect(claims({ content: oneLocale }).status).toBe("blocked")
+    expect(
+      claims({
+        content: oneLocale,
+        attestations: [...base.attestations, rejected],
+      }).status
+    ).toBe("failed")
+    // A rejection for older content does not count.
+    expect(
+      claims({
+        content: plain,
+        attestations: [
+          ...base.attestations,
+          { ...rejected, catalogue_hash: "old" },
+        ],
+      }).status
+    ).toBe("passed")
+  })
+})
+
+describe("review fixes: long and hostile text", () => {
+  const row = (description: string) => ({
+    "de-DE": { title: "Tasse", description },
+    "nl-NL": { title: "Mok", description: "Een mok." },
+  })
+  const run = (description: string) =>
+    evaluateRules(validInputs({ content: row(description) })).filter((r) =>
+      ["content.clean_text", "content.claims"].includes(r.check_id)
+    )
+
+  it("blocks a field over 10,000 characters without running the patterns", () => {
+    for (const r of run("<b>" + "a".repeat(10_000))) {
+      expect(r.status).toBe("blocked")
+      expect(r.details.too_long).toEqual(["de-DE.description"])
+    }
+    for (const r of run("zertifiziert " + "a ".repeat(6000)))
+      expect(r.status).toBe("blocked")
+  })
+
+  it("screens exactly 10,000 characters", () => {
+    expect(run("a".repeat(10_000)).map((r) => r.status)).toEqual([
+      "passed",
+      "passed",
+    ])
+  })
+
+  it.each([
+    ["no spaces", "a".repeat(10_000)],
+    ["dots", "a.".repeat(5000)],
+    ["hyphens", "a-".repeat(5000)],
+    ["zeros", "0-".repeat(5000)],
+    ["digit groups", "0 1 ".repeat(2500)],
+    ["digits", "0".repeat(10_000)],
+    ["ats", "a@".repeat(5000)],
+    ["at signs", "@".repeat(10_000)],
+    ["angle brackets", "<".repeat(10_000)],
+    ["domains", "a.b.".repeat(2500)],
+    ["slashes", "://".repeat(3333)],
+    ["unicode", "é".repeat(10_000)],
+  ])("screens %s in under 200 ms", (_n, text) => {
+    const t0 = performance.now()
+    run(text)
+    expect(performance.now() - t0).toBeLessThan(200)
   })
 })

@@ -1,7 +1,7 @@
 import { cookies } from "next/headers"
 import type { Locale } from "@/i18n/config"
 import { toCartView, type CartView } from "./cart"
-import { toLocalImagePath } from "./catalogue"
+import { toImageSrc } from "./catalogue-image"
 import { CART_COOKIE, isValidCartId } from "./cookies"
 import { getLocalisedTitles, retrieveCart } from "./store"
 
@@ -21,7 +21,7 @@ export async function loadCart(locale: Locale): Promise<CartPageData> {
   )
   return {
     kind: "cart",
-    cart: toCartView(lookup.cart, titles, toLocalImagePath),
+    cart: toCartView(lookup.cart, titles, (url) => toImageSrc(url)),
     stale: false,
   }
 }

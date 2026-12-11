@@ -335,10 +335,10 @@ const cases: Case[] = [
   ],
   ["options ok", "content.variant_options", {}, "passed"],
   [
-    "options: no options, single variant",
+    "options: no options, single variant is blocked",
     "content.variant_options",
     { variants: [{ ...v0().variants[0], options: {} }] },
-    "passed",
+    "blocked",
   ],
   [
     "options: blank value",
@@ -815,6 +815,15 @@ const cases: Case[] = [
     { images: [remote({ url: "not a url" })], storefront_image_hosts: ["x"] },
     "blocked",
   ],
+  [
+    "remote image without an extension the storefront shows",
+    "presentation.images",
+    {
+      images: [remote({ url: "https://img.example.test/a" })],
+      storefront_image_hosts: ["img.example.test"],
+    },
+    "blocked",
+  ],
   ["no images to present", "presentation.images", { images: [] }, "blocked"],
   ["locales have rows", "presentation.locales", {}, "passed"],
   [
@@ -840,6 +849,183 @@ for (const kind of ["safety", "legal", "ip"] as const) {
     ]
   )
 }
+
+const demo = (patch: Partial<ImageFact>): ImageFact => ({
+  ...v0().images[0],
+  ...patch,
+})
+const ship = (id: string, value: string, entered_at: string) => ({
+  id,
+  link_id: "splink_1",
+  market: "nl" as const,
+  kind: "shipping_cost_minor" as const,
+  value,
+  entered_by: "user_1",
+  entered_at,
+})
+const noShipNl = () =>
+  v0().cost_inputs.filter(
+    (c) => !(c.kind === "shipping_cost_minor" && c.market === "nl")
+  )
+
+// Review fixes (PROMPT-006 rules review).
+cases.push(
+  [
+    "import result failed",
+    "data.not_quarantined",
+    { link: { ...v0().link, last_result: "failed" } },
+    "failed",
+  ],
+  [
+    "import result blocked",
+    "data.not_quarantined",
+    { link: { ...v0().link, last_result: "blocked" } },
+    "failed",
+  ],
+  [
+    "import result quarantined",
+    "data.not_quarantined",
+    { link: { ...v0().link, last_result: "quarantined" } },
+    "failed",
+  ],
+  [
+    "import result unknown",
+    "data.not_quarantined",
+    { link: { ...v0().link, last_result: null } },
+    "blocked",
+  ],
+  [
+    "stock run missing",
+    "supplier.provenance",
+    { supplier_variants: sv({ stock_run_id: null }) },
+    "blocked",
+  ],
+  [
+    "cost run missing",
+    "supplier.provenance",
+    { supplier_variants: sv({ cost_run_id: null }) },
+    "blocked",
+  ],
+  [
+    "remote ok without bytes",
+    "images.valid",
+    { images: [remote({ bytes: null })] },
+    "blocked",
+  ],
+  [
+    "remote ok without checked_at",
+    "images.valid",
+    { images: [remote({ checked_at: null })] },
+    "blocked",
+  ],
+  [
+    "demo path in a folder",
+    "images.valid",
+    { images: [demo({ url: "/demo/a/b.svg" })] },
+    "failed",
+  ],
+  [
+    "demo path with another extension",
+    "images.valid",
+    { images: [demo({ url: "/demo/a.png" })] },
+    "failed",
+  ],
+  [
+    "demo path on a host",
+    "images.valid",
+    { images: [demo({ url: "https://evil.test/demo/a.svg" })] },
+    "failed",
+  ],
+  [
+    "demo path with traversal",
+    "images.valid",
+    { images: [demo({ url: "/demo/../a.svg" })] },
+    "failed",
+  ],
+  [
+    "demo image not ok",
+    "images.valid",
+    { images: [demo({ outcome: "not_checked" })] },
+    "blocked",
+  ],
+  [
+    "presentation: demo path in a folder",
+    "presentation.images",
+    { images: [demo({ url: "/demo/a/b.svg" })] },
+    "failed",
+  ],
+  [
+    "presentation: demo on a host",
+    "presentation.images",
+    { images: [demo({ url: "https://evil.test/demo/a.svg" })] },
+    "failed",
+  ],
+  [
+    "presentation: demo not ok",
+    "presentation.images",
+    { images: [demo({ outcome: "unreachable" })] },
+    "blocked",
+  ],
+  [
+    "options: one variant without options",
+    "content.variant_options",
+    {
+      variants: [
+        v0().variants[0],
+        { ...v0().variants[0], id: "v2", sku: "B-2", options: {} },
+      ],
+    },
+    "blocked",
+  ],
+  [
+    "options: empty and a real defect",
+    "content.variant_options",
+    {
+      variants: [
+        { ...v0().variants[0], options: { Farbe: " " } },
+        { ...v0().variants[0], id: "v2", sku: "B-2", options: {} },
+      ],
+    },
+    "failed",
+  ],
+  // 12:00+01:00 is 11:00Z, earlier than 11:30Z although it sorts later as text.
+  [
+    "shipping: latest by instant, not text",
+    "shipping.cost",
+    {
+      cost_inputs: [
+        ...noShipNl(),
+        ship("a", "100", "2026-12-11T12:00:00+01:00"),
+        ship("b", "-1", "2026-12-11T11:30:00Z"),
+      ],
+    },
+    "failed",
+  ],
+  [
+    "shipping: tie breaks on id",
+    "shipping.cost",
+    {
+      cost_inputs: [
+        ...noShipNl(),
+        ship("a", "-1", "2026-12-11T11:00:00Z"),
+        ship("b", "100", "2026-12-11T12:00:00+01:00"),
+      ],
+    },
+    "passed_with_warnings",
+  ],
+  [
+    "shipping: unparsable time loses",
+    "shipping.cost",
+    {
+      cost_inputs: [
+        ...noShipNl(),
+        ship("z", "-1", "garbage"),
+        ship("a", "100", "2026-12-11T11:00:00Z"),
+      ],
+    },
+    "passed_with_warnings",
+  ]
+)
 
 describe("rules by check", () => {
   it.each(cases)("%s -> %s", (_name, id, patch, expected) => {

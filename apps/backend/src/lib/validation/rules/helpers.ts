@@ -100,3 +100,24 @@ export function isFresh(
   const ageMs = n - t
   return ageMs >= 0 && ageMs <= maxAgeMinutes * 60_000
 }
+
+/** Longest text field the text rules screen; longer is `blocked`, not scanned. */
+export const TEXT_MAX_CHARS = 10_000
+
+/** Soft hyphens, zero-width and bidi control characters hide words. */
+const INVISIBLE =
+  /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/gu
+
+/**
+ * Text ready for the text rules: invisible characters removed, NFC. Null when
+ * the raw text is over `TEXT_MAX_CHARS` (checked first, so a huge field costs
+ * nothing).
+ */
+export function prepareText(text: string): string | null {
+  if (text.length > TEXT_MAX_CHARS) return null
+  return text.replace(INVISIBLE, "").normalize("NFC")
+}
+
+/** The only local image form: a bundled demo SVG (section 7.1, "Images"). */
+const DEMO_PATH = /^\/demo\/[A-Za-z0-9._-]+\.svg$/
+export const isDemoPath = (url: string): boolean => DEMO_PATH.test(url)

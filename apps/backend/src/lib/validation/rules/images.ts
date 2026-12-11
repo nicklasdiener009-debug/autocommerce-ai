@@ -1,5 +1,13 @@
 import type { ImageFact, CheckStatus } from "../types"
-import { blocked, cmp, outcome, sorted, worstOf, type Rule } from "./helpers"
+import {
+  blocked,
+  cmp,
+  isDemoPath,
+  outcome,
+  sorted,
+  worstOf,
+  type Rule,
+} from "./helpers"
 
 /** Stage 4: images (limits: product-lifecycle.md section 7.1, "Images"). */
 
@@ -12,8 +20,14 @@ const FORMATS = ["jpeg", "png", "webp", "avif"]
 type Verdict = { status: CheckStatus; reason: string }
 
 function judge(img: ImageFact): Verdict {
-  if (img.kind === "local_demo")
-    return { status: "passed", reason: "local_demo" }
+  if (img.kind === "local_demo") {
+    // Never fetched, so only the exact bundled path form is trusted.
+    if (!isDemoPath(img.url))
+      return { status: "failed", reason: "not_demo_path" }
+    return img.outcome === "ok"
+      ? { status: "passed", reason: "local_demo" }
+      : { status: "blocked", reason: "demo_not_ok" }
+  }
   switch (img.outcome) {
     case "not_checked":
     case "host_not_allowed":
@@ -33,6 +47,8 @@ function judge(img: ImageFact): Verdict {
   if (img.bytes !== null && img.bytes > MAX_IMAGE_BYTES)
     return { status: "failed", reason: "too_large" }
   const { width: w, height: h } = img
+  if (img.bytes === null || img.checked_at === null)
+    return { status: "blocked", reason: "facts_incomplete" }
   if (w === null || h === null || !(w > 0) || !(h > 0))
     return { status: "blocked", reason: "dimensions_unknown" }
   if (Math.min(w, h) < MIN_SIDE_FAIL)
