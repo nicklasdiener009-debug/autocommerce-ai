@@ -30,7 +30,7 @@ function fromBig(n: bigint): number {
   return out
 }
 
-/** round_half_up(numerator / denominator) for integers; half rounds away from zero. */
+/** Integer division rounding half away from zero ("round half up" on magnitudes, contract 1.4). */
 export function divRoundHalfUp(numerator: number, denominator: number): number {
   const n = toBig(numerator, "numerator")
   const d = toBig(denominator, "denominator")
@@ -77,23 +77,35 @@ export function divFloor(numerator: number, denominator: number): number {
   return fromBig(r !== 0n && (r > 0n) !== (d > 0n) ? q - 1n : q)
 }
 
-/** amount * bp / 10000 with the given rounding. */
+function bigDiv(n: bigint, d: bigint, rounding: "half_up" | "trunc" | "ceil" | "floor"): bigint {
+  const q = n / d
+  const r = n % d
+  if (r === 0n) {
+    return q
+  }
+  const positive = r > 0n === d > 0n
+  switch (rounding) {
+    case "trunc":
+      return q
+    case "ceil":
+      return positive ? q + 1n : q
+    case "floor":
+      return positive ? q : q - 1n
+    case "half_up": {
+      const twice = (r < 0n ? -r : r) * 2n
+      const ad = d < 0n ? -d : d
+      return twice >= ad ? (positive ? q + 1n : q - 1n) : q
+    }
+  }
+}
+
+/** amount * bp / 10000 with the given rounding; exact in BigInt until the final result. */
 export function applyBp(
   amount: number,
   bp: number,
   rounding: "half_up" | "trunc" | "ceil" | "floor"
 ): number {
-  const product = fromBig(toBig(amount, "amount") * toBig(bp, "bp"))
-  switch (rounding) {
-    case "half_up":
-      return divRoundHalfUp(product, 10000)
-    case "trunc":
-      return divTrunc(product, 10000)
-    case "ceil":
-      return divCeil(product, 10000)
-    case "floor":
-      return divFloor(product, 10000)
-  }
+  return fromBig(bigDiv(toBig(amount, "amount") * toBig(bp, "bp"), 10000n, rounding))
 }
 
 export function sumMinor(values: readonly number[]): number {

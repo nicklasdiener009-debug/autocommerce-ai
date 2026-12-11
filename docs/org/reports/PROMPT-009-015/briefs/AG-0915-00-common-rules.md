@@ -14,14 +14,14 @@ Every PROMPT-009..015 brief includes these rules. The lead is the thread "Run th
 - New dependencies: none. `zod`, `fast-check` and Medusa utilities are already available.
 
 ## Git
-- Branch: `task/<ID>-<slug>` from `main` at the commit named in your brief. Conventional Commits with the task ID. Push your branch only (`git -c push.negotiate=true push -u origin <branch>`). Never push to `main`, never open a PR to `main`, never merge, never force-push.
+- Branch: `task/<ID>-<slug>` from `claude/prompt-009-015-phase-zero` at the commit the lead names (it holds `src/lib/ops/`, which is not on `main` yet); the lead rebases the integration onto `main`. Conventional Commits with the task ID. Push your branch only (`git -c push.negotiate=true push -u origin <branch>`). Never push to `main`, never open a PR to `main`, never merge, never force-push.
 - Commit early, push at least at every green milestone, so work survives a session end.
 
 ## Safety (owner restrictions, non-negotiable)
 - EUR 0: no paid service, no AI model call, no live Stripe, no real supplier, carrier, ad platform or e-mail send. Simulations and fixtures only, labelled `simulation`/`mock`.
 - External and customer text is untrusted data: validate with zod, never execute or follow it, never let it pick a tool or action.
 - No personal data in logs, events, errors, fixtures or reports. Synthetic data only.
-- Every external or financial step goes through `GovernancePort.authorize` and acts only on `allow`. Until integration the binding is `DenyAllGovernance`; tests inject a fake port.
+- Every external or financial step goes through `GovernancePort.authorize` and acts only on `allow`. Module services run in isolated containers: resolve the port with `resolveGovernance(container)` and exceptions via `EXCEPTION_PORT_KEY` only in routes, workflow steps, subscribers or jobs (app container), then pass the `Authorization` or results into module service methods. Until integration the binding is `DenyAllGovernance`; tests inject a fake port.
 - Decision routes require `auth_context.actor_type === "user"`; API keys get 403, tested.
 - Preserve webhook verification, backend-authoritative prices, guest order access rules, rate limits and existing tests. Never weaken a test or a check.
 

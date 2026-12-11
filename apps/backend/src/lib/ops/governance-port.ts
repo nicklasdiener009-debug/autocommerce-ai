@@ -21,6 +21,9 @@ export type AuthorizeRequest = {
   market: string | null
   supplier_id?: string | null
   resource: { type: string; id: string }
+  /** "simulation" only for simulation/mock connectors; anything else is "live". */
+  effect_mode: "live" | "simulation"
+  /** Required (with currency) when the catalogue marks the action financial. */
   amount_minor?: number
   currency?: string
   /** Canonicalised and hashed by governance for approval binding. */
@@ -29,6 +32,11 @@ export type AuthorizeRequest = {
   /** ISO-8601 time the data this action relies on was observed. */
   data_observed_at?: string
   approval_id?: string
+  /**
+   * Unique per attempt (for example "so:<id>:attempt:<n>"). Governance reserves
+   * budget and consumes the approval under this key; a repeat with the same key
+   * returns the stored decision, never a second reservation or consumption.
+   */
   idempotency_key: string
 }
 
@@ -87,5 +95,44 @@ export const DenyAllGovernance: GovernancePort = {
   },
 }
 
-/** Container registration key for the bound GovernancePort (set at integration). */
-export const GOVERNANCE_PORT_KEY = "acGovernancePort"
+/**
+ * Registration key of the governance module in the Medusa app container
+ * (commerce-operations.md 6.1). Module services run in isolated containers,
+ * so only routes, workflow steps, subscribers and jobs (app container) resolve
+ * the port; they pass the resulting Authorization into module services.
+ */
+export const GOVERNANCE_PORT_KEY = "governance"
+
+/** Environment names read by the policy from AC_ENVIRONMENT (default development). */
+export type AcEnvironment = "development" | "test" | "staging" | "production"
+
+export function acEnvironment(env: Record<string, string | undefined> = process.env): AcEnvironment {
+  const value = env.AC_ENVIRONMENT ?? "development"
+  if (value === "development" || value === "test" || value === "staging" || value === "production") {
+    return value
+  }
+  // An unknown value is treated as production, the most restrictive setting.
+  return "production"
+}
+
+type Resolver = { resolve: (key: string) => unknown }
+
+function isGovernancePort(value: unknown): value is GovernancePort {
+  const v = value as Partial<GovernancePort> | null
+  return (
+    !!v &&
+    typeof v.authorize === "function" &&
+    typeof v.confirm === "function" &&
+    typeof v.isPaused === "function"
+  )
+}
+
+/** Resolve the bound port from the app container, or DenyAllGovernance when none is registered. */
+export function resolveGovernance(container: Resolver): GovernancePort {
+  try {
+    const candidate = container.resolve(GOVERNANCE_PORT_KEY)
+    return isGovernancePort(candidate) ? candidate : DenyAllGovernance
+  } catch {
+    return DenyAllGovernance
+  }
+}

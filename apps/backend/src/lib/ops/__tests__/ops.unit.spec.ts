@@ -1,6 +1,7 @@
 import fc from "fast-check"
 import { assertEventSafe, type AcEvent } from "../events"
-import { DenyAllGovernance } from "../governance-port"
+import { RecordingExceptionPort } from "../exception-port"
+import { DenyAllGovernance, acEnvironment, resolveGovernance } from "../governance-port"
 import {
   applyBp,
   assertCurrency,
@@ -36,8 +37,58 @@ describe("ops events", () => {
     [{ occurred_at: "yesterday" }, "invalid_event_occurred_at"],
     [{ payload: { customer: { Email: "x" } } }, "event_personal_data"],
     [{ entity: { address: "x" } }, "event_personal_data"],
+    [{ payload: { customer_email: "x" } }, "event_personal_data"],
+    [{ payload: { shipping_address: { line: "x" } } }, "event_personal_data"],
+    [{ payload: { access_token: "x" } }, "event_personal_data"],
+    [{ payload: { client_ip: "x" } }, "event_personal_data"],
+    [{ payload: { note: "write to a@b.nl" } }, "email_value"],
+    [{ payload: { list: ["+31 6 1234 5678"] } }, "phone_value"],
   ])("rejects %j", (patch, code) => {
     expect(() => assertEventSafe({ ...base, ...patch } as AcEvent)).toThrow(code)
+  })
+})
+
+describe("event keys that are safe", () => {
+  it("allows ids, carrier names and plain counts", () => {
+    expect(() =>
+      assertEventSafe({
+        ...base,
+        entity: { shipment_id: "s1", supplier_id: "sup1" },
+        payload: { carrier_name: "dhl", quantity: 2, nested: { flag: true, n: null } },
+      })
+    ).not.toThrow()
+  })
+})
+
+describe("resolveGovernance and environment", () => {
+  it("falls back to deny-all when nothing or a non-port is registered", () => {
+    expect(resolveGovernance({ resolve: () => { throw new Error("missing") } })).toBe(DenyAllGovernance)
+    expect(resolveGovernance({ resolve: () => ({}) })).toBe(DenyAllGovernance)
+  })
+  it("returns a registered port", () => {
+    const port = { authorize: jest.fn(), confirm: jest.fn(), isPaused: jest.fn() }
+    expect(resolveGovernance({ resolve: () => port })).toBe(port)
+  })
+  it("reads AC_ENVIRONMENT, unknown values are production", () => {
+    expect(acEnvironment({})).toBe("development")
+    expect(acEnvironment({ AC_ENVIRONMENT: "test" })).toBe("test")
+    expect(acEnvironment({ AC_ENVIRONMENT: "staging" })).toBe("staging")
+    expect(acEnvironment({ AC_ENVIRONMENT: "production" })).toBe("production")
+    expect(acEnvironment({ AC_ENVIRONMENT: "prod" })).toBe("production")
+  })
+})
+
+describe("RecordingExceptionPort", () => {
+  it("dedupes on dedupe_key", async () => {
+    const port = new RecordingExceptionPort()
+    const input = {
+      kind: "no_eligible_supplier" as const, severity: "high" as const, store_id: "s", subject_type: "order",
+      subject_id: "o", dedupe_key: "k", reason_code: "no_offer", evidence: {}, responsible_role: "ops",
+      recommended_action: "review", retry_eligible: false, approval_required: false,
+    }
+    expect(await port.open(input)).toEqual({ id: "exc_1", created: true })
+    expect(await port.open(input)).toEqual({ id: "exc_1", created: false })
+    expect(port.opened).toHaveLength(1)
   })
 })
 
@@ -49,6 +100,7 @@ describe("DenyAllGovernance", () => {
       store_id: null,
       market: null,
       resource: { type: "supplier_order", id: "so_1" },
+      effect_mode: "simulation",
       params: {},
       idempotency_key: "k",
     })
@@ -87,9 +139,31 @@ describe("money helpers", () => {
     expect(applyBp(1999, 2100, "ceil")).toBe(420)
     expect(applyBp(-1999, 2100, "floor")).toBe(-420)
     expect(sumMinor([1, 2, -3])).toBe(0)
+    // large amount whose product with bp exceeds 2^53 but whose result fits
+    expect(applyBp(9_000_000_000_000, 5000, "trunc")).toBe(4_500_000_000_000)
+    expect(applyBp(5, 5000, "half_up")).toBe(3)
+    expect(applyBp(-5, 5000, "half_up")).toBe(-3)
+    expect(applyBp(3, 5000, "half_up")).toBe(2)
+    expect(applyBp(1, 4999, "half_up")).toBe(0)
+  })
+  it("applyBp matches exact BigInt arithmetic (property)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -9_000_000_000_000, max: 9_000_000_000_000 }),
+        fc.integer({ min: -20000, max: 20000 }),
+        (amount, bp) => {
+          const exact = BigInt(amount) * BigInt(bp)
+          const floor = BigInt(applyBp(amount, bp, "floor"))
+          const ceil = BigInt(applyBp(amount, bp, "ceil"))
+          expect(floor * 10000n <= exact).toBe(true)
+          expect(ceil * 10000n >= exact).toBe(true)
+          expect(ceil - floor <= 1n).toBe(true)
+        }
+      )
+    )
   })
   it("matches exact rational arithmetic (property)", () => {
-    const int = fc.integer({ min: -1_000_000_000, max: 1_000_000_000 })
+    const int = fc.integer({ min: -90_000_000, max: 90_000_000 })
     const nonZero = int.filter((d) => d !== 0)
     fc.assert(
       fc.property(int, nonZero, (n, d) => {

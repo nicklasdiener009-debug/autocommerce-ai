@@ -25,31 +25,60 @@ export type AcEvent<T extends string = string, P = Record<string, unknown>> = {
 
 export const AC_EVENT_TYPE = /^ac\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
 
-/** Payload keys that must never appear in an event (checked by assertEventSafe). */
-export const FORBIDDEN_PAYLOAD_KEYS = [
+/**
+ * Key fragments that must never appear in an event key (case-insensitive
+ * substring match), so customer_email, shipping_address, phone_number and
+ * access_token are caught too.
+ */
+export const FORBIDDEN_KEY_FRAGMENTS = [
   "email",
   "name",
-  "first_name",
-  "last_name",
   "phone",
   "address",
-  "address_1",
-  "address_2",
-  "postal_code",
+  "postal",
+  "zip",
   "city",
+  "street",
   "ip",
   "user_agent",
+  "token",
+  "secret",
+  "password",
+  "card",
+  "iban",
 ] as const
 
-function hasForbiddenKey(value: unknown, depth = 0): string | null {
-  if (depth > 8 || value === null || typeof value !== "object") {
+/** Keys that contain a fragment but are known to be safe identifiers. */
+const ALLOWED_KEYS = new Set(["carrier_name", "template_name"])
+
+const EMAIL_VALUE = /[^\s@]+@[^\s@]+\.[^\s@]+/
+const PHONE_VALUE = /\+?\d[\d\s().-]{7,}\d/
+
+function keyIsForbidden(key: string): boolean {
+  const k = key.toLowerCase()
+  if (ALLOWED_KEYS.has(k)) {
+    return false
+  }
+  return FORBIDDEN_KEY_FRAGMENTS.some((fragment) =>
+    fragment === "ip" ? /(^|_)ip($|_)/.test(k) : k.includes(fragment)
+  )
+}
+
+function findPersonalData(value: unknown, depth = 0): string | null {
+  if (depth > 8 || value === null || value === undefined) {
+    return null
+  }
+  if (typeof value === "string") {
+    return EMAIL_VALUE.test(value) ? "email_value" : PHONE_VALUE.test(value) ? "phone_value" : null
+  }
+  if (typeof value !== "object") {
     return null
   }
   for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-    if ((FORBIDDEN_PAYLOAD_KEYS as readonly string[]).includes(key.toLowerCase())) {
+    if (keyIsForbidden(key)) {
       return key
     }
-    const found = hasForbiddenKey(inner, depth + 1)
+    const found = findPersonalData(inner, depth + 1)
     if (found) {
       return found
     }
@@ -73,7 +102,7 @@ export function assertEventSafe(event: AcEvent): void {
   if (Number.isNaN(Date.parse(event.occurred_at))) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_event_occurred_at")
   }
-  const key = hasForbiddenKey(event.payload) ?? hasForbiddenKey(event.entity)
+  const key = findPersonalData(event.payload) ?? findPersonalData(event.entity)
   if (key) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, `event_personal_data: ${key}`)
   }
