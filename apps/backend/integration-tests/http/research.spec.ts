@@ -676,5 +676,68 @@ medusaIntegrationTestRunner({
       expect(ranked.data.scored[0].candidate_id).toBe(dup.id)
       expect(await lifecycle.state(dup.link_id)).toBe(4)
     })
+
+    it("a third candidate matching both does not undo the operator's `different` decision (F-1)", async () => {
+      // Link c gets a quality score, so it becomes a candidate, and is
+      // proposed as the same product as both a and b.
+      const sync = container.resolve(SUPPLIER_SYNC_MODULE) as any
+      await sync.createProductQualityScores({
+        link_id: linkIds[2],
+        supplier_id: SUP,
+        product_id: products[0].product_id,
+        score: 80,
+        rules_version: "q1.2026-11-27",
+        components: QUALITY,
+        computed_at: new Date(),
+      })
+      const catalogue = container.resolve(SUPPLIER_CATALOGUE_MODULE) as any
+      for (const other of [linkIds[0], linkIds[1]]) {
+        await catalogue.createSupplierMatchCandidates({
+          kind: "same_gtin",
+          link_a_id: [other, linkIds[2]].sort()[0],
+          link_b_id: [other, linkIds[2]].sort()[1],
+          supplier_a_id: SUP,
+          supplier_b_id: SUP,
+          match_key: "04006381333948",
+        })
+      }
+      const candidates = async () => {
+        const all = (await get("/candidates")).data.candidates
+        return linkIds.map((id) => all.find((c: any) => c.link_id === id))
+      }
+
+      const first = await post("/candidates/generate", {})
+      expect(first.data.created).toHaveLength(3)
+      let [a, b, c] = await candidates()
+      expect([b.duplicate_of, c.duplicate_of]).toEqual([a.id, a.id])
+
+      // The operator decides a and b are different products. b must leave
+      // the group, although c still matches both.
+      const [ab] = await catalogue.listSupplierMatchCandidates({
+        link_a_id: linkIds[0],
+        link_b_id: linkIds[1],
+      })
+      const decided = await api.post(
+        `/admin/ac/suppliers/match-candidates/${ab.id}`,
+        { decision: "different" },
+        { ...ok, ...admin }
+      )
+      expect(decided.status).toBe(200)
+      const regenerated = await post("/candidates/generate", {})
+      expect(regenerated.data.duplicates_cleared).toEqual([b.id])
+      expect(regenerated.data.duplicates_marked).toEqual([])
+      ;[a, b, c] = await candidates()
+      expect(b.duplicate_of).toBeNull()
+      expect(c.duplicate_of).toBe(a.id)
+
+      // b costs more than a, so as a duplicate of a it would be
+      // disqualified; on its own it is ranked and can reach validation.
+      const ranked = await post("/candidates/score", {
+        candidate_ids: [b.id],
+      })
+      expect(ranked.data.disqualified).toEqual([])
+      expect(ranked.data.scored[0].candidate_id).toBe(b.id)
+      expect(await lifecycle.state(b.link_id)).toBe(4)
+    })
   },
 })

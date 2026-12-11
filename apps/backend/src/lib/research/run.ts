@@ -5,6 +5,7 @@ import {
   STATE_NORMALISED,
   type CandidateRow,
   type LifecycleActor,
+  type MatchStatus,
   type ResearchDeps,
   type ScoreRow,
 } from "./ports"
@@ -182,6 +183,14 @@ export async function generateCandidates(
  * connected by a match form a group; all but the oldest point at the oldest.
  * A mark whose match is gone (an operator decided `different` or `ignored`)
  * is cleared, so the candidate can be scored on its own again.
+ *
+ * An operator's `different` decision splits groups: two candidates decided
+ * `different` never end up in the same group, even when a third candidate
+ * matches both (finding F-1 of the PROMPT-005 report). Matches are joined one
+ * at a time, confirmed ones first, then by the age of their candidates
+ * (oldest first); a match that would join two `different` candidates is
+ * skipped. If one pair of links has several matches, `different` wins over
+ * `confirmed_same`, which wins over `proposed`.
  */
 async function syncDuplicates(deps: ResearchDeps) {
   const marked: GenerateResult["duplicates_marked"] = []
@@ -189,41 +198,56 @@ async function syncDuplicates(deps: ResearchDeps) {
   const open = (await allCandidates(deps, {}))
     .filter((c) => c.status !== "archived")
     .sort((a, b) => (older(a, b) ? -1 : 1))
-  const byLink = new Map(open.map((c) => [c.link_id, c]))
-  // A match counts for both links, whichever side it was read from.
-  const partners = new Map<string, string[]>()
-  const connect = (a: string, b: string) => {
-    const known = partners.get(a)
-    if (known) known.push(b)
-    else partners.set(a, [b])
+  // Candidates by age: index 0 is the oldest.
+  const indexOf = new Map(open.map((c, i) => [c.link_id, i]))
+  const RANK: Record<MatchStatus, number> = {
+    proposed: 0,
+    confirmed_same: 1,
+    different: 2,
   }
+  // One status per pair of candidates, whichever side it was read from.
+  const pairs = new Map<string, { a: number; b: number; status: MatchStatus }>()
   for (let i = 0; i < open.length; i += PAGE) {
     const batch = open.slice(i, i + PAGE).map((c) => c.link_id)
-    for (const [a, others] of await deps.source.matchPartners(batch)) {
-      for (const b of others) {
-        connect(a, b)
-        connect(b, a)
+    for (const m of await deps.source.matches(batch)) {
+      const x = indexOf.get(m.link_a_id)
+      const y = indexOf.get(m.link_b_id)
+      if (x === undefined || y === undefined || x === y) continue
+      const [a, b] = x < y ? [x, y] : [y, x]
+      const key = `${a}:${b}`
+      const known = pairs.get(key)
+      if (!known || RANK[m.status] > RANK[known.status]) {
+        pairs.set(key, { a, b, status: m.status })
       }
     }
   }
-  const rootOf = new Map<string, string>()
-  for (const root of open) {
-    if (rootOf.has(root.id)) continue
-    // Oldest first, so the first unseen member of a group is its root.
-    rootOf.set(root.id, root.id)
-    const queue = [root]
-    for (let c = queue.pop(); c; c = queue.pop()) {
-      for (const linkId of partners.get(c.link_id) ?? []) {
-        const peer = byLink.get(linkId)
-        if (!peer || rootOf.has(peer.id)) continue
-        rootOf.set(peer.id, root.id)
-        queue.push(peer)
-      }
-    }
+  const apart = new Map<number, number[]>()
+  const same: { a: number; b: number; status: MatchStatus }[] = []
+  for (const p of pairs.values()) {
+    if (p.status === "different") {
+      apart.set(p.a, [...(apart.get(p.a) ?? []), p.b])
+      apart.set(p.b, [...(apart.get(p.b) ?? []), p.a])
+    } else same.push(p)
   }
-  for (const c of open) {
-    const root = rootOf.get(c.id)!
-    const next = root === c.id ? null : root
+  same.sort((p, q) => RANK[q.status] - RANK[p.status] || p.a - q.a || p.b - q.b)
+  // Each group is keyed by its oldest member.
+  const groupOf = open.map((_, i) => i)
+  const members = new Map(open.map((_, i) => [i, [i]]))
+  for (const { a, b } of same) {
+    const ga = groupOf[a]
+    const gb = groupOf[b]
+    if (ga === gb) continue
+    const split = members
+      .get(ga)!
+      .some((x) => (apart.get(x) ?? []).some((y) => groupOf[y] === gb))
+    if (split) continue
+    const [root, other] = ga < gb ? [ga, gb] : [gb, ga]
+    for (const x of members.get(other)!) groupOf[x] = root
+    members.get(root)!.push(...members.get(other)!)
+    members.delete(other)
+  }
+  for (const [i, c] of open.entries()) {
+    const next = groupOf[i] === i ? null : open[groupOf[i]].id
     if (next === c.duplicate_of) continue
     await deps.store.updateCandidate(c.id, { duplicate_of: next })
     if (next) marked.push({ candidate_id: c.id, duplicate_of: next })

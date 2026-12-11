@@ -160,5 +160,10 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 7.2)
       resolve: "./src/modules/store-launch",
     },
+    {
+      // Measurement entries and fixed reports
+      // (docs/architecture/product-lifecycle.md section 8.1)
+      resolve: "./src/modules/commerce-analytics",
+    },
   ],
 })
