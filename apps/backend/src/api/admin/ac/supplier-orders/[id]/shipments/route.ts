@@ -12,6 +12,8 @@ import {
  * POST /admin/ac/supplier-orders/:id/shipments — an admin records a parcel
  * the supplier reported outside the connector (source `admin`). Tracking
  * URLs outside the carrier allow-list are dropped and recorded as rejected.
+ * `idempotency_key` is required: a repeat with the same key returns the
+ * first parcel (200) instead of recording a second one.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const actor = await requireUser(req, res)
@@ -25,6 +27,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       supplier_order_id: id,
       store_id: body.store_id,
       source: "admin",
+      external_shipment_ref: `admin:${body.idempotency_key}`,
       carrier_code: body.carrier_code ?? null,
       tracking_number: body.tracking_number ?? null,
       tracking_url: body.tracking_url ?? null,
@@ -34,7 +37,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       estimated_delivery_source: body.estimated_delivery ? "admin" : null,
       items: body.items,
     })
-    res.status(201).json({ shipment: r.shipment, supplier_order: r.order })
+    res
+      .status(r.created ? 201 : 200)
+      .json({ shipment: r.shipment, supplier_order: r.order })
   } catch (e) {
     sendError(res, e)
   }

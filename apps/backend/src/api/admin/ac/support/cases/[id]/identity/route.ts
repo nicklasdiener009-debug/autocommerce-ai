@@ -25,19 +25,17 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(identityBody, req.body, res)
   if (!body) return
   try {
-    const c = await verifyCaseIdentity(
-      support(req),
-      identityDeps(req),
-      store,
-      id,
-      body,
-      actorOf(req)
+    // `verified` is this attempt's result, not the case state (F3).
+    res.json(
+      await verifyCaseIdentity(
+        support(req),
+        identityDeps(req),
+        store,
+        id,
+        body,
+        actorOf(req)
+      )
     )
-    res.json({
-      verified:
-        c.identity_state === "verified_order_token" && c.order_id !== null,
-      case: c,
-    })
   } catch (e) {
     sendError(res, e)
   }

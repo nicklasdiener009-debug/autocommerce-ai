@@ -18,16 +18,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(noteBody, req.body, res)
   if (!body) return
   try {
-    res
-      .status(201)
-      .json({
-        message: await support(req).addInternalNote(
-          store,
-          id,
-          body.body,
-          actorOf(req)
-        ),
-      })
+    res.status(201).json({
+      message: await support(req).addInternalNote(
+        store,
+        id,
+        body.body,
+        actorOf(req)
+      ),
+    })
   } catch (e) {
     sendError(res, e)
   }
