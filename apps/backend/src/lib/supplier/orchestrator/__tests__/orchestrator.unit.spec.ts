@@ -904,8 +904,15 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
       return acquire(k, o, ttl)
     }
     const orig = h.catalogue.applyProducts.bind(h.catalogue)
+    let duringApply = 0
     h.catalogue.applyProducts = async (...a: Parameters<typeof orig>) => {
-      await new Promise((r) => setTimeout(r, 60))
+      // Wait for timer renewals rather than a fixed time, so a loaded CI
+      // runner cannot starve the timer (bounded at 5 s).
+      const start = renewals.length
+      const deadline = Date.now() + 5_000
+      while (renewals.length - start < 3 && Date.now() < deadline)
+        await new Promise((r) => setTimeout(r, 5))
+      duringApply = renewals.length - start
       return orig(...a)
     }
     const r = await executeRun(h.deps, {
@@ -916,6 +923,7 @@ describe("review fixes (AG-004-08, AG-004-07)", () => {
     expect(r.status).toBe("succeeded")
     // initial acquire + check before the apply + timer renewals during it
     expect(renewals.length).toBeGreaterThanOrEqual(5)
+    expect(duringApply).toBeGreaterThanOrEqual(3)
     expect(h.lock.held.size).toBe(0)
   })
 
