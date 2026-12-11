@@ -54,6 +54,10 @@ import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import {
+  COMMERCE_CEO_PATH,
+  commerceCeoAdminRateLimit,
+} from "./admin/ac/commerce-ceo/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -112,6 +116,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: SUPPLIER_ORDERS_PATH,
       middlewares: [supplierOrdersAdminRateLimit],
+    },
+    // Runtime commerce CEO API (commerce-operations.md 6.7, 6.8):
+    // admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${COMMERCE_CEO_PATH}/*`,
+      middlewares: [commerceCeoAdminRateLimit],
     },
     {
       method: ["GET", "POST"],
