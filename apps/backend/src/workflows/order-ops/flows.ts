@@ -473,10 +473,12 @@ export type AdvanceResult = {
  */
 export async function advanceOrder(
   deps: OrderOpsDeps,
-  input: { order_id: string; actor?: Actor; owner?: string }
+  input: { order_id: string; owner?: string }
 ): Promise<AdvanceResult> {
   const owner = input.owner ?? `ordops_${randomBytes(8).toString("hex")}`
-  const actor = input.actor ?? SYSTEM
+  // Automated steps are always the system's, also when an admin asked for
+  // the advance: the admin is recorded only on their own transition.
+  const actor = SYSTEM
   let row = await deps.store.acquire({
     order_id: input.order_id,
     owner,
@@ -522,6 +524,7 @@ export async function advanceOrder(
               ? null
               : new Date(deps.now().getTime() + pause.next_in_ms),
           count: pause.count,
+          status: row.status,
         }
       : undefined,
   })

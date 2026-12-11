@@ -535,7 +535,13 @@ class OrderOpsModuleService extends MedusaService({
     input: {
       order_id: string
       owner: string
-      wait?: { reason: string; next_attempt_at: Date | null; count: boolean }
+      wait?: {
+        reason: string
+        next_attempt_at: Date | null
+        count: boolean
+        /** The status the waiting worker saw; the wait is dropped when it moved meanwhile. */
+        status: OrderOpsStatus
+      }
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<OrderOpsRow | null> {
@@ -543,9 +549,22 @@ class OrderOpsModuleService extends MedusaService({
     const sets = [`"lease_owner" = null`, `"lease_until" = null`]
     const params: unknown[] = []
     if (input?.wait) {
-      sets.push(`"last_reason" = ?`, `"next_attempt_at" = ?`)
-      params.push(reason(input.wait.reason), input.wait.next_attempt_at)
-      if (input.wait.count) sets.push(`"attempts" = "attempts" + 1`)
+      // A concurrent admin transition (which does not need the lease) wrote
+      // its own reason, due time and attempts: never overwrite them.
+      if (!ORDER_OPS_STATUSES.includes(input.wait.status))
+        throw new OrderOpsError("invalid_request", 400, "status is invalid")
+      const st = input.wait.status
+      sets.push(
+        `"last_reason" = case when "status" = ? then ? else "last_reason" end`,
+        `"next_attempt_at" = case when "status" = ? then ?::timestamptz else "next_attempt_at" end`
+      )
+      params.push(st, reason(input.wait.reason), st, input.wait.next_attempt_at)
+      if (input.wait.count) {
+        sets.push(
+          `"attempts" = case when "status" = ? then "attempts" + 1 else "attempts" end`
+        )
+        params.push(st)
+      }
     }
     const [row] = await sql.execute(
       `update "order_ops" set ${sets.join(", ")}, "updated_at" = clock_timestamp()

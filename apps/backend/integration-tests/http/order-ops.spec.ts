@@ -469,6 +469,17 @@ medusaIntegrationTestRunner({
         )
         const r2 = await post(`/${order.id}/resume`, { store_id: STORE_A })
         expect(r2.data.order_ops.status).toBe("fulfilled")
+        // Only the resume itself is the admin's; the steps after it are the system's.
+        const h = (await get(`/${order.id}?store_id=${STORE_A}`)).data
+          .transitions as { reason_code: string; actor_type: string }[]
+        const resumed = h.filter((t) => t.reason_code === "resumed_by_admin")
+        expect(resumed.length).toBeGreaterThanOrEqual(2)
+        expect(resumed.every((t) => t.actor_type === "admin")).toBe(true)
+        expect(
+          h
+            .filter((t) => t.reason_code !== "resumed_by_admin")
+            .every((t) => t.actor_type === "system")
+        ).toBe(true)
         const r3 = await post(`/${order.id}/resume`, { store_id: STORE_A })
         expect([r3.status, r3.data.code]).toEqual([409, "invalid_state"])
       })

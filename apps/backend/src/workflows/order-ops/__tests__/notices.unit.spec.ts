@@ -230,6 +230,45 @@ describe("sendNotice", () => {
     expect(last(t.finishes).reason).toBe("send_failed")
   })
 
+  it("settles an ambiguous send error from Medusa's record before any retry", async () => {
+    const t = setup()
+    t.set.sendError(new Error("ac-mail:ETIMEDOUT"))
+    t.set.lookup("success")
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("sent")
+    expect(t.deps.mail.lookup).toHaveBeenCalledWith(
+      "fulfilment-shipped:ordntc_1:1"
+    )
+    expect(last(t.finishes)).toMatchObject({
+      status: "sent",
+      reason: "sent_after_error",
+    })
+    expect(last(t.confirms)[1]).toEqual({ status: "succeeded" })
+    expect(t.rows.get("ordntc_1")!.status).toBe("sent")
+
+    t.rows.set("ordntc_1", notice())
+    t.set.lookup("pending")
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
+    expect(last(t.finishes)).toMatchObject({
+      status: "uncertain",
+      reason: "send_outcome_unknown",
+    })
+    expect(last(t.confirms)[1]).toEqual({ status: "uncertain" })
+    // An uncertain notice is never picked up for another attempt.
+    expect(await t.deps.store.listDueNotices({ limit: 10 })).toEqual([])
+
+    t.rows.set("ordntc_1", notice())
+    t.deps.mail.lookup = jest.fn(async () => {
+      throw new Error("db down")
+    })
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
+
+    // A permanent rejection is a definite failure: no lookup needed.
+    t.rows.set("ordntc_1", notice())
+    t.set.sendError(new Error("ac-mail:smtp_5xx"))
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
+    expect(t.deps.mail.lookup).toHaveBeenCalledTimes(1)
+  })
+
   it("reports busy when the store fails, and logs a lost lease", async () => {
     const t = setup()
     t.deps.store.claimNotice = (async () => {

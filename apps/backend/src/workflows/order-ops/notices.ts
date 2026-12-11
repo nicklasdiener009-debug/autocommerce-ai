@@ -11,7 +11,9 @@ import { backoffMs, reasonCode } from "./rules"
  * governance `customer_message.send` (act only on allow) → the existing
  * mail path (Medusa Notification module, `email` channel, ac-email
  * provider) with idempotency key `<template>:<notice>:<attempt>` → record →
- * confirm. A crashed sender's `sending` row is resolved from Medusa's
+ * confirm. A send error that is not a permanent rejection is settled from
+ * the notification record first (success → sent, failure or no record →
+ * retry with the next key, pending or unreadable → uncertain). A crashed sender's `sending` row is resolved from Medusa's
  * notification record, never re-sent blindly: success → sent, explicit
  * failure or no record → retry, pending → uncertain (an admin decides).
  */
@@ -28,6 +30,7 @@ export type NoticeResult =
   | "skipped"
   | "denied"
   | "awaiting_approval"
+  | "uncertain"
   | "busy"
 
 export const noticeKey = (n: Pick<NoticeRow, "id" | "kind" | "attempts">) =>
@@ -72,7 +75,8 @@ export async function sendNotice(
       | "failed"
       | "skipped"
       | "denied"
-      | "awaiting_approval",
+      | "awaiting_approval"
+      | "uncertain",
     reason: string,
     extra: {
       next_attempt_at?: Date
@@ -168,10 +172,34 @@ export async function sendNotice(
         idempotency_key: noticeKey(notice),
       })
     } catch (e) {
+      const code = mailCode(e)
+      // A permanent provider rejection is a definite failure. Any other error
+      // is ambiguous (the provider may have accepted the message before it):
+      // settle it from Medusa's notification record before a retry, never
+      // with a new key blindly.
+      const outcome = PERMANENT.has(code)
+        ? "failure"
+        : await deps.mail.lookup(noticeKey(notice)).catch(() => "pending")
+      if (outcome === "success") {
+        await finish("sent", "sent_after_error", { effect_mode })
+        await deps.governance
+          .confirm(ref, { status: "succeeded" })
+          .catch(() => undefined)
+        deps.log("info", "notice.sent", { ...fields, effect_mode })
+        return "sent"
+      }
+      if (outcome === "pending") {
+        await finish("uncertain", "send_outcome_unknown", { effect_mode })
+        await deps.governance
+          .confirm(ref, { status: "uncertain" })
+          .catch(() => undefined)
+        deps.log("warn", "notice.uncertain", fields)
+        return "uncertain"
+      }
       await deps.governance
         .confirm(ref, { status: "failed" })
         .catch(() => undefined)
-      return await retryOrFail(mailCode(e))
+      return await retryOrFail(code)
     }
     await finish("sent", "sent", { effect_mode })
     await deps.governance
