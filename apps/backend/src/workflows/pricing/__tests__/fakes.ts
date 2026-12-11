@@ -1,0 +1,284 @@
+import { Modules } from "@medusajs/framework/utils"
+import {
+  RecordingExceptionPort,
+  EXCEPTION_PORT_KEY,
+} from "../../../lib/ops/exception-port"
+import {
+  GOVERNANCE_PORT_KEY,
+  type Authorization,
+  type AuthorizeRequest,
+  type GovernancePort,
+} from "../../../lib/ops/governance-port"
+import { PRICING_MODULE } from "../../../modules/pricing"
+import { PricingError } from "../../../modules/pricing/errors"
+import type { Proposal } from "../../../modules/pricing/service"
+import {
+  STORE_PRICE_GATEWAY_KEY,
+  type StorePriceGateway,
+} from "../store-prices"
+
+/** Test doubles for the workflows (FIXTURE, no database, no Medusa). */
+export class FakeGovernance implements GovernancePort {
+  decision: Authorization["decision"] = "allow"
+  calls: AuthorizeRequest[] = []
+  confirms: { key: string; status: string }[] = []
+  async authorize(req: AuthorizeRequest): Promise<Authorization> {
+    this.calls.push(req)
+    if (this.decision === "allow")
+      return {
+        decision: "allow",
+        policy_version: "fake-v1",
+        approval_id: req.approval_id,
+      }
+    if (this.decision === "deny")
+      return {
+        decision: "deny",
+        policy_version: "fake-v1",
+        reasons: ["level_0"],
+      }
+    return {
+      decision: "require_approval",
+      policy_version: "fake-v1",
+      reasons: ["level_3"],
+      approval_request_id: "apr_1",
+    }
+  }
+  async confirm(ref: { idempotency_key: string }, o: { status: string }) {
+    this.confirms.push({ key: ref.idempotency_key, status: o.status })
+  }
+  async isPaused() {
+    return false
+  }
+}
+
+export class FakePrices implements StorePriceGateway {
+  prices = new Map<string, number>()
+  writes: number[] = []
+  failWrite: null | ((key: string, amount: number) => void) = null
+  readFail = false
+  afterWrite: ((key: string) => void) | null = null
+  key = (s: string, v: string, r: string | null) => `${s}|${v}|${r ?? ""}`
+  async store(store_id: string) {
+    if (store_id === "acstore_missing")
+      throw new PricingError("store_not_found", 404, "store not found")
+    return { id: store_id, market: "nl", currency: "eur" }
+  }
+  async read(s: string, v: string, r: string | null) {
+    if (this.readFail) throw new PricingError("store_misconfigured", 409, "x")
+    return this.prices.get(this.key(s, v, r)) ?? null
+  }
+  async write(s: string, v: string, r: string | null, amount: number) {
+    const k = this.key(s, v, r)
+    if (this.failWrite) this.failWrite(k, amount)
+    this.prices.set(k, amount)
+    this.writes.push(amount)
+    this.afterWrite?.(k)
+  }
+}
+
+/** In-memory pricing service with the same status rules as the module. */
+export class FakePricing {
+  proposals = new Map<string, Proposal>()
+  history: any[] = []
+  alerts: any[] = []
+  observations: any[] = []
+  links: [string, string][] = []
+  snapshots: any[] = []
+  private n = 0
+  open = (store_id: string, over: Partial<Proposal> = {}): Proposal => {
+    const p = {
+      id: `pprop_${++this.n}`,
+      store_id,
+      variant_id: "variant_1",
+      region_id: null,
+      currency: "eur",
+      market: "nl",
+      current_minor: 2500,
+      proposed_minor: 2700,
+      source: "admin",
+      reason_code: "test",
+      status: "proposed",
+      preview: { risk: "medium" } as any,
+      inputs: {} as any,
+      cost_observed_at: new Date("2026-12-11T11:00:00Z"),
+      rollback_of_history_id: null,
+      idempotency_key: `k${this.n}`,
+      created_by: "user_1",
+      created_at: new Date(),
+      decided_by: null,
+      decided_at: null,
+      policy_version: null,
+      approval_id: null,
+      conflict_minor: null,
+      ...over,
+    } as Proposal
+    this.proposals.set(p.id, p)
+    return p
+  }
+  async getProposal(store_id: string, id: string) {
+    const p = this.proposals.get(id)
+    if (!p || p.store_id !== store_id)
+      throw new PricingError("not_found", 404, "proposal not found")
+    return { ...p }
+  }
+  private move(
+    store_id: string,
+    id: string,
+    from: string[],
+    patch: Partial<Proposal>
+  ) {
+    const p = this.proposals.get(id)
+    if (!p || p.store_id !== store_id)
+      throw new PricingError("not_found", 404, "x")
+    if (!from.includes(p.status))
+      throw new PricingError("proposal_not_open", 409, "x", {
+        status: p.status,
+      })
+    Object.assign(p, patch)
+    return { ...p }
+  }
+  async claimApply(store_id: string, id: string, auth: any) {
+    const p = await this.getProposal(store_id, id)
+    if (p.status === "applying") return p
+    return this.move(store_id, id, ["proposed"], {
+      status: "applying",
+      ...auth,
+    })
+  }
+  async releaseApply(store_id: string, id: string) {
+    return this.move(store_id, id, ["applying"], { status: "proposed" })
+  }
+  async markStale(store_id: string, id: string, conflict_minor: number | null) {
+    return this.move(store_id, id, ["proposed", "applying"], {
+      status: "stale",
+      conflict_minor,
+    })
+  }
+  async rejectProposal(store_id: string, id: string, by: string) {
+    return this.move(store_id, id, ["proposed"], {
+      status: "rejected",
+      decided_by: by,
+    })
+  }
+  async recordApplied(input: any) {
+    const proposal = this.move(
+      input.store_id,
+      input.proposal_id,
+      ["applying"],
+      { status: "applied" }
+    )
+    const history = {
+      id: `phist_${this.history.length + 1}`,
+      ...input,
+      variant_id: proposal.variant_id,
+      region_id: proposal.region_id,
+    }
+    this.history.push(history)
+    return { proposal, history }
+  }
+  async createProposal(input: any) {
+    const existing = [...this.proposals.values()].find(
+      (p) => p.idempotency_key === input.idempotency_key
+    )
+    if (existing) return { proposal: existing, created: false }
+    const p = this.open(input.store_id, input)
+    return { proposal: p, created: true }
+  }
+  async latestHistory(store_id: string, variant_id: string) {
+    return (
+      [...this.history]
+        .reverse()
+        .find((h) => h.store_id === store_id && h.variant_id === variant_id) ??
+      null
+    )
+  }
+  async getHistory(store_id: string, id: string) {
+    const h = this.history.find((x) => x.id === id && x.store_id === store_id)
+    if (!h) throw new PricingError("not_found", 404, "x")
+    return h
+  }
+  async alertSnapshots() {
+    return this.snapshots
+  }
+  async raiseAlert(input: any) {
+    const open = this.alerts.find(
+      (a) => a.dedupe_key === input.dedupe_key && a.status === "open"
+    )
+    if (open) return { alert: open, created: false }
+    const alert = {
+      id: `palert_${this.alerts.length + 1}`,
+      status: "open",
+      exception_id: null,
+      ...input,
+    }
+    this.alerts.push(alert)
+    return { alert, created: true }
+  }
+  async linkAlertException(id: string, exc: string) {
+    this.links.push([id, exc])
+    const a = this.alerts.find((x) => x.id === id)
+    a.exception_id = exc
+  }
+  async resolveAlerts(key: any, still: string[]) {
+    let n = 0
+    for (const a of this.alerts)
+      if (
+        a.store_id === key.store_id &&
+        a.variant_id === key.variant_id &&
+        a.status === "open" &&
+        !still.includes(a.kind)
+      ) {
+        a.status = "resolved"
+        n++
+      }
+    return n
+  }
+  async recordObservations(_s: string, source: any, rows: any[]) {
+    this.observations.push(...rows.map((r) => ({ ...r, source })))
+    return rows.length
+  }
+}
+
+/** A container with the fakes and an in-process lock. */
+export function container(over: Record<string, unknown> = {}) {
+  const governance = new FakeGovernance()
+  const prices = new FakePrices()
+  const pricing = new FakePricing()
+  const exceptions = new RecordingExceptionPort()
+  const held = new Map<string, Promise<unknown>>()
+  const locking = {
+    lockBusy: false,
+    async execute<T>(key: string, job: () => Promise<T>) {
+      if (locking.lockBusy) throw new Error("timeout")
+      while (held.has(key)) await held.get(key)!.catch(() => undefined)
+      const run = job()
+      held.set(key, run)
+      try {
+        return await run
+      } finally {
+        held.delete(key)
+      }
+    },
+  }
+  const logs: string[] = []
+  const registry: Record<string, unknown> = {
+    [GOVERNANCE_PORT_KEY]: governance,
+    [STORE_PRICE_GATEWAY_KEY]: prices,
+    [PRICING_MODULE]: pricing,
+    [EXCEPTION_PORT_KEY]: exceptions,
+    [Modules.LOCKING]: locking,
+    logger: {
+      warn: (m: string) => logs.push(m),
+      info: (m: string) => logs.push(m),
+      error: (m: string) => logs.push(m),
+    },
+    ...over,
+  }
+  const c = {
+    resolve(key: string) {
+      if (!(key in registry)) throw new Error(`not registered: ${key}`)
+      return registry[key]
+    },
+  }
+  return { c, governance, prices, pricing, exceptions, locking, logs, registry }
+}
