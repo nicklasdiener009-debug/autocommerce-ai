@@ -184,5 +184,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 5.1-5.3)
       resolve: "./src/modules/support",
     },
+    {
+      // Supplier orders, submissions, shipments and tracking
+      // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
+      resolve: "./src/modules/supplier-order",
+    },
   ],
 })

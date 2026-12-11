@@ -51,6 +51,9 @@ import {
   SUPPORT_PATH,
   supportAdminRateLimit,
 } from "./admin/ac/support/shared"
+  SUPPLIER_ORDERS_PATH,
+  supplierOrdersAdminRateLimit,
+} from "./admin/ac/supplier-orders/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -141,6 +144,17 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${GOVERNANCE_PATH}/*`,
       middlewares: [governanceAdminRateLimit],
+    // Supplier orders API (commerce-operations.md 4.4, 4.5): admin-only,
+    // shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: SUPPLIER_ORDERS_PATH,
+      middlewares: [supplierOrdersAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPLIER_ORDERS_PATH}/*`,
+      middlewares: [supplierOrdersAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
