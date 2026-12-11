@@ -59,7 +59,12 @@ export const priceEvidenceSchema = z
     ]),
     demand: z.union([
       unavailable,
-      z.object({ status: z.literal("supplied"), source_ref: z.string().min(1).max(256) }).strict(),
+      z
+        .object({
+          status: z.literal("supplied"),
+          source_ref: z.string().min(1).max(256),
+        })
+        .strict(),
     ]),
   })
   .strict()
@@ -101,9 +106,10 @@ export type PriceRecommendation = {
   approval_required: true
 }
 
-const NON_FEE_NON_SHIPPING: readonly CostComponentKey[] = COST_COMPONENT_KEYS.filter(
-  (k) => k !== "payment_fee" && k !== "supplier_shipping"
-)
+const NON_FEE_NON_SHIPPING: readonly CostComponentKey[] =
+  COST_COMPONENT_KEYS.filter(
+    (k) => k !== "payment_fee" && k !== "supplier_shipping"
+  )
 
 type Unit = {
   vat_bp: number
@@ -138,7 +144,10 @@ function breakdownAt(price: number, u: Unit): CostBreakdown {
 }
 
 /** Price grid of a rounding mode: step and offset in minor units. */
-function grid(rounding: PricingRuleSet["rounding"], exponent: number): { step: number; offset: number } | null {
+function grid(
+  rounding: PricingRuleSet["rounding"],
+  exponent: number
+): { step: number; offset: number } | null {
   const unit = [1, 10, 100][exponent]
   switch (rounding) {
     case "none":
@@ -154,7 +163,10 @@ function grid(rounding: PricingRuleSet["rounding"], exponent: number): { step: n
 
 /** Smallest grid point >= x. */
 function gridUp(x: number, g: { step: number; offset: number }): number {
-  return sumMinor([mulMinor(divCeil(subMinor(x, g.offset), g.step), g.step), g.offset])
+  return sumMinor([
+    mulMinor(divCeil(subMinor(x, g.offset), g.step), g.step),
+    g.offset,
+  ])
 }
 
 /** Largest grid point <= x. */
@@ -170,14 +182,20 @@ function gridDown(x: number, g: { step: number; offset: number }): number {
  * and `net(p) = round_half_up(p * 10000 / (10000 + vat))`, the smallest p
  * with `net(p) >= N` is `ceil((2N - 1) * (10000 + vat) / 20000)`.
  */
-export function marginLowerBound(u: Pick<Unit, "vat_bp" | "shipping" | "other" | "fee_fixed">, min_margin_bp: number): number {
+export function marginLowerBound(
+  u: Pick<Unit, "vat_bp" | "shipping" | "other" | "fee_fixed">,
+  min_margin_bp: number
+): number {
   const costs = sumMinor([u.shipping, u.other, u.fee_fixed])
   const n = Math.max(1, divCeil(mulMinor(costs, 10000), 10000 - min_margin_bp))
-  return Math.max(1, divCeil(mulMinor(sumMinor([mulMinor(2, n), -1]), 10000 + u.vat_bp), 20000))
+  return Math.max(
+    1,
+    divCeil(mulMinor(sumMinor([mulMinor(2, n), -1]), 10000 + u.vat_bp), 20000)
+  )
 }
 
-function riskOf(change_bp: number | null): PriceRecommendation["risk"] {
-  if (change_bp === null) return "low"
+/** Risk of a proposal from the size of the change: >= 10 % high, >= 3 % medium. */
+function riskOf(change_bp: number): PriceRecommendation["risk"] {
   const a = Math.abs(change_bp)
   return a >= 1000 ? "high" : a >= 300 ? "medium" : "low"
 }
@@ -204,7 +222,9 @@ export function recommendPrice(
   ]
   const labels: string[] = []
   const out = (
-    patch: Partial<PriceRecommendation> & { confidence: PriceRecommendation["confidence"] }
+    patch: Partial<PriceRecommendation> & {
+      confidence: PriceRecommendation["confidence"]
+    }
   ): PriceRecommendation => ({
     formula: RECOMMEND_FORMULA_ID,
     cost_model_version: COST_MODEL_VERSION,
@@ -245,12 +265,25 @@ export function recommendPrice(
 
   if (ev.vat_basis === "test_configuration") {
     labels.push(TEST_CONFIGURATION_LABEL)
-    assumptions.push(`vat_bp ${ev.vat_bp} is D-021 test configuration, not a tax policy`)
+    assumptions.push(
+      `vat_bp ${ev.vat_bp} is D-021 test configuration, not a tax policy`
+    )
   }
-  reasons.push(ev.competitor.status === "unavailable" ? "competitor_unavailable" : "competitor_informational_only")
-  reasons.push(ev.demand.status === "unavailable" ? "demand_unavailable" : "demand_informational_only")
+  reasons.push(
+    ev.competitor.status === "unavailable"
+      ? "competitor_unavailable"
+      : "competitor_informational_only"
+  )
+  reasons.push(
+    ev.demand.status === "unavailable"
+      ? "demand_unavailable"
+      : "demand_informational_only"
+  )
 
-  if ((r.store_id !== undefined && r.store_id !== model.store_id) || (r.market !== undefined && r.market !== model.market)) {
+  if (
+    (r.store_id !== undefined && r.store_id !== model.store_id) ||
+    (r.market !== undefined && r.market !== model.market)
+  ) {
     reasons.push("rule_scope_mismatch")
     return out({ ...base, confidence: "low" })
   }
@@ -268,20 +301,29 @@ export function recommendPrice(
   }
   const costs = evaluateCostModel(model, NON_FEE_NON_SHIPPING)
   const ship = model.components.supplier_shipping
-  if (costs.total_minor === null || ship.amount_minor === null || ship.currency !== model.currency) {
+  if (
+    costs.total_minor === null ||
+    ship.amount_minor === null ||
+    ship.currency !== model.currency
+  ) {
     reasons.push("cost_incomplete")
     for (const k of costs.missing) reasons.push(`${k}_missing`)
-    for (const k of costs.currency_mismatch) reasons.push(`${k}_currency_mismatch`)
+    for (const k of costs.currency_mismatch)
+      reasons.push(`${k}_currency_mismatch`)
     if (ship.amount_minor === null) reasons.push("supplier_shipping_missing")
-    else if (ship.currency !== model.currency) reasons.push("supplier_shipping_currency_mismatch")
+    else if (ship.currency !== model.currency)
+      reasons.push("supplier_shipping_currency_mismatch")
     return out({ ...base, confidence: "low" })
   }
   if (ev.fee_schedule === null) {
     reasons.push("cost_incomplete", "fee_schedule_missing")
     return out({ ...base, confidence: "low" })
   }
-  assumptions.push("payment fee recomputed from the fee schedule at each candidate price; the cost model payment_fee component is not used")
-  for (const k of costs.not_included) assumptions.push(`${k} not included (missing)`)
+  assumptions.push(
+    "payment fee recomputed from the fee schedule at each candidate price; the cost model payment_fee component is not used"
+  )
+  for (const k of costs.not_included)
+    assumptions.push(`${k} not included (missing)`)
 
   const u: Unit = {
     vat_bp: ev.vat_bp,
@@ -299,10 +341,18 @@ export function recommendPrice(
 
   const allKnown =
     ship.class === "known" &&
-    NON_FEE_NON_SHIPPING.every((k) => model.components[k].class === "known" || model.components[k].class === "missing") &&
+    NON_FEE_NON_SHIPPING.every(
+      (k) =>
+        model.components[k].class === "known" ||
+        model.components[k].class === "missing"
+    ) &&
     ev.fee_schedule.class === "known"
   const confidence: PriceRecommendation["confidence"] =
-    costs.not_included.length > 0 ? "low" : allKnown && ev.vat_basis === "confirmed" ? "high" : "medium"
+    costs.not_included.length > 0
+      ? "low"
+      : allKnown && ev.vat_basis === "confirmed"
+        ? "high"
+        : "medium"
 
   const currentBreakdown = breakdownAt(current_minor, u)
   const currentMargin = currentBreakdown.contribution_margin_bp
@@ -310,21 +360,35 @@ export function recommendPrice(
 
   if (ok(current_minor) && inBounds(current_minor)) {
     reasons.push("current_price_compliant")
-    return out({ ...withCurrent, cost_breakdown: currentBreakdown, estimated_margin_bp: currentMargin })
+    return out({
+      ...withCurrent,
+      cost_breakdown: currentBreakdown,
+      estimated_margin_bp: currentMargin,
+    })
   }
 
   const step = applyBp(current_minor, r.max_change_bp, "floor")
   const stepHi = sumMinor([current_minor, step])
   const stepLo = Math.max(1, subMinor(current_minor, step))
-  const goingDown = r.max_price_minor !== undefined && current_minor > r.max_price_minor
+  const goingDown =
+    r.max_price_minor !== undefined && current_minor > r.max_price_minor
 
   let found: number | null = null
   let required: number | null = null
   let exhausted = false
   if (!goingDown) {
-    reasons.push(ok(current_minor) ? "raise_to_min_price" : "raise_to_min_margin")
+    reasons.push(
+      ok(current_minor) ? "raise_to_min_price" : "raise_to_min_margin"
+    )
     const ceiling = r.max_price_minor ?? Number.MAX_SAFE_INTEGER
-    let p = gridUp(Math.max(sumMinor([current_minor, 1]), r.min_price_minor ?? 1, marginLowerBound(u, m)), g)
+    let p = gridUp(
+      Math.max(
+        sumMinor([current_minor, 1]),
+        r.min_price_minor ?? 1,
+        marginLowerBound(u, m)
+      ),
+      g
+    )
     for (let i = 0; p <= ceiling; i++, p = sumMinor([p, g.step])) {
       if (i >= MAX_SEARCH_STEPS) {
         exhausted = true
@@ -355,13 +419,26 @@ export function recommendPrice(
 
   if (found === null) {
     reasons.push(
-      exhausted ? "search_limit_reached" : required !== null ? "change_exceeds_max_step" : "min_margin_unreachable_within_price_bounds"
+      exhausted
+        ? "search_limit_reached"
+        : required !== null
+          ? "change_exceeds_max_step"
+          : "min_margin_unreachable_within_price_bounds"
     )
-    return out({ ...withCurrent, cost_breakdown: currentBreakdown, estimated_margin_bp: currentMargin, required_price_minor: required })
+    return out({
+      ...withCurrent,
+      cost_breakdown: currentBreakdown,
+      estimated_margin_bp: currentMargin,
+      required_price_minor: required,
+    })
   }
   if (r.rounding !== "none") reasons.push(`rounded_${r.rounding}`)
   const proposed = breakdownAt(found, u)
-  const change_bp = ratioBp(subMinor(found, current_minor), current_minor, "trunc")
+  const change_bp = ratioBp(
+    subMinor(found, current_minor),
+    current_minor,
+    "trunc"
+  )
   return out({
     ...withCurrent,
     proposed_minor: found,

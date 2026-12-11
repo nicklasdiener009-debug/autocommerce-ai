@@ -59,7 +59,9 @@ export function parsePricingRuleSet(
   if (!parsed.success) {
     return {
       ok: false,
-      issues: parsed.error.issues.map((i) => `${i.path.join(".") || "rules"}: ${i.message}`),
+      issues: parsed.error.issues.map(
+        (i) => `${i.path.join(".") || "rules"}: ${i.message}`
+      ),
     }
   }
   return { ok: true, rules: parsed.data as PricingRuleSet }
@@ -75,13 +77,16 @@ export function selectRuleSet(
   ruleSets: readonly PricingRuleSet[],
   store_id: string,
   market: string
-): { rules: PricingRuleSet } | { error: "rule_set_missing" | "rule_set_ambiguous" } {
+):
+  | { rules: PricingRuleSet }
+  | { error: "rule_set_missing" | "rule_set_ambiguous" } {
   let best: PricingRuleSet[] = []
   let bestScore = -1
   for (const r of ruleSets) {
     if (r.store_id !== undefined && r.store_id !== store_id) continue
     if (r.market !== undefined && r.market !== market) continue
-    const score = (r.store_id !== undefined ? 2 : 0) + (r.market !== undefined ? 1 : 0)
+    const score =
+      (r.store_id !== undefined ? 2 : 0) + (r.market !== undefined ? 1 : 0)
     if (score > bestScore) {
       best = [r]
       bestScore = score

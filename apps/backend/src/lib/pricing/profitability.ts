@@ -39,14 +39,20 @@ function assertLine(line: SalesLine): void {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_vat_bp")
   }
   if (line.unit_price_minor < 0 || line.discount_minor < 0) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_money: negative price or discount")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_money: negative price or discount"
+    )
   }
 }
 
 /** Gross amount of one line incl. VAT after discount: `unit * qty - discount`. */
 export function lineGross(line: SalesLine): number {
   assertLine(line)
-  return subMinor(mulMinor(line.unit_price_minor, line.quantity), line.discount_minor)
+  return subMinor(
+    mulMinor(line.unit_price_minor, line.quantity),
+    line.discount_minor
+  )
 }
 
 /** 2.1 `grossSales = Σ (unit_price * quantity - discount)`, incl. VAT, before refunds. */
@@ -58,12 +64,20 @@ export function grossSales(lines: readonly SalesLine[]): number {
  * 2.2 `netSales = Σ round_half_up(line_gross * 10000 / (10000 + vat_bp)) - refunds_ex_vat`.
  * The per-line VAT removal is the `contribution-v1` net price formula.
  */
-export function netSales(lines: readonly SalesLine[], refunds_ex_vat_minor: number): number {
+export function netSales(
+  lines: readonly SalesLine[],
+  refunds_ex_vat_minor: number
+): number {
   assertMinor(refunds_ex_vat_minor, "refunds_ex_vat_minor")
   if (refunds_ex_vat_minor < 0) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_money: refunds must not be negative")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_money: refunds must not be negative"
+    )
   }
-  const net = lines.map((l) => divRoundHalfUp(mulMinor(lineGross(l), BP), BP + l.vat_bp))
+  const net = lines.map((l) =>
+    divRoundHalfUp(mulMinor(lineGross(l), BP), BP + l.vat_bp)
+  )
   return subMinor(sumMinor(net), refunds_ex_vat_minor)
 }
 
@@ -90,7 +104,9 @@ export function cogs(units: readonly CogsUnit[]): LabelledAmount {
     if (e.total_minor === null) {
       reasons.push(
         ...e.missing.map((k) => `${k}_missing:${u.cost.variant_id}`),
-        ...e.currency_mismatch.map((k) => `${k}_currency_mismatch:${u.cost.variant_id}`)
+        ...e.currency_mismatch.map(
+          (k) => `${k}_currency_mismatch:${u.cost.variant_id}`
+        )
       )
       continue
     }
@@ -110,14 +126,22 @@ export function cogs(units: readonly CogsUnit[]): LabelledAmount {
 }
 
 /** 2.4 `grossProfit = netSales - cogs`. */
-export function grossProfit(net_sales_minor: number, cogs_minor: number): number {
+export function grossProfit(
+  net_sales_minor: number,
+  cogs_minor: number
+): number {
   return subMinor(net_sales_minor, cogs_minor)
 }
 
 /** 2.5 `grossMarginBp = trunc(grossProfit * 10000 / netSales)`; null when netSales <= 0. */
-export function grossMarginBp(gross_profit_minor: number, net_sales_minor: number): number | null {
+export function grossMarginBp(
+  gross_profit_minor: number,
+  net_sales_minor: number
+): number | null {
   assertMinor(gross_profit_minor)
-  return net_sales_minor > 0 ? ratioBp(gross_profit_minor, net_sales_minor, "trunc") : null
+  return net_sales_minor > 0
+    ? ratioBp(gross_profit_minor, net_sales_minor, "trunc")
+    : null
 }
 
 export type VariableCosts = {
@@ -134,7 +158,10 @@ export type VariableCosts = {
  * refund_allowance - chargeback_allowance - advertising - other`.
  * Not profit: overhead, salaries, tools and taxes on income are not in it.
  */
-export function contribution(gross_profit_minor: number, costs: VariableCosts): number {
+export function contribution(
+  gross_profit_minor: number,
+  costs: VariableCosts
+): number {
   return subMinor(
     gross_profit_minor,
     sumMinor([
@@ -154,23 +181,35 @@ export function contributionMarginBp(
   net_sales_minor: number
 ): number | null {
   assertMinor(contribution_minor)
-  return net_sales_minor > 0 ? ratioBp(contribution_minor, net_sales_minor, "trunc") : null
+  return net_sales_minor > 0
+    ? ratioBp(contribution_minor, net_sales_minor, "trunc")
+    : null
 }
 
 /**
  * 2.8 `markupBp = trunc((net_price - cogs) * 10000 / cogs)`; null when cogs <= 0.
  * Markup is relative to cost; margin is relative to the price.
  */
-export function markupBp(net_price_minor: number, cogs_minor: number): number | null {
+export function markupBp(
+  net_price_minor: number,
+  cogs_minor: number
+): number | null {
   assertMinor(net_price_minor)
-  return cogs_minor > 0 ? ratioBp(subMinor(net_price_minor, cogs_minor), cogs_minor, "trunc") : null
+  return cogs_minor > 0
+    ? ratioBp(subMinor(net_price_minor, cogs_minor), cogs_minor, "trunc")
+    : null
 }
 
 /** 2.9 `cac = round_half_up(advertising_spend / new_customers)`; null when no new customers. */
-export function cac(advertising_spend_minor: number, new_customers: number): number | null {
+export function cac(
+  advertising_spend_minor: number,
+  new_customers: number
+): number | null {
   assertMinor(advertising_spend_minor)
   assertMinor(new_customers, "new_customers")
-  return new_customers > 0 ? divRoundHalfUp(advertising_spend_minor, new_customers) : null
+  return new_customers > 0
+    ? divRoundHalfUp(advertising_spend_minor, new_customers)
+    : null
 }
 
 /** 2.10 `roasBp = trunc(attributed_net_sales * 10000 / advertising_spend)`; null when spend is 0. */
@@ -194,7 +233,9 @@ export function breakEvenCac(
 ): number | null {
   assertMinor(contribution_before_advertising_minor)
   assertMinor(new_customers, "new_customers")
-  return new_customers > 0 ? div(contribution_before_advertising_minor, new_customers, "floor") : null
+  return new_customers > 0
+    ? div(contribution_before_advertising_minor, new_customers, "floor")
+    : null
 }
 
 /**
@@ -283,7 +324,9 @@ function allowanceTotal(
 }
 
 /** 2.13 All metrics for one product; any missing input gives `incomplete`. */
-export function productProfitability(input: ProductProfitabilityInput): ProductProfitability {
+export function productProfitability(
+  input: ProductProfitabilityInput
+): ProductProfitability {
   const reasons: string[] = []
   const notIncluded = new Set<string>()
   for (const l of input.lines) {
@@ -293,11 +336,15 @@ export function productProfitability(input: ProductProfitabilityInput): ProductP
   }
   const gross = grossSales(input.lines)
   const net =
-    input.refunds_ex_vat_minor === null ? null : netSales(input.lines, input.refunds_ex_vat_minor)
+    input.refunds_ex_vat_minor === null
+      ? null
+      : netSales(input.lines, input.refunds_ex_vat_minor)
   if (net === null) {
     reasons.push("refunds_not_checked")
   }
-  const c = cogs(input.lines.map((l) => ({ cost: l.cost, quantity: l.quantity })))
+  const c = cogs(
+    input.lines.map((l) => ({ cost: l.cost, quantity: l.quantity }))
+  )
   reasons.push(...c.reasons)
   let estimated = c.label === "estimated"
   const allowances = ALLOWANCES.map((k) => {
@@ -312,7 +359,10 @@ export function productProfitability(input: ProductProfitabilityInput): ProductP
     reasons.push("advertising_unknown")
   }
   const complete = reasons.length === 0
-  const gp = net !== null && c.amount_minor !== null ? grossProfit(net, c.amount_minor) : null
+  const gp =
+    net !== null && c.amount_minor !== null
+      ? grossProfit(net, c.amount_minor)
+      : null
   const beforeAds =
     complete && gp !== null
       ? contribution(gp, {
@@ -325,7 +375,9 @@ export function productProfitability(input: ProductProfitabilityInput): ProductP
         })
       : null
   const contrib =
-    beforeAds !== null ? subMinor(beforeAds, input.advertising_minor as number) : null
+    beforeAds !== null
+      ? subMinor(beforeAds, input.advertising_minor as number)
+      : null
   const ads = input.advertising_minor
   const customers = input.new_customers
   return {
@@ -336,17 +388,28 @@ export function productProfitability(input: ProductProfitabilityInput): ProductP
     net_sales_minor: net,
     cogs_minor: c.amount_minor,
     gross_profit_minor: complete ? gp : null,
-    gross_margin_bp: complete && gp !== null && net !== null ? grossMarginBp(gp, net) : null,
+    gross_margin_bp:
+      complete && gp !== null && net !== null ? grossMarginBp(gp, net) : null,
     contribution_minor: contrib,
     contribution_margin_bp:
-      contrib !== null && net !== null ? contributionMarginBp(contrib, net) : null,
-    markup_bp: complete && net !== null && c.amount_minor !== null ? markupBp(net, c.amount_minor) : null,
+      contrib !== null && net !== null
+        ? contributionMarginBp(contrib, net)
+        : null,
+    markup_bp:
+      complete && net !== null && c.amount_minor !== null
+        ? markupBp(net, c.amount_minor)
+        : null,
     advertising_minor: ads,
     roas_bp: complete && ads !== null && net !== null ? roasBp(net, ads) : null,
     cac_minor: ads !== null && customers !== null ? cac(ads, customers) : null,
     break_even_cac_minor:
-      beforeAds !== null && customers !== null ? breakEvenCac(beforeAds, customers) : null,
-    break_even_roas_bp: beforeAds !== null && net !== null ? breakEvenRoasBp(net, beforeAds) : null,
+      beforeAds !== null && customers !== null
+        ? breakEvenCac(beforeAds, customers)
+        : null,
+    break_even_roas_bp:
+      beforeAds !== null && net !== null
+        ? breakEvenRoasBp(net, beforeAds)
+        : null,
     label: !complete ? "incomplete" : estimated ? "estimated" : "actual",
     reasons,
     not_included: [...notIncluded].sort(),
@@ -404,7 +467,11 @@ export function storeProfitability(
     contribution_minor: all ? contrib : null,
     contribution_margin_bp: all ? contributionMarginBp(contrib, net) : null,
     complete_only: { net_sales_minor: net, contribution_minor: contrib },
-    label: !all ? "incomplete" : complete.some((p) => p.label === "estimated") ? "estimated" : "actual",
+    label: !all
+      ? "incomplete"
+      : complete.some((p) => p.label === "estimated")
+        ? "estimated"
+        : "actual",
     reasons,
   }
 }

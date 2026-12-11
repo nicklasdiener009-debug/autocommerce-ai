@@ -19,7 +19,9 @@ export const SUPPORTED_CURRENCIES = Object.keys(
   CURRENCY_EXPONENTS
 ) as SupportedCurrency[]
 
-export function isSupportedCurrency(value: unknown): value is SupportedCurrency {
+export function isSupportedCurrency(
+  value: unknown
+): value is SupportedCurrency {
   return (
     typeof value === "string" &&
     Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, value)
@@ -29,7 +31,10 @@ export function isSupportedCurrency(value: unknown): value is SupportedCurrency 
 /** @throws MedusaError (INVALID_DATA, `unsupported_currency`) for a currency outside the table. */
 export function exponentOf(currency: string): number {
   if (!isSupportedCurrency(currency)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "unsupported_currency")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "unsupported_currency"
+    )
   }
   return CURRENCY_EXPONENTS[currency]
 }

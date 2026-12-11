@@ -1,6 +1,9 @@
 import { z } from "@medusajs/framework/zod"
 import { sumMinor } from "../ops/money"
-import { isSupportedCurrency, type SupportedCurrency } from "../currency/exponents"
+import {
+  isSupportedCurrency,
+  type SupportedCurrency,
+} from "../currency/exponents"
 
 /**
  * Cost model `cost-v1` (commerce-operations.md section 7.1, frozen v1):
@@ -70,8 +73,15 @@ export type ValueLabel = "actual" | "estimated" | "incomplete"
 
 const componentSchema = z
   .object({
-    amount_minor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
-    currency: z.string().refine(isSupportedCurrency, { message: "unsupported_currency" }),
+    amount_minor: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .nullable(),
+    currency: z
+      .string()
+      .refine(isSupportedCurrency, { message: "unsupported_currency" }),
     class: z.enum(COST_CLASSES),
     source_ref: z.string().min(1).max(256).nullable(),
   })
@@ -86,13 +96,14 @@ export const costModelSchema = z
     variant_id: z.string().min(1).max(128),
     store_id: z.string().min(1).max(128),
     market: z.string().min(1).max(16),
-    currency: z.string().refine(isSupportedCurrency, { message: "unsupported_currency" }),
+    currency: z
+      .string()
+      .refine(isSupportedCurrency, { message: "unsupported_currency" }),
     components: z
       .object(
-        Object.fromEntries(COST_COMPONENT_KEYS.map((k) => [k, componentSchema])) as Record<
-          CostComponentKey,
-          typeof componentSchema
-        >
+        Object.fromEntries(
+          COST_COMPONENT_KEYS.map((k) => [k, componentSchema])
+        ) as Record<CostComponentKey, typeof componentSchema>
       )
       .strict(),
   })
@@ -106,7 +117,9 @@ export function parseCostModel(
   if (!parsed.success) {
     return {
       ok: false,
-      issues: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`),
+      issues: parsed.error.issues.map(
+        (i) => `${i.path.join(".")}: ${i.message}`
+      ),
     }
   }
   return { ok: true, model: parsed.data as CostModel }

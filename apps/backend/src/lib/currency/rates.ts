@@ -44,7 +44,10 @@ export function parseExchangeRate(input: unknown): ExchangeRate | null {
 
 function assertMaxAge(max_age_s: number): void {
   if (!Number.isSafeInteger(max_age_s) || max_age_s < 0) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_policy: max_age_s must be a non-negative integer")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_policy: max_age_s must be a non-negative integer"
+    )
   }
 }
 

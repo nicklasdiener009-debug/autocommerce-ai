@@ -4,7 +4,10 @@ import type {
   GovernanceActor,
   GovernancePort,
 } from "../ops/governance-port"
-import { isSupportedCurrency, type SupportedCurrency } from "../currency/exponents"
+import {
+  isSupportedCurrency,
+  type SupportedCurrency,
+} from "../currency/exponents"
 
 /**
  * Market definitions (commerce-operations.md section 9.1, frozen v1).
@@ -12,7 +15,12 @@ import { isSupportedCurrency, type SupportedCurrency } from "../currency/exponen
  * `market.activate` (level 0 until an owner decision), so with the default
  * `DenyAllGovernance` binding no market can be activated.
  */
-export const MARKET_STATUSES = ["proposed", "reviewed", "active", "paused"] as const
+export const MARKET_STATUSES = [
+  "proposed",
+  "reviewed",
+  "active",
+  "paused",
+] as const
 export type MarketStatus = (typeof MARKET_STATUSES)[number]
 
 export const MARKET_ACTIVATE_ACTION = "market.activate"
@@ -26,7 +34,10 @@ export type MarketDefinition = {
   languages: string[]
   currency: SupportedCurrency
   shipping: { profile_ref: string; note: string }
-  supplier_eligibility: { ships_to: string[]; require_known_cost_currency: boolean }
+  supplier_eligibility: {
+    ships_to: string[]
+    require_known_cost_currency: boolean
+  }
   payment_methods: string[]
   tax_config_ref: string
   consumer_policy_ref: string
@@ -47,8 +58,12 @@ export const marketDefinitionSchema = z
     code: z.string().regex(/^[a-z]{2,8}$/),
     countries: z.array(countryCode).min(1),
     languages: z.array(languageTag).min(1),
-    currency: z.string().refine(isSupportedCurrency, { message: "unsupported_currency" }),
-    shipping: z.object({ profile_ref: ref, note: z.string().max(256) }).strict(),
+    currency: z
+      .string()
+      .refine(isSupportedCurrency, { message: "unsupported_currency" }),
+    shipping: z
+      .object({ profile_ref: ref, note: z.string().max(256) })
+      .strict(),
     supplier_eligibility: z
       .object({
         ships_to: z.array(countryCode).min(1),
@@ -90,28 +105,44 @@ const testMarket = (
   tax_config_ref: vatRef,
   consumer_policy_ref: "pending-owner-policy",
   product_restrictions: [],
-  disclosures: [MARKET_TEST_LABEL, "demo store, no real orders, test payments only"],
+  disclosures: [
+    MARKET_TEST_LABEL,
+    "demo store, no real orders, test payments only",
+  ],
   marketing_restrictions: ["no-live-campaigns"],
   status: "proposed",
   configuration: "test",
 })
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const v of Object.values(value)) deepFreeze(v)
+    Object.freeze(value)
+  }
+  return value
+}
 
 /**
  * NL and DE are the only markets with test configuration (D-014, D-021).
  * VAT refs point at the D-021 test rates (NL 21 %, DE 19 %); they are not a
  * tax policy, and the consumer policy is still pending an owner decision.
  */
-export const TEST_MARKETS: Readonly<Record<"nl" | "de", MarketDefinition>> = Object.freeze({
-  nl: testMarket("nl", "nl-NL", "d021-test-vat-nl-2100bp"),
-  de: testMarket("de", "de-DE", "d021-test-vat-de-1900bp"),
-})
+export const TEST_MARKETS: Readonly<Record<"nl" | "de", MarketDefinition>> =
+  deepFreeze({
+    nl: testMarket("nl", "nl-NL", "d021-test-vat-nl-2100bp"),
+    de: testMarket("de", "de-DE", "d021-test-vat-de-1900bp"),
+  })
 
 export function getTestMarket(code: string): MarketDefinition | null {
-  return code === "nl" || code === "de" ? structuredClone(TEST_MARKETS[code]) : null
+  return code === "nl" || code === "de"
+    ? structuredClone(TEST_MARKETS[code])
+    : null
 }
 
 /** Transitions that need no governance. `active` is never one of them. */
-const PLAIN_TRANSITIONS: Readonly<Record<MarketStatus, readonly MarketStatus[]>> = {
+const PLAIN_TRANSITIONS: Readonly<
+  Record<MarketStatus, readonly MarketStatus[]>
+> = {
   proposed: ["reviewed"],
   reviewed: ["proposed"],
   active: ["paused"],
@@ -122,8 +153,7 @@ const PLAIN_TRANSITIONS: Readonly<Record<MarketStatus, readonly MarketStatus[]>>
 const ACTIVATABLE_FROM: readonly MarketStatus[] = ["reviewed", "paused"]
 
 export type MarketTransitionResult =
-  | { ok: true; market: MarketDefinition }
-  | { ok: false; reason: string }
+  { ok: true; market: MarketDefinition } | { ok: false; reason: string }
 
 /** Pure status change for every transition except activation. */
 export function transitionMarket(
@@ -152,7 +182,11 @@ export type MarketActivationResult =
  */
 export async function activateMarket(
   market: MarketDefinition,
-  deps: { governance: GovernancePort; actor: GovernanceActor; idempotency_key: string }
+  deps: {
+    governance: GovernancePort
+    actor: GovernanceActor
+    idempotency_key: string
+  }
 ): Promise<MarketActivationResult> {
   if (!parseMarketDefinition(market)) {
     return { ok: false, reason: "invalid_market_definition" }
@@ -179,7 +213,11 @@ export async function activateMarket(
     idempotency_key: deps.idempotency_key,
   })
   if (authorization.decision !== "allow") {
-    return { ok: false, reason: `governance_${authorization.decision}`, authorization }
+    return {
+      ok: false,
+      reason: `governance_${authorization.decision}`,
+      authorization,
+    }
   }
   return {
     ok: true,

@@ -36,8 +36,7 @@ export type ConversionPolicy = {
 export const IDENTITY_RATE_VERSION = "identity"
 
 export type ConversionResult =
-  | { amount_minor: number; rate_version: string }
-  | { error: RateError }
+  { amount_minor: number; rate_version: string } | { error: RateError }
 
 const POW10 = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000]
 
@@ -81,10 +80,16 @@ function scaleRound(
 
 function assertPolicy(policy: ConversionPolicy): void {
   if (!CONVERSION_ROUNDINGS.includes(policy.rounding)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_policy: rounding")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_policy: rounding"
+    )
   }
   if (!Number.isSafeInteger(policy.max_age_s) || policy.max_age_s < 0) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_policy: max_age_s must be a non-negative integer")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_policy: max_age_s must be a non-negative integer"
+    )
   }
 }
 
@@ -118,7 +123,8 @@ export function convert(
   if (from === to) {
     return { amount_minor, rate_version: IDENTITY_RATE_VERSION }
   }
-  const parsed = rate === null || rate === undefined ? null : parseExchangeRate(rate)
+  const parsed =
+    rate === null || rate === undefined ? null : parseExchangeRate(rate)
   if (!parsed || parsed.base !== from || parsed.quote !== to) {
     return { error: "rate_missing" }
   }
@@ -138,7 +144,10 @@ export function convert(
  * explicit, so a supplier cost only becomes a storefront or reporting amount
  * through a recorded conversion.
  */
-export function convertMoney<From extends CurrencyRole, To extends CurrencyRole>(
+export function convertMoney<
+  From extends CurrencyRole,
+  To extends CurrencyRole,
+>(
   money: RoleMoney<From>,
   toRole: To,
   toCurrency: SupportedCurrency,
@@ -158,7 +167,11 @@ export function convertMoney<From extends CurrencyRole, To extends CurrencyRole>
     return result
   }
   return {
-    money: { role: toRole, amount_minor: result.amount_minor, currency: toCurrency },
+    money: {
+      role: toRole,
+      amount_minor: result.amount_minor,
+      currency: toCurrency,
+    },
     rate_version: result.rate_version,
   }
 }
