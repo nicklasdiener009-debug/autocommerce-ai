@@ -58,6 +58,14 @@ import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import {
+  PRIVACY_REQUESTS_PATH,
+  privacyAdminRateLimit,
+} from "./admin/ac/privacy-requests/shared"
+import {
+  CONTACT_BODY_LIMIT,
+  SUPPORT_CONTACT_PATH,
+} from "./store/ac/support/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -270,6 +278,25 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/payment-collections/:id/payment-sessions",
       middlewares: [blockStorePaymentCreation],
+    },
+    // Privacy requests API (AG-010-02): admin-only, shared limiter; decision
+    // routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: PRIVACY_REQUESTS_PATH,
+      middlewares: [privacyAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRIVACY_REQUESTS_PATH}/*`,
+      middlewares: [privacyAdminRateLimit],
+    },
+    // Storefront contact form (AG-010-02): small JSON body; the route counts
+    // per IP and per address hash itself.
+    {
+      method: ["POST"],
+      matcher: SUPPORT_CONTACT_PATH,
+      bodyParser: { sizeLimit: CONTACT_BODY_LIMIT },
     },
   ],
 })
