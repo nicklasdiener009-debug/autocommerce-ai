@@ -155,6 +155,7 @@ medusaIntegrationTestRunner({
       }
       const ship = await post(`${S}/${b.id}/shipments`, {
         store_id: A.channel,
+        idempotency_key: "iso-ship-1",
         items: [{ supplier_order_item_id: "soi_x", quantity: 1 }],
       })
       expect(ship.status).toBe(404)
