@@ -43,6 +43,8 @@ export type Actor = { type: "admin" | "system" | "agent"; id: string }
 export const MAX_SEND_ATTEMPTS = 3
 /** A claim not turned into `sent` within this time is abandoned (becomes uncertain). */
 export const DEFAULT_CLAIM_LEASE_MS = 120_000
+/** Contract 4.4: "absent" is trusted only this long after the latest send. */
+export const DEFAULT_RECONCILE_SETTLE_MS = 15 * 60_000
 /** Backoff before attempt n+1 after a retryable not_sent attempt n: base * 2^(n-1). */
 export const RETRY_BACKOFF_BASE_S = 30
 
@@ -1279,6 +1281,34 @@ class SupplierOrderModuleService extends MedusaService({
   }
 
   /**
+   * Crash rule for one supplier order under its own lock (contract 4.4), as
+   * claimSubmission does: used before a reconciliation of that order.
+   */
+  @InjectManager()
+  async sweepSupplierOrder(
+    input: { supplier_order_id: string; store_id: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<WithEvents<{ swept: boolean }>> {
+    return this.sweepSupplierOrder_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async sweepSupplierOrder_(
+    input: { supplier_order_id: string; store_id: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<WithEvents<{ swept: boolean }>> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const order = await loadOrder(
+      sql,
+      id(input?.supplier_order_id, "supplier_order_id"),
+      id(input.store_id, "store_id"),
+      true
+    )
+    const r = await sweepOrder(sql, order)
+    return { swept: r !== null, events: r?.events ?? [], exceptions: [] }
+  }
+
+  /**
    * Crash rule (contract 4.4): every `claimed` or `sent` attempt whose lease
    * has expired becomes `uncertain` and its order `submission_uncertain`.
    * Never reclaimed. Bounded per call.
@@ -1334,6 +1364,8 @@ class SupplierOrderModuleService extends MedusaService({
       store_id: string
       result: ReconciliationResult
       actor: Actor
+      /** How long after the latest send "absent" is still not trusted (default 15 min). */
+      settle_ms?: number
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<
@@ -1430,6 +1462,25 @@ class SupplierOrderModuleService extends MedusaService({
         exceptionFor(order, "supplier_rejected", "reconciled_rejected")
       )
     } else if (r?.kind === "absent") {
+      // A slow supplier may still create the order after our timeout, so a
+      // lookup that finds nothing is trusted only after the settle window.
+      const settle = Math.min(
+        Math.max(Math.trunc(input.settle_ms ?? DEFAULT_RECONCILE_SETTLE_MS), 0),
+        7 * 24 * 3_600_000
+      )
+      const [early] = await sql.execute(
+        `select 1 as early from "supplier_order_submission"
+         where "supplier_order_id" = ? and "sent_at" is not null and "deleted_at" is null
+           and "sent_at" + (? * interval '1 millisecond') > clock_timestamp()
+         limit 1`,
+        [order.id, settle]
+      )
+      if (early)
+        throw new Err(
+          "reconcile_too_early",
+          409,
+          "the supplier may still create this order; reconcile again after the settle window"
+        )
       next = await transition(
         sql,
         order,

@@ -847,6 +847,7 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             store_id: "store_a",
             actor: ADMIN,
             result: { kind: "absent" },
+            settle_ms: 0,
           })
           expect(r.order.status).toBe("rejected")
           expect(r.events[0]).toMatchObject({
@@ -896,6 +897,7 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             store_id: "store_a",
             actor: ADMIN,
             result: { kind: "absent" },
+            settle_ms: 0,
           })
           expect(r.governance).toEqual({
             idempotency_key: `so:${so.id}:attempt:1`,
@@ -927,6 +929,67 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             [so.id]
           )
           expect(t.evidence_ref).toBe("idempotency_key_mismatch")
+        })
+
+        it("absent is refused inside the settle window (409 reconcile_too_early)", async () => {
+          const so = await uncertain()
+          const absent = (settle_ms?: number) =>
+            service.recordReconciliation({
+              supplier_order_id: so.id,
+              store_id: "store_a",
+              actor: ADMIN,
+              result: { kind: "absent" },
+              settle_ms,
+            })
+          expect(await failure(absent())).toMatchObject({
+            code: "reconcile_too_early",
+            status: 409,
+          })
+          expect(await failure(absent(60_000))).toMatchObject({
+            code: "reconcile_too_early",
+          })
+          expect(await status(so.id)).toBe("submission_uncertain")
+          await sql(
+            `update "supplier_order_submission" set "sent_at" = now() - interval '16 minutes' where "supplier_order_id" = ?`,
+            [so.id]
+          )
+          expect((await absent()).order.status).toBe("rejected")
+        })
+
+        it("sweeps one order under its own lock and store", async () => {
+          const so = await one()
+          const other = (await create({ order_id: "order_2" }))
+            .supplier_orders[0]
+          await claim(so.id)
+          await claim(other.id)
+          await expireLeases(so.id)
+          await expireLeases(other.id)
+          expect(
+            await failure(
+              service.sweepSupplierOrder({
+                supplier_order_id: so.id,
+                store_id: "store_b",
+              })
+            )
+          ).toMatchObject({ status: 404 })
+          const r = await service.sweepSupplierOrder({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+          })
+          expect(r.swept).toBe(true)
+          expect(r.events.map((e) => e.type)).toEqual([
+            "ac.supplier_order.uncertain",
+          ])
+          expect(await status(so.id)).toBe("submission_uncertain")
+          expect(await status(other.id)).toBe("submission_pending")
+          expect(
+            (
+              await service.sweepSupplierOrder({
+                supplier_order_id: so.id,
+                store_id: "store_a",
+              })
+            ).swept
+          ).toBe(false)
         })
 
         it("unknown → manual intervention with an exception", async () => {
