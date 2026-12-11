@@ -479,6 +479,20 @@ medusaIntegrationTestRunner({
         )
         expect([r.status, r.data.code]).toEqual([403, "forbidden"])
       }
+      // Store prices are a person's act too (review S-06).
+      const keyPrice = await post(
+        `/admin/ac/stores/${storeA.id}/prices`,
+        {
+          prices: [
+            { variant_id: good.variants[0], amount: 100, currency: "eur" },
+          ],
+        },
+        apiKey
+      )
+      expect([keyPrice.status, keyPrice.data.code]).toEqual([403, "forbidden"])
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A)
+      )
       for (const [path, body] of [
         ["publish", { package_id: "lpkg_x", approval_id: "appr_x" }],
         ["unpublish", { link_id: good.link_id, store_id: storeA.id }],
@@ -536,6 +550,20 @@ medusaIntegrationTestRunner({
           {
             prices: [
               { variant_id: good.variants[0], amount: 100, currency: "usd" },
+            ],
+          },
+        ],
+        // Region-less rows only (section 7.2, review S-06).
+        [
+          `/admin/ac/stores/${storeA.id}/prices`,
+          {
+            prices: [
+              {
+                variant_id: good.variants[0],
+                amount: 100,
+                currency: "eur",
+                region_id: seed.region_ids.nl,
+              },
             ],
           },
         ],
@@ -1115,6 +1143,51 @@ medusaIntegrationTestRunner({
       expect(
         (await real.stores.listPublicationEvents({ status: "pending" })).count
       ).toBe(0)
+    })
+
+    it("writes store prices only under the product's publication lock (review S-02)", async () => {
+      const write = (amount: number) =>
+        post(`/admin/ac/stores/${storeA.id}/prices`, {
+          prices: good.variants.map((variant_id) => ({
+            variant_id,
+            amount,
+            currency: "eur",
+          })),
+        })
+      // Another process (a publication) holds the product: no write.
+      const lock = medusaLock(container)
+      const key = publicationLockKey(good.product_id)
+      await lock.acquire(key, "other-process", 60)
+      const busy = await write(PRICE_A + 200)
+      expect([busy.status, busy.data.code]).toEqual([423, "publication_busy"])
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A)
+      )
+      // That process links the product to store A before it lets go: the
+      // write sees the link and refuses.
+      await linkProductsToSalesChannelWorkflow(container).run({
+        input: { id: storeA.sales_channel_id, add: [good.product_id] },
+      })
+      await lock.release(key, "other-process")
+      const linked = await write(PRICE_A + 200)
+      expect([linked.status, linked.data.code]).toEqual([
+        409,
+        "price_approval_required",
+      ])
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A)
+      )
+      // Unlinked again, a signed-in user's write goes through and the
+      // route releases the lock.
+      await linkProductsToSalesChannelWorkflow(container).run({
+        input: { id: storeA.sales_channel_id, remove: [good.product_id] },
+      })
+      expect((await write(PRICE_A + 200)).status).toBe(200)
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A + 200)
+      )
+      await lock.acquire(key, "other-process", 60)
+      await lock.release(key, "other-process")
     })
 
     it("rolls back one store's link and prices only, and never puts a product online again", async () => {
