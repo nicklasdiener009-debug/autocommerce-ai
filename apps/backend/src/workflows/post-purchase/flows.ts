@@ -1,0 +1,783 @@
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { formatLog } from "../../lib/log"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionKind,
+  type ExceptionPort,
+  type ExceptionSeverity,
+} from "../../lib/ops/exception-port"
+import {
+  resolveGovernance,
+  type Authorization,
+} from "../../lib/ops/governance-port"
+import {
+  DEFAULT_RISK_RULES,
+  assessOrderRisk,
+  riskRulesSchema,
+  type RiskRules,
+} from "../../lib/order-ops/risk"
+import { PostPurchaseError } from "../../lib/post-purchase/errors"
+import {
+  refundGovernanceKey,
+  refundGovernanceParams,
+  refundLedgerKey,
+  refundProviderKey,
+  settleMsFromEnv,
+  type ProviderOutcome,
+  type RefundReasonCode,
+} from "../../lib/post-purchase/refunds"
+import {
+  evaluateReturn,
+  resolveReturnPolicy,
+  returnPoliciesFromEnv,
+  type ReturnReasonCode,
+} from "../../lib/post-purchase/returns"
+import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
+import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
+import type PostPurchaseModuleService from "../../modules/post-purchase/service"
+import type {
+  Actor,
+  OutcomeRecord,
+  PaymentFacts,
+  RefundRow,
+} from "../../modules/post-purchase/service"
+import { StripeRefundRefused } from "../../modules/stripe-checkout/refund"
+import {
+  resolveOrderPayments,
+  resolveRefundExecutor,
+  resolveRiskFacts,
+  type OrderPaymentFacts,
+} from "./sources"
+
+/**
+ * Post-purchase workflows (commerce-operations.md 4.8, 6.1; brief
+ * AG-009-03). They run in the Medusa app container (routes, jobs), which
+ * reaches Medusa orders and payments, governance, the exception port, the
+ * finance ledger and the Stripe TEST refund method; the post_purchase
+ * module cannot (contract 3). Plain async functions, as in
+ * workflows/supplier-orders.
+ */
+type Resolver = { resolve: (key: string) => unknown }
+
+export const postPurchase = (container: Resolver) =>
+  container.resolve(POST_PURCHASE_MODULE) as PostPurchaseModuleService
+
+type Logger = { warn(msg: string): void }
+const logger = (container: Resolver): Logger | null => {
+  try {
+    return container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
+  } catch {
+    return null
+  }
+}
+const warn = (
+  container: Resolver,
+  event: string,
+  data: Record<string, unknown>
+) => logger(container)?.warn(formatLog("post_purchase", event, data))
+
+// ----- exceptions -----------------------------------------------------------------
+
+function resolveExceptionPort(container: Resolver): ExceptionPort | null {
+  try {
+    const v = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    return v && typeof v.open === "function" ? v : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Opens one exception through the port. State is the truth: a missing or
+ * failing port is logged (kind and subject only) and the record keeps its
+ * state, which the admin list shows; it does not undo the business step.
+ */
+async function openException(
+  container: Resolver,
+  e: {
+    kind: ExceptionKind
+    severity: ExceptionSeverity
+    store_id: string
+    order_id: string
+    subject_type: string
+    subject_id: string
+    dedupe_key: string
+    reason_code: string
+    evidence: Record<string, unknown>
+    recommended_action: string
+  }
+): Promise<string | null> {
+  const port = resolveExceptionPort(container)
+  try {
+    if (!port) throw new Error("no_exception_port")
+    const r = await port.open({
+      ...e,
+      responsible_role: "operations",
+      retry_eligible: false,
+      approval_required: false,
+    })
+    return r.id
+  } catch {
+    warn(container, "exception.open_failed", {
+      kind: e.kind,
+      subject_id: e.subject_id,
+    })
+    return null
+  }
+}
+
+// ----- shared facts ---------------------------------------------------------------
+
+async function orderFacts(
+  container: Resolver,
+  order_id: string,
+  store_id: string
+): Promise<OrderPaymentFacts> {
+  const facts = await resolveOrderPayments(container).read(order_id)
+  // Store isolation: an order of another store answers 404, like a missing one.
+  if (!facts || facts.store_id !== store_id)
+    throw new PostPurchaseError("order_not_found", 404, "order not found")
+  return facts
+}
+
+function singlePayment(
+  facts: OrderPaymentFacts,
+  payment_id?: string
+): PaymentFacts {
+  const list = payment_id
+    ? facts.payments.filter((p) => p.payment_id === payment_id)
+    : facts.payments
+  if (list.length === 0)
+    throw new PostPurchaseError(
+      "payment_not_captured",
+      409,
+      "the order has no captured payment to refund"
+    )
+  if (list.length > 1)
+    throw new PostPurchaseError(
+      "multiple_payments_unsupported",
+      409,
+      "orders with more than one captured payment are refunded manually"
+    )
+  return list[0]
+}
+
+// ----- refunds --------------------------------------------------------------------
+
+export async function createRefund(
+  container: Resolver,
+  input: {
+    store_id: string
+    order_id: string
+    amount_minor: number
+    currency: string
+    reason_code: RefundReasonCode
+    return_request_id?: string | null
+    idempotency_key: string
+    actor: Actor
+  }
+) {
+  if (input.currency !== "eur")
+    throw new PostPurchaseError(
+      "currency_unsupported",
+      409,
+      "refunds run in EUR only (Stripe TEST store)"
+    )
+  const facts = await orderFacts(container, input.order_id, input.store_id)
+  const payment = singlePayment(facts)
+  return postPurchase(container).createRefundRequest({
+    store_id: input.store_id,
+    order_id: input.order_id,
+    payment,
+    amount_minor: input.amount_minor,
+    currency: input.currency,
+    reason_code: input.reason_code,
+    return_request_id: input.return_request_id ?? null,
+    idempotency_key: input.idempotency_key,
+    actor: input.actor,
+  })
+}
+
+/**
+ * One governed submission attempt (brief items 3 and 4):
+ * requested -> awaiting_approval, then `authorize(refund.execute)` with the
+ * request's order, amount, currency and reason bound; only on allow the
+ * attempt is committed as `submitted`/sent, then Stripe TEST is called with
+ * the attempt's idempotency key, and the answer is recorded. Governance is
+ * confirmed only on a final answer (succeeded with the amount, or failed);
+ * a pending or unknown answer keeps the reservation until reconciliation.
+ */
+export async function executeRefund(
+  container: Resolver,
+  input: {
+    refund_request_id: string
+    store_id: string
+    approval_id?: string
+    actor: Actor
+  }
+) {
+  const service = postPurchase(container)
+  let refund = await service.getRefund(input.refund_request_id, input.store_id)
+  if (refund.status === "requested") {
+    refund = {
+      ...(await service.submitRefundForApproval({
+        refund_request_id: refund.id,
+        store_id: input.store_id,
+        actor: input.actor,
+      })),
+      transitions: [],
+    }
+  }
+  if (refund.status !== "awaiting_approval" && refund.status !== "approved")
+    throw new PostPurchaseError(
+      "invalid_state",
+      409,
+      `a ${refund.status} refund is not submitted`
+    )
+  if (!refund.provider_payment_ref)
+    throw new PostPurchaseError(
+      "payment_ref_missing",
+      409,
+      "the payment has no provider reference to refund"
+    )
+  const attempt = refund.attempt + 1
+  const governance_key = refundGovernanceKey(refund.id, attempt)
+  const governance = resolveGovernance(container)
+  let authorization: Authorization
+  try {
+    authorization = await governance.authorize({
+      actor: input.actor,
+      action: "refund.execute",
+      store_id: input.store_id,
+      market: null,
+      resource: { type: "refund_request", id: refund.id },
+      // Stripe TEST moves no real money (D-020): simulation budgets only.
+      effect_mode: "simulation",
+      amount_minor: refund.amount_minor,
+      currency: refund.currency,
+      params: refundGovernanceParams(refund),
+      risk: "high",
+      approval_id: input.approval_id,
+      idempotency_key: governance_key,
+    })
+  } catch {
+    authorization = {
+      decision: "deny",
+      policy_version: "unavailable",
+      reasons: ["governance_unavailable"],
+    }
+  }
+  if (authorization.decision !== "allow") {
+    const r = await service.recordRefundGovernance({
+      refund_request_id: refund.id,
+      store_id: input.store_id,
+      authorization,
+    })
+    if (authorization.decision === "require_approval")
+      throw new PostPurchaseError(
+        "approval_required",
+        403,
+        "this refund needs an approval",
+        {
+          reasons: authorization.reasons,
+          approval_request_id: authorization.approval_request_id,
+          refund: r,
+        }
+      )
+    await openException(container, {
+      kind: "governance_denied",
+      severity: "medium",
+      store_id: input.store_id,
+      order_id: refund.order_id,
+      subject_type: "refund_request",
+      subject_id: refund.id,
+      dedupe_key: `governance_denied:${refund.id}`,
+      reason_code: authorization.reasons[0] ?? "denied",
+      evidence: { attempt, reasons: authorization.reasons.slice(0, 10) },
+      recommended_action: "review_governance_decision",
+    })
+    throw new PostPurchaseError(
+      "governance_denied",
+      403,
+      "governance denied this refund",
+      { reasons: authorization.reasons, refund: r }
+    )
+  }
+  // A concurrent caller with the same attempt gets the same allow back
+  // (same key); only one wins here, and the loser must not confirm.
+  const sent = await service.beginRefundSubmission({
+    refund_request_id: refund.id,
+    store_id: input.store_id,
+    attempt,
+    governance_key,
+    authorization,
+    actor: input.actor,
+  })
+  let outcome: ProviderOutcome
+  try {
+    outcome = await resolveRefundExecutor(container).create(
+      {
+        payment_intent_id: sent.provider_payment_ref as string,
+        amount_minor: sent.amount_minor,
+        currency: sent.currency,
+        idempotency_key: refundProviderKey(sent.id, attempt),
+        refund_request_id: sent.id,
+        attempt,
+      },
+      authorization
+    )
+  } catch (e) {
+    // Refused before any request (not configured, not a test key): nothing sent.
+    outcome =
+      e instanceof StripeRefundRefused
+        ? { kind: "rejected", code: e.code }
+        : { kind: "unknown", code: "executor_error" }
+  }
+  const rec = await service.recordRefundOutcome({
+    refund_request_id: sent.id,
+    store_id: input.store_id,
+    attempt,
+    answer: { source: "create", outcome },
+    actor: input.actor,
+  })
+  await afterOutcome(container, rec, governance_key)
+  return {
+    refund: rec.refund,
+    attempt,
+    outcome: rec.classified.attempt_state,
+  }
+}
+
+/**
+ * Resolves a `submitted` refund by asking Stripe for the attempt's refund
+ * (lookup by the attempt's idempotency key in the refund metadata). Never
+ * re-sends. Also books a succeeded refund whose ledger entry is missing.
+ */
+export async function reconcileRefund(
+  container: Resolver,
+  input: {
+    refund_request_id: string
+    store_id: string
+    actor: Actor
+    now?: Date
+  }
+) {
+  const service = postPurchase(container)
+  const refund = await service.getRefund(
+    input.refund_request_id,
+    input.store_id
+  )
+  if (refund.status === "succeeded") {
+    const booked = await book(container, refund)
+    return { refund: booked, outcome: "succeeded" as const }
+  }
+  if (refund.status !== "submitted" || !refund.provider_payment_ref)
+    throw new PostPurchaseError(
+      "invalid_state",
+      409,
+      "only a submitted refund is reconciled"
+    )
+  const lookup = await resolveRefundExecutor(container)
+    .lookup({
+      payment_intent_id: refund.provider_payment_ref,
+      idempotency_key: refundProviderKey(refund.id, refund.attempt),
+    })
+    .catch(() => ({ kind: "unknown" as const, code: "executor_error" }))
+  const rec = await service.recordRefundOutcome({
+    refund_request_id: refund.id,
+    store_id: input.store_id,
+    attempt: refund.attempt,
+    answer: {
+      source: "lookup",
+      lookup,
+      now: input.now ?? new Date(),
+      settle_ms: settleMsFromEnv(),
+    },
+    actor: input.actor,
+  })
+  await afterOutcome(
+    container,
+    rec,
+    refund.governance_key ?? refundGovernanceKey(refund.id, refund.attempt)
+  )
+  return { refund: rec.refund, outcome: rec.classified.attempt_state }
+}
+
+/** Confirms governance, books the ledger entry and opens exceptions for one recorded answer. */
+async function afterOutcome(
+  container: Resolver,
+  rec: OutcomeRecord,
+  governance_key: string
+) {
+  if (!rec.applied) return
+  const r = rec.refund
+  const governance = resolveGovernance(container)
+  const ref = { idempotency_key: governance_key }
+  if (rec.classified.next === "succeeded") {
+    await governance
+      .confirm(ref, { status: "succeeded", amount_minor: r.amount_minor })
+      .catch(() =>
+        warn(container, "governance.confirm_failed", {
+          refund_request_id: r.id,
+        })
+      )
+    await book(container, r)
+    return
+  }
+  if (rec.classified.next === "failed") {
+    await governance
+      .confirm(ref, { status: "failed" })
+      .catch(() =>
+        warn(container, "governance.confirm_failed", {
+          refund_request_id: r.id,
+        })
+      )
+    await openException(container, {
+      kind: "refund_failed",
+      severity: "high",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_failed:${r.id}:a${r.attempt}`,
+      reason_code: rec.classified.code,
+      evidence: { attempt: r.attempt, outcome_code: rec.classified.code },
+      recommended_action: "retry_or_cancel_refund",
+    })
+    return
+  }
+  if (rec.classified.attempt_state === "uncertain") {
+    await openException(container, {
+      kind: "payment_uncertain",
+      severity: "high",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_uncertain:${r.id}:a${r.attempt}`,
+      reason_code: rec.classified.code,
+      evidence: { attempt: r.attempt, outcome_code: rec.classified.code },
+      recommended_action: "reconcile_refund",
+    })
+  } else if (rec.classified.attempt_state === "mismatch") {
+    await openException(container, {
+      kind: "reconciliation_discrepancy",
+      severity: "critical",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_mismatch:${r.id}:a${r.attempt}`,
+      reason_code: rec.classified.code,
+      evidence: {
+        attempt: r.attempt,
+        provider_refund_id: r.provider_refund_id,
+      },
+      recommended_action: "check_refund_in_stripe_dashboard",
+    })
+  }
+}
+
+type Ledger = {
+  record(input: Record<string, unknown>): Promise<{ entry: { id: string } }>
+}
+
+/**
+ * Writes the ledger reference for a succeeded refund, once: the entry's
+ * idempotency key is per refund request, so a repeat returns the same
+ * entry. A failure leaves `ledger_entry_id` empty; reconcile books it later.
+ */
+async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
+  if (r.status !== "succeeded" || r.ledger_entry_id) return r
+  try {
+    const ledger = container.resolve(FINANCE_LEDGER_MODULE) as Ledger
+    const { entry } = await ledger.record({
+      store_id: r.store_id,
+      order_id: r.order_id,
+      refund_request_id: r.id,
+      kind: "customer_refund_ref",
+      amount_minor: -r.amount_minor,
+      currency: r.currency,
+      status: "confirmed",
+      source: "stripe",
+      source_ref: r.provider_refund_id ?? r.id,
+      idempotency_key: refundLedgerKey(r.store_id, r.id),
+      occurred_at: (r.succeeded_at ?? new Date()).toISOString(),
+      recorded_by: "post_purchase",
+    })
+    return await postPurchase(container).markRefundBooked({
+      refund_request_id: r.id,
+      store_id: r.store_id,
+      ledger_entry_id: entry.id,
+    })
+  } catch {
+    warn(container, "ledger.record_failed", { refund_request_id: r.id })
+    return r
+  }
+}
+
+export async function cancelRefund(
+  container: Resolver,
+  input: {
+    refund_request_id: string
+    store_id: string
+    reason_code: string
+    actor: Actor
+  }
+) {
+  return postPurchase(container).cancelRefund(input)
+}
+
+/** failed -> approved by an admin user, with fresh payment facts for the amount check. */
+export async function retryRefund(
+  container: Resolver,
+  input: { refund_request_id: string; store_id: string; actor: Actor }
+) {
+  const service = postPurchase(container)
+  const refund = await service.getRefund(
+    input.refund_request_id,
+    input.store_id
+  )
+  const facts = await orderFacts(container, refund.order_id, input.store_id)
+  return service.retryFailedRefund({
+    refund_request_id: refund.id,
+    store_id: input.store_id,
+    payment: singlePayment(facts, refund.payment_id),
+    actor: input.actor,
+  })
+}
+
+// ----- returns --------------------------------------------------------------------
+
+export async function createReturn(
+  container: Resolver,
+  input: {
+    store_id: string
+    order_id: string
+    lines: { order_line_id: string; quantity: number }[]
+    reason_code: ReturnReasonCode
+    idempotency_key: string
+    actor: Actor
+    now?: Date
+  }
+) {
+  const facts = await orderFacts(container, input.order_id, input.store_id)
+  for (const l of input.lines) {
+    const line = facts.lines.find((x) => x.order_line_id === l.order_line_id)
+    if (!line)
+      throw new PostPurchaseError(
+        "line_not_in_order",
+        409,
+        "a returned line is not part of the order"
+      )
+    if (!(l.quantity <= line.quantity))
+      throw new PostPurchaseError(
+        "quantity_exceeds_order",
+        409,
+        "a returned quantity is more than was ordered"
+      )
+  }
+  const { policy, source } = resolveReturnPolicy(
+    returnPoliciesFromEnv(),
+    input.store_id,
+    facts.market
+  )
+  const evaluation = evaluateReturn(policy, {
+    delivered_at: facts.delivered_at ? new Date(facts.delivered_at) : null,
+    now: input.now ?? new Date(),
+    reason_code: input.reason_code,
+  })
+  return postPurchase(container).createReturnRequest({
+    store_id: input.store_id,
+    order_id: input.order_id,
+    market: facts.market,
+    lines: input.lines,
+    reason_code: input.reason_code,
+    idempotency_key: input.idempotency_key,
+    policy,
+    policy_source: source,
+    evaluation,
+    actor: input.actor,
+  })
+}
+
+/**
+ * An admin user's decision on a return. Authorising goes through governance
+ * `return.authorise` (internal action, default level 3: needs an approval
+ * bound to this return); reject and escalate are the admin's own decision.
+ */
+export async function decideReturn(
+  container: Resolver,
+  input: {
+    return_request_id: string
+    store_id: string
+    decision: "authorise" | "reject" | "escalate"
+    reason_code: string
+    approval_id?: string
+    actor: Actor
+  }
+) {
+  const service = postPurchase(container)
+  let authorization: Authorization | null = null
+  if (input.decision === "authorise") {
+    const ret = await service.getReturn(input.return_request_id, input.store_id)
+    const governance = resolveGovernance(container)
+    try {
+      authorization = await governance.authorize({
+        actor: input.actor,
+        action: "return.authorise",
+        store_id: input.store_id,
+        market: ret.market,
+        resource: { type: "return_request", id: ret.id },
+        effect_mode: "live",
+        params: {
+          return_request_id: ret.id,
+          order_id: ret.order_id,
+          lines: ret.lines,
+          reason_code: ret.reason_code,
+        },
+        risk: "medium",
+        approval_id: input.approval_id,
+        idempotency_key: `return:${ret.id}:authorise:${input.approval_id ?? "direct"}`,
+      })
+    } catch {
+      authorization = {
+        decision: "deny",
+        policy_version: "unavailable",
+        reasons: ["governance_unavailable"],
+      }
+    }
+    if (authorization.decision === "require_approval")
+      throw new PostPurchaseError(
+        "approval_required",
+        403,
+        "authorising this return needs an approval",
+        {
+          reasons: authorization.reasons,
+          approval_request_id: authorization.approval_request_id,
+        }
+      )
+    if (authorization.decision === "deny")
+      throw new PostPurchaseError(
+        "governance_denied",
+        403,
+        "governance denied authorising this return",
+        { reasons: authorization.reasons }
+      )
+  }
+  return service.decideReturn({ ...input, authorization })
+}
+
+export async function advanceReturn(
+  container: Resolver,
+  input: {
+    return_request_id: string
+    store_id: string
+    to: "in_transit" | "received" | "closed" | "cancelled"
+    reason_code: string
+    supplier_return_ref?: string | null
+    evidence_ref?: string | null
+    actor: Actor
+  }
+) {
+  return postPurchase(container).advanceReturn(input)
+}
+
+// ----- risk -----------------------------------------------------------------------
+
+export function riskRulesFromEnv(
+  env: Record<string, string | undefined> = process.env
+): RiskRules {
+  const raw = env.POST_PURCHASE_RISK_RULES
+  if (raw === undefined || raw.trim() === "") return DEFAULT_RISK_RULES
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    parsed = null
+  }
+  const r = riskRulesSchema.safeParse(parsed)
+  if (!r.success)
+    throw new PostPurchaseError(
+      "risk_rules_invalid",
+      409,
+      "POST_PURCHASE_RISK_RULES does not match the rules schema"
+    )
+  return r.data
+}
+
+/**
+ * Screens one order (brief item 1) and stores the result; a `risk_review`
+ * decision opens a `risk_review` exception. The order_ops transition to
+ * `risk_review` belongs to the order flow (AG-009-01), which calls this.
+ */
+export async function screenOrderRisk(
+  container: Resolver,
+  input: { order_id: string; store_id: string; actor: Actor }
+) {
+  const read = await resolveRiskFacts(container).read(input.order_id)
+  if (!read || read.store_id !== input.store_id)
+    throw new PostPurchaseError("order_not_found", 404, "order not found")
+  const result = assessOrderRisk(read.facts, riskRulesFromEnv())
+  const service = postPurchase(container)
+  let { assessment, created } = await service.recordRiskAssessment({
+    store_id: input.store_id,
+    result,
+    actor: input.actor,
+  })
+  if (assessment.decision === "risk_review" && !assessment.exception_id) {
+    const exception_id = await openException(container, {
+      kind: "risk_review",
+      severity: assessment.level === "high" ? "high" : "medium",
+      store_id: input.store_id,
+      order_id: input.order_id,
+      subject_type: "order",
+      subject_id: input.order_id,
+      dedupe_key: `risk_review:${input.order_id}`,
+      reason_code: assessment.reasons[0] ?? "risk_review",
+      evidence: {
+        assessment_id: assessment.id,
+        rule_version: assessment.rule_version,
+        score: assessment.score,
+        reasons: assessment.reasons,
+      },
+      recommended_action: "review_order_risk",
+    })
+    if (exception_id)
+      assessment = await service.linkRiskException({
+        assessment_id: assessment.id,
+        store_id: input.store_id,
+        exception_id,
+      })
+  }
+  return { assessment, created }
+}
+
+// ----- supplier submission gate -------------------------------------------------------
+
+/**
+ * The cancelled-order and pending-refund check for supplier submission
+ * (brief item 5). For the lead to call from the supplier order submission
+ * step; refuses with 409 `supplier_submission_blocked` and the reasons.
+ */
+export async function assertSupplierSubmissionAllowed(
+  container: Resolver,
+  input: { order_id: string; store_id: string }
+): Promise<void> {
+  const facts = await orderFacts(container, input.order_id, input.store_id)
+  const reasons = supplierSubmissionBlockers({
+    order_status: facts.status,
+    order_canceled_at: facts.canceled_at,
+    has_pending_refund: await postPurchase(container).hasPendingRefund(
+      input.order_id
+    ),
+  })
+  if (reasons.length > 0)
+    throw new PostPurchaseError(
+      "supplier_submission_blocked",
+      409,
+      "the order is cancelled or has a refund in progress",
+      { reasons }
+    )
+}
