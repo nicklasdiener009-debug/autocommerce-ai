@@ -6,6 +6,7 @@ import {
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
+import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
@@ -195,6 +196,14 @@ export default defineMiddlewares({
       matcher,
       middlewares: [rejectAdminPriceListWrites],
     })),
+    // A paid order is never cancelled with its capture unrefunded: refused
+    // with 409 refund_required and a cancellation_conflict exception
+    // (AG-015-F01, commerce-operations.md 4.8 and 12).
+    {
+      method: ["POST"],
+      matcher: "/admin/orders/:id/cancel",
+      middlewares: [refusePaidOrderCancel],
+    },
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],
