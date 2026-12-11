@@ -155,5 +155,10 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 7.1)
       resolve: "./src/modules/product-validation",
     },
+    {
+      // Measurement entries and fixed reports
+      // (docs/architecture/product-lifecycle.md section 8.1)
+      resolve: "./src/modules/commerce-analytics",
+    },
   ],
 })

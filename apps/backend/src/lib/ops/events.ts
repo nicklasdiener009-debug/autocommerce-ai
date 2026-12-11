@@ -26,42 +26,102 @@ export type AcEvent<T extends string = string, P = Record<string, unknown>> = {
 export const AC_EVENT_TYPE = /^ac\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
 
 /**
- * Key fragments that must never appear in an event key (case-insensitive
- * substring match), so customer_email, shipping_address, phone_number and
- * access_token are caught too.
+ * Words that must never appear in an event key. Keys are split on "_" and
+ * camelCase boundaries and compared word by word, so customer_email,
+ * shipping_address, phoneNumber and access_token are caught while capacity
+ * or token_count are not.
  */
-export const FORBIDDEN_KEY_FRAGMENTS = [
+export const FORBIDDEN_KEY_WORDS = [
   "email",
-  "name",
   "phone",
   "address",
   "postal",
+  "postcode",
   "zip",
   "city",
   "street",
   "ip",
-  "user_agent",
-  "token",
-  "secret",
+  "useragent",
   "password",
-  "card",
+  "secret",
   "iban",
+  "surname",
+  "username",
+  "telephone",
+  "mobile",
+  "msisdn",
 ] as const
 
-/** Keys that contain a fragment but are known to be safe identifiers. */
-const ALLOWED_KEYS = new Set(["carrier_name", "template_name"])
+/** A key ending in "name" is a person's name unless the word before is one of these. */
+const NON_PERSON_NAME_PREFIXES = new Set([
+  "carrier",
+  "template",
+  "product",
+  "supplier",
+  "store",
+  "variant",
+  "event",
+  "action",
+  "connector",
+  "campaign",
+  "channel",
+  "category",
+  "collection",
+  "file",
+  "module",
+  "market",
+])
+
+/** Multi-word keys that are forbidden as a whole (after normalising). */
+const FORBIDDEN_KEYS = new Set([
+  "name",
+  "first_name",
+  "last_name",
+  "full_name",
+  "customer_name",
+  "user_agent",
+  "access_token",
+  "token",
+  "card_number",
+  "card",
+])
 
 const EMAIL_VALUE = /[^\s@]+@[^\s@]+\.[^\s@]+/
-const PHONE_VALUE = /\+?\d[\d\s().-]{7,}\d/
+/**
+ * Phone-like text: international (+ or 00) or national (leading 0, or a
+ * bracketed area code, or 3-3-4 groups) numbers with or without separators,
+ * as whole tokens. ISO timestamps and IDs that do not start with 0 pass.
+ */
+const PHONE_PATTERNS = [
+  /(^|\s)(\+\d[\d\s().-]{7,}\d)(?=$|\s|[.,;])/,
+  /(^|\s)(00\d{9,13}|0[1-9]\d{8,9})(?=$|\s|[.,;])/,
+  /(^|\s)0\d{1,4}[\s-]\d[\d\s-]{5,}\d(?=$|\s|[.,;])/,
+  /(^|\s)\(0?\d{2,4}\)\s?\d{3,4}[\s-]?\d{3,4}(?=$|\s|[.,;])/,
+  /(^|\s)\d{3}-\d{3}-\d{4}(?=$|\s|[.,;])/,
+]
+
+function words(key: string): string[] {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
 
 function keyIsForbidden(key: string): boolean {
-  const k = key.toLowerCase()
-  if (ALLOWED_KEYS.has(k)) {
-    return false
+  const normalised = words(key).join("_")
+  if (FORBIDDEN_KEYS.has(normalised)) {
+    return true
   }
-  return FORBIDDEN_KEY_FRAGMENTS.some((fragment) =>
-    fragment === "ip" ? /(^|_)ip($|_)/.test(k) : k.includes(fragment)
-  )
+  const parts = normalised.split("_")
+  if (parts[parts.length - 1] === "name" && !NON_PERSON_NAME_PREFIXES.has(parts[parts.length - 2] ?? "")) {
+    return true
+  }
+  if ((FORBIDDEN_KEY_WORDS as readonly string[]).some((w) => parts.includes(w))) {
+    return true
+  }
+  // "user_agent" and "access_token"-style suffixes
+  return normalised.endsWith("_token") || normalised.endsWith("user_agent")
 }
 
 function findPersonalData(value: unknown, depth = 0): string | null {
@@ -69,7 +129,10 @@ function findPersonalData(value: unknown, depth = 0): string | null {
     return null
   }
   if (typeof value === "string") {
-    return EMAIL_VALUE.test(value) ? "email_value" : PHONE_VALUE.test(value) ? "phone_value" : null
+    if (EMAIL_VALUE.test(value)) {
+      return "email_value"
+    }
+    return PHONE_PATTERNS.some((pattern) => pattern.test(value)) ? "phone_value" : null
   }
   if (typeof value !== "object") {
     return null

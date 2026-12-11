@@ -41,6 +41,18 @@ describe("ops events", () => {
     [{ payload: { shipping_address: { line: "x" } } }, "event_personal_data"],
     [{ payload: { access_token: "x" } }, "event_personal_data"],
     [{ payload: { client_ip: "x" } }, "event_personal_data"],
+    [{ payload: { phoneNumber: "x" } }, "event_personal_data"],
+    [{ payload: { name: "x" } }, "event_personal_data"],
+    [{ payload: { user_agent: "x" } }, "event_personal_data"],
+    [{ payload: { note: "call 06-12345678" } }, "phone_value"],
+    [{ payload: { recipient_name: "x" } }, "event_personal_data"],
+    [{ payload: { displayName: "x" } }, "event_personal_data"],
+    [{ payload: { username: "x" } }, "event_personal_data"],
+    [{ payload: { mobile: "x" } }, "event_personal_data"],
+    [{ payload: { v: "0612345678" } }, "phone_value"],
+    [{ payload: { v: "0031612345678" } }, "phone_value"],
+    [{ payload: { v: "(020) 123-4567" } }, "phone_value"],
+    [{ payload: { v: "555-123-4567" } }, "phone_value"],
     [{ payload: { note: "write to a@b.nl" } }, "email_value"],
     [{ payload: { list: ["+31 6 1234 5678"] } }, "phone_value"],
   ])("rejects %j", (patch, code) => {
@@ -54,7 +66,12 @@ describe("event keys that are safe", () => {
       assertEventSafe({
         ...base,
         entity: { shipment_id: "s1", supplier_id: "sup1" },
-        payload: { carrier_name: "dhl", quantity: 2, nested: { flag: true, n: null } },
+        payload: {
+          carrier_name: "dhl", supplier_name: "s", quantity: 2, big_number: "123456789012", amount: "1999", nested: { flag: true, n: null },
+          observed_at: "2026-12-11T10:00:00Z", delivered_at: "2026-12-11T10:00:00.123+01:00",
+          tracking_number: "1Z999AA10123456784", numeric_ref: "123456789012",
+          order_id: "order_01JTEST1234567890123456", capacity: 3, product_name: "x", token_count: 12,
+        },
       })
     ).not.toThrow()
   })
