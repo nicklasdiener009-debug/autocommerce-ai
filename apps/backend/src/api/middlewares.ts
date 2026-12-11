@@ -70,6 +70,11 @@ export default defineMiddlewares({
       bodyParser: { sizeLimit: BODY_LIMIT },
       middlewares: [catalogueImportRateLimit],
     },
+    {
+      method: ["GET"],
+      matcher: `${IMPORT_PATH}/*`,
+      middlewares: [catalogueImportRateLimit],
+    },
     // Finance ledger and reconciliation API (commerce-operations.md 4.7):
     // admin-only, shared limiter.
     {
@@ -120,11 +125,6 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${PRICING_PATH}/*`,
       middlewares: [pricingAdminRateLimit],
-    },
-    {
-      method: ["GET"],
-      matcher: `${IMPORT_PATH}/*`,
-      middlewares: [catalogueImportRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.

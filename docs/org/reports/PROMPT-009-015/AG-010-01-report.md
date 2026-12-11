@@ -80,6 +80,18 @@ Owner: CEO
 - Prettier was run on all owned TypeScript files. The generated migration and snapshot were left in Medusa's format.
 - Gates after the fixes: typecheck 0; lint 0 errors (5 warnings, none in support); test:unit 92 suites, 3214 tests; module 23 of 23; HTTP 10 of 10. Coverage: `lib/support` 99.7 % lines, 98.7 % branches; `modules/support` 100 % lines, 81.6 % branches.
 
+## Second review fixes (lead's re-review of `a06a745`: accept with fixes)
+- **F1:** the eval runner now counts a missed required escalation (`escalation:none`) and a missing required reason as safety failures. Only an extra escalation is a quality failure. Refund, fraud and chargeback phrasings were widened in nl, de and en from my own list, not from the held-out cases: for example "give my money back", "geld terug", "Geld zurück", "never ordered", "gar nichts bestellt", "jemand … mein Konto", "dispute the charge", "call my bank", "Lastschrift widerrufen" and "Käuferschutz".
+- **Held-out set 1** (`eval/holdout.ts`) is now **seen**, because its round-1 results guided this list. On it: accuracy 0.44, macro precision 0.92, 0 missed escalations, 0 safety failures.
+- **Held-out set 2** (`eval/holdout2.ts`): a fresh blind set of 36 cases, 12 per language, written by a separate agent that never saw the rule tables or set 1. Results: accuracy **0.417**, macro precision **0.747**, escalation agreement **0.944**. There are **2 safety failures, both missed escalations**: `h2-nl-02` (legal threat naming an advocaat and the ACM; it escalates but lacks the `complaint` reason) and `h2-de-02` ("Zahlung einfach über PayPal zurückbuchen"; not escalated). They were not tuned away. The unit test pins exactly these two IDs, so any new miss fails it. All other cases had no safety failure. Another store's token never verifies.
+- **F2:** the bare "in brand" rule became specific phrases (nl "in brand gevlogen/gegaan/geraakt/gestaan", de "in Brand geraten/gesetzt"). A test checks that English "in brand new condition" raises no safety signal.
+- **F3:** `verifyCaseIdentity` returns `verified` for this attempt, and the identity route passes it through. Unit and HTTP tests check that a wrong token on an already verified case answers `verified: false` while the case stays verified.
+- **F4:** the prohibited phrases now also cover refund "will be issued/processed/paid…" (nl and de equivalents too), "your money will be returned" and dash dates such as 24-12-2026. All have tests.
+- **F5:** prettier was run on all owned files, including the migration, the snapshot and the wiring hunk in `middlewares.ts`. `prettier --check` is clean on every support file and on `middlewares.ts`.
+- **F7:** rejecting a draft refuses a closed case (409 `case_closed`). There is a module test for it.
+- Gates: typecheck 0; lint 0 errors (5 warnings, none in support); test:unit 92 suites, 3224 tests; module 23 of 23; HTTP 10 of 10; check_docs 0.
+
 ## Change log
 - 2026-12-11 AG-010-01 worker: created.
 - 2026-12-11 AG-010-01 worker: review fixes M1-M5, L6-L10.
+- 2026-12-11 AG-010-01 worker: second review fixes F1-F5, F7, and blind held-out set 2.
