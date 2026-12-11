@@ -42,7 +42,8 @@ export const NO_CONNECTORS: ConnectorRegistry = {
 export function defaultConnectorRegistry(
   env: Record<string, string | undefined> = process.env
 ): ConnectorRegistry {
-  return acEnvironment(env) === "production"
+  const environment = acEnvironment(env)
+  return environment === "production" || environment === "misconfigured"
     ? NO_CONNECTORS
     : singleConnectorRegistry(sharedSimulationConnector())
 }

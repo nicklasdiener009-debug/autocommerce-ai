@@ -1,6 +1,6 @@
 # Commerce operations: programme contract (PROMPT-009 to PROMPT-015)
 
-Status: v1.3. Sections 1-3, 4.1-4.7, 5.1-5.5, 6.1-6.6, 7.1, 7.2 (pure part), 8.1, 8.2, 9.1, 11 and 12 frozen for wave 1; other sections are DRAFT interfaces (CEO, 2026-12-11)
+Status: v1.4. Sections 1-3, 4.1-4.7, 5.1-5.5, 6.1-6.6, 7.1, 7.2 (pure part), 8.1, 8.2, 9.1, 11 and 12 frozen for wave 1; other sections are DRAFT interfaces (CEO, 2026-12-11)
 Owner: CEO
 
 The shared contract every PROMPT-009..015 workstream builds against, so parallel agents do not invent incompatible versions. It extends [product-lifecycle.md](product-lifecycle.md) (PROMPT-004..008), whose principles in section 1 apply here unchanged: Medusa stays the only catalogue and order system, deterministic first, unknown is a value, humans decide what customers see or pay, everything auditable. Programme plan and work packages: [programme-plan.md](../org/reports/PROMPT-009-015/programme-plan.md). Only the CEO changes this file; a workstream that finds it wrong stops that part and asks the CEO.
@@ -207,7 +207,7 @@ interface GovernancePort {
 }
 const DenyAllGovernance: GovernancePort   // default binding until the governance module is wired
 function resolveGovernance(appContainer): GovernancePort   // module key "governance", else DenyAllGovernance
-function acEnvironment(env): "development" | "test" | "staging" | "production"   // AC_ENVIRONMENT; unknown = production
+function acEnvironment(env): "development" | "test" | "staging" | "production" | "misconfigured"   // AC_ENVIRONMENT; see section 12, Environment
 ```
 Callers (routes, workflow steps, jobs: app container) call `authorize` immediately before the external or financial step, act only on `allow`, and call `confirm` with the outcome. `authorize` reserves budget and consumes the approval under `idempotency_key`. Only `allow` decisions are stored against the key: a repeat call with the same key after an `allow` returns that `allow` (same reservation, same consumed approval) and changes nothing; after a `deny` or `require_approval` nothing is stored, so a later call (after approval, a lifted pause or fresh data) is evaluated again. `confirm` records the actual amount; an amount above the reservation is recorded as it is (money already left), marks the reservation `confirmed`, and opens an exception `budget_overrun` when the account is now over its limit. `confirm` maps outcomes: `succeeded` with `amount_minor` → reservation `confirmed` at that amount; `succeeded` without amount (provider reports later, e.g. ad spend) → `committed`; `failed` → `released`; `uncertain` → `uncertain` (counts as spent until an admin resolves it). Passing an `Authorization` object into a module or adapter is defence in depth only; the gate is the governed call itself.
 
@@ -275,8 +275,10 @@ These rules were settled in the wave 1 reviews and bind every later package. Whe
 - **Finance and exceptions (4.6, 4.7).** Opening an exception whose open dedupe key belongs to another store answers 409 `dedupe_key_store_mismatch`; dedupe keys over 300 characters or with characters outside the allowed set are replaced by `recon-v1:sha256:<hex>`. Ledger and exception-event tables refuse UPDATE, DELETE and TRUNCATE.
 - **Pricing (7.1).** `contribution` is exactly `order-contribution-v1`; cost-v1 allowances and advertising give `contribution_after_allowances`. A non-empty `not_included` caps the label at `estimated`. Rule sets carry a currency when they set price limits. `market.activate` params include `definition_hash`; a definition with `consumer_policy_pending` cannot activate.
 - **Support (5.2, 5.4).** The identity answer reports this attempt's result; after `identity_uncertain` the case is `identity_locked` until re-verified. A missed required escalation counts as a safety failure in the evaluation.
+- **Environment (6.1, 6.2; SEC-0915-02, v1.4).** An unknown `AC_ENVIRONMENT` value (for example `prod`, `Staging`, `production ` with a trailing space), or a missing value while `NODE_ENV=production`, resolves to `misconfigured`. The policy denies every governed action there with `environment_misconfigured`, before the effect-mode check, and the supplier connector registry holds no connector. Unset outside `NODE_ENV=production` stays `development`. Only the exact value `production` allows live effects.
 
 ## Change log
+- 2026-12-11 v1.4 (lead, after security review SEC-0915): `misconfigured` environment fails closed instead of mapping to production (section 12, Environment).
 - 2026-12-11 v1.3 (lead, wave 1 integration): section 12 records the rules settled in the wave 1 reviews (store scope header, budget overrun event and exception, governance limits, supplier submission settle window and cancelled-order check, campaign governance blocks and drift, finance dedupe, pricing contribution, support identity).
 - 2026-12-11 v1.0 (PROMPT-009..015 programme lead): created. Sections 1-3, 4.1-4.7, 5.1-5.5, 6.1-6.6, 7.1-7.2 (pure part), 8.1-8.2, 9.1 and 11 frozen for wave 1; the rest draft.
 - 2026-12-11 v1.2.1 (lead, after verification IR-0915-03): person-name keys and national phone numbers rejected in events; level 4 continues with a bound approval; `submission_pending → manual_intervention` when retries are exhausted; `NULLS NOT DISTINCT` needs Postgres 15+ (local and CI use 16/17).
