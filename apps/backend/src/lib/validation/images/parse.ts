@@ -113,22 +113,23 @@ function webpHeader(b: Uint8Array): ImageHeader | null {
   return null
 }
 
-/** Reads `ispe` (image spatial extents) inside meta > iprp > ipco. */
+/**
+ * Reads `ispe` (image spatial extents) inside meta > iprp > ipco. A file can
+ * hold several (tiles, thumbnails); when they differ, or the box limit is
+ * reached, the size is unknown rather than guessed. Only the major brand
+ * `avif` counts: the storefront's image optimizer accepts no other.
+ */
 function avifHeader(b: Uint8Array): ImageHeader | null {
   if (b.length < 12 || !ascii(b, 4, "ftyp")) return null
   const ftypSize = u32be(b, 0)
   if (ftypSize < 16) return null
-  const end = Math.min(ftypSize, b.length)
-  let brand = ascii(b, 8, "avif") || ascii(b, 8, "avis")
-  for (let o = 16; !brand && o + 4 <= end; o += 4)
-    brand = ascii(b, o, "avif") || ascii(b, o, "avis")
-  if (!brand) return null
+  if (!ascii(b, 8, "avif")) return null
 
   let boxes = 0
-  let found: { w: number; h: number } | null = null
+  const sizes: { w: number; h: number }[] = []
   const walk = (start: number, stop: number, depth: number) => {
     let pos = start
-    while (pos + 8 <= stop && boxes < MAX_BOXES && !found) {
+    while (pos + 8 <= stop && boxes < MAX_BOXES) {
       boxes++
       let size = u32be(b, pos)
       let header = 8
@@ -144,10 +145,10 @@ function avifHeader(b: Uint8Array): ImageHeader | null {
       if (ascii(b, pos + 4, "ispe")) {
         // Full box: 4 bytes version and flags, then width and height.
         if (pos + header + 12 <= boxEnd) {
-          found = {
+          sizes.push({
             w: u32be(b, pos + header + 4),
             h: u32be(b, pos + header + 8),
-          }
+          })
         }
       } else if (depth < 4) {
         if (ascii(b, pos + 4, "meta")) walk(pos + header + 4, boxEnd, depth + 1)
@@ -158,8 +159,12 @@ function avifHeader(b: Uint8Array): ImageHeader | null {
     }
   }
   walk(0, b.length, 0)
-  const f = found as { w: number; h: number } | null
-  return { format: "avif", ...(f ? dims(f.w, f.h) : NO_DIMS) }
+  const f = sizes[0]
+  const certain =
+    f !== undefined &&
+    boxes < MAX_BOXES &&
+    sizes.every((s) => s.w === f.w && s.h === f.h)
+  return { format: "avif", ...(certain ? dims(f.w, f.h) : NO_DIMS) }
 }
 
 /** The format by its bytes, with dimensions when they can be read; null when not JPEG, PNG, WebP or AVIF. */

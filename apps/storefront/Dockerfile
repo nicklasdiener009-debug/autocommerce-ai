@@ -24,7 +24,8 @@ ENV NEXT_PUBLIC_MEDUSA_BACKEND_URL=${NEXT_PUBLIC_MEDUSA_BACKEND_URL}
 # so a build arg is fine. Never pass backend secrets as build args.
 ARG NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=
 ENV NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=${NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY}
-# Read at build time by next.config.ts (image allow-list; empty = local images only).
+# Image allow-list (empty = local images only). next.config.ts reads it at build
+# time and again when `next start` loads the config, so the runtime stage repeats it.
 ARG CATALOGUE_IMAGE_HOSTS=
 ENV CATALOGUE_IMAGE_HOSTS=${CATALOGUE_IMAGE_HOSTS}
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
@@ -44,6 +45,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
  && mkdir -p /prod/storefront \
  && mv /tmp/deploy/node_modules /tmp/deploy/package.json /prod/storefront/ \
  && cp -a apps/storefront/.next apps/storefront/public apps/storefront/next.config.ts /prod/storefront/ \
+ && mkdir -p /prod/storefront/lib \
+ && cp -a apps/storefront/lib/image-hosts.ts /prod/storefront/lib/ \
  && rm -rf /prod/storefront/.next/cache
 
 FROM ${NODE_IMAGE} AS runtime
@@ -51,6 +54,9 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=8000 \
     HOSTNAME=0.0.0.0
+# Same value as in the build stage: the pages and the image optimizer must agree.
+ARG CATALOGUE_IMAGE_HOSTS=
+ENV CATALOGUE_IMAGE_HOSTS=${CATALOGUE_IMAGE_HOSTS}
 WORKDIR /app
 COPY --from=build --chown=node:node /prod/storefront /app
 USER node

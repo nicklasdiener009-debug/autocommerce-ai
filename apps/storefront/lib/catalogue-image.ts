@@ -6,9 +6,9 @@ const REMOTE_EXTENSION = /\.(?:jpe?g|png|webp|avif)$/i
 const LOCAL_IMAGE = /^\/demo\/[A-Za-z0-9._-]+\.svg$/
 
 /**
- * Hosts the build allowed. next.config.ts inlines the validated list as
- * STOREFRONT_IMAGE_HOSTS, so the page code and next/image `remotePatterns`
- * always come from the same build-time value.
+ * Hosts the build allowed, inlined by next.config.ts as STOREFRONT_IMAGE_HOSTS.
+ * The image optimizer reads CATALOGUE_IMAGE_HOSTS again at `next start`, so set
+ * the same value for build and start (the Dockerfile does).
  */
 export function configuredImageHosts(): string[] {
   return parseImageHosts(process.env.STOREFRONT_IMAGE_HOSTS)

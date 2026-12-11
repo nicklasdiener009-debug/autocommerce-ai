@@ -50,6 +50,8 @@ export const LIMITS = {
   backoffBaseMs: 1_000,
   backoffCapMs: 30_000,
   maxRetryAfterS: 300,
+  /** An image host must not be able to stall a validation run. */
+  imageMaxRetryAfterS: 5,
 } as const
 
 /** `image`: CATALOGUE_IMAGE_HOSTS, used by the validation image checks. */
@@ -682,6 +684,10 @@ export function createSafeHttpClient(
             : LIMITS.apiMaxBytes
       const maxRetries =
         allowList === "image" ? LIMITS.imageMaxRetries : LIMITS.maxRetries
+      const maxRetryAfterS =
+        allowList === "image"
+          ? LIMITS.imageMaxRetryAfterS
+          : LIMITS.maxRetryAfterS
       const maxBytes = Math.max(1, Math.min(req.max_bytes ?? cap, cap))
       // Validate before taking a token, so a config error never waits.
       const first = checkTarget(
@@ -715,7 +721,7 @@ export function createSafeHttpClient(
           }
           if (
             err.retry_after_s !== undefined &&
-            err.retry_after_s > LIMITS.maxRetryAfterS
+            err.retry_after_s > maxRetryAfterS
           ) {
             logger.warn("supplier_http_failed", {
               host,

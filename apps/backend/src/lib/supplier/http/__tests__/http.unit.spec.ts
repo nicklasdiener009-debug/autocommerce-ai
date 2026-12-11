@@ -376,6 +376,27 @@ describe("safe HTTP client against the controlled supplier server", () => {
     expect((JSON.parse(res.body) as any).data).toHaveLength(2)
   })
 
+  it.each(["api", "feed"] as const)(
+    "limits %s requests to the supplier's own hosts",
+    async (list) => {
+      const c = client({
+        env: {
+          SUPPLIER_API_HOSTS: "a.example.test,b.example.test",
+          SUPPLIER_FEED_HOSTS: "a.example.test,b.example.test",
+        },
+        supplierHosts: { api: ["a.example.test"], feed: ["a.example.test"] },
+        resolve: async () => [{ address: "10.0.0.5", family: 4 }],
+      })
+      const error = await c
+        .get({ url: "https://b.example.test/x" }, list)
+        .catch((e) => e)
+      expect(error).toBeInstanceOf(ConnectorError)
+      expect(error.message).toContain("b.example.test")
+      expect(error.message).not.toContain("private")
+      expect(error.code).toBe("host_not_allowed")
+    }
+  )
+
   it("maps 401 to auth_failed without retrying", async () => {
     server.mode = "unauthorized"
     expect(

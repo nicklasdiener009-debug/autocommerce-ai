@@ -18,6 +18,8 @@ import { readImageHeader } from "./parse"
 export const MAX_IMAGES = 10
 export const MAX_CONCURRENT = 3
 export const IMAGE_TIMEOUT_MS = 10_000
+/** Same limit as catalogue import; stored URLs are never cut. */
+const MAX_URL_LENGTH = 500
 const DEMO_PATH = /^\/demo\/[A-Za-z0-9._-]+\.svg$/
 
 export type ImageCheckDeps = {
@@ -42,7 +44,7 @@ function safeUrl(raw: string, refusedHost: boolean): string {
     const u = new URL(raw)
     if (u.protocol !== "https:" && u.protocol !== "http:") return "invalid"
     if (refusedHost) return `${u.protocol}//${u.hostname.slice(0, 100)}/`
-    return `${u.protocol}//${u.host}${u.pathname}`.slice(0, 500)
+    return `${u.protocol}//${u.host}${u.pathname}`.slice(0, MAX_URL_LENGTH)
   } catch {
     return "invalid"
   }
@@ -54,7 +56,11 @@ function safeUrl(raw: string, refusedHost: boolean): string {
  * The stored URL has no query, so accepting one here would hide the mismatch.
  */
 function showableForm(raw: string): boolean {
-  return !/[?#\\\s]/.test(raw) && !/^https:\/\/[^/]*:/i.test(raw)
+  return (
+    raw.length <= MAX_URL_LENGTH &&
+    !/[?#\\\s]/.test(raw) &&
+    !/^https:\/\/[^/]*:/i.test(raw)
+  )
 }
 
 function contentTypeContradicts(
@@ -183,7 +189,7 @@ export async function checkImages(
       url:
         typeof raw === "string" && DEMO_PATH.test(raw)
           ? raw
-          : safeUrl(String(raw), false),
+          : safeUrl(String(raw), true),
       kind:
         typeof raw === "string" && DEMO_PATH.test(raw)
           ? "local_demo"
