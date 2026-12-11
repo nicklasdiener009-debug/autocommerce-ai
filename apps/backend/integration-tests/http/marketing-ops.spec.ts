@@ -80,6 +80,8 @@ medusaIntegrationTestRunner({
     let apiKey: { headers: Record<string, string> }
     let A = ""
     let B = ""
+    let realGovernance: any
+    let adminId = ""
     const ok = { validateStatus: () => true }
     const governance = new FakeGovernance()
     const exceptions = new RecordingExceptionPort()
@@ -177,6 +179,7 @@ medusaIntegrationTestRunner({
 
     beforeAll(async () => {
       container = getContainer()
+      realGovernance = container.resolve(GOVERNANCE_PORT_KEY)
       const user = await container.resolve(Modules.USER).createUsers({ email: "marketing-ops@example.test" })
       admin = {
         headers: {
@@ -191,6 +194,7 @@ medusaIntegrationTestRunner({
       const [a, b] = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels([{ name: "Marketing A" }, { name: "Marketing B" }])
       A = a.id
       B = b.id
+      adminId = user.id
     })
 
     beforeEach(() => {
@@ -655,6 +659,32 @@ medusaIntegrationTestRunner({
         expect(r.data).toMatchObject({ subject_key: subjectKey(A, "someone@example.test"), suppressed: true, status: "withdrawn" })
         expect((await post("/suppressions", { subject_key: r.data.subject_key, reason: "complaint" })).data.created).toBe(false)
         expect((await post("/consent/unsubscribe", { source: "admin_withdrawal" })).status).toBe(400)
+      })
+    })
+    describe("with the real governance module", () => {
+      it("needs an approval bound to the exact request and reserves the simulation advertising budget", async () => {
+        const { campaign } = await scheduled("google_ads", A, 1000, 5)
+        container.register(GOVERNANCE_PORT_KEY, asValue(realGovernance))
+        const actor = { type: "admin", id: adminId }
+        await realGovernance.setBudgetLimit(
+          { category: "advertising", mode: "simulation", store_id: null, period: "total", period_start: "2026-01-01T00:00:00.000Z", currency: "eur", limit_minor: 1_000_000 },
+          actor
+        )
+        const first = await post(`/campaigns/${campaign.id}/activate`)
+        expect(first.status).toBe(403)
+        expect(first.data.code).toBe("approval_required")
+        const approval_id = first.data.approval_request_id
+        expect(approval_id).toEqual(expect.any(String))
+        expect(adapters.mock_google_ads.providerCampaignCount).toBe(0)
+        await realGovernance.decideActionApproval(approval_id, { decision: "approved", reason_code: "evidence_reviewed" }, actor, { store_id: A })
+        const r = await post(`/campaigns/${campaign.id}/activate`, { approval_id })
+        expect(r.data).toMatchObject({ outcome: "active", campaign: { status: "active" } })
+        const key = `camp:${campaign.id}:v1:attempt:2`
+        const reservations = await realGovernance.listReservations({ idempotency_key: key })
+        expect(reservations).toEqual([expect.objectContaining({ state: "committed", amount_minor: 5000 })])
+        // The approval was consumed: a different budget needs a new one.
+        const budget = await post(`/campaigns/${campaign.id}/budget`, { daily_minor: 500, approval_id })
+        expect(budget.status).toBe(403)
       })
     })
     describe("attribution, recommendations, experiments", () => {
