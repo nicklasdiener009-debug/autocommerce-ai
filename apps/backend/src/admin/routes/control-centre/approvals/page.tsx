@@ -1,0 +1,104 @@
+import { Input, Label, Text } from "@medusajs/ui"
+import { useId, useState } from "react"
+import { useTranslation } from "react-i18next"
+import { formatDateTime, formatMinor, labelOf, prettyJson } from "../../../lib/ac-format"
+import { useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
+import { actions, isReasonCode, reads } from "../../../lib/ac-requests"
+import { CcShell, ConfirmButton, LabelBadge, LabeledSelect, NeedStore, QueryState, Section } from "../components/ac-ui"
+
+type Approval = {
+  id: string
+  action: string
+  effect_mode: "live" | "simulation"
+  actor_type: string
+  actor_id: string
+  store_id: string | null
+  resource: { type: string; id: string }
+  params: Record<string, unknown>
+  amount_minor: number | null
+  currency: string | null
+  reason_code: string
+  expires_at: string
+  decision: string
+  created_at: string
+}
+
+const DECISIONS = ["pending", "approved", "rejected", "revision_requested", "cancelled", "expired"] as const
+
+function ApprovalCard({ a }: { a: Approval }) {
+  const { t, i18n } = useTranslation()
+  const id = useId()
+  const [reason, setReason] = useState("")
+  const valid = isReasonCode(reason)
+  const pending = a.decision === "pending"
+  return (
+    <li className="flex flex-col gap-2 rounded-lg border border-ui-border-base p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Text weight="plus">{a.action}</Text>
+        <LabelBadge label={labelOf(a)} />
+        <Text size="small" className="text-ui-fg-subtle">
+          {t("acControl.approvals.requestedBy", { type: a.actor_type, id: a.actor_id })} · {t("acControl.approvals.expires", { at: formatDateTime(a.expires_at, i18n.language) })}
+        </Text>
+      </div>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 txt-compact-small">
+        <dt className="text-ui-fg-subtle">{t("acControl.approvals.amount")}</dt>
+        <dd>{formatMinor(a.amount_minor, a.currency, i18n.language)}</dd>
+        <dt className="text-ui-fg-subtle">{t("acControl.approvals.resource")}</dt>
+        <dd className="font-mono">{a.resource.type}:{a.resource.id}</dd>
+        <dt className="text-ui-fg-subtle">{t("acControl.approvals.reason")}</dt>
+        <dd>{a.reason_code}</dd>
+        <dt className="text-ui-fg-subtle">{t("acControl.approvals.decision")}</dt>
+        <dd>{a.decision}</dd>
+      </dl>
+      <div>
+        <Text size="small" className="text-ui-fg-subtle">{t("acControl.approvals.params")}</Text>
+        <pre className="txt-compact-xsmall max-h-48 overflow-auto rounded-md bg-ui-bg-subtle p-2 font-mono">{prettyJson(a.params)}</pre>
+      </div>
+      {pending && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={id} size="small">{t("acControl.approvals.reasonCode")}</Label>
+            <Input id={id} size="small" value={reason} onChange={(e) => setReason(e.target.value.trim())} placeholder="owner_reviewed" aria-invalid={reason !== "" && !valid} aria-describedby={`${id}-hint`} />
+            <Text id={`${id}-hint`} size="xsmall" className={reason !== "" && !valid ? "text-ui-fg-error" : "text-ui-fg-muted"}>
+              {t("acControl.approvals.reasonHint")}
+            </Text>
+          </div>
+          <ConfirmButton label={t("acControl.approvals.approve")} request={valid ? actions.decideApproval(a.store_id ?? "global", a.id, "approved", reason) : null} />
+          <ConfirmButton label={t("acControl.approvals.revision")} request={valid ? actions.decideApproval(a.store_id ?? "global", a.id, "revision_requested", reason) : null} />
+          <ConfirmButton danger label={t("acControl.approvals.reject")} request={valid ? actions.decideApproval(a.store_id ?? "global", a.id, "rejected", reason) : null} />
+        </div>
+      )}
+    </li>
+  )
+}
+
+const ApprovalsPage = () => {
+  const { t } = useTranslation()
+  const [store] = useStoreScope()
+  const [decision, setDecision] = useState<(typeof DECISIONS)[number] | "">("pending")
+  const q = useAcQuery<{ approvals: Approval[] }>(store ? reads.approvals(store, { decision: decision || undefined, limit: 100 }) : null, { refetchMs: 30_000 })
+  const rows = q.data?.approvals ?? []
+  return (
+    <CcShell page="approvals" allowGlobal>
+      {!store ? (
+        <NeedStore />
+      ) : (
+        <Section
+          title={t("acControl.pages.approvals")}
+          actions={<LabeledSelect label={t("acControl.approvals.decision")} value={decision} options={DECISIONS} onChange={setDecision} includeEmpty={t("acControl.filters.all")} />}
+        >
+          <Text size="xsmall" className="text-ui-fg-muted">{t("acControl.approvals.note")}</Text>
+          <QueryState query={q} empty={rows.length === 0}>
+            <ul className="flex flex-col gap-3">
+              {rows.map((a) => (
+                <ApprovalCard key={a.id} a={a} />
+              ))}
+            </ul>
+          </QueryState>
+        </Section>
+      )}
+    </CcShell>
+  )
+}
+
+export default ApprovalsPage

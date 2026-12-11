@@ -1,0 +1,266 @@
+{
+  "acControl": {
+    "sidebar": "Controlecentrum",
+    "nav": {
+      "label": "Pagina's van het controlecentrum"
+    },
+    "pages": {
+      "overview": "Overzicht",
+      "exceptions": "Uitzonderingen",
+      "approvals": "Goedkeuringen",
+      "budgets": "Budgetten en reserveringen",
+      "pauses": "Pauzes",
+      "supplierOrders": "Leveranciersorders",
+      "finance": "Financiën",
+      "support": "Klantenservice",
+      "postPurchase": "Retouren en terugbetalingen",
+      "orderOps": "Orderafhandeling",
+      "pricing": "Prijzen",
+      "marketing": "Marketing",
+      "stores": "Winkels",
+      "commerceCeo": "Commerce-CEO"
+    },
+    "intro": {
+      "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
+      "exceptions": "Problemen die een mens nodig hebben: bevestigen, notitie, oplossen of afwijzen.",
+      "approvals": "Openstaande goedkeuringen met afgeschermde parameters. Alleen een ingelogde beheerder beslist.",
+      "budgets": "Budgetrekeningen, uitgaven tegenover limieten, reserveringen en overschrijdingen.",
+      "pauses": "Stopschakelaars voor alles, een winkel, een actiecategorie of een domein.",
+      "supplierOrders": "Leveranciersorders per status; onzekere inzendingen afstemmen.",
+      "finance": "Grootboekregels, afstemmingsruns en CSV-export. Geen boekhoudsysteem.",
+      "support": "Klantcases en concepten die op goedkeuring wachten. Hier wordt niets verzonden.",
+      "postPurchase": "Retouren, terugbetalingen en risicobeoordelingen.",
+      "orderOps": "Orkestratiestatus per order.",
+      "pricing": "Prijsvoorstellen, geschiedenis en meldingen.",
+      "marketing": "Marketingplannen en campagnes.",
+      "stores": "Winkelregister en inrichting.",
+      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli."
+    },
+    "store": {
+      "label": "Winkel",
+      "choose": "Kies een winkel",
+      "global": "Globaal (alle winkels)",
+      "needed": "Kies hierboven een winkel om deze pagina te zien. De backend filtert elke opvraging op de gekozen winkel."
+    },
+    "labels": {
+      "actual": "WERKELIJK",
+      "estimated": "GESCHAT",
+      "pending": "IN AFWACHTING",
+      "incomplete": "ONVOLLEDIG",
+      "simulated": "GESIMULEERD",
+      "unknown": "ONBEKEND",
+      "aria": "Bewijslabel: {{label}}"
+    },
+    "freshness": {
+      "fresh": "{{seconds}} s geleden opgehaald",
+      "stale": "Verouderd: {{seconds}} s geleden opgehaald"
+    },
+    "state": {
+      "loading": "Laden…",
+      "error": "Laden mislukt ({{code}}): {{message}}",
+      "empty": "Niets om te tonen.",
+      "notAvailableYet": "Nog niet beschikbaar: deze backendroute is nog niet samengevoegd."
+    },
+    "filters": {
+      "all": "Alle",
+      "status": "Status",
+      "severity": "Ernst"
+    },
+    "common": {
+      "actions": "Acties",
+      "created": "Aangemaakt",
+      "id": "ID",
+      "label": "Label"
+    },
+    "confirm": {
+      "title": "Bevestigen: {{action}}",
+      "description": "Precies dit verzoek gaat naar de backend, die rechten en governance controleert en beslist.",
+      "requestAria": "Verzoek dat wordt verzonden",
+      "cancel": "Annuleren",
+      "send": "Verzoek versturen",
+      "done": "Gelukt. De pagina is opnieuw uit de backend gelezen.",
+      "failed": "Geweigerd ({{status}} {{code}}): {{message}}"
+    },
+    "overview": {
+      "pauses": "Pauzes",
+      "globalPaused": "Alles is gepauzeerd (globale pauze actief).",
+      "activePauses": "Actieve pauzes: {{count}}",
+      "attention": "Vraagt aandacht",
+      "globalOnly": "Globaal bereik: alleen goedkeuringen en budgetoverschrijdingen. Kies een winkel voor de rest.",
+      "openExceptions": "Open uitzonderingen",
+      "criticalExceptions": "Kritieke uitzonderingen",
+      "pendingApprovals": "Openstaande goedkeuringen",
+      "overruns": "Budgetoverschrijdingen",
+      "uncertainSupplier": "Onzekere leveranciersinzendingen",
+      "manualSupplier": "Leveranciersorders met handwerk",
+      "escalatedCases": "Geëscaleerde klantcases",
+      "attentionNote": "Aantallen komen rechtstreeks uit de backendlijsten. Een waarde als 100+ betekent dat de lijst is afgekapt.",
+      "budgets": "Budgetten",
+      "budgetSummary": "Boven limiet: {{over}} · op limiet: {{at}} · binnen: {{within}} · geen limiet: {{none}}",
+      "businessState": "Bedrijfsstatus",
+      "businessStateOpen": "Open de bedrijfsstatus van de commerce-CEO"
+    },
+    "exceptions": {
+      "queue": "Uitzonderingen ({{count}})",
+      "acknowledgeNote": "Bevestigen voegt een notitie 'onderzocht' toe aan de geschiedenis; er is geen aparte bevestigd-status.",
+      "noteCode": "Notitiecode",
+      "acknowledge": "Bevestigen",
+      "addNote": "Notitie toevoegen",
+      "resolve": "Oplossen",
+      "dismiss": "Afwijzen",
+      "severity": "Ernst",
+      "kind": "Soort",
+      "subject": "Onderwerp",
+      "reason": "Reden → aanbevolen",
+      "attempts": "Pogingen",
+      "noteCodes": {
+        "investigated": "Onderzocht",
+        "fixed_upstream": "Bij de bron opgelost",
+        "corrected_in_ledger": "Gecorrigeerd in grootboek",
+        "duplicate": "Dubbel",
+        "false_positive": "Vals alarm",
+        "accepted_risk": "Geaccepteerd risico",
+        "waiting_on_supplier": "Wacht op leverancier",
+        "waiting_on_customer": "Wacht op klant",
+        "needs_owner_decision": "Beslissing eigenaar nodig"
+      }
+    },
+    "approvals": {
+      "requestedBy": "Aangevraagd door {{type}} {{id}}",
+      "expires": "verloopt {{at}}",
+      "amount": "Bedrag",
+      "resource": "Object",
+      "reason": "Reden",
+      "decision": "Beslissing",
+      "params": "Parameters (afgeschermd door de backend)",
+      "reasonCode": "Redencode",
+      "reasonHint": "Kleine letters, cijfers en _, beginnend met een letter (bijvoorbeeld owner_reviewed).",
+      "approve": "Goedkeuren",
+      "revision": "Herziening vragen",
+      "reject": "Afwijzen",
+      "note": "Een goedkeuring geldt voor precies deze parameters; een ander bedrag of andere winkel vraagt een nieuwe goedkeuring. Goedkeuren verhoogt nooit een budget."
+    },
+    "budgets": {
+      "accounts": "Budgetrekeningen",
+      "mode": "Modus",
+      "category": "Categorie",
+      "scope": "Bereik",
+      "period": "Periode",
+      "limit": "Limiet",
+      "noLimit": "Geen limiet ingesteld",
+      "spent": "Besteed",
+      "remaining": "Resterend",
+      "state": "Toestand",
+      "states": {
+        "over": "Boven limiet",
+        "at_limit": "Op limiet",
+        "within": "Binnen limiet",
+        "no_limit": "Geen limiet"
+      },
+      "categories": {
+        "ai": "AI",
+        "advertising": "Advertenties",
+        "supplier_purchase": "Inkoop bij leveranciers",
+        "refund": "Terugbetalingen",
+        "infrastructure": "Infrastructuur",
+        "other": "Overig"
+      },
+      "reservations": "Reserveringen",
+      "overrunOnly": "Alleen overschrijdingen",
+      "settleNote": "Onzekere en vastgelegde reserveringen kan een beheerder afhandelen: uitgave bevestigen of vrijgeven.",
+      "action": "Actie",
+      "overrun": "Overschrijding",
+      "confirmSpend": "Uitgave bevestigen",
+      "release": "Vrijgeven"
+    },
+    "pauses": {
+      "switches": "Pauzeschakelaars",
+      "reason": "Redencode",
+      "reasonHint": "Vul eerst een redencode in: kleine letters, cijfers en _ (bijvoorbeeld owner_stop).",
+      "storeHint": "Kies hierboven een winkel voor de winkelschakelaar.",
+      "paused": "Gepauzeerd",
+      "running": "Actief",
+      "activate": "Pauzeren",
+      "lift": "Pauze opheffen",
+      "note": "Een pauze stopt nieuwe gecontroleerde acties binnen enkele seconden. Al verzonden acties worden niet teruggeroepen.",
+      "history": "Pauzegeschiedenis",
+      "at": "Wanneer",
+      "by": "Door",
+      "scopes": {
+        "global": "Alles (globaal)",
+        "store": "Winkel",
+        "agent": "Agent",
+        "action_category": "Actiecategorie",
+        "supplier_orders": "Leveranciersorders",
+        "advertising": "Advertenties",
+        "price_changes": "Prijswijzigingen",
+        "publication": "Publicatie",
+        "customer_messages": "Klantberichten"
+      },
+      "categories": {
+        "read": "lezen",
+        "controlled": "gecontroleerd",
+        "restricted": "beperkt"
+      }
+    },
+    "supplierOrders": {
+      "list": "Leveranciersorders ({{count}})",
+      "reconcileNote": "Afstemmen vraagt de leveranciersconnector of een onzekere inzending is aangekomen. Te vroeg geeft reconcile_too_early.",
+      "order": "Order",
+      "supplier": "Leverancier",
+      "expected": "Verwachte kosten",
+      "confirmed": "Bevestigde kosten",
+      "reconcile": "Afstemmen"
+    },
+    "finance": {
+      "period": "Periode, export en afstemming",
+      "from": "Van (UTC-dag)",
+      "to": "Tot en met (UTC-dag)",
+      "export": "CSV exporteren",
+      "runReconciliation": "Afstemming uitvoeren",
+      "periodNeeded": "Kies eerst een periode.",
+      "note": "Een afstemmingsrun (recon-v1) leest Medusa-betalingen, slaat de run op en opent één uitzondering per verschil.",
+      "runs": "Afstemmingsruns",
+      "runsNote": "De backend heeft nog geen lijst van runs; open een run met zijn id (getoond na elke run).",
+      "runId": "Run-id",
+      "open": "Openen",
+      "run": "Run {{id}} ({{rule}})",
+      "discrepancies": "Verschillen: {{count}}",
+      "code": "Code",
+      "expected": "Verwacht",
+      "actual": "Werkelijk",
+      "entries": "Grootboekregels ({{count}})",
+      "kind": "Soort",
+      "occurred": "Datum",
+      "source": "Bron",
+      "ref": "Referentie",
+      "notAccounting": "Medusa blijft leidend voor klantgeld. Dit grootboek is geen boekhoudsysteem."
+    },
+    "support": {
+      "cases": "Klantcases ({{count}})",
+      "priority": "Prioriteit",
+      "category": "Categorie",
+      "language": "Taal",
+      "identity": "Identiteit",
+      "open": "Openen",
+      "case": "Case {{id}}",
+      "sendNote": "Goedkeuren markeert een concept als goedgekeurd; verzenden blijft uit (customer_message.send staat op niveau 0).",
+      "drafts": "Concepten die op goedkeuring wachten: {{count}}",
+      "draftMeta": "Taal {{language}} · bewijs: {{refs}}",
+      "approve": "Concept goedkeuren",
+      "reject": "Concept afwijzen",
+      "rejectReason": "Reden van afwijzing",
+      "history": "Berichten",
+      "untrusted": "klanttekst, niet vertrouwd"
+    },
+    "wave2": {
+      "status": "Beschikbaarheid",
+      "available": "Beschikbaar: de route antwoordde met HTTP {{status}}.",
+      "error": "De backend kon niet worden gecontroleerd (HTTP {{status}}).",
+      "needsScope": "De route bestaat maar weigerde deze opvraging ({{code}}). Kies een winkel of controleer de parameters.",
+      "readOnly": "Alleen-lezen totdat er een eigen weergave voor dit gebied is; hier zijn geen bedieningselementen.",
+      "guess": "testpad is een gok tot de route er is",
+      "unknown": "Onbekend gebied"
+    }
+  }
+}
