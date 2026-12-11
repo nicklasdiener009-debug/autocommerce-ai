@@ -221,7 +221,9 @@ test("@stripe store B: checkout start reaches Stripe with the store price plus s
     expect(cart.sales_channel_id, "cart lives in store B").toBe(channelB)
     expect(cart.items).toHaveLength(1)
     expect(minor(cart.items[0].unit_price)).toBe(storePrice)
-    expect(cart.shipping_total).toBeGreaterThan(0)
+    // The demo shipping option is free (seed-demo.ts, amount 0); the total
+    // must still include whatever shipping the cart carries.
+    expect(cart.shipping_total).toBeGreaterThanOrEqual(0)
     const total = storePrice + minor(cart.shipping_total)
     expect(minor(cart.total)).toBe(total)
 
