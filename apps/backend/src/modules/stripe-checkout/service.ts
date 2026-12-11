@@ -39,6 +39,7 @@ import {
 } from "./webhook"
 import { formatLog } from "./log"
 import { paymentInFlight, paymentPendingError } from "./errors"
+import { verifyReturnBase, type ReturnBaseData } from "./return-url"
 
 /**
  * Stripe-hosted Checkout payment provider (first-shopping-journey.md section 6).
@@ -56,6 +57,9 @@ export type CheckoutSessionData = {
   amount_cents: number
   currency: "eur"
   expires_at: number
+  /** Store return URL and its HMAC, when the cart's store has a profile. */
+  return_base?: string
+  return_sig?: string
 }
 
 export const CHECKOUT_SESSION_MINUTES = 31
@@ -63,6 +67,8 @@ const SUPPORTED_LOCALES = ["nl", "de"] as const
 const SESSION_ID = /^payses_[0-9A-Z]{26}$/
 const CART_ID = /^cart_[0-9A-Z]{26}$/
 const ORDER_REF = /^[A-Za-z0-9_-]{22}$/
+
+type ReturnTo = { base: string; signed?: ReturnBaseData }
 
 type InjectedDependencies = { logger: Logger }
 
@@ -131,6 +137,37 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     return url.replace(/\/+$/, "")
   }
 
+  /**
+   * The return URL base for a session (AG-007-05). Without return fields the
+   * cart has no store profile and STOREFRONT_URL applies. With them, only a
+   * base the checkout start route signed for this cart is accepted: anything
+   * else is refused, never silently replaced.
+   */
+  protected returnBase(
+    cartId: unknown,
+    data: Record<string, unknown>
+  ): ReturnTo {
+    const base = data.return_base
+    const sig = data.return_sig
+    if (base === undefined && sig === undefined) {
+      return { base: this.storefrontUrl() }
+    }
+    if (!verifyReturnBase(this.options_.apiKey, cartId, base, sig)) {
+      this.warn("checkout_session.return_url_refused", {
+        payment_session_id: data.session_id,
+        order_ref: data.order_ref,
+      })
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Return URL was not issued by the checkout start route"
+      )
+    }
+    return {
+      base: base as string,
+      signed: { return_base: base as string, return_sig: sig as string },
+    }
+  }
+
   protected async createCheckoutSession(input: {
     sessionId: string
     orderRef: string
@@ -139,12 +176,14 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     cents: number
     /** 0 on initiatePayment, +1 on every updatePayment (B-05). */
     revision?: number
+    /** From returnBase(). */
+    returnTo: ReturnTo
   }): Promise<CheckoutSessionData> {
     const { sessionId, orderRef, locale, email, cents } = input
     const revision = input.revision ?? 0
     const expiresAt =
       Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60
-    const base = this.storefrontUrl()
+    const base = input.returnTo.base
     const query = `ref=${encodeURIComponent(orderRef)}`
 
     const session = await this.client().checkout.sessions.create(
@@ -206,6 +245,7 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
       amount_cents: cents,
       currency: "eur",
       expires_at: session.expires_at ?? expiresAt,
+      ...(input.returnTo.signed ?? {}),
     }
   }
 
@@ -252,12 +292,14 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
       )
     }
     const email = typeof data.email === "string" ? data.email : undefined
+    const returnTo = this.returnBase(cartId, data)
     const sessionData = await this.createCheckoutSession({
       sessionId,
       orderRef,
       locale,
       email,
       cents,
+      returnTo,
     })
     return {
       id: sessionData.checkout_session_id,
@@ -443,6 +485,8 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     ) {
       return { data, status: PaymentSessionStatus.PENDING }
     }
+    // Checked before the old session is expired, so a refusal changes nothing.
+    const returnTo = this.returnBase(data.cart_id, data)
     await this.expireOrRefuse(data, "amount_changed")
     const locale = String(data.locale ?? "") as "nl" | "de"
     if (
@@ -461,6 +505,7 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
       locale,
       cents,
       revision,
+      returnTo,
     })
     return {
       data: { ...data, ...sessionData, revision },

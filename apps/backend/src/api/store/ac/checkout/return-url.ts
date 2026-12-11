@@ -1,0 +1,69 @@
+import type { MedusaRequest } from "@medusajs/framework/http"
+import { MedusaError } from "@medusajs/framework/utils"
+import { STORE_LAUNCH_MODULE } from "../../../../modules/store-launch/setup"
+import { isStorefrontUrl } from "../../../../modules/store-launch/rules"
+import type StoreLaunchModuleService from "../../../../modules/store-launch/service"
+import {
+  normalizeReturnBase,
+  signReturnBase,
+  type ReturnBaseData,
+} from "../../../../modules/stripe-checkout/return-url"
+import { stripeOptionsFromEnv } from "../../../../modules/stripe-checkout/client"
+import { formatLog } from "../../../../lib/log"
+
+/** 409 for a store whose return URL is not usable (contract section 7.2). */
+export class StoreReturnUrlError extends Error {
+  readonly code = "store_misconfigured"
+  readonly status = 409
+  constructor() {
+    super("This store cannot take payments right now")
+    this.name = "StoreReturnUrlError"
+  }
+}
+
+/**
+ * The return URL fields for the cart's payment session (AG-007-05), chosen on
+ * the server from the cart's sales channel. No store profile (the demo store):
+ * no fields, so the provider uses STOREFRONT_URL. A profile whose URL fails
+ * validation refuses checkout start; the log carries IDs only.
+ */
+export async function resolveReturnBase(
+  scope: MedusaRequest["scope"],
+  cart: { id: string; sales_channel_id?: string | null },
+  logger: { warn(m: string): void }
+): Promise<ReturnBaseData | Record<string, never>> {
+  if (!cart.sales_channel_id) {
+    return {}
+  }
+  const stores = scope.resolve<StoreLaunchModuleService | undefined>(
+    STORE_LAUNCH_MODULE,
+    { allowUnregistered: true }
+  )
+  if (!stores) {
+    return {}
+  }
+  const profile = await stores.findStoreByChannel(cart.sales_channel_id)
+  if (!profile) {
+    return {}
+  }
+  const base = isStorefrontUrl(profile.storefront_url)
+    ? normalizeReturnBase(profile.storefront_url)
+    : null
+  if (!base) {
+    logger.warn(
+      formatLog("checkout", "start.return_url_invalid", {
+        cart_id: cart.id,
+        store_id: profile.id,
+      })
+    )
+    throw new StoreReturnUrlError()
+  }
+  const { apiKey } = stripeOptionsFromEnv()
+  if (!apiKey) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Stripe Checkout is not configured"
+    )
+  }
+  return signReturnBase(apiKey, cart.id, base)
+}
