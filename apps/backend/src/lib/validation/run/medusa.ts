@@ -88,20 +88,7 @@ const PRODUCT_FIELDS = [
   "variants.options.id",
   "variants.options.value",
   "variants.options.option_id",
-  "variants.price_set.prices.amount",
-  "variants.price_set.prices.currency_code",
-  "variants.price_set.prices.min_quantity",
-  "variants.price_set.prices.max_quantity",
-  "variants.price_set.prices.price_list_id",
-  "variants.price_set.prices.rules_count",
-  "variants.price_set.prices.price_list.status",
-  "variants.price_set.prices.price_list.starts_at",
-  "variants.price_set.prices.price_list.ends_at",
-  "variants.price_set.prices.price_list.rules_count",
-  "variants.price_set.prices.price_list.price_list_rules.attribute",
-  "variants.price_set.prices.price_rules.attribute",
-  "variants.price_set.prices.price_rules.operator",
-  "variants.price_set.prices.price_rules.value",
+  "variants.price_set.id",
 ]
 
 const SHIPPING_FIELDS = [
@@ -120,7 +107,7 @@ const SHIPPING_FIELDS = [
   "prices.price_rules.*",
 ]
 
-function productOf(p: any): RawProduct {
+function productOf(p: any, prices: Map<string, RawPrice[]>): RawProduct {
   return {
     id: p.id,
     title: p.title ?? null,
@@ -151,7 +138,7 @@ function productOf(p: any): RawProduct {
         value_id: o.id,
         value: o.value,
       })),
-      prices: (v.price_set?.prices ?? []).map(priceOf),
+      prices: prices.get(v.price_set?.id) ?? [],
     })),
   }
 }
@@ -220,6 +207,28 @@ export function containerValidationSource(
       ALL
     )
     return rows.filter((a: any) => a.pending).map((a: any) => a.id)
+  }
+
+  /**
+   * Every price row per price set. Read from the price table: Medusa leaves
+   * price list prices out of `price_set.prices`.
+   */
+  async function variantPrices(product: any): Promise<Map<string, RawPrice[]>> {
+    const sets: string[] = (product.variants ?? [])
+      .map((v: any) => v.price_set?.id)
+      .filter(Boolean)
+    const out = new Map<string, RawPrice[]>()
+    if (!sets.length) return out
+    const rows = await r(Modules.PRICING).listPrices(
+      { price_set_id: sets },
+      {
+        relations: ["price_rules", "price_list", "price_list.price_list_rules"],
+        take: null,
+      }
+    )
+    for (const p of rows)
+      out.set(p.price_set_id, [...(out.get(p.price_set_id) ?? []), priceOf(p)])
+    return out
   }
 
   /**
@@ -319,7 +328,7 @@ export function containerValidationSource(
             })
           ).data[0]
         : undefined
-      const product = row ? productOf(row) : null
+      const product = row ? productOf(row, await variantPrices(row)) : null
       const validation = r(
         PRODUCT_VALIDATION_MODULE
       ) as ProductValidationModuleService
