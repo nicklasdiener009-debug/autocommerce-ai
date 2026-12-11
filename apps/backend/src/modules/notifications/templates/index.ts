@@ -1,4 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { renderFulfilment } from "./fulfilment"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -251,10 +252,13 @@ export function render(
       return renderOrderConfirmation(data as unknown as OrderEmailData, opts)
     case OPS_PAYMENT_UNRECONCILED:
       return renderOpsUnreconciled(data as unknown as OpsUnreconciledData, opts)
-    default:
+    default: {
+      const f = renderFulfilment(template, data, opts)
+      if (f) return f
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "ac-mail:unknown_template"
       )
+    }
   }
 }
