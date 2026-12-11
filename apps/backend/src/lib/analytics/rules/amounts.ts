@@ -22,11 +22,3 @@ export function signedAmount(value: string, field: string): bigint {
   }
   return BigInt(value)
 }
-
-/** A positive whole number of units. */
-export function quantity(value: number): bigint {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw invalid("quantity must be a positive integer")
-  }
-  return BigInt(value)
-}

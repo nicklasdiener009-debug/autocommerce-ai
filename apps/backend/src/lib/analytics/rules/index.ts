@@ -10,4 +10,5 @@ export {
   type OrderLineOptions,
 } from "./order-line"
 export { poissonRange, type PoissonRange } from "./poisson"
+export { isSettled } from "./settle"
 export { productMeasurement, type ProductMeasurementOptions } from "./product"

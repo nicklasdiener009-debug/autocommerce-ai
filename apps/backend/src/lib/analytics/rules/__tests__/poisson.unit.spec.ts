@@ -1,4 +1,5 @@
 import { poissonRange } from ".."
+import { approxPoissonRange, EXACT_UP_TO, exactPoissonRange } from "../poisson"
 
 const round1 = (x: number) => Math.round(x * 10) / 10
 
@@ -21,6 +22,31 @@ describe("poissonRange", () => {
     const five = poissonRange(5)
     expect(five.low).toBeCloseTo(1.6235, 3)
     expect(five.high).toBeCloseTo(11.6683, 3)
+  })
+
+  it("uses the exact sum up to 1000 and Wilson-Hilferty above", () => {
+    expect(EXACT_UP_TO).toBe(1000)
+    expect(poissonRange(1000)).toEqual(exactPoissonRange(1000))
+    expect(poissonRange(1001)).toEqual(approxPoissonRange(1001))
+  })
+
+  it("keeps the approximation within 0.1 of the exact value at n = 1000", () => {
+    const exact = exactPoissonRange(1000)
+    const approx = approxPoissonRange(1000)
+    expect(Math.abs(approx.low - exact.low)).toBeLessThan(0.1)
+    expect(Math.abs(approx.high - exact.high)).toBeLessThan(0.1)
+  })
+
+  it("stays fast and sensible up to n = 1e9", () => {
+    const started = Date.now()
+    for (const n of [1001, 10 ** 6, 10 ** 9]) {
+      const r = poissonRange(n)
+      expect(r.low).toBeLessThan(n)
+      expect(r.high).toBeGreaterThan(n)
+      // about n +/- 1.96 sqrt(n)
+      expect(r.high - r.low).toBeCloseTo(2 * 1.96 * Math.sqrt(n), -1)
+    }
+    expect(Date.now() - started).toBeLessThan(100)
   })
 
   it("contains n and widens with n", () => {

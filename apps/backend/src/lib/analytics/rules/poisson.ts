@@ -28,10 +28,30 @@ function solve(f: (mean: number) => number, target: number, hi: number) {
   return (lo + hi) / 2
 }
 
+/** Above this, the exact sum is O(n) per step, so an approximation is used. */
+export const EXACT_UP_TO = 1000
+
+/** Standard normal 97.5 % quantile. */
+const Z = 1.959963984540054
+
+/** Wilson–Hilferty chi-square quantile for `k` degrees of freedom. */
+function chi2(z: number, k: number): number {
+  const c = 2 / (9 * k)
+  return k * (1 - c + z * Math.sqrt(c)) ** 3
+}
+
+/** Wilson–Hilferty form of the Garwood interval; O(1). Exported for tests. */
+export function approxPoissonRange(n: number): PoissonRange {
+  return { low: chi2(-Z, 2 * n) / 2, high: chi2(Z, 2 * n + 2) / 2 }
+}
+
 /**
  * Exact (Garwood) 95 % Poisson interval for `n` observed orders:
- * low solves P(X >= n) = 0.025, high solves P(X <= n) = 0.025; low is 0 for
- * n = 0. Reports show it from `min_settled_orders` orders.
+ * low = chi2(0.025, 2n) / 2 and high = chi2(0.975, 2n + 2) / 2, worked out
+ * from the Poisson sum (low solves P(X >= n) = 0.025, high solves
+ * P(X <= n) = 0.025; low is 0 for n = 0) up to `EXACT_UP_TO`, and with the
+ * Wilson–Hilferty approximation above it (within 0.1 at n = 1000).
+ * Reports show it from `min_settled_orders` orders.
  *
  * @throws MedusaError (INVALID_DATA) unless n is a non-negative safe integer.
  */
@@ -39,6 +59,12 @@ export function poissonRange(n: number): PoissonRange {
   if (!Number.isSafeInteger(n) || n < 0) {
     throw invalid("n must be a non-negative integer")
   }
+  if (n > EXACT_UP_TO) return approxPoissonRange(n)
+  return exactPoissonRange(n)
+}
+
+/** The exact interval by bisection over the Poisson sum. Exported for tests. */
+export function exactPoissonRange(n: number): PoissonRange {
   const hi = n + 20 * Math.sqrt(n + 1) + 20
   const low = n === 0 ? 0 : solve((m) => poissonCdf(n - 1, m), 1 - TAIL, hi)
   const high = solve((m) => poissonCdf(n, m), TAIL, hi)

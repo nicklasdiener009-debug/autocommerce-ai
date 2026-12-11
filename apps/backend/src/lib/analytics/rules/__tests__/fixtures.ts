@@ -28,3 +28,6 @@ export const costs = (over: Partial<OrderLineCosts> = {}): OrderLineCosts => ({
 })
 
 export const NO_REFUND = { status: "checked", amount_excl_vat: "0" } as const
+
+/** Options for a line of a settled order. */
+export const DONE = { settled: true } as const

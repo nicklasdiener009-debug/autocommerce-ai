@@ -2,13 +2,13 @@ import fc from "fast-check"
 import { contribution } from "../../../validation/commercial"
 import { MISSING_REASONS, type MissingReason } from "../../types"
 import { orderLineContribution, sortReasons, splitOrderFee } from ".."
-import { costs, line, NO_REFUND } from "./fixtures"
+import { costs, DONE, line, NO_REFUND } from "./fixtures"
 
 describe("orderLineContribution", () => {
   it("works out one complete line", () => {
     // net = round_half_up(2499 * 10000 / 12100) = 2065; fee share 63
     // 2065 - 800 - 395 - 63 = 807
-    const r = orderLineContribution(line(), costs(), "63", NO_REFUND)
+    const r = orderLineContribution(line(), costs(), "63", NO_REFUND, DONE)
     expect(r).toEqual({
       line_id: "line_1",
       product_id: "prod_1",
@@ -28,7 +28,8 @@ describe("orderLineContribution", () => {
       line({ quantity: 2, total: "4998" }),
       costs(),
       "100",
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     expect(r.contribution).toBe("1641")
   })
@@ -40,14 +41,15 @@ describe("orderLineContribution", () => {
       fee_label: "actual",
     } as const
     expect(
-      orderLineContribution(line(), costs(all), "63", NO_REFUND).label
+      orderLineContribution(line(), costs(all), "63", NO_REFUND, DONE).label
     ).toBe("actual")
     for (const key of Object.keys(all) as (keyof typeof all)[]) {
       const r = orderLineContribution(
         line(),
         costs({ ...all, [key]: "estimated" }),
         "63",
-        NO_REFUND
+        NO_REFUND,
+        DONE
       )
       expect(r.label).toBe("estimated")
       expect(r.contribution).toBe("807")
@@ -63,7 +65,8 @@ describe("orderLineContribution", () => {
         fee_label: "actual",
       }),
       null,
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     expect(r.label).toBe("incomplete")
   })
@@ -73,7 +76,8 @@ describe("orderLineContribution", () => {
       line({ total: "500" }),
       costs({ unit_cost_label: "actual" }),
       "10",
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     // net 413 - 800 - 395 - 10 = -792
     expect(r.contribution).toBe("-792")
@@ -81,18 +85,30 @@ describe("orderLineContribution", () => {
   })
 
   it("lowers the contribution by exactly the refund", () => {
-    const r = orderLineContribution(line(), costs(), "63", {
-      status: "checked",
-      amount_excl_vat: "500",
-    })
+    const r = orderLineContribution(
+      line(),
+      costs(),
+      "63",
+      {
+        status: "checked",
+        amount_excl_vat: "500",
+      },
+      DONE
+    )
     expect(r.contribution).toBe("307")
     expect(r.refunds).toBe("500")
   })
 
   it("treats unknown refunds as incomplete, never 0", () => {
-    const r = orderLineContribution(line(), costs(), "63", {
-      status: "unknown",
-    })
+    const r = orderLineContribution(
+      line(),
+      costs(),
+      "63",
+      {
+        status: "unknown",
+      },
+      DONE
+    )
     expect(r.contribution).toBeNull()
     expect(r.refunds).toBeNull()
     expect(r.label).toBe("incomplete")
@@ -104,7 +120,8 @@ describe("orderLineContribution", () => {
       line({ total: "0" }),
       costs(),
       "0",
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     expect(r.contribution).toBe("-1195")
     expect(r.revenue).toBe("0")
@@ -116,7 +133,8 @@ describe("orderLineContribution", () => {
       line({ total: "1", vat_bp: "30000" }),
       costs(),
       "1",
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     expect(r.contribution).toBe("-1196")
   })
@@ -127,7 +145,14 @@ describe("orderLineContribution", () => {
   ][] = [
     [
       "refunds_not_checked",
-      () => orderLineContribution(line(), costs(), "63", { status: "unknown" }),
+      () =>
+        orderLineContribution(
+          line(),
+          costs(),
+          "63",
+          { status: "unknown" },
+          DONE
+        ),
     ],
     [
       "supplier_cost_missing",
@@ -136,7 +161,8 @@ describe("orderLineContribution", () => {
           line(),
           costs({ unit_cost: null }),
           "63",
-          NO_REFUND
+          NO_REFUND,
+          DONE
         ),
     ],
     [
@@ -146,7 +172,8 @@ describe("orderLineContribution", () => {
           line(),
           costs({ unit_cost: null, unit_cost_reason: "cost_includes_vat" }),
           "63",
-          NO_REFUND
+          NO_REFUND,
+          DONE
         ),
     ],
     [
@@ -156,7 +183,8 @@ describe("orderLineContribution", () => {
           line(),
           costs({ unit_cost: null, unit_cost_reason: "cost_not_eur" }),
           "63",
-          NO_REFUND
+          NO_REFUND,
+          DONE
         ),
     ],
     [
@@ -166,22 +194,41 @@ describe("orderLineContribution", () => {
           line(),
           costs({ unit_shipping: null }),
           "63",
-          NO_REFUND
+          NO_REFUND,
+          DONE
         ),
     ],
     [
       "payment_fee_missing",
-      () => orderLineContribution(line(), costs(), null, NO_REFUND),
+      () => orderLineContribution(line(), costs(), null, NO_REFUND, DONE),
     ],
     [
       "tax_rate_missing",
       () =>
-        orderLineContribution(line({ vat_bp: null }), costs(), "63", NO_REFUND),
+        orderLineContribution(
+          line({ vat_bp: null }),
+          costs(),
+          "63",
+          NO_REFUND,
+          DONE
+        ),
+    ],
+    [
+      "invalid_line",
+      () =>
+        orderLineContribution(
+          line({ quantity: 0 }),
+          costs(),
+          "63",
+          NO_REFUND,
+          DONE
+        ),
     ],
     [
       "customer_paid_shipping",
       () =>
         orderLineContribution(line(), costs(), "63", NO_REFUND, {
+          settled: true,
           customer_paid_shipping: true,
         }),
     ],
@@ -208,7 +255,8 @@ describe("orderLineContribution", () => {
       line(),
       costs({ unit_cost_reason: "cost_not_eur" }),
       "63",
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     expect(r.contribution).toBeNull()
     expect(r.reasons).toEqual(["cost_not_eur"])
@@ -216,7 +264,13 @@ describe("orderLineContribution", () => {
 
   it("treats a missing fee rule as missing even with a fee share", () => {
     for (const over of [{ fee_bp: null }, { fee_fixed: null }]) {
-      const r = orderLineContribution(line(), costs(over), "63", NO_REFUND)
+      const r = orderLineContribution(
+        line(),
+        costs(over),
+        "63",
+        NO_REFUND,
+        DONE
+      )
       expect(r.reasons).toEqual(["payment_fee_missing"])
     }
   })
@@ -227,7 +281,7 @@ describe("orderLineContribution", () => {
       costs({ unit_cost: null, unit_shipping: null, fee_bp: null }),
       null,
       { status: "unknown" },
-      { customer_paid_shipping: true }
+      { settled: true, customer_paid_shipping: true }
     )
     expect(r.reasons).toEqual([
       "refunds_not_checked",
@@ -285,8 +339,81 @@ describe("orderLineContribution", () => {
       { status: "checked", amount_excl_vat: "-1" } as const,
       /amount_excl_vat/,
     ],
-  ])("refuses %s", (_name, l, c, fee, refund, message) => {
-    expect(() => orderLineContribution(l, c, fee, refund)).toThrow(message)
+    [
+      "NaN quantity",
+      line({ quantity: Number.NaN }),
+      costs(),
+      "0",
+      NO_REFUND,
+      /quantity/,
+    ],
+  ])(
+    "marks %s as invalid_line without throwing",
+    (_name, l, c, fee, refund, _field) => {
+      const r = orderLineContribution(l, c, fee, refund, DONE)
+      expect(r.contribution).toBeNull()
+      expect(r.reasons).toEqual(["invalid_line"])
+      expect(r.label).toBe("incomplete")
+    }
+  )
+
+  it("keeps a valid total as revenue on an invalid line, never a bad one", () => {
+    const bad_qty = orderLineContribution(
+      line({ quantity: 0 }),
+      costs(),
+      "63",
+      NO_REFUND,
+      DONE
+    )
+    expect(bad_qty.revenue).toBe("2499")
+    expect(bad_qty.fee_share).toBe("63")
+    const bad_total = orderLineContribution(
+      line({ total: "-1" }),
+      costs(),
+      "63",
+      NO_REFUND,
+      DONE
+    )
+    expect(bad_total.revenue).toBe("0")
+    const bad_refund = orderLineContribution(
+      line(),
+      costs(),
+      "63",
+      { status: "checked", amount_excl_vat: "x" },
+      DONE
+    )
+    expect(bad_refund.refunds).toBeNull()
+    expect(bad_refund.reasons).toEqual(["invalid_line"])
+  })
+
+  it("adds invalid_line next to other reasons", () => {
+    const r = orderLineContribution(
+      line({ quantity: 0, vat_bp: null }),
+      costs(),
+      "63",
+      { status: "unknown" },
+      DONE
+    )
+    expect(r.reasons).toEqual([
+      "refunds_not_checked",
+      "tax_rate_missing",
+      "invalid_line",
+    ])
+  })
+
+  it("labels a complete line of an unsettled order delayed", () => {
+    const r = orderLineContribution(line(), costs(), "63", NO_REFUND, {
+      settled: false,
+    })
+    expect(r.label).toBe("delayed")
+    expect(r.contribution).toBe("807")
+  })
+
+  it("keeps incomplete ahead of delayed on an unsettled order", () => {
+    const r = orderLineContribution(line(), costs(), null, NO_REFUND, {
+      settled: false,
+    })
+    expect(r.label).toBe("incomplete")
   })
 
   const money = fc.bigInt({ min: 0n, max: 10n ** 8n })
@@ -318,7 +445,8 @@ describe("orderLineContribution", () => {
             fee_fixed: String(a.fee_fixed),
           }),
           share,
-          NO_REFUND
+          NO_REFUND,
+          DONE
         )
         const expected = contribution({
           gross_price: a.gross,
@@ -345,7 +473,8 @@ describe("orderLineContribution", () => {
               unit_shipping: String(a.shipping),
             }),
             String(a.fee_fixed),
-            { status: "checked", amount_excl_vat }
+            { status: "checked", amount_excl_vat },
+            DONE
           ).contribution as string
         expect(BigInt(run("0")) - BigInt(run(String(refund)))).toBe(refund)
       })

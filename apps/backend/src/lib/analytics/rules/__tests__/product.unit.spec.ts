@@ -1,7 +1,7 @@
 import { NOT_INCLUDED } from "../../../validation/commercial"
 import type { OrderLineInput, OrderLineResult } from "../../types"
-import { orderLineContribution, productMeasurement } from ".."
-import { costs, line, NO_REFUND } from "./fixtures"
+import { isSettled, orderLineContribution, productMeasurement } from ".."
+import { costs, DONE, line, NO_REFUND } from "./fixtures"
 
 const NOW = new Date("2026-12-11T12:00:00.000Z")
 const SETTLED = "2026-11-01T10:00:00.000Z" // 40 days before NOW
@@ -13,7 +13,7 @@ function orders(n: number, captured_at = SETTLED) {
     line({ order_id: `order_${i}`, line_id: `line_${i}`, captured_at })
   )
   const results = lines.map((l) =>
-    orderLineContribution(l, costs(), "63", NO_REFUND)
+    orderLineContribution(l, costs(), "63", NO_REFUND, DONE)
   )
   return { lines, results }
 }
@@ -81,9 +81,16 @@ describe("productMeasurement", () => {
     expect(productMeasurement(...pair(just), NOW).settled_orders).toBe(0)
   })
 
+  it("isSettled refuses a bad capture time or now", () => {
+    expect(isSettled(SETTLED, NOW)).toBe(true)
+    expect(isSettled(FRESH, NOW)).toBe(false)
+    expect(() => isSettled("x", NOW)).toThrow(/captured_at/)
+    expect(() => isSettled(SETTLED, new Date("x"))).toThrow(/now must be/)
+  })
+
   it("gives loss_per_sale from one complete negative order", () => {
     const l = line({ total: "500" })
-    const r = orderLineContribution(l, costs(), "10", NO_REFUND)
+    const r = orderLineContribution(l, costs(), "10", NO_REFUND, DONE)
     const m = productMeasurement([l], [r], NOW)
     expect(m.verdict).toBe("loss_per_sale")
     expect(m.settled_orders_range).toBeNull()
@@ -96,19 +103,32 @@ describe("productMeasurement", () => {
       l,
       costs({ unit_shipping: null }),
       "10",
-      NO_REFUND
+      NO_REFUND,
+      DONE
     )
     expect(productMeasurement([l], [r], NOW).verdict).toBe("not_enough_data")
   })
 
   it("shows no total while a line is incomplete, but the complete-lines sum", () => {
     const { lines, results } = orders(3)
-    results[1] = orderLineContribution(lines[1], costs(), "63", {
-      status: "unknown",
-    })
-    results[2] = orderLineContribution(lines[2], costs(), null, {
-      status: "unknown",
-    })
+    results[1] = orderLineContribution(
+      lines[1],
+      costs(),
+      "63",
+      {
+        status: "unknown",
+      },
+      DONE
+    )
+    results[2] = orderLineContribution(
+      lines[2],
+      costs(),
+      null,
+      {
+        status: "unknown",
+      },
+      DONE
+    )
     const m = productMeasurement(lines, results, NOW)
     expect(m.contribution_total).toBeNull()
     expect(m.contribution_complete_lines).toBe("807")
@@ -119,11 +139,42 @@ describe("productMeasurement", () => {
     expect(m.revenue).toBe(String(3 * 2499))
   })
 
+  it("has no complete-lines sum, not 0, when no line is complete", () => {
+    const l = line()
+    const r = orderLineContribution(
+      l,
+      costs(),
+      "63",
+      { status: "unknown" },
+      DONE
+    )
+    const m = productMeasurement([l], [r], NOW)
+    expect(m.contribution_complete_lines).toBeNull()
+    expect(m.contribution_total).toBeNull()
+    expect(m.complete_lines).toBe(0)
+  })
+
+  it("keeps a report going past an invalid line and adds no units for it", () => {
+    const good = line({ line_id: "a" })
+    const bad = line({ line_id: "b", order_id: "order_2", quantity: 0 })
+    const rs = [good, bad].map((l) =>
+      orderLineContribution(l, costs(), "63", NO_REFUND, DONE)
+    )
+    const m = productMeasurement([good, bad], rs, NOW)
+    expect(m.units).toBe(1)
+    expect(m.paid_orders).toBe(2)
+    expect(m.complete_lines).toBe(1)
+    expect(m.contribution_complete_lines).toBe("807")
+    expect(m.contribution_total).toBeNull()
+    expect(m.reasons).toEqual(["invalid_line"])
+    expect(m.label).toBe("incomplete")
+  })
+
   it("counts an order with two lines once and sums units", () => {
     const l1 = line({ line_id: "a", quantity: 2, total: "4998" })
     const l2 = line({ line_id: "b", quantity: 1 })
     const r = [l1, l2].map((l) =>
-      orderLineContribution(l, costs(), "50", NO_REFUND)
+      orderLineContribution(l, costs(), "50", NO_REFUND, DONE)
     )
     const m = productMeasurement([l1, l2], r, NOW)
     expect(m.paid_orders).toBe(1)
@@ -135,7 +186,7 @@ describe("productMeasurement", () => {
     const l1 = line({ line_id: "a", captured_at: SETTLED })
     const l2 = line({ line_id: "b", captured_at: FRESH })
     const r = [l1, l2].map((l) =>
-      orderLineContribution(l, costs(), "63", NO_REFUND)
+      orderLineContribution(l, costs(), "63", NO_REFUND, DONE)
     )
     const m = productMeasurement([l1, l2], r, NOW)
     expect(m.paid_orders).toBe(1)
@@ -203,7 +254,7 @@ describe("productMeasurement", () => {
             [key]: key === "market" ? "de" : "other",
           })
           const rs = [a, b].map((l) =>
-            orderLineContribution(l, costs(), "63", NO_REFUND)
+            orderLineContribution(l, costs(), "63", NO_REFUND, DONE)
           )
           return [[a, b], rs, NOW]
         },
@@ -233,5 +284,5 @@ describe("productMeasurement", () => {
 
 function pair(captured_at: string): [OrderLineInput[], OrderLineResult[]] {
   const l = line({ captured_at })
-  return [[l], [orderLineContribution(l, costs(), "63", NO_REFUND)]]
+  return [[l], [orderLineContribution(l, costs(), "63", NO_REFUND, DONE)]]
 }

@@ -7,26 +7,19 @@ import type {
 } from "../types"
 import { SMALL_NUMBER_RULES } from "../types"
 import { invalid, signedAmount } from "./amounts"
+import { isSettled } from "./settle"
 import { labelFor } from "./label"
 import { sortReasons } from "./order-line"
 import { poissonRange } from "./poisson"
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 export type ProductMeasurementOptions = {
   /** Stripe is in TEST mode. Defaults to true until a live mode exists. */
   test_data?: boolean
 }
 
-function capturedMs(line: OrderLineInput): number {
-  const ms = Date.parse(line.captured_at)
-  if (Number.isNaN(ms)) throw invalid("captured_at must be an ISO time")
-  return ms
-}
-
 /**
  * `measurement-v1` numbers for one product in one store and market. An order
- * is settled when it was captured at least `settle_days` × 24 h before `now`.
+ * is settled as `isSettled` says.
  * `contribution_total` is set only when every line is complete. The verdict
  * is `loss_per_sale` as soon as one complete line is negative, otherwise
  * `not_enough_data` below `min_settled_orders` settled orders, else `review`;
@@ -45,8 +38,7 @@ export function productMeasurement(
   options: ProductMeasurementOptions = {}
 ): ProductMeasurement {
   if (lines.length === 0) throw invalid("a measurement needs at least one line")
-  const now_ms = now.getTime()
-  if (Number.isNaN(now_ms)) throw invalid("now must be a valid time")
+  if (Number.isNaN(now.getTime())) throw invalid("now must be a valid time")
   const [first] = lines
   const by_line = new Map(results.map((r) => [r.line_id, r]))
   if (by_line.size !== results.length || results.length !== lines.length) {
@@ -77,11 +69,13 @@ export function productMeasurement(
       throw invalid("each line needs exactly one result")
     }
     orders.add(line.order_id)
-    const settle_ms = SMALL_NUMBER_RULES.settle_days * DAY_MS
-    if (now_ms - capturedMs(line) >= settle_ms) settled.add(line.order_id)
+    if (isSettled(line.captured_at, now)) settled.add(line.order_id)
     else unsettled.add(line.order_id)
 
-    units += line.quantity
+    // A malformed quantity is an `invalid_line`; it adds no units.
+    if (Number.isSafeInteger(line.quantity) && line.quantity > 0) {
+      units += line.quantity
+    }
     revenue += signedAmount(result.revenue, "revenue")
     reasons.push(...result.reasons)
     input_labels.push(result.label)
@@ -109,7 +103,8 @@ export function productMeasurement(
     settled_orders,
     units,
     revenue: String(revenue),
-    contribution_complete_lines: String(complete_sum),
+    contribution_complete_lines:
+      complete_lines > 0 ? String(complete_sum) : null,
     complete_lines,
     total_lines: lines.length,
     contribution_total: all_complete ? String(complete_sum) : null,
