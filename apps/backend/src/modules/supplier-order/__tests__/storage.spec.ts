@@ -1,0 +1,739 @@
+import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
+import type { Authorization } from "../../../lib/ops/governance-port"
+import type { RoutingResult } from "../../../lib/order-ops/routing"
+import { SimulationSupplierOrderConnector } from "../../../lib/supplier-orders/simulation"
+import { SupplierOrderError } from "../../../lib/supplier-orders/errors"
+import { Migration20261211165614 } from "../migrations/Migration20261211165614"
+import Shipment from "../models/shipment"
+import ShipmentItem from "../models/shipment-item"
+import ShipmentStatusEvent from "../models/shipment-status-event"
+import SupplierOrder from "../models/supplier-order"
+import SupplierOrderAuthorization from "../models/supplier-order-authorization"
+import SupplierOrderItem from "../models/supplier-order-item"
+import SupplierOrderSubmission from "../models/supplier-order-submission"
+import SupplierOrderTransition from "../models/supplier-order-transition"
+import type SupplierOrderModuleService from "../service"
+import type { Actor } from "../service"
+
+jest.setTimeout(120000)
+
+const ADMIN: Actor = { type: "admin", id: "user_admin1" }
+const WORKER: Actor = { type: "system", id: "supplier_order_submit" }
+const ALLOW: Authorization = { decision: "allow", policy_version: "test-v1" }
+const DENY: Authorization = { decision: "deny", policy_version: "test-v1", reasons: ["paused"] }
+const APPROVAL: Authorization = {
+  decision: "require_approval",
+  policy_version: "test-v1",
+  reasons: ["level_3"],
+  approval_request_id: "apr_1",
+}
+
+const routed = (groups: Array<[string, Array<[string, number, number]>]>): RoutingResult => ({
+  status: "routed",
+  groups: groups.map(([supplier_id, lines]) => ({
+    supplier_id,
+    lines: lines.map(([order_line_id, quantity, unit]) => ({
+      order_line_id,
+      supplier_variant_ref: `REF-${order_line_id}`,
+      quantity,
+      expected_cost_minor: unit * quantity,
+      currency: "eur",
+    })),
+  })),
+})
+
+const ORDER_LINES = ["line_a", "line_b", "line_c"].map((l) => ({
+  order_line_id: l,
+  variant_id: `variant_${l}`,
+}))
+
+async function failure(p: Promise<unknown>): Promise<any> {
+  try {
+    await p
+  } catch (e) {
+    return e
+  }
+  throw new Error("did not throw")
+}
+
+moduleIntegrationTestRunner<SupplierOrderModuleService>({
+  moduleName: "supplier_order",
+  resolve: "./src/modules/supplier-order",
+  moduleModels: [
+    SupplierOrder,
+    SupplierOrderItem,
+    SupplierOrderTransition,
+    SupplierOrderSubmission,
+    SupplierOrderAuthorization,
+    Shipment,
+    ShipmentItem,
+    ShipmentStatusEvent,
+  ],
+  testSuite: ({ service, MikroOrmWrapper }) => {
+    const sql = (q: string, params: unknown[] = []) =>
+      MikroOrmWrapper.forkManager().execute(q, params)
+
+    const create = (
+      over: Partial<Parameters<SupplierOrderModuleService["createFromRouting"]>[0]> = {}
+    ) =>
+      service.createFromRouting({
+        order_id: "order_1",
+        store_id: "store_a",
+        destination_country: "NL",
+        currency: "eur",
+        routing: routed([["sup_1", [["line_a", 2, 500], ["line_b", 1, 300]]]]),
+        order_lines: ORDER_LINES,
+        connectors: {
+          sup_1: { id: "simulation", kind: "simulation" },
+          sup_2: { id: "simulation", kind: "simulation" },
+        },
+        actor: ADMIN,
+        ...over,
+      })
+
+    const one = async () => (await create()).supplier_orders[0]
+    const claim = (id: string, store_id = "store_a", worker_id = "worker_1") =>
+      service.claimSubmission({ supplier_order_id: id, store_id, worker_id, actor: WORKER })
+    const status = async (id: string) =>
+      (await service.getSupplierOrder(id, "store_a")).status
+    const expireLeases = (id: string) =>
+      sql(
+        `update "supplier_order_submission" set "lease_until" = now() - interval '1 second' where "supplier_order_id" = ?`,
+        [id]
+      )
+    const clearBackoff = (id: string) =>
+      sql(`update "supplier_order" set "next_attempt_at" = now() - interval '1 second' where "id" = ?`, [id])
+
+    /** Claim, allow, send with the connector and record the outcome: the workflow in miniature. */
+    async function attempt(id: string, connector: SimulationSupplierOrderConnector) {
+      const c = await claim(id)
+      await service.markSent({
+        submission_id: c.submission.id,
+        store_id: "store_a",
+        authorization: ALLOW,
+        send_lease_ms: 60_000,
+      })
+      let outcome: any
+      try {
+        const ack = await connector.createOrder(c.request, {
+          idempotency_key: c.order.idempotency_key,
+          timeout_ms: 1000,
+        })
+        outcome = { kind: "accepted", ack }
+      } catch (e) {
+        const err = e as SupplierOrderError
+        outcome =
+          err.outcome === "rejected"
+            ? { kind: "rejected", code: err.code }
+            : err.outcome === "definitely_not_sent"
+              ? { kind: "not_sent", code: err.code, retryable: err.retryable }
+              : { kind: "uncertain", code: err.code }
+      }
+      return service.recordSubmissionOutcome({
+        submission_id: c.submission.id,
+        store_id: "store_a",
+        outcome,
+      })
+    }
+
+    describe("supplier_order storage", () => {
+      it.each([
+        "createSupplierOrders",
+        "updateSupplierOrders",
+        "deleteSupplierOrders",
+        "createSupplierOrderSubmissions",
+        "updateSupplierOrderSubmissions",
+        "createShipments",
+        "updateShipmentStatusEvents",
+        "softDeleteSupplierOrderTransitions",
+        "restoreShipmentItems",
+        "createSupplierOrderAuthorizations",
+      ])("%s throws write_forbidden", async (name) => {
+        expect(await failure((service as any)[name]({}))).toMatchObject({ code: "write_forbidden" })
+      })
+
+      describe("creation from routing", () => {
+        it("creates a draft per supplier with items, a transition and a created event", async () => {
+          const r = await create({
+            routing: routed([
+              ["sup_1", [["line_a", 2, 500]]],
+              ["sup_2", [["line_b", 1, 300], ["line_c", 3, 100]]],
+            ]),
+          })
+          expect(r.created).toHaveLength(2)
+          const [a, b] = r.supplier_orders
+          expect(a).toMatchObject({
+            order_id: "order_1",
+            store_id: "store_a",
+            supplier_id: "sup_1",
+            status: "draft",
+            connector_kind: "simulation",
+            expected_cost_minor: 1000,
+            currency: "eur",
+            generation: 1,
+            external_order_ref: null,
+          })
+          expect(a.idempotency_key).toBe(`so:${a.id}:v1`)
+          expect(b.expected_cost_minor).toBe(600)
+          const full = await service.getSupplierOrder(b.id, "store_a")
+          expect(full.items.map((i) => [i.order_line_id, i.variant_id, i.quantity, i.expected_cost_minor])).toEqual([
+            ["line_b", "variant_line_b", 1, 300],
+            ["line_c", "variant_line_c", 3, 300],
+          ])
+          expect(r.events.map((e) => e.type)).toEqual(["ac.supplier_order.created", "ac.supplier_order.created"])
+          expect(r.events[0]).toMatchObject({
+            source: "supplier_order",
+            store_id: "store_a",
+            correlation_id: "order_1",
+            idempotency_key: a.idempotency_key,
+            entity: { order_id: "order_1", supplier_order_id: a.id },
+          })
+          const trace = await service.getTrace("order_1", "store_a")
+          expect(trace.supplier_orders[0].transitions).toEqual([
+            expect.objectContaining({ from: null, to: "draft", actor_type: "admin", reason_code: "created_from_routing" }),
+          ])
+        })
+
+        it("is idempotent per order and supplier, also under concurrency", async () => {
+          const results = await Promise.all(Array.from({ length: 8 }, () => create()))
+          const ids = new Set(results.map((r) => r.supplier_orders[0].id))
+          expect(ids.size).toBe(1)
+          expect(results.reduce((n, r) => n + r.created.length, 0)).toBe(1)
+          const [{ count }] = await sql(`select count(*)::int as count from "supplier_order_item"`)
+          expect(count).toBe(2)
+        })
+
+        it("refuses a re-route of a line to another supplier", async () => {
+          await create()
+          const e = await failure(create({ routing: routed([["sup_2", [["line_a", 2, 400]]]]) }))
+          expect(e).toMatchObject({ code: "line_already_routed", status: 409 })
+        })
+
+        it("refuses blocked routing, unknown lines, bad money, a missing connector and bad input", async () => {
+          expect(await failure(create({ routing: { status: "blocked", reasons: [] } }))).toMatchObject({ code: "routing_blocked" })
+          expect(await failure(create({ routing: routed([["sup_1", [["line_x", 1, 1]]]]) }))).toMatchObject({ status: 400 })
+          expect(await failure(create({ routing: routed([["sup_1", [["line_a", 1, 2 ** 31]]]]) }))).toMatchObject({ code: "invalid_money" })
+          expect(await failure(create({ connectors: {} }))).toMatchObject({ code: "connector_unavailable" })
+          expect(await failure(create({ destination_country: "nl" }))).toMatchObject({ status: 400 })
+          expect(await failure(create({ currency: "EUR" }))).toMatchObject({ status: 400 })
+          expect(await failure(create({ store_id: "bad store" }))).toMatchObject({ status: 400 })
+          expect(await failure(create({ actor: { type: "robot", id: "x" } as never }))).toMatchObject({ status: 400 })
+          const usd = routed([["sup_1", [["line_a", 1, 1]]]])
+          ;(usd as any).groups[0].lines[0].currency = "usd"
+          expect(await failure(create({ routing: usd }))).toMatchObject({ status: 400 })
+        })
+
+        it("does not let another store reuse or see the order", async () => {
+          await create()
+          expect(await failure(create({ store_id: "store_b" }))).toMatchObject({ status: 404 })
+        })
+      })
+
+      describe("claims", () => {
+        it("20 concurrent claims: exactly one wins", async () => {
+          const so = await one()
+          const results = await Promise.allSettled(
+            Array.from({ length: 20 }, (_, i) => claim(so.id, "store_a", `worker_${i}`))
+          )
+          const won = results.filter((r) => r.status === "fulfilled")
+          const lost = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[]
+          expect(won).toHaveLength(1)
+          expect(lost).toHaveLength(19)
+          for (const l of lost) expect(l.reason).toMatchObject({ code: "claim_conflict", status: 409 })
+          const subs = await sql(`select * from "supplier_order_submission" where "supplier_order_id" = ?`, [so.id])
+          expect(subs).toHaveLength(1)
+          expect(subs[0]).toMatchObject({ attempt: 1, state: "claimed", governance_key: `so:${so.id}:attempt:1` })
+          expect(await status(so.id)).toBe("submission_pending")
+        })
+
+        it("the database itself refuses a second live attempt", async () => {
+          const so = await one()
+          await claim(so.id)
+          const e = await failure(
+            sql(
+              `insert into "supplier_order_submission" ("id", "supplier_order_id", "attempt", "state", "claimed_by", "claimed_at", "lease_until", "request_hash", "governance_key")
+               values ('susub_x', ?, 9, 'sent', 'w', now(), now(), 'h', 'k')`,
+              [so.id]
+            )
+          )
+          expect(String(e.message)).toMatch(/duplicate key|unique/)
+        })
+
+        it("is store scoped and refuses other statuses", async () => {
+          const so = await one()
+          expect(await failure(claim(so.id, "store_b"))).toMatchObject({ status: 404 })
+          const r = await attempt(so.id, new SimulationSupplierOrderConnector())
+          expect(r.order.status).toBe("accepted")
+          expect(await failure(claim(so.id))).toMatchObject({ code: "invalid_state" })
+        })
+
+        it("refuses a request that changed since an earlier attempt", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.recordGovernanceRefusal({ submission_id: c.submission.id, store_id: "store_a", authorization: APPROVAL })
+          await sql(`update "supplier_order_item" set "quantity" = 5 where "supplier_order_id" = ? and "order_line_id" = 'line_a'`, [so.id])
+          expect(await failure(claim(so.id))).toMatchObject({ code: "request_changed" })
+        })
+      })
+
+      describe("governance", () => {
+        it("deny: attempt not_sent, order blocked_by_policy, answer stored, exception requested", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          const r = await service.recordGovernanceRefusal({ submission_id: c.submission.id, store_id: "store_a", authorization: DENY })
+          expect(r.order.status).toBe("blocked_by_policy")
+          expect(r.exceptions).toEqual([expect.objectContaining({ kind: "governance_denied", supplier_order_id: so.id })])
+          const trace = (await service.getTrace("order_1", "store_a")).supplier_orders[0]
+          expect(trace.submissions[0]).toMatchObject({ state: "not_sent", outcome_code: "governance_denied", sent_at: null })
+          expect(trace.authorizations[0]).toMatchObject({ decision: "deny", reasons: ["paused"], policy_version: "test-v1" })
+          expect(await failure(claim(so.id))).toMatchObject({ code: "blocked_by_policy" })
+          expect(
+            await failure(service.resetBlocked({ supplier_order_id: so.id, store_id: "store_a", actor: WORKER }))
+          ).toMatchObject({ status: 403 })
+          const reset = await service.resetBlocked({ supplier_order_id: so.id, store_id: "store_a", actor: ADMIN })
+          expect(reset.status).toBe("draft")
+          const again = await claim(so.id)
+          expect(again.submission).toMatchObject({ attempt: 2, governance_key: `so:${so.id}:attempt:2` })
+          expect(
+            await failure(service.resetBlocked({ supplier_order_id: so.id, store_id: "store_a", actor: ADMIN }))
+          ).toMatchObject({ code: "invalid_state" })
+        })
+
+        it("require_approval: order awaiting_approval, next attempt is a new claim", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          const r = await service.recordGovernanceRefusal({ submission_id: c.submission.id, store_id: "store_a", authorization: APPROVAL })
+          expect(r.order.status).toBe("awaiting_approval")
+          expect(r.exceptions).toEqual([])
+          const next = await claim(so.id)
+          expect(next.submission.attempt).toBe(2)
+          expect(await status(so.id)).toBe("submission_pending")
+          const trace = (await service.getTrace("order_1", "store_a")).supplier_orders[0]
+          expect(trace.authorizations[0]).toMatchObject({ decision: "require_approval", approval_request_id: "apr_1" })
+        })
+
+        it("markSent accepts only allow and only a live claim", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          for (const authorization of [DENY, APPROVAL, undefined as never]) {
+            expect(
+              await failure(service.markSent({ submission_id: c.submission.id, store_id: "store_a", authorization, send_lease_ms: 1000 }))
+            ).toMatchObject({ code: "governance_denied", status: 403 })
+          }
+          expect(
+            await failure(service.recordGovernanceRefusal({ submission_id: c.submission.id, store_id: "store_a", authorization: ALLOW }))
+          ).toMatchObject({ status: 400 })
+          await expireLeases(so.id)
+          expect(
+            await failure(service.markSent({ submission_id: c.submission.id, store_id: "store_a", authorization: ALLOW, send_lease_ms: 1000 }))
+          ).toMatchObject({ code: "claim_lost" })
+          expect(
+            await failure(service.markSent({ submission_id: "susub_missing", store_id: "store_a", authorization: ALLOW, send_lease_ms: 1000 }))
+          ).toMatchObject({ status: 404 })
+        })
+      })
+
+      describe("outcomes", () => {
+        it("accepted: external ref, confirmed cost, submitted and accepted events", async () => {
+          const so = await one()
+          const conn = new SimulationSupplierOrderConnector()
+          const r = await attempt(so.id, conn)
+          expect(r.order).toMatchObject({ status: "accepted", confirmed_cost_minor: 1300 })
+          expect(r.order.external_order_ref).toMatch(/^sim-/)
+          expect(r.events.map((e) => e.type)).toEqual(["ac.supplier_order.accepted"])
+          expect(conn.sendCount(so.idempotency_key)).toBe(1)
+        })
+
+        it("rejected: order rejected with an exception; a new generation may follow", async () => {
+          const so = await one()
+          const conn = new SimulationSupplierOrderConnector({ defaultScenario: "reject" })
+          const r = await attempt(so.id, conn)
+          expect(r.order.status).toBe("rejected")
+          expect(r.exceptions).toEqual([expect.objectContaining({ kind: "supplier_rejected", reason_code: "supplier_rejected" })])
+          const again = await create()
+          expect(again.created).toHaveLength(1)
+          expect(again.supplier_orders[0]).toMatchObject({ generation: 2, status: "draft" })
+        })
+
+        it("not_sent retryable: backoff, then attempts until exhausted (max 3), then manual intervention", async () => {
+          const so = await one()
+          const conn = new SimulationSupplierOrderConnector({ defaultScenario: "timeout_before_send" })
+          const r1 = await attempt(so.id, conn)
+          expect(r1.order.status).toBe("submission_pending")
+          expect(r1.order.next_attempt_at).toBeInstanceOf(Date)
+          expect(await failure(claim(so.id))).toMatchObject({ code: "retry_backoff" })
+          await clearBackoff(so.id)
+          await attempt(so.id, conn)
+          await clearBackoff(so.id)
+          const r3 = await attempt(so.id, conn)
+          expect(r3.order.status).toBe("manual_intervention")
+          expect(r3.exceptions).toEqual([expect.objectContaining({ reason_code: "retries_exhausted" })])
+          expect(conn.orderCount()).toBe(0)
+          const subs = await sql(`select "attempt", "state" from "supplier_order_submission" where "supplier_order_id" = ? order by 1`, [so.id])
+          expect(subs.map((s: any) => s.state)).toEqual(["not_sent", "not_sent", "not_sent"])
+        })
+
+        it("claim refuses once three attempts were sent", async () => {
+          const so = await one()
+          const conn = new SimulationSupplierOrderConnector({ defaultScenario: "timeout_before_send" })
+          await attempt(so.id, conn)
+          await clearBackoff(so.id)
+          await attempt(so.id, conn)
+          // Simulate a third sent attempt that ended not_sent without the outcome step's escalation.
+          await sql(
+            `insert into "supplier_order_submission" ("id", "supplier_order_id", "attempt", "state", "claimed_by", "claimed_at", "lease_until", "request_hash", "governance_key", "sent_at", "finished_at")
+             select 'susub_manual', ?, 3, 'not_sent', 'w', now(), now(), "request_hash", 'k3', now(), now() from "supplier_order_submission" where "supplier_order_id" = ? limit 1`,
+            [so.id, so.id]
+          )
+          await clearBackoff(so.id)
+          const e = await failure(claim(so.id))
+          expect(e).toMatchObject({ code: "retries_exhausted" })
+          expect(e.exceptions).toEqual([expect.objectContaining({ kind: "supplier_submission_uncertain" })])
+          expect(await status(so.id)).toBe("manual_intervention")
+        })
+
+        it("not_sent not retryable goes to manual intervention at once", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({ submission_id: c.submission.id, store_id: "store_a", authorization: ALLOW, send_lease_ms: 60_000 })
+          const r = await service.recordSubmissionOutcome({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            outcome: { kind: "not_sent", code: "invalid_request", retryable: false },
+          })
+          expect(r.order.status).toBe("manual_intervention")
+        })
+
+        it.each(["timeout_after_accept", "invalid_response"] as const)(
+          "%s: submission_uncertain and never sent again",
+          async (scenario) => {
+            const so = await one()
+            const conn = new SimulationSupplierOrderConnector({ defaultScenario: scenario })
+            const r = await attempt(so.id, conn)
+            expect(r.order.status).toBe("submission_uncertain")
+            expect(r.events.map((e) => e.type)).toEqual(["ac.supplier_order.uncertain"])
+            expect(await failure(claim(so.id))).toMatchObject({ code: "invalid_state" })
+            expect(conn.sendCount(so.idempotency_key)).toBe(1)
+          }
+        )
+
+        it("an ack in another currency is treated as uncertain", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({ submission_id: c.submission.id, store_id: "store_a", authorization: ALLOW, send_lease_ms: 60_000 })
+          const r = await service.recordSubmissionOutcome({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            outcome: {
+              kind: "accepted",
+              ack: { external_order_ref: "R1", status: "accepted", confirmed_cost_minor: 1, currency: "usd", accepted_at: "2026-12-11T00:00:00Z" },
+            },
+          })
+          expect(r.order.status).toBe("submission_uncertain")
+          expect(
+            (await service.recordSubmissionOutcome({ submission_id: c.submission.id, store_id: "store_a", outcome: { kind: "rejected", code: "x" } })).applied
+          ).toBe(false)
+          expect(
+            await failure(service.recordSubmissionOutcome({ submission_id: c.submission.id, store_id: "store_a", outcome: { kind: "weird" } as never }))
+          ).toMatchObject({ status: 400 })
+        })
+      })
+
+      describe("crash safety", () => {
+        it("a worker killed after `sent` never causes a second send", async () => {
+          const so = await one()
+          const conn = new SimulationSupplierOrderConnector()
+          const c = await claim(so.id)
+          await service.markSent({ submission_id: c.submission.id, store_id: "store_a", authorization: ALLOW, send_lease_ms: 60_000 })
+          // The request reached the supplier, then the worker died before recording the outcome.
+          await conn.createOrder(c.request, { idempotency_key: c.order.idempotency_key, timeout_ms: 1000 })
+          // Within the lease nobody may claim.
+          expect(await failure(claim(so.id))).toMatchObject({ code: "claim_conflict" })
+          await expireLeases(so.id)
+          const e = await failure(claim(so.id, "store_a", "worker_2"))
+          expect(e).toMatchObject({ code: "submission_uncertain" })
+          expect(e.events.map((x: any) => x.type)).toEqual(["ac.supplier_order.uncertain"])
+          expect(await status(so.id)).toBe("submission_uncertain")
+          expect(await failure(claim(so.id, "store_a", "worker_3"))).toMatchObject({ code: "invalid_state" })
+          expect(conn.sendCount(so.idempotency_key)).toBe(1)
+          // Reconciliation finds the order by its key.
+          const snapshot = await conn.getOrder({ idempotency_key: so.idempotency_key })
+          const r = await service.recordReconciliation({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            actor: ADMIN,
+            result: { kind: "found", snapshot: snapshot! },
+          })
+          expect(r.order).toMatchObject({ status: "accepted", external_order_ref: snapshot!.external_order_ref })
+          expect(conn.sendCount(so.idempotency_key)).toBe(1)
+        })
+
+        it("an expired claim that never sent also becomes uncertain (sweep), and a late ack still counts", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({ submission_id: c.submission.id, store_id: "store_a", authorization: ALLOW, send_lease_ms: 60_000 })
+          await expireLeases(so.id)
+          const swept = await service.sweepExpiredSubmissions({})
+          expect(swept.swept).toEqual([so.id])
+          expect(await status(so.id)).toBe("submission_uncertain")
+          expect((await service.sweepExpiredSubmissions({})).swept).toEqual([])
+          const late = await service.recordSubmissionOutcome({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            outcome: {
+              kind: "accepted",
+              ack: { external_order_ref: "LATE-1", status: "accepted", confirmed_cost_minor: 1300, currency: "eur", accepted_at: "2026-12-11T00:00:00Z" },
+            },
+          })
+          expect(late).toMatchObject({ applied: true, order: { status: "accepted", external_order_ref: "LATE-1" } })
+        })
+
+        it("an expired claimed attempt is never reclaimed", async () => {
+          const so = await one()
+          await claim(so.id)
+          await expireLeases(so.id)
+          expect(await failure(claim(so.id, "store_a", "worker_2"))).toMatchObject({ code: "submission_uncertain" })
+          const subs = await sql(`select "state", "outcome_code" from "supplier_order_submission" where "supplier_order_id" = ?`, [so.id])
+          expect(subs).toEqual([{ state: "uncertain", outcome_code: "lease_expired" }])
+        })
+      })
+
+      describe("reconciliation", () => {
+        const uncertain = async () => {
+          const so = await one()
+          await attempt(so.id, new SimulationSupplierOrderConnector({ defaultScenario: "timeout_after_accept" }))
+          return so
+        }
+
+        it("absent → rejected not_received, and a fresh supplier order may be created", async () => {
+          const so = await uncertain()
+          const r = await service.recordReconciliation({ supplier_order_id: so.id, store_id: "store_a", actor: ADMIN, result: { kind: "absent" } })
+          expect(r.order.status).toBe("rejected")
+          expect(r.events[0]).toMatchObject({ type: "ac.supplier_order.rejected", payload: { reason_code: "not_received" } })
+          expect((await create()).supplier_orders[0].generation).toBe(2)
+        })
+
+        it("unknown → manual intervention with an exception", async () => {
+          const so = await uncertain()
+          const r = await service.recordReconciliation({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            actor: ADMIN,
+            result: { kind: "unknown", code: "capability_unsupported" },
+          })
+          expect(r.order.status).toBe("manual_intervention")
+          expect(r.exceptions).toEqual([expect.objectContaining({ kind: "supplier_submission_uncertain" })])
+        })
+
+        it("a supplier-side rejection or cancellation found by lookup", async () => {
+          const so = await uncertain()
+          const snap = { external_order_ref: "X1", idempotency_key: null, confirmed_cost_minor: null, currency: "eur" }
+          const r = await service.recordReconciliation({
+            supplier_order_id: so.id, store_id: "store_a", actor: ADMIN,
+            result: { kind: "found", snapshot: { ...snap, status: "rejected" } },
+          })
+          expect(r.order.status).toBe("rejected")
+          const so2 = (await create({ order_id: "order_2" })).supplier_orders[0]
+          await attempt(so2.id, new SimulationSupplierOrderConnector({ defaultScenario: "timeout_after_accept" }))
+          const r2 = await service.recordReconciliation({
+            supplier_order_id: so2.id, store_id: "store_a", actor: ADMIN,
+            result: { kind: "found", snapshot: { ...snap, status: "cancelled" } },
+          })
+          expect(r2.order.status).toBe("manual_intervention")
+        })
+
+        it("only an uncertain order, only in its store", async () => {
+          const so = await one()
+          expect(
+            await failure(service.recordReconciliation({ supplier_order_id: so.id, store_id: "store_a", actor: ADMIN, result: { kind: "absent" } }))
+          ).toMatchObject({ code: "invalid_state" })
+          expect(
+            await failure(service.recordReconciliation({ supplier_order_id: so.id, store_id: "store_b", actor: ADMIN, result: { kind: "absent" } }))
+          ).toMatchObject({ status: 404 })
+        })
+      })
+
+      describe("shipments", () => {
+        const accepted = async () => {
+          const so = await one()
+          await attempt(so.id, new SimulationSupplierOrderConnector())
+          return service.getSupplierOrder(so.id, "store_a")
+        }
+        const ship = (so: { id: string }, items: any[], over: Record<string, unknown> = {}) =>
+          service.recordShipment({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            source: "supplier",
+            observed_at: "2026-12-11T10:00:00Z",
+            items,
+            ...over,
+          })
+
+        it("partial then complete: processing → partially_shipped → shipped → delivered", async () => {
+          const so = await accepted()
+          const [a, b] = so.items
+          const p1 = await ship(so, [{ supplier_order_item_id: a.id, quantity: 1 }], {
+            external_shipment_ref: "P1",
+            carrier_code: "postnl",
+            tracking_number: "3SABC1234",
+            tracking_url: "https://jouw.postnl.nl/track/3SABC1234",
+          })
+          expect(p1.order.status).toBe("partially_shipped")
+          expect(p1.shipment).toMatchObject({ tracking_url: "https://jouw.postnl.nl/track/3SABC1234", tracking_url_rejected: null, connector_kind: "simulation" })
+          const again = await ship(so, [{ supplier_order_item_id: a.id, quantity: 1 }], { external_shipment_ref: "P1" })
+          expect(again.created).toBe(false)
+          expect(await failure(ship(so, [{ supplier_order_item_id: a.id, quantity: 2 }]))).toMatchObject({ code: "quantity_exceeded" })
+          const p2 = await ship(so, [{ supplier_order_item_id: a.id, quantity: 1 }, { supplier_order_item_id: b.id, quantity: 1 }], {
+            external_shipment_ref: "P2",
+            carrier_code: "dhl",
+            tracking_url: "https://evil.example/track",
+          })
+          expect(p2.order.status).toBe("shipped")
+          expect(p2.shipment).toMatchObject({ tracking_url: null, tracking_url_rejected: "host_not_allowed" })
+          const d1 = await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p1.shipment.id, status: "in_transit", source: "carrier", observed_at: "2026-12-11T11:00:00Z" })
+          expect(d1).toMatchObject({ applied: true, duplicate: false })
+          const dup = await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p1.shipment.id, status: "in_transit", source: "carrier", observed_at: "2026-12-11T11:00:00Z" })
+          expect(dup).toMatchObject({ applied: false, duplicate: true })
+          await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p1.shipment.id, status: "out_for_delivery", source: "carrier", observed_at: "2026-12-11T12:00:00Z" })
+          const del1 = await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p1.shipment.id, status: "delivered", source: "carrier", observed_at: "2026-12-11T13:00:00Z" })
+          expect(del1.events.map((e) => e.type)).toEqual(["ac.shipment.updated", "ac.shipment.delivered"])
+          expect(await status(so.id)).toBe("shipped")
+          // Late, out-of-order supplier update: kept as evidence, status unchanged.
+          const late = await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p1.shipment.id, status: "in_transit", source: "supplier", observed_at: "2026-12-11T09:00:00Z" })
+          expect(late).toMatchObject({ applied: false, duplicate: false, shipment: { status: "delivered" } })
+          expect(
+            await failure(service.recordShipmentStatus({ store_id: "store_a", shipment_id: p1.shipment.id, status: "pending", source: "admin", observed_at: "2026-12-11T14:00:00Z" }))
+          ).toMatchObject({ code: "invalid_transition" })
+          // By external reference, with an estimate.
+          await service.recordShipmentStatus({
+            store_id: "store_a", supplier_order_id: so.id, external_shipment_ref: "P2", status: "in_transit", source: "supplier",
+            observed_at: "2026-12-11T11:00:00Z", estimated_delivery: "2026-12-13T00:00:00Z",
+          })
+          await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p2.shipment.id, status: "out_for_delivery", source: "carrier", observed_at: "2026-12-12T08:00:00Z" })
+          await service.recordShipmentStatus({ store_id: "store_a", shipment_id: p2.shipment.id, status: "delivered", source: "carrier", observed_at: "2026-12-12T13:00:00Z" })
+          expect(await status(so.id)).toBe("delivered")
+          const trace = (await service.getTrace("order_1", "store_a")).supplier_orders[0]
+          expect(trace.shipments).toHaveLength(2)
+          expect(trace.shipments[0].status_events.map((e) => [e.status, e.applied])).toEqual([
+            ["in_transit", false],
+            ["pending", true],
+            ["in_transit", true],
+            ["out_for_delivery", true],
+            ["delivered", true],
+          ])
+          expect(trace.shipments[1]).toMatchObject({ estimated_delivery: new Date("2026-12-13T00:00:00Z"), estimated_delivery_source: "supplier" })
+          expect(trace.shipments[1].items).toHaveLength(2)
+          expect(trace.transitions.map((t) => t.to)).toEqual([
+            "draft", "submission_pending", "accepted", "processing", "partially_shipped", "shipped", "delivered",
+          ])
+        })
+
+        it("a lost parcel sends the order to manual intervention with an exception", async () => {
+          const so = await accepted()
+          const s = await ship(so, so.items.map((i) => ({ supplier_order_item_id: i.id, quantity: i.quantity })))
+          expect(s.order.status).toBe("shipped")
+          const lost = await service.recordShipmentStatus({ store_id: "store_a", shipment_id: s.shipment.id, status: "lost", source: "carrier", observed_at: "2026-12-12T00:00:00Z" })
+          expect(lost.exceptions).toEqual([expect.objectContaining({ kind: "shipment_delayed", reason_code: "shipment_lost" })])
+          expect(await status(so.id)).toBe("manual_intervention")
+        })
+
+        it("records a shipment that arrives already delivered or lost", async () => {
+          const so = await accepted()
+          const s = await ship(so, so.items.map((i) => ({ supplier_order_item_id: i.id, quantity: i.quantity })), { status: "delivered" })
+          expect(s.order.status).toBe("delivered")
+          expect(s.events.map((e) => e.type)).toEqual(["ac.shipment.updated", "ac.shipment.delivered"])
+          const so2 = (await create({ order_id: "order_2" })).supplier_orders[0]
+          await attempt(so2.id, new SimulationSupplierOrderConnector())
+          const full2 = await service.getSupplierOrder(so2.id, "store_a")
+          const l = await ship(full2, [{ supplier_order_item_id: full2.items[0].id, quantity: 1 }], { status: "returned_to_sender" })
+          expect(l.order.status).toBe("manual_intervention")
+          expect(l.exceptions[0]).toMatchObject({ reason_code: "shipment_returned_to_sender" })
+        })
+
+        it("validates input and store scope", async () => {
+          const so = await accepted()
+          const item = { supplier_order_item_id: so.items[0].id, quantity: 1 }
+          expect(await failure(ship(so, []))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item, item]))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [{ supplier_order_item_id: "nope", quantity: 1 }]))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [{ ...item, quantity: 0 }]))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { tracking_number: "x" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { carrier_code: "Bad Code" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { source: "customer" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { observed_at: "soon" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { status: "teleported" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { external_shipment_ref: "<x>" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { raw_code: "NOT OK" }))).toMatchObject({ status: 400 })
+          expect(await failure(ship(so, [item], { store_id: "store_b" }))).toMatchObject({ status: 404 })
+          const draft = (await create({ order_id: "order_3" })).supplier_orders[0]
+          expect(await failure(ship(draft, [item]))).toMatchObject({ code: "invalid_state" })
+          const s = await ship(so, [item])
+          expect(
+            await failure(service.recordShipmentStatus({ store_id: "store_b", shipment_id: s.shipment.id, status: "in_transit", source: "carrier", observed_at: "2026-12-11T00:00:00Z" }))
+          ).toMatchObject({ status: 404 })
+          expect(
+            await failure(service.recordShipmentStatus({ store_id: "store_a", shipment_id: s.shipment.id, status: "flying" as never, source: "carrier", observed_at: "2026-12-11T00:00:00Z" }))
+          ).toMatchObject({ status: 400 })
+        })
+      })
+
+      describe("reads and store isolation", () => {
+        it("store B cannot read or change store A's supplier order", async () => {
+          const so = await one()
+          expect(await failure(service.getSupplierOrder(so.id, "store_b"))).toMatchObject({ status: 404 })
+          expect(await failure(service.getTrace("order_1", "store_b"))).toMatchObject({ status: 404 })
+          expect((await service.listScoped({ store_id: "store_b" })).count).toBe(0)
+          expect(await failure(claim(so.id, "store_b"))).toMatchObject({ status: 404 })
+          expect(
+            await failure(service.resetBlocked({ supplier_order_id: so.id, store_id: "store_b", actor: ADMIN }))
+          ).toMatchObject({ status: 404 })
+          const c = await claim(so.id)
+          expect(
+            await failure(service.markSent({ submission_id: c.submission.id, store_id: "store_b", authorization: ALLOW, send_lease_ms: 1000 }))
+          ).toMatchObject({ status: 404 })
+          expect(await status(so.id)).toBe("submission_pending")
+        })
+
+        it("lists with filters and paging", async () => {
+          await create()
+          await create({ order_id: "order_2", routing: routed([["sup_2", [["line_c", 1, 100]]]]) })
+          expect((await service.listScoped({ store_id: "store_a" })).count).toBe(2)
+          expect((await service.listScoped({ store_id: "store_a", supplier_id: "sup_2" })).supplier_orders[0].order_id).toBe("order_2")
+          expect((await service.listScoped({ store_id: "store_a", order_id: "order_1", status: "draft" })).count).toBe(1)
+          expect((await service.listScoped({ store_id: "store_a" }, { limit: 1, offset: 1 })).supplier_orders).toHaveLength(1)
+          expect(await failure(service.listScoped({ store_id: "store_a", status: "nope" as never }))).toMatchObject({ status: 400 })
+          expect(await failure(service.getSupplierOrder("missing", "store_a"))).toMatchObject({ status: 404 })
+        })
+
+        it("stores a pending exception when none could be opened", async () => {
+          const so = await one()
+          await service.recordPendingException({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            reason: "no_exception_port",
+            exception: { kind: "governance_denied", reason_code: "governance_denied", supplier_order_id: so.id, order_id: "order_1", store_id: "store_a" },
+          })
+          expect((await service.getSupplierOrder(so.id, "store_a")).pending_exception).toEqual({
+            kind: "governance_denied",
+            reason_code: "governance_denied",
+            failure: "no_exception_port",
+          })
+        })
+      })
+
+      describe("migration", () => {
+        it("creates the partial unique index that allows one live attempt", () => {
+          const m = new Migration20261211165614({} as never, {} as never)
+          const statements: string[] = []
+          ;(m as any).addSql = (s: string) => statements.push(s)
+          m.up()
+          const all = statements.join("\n")
+          expect(all).toContain(`ON "supplier_order_submission" ("supplier_order_id") WHERE state IN ('claimed', 'sent') AND deleted_at IS NULL`)
+          expect(all).toContain(`"IDX_supplier_order_idempotency_key_unique"`)
+          for (const t of ["supplier_order", "supplier_order_item", "supplier_order_transition", "supplier_order_submission", "supplier_order_authorization", "shipment", "shipment_item", "shipment_status_event"])
+            expect(all).toContain(`create table if not exists "${t}"`)
+        })
+      })
+    })
+  },
+})

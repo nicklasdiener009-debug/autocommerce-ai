@@ -398,8 +398,8 @@ class SupplierOrderModuleService extends MedusaService({
     const liveItems = live.length
       ? (
           await sql.execute(
-            `select * from "supplier_order_item" where "supplier_order_id" = any(?) and "deleted_at" is null`,
-            [live.map((o) => o.id)]
+            `select * from "supplier_order_item" where "supplier_order_id" in (${marks(live)}) and "deleted_at" is null`,
+            live.map((o) => o.id)
           )
         ).map(toItem)
       : []
@@ -563,17 +563,17 @@ class SupplierOrderModuleService extends MedusaService({
     const ids = orders.map((o) => o.id)
     const by = <T extends { supplier_order_id: string }>(rows: T[], soId: string) =>
       rows.filter((r) => r.supplier_order_id === soId)
-    const items = (await sql.execute(`select * from "supplier_order_item" where "supplier_order_id" = any(?) and "deleted_at" is null order by "order_line_id"`, [ids])).map(toItem)
-    const transitions = await sql.execute(`select * from "supplier_order_transition" where "supplier_order_id" = any(?) and "deleted_at" is null order by "at", "id"`, [ids])
-    const submissions = (await sql.execute(`select * from "supplier_order_submission" where "supplier_order_id" = any(?) and "deleted_at" is null order by "attempt"`, [ids])).map(toSubmission)
-    const authorizations = await sql.execute(`select * from "supplier_order_authorization" where "supplier_order_id" = any(?) and "deleted_at" is null order by "at", "id"`, [ids])
-    const shipments = (await sql.execute(`select * from "shipment" where "supplier_order_id" = any(?) and "store_id" = ? and "deleted_at" is null order by "created_at", "id"`, [ids, store_id])).map(toShipment)
+    const items = (await sql.execute(`select * from "supplier_order_item" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "order_line_id"`, ids)).map(toItem)
+    const transitions = await sql.execute(`select * from "supplier_order_transition" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "at", "id"`, ids)
+    const submissions = (await sql.execute(`select * from "supplier_order_submission" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "attempt"`, ids)).map(toSubmission)
+    const authorizations = await sql.execute(`select * from "supplier_order_authorization" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "at", "id"`, ids)
+    const shipments = (await sql.execute(`select * from "shipment" where "supplier_order_id" in (${marks(ids)}) and "store_id" = ? and "deleted_at" is null order by "created_at", "id"`, [...ids, store_id])).map(toShipment)
     const shipmentIds = shipments.map((s) => s.id)
     const shipmentItems = shipmentIds.length
-      ? await sql.execute(`select * from "shipment_item" where "shipment_id" = any(?) and "deleted_at" is null`, [shipmentIds])
+      ? await sql.execute(`select * from "shipment_item" where "shipment_id" in (${marks(shipmentIds)}) and "deleted_at" is null`, shipmentIds)
       : []
     const statusEvents = shipmentIds.length
-      ? await sql.execute(`select * from "shipment_status_event" where "shipment_id" = any(?) and "deleted_at" is null order by "observed_at", "id"`, [shipmentIds])
+      ? await sql.execute(`select * from "shipment_status_event" where "shipment_id" in (${marks(shipmentIds)}) and "deleted_at" is null order by "observed_at", "id"`, shipmentIds)
       : []
     return {
       order_id,
@@ -1292,6 +1292,9 @@ class SupplierOrderModuleService extends MedusaService({
 const SYSTEM: Actor = { type: "system", id: "supplier_order" }
 /** Shipment facts an admin typed in move the order as the system, with the admin source on the event. */
 const SYSTEM_ADMIN_SOURCE: Actor = { type: "system", id: "supplier_order_admin_shipment" }
+
+/** "?, ?, ?" for an IN list (knex does not bind arrays to = any(?)). */
+const marks = (list: readonly unknown[]) => list.map(() => "?").join(", ")
 
 function checkSource(v: unknown): "supplier" | "carrier" | "admin" {
   if (v !== "supplier" && v !== "carrier" && v !== "admin")
