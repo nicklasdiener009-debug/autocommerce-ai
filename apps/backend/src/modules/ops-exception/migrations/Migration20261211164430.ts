@@ -35,6 +35,12 @@ export class Migration20261211164430 extends Migration {
     this.addSql(
       `create trigger "ops_exception_event_append_only" before update or delete on "ops_exception_event" for each row execute function "ops_exception_event_append_only"();`
     )
+    this.addSql(
+      `drop trigger if exists "ops_exception_event_no_truncate" on "ops_exception_event";`
+    )
+    this.addSql(
+      `create trigger "ops_exception_event_no_truncate" before truncate on "ops_exception_event" for each statement execute function "ops_exception_event_append_only"();`
+    )
   }
 
   override async down(): Promise<void> {

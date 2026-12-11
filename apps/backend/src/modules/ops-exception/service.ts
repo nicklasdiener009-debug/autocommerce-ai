@@ -175,8 +175,11 @@ class OpsExceptionModuleService
     actor: Actor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ id: string; created: boolean; exception: ExceptionRow }> {
+    const x = checkOpenInput(input)
+    const who = checkActor(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
     for (let attempt = 0; attempt < OPEN_RACE_RETRIES; attempt++) {
-      const out = await this.tryOpen(input, actor, sharedContext)
+      const out = await this.tryOpen(sql, x, who)
       if (out) return out
     }
     throw new OpsExceptionError(
@@ -188,13 +191,10 @@ class OpsExceptionModuleService
 
   /** One insert-or-read; null when the conflicting row closed in between. */
   private async tryOpen(
-    input: OpenExceptionInput,
-    actor: Actor,
-    sharedContext: Context
+    sql: Sql,
+    x: ReturnType<typeof checkOpenInput>,
+    who: Actor
   ): Promise<{ id: string; created: boolean; exception: ExceptionRow } | null> {
-    const x = checkOpenInput(input)
-    const who = checkActor(actor)
-    const sql = sharedContext.transactionManager as unknown as Sql
     const inserted = await sql.execute(
       `insert into "ops_exception" ("id", "kind", "severity", "store_id", "order_id", "subject_type", "subject_id", "dedupe_key", "status", "reason_code", "evidence", "responsible_role", "recommended_action", "retry_eligible", "attempts", "max_attempts", "approval_required")
        values (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?::jsonb, ?, ?, ?, 0, ?, ?)
@@ -226,10 +226,7 @@ class OpsExceptionModuleService
         exception: toRow(inserted[0]),
       }
     }
-    const existing = await sql.execute(
-      `select * from "ops_exception" where "dedupe_key" = ? and ${OPEN_PREDICATE} limit 1`,
-      [x.dedupe_key]
-    )
+    const existing = [await this.findOpen(sql, x.dedupe_key)]
     // The conflicting row was closed between the insert and this read: try again (bounded).
     if (!existing[0]) return null
     // dedupe_key is unique across stores: never hand one store another store's exception.
@@ -432,6 +429,18 @@ class OpsExceptionModuleService
       [id]
     )
     return { ...toRow(rows[0]), events: events.map(toEvent) }
+  }
+
+  /** The open exception for a dedupe key, or null (separate so the race path is testable). */
+  protected async findOpen(
+    sql: Sql,
+    dedupe_key: string
+  ): Promise<Record<string, any> | null> {
+    const rows = await sql.execute(
+      `select * from "ops_exception" where "dedupe_key" = ? and ${OPEN_PREDICATE} limit 1`,
+      [dedupe_key]
+    )
+    return rows[0] ?? null
   }
 
   private async lock(

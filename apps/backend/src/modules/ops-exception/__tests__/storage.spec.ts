@@ -2,7 +2,7 @@ import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { Migration20261211164430 } from "../migrations/Migration20261211164430"
 import OpsException from "../models/ops-exception"
 import OpsExceptionEvent from "../models/ops-exception-event"
-import type OpsExceptionModuleService from "../service"
+import OpsExceptionModuleService from "../service"
 
 jest.setTimeout(120000)
 
@@ -95,6 +95,22 @@ moduleIntegrationTestRunner<OpsExceptionModuleService>({
       expect([b.code, b.status]).toEqual(["dedupe_key_store_mismatch", 409])
       expect((await service.list({ store_id: "sc_b" })).count).toBe(0)
       expect((await service.getException(a.id, "sc_a")).events).toHaveLength(1)
+    })
+
+    it("gives up with 409 when the conflicting exception keeps closing (bounded race retry)", async () => {
+      await service.open(input())
+      const spy = jest
+        .spyOn(OpsExceptionModuleService.prototype as any, "findOpen")
+        .mockResolvedValue(null)
+      try {
+        const e = await failure(service.open(input()))
+        expect([e.code, e.status]).toEqual(["dedupe_retry_exhausted", 409])
+        expect(spy).toHaveBeenCalledTimes(3)
+      } finally {
+        spy.mockRestore()
+      }
+      const [{ n }] = await sql(`select count(*)::int as n from ops_exception`)
+      expect(n).toBe(1)
     })
 
     it("a resolved problem that recurs opens a new exception", async () => {
@@ -333,8 +349,14 @@ moduleIntegrationTestRunner<OpsExceptionModuleService>({
       await expect(
         sql(`delete from ops_exception_event where exception_id = ?`, [id])
       ).rejects.toThrow(/append_only/)
+      await expect(sql(`truncate ops_exception_event`)).rejects.toThrow(
+        /append_only/
+      )
       await sql(
         `drop trigger if exists ops_exception_event_append_only on ops_exception_event`
+      )
+      await sql(
+        `drop trigger if exists ops_exception_event_no_truncate on ops_exception_event`
       )
     })
   },
