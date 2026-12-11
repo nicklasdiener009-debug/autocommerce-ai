@@ -10,8 +10,4 @@ export {
   type OrderLineOptions,
 } from "./order-line"
 export { poissonRange, type PoissonRange } from "./poisson"
-export {
-  productMeasurement,
-  type ProductMeasurementOptions,
-  type ProductMeasurementResult,
-} from "./product"
+export { productMeasurement, type ProductMeasurementOptions } from "./product"

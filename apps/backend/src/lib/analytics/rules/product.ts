@@ -9,22 +9,13 @@ import { SMALL_NUMBER_RULES } from "../types"
 import { invalid, signedAmount } from "./amounts"
 import { labelFor } from "./label"
 import { sortReasons } from "./order-line"
-import { poissonRange, type PoissonRange } from "./poisson"
+import { poissonRange } from "./poisson"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export type ProductMeasurementOptions = {
   /** Stripe is in TEST mode. Defaults to true until a live mode exists. */
   test_data?: boolean
-}
-
-/**
- * `ProductMeasurement` plus the 95 % range of settled orders. `types.ts` has
- * no field for the range yet (reported to the CEO), so it is carried here.
- */
-export type ProductMeasurementResult = ProductMeasurement & {
-  /** Only from `min_settled_orders` settled orders; otherwise null. */
-  settled_orders_range: PoissonRange | null
 }
 
 function capturedMs(line: OrderLineInput): number {
@@ -52,7 +43,7 @@ export function productMeasurement(
   results: readonly OrderLineResult[],
   now: Date,
   options: ProductMeasurementOptions = {}
-): ProductMeasurementResult {
+): ProductMeasurement {
   if (lines.length === 0) throw invalid("a measurement needs at least one line")
   const now_ms = now.getTime()
   if (Number.isNaN(now_ms)) throw invalid("now must be a valid time")

@@ -81,8 +81,8 @@ export function orderLineContribution(
   const label = labelFor({
     reasons: sorted,
     settled: true,
-    // Shipping and payment fees are entered assumptions (`assumed`).
-    inputs: [costs.unit_cost_label, "estimated"],
+    // actual only when cost, shipping and fee are all actual.
+    inputs: [costs.unit_cost_label, costs.unit_shipping_label, costs.fee_label],
   })
   const base = {
     line_id: line.line_id,

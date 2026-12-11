@@ -20,8 +20,10 @@ export const costs = (over: Partial<OrderLineCosts> = {}): OrderLineCosts => ({
   unit_cost_reason: null,
   unit_cost_label: "estimated",
   unit_shipping: "395",
+  unit_shipping_label: "estimated",
   fee_bp: "150",
   fee_fixed: "25",
+  fee_label: "estimated",
   ...over,
 })
 

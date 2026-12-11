@@ -33,7 +33,42 @@ describe("orderLineContribution", () => {
     expect(r.contribution).toBe("1641")
   })
 
-  it("can be negative and labels an invoice cost estimated (entered shipping)", () => {
+  it("is actual only when cost, shipping and fee are all actual", () => {
+    const all = {
+      unit_cost_label: "actual",
+      unit_shipping_label: "actual",
+      fee_label: "actual",
+    } as const
+    expect(
+      orderLineContribution(line(), costs(all), "63", NO_REFUND).label
+    ).toBe("actual")
+    for (const key of Object.keys(all) as (keyof typeof all)[]) {
+      const r = orderLineContribution(
+        line(),
+        costs({ ...all, [key]: "estimated" }),
+        "63",
+        NO_REFUND
+      )
+      expect(r.label).toBe("estimated")
+      expect(r.contribution).toBe("807")
+    }
+  })
+
+  it("stays incomplete with actual labels when an input is missing", () => {
+    const r = orderLineContribution(
+      line(),
+      costs({
+        unit_cost_label: "actual",
+        unit_shipping_label: "actual",
+        fee_label: "actual",
+      }),
+      null,
+      NO_REFUND
+    )
+    expect(r.label).toBe("incomplete")
+  })
+
+  it("can be negative and labels an invoice cost with assumed shipping estimated", () => {
     const r = orderLineContribution(
       line({ total: "500" }),
       costs({ unit_cost_label: "actual" }),
