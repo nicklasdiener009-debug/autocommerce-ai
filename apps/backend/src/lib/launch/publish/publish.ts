@@ -3,12 +3,15 @@ import {
   LockContentionError,
   type LockPort,
 } from "../../supplier/orchestrator/lock"
+import { evaluateCommercial } from "../../validation/commercial"
+import type { ValidationInputs } from "../../validation/types"
 import { productStatusAfter, publicationPlan } from "../plan"
 import {
   LAUNCH_RULES_VERSION,
   type ProductStatus,
   type PublicationEvent,
   type PublicationStep,
+  type StorePrice,
   type StoreProfile,
   type StoreState,
 } from "../types"
@@ -125,6 +128,47 @@ export function leased(deps: LaunchDeps, lease: ProductLease): LaunchDeps {
       setStatus: renewing((p, st) => c.setStatus(p, st)),
     },
   }
+}
+
+/**
+ * The variants whose restored store price would fail the margin rule
+ * (D-032 item 1) with today's costs, or whose margin cannot be computed.
+ * The store market's prices in `inputs` are replaced by `restored`.
+ */
+export function restoredMarginShortfall(
+  inputs: ValidationInputs,
+  store: Pick<StoreProfile, "market">,
+  restored: readonly StorePrice[]
+): string[] {
+  const own = restored.filter((p) => p.market === store.market)
+  const margin = evaluateCommercial({
+    ...inputs,
+    prices: [
+      ...inputs.prices.filter((p) => p.market !== store.market),
+      ...own.map((p) => ({
+        variant_id: p.variant_id,
+        market: p.market,
+        price: { currency: "EUR" as const, amount_minor: p.amount },
+        includes_vat: p.tax_inclusive,
+      })),
+    ],
+  }).find((r) => r.check_id === "commercial.margin")
+  const pairs = ((margin?.details as { pairs?: unknown[] } | undefined)
+    ?.pairs ?? []) as {
+    variant_id: string
+    market: string
+    status: string
+    calculation: unknown
+  }[]
+  const short = new Set<string>()
+  for (const v of inputs.variants) {
+    const pair = pairs.find(
+      (x) => x.variant_id === v.id && x.market === store.market
+    )
+    if (!pair || pair.calculation === null || pair.status === "failed")
+      short.add(v.id)
+  }
+  return [...short].sort()
 }
 
 /** The status the product must have once `store` has `linked`. */
@@ -533,6 +577,19 @@ export async function rollback(
         throw conflict(
           "rollback_without_store_prices",
           "the restored state would sell a variant without a store price"
+        )
+      // Costs may have risen since: each restored price still needs the
+      // margin a publication needs (D-032 item 1, review C-04).
+      const variant_ids = restoredMarginShortfall(
+        inputs,
+        store,
+        ev.before.store.prices
+      )
+      if (variant_ids.length)
+        throw conflict(
+          "rollback_below_margin",
+          "a restored store price would be below the margin rule with today's costs",
+          { variant_ids }
         )
     }
     const live = await liveStoreIds(deps, ev.product_id)

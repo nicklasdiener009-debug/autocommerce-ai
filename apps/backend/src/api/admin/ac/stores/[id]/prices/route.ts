@@ -1,11 +1,20 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
+import {
+  type ProductLease,
+  withProductLock,
+} from "../../../../../../lib/launch/publish/publish"
 import { liveStoreIds } from "../../../../../../lib/launch/publish/state"
 import { storeSetup } from "../../../../../../modules/store-launch/setup"
 import { ROUTE_ID, notFound, parse } from "../../../lifecycle/shared"
-import { launchDeps, sendError } from "../../../launch/shared"
+import { launchDeps, requireUser, sendError } from "../../../launch/shared"
 
+/**
+ * Region-less rows only: publication writes and reads back region-less list
+ * rows (section 7.2), and a regional row would shadow them. The schema is
+ * strict, so `region_id` is a 400.
+ */
 const body = z.strictObject({
   prices: z
     .array(
@@ -16,7 +25,6 @@ const body = z.strictObject({
           z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
         ]),
         currency: z.literal("eur"),
-        region_id: z.string().regex(ROUTE_ID).nullable().optional(),
       })
     )
     .min(1)
@@ -25,45 +33,80 @@ const body = z.strictObject({
 
 /**
  * POST /admin/ac/stores/:id/prices {prices}: writes store prices into the
- * store's own list (store_launch service). A selling-price change of a
- * product that is live in, or linked to, this store needs a store-bound price approval
+ * store's own list (store_launch service). A price write is a person's act:
+ * a secret API key gets 403. A selling-price change of a product that is
+ * live in, or linked to, this store needs a store-bound price approval
  * (section 7.2), which no route grants yet: 409 `price_approval_required`.
+ *
+ * The check and the write run under the publication lock of every product
+ * in the body (taken in id order), so a publication cannot link a product
+ * between the check and the write. A held lock answers 423
+ * `publication_busy`.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.params.id ?? ""
   if (!ROUTE_ID.test(sid)) return notFound(res, "store")
   const input = parse(body, req.body, res)
   if (!input) return
+  if (!(await requireUser(req, res))) return
   try {
     const deps = launchDeps(req)
     const store = await deps.stores.getStore(sid)
     const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-    const { data } = await query.graph({
+    // A variant's product never changes, so the ids can be read unlocked.
+    const { data: variants } = await query.graph({
       entity: "variant",
-      fields: ["id", "product_id", "product.sales_channels.id"],
+      fields: ["id", "product_id"],
       filters: { id: [...new Set(input.prices.map((p) => p.variant_id))] },
     })
-    const products = new Map<string, boolean>()
-    for (const v of data as any[])
-      if (v.product_id)
-        products.set(
-          v.product_id,
-          (v.product?.sales_channels ?? []).some(
+    const ids = [
+      ...new Set(
+        (variants as any[]).map((v) => v.product_id).filter(Boolean) as string[]
+      ),
+    ].sort()
+
+    /** Live by the publication record, or linked to the store now. */
+    const blocked = async (): Promise<boolean> => {
+      // Unknown variants only: the service answers 404.
+      if (!ids.length) return false
+      const { data } = await query.graph({
+        entity: "product",
+        fields: ["id", "sales_channels.id"],
+        filters: { id: ids },
+      })
+      for (const p of data as any[])
+        if (
+          (p.sales_channels ?? []).some(
             (c: any) => c?.id === store.sales_channel_id
           )
         )
-    // Live by the publication record, or simply linked to the store now
-    // (a pending or stuck publication): either way customers can see it.
-    for (const [product_id, linked] of products)
-      if (linked || (await liveStoreIds(deps, product_id)).includes(sid)) {
-        res.status(409).json({
-          code: "price_approval_required",
-          message:
-            "the product is live in this store; a price change needs a price approval",
+          return true
+      for (const product_id of ids)
+        if ((await liveStoreIds(deps, product_id)).includes(sid)) return true
+      return false
+    }
+
+    const leases: ProductLease[] = []
+    const locked = async (i: number): Promise<"blocked" | object> => {
+      if (i < ids.length)
+        return withProductLock(deps.lock, ids[i], (lease) => {
+          leases.push(lease)
+          return locked(i + 1)
         })
-        return
-      }
-    res.json(await storeSetup(req.scope).setStorePrices(sid, input.prices))
+      if (await blocked()) return "blocked"
+      for (const lease of leases) await lease.renew()
+      return storeSetup(req.scope).setStorePrices(sid, input.prices)
+    }
+    const out = await locked(0)
+    if (out === "blocked") {
+      res.status(409).json({
+        code: "price_approval_required",
+        message:
+          "the product is live in this store; a price change needs a price approval",
+      })
+      return
+    }
+    res.json(out)
   } catch (e) {
     sendError(res, e)
   }
