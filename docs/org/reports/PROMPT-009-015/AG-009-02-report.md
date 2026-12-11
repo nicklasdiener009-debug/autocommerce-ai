@@ -88,5 +88,17 @@ Owner: CEO
     - AG-009-01 calls `ExceptionPort.open` and later records `supplier_cost` entries with `supplier_order_id`.
 14. **Git:** branch `task/AG-009-02-finance-exceptions`, based on `601cf2e` (contract v1.2). Commits: modules `b4ced8c`, routes and workflow `fea39e4`, wiring `chore(AG-009-02): wiring for integration`, then this report (head in the lead message). No PR, nothing merged.
 
+## Review fixes (IR of 474dd0d, accepted with fixes)
+- **M1:** `ops_exception.open` refuses with 409 `dedupe_key_store_mismatch` when the open exception for that `dedupe_key` belongs to another store. Tested.
+- **M2:** `discrepancyDedupeKey` falls back to `recon-v1:sha256:<hex>` when the plain key is longer than 300 characters or holds characters outside the port's alphabet. It stays stable across runs. Tested.
+- **M3:** prettier applied to every file I own, and to my hunk in `middlewares.ts`. `pnpm format:check` now flags only CEO-owned files in `src/lib/ops/` (`events.ts`, `exception-port.ts`, `governance-port.ts`, `money.ts`, `__tests__/ops.unit.spec.ts`), which I may not edit.
+- **L4:** the workflow first reads only `id` and `sales_channel_id`, and reads payments only for orders of this store. An order reached through this store's ledger that Medusa files under another store gets null facts with reason `order_store_mismatch`, reported as `medusa_facts_missing`. Its payments are never requested. Tested.
+- **L5:** until something writes `customer_capture_ref` and `customer_refund_ref` entries (wave 2), every reconciliation run opens `capture_ref_mismatch`, and `refund_ref_missing` where there are refunds, for every paid Medusa order of the store. This is expected in wave 1; the lead handles it in wave 2.
+- **L6:** the open-race retry is bounded to 3 attempts, then 409 `dedupe_retry_exhausted`.
+- **L7:** idempotency keys are global, so callers put the store and the source object in the key, for example `<store_id>:supplier_cost:<supplier_order_id>:v1`. This is documented on the ledger service.
+- **L8:** a correction of an entry whose net is already zero (for example an estimate replaced by a confirmed successor) is refused with 409 `entry_superseded`. Record a new entry instead. Tested.
+- **L9:** a `BEFORE TRUNCATE` statement trigger is added on the three ledger tables. Tested at module level; the HTTP spec still passes, so the runner's teardown does not truncate these tables.
+
 ## Change log
 - 2026-12-11 AG-009-02 worker: created.
+- 2026-12-11 AG-009-02 worker: review fixes M1-M3, L4-L9.
