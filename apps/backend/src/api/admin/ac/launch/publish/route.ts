@@ -12,10 +12,10 @@ const body = z.strictObject({ package_id: id, approval_id: id })
  * keys). 423 while another publication of the product runs.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const input = parse(body, req.body, res)
-  if (!input) return
   const actor = await requireUser(req, res)
   if (!actor) return
+  const input = parse(body, req.body, res)
+  if (!input) return
   try {
     res.status(201).json(await publish(launchDeps(req), input, actor))
   } catch (e) {

@@ -26,7 +26,7 @@ const body = z.strictObject({
 /**
  * POST /admin/ac/stores/:id/prices {prices}: writes store prices into the
  * store's own list (store_launch service). A selling-price change of a
- * product that is live in this store needs a store-bound price approval
+ * product that is live in, or linked to, this store needs a store-bound price approval
  * (section 7.2), which no route grants yet: 409 `price_approval_required`.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -36,18 +36,26 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!input) return
   try {
     const deps = launchDeps(req)
-    await deps.stores.getStore(sid)
+    const store = await deps.stores.getStore(sid)
     const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
     const { data } = await query.graph({
       entity: "variant",
-      fields: ["id", "product_id"],
+      fields: ["id", "product_id", "product.sales_channels.id"],
       filters: { id: [...new Set(input.prices.map((p) => p.variant_id))] },
     })
-    const products = [
-      ...new Set((data as any[]).map((v) => v.product_id).filter(Boolean)),
-    ] as string[]
-    for (const product_id of products)
-      if ((await liveStoreIds(deps, product_id)).includes(sid)) {
+    const products = new Map<string, boolean>()
+    for (const v of data as any[])
+      if (v.product_id)
+        products.set(
+          v.product_id,
+          (v.product?.sales_channels ?? []).some(
+            (c: any) => c?.id === store.sales_channel_id
+          )
+        )
+    // Live by the publication record, or simply linked to the store now
+    // (a pending or stuck publication): either way customers can see it.
+    for (const [product_id, linked] of products)
+      if (linked || (await liveStoreIds(deps, product_id)).includes(sid)) {
         res.status(409).json({
           code: "price_approval_required",
           message:

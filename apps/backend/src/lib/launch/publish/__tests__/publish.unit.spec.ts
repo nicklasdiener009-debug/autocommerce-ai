@@ -167,6 +167,17 @@ describe("product lock", () => {
     )
   })
 
+  it("renews the lease with the same owner, and reports a lost lock", async () => {
+    let calls = 0
+    const { port } = lock(async () => {
+      if (++calls > 2) throw new LockContentionError()
+    })
+    await withProductLock(port, "prod_1", async (lease) => {
+      await lease.renew()
+      await expect(lease.renew()).rejects.toMatchObject({ code: "lock_lost" })
+    })
+  })
+
   it("answers 423 when the product is busy and 503 when locking is down", async () => {
     const job = jest.fn()
     await expect(

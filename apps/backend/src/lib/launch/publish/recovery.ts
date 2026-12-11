@@ -2,7 +2,13 @@ import { readEligibility } from "../../validation/run/run"
 import type { PublicationEvent, StoreProfile } from "../types"
 import { LaunchError } from "./errors"
 import type { LaunchDeps, PublicationActor } from "./ports"
-import { applyEvent, undoEvent, withProductLock } from "./publish"
+import {
+  applyEvent,
+  leased,
+  syncLifecycle,
+  undoEvent,
+  withProductLock,
+} from "./publish"
 import { readState } from "./state"
 
 /**
@@ -12,7 +18,10 @@ import { readState } from "./state"
  * Medusa and is marked `failed`. A consumed one is finished only while the
  * link is still eligible for the store and the store switch, restart flag
  * and setup check still allow it; otherwise it is undone. An unpublish or a
- * rollback is finished, unless finishing would link the product again.
+ * rollback is finished forward and never undone (undoing it would put the
+ * product online again); a rollback that would link the product again is
+ * marked `failed` without a change. Lifecycle moves that failed after an
+ * event was applied are recorded afterwards.
  */
 
 /** Pending events younger than this belong to a publication still running. */
@@ -43,10 +52,11 @@ async function publishMayFinish(
 }
 
 async function recoverOne(
-  deps: LaunchDeps,
+  outer: LaunchDeps,
   event: PublicationEvent
 ): Promise<"applied" | "failed" | "skipped"> {
-  return withProductLock(deps.lock, event.product_id, async () => {
+  return withProductLock(outer.lock, event.product_id, async (lease) => {
+    const deps = leased(outer, lease)
     const ev = await deps.stores.getPublicationEvent(event.id)
     if (!ev || ev.status !== "pending") return "skipped"
     const store = await deps.stores.getStore(ev.store_id)
@@ -66,9 +76,10 @@ async function recoverOne(
         return "failed"
       }
     } else if (ev.intended.store.linked) {
+      // A rollback that keeps a link: never link the product again.
       const now = await readState(deps, ev.link_id, ev.product_id, store)
       if (!now.store.linked) {
-        await undoEvent(deps, ev, store)
+        await deps.stores.finishPublicationEvent(ev.id, "failed", now)
         return "failed"
       }
     }
@@ -80,6 +91,32 @@ async function recoverOne(
       throw e
     }
   })
+}
+
+/**
+ * Records lifecycle moves (6 ↔ 7) that failed after an event was applied,
+ * for the products of the latest applied events.
+ */
+async function reconcileLifecycle(deps: LaunchDeps, limit: number) {
+  const { events } = await deps.stores.listPublicationEvents(
+    { status: "applied" },
+    { limit }
+  )
+  const seen = new Set<string>()
+  for (const ev of events) {
+    if (seen.has(ev.link_id)) continue
+    seen.add(ev.link_id)
+    try {
+      await withProductLock(deps.lock, ev.product_id, () =>
+        syncLifecycle(deps, ev, RECOVERY_ACTOR)
+      )
+    } catch (e) {
+      deps.logger.warn("publication.lifecycle_reconcile_skipped", {
+        event_id: ev.id,
+        code: e instanceof LaunchError ? e.code : "error",
+      })
+    }
+  }
 }
 
 export async function recoverPublications(
@@ -108,5 +145,6 @@ export async function recoverPublications(
       })
     }
   }
+  await reconcileLifecycle(deps, opts.limit ?? RECOVERY_BATCH)
   return counts
 }

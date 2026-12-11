@@ -29,6 +29,7 @@ import {
 import type { LaunchDeps, PublicationActor } from "./ports"
 import {
   liveStoreIds,
+  loadInputs,
   matchesIntended,
   readState,
   type ProductState,
@@ -62,10 +63,20 @@ export const PUBLICATION_LOCK_TTL_S = 120
 export const publicationLockKey = (product_id: string) =>
   `store-launch:publication:${product_id}`
 
+/** A held product lock; `renew` extends the lease or throws `lock_lost`. */
+export type ProductLease = { renew(): Promise<void> }
+
+export const lockLost = () =>
+  new LaunchError(
+    "lock_lost",
+    409,
+    "the publication lock expired; the recovery job finishes the publication"
+  )
+
 export async function withProductLock<T>(
   lock: LockPort,
   product_id: string,
-  job: () => Promise<T>
+  job: (lease: ProductLease) => Promise<T>
 ): Promise<T> {
   const key = publicationLockKey(product_id)
   const owner = randomUUID()
@@ -74,10 +85,45 @@ export async function withProductLock<T>(
   } catch (e) {
     throw e instanceof LockContentionError ? busy() : lockUnavailable()
   }
+  const lease: ProductLease = {
+    async renew() {
+      try {
+        // Acquiring again with the same owner extends the lease.
+        await lock.acquire(key, owner, PUBLICATION_LOCK_TTL_S)
+      } catch {
+        throw lockLost()
+      }
+    },
+  }
   try {
-    return await job()
+    return await job(lease)
   } finally {
     await lock.release(key, owner).catch(() => undefined)
+  }
+}
+
+/**
+ * The deps with every Medusa write preceded by a lease renewal, so no write
+ * happens once another process could hold the product lock.
+ */
+export function leased(deps: LaunchDeps, lease: ProductLease): LaunchDeps {
+  const c = deps.catalogue
+  const renewing =
+    <A extends unknown[]>(fn: (...a: A) => Promise<void>) =>
+    async (...a: A) => {
+      await lease.renew()
+      return fn(...a)
+    }
+  return {
+    ...deps,
+    catalogue: {
+      product: (id) => c.product(id),
+      setStorePrices: renewing((s, p) => c.setStorePrices(s, p)),
+      removeStorePrices: renewing((s, v) => c.removeStorePrices(s, v)),
+      link: renewing((p, ch) => c.link(p, ch)),
+      unlink: renewing((p, ch) => c.unlink(p, ch)),
+      setStatus: renewing((p, st) => c.setStatus(p, st)),
+    },
   }
 }
 
@@ -166,9 +212,10 @@ async function removeStaleLinks(
 
 /**
  * Lifecycle state per link (section 7.2): 7 while at least one store is
- * live, else 6. Only moves between 6 and 7.
+ * live, else 6. Only moves between 6 and 7. The recovery job calls it for
+ * recently applied events, so a move that failed once is recorded later.
  */
-async function syncLifecycle(
+export async function syncLifecycle(
   deps: LaunchDeps,
   event: PublicationEvent,
   actor: PublicationActor
@@ -201,20 +248,34 @@ export type PublicationOutcome = {
   removed_channel_ids: string[]
 }
 
-/** Undoes the event's steps (back to its before state) and marks it `failed`. */
+/**
+ * Undoes a publish (back to its before state) and marks it `failed`. Only a
+ * publish is undone: an unpublish or rollback is finished forward by the
+ * recovery job, because undoing it would put the product online again
+ * without an approval (D-032 item 4). An undo never adds a link.
+ */
 export async function undoEvent(
   deps: LaunchDeps,
   event: PublicationEvent,
   store: StoreProfile
 ): Promise<PublicationEvent | null> {
-  const { after } = await converge(deps, event, store, event.before.store)
+  if (event.kind !== "publish")
+    throw conflict("undo_not_allowed", "only a publication is undone")
+  const current = await deps.catalogue.product(event.product_id)
+  const linkedNow = !!current?.channel_ids.includes(store.sales_channel_id)
+  const target: StoreState = {
+    ...event.before.store,
+    linked: event.before.store.linked && linkedNow,
+  }
+  const { after } = await converge(deps, event, store, target)
   return deps.stores.finishPublicationEvent(event.id, "failed", after)
 }
 
 /**
- * Steps (c) to (e) of a pending event. On a failure the steps are undone and
- * the event marked `failed`; if the undo fails too, the event stays
- * `pending` for the recovery job.
+ * Steps (c) to (e) of a pending event. On a failure a publish is undone and
+ * marked `failed`; if the undo fails too, or the lock was lost, or the event
+ * is an unpublish or rollback (finished forward, never undone), the event
+ * stays `pending` for the recovery job.
  */
 export async function applyEvent(
   deps: LaunchDeps,
@@ -249,10 +310,12 @@ export async function applyEvent(
         "the publication was finished by another process"
       )
   } catch (e) {
+    const lost = e instanceof LaunchError && e.code === "lock_lost"
     try {
       // Never undo what another process finished (an expired lock).
       const fresh = await deps.stores.getPublicationEvent(event.id)
-      if (fresh?.status === "pending") await undoEvent(deps, event, store)
+      if (fresh?.status === "pending" && event.kind === "publish" && !lost)
+        await undoEvent(deps, event, store)
     } catch (undoError) {
       deps.logger.warn("publication.undo_failed", {
         event_id: event.id,
@@ -265,6 +328,12 @@ export async function applyEvent(
       code: e instanceof LaunchError ? e.code : "error",
     })
     if (e instanceof LaunchError) throw e
+    if (event.kind !== "publish")
+      throw new LaunchError(
+        "publication_incomplete",
+        409,
+        "the change could not be finished yet; the recovery job finishes it"
+      )
     throw new LaunchError(
       "publication_failed",
       409,
@@ -275,8 +344,8 @@ export async function applyEvent(
   try {
     transition = await syncLifecycle(deps, finished, actor)
   } catch (e) {
-    // The store state is applied and recorded; the next publication or the
-    // recovery job's next run of this product records the move.
+    // The store state is applied and recorded; the recovery job's lifecycle
+    // pass records the move (recoverPublications).
     deps.logger.warn("publication.lifecycle_failed", {
       event_id: finished.id,
       error: e instanceof Error ? e.name : "unknown",
@@ -314,12 +383,13 @@ async function requirePublishable(
  * valid for this product, store and evidence.
  */
 export async function publish(
-  deps: LaunchDeps,
+  outer: LaunchDeps,
   input: { package_id: string; approval_id: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
-  const pkg = await getPackage(deps, input.package_id)
-  return withProductLock(deps.lock, pkg.product_id, async () => {
+  const pkg = await getPackage(outer, input.package_id)
+  return withProductLock(outer.lock, pkg.product_id, async (lease) => {
+    const deps = leased(outer, lease)
     const store = await deps.stores.getStore(pkg.store_id)
     await requirePublishable(deps, store)
     const state = await deps.lifecycle.currentState(pkg.link_id)
@@ -354,10 +424,12 @@ export async function publish(
       actor_id: actor.actor_id,
     })
     try {
+      // The evidence is collected again at consumption: a change since the
+      // checks above (a price edit) refuses the approval.
       await deps.lifecycle.consumeApproval(
         input.approval_id,
         binding,
-        async () => hash,
+        async () => (await currentEvidence(deps, pkg)).evidence_hash,
         async () => null
       )
     } catch (e) {
@@ -380,15 +452,16 @@ export async function publish(
  * no store is live any more. Going online again needs a new approval.
  */
 export async function unpublish(
-  deps: LaunchDeps,
+  outer: LaunchDeps,
   input: { link_id: string; store_id: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
-  const link = await deps.validation.source.findLink(input.link_id)
+  const link = await outer.validation.source.findLink(input.link_id)
   if (!link) throw notFound("link")
   if (!link.product_id) throw notFound("product")
   const product_id = link.product_id
-  return withProductLock(deps.lock, product_id, async () => {
+  return withProductLock(outer.lock, product_id, async (lease) => {
+    const deps = leased(outer, lease)
     const store = await deps.stores.getStore(input.store_id)
     const before = await readState(deps, input.link_id, product_id, store)
     if (!before.store.linked)
@@ -419,13 +492,14 @@ export async function unpublish(
  * approval, D-032 item 4) or when a later event of the store exists.
  */
 export async function rollback(
-  deps: LaunchDeps,
+  outer: LaunchDeps,
   input: { event_id: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
-  const target = await deps.stores.getPublicationEvent(input.event_id)
+  const target = await outer.stores.getPublicationEvent(input.event_id)
   if (!target) throw notFound("event")
-  return withProductLock(deps.lock, target.product_id, async () => {
+  return withProductLock(outer.lock, target.product_id, async (lease) => {
+    const deps = leased(outer, lease)
     const ev = await deps.stores.getPublicationEvent(input.event_id)
     if (!ev || ev.status !== "applied")
       throw conflict(
@@ -447,6 +521,20 @@ export async function rollback(
         "rollback_would_publish",
         "a rollback never puts a product online again; publish it with a new approval"
       )
+    if (ev.before.store.linked) {
+      // A linked store never sells at the general price (D-032 item 2).
+      const { inputs } = await loadInputs(deps, ev.link_id, store)
+      const priced = new Set(
+        ev.before.store.prices
+          .filter((p) => p.market === store.market)
+          .map((p) => p.variant_id)
+      )
+      if (inputs.variants.some((v) => !priced.has(v.id)))
+        throw conflict(
+          "rollback_without_store_prices",
+          "the restored state would sell a variant without a store price"
+        )
+    }
     const live = await liveStoreIds(deps, ev.product_id)
     const event = await deps.stores.insertPublicationEvent({
       link_id: ev.link_id,

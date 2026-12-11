@@ -12,10 +12,10 @@ const body = z.strictObject({ event_id: id })
  * (signed-in admin user only). Never puts a product online again.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const input = parse(body, req.body, res)
-  if (!input) return
   const actor = await requireUser(req, res)
   if (!actor) return
+  const input = parse(body, req.body, res)
+  if (!input) return
   try {
     res.status(201).json(await rollback(launchDeps(req), input, actor))
   } catch (e) {

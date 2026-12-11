@@ -26,9 +26,9 @@ const body = z
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.params.id ?? ""
   if (!ROUTE_ID.test(sid)) return notFound(res, "store")
+  if (!(await requireUser(req, res))) return
   const input = parse(body, req.body, res)
   if (!input) return
-  if (!(await requireUser(req, res))) return
   const auth = (
     req as MedusaRequest & {
       auth_context?: { actor_id?: string; actor_type?: string }
@@ -36,7 +36,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   ).auth_context
   try {
     const setup = storeSetup(req.scope)
-    let store = null
+    let store: Awaited<ReturnType<typeof setup.setPublicationEnabled>> | null =
+      null
     if (input.publication_enabled !== undefined)
       store = await setup.setPublicationEnabled(
         sid,

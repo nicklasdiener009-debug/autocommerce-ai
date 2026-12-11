@@ -24,6 +24,7 @@ import type { LaunchDeps } from "../../src/lib/launch/publish/ports"
 import {
   publicationLockKey,
   publish,
+  unpublish,
 } from "../../src/lib/launch/publish/publish"
 import { medusaLock } from "../../src/lib/supplier/orchestrator/lock"
 import { recoverPublications } from "../../src/lib/launch/publish/recovery"
@@ -852,6 +853,75 @@ medusaIntegrationTestRunner({
       expect((await publishVia(a.pkg.id, fresh)).status).toBe(201)
     })
 
+    it("never puts a product back online when an unpublish fails, and repairs a missed lifecycle move", async () => {
+      await validate(storeA)
+      const a = await launch(storeA)
+      const real = containerLaunchDeps(container)
+      const later = (): LaunchDeps => ({
+        ...containerLaunchDeps(container),
+        now: () => new Date(Date.now() + 6 * 60 * 1000),
+      })
+      const actor = { actor_type: "admin" as const, actor_id: userId }
+
+      // The 6 → 7 move fails once after the publication was applied.
+      let refusals = 0
+      const flaky: LaunchDeps = {
+        ...real,
+        // A service instance keeps its methods on the prototype.
+        lifecycle: Object.assign(Object.create(real.lifecycle), {
+          recordTransition: async (input: any) => {
+            if (refusals++ === 0) throw new Error("database busy")
+            return real.lifecycle.recordTransition(input)
+          },
+        }),
+      }
+      const pa = await publish(
+        flaky,
+        { package_id: a.pkg.id, approval_id: a.publication },
+        actor
+      )
+      expect(pa.event.status).toBe("applied")
+      expect(pa.transition).toBeNull()
+      expect(await state()).toBe(6)
+      expect(await recoverPublications(real)).toMatchObject({ checked: 0 })
+      expect(await state()).toBe(7)
+
+      // Medusa refuses the status step of the unpublish once.
+      let failures = 0
+      const failing: LaunchDeps = {
+        ...real,
+        catalogue: {
+          ...real.catalogue,
+          setStatus: async (id, status) => {
+            if (failures++ === 0) throw new Error("medusa unavailable")
+            return real.catalogue.setStatus(id, status)
+          },
+        },
+      }
+      await expect(
+        unpublish(
+          failing,
+          { link_id: good.link_id, store_id: storeA.id },
+          actor
+        )
+      ).rejects.toMatchObject({ code: "publication_incomplete", status: 409 })
+      // Still unlinked: never linked again without an approval.
+      expect((await product()).channels).toEqual([])
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+      const [pending] = (
+        await real.stores.listPublicationEvents({ status: "pending" })
+      ).events
+      expect(pending).toMatchObject({ kind: "unpublish", store_id: storeA.id })
+
+      // The recovery job finishes it forward.
+      expect(await recoverPublications(later())).toMatchObject({
+        checked: 1,
+        applied: 1,
+      })
+      expect(await product()).toEqual({ status: "draft", channels: [] })
+      expect(await state()).toBe(6)
+    })
+
     it("finishes or undoes a publication that stopped after any step (recovery job)", async () => {
       await validate(storeA)
       const a = await launch(storeA)
@@ -984,8 +1054,7 @@ medusaIntegrationTestRunner({
         approval = await approve(a.pkg.id, "publication")
       }
 
-      // Stopped before consumption: nothing changed, the event fails and the
-      // approval is never used.
+      // Stopped before consumption: nothing changed and the event fails.
       const crashBefore = dying(1)
       const beforeConsume: LaunchDeps = {
         ...crashBefore,
@@ -1015,6 +1084,12 @@ medusaIntegrationTestRunner({
       })
       expect((await lifecycle().getApproval(approval)).consumed_at).toBeNull()
       expect(await product()).toMatchObject({ status: "draft", channels: [] })
+      // Unconsumed, but bound to the failed event: it cannot be used again.
+      const reused = await publishVia(a.pkg.id, approval)
+      expect([reused.status, reused.data.code]).toEqual([
+        409,
+        "approval_already_used",
+      ])
 
       // Stopped after linking, and the store switch went off meanwhile: undone.
       await expect(
