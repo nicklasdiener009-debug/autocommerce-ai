@@ -214,7 +214,12 @@ const cases: Case[] = [
           id: "variant_2",
           sku: "SYN-2",
           manage_inventory: true,
+          allow_backorder: false,
           options: { Farbe: "Rot" },
+          shown_options: {
+            "de-DE": { Farbe: "Rot" },
+            "nl-NL": { Kleur: "Rood" },
+          },
         },
       ],
     },
@@ -389,6 +394,10 @@ const cases: Case[] = [
           id: "v2",
           sku: "B-2",
           options: { Farbe: "Rot" },
+          shown_options: {
+            "de-DE": { Farbe: "Rot" },
+            "nl-NL": { Farbe: "Rot" },
+          },
         },
       ],
     },
@@ -620,6 +629,78 @@ const cases: Case[] = [
     "inventory.managed",
     { variants: [{ ...v0().variants[0], manage_inventory: false }] },
     "failed",
+  ],
+  [
+    "backorders allowed",
+    "inventory.managed",
+    { variants: [{ ...v0().variants[0], allow_backorder: true }] },
+    "failed",
+  ],
+  [
+    "same Dutch option text for two variants",
+    "content.variant_options",
+    {
+      variants: [
+        v0().variants[0],
+        {
+          ...v0().variants[0],
+          id: "variant_2",
+          options: { Farbe: "Weiß" },
+          shown_options: {
+            "de-DE": { Farbe: "Weiß" },
+            "nl-NL": { Kleur: "Blauw" },
+          },
+        },
+      ],
+    },
+    "failed",
+  ],
+  [
+    "different option text in both languages",
+    "content.variant_options",
+    {
+      variants: [
+        v0().variants[0],
+        {
+          ...v0().variants[0],
+          id: "variant_2",
+          options: { Farbe: "Weiß" },
+          shown_options: {
+            "de-DE": { Farbe: "Weiß" },
+            "nl-NL": { Kleur: "Wit" },
+          },
+        },
+      ],
+    },
+    "passed",
+  ],
+  [
+    "untranslated subtitle",
+    "content.locales_complete",
+    { untranslated: [{ locale: "nl-NL", field: "subtitle" }] },
+    "blocked",
+  ],
+  [
+    "untranslated option title next to an untranslated value",
+    "content.locales_complete",
+    {
+      untranslated: [
+        { locale: "nl-NL", field: "option.opt_1.value.1" },
+        { locale: "nl-NL", field: "option.opt_1.title" },
+      ],
+    },
+    "blocked",
+  ],
+  [
+    "untranslated option value and variant title",
+    "content.locales_complete",
+    {
+      untranslated: [
+        { locale: "nl-NL", field: "option.opt_1.value.1" },
+        { locale: "nl-NL", field: "variant.variant_1.title" },
+      ],
+    },
+    "passed_with_warnings",
   ],
   [
     "no variants for inventory",

@@ -1,4 +1,4 @@
-import { LOCALES, type Locale } from "../types"
+import { LOCALES, type Locale, type VariantInput } from "../types"
 import { screenClaims } from "./claims"
 import {
   blocked,
@@ -39,16 +39,51 @@ export const contentLocalesComplete: Rule = (i) => {
     return blocked("No stored content for a locale.", {
       missing_rows: missingRows,
     })
+  const untranslated = sorted(
+    i.untranslated.map((u) => `${u.locale}.${u.field}`)
+  )
+  if (i.untranslated.some((u) => !MAY_STAY_UNTRANSLATED.test(u.field)))
+    return blocked("A customer would read a text in another language.", {
+      untranslated,
+    })
+  // "XL" or "Beige" is the same word in both languages; a person decides.
+  if (untranslated.length > 0)
+    return outcome(
+      "passed_with_warnings",
+      "verified",
+      "An option value or variant title has no translation.",
+      { untranslated }
+    )
   return outcome(
     "passed",
     "verified",
-    "de-DE and nl-NL title and description present."
+    "Every text a customer sees is present in de-DE and nl-NL."
   )
 }
+
+/** Option values and variant titles: often sizes, codes or shared words. */
+const MAY_STAY_UNTRANSLATED = /^(?:option\..+\.value\..+|variant\..+\.title)$/
 
 /** Option text as a shopper sees it, for comparing. */
 const normKey = (s: string) =>
   stripInvisible(s).normalize("NFC").trim().toLowerCase()
+
+/** IDs of variants that share their whole option combination with another. */
+function sameCombination(
+  variants: readonly VariantInput[],
+  optionsOf: (v: VariantInput) => Record<string, string>
+): string[] {
+  const combos = new Map<string, string[]>()
+  for (const v of variants) {
+    const key = JSON.stringify(
+      Object.entries(optionsOf(v))
+        .map(([k, val]) => [normKey(k), normKey(val ?? "")])
+        .sort(([a], [b]) => cmp(a, b))
+    )
+    combos.set(key, [...(combos.get(key) ?? []), v.id])
+  }
+  return [...combos.values()].filter((l) => l.length > 1).flat()
+}
 
 export const contentVariantOptions: Rule = (i) => {
   if (i.variants.length === 0) return blocked("No variants to check.")
@@ -66,18 +101,16 @@ export const contentVariantOptions: Rule = (i) => {
   const blank = withOptions
     .filter((v) => Object.entries(v.options).flat().some(isBlank))
     .map((v) => v.id)
-  const combos = new Map<string, string[]>()
-  for (const v of withOptions) {
-    const key = JSON.stringify(
-      Object.entries(v.options)
-        .map(([k, val]) => [normKey(k), normKey(val ?? "")])
-        .sort(([a], [b]) => cmp(a, b))
-    )
-    combos.set(key, [...(combos.get(key) ?? []), v.id])
-  }
-  const duplicates = sorted(
-    [...combos.values()].filter((l) => l.length > 1).flat()
-  )
+  // Also per locale: the shop selects a variant by the text it shows, so two
+  // variants that read the same in one language cannot both be bought.
+  const duplicates = sorted([
+    ...new Set([
+      ...sameCombination(withOptions, (v) => v.options),
+      ...LOCALES.flatMap((l) =>
+        sameCombination(withOptions, (v) => v.shown_options[l])
+      ),
+    ]),
+  ])
   if (!sameTitles || blank.length > 0 || duplicates.length > 0)
     return outcome(
       "failed",

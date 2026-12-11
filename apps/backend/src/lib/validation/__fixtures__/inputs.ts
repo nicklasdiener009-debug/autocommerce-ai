@@ -84,7 +84,12 @@ export function validInputs(
         id: "variant_1",
         sku: "SYN-MUG-1",
         manage_inventory: true,
+        allow_backorder: false,
         options: { Farbe: "Blau" },
+        shown_options: {
+          "de-DE": { Farbe: "Blau" },
+          "nl-NL": { Kleur: "Blauw" },
+        },
       },
     ],
     content: {
@@ -103,6 +108,7 @@ export function validInputs(
       { locale: "nl-NL", field: "option.opt_1.title", text: "Kleur" },
       { locale: "nl-NL", field: "option.opt_1.value.1", text: "Wit" },
     ],
+    untranslated: [],
     images: [
       {
         url: "/demo/mug.svg",

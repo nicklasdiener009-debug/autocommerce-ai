@@ -8,15 +8,18 @@ export const inventoryManaged: Rule = (i) => {
   const unmanaged = i.variants
     .filter((v) => !v.manage_inventory)
     .map((v) => v.id)
-  return unmanaged.length > 0
-    ? outcome(
-        "failed",
-        "verified",
-        "A variant does not track stock in Medusa.",
-        {
-          variants: sorted(unmanaged),
-        }
-      )
+  if (unmanaged.length > 0)
+    return outcome(
+      "failed",
+      "verified",
+      "A variant does not track stock in Medusa.",
+      { variants: sorted(unmanaged) }
+    )
+  const backorder = i.variants.filter((v) => v.allow_backorder).map((v) => v.id)
+  return backorder.length > 0
+    ? outcome("failed", "verified", "A variant can be sold beyond its stock.", {
+        variants: sorted(backorder),
+      })
     : outcome("passed", "verified", "Every variant tracks stock in Medusa.")
 }
 

@@ -61,11 +61,16 @@ const variantArb = (
     id: fc.constant(`variant_${n}`),
     sku: fc.constantFrom("SYN-1", "SYN-2", "bad sku", null),
     manage_inventory: fc.boolean(),
+    allow_backorder: fc.boolean(),
     options: fc.constantFrom<Record<string, string>>(
       { Farbe: "Blau" },
       { Farbe: "Rot" },
       { Farbe: " " },
       { Groesse: "L" }
+    ),
+    shown_options: fc.constantFrom(
+      { "de-DE": { Farbe: "Blau" }, "nl-NL": { Kleur: "Blauw" } },
+      { "de-DE": { Farbe: "Rot" }, "nl-NL": { Kleur: "Rood" } }
     ),
   })
 
