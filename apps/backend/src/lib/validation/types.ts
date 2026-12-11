@@ -161,6 +161,11 @@ export type ValidationInputs = {
   }
   supplier_variants: SupplierVariantInput[]
   pending_cost_alert_ids: string[]
+  /**
+   * Automatic promotions that could lower what a customer pays for this
+   * product, now or later (product-lifecycle.md section 7.1).
+   */
+  automatic_promotion_ids: string[]
   /** Hash of the Medusa content, images, options and categories. */
   catalogue_hash: string
   price_hash: string

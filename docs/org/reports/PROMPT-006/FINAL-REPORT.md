@@ -16,7 +16,7 @@ Reviewer: a session that wrote none of the PROMPT-006 code. Inspected at `813354
 | R-1 | A price list for customer groups was left out as "never for a guest". In Medusa 2.23.0 a guest cart carries the customer found by its email, with that customer's groups, in the pricing context (`get-variants-and-items-with-prices`). A live group list could lower a price without blocking the margin check, against section 7.1 ("any other EUR price that could apply to a customer"). A group price *rule* already blocked, so the two cases disagreed. | Medium | Fixed in `6a082e1`: group lists now block while live. Unit test moved from "does not matter" to "leaves out the pair" |
 | R-2 | A run that throws after it started (database or lock error) stays `pending` in the run list. It never becomes the latest finished run, so eligibility and expiry are not affected. | Low | Left as is: finishing it as `blocked` would let a passing infrastructure fault demote a validated product. Worth a cleanup task |
 | R-3 | `MAX_LINE_QUANTITY` (10) is copied in `run/inputs.ts` instead of imported from the store API. The values agree today. | Low | Left; a change to the cart cap must change both |
-| R-4 | Automatic promotions can lower what a customer pays and are not read (known gap, section 7.1 says promotions are not prices). | Medium | Owner decision, see section 6 |
+| R-4 | Automatic promotions can lower what a customer pays and were not read (known gap). | Medium | Fixed under D-031: new mandatory check `commercial.no_promotion` blocks while an automatic promotion could apply (not draft or inactive, campaign not ended, not shipping only, item rules not limited to other products), and those promotions are part of the price hash, so a new one expires a validated product. Unit tests per case; HTTP test: a shipping promotion keeps the product eligible, an order promotion expires it and a new run blocks |
 
 Confirmed without change: one lock per link shared by runs and expiry; inputs read again and the lifecycle state checked again before the 4 → 5 transition; the lifecycle service refuses a transition from a state that moved meanwhile, so a race fails closed; storage refuses a finish after a later run started and a passing run without complete dependencies; cost movement uses truncated basis points and is strictly greater than the stored threshold; price list prices are read from the price table, and a draft or ended list is the only kind that does not block; a list that starts later blocks; the eligibility read never writes; attestations need an existing signed-in user and API keys get 403; the sweep pages through lifecycle events so a deleted link also expires.
 
@@ -48,12 +48,13 @@ Commit `8f4fc1e` adds the missing "Backend module integration tests" step to `e2
 All rows are built and covered by the suites above. V6-15 (feed to state 5) is covered over HTTP, V6-16 (existing payment, order, guest and email tests) by the HTTP suite and the non-Stripe browser tests; the Stripe journeys still need a CI run. V6-17 and V6-18 are this review and this report.
 
 ## 6. Owner decisions still open
-1. **Promotions (R-4).** Recommendation: before PROMPT-007 publishes anything, block validation while an automatic promotion could apply to the product, the same way a price list blocks. Until then a margin can be overstated by any automatic promotion.
-2. Native review of the Dutch and German checkout messages.
-3. `supplier.recent_runs` passes after one to four failed runs in a row; is that acceptable?
+1. Native review of the Dutch and German checkout messages.
+2. `supplier.recent_runs` passes after one to four failed runs in a row; is that acceptable?
 
 ## 7. Risks and rollback
+Promotions that need a code are not checked: the storefront has no code field, but the Store API accepts a known code. Keep codes private until PROMPT-007 decides.
 Few products will pass at first: each needs entered costs, three admin confirmations and, for remote images, a listed host. Keyword claim screening supports the admin's legal check and does not replace it. Rollback: revert the merge commit. The down migration drops the validation tables, so export stored confirmations first.
 
 ## Change log
 - 2026-12-11 CEO (thread 1 session): first version after the independent review, browser tests and fix R-1.
+- 2026-12-11 CEO (thread 1 session): R-4 fixed under D-031 (owner gave the lead permission to decide).
