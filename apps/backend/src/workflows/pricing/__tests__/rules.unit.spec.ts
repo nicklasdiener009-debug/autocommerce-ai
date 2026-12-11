@@ -238,7 +238,7 @@ describe("evaluateAlerts", () => {
 
   it("stale exchange rate", () => {
     const rate = {
-      base: "usd" as const,
+      base: "gbp" as const,
       quote: "eur" as const,
       rate_ppm: 920000,
       source: "simulation",

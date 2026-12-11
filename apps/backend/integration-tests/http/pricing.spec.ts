@@ -393,7 +393,7 @@ medusaIntegrationTestRunner({
         expect((await applyIt(p.id)).status).toBe(200)
         const [after] = await container
           .resolve(Modules.ORDER)
-          .listOrders({ id: order.id }, { relations: ["items"] })
+          .listOrders({ id: (order as any).id }, { relations: ["items"] })
         expect(Number((after as any).items[0].unit_price)).toBe(25)
       })
 
