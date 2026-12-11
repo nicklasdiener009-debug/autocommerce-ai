@@ -103,9 +103,11 @@ medusaIntegrationTestRunner({
       container.resolve(ContainerRegistrationKeys.QUERY) as any
     const pg = () =>
       container.resolve(ContainerRegistrationKeys.PG_CONNECTION) as any
-    const store = (extra: Record<string, string> = {}) => ({
+    /** Each store has its own publishable key with one channel (cart guard, 7.2). */
+    const keys: Record<string, string> = {}
+    const store = (channel: string) => ({
       ...ok,
-      headers: { "x-publishable-api-key": seed.publishable_key, ...extra },
+      headers: { "x-publishable-api-key": keys[channel] },
     })
 
     /** A real order: cart, checkout start, paid at the fixture; webhook `deliveries` times. */
@@ -121,7 +123,7 @@ medusaIntegrationTestRunner({
           sales_channel_id,
           locale: market === "de" ? "de-DE" : "nl-NL",
         },
-        store()
+        store(sales_channel_id)
       )
       expect(created.status).toBe(200)
       const cartId = created.data.cart.id as string
@@ -130,7 +132,7 @@ medusaIntegrationTestRunner({
           await api.post(
             `/store/carts/${cartId}/line-items`,
             { variant_id, quantity: 2 },
-            store()
+            store(sales_channel_id)
           )
         ).status
       ).toBe(200)
@@ -144,27 +146,27 @@ medusaIntegrationTestRunner({
               shipping_address: address,
               billing_address: address,
             },
-            store()
+            store(sales_channel_id)
           )
         ).status
       ).toBe(200)
       const opts = await api.get(
         `/store/shipping-options?cart_id=${cartId}`,
-        store()
+        store(sales_channel_id)
       )
       expect(
         (
           await api.post(
             `/store/carts/${cartId}/shipping-methods`,
             { option_id: opts.data.shipping_options[0].id },
-            store()
+            store(sales_channel_id)
           )
         ).status
       ).toBe(200)
       const start = await api.post(
         `/store/ac/checkout/${cartId}/start`,
         {},
-        store()
+        store(sales_channel_id)
       )
       expect(start.status).toBe(200)
       secret.push(cartId, start.data.order_ref)
@@ -286,12 +288,16 @@ medusaIntegrationTestRunner({
         input: { salesChannelsData: [{ name: "Measurement second store" }] },
       })
       store2 = result[0].id
-      const [pk] = await container
-        .resolve(Modules.API_KEY)
-        .listApiKeys({ token: seed.publishable_key })
-      await linkSalesChannelsToApiKeyWorkflow(container).run({
-        input: { id: pk.id, add: [store2] },
+      keys[seed.sales_channel_id] = seed.publishable_key
+      const pk2 = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "measurement second store",
+        type: "publishable",
+        created_by: user.id,
       })
+      await linkSalesChannelsToApiKeyWorkflow(container).run({
+        input: { id: pk2.id, add: [store2] },
+      })
+      keys[store2] = pk2.token
       await linkSalesChannelsToStockLocationWorkflow(container).run({
         input: { id: seed.stock_location_id, add: [store2] },
       })
