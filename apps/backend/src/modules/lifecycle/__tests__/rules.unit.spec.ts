@@ -170,7 +170,7 @@ describe("checkTransition (product-lifecycle.md 2 and 5.1)", () => {
 
   it("replays the full chain and refuses a skip at the top", () => {
     expect(replay(fullChain)).toBe(MAX_STATE)
-    // From 7, a jump back to 1 is allowed but 7 -> 8 must then wait for 2..7.
+    // After 1..7, a move back to 1 is accepted, but 1 -> 8 is then refused.
     expect(
       replay([
         ...fullChain.slice(0, 7),
