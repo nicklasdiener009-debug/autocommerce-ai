@@ -37,7 +37,9 @@ export type CycleDeps = {
   isPaused(scope: PauseScope): Promise<boolean>
   /** Runs of this agent today before this cycle (6.7 max_runs_per_day). */
   runsToday(agent_id: string): number
-  execute(step: CycleStep): Promise<{ code: string; counts?: Record<string, number> }>
+  execute(
+    step: CycleStep
+  ): Promise<{ code: string; counts?: Record<string, number> }>
 }
 
 /**
@@ -86,7 +88,8 @@ export function cycleLimits(input: {
         ? Math.min(steps as number, CYCLE_LIMITS.max_max_steps)
         : CYCLE_LIMITS.default_max_steps,
     max_runtime_ms:
-      Number.isSafeInteger(runtime) && (runtime as number) >= CYCLE_LIMITS.min_max_runtime_ms
+      Number.isSafeInteger(runtime) &&
+      (runtime as number) >= CYCLE_LIMITS.min_max_runtime_ms
         ? Math.min(runtime as number, CYCLE_LIMITS.max_max_runtime_ms)
         : CYCLE_LIMITS.default_max_runtime_ms,
   }
@@ -111,11 +114,17 @@ export async function runCycleSteps(
     reason: string,
     step: CycleStep
   ): CycleRunResult => {
-    log.push({ step: stepName(step), status: "stopped", code: reason, at: at() })
+    log.push({
+      step: stepName(step),
+      status: "stopped",
+      code: reason,
+      at: at(),
+    })
     return { status, stop_reason: reason, steps_done, log }
   }
   for (const step of plan) {
-    if (steps_done >= limits.max_steps) return stop("limit_reached", "max_steps", step)
+    if (steps_done >= limits.max_steps)
+      return stop("limit_reached", "max_steps", step)
     if (deps.now() - started_at_ms >= limits.max_runtime_ms) {
       return stop("limit_reached", "max_runtime", step)
     }
@@ -125,11 +134,21 @@ export async function runCycleSteps(
     if (step.kind === "agent") {
       const agent = lookupAgent(step.agent_id)
       if (!agent || !agent.enabled) {
-        log.push({ step: stepName(step), status: "skipped", code: "agent_not_enabled", at: at() })
+        log.push({
+          step: stepName(step),
+          status: "skipped",
+          code: "agent_not_enabled",
+          at: at(),
+        })
         continue
       }
       if (deps.runsToday(agent.id) >= agent.max_runs_per_day) {
-        log.push({ step: stepName(step), status: "skipped", code: "daily_run_limit", at: at() })
+        log.push({
+          step: stepName(step),
+          status: "skipped",
+          code: "daily_run_limit",
+          at: at(),
+        })
         continue
       }
     }
@@ -147,7 +166,9 @@ export async function runCycleSteps(
 }
 
 /** Agent runs per agent id in a set of cycle logs (for max_runs_per_day). */
-export function countAgentRuns(logs: readonly (readonly StepLog[])[]): Map<string, number> {
+export function countAgentRuns(
+  logs: readonly (readonly StepLog[])[]
+): Map<string, number> {
   const out = new Map<string, number>()
   for (const log of logs) {
     for (const entry of log) {

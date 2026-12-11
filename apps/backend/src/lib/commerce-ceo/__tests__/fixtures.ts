@@ -10,11 +10,18 @@ export function stateWith(
   over: Partial<Record<StateSource, SourceRead>> = {}
 ): BusinessState {
   return buildState(STORE, NOW, {
-    orders: { ok: true, observed_at: OBSERVED, metrics: { "orders.count_24h": 5, "orders.count_7d": 30 } },
+    orders: {
+      ok: true,
+      observed_at: OBSERVED,
+      metrics: { "orders.count_24h": 5, "orders.count_7d": 30 },
+    },
     supplier_orders: {
       ok: true,
       observed_at: OBSERVED,
-      metrics: { "supplier_orders.attention_count": 0, "supplier_orders.awaiting_approval_count": 0 },
+      metrics: {
+        "supplier_orders.attention_count": 0,
+        "supplier_orders.awaiting_approval_count": 0,
+      },
     },
     exceptions: {
       ok: true,
@@ -24,9 +31,16 @@ export function stateWith(
     ledger: {
       ok: true,
       observed_at: OBSERVED,
-      metrics: { "ledger.estimated_entries_7d": 0, "ledger.pending_entries_7d": 0 },
+      metrics: {
+        "ledger.estimated_entries_7d": 0,
+        "ledger.pending_entries_7d": 0,
+      },
     },
-    support: { ok: true, observed_at: OBSERVED, metrics: { "support.open_cases": 0, "support.escalated_cases": 0 } },
+    support: {
+      ok: true,
+      observed_at: OBSERVED,
+      metrics: { "support.open_cases": 0, "support.escalated_cases": 0 },
+    },
     campaigns: { ok: false, reason: "source_not_installed" },
     ...over,
   })

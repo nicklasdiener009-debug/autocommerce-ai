@@ -6,5 +6,7 @@ import { syncCampaignFlow } from "../../../../../../../workflows/marketing-ops/f
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
-  await run(req, res, { body: emptyBody }, async (ctx) => ({ sync: await syncCampaignFlow(ctx, id) }))
+  await run(req, res, { body: emptyBody }, async (ctx) => ({
+    sync: await syncCampaignFlow(ctx, id),
+  }))
 }

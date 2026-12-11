@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useSyncExternalStore } from "react"
-import { acRequest, acRequestOrThrow, type AcRequest, type AcResult } from "./ac-api"
+import {
+  acRequest,
+  acRequestOrThrow,
+  type AcRequest,
+  type AcResult,
+} from "./ac-api"
 import { checkCapability, probeRequest, type Wave2Area } from "./ac-capability"
 import { queryKey } from "./ac-requests"
 import { readStoredScope, writeStoredScope } from "./ac-scope"
@@ -12,7 +17,10 @@ import { readStoredScope, writeStoredScope } from "./ac-scope"
  * re-reads the backend instead of guessing the new state.
  */
 
-export function useAcQuery<T>(req: AcRequest | null, opts: { refetchMs?: number } = {}) {
+export function useAcQuery<T>(
+  req: AcRequest | null,
+  opts: { refetchMs?: number } = {}
+) {
   return useQuery<T, Error>({
     queryKey: req ? queryKey(req) : ["ac", "disabled"],
     queryFn: () => acRequestOrThrow<T>(req as AcRequest),
@@ -47,7 +55,7 @@ let memoryScope: string | null = null
 
 function currentScope(): string | null {
   const storage = safeStorage()
-  return storage ? readStoredScope(storage) ?? memoryScope : memoryScope
+  return storage ? (readStoredScope(storage) ?? memoryScope) : memoryScope
 }
 
 function subscribeScope(cb: () => void): () => void {

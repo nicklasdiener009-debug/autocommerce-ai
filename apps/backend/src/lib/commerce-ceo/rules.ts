@@ -28,7 +28,11 @@ export const AGENT_METRICS: Readonly<Record<string, readonly MetricKey[]>> =
       "ledger.estimated_entries_7d",
     ],
     support_triage: ["support.open_cases", "support.escalated_cases"],
-    ceo_planner: ["orders.count_24h", "orders.count_7d", "exceptions.open_count"],
+    ceo_planner: [
+      "orders.count_24h",
+      "orders.count_7d",
+      "exceptions.open_count",
+    ],
   })
 
 export type Evidence = {
@@ -43,7 +47,11 @@ export type Evidence = {
 export type Alternative = { option: string; summary_code: string }
 
 export type Recommendation =
-  | { kind: "review"; escalation: AgentDefinition["escalation"]; note_code: string }
+  | {
+      kind: "review"
+      escalation: AgentDefinition["escalation"]
+      note_code: string
+    }
   | {
       kind: "action"
       action: string
@@ -163,7 +171,10 @@ export function runAgentRules(
       alternatives: [
         { option: "no_action", summary_code: "metric_stays_off_target" },
         recommendation.kind === "action"
-          ? { option: recommendation.action, summary_code: recommendation.reason_code }
+          ? {
+              option: recommendation.action,
+              summary_code: recommendation.reason_code,
+            }
           : { option: "review", summary_code: recommendation.note_code },
       ],
       recommendation,

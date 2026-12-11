@@ -35,14 +35,22 @@ export const claimCycleStep = createStep(
     const claimed = await claimCycle(resolveDeps(container), rest, actor)
     return new StepResponse<Claimed, { id: string; store_id: string } | null>(
       claimed,
-      claimed.created ? { id: claimed.cycle.id, store_id: claimed.cycle.store_id } : null
+      claimed.created
+        ? { id: claimed.cycle.id, store_id: claimed.cycle.store_id }
+        : null
     )
   },
   async (ref, { container }) => {
     if (!ref) return
     const deps = resolveDeps(container)
-    const dead = await deps.ceo.deadLetterCycle(ref.id, ref.store_id, "workflow_failed", [])
-    if (dead.status === "dead_lettered" && !dead.exception_id) await openDeadLetter(deps, dead)
+    const dead = await deps.ceo.deadLetterCycle(
+      ref.id,
+      ref.store_id,
+      "workflow_failed",
+      []
+    )
+    if (dead.status === "dead_lettered" && !dead.exception_id)
+      await openDeadLetter(deps, dead)
   }
 )
 

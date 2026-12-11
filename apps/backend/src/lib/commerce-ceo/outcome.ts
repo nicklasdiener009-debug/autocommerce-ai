@@ -30,11 +30,17 @@ type DecisionForOutcome = {
 
 function impactOf(
   v: unknown
-): { metric: MetricKey; baseline: number; target: number; direction: string } | null {
+): {
+  metric: MetricKey
+  baseline: number
+  target: number
+  direction: string
+} | null {
   const e = v as Record<string, unknown> | null
   if (!e || typeof e !== "object") return null
   if (!isMetricKey(e.metric)) return null
-  if (!Number.isSafeInteger(e.baseline) || !Number.isSafeInteger(e.target)) return null
+  if (!Number.isSafeInteger(e.baseline) || !Number.isSafeInteger(e.target))
+    return null
   if (e.direction !== "decrease" && e.direction !== "increase") return null
   return {
     metric: e.metric,
@@ -89,7 +95,12 @@ export function evaluateOutcome(
 export function suggestRuleChange(
   rule_id: string,
   recentNewestFirst: readonly { outcome_met: boolean | null }[]
-): { rule_id: string; change: "review_rule"; reason_code: string; evidence_count: number } | null {
+): {
+  rule_id: string
+  change: "review_rule"
+  reason_code: string
+  evidence_count: number
+} | null {
   const known = recentNewestFirst.filter((r) => r.outcome_met !== null)
   const streak = known.slice(0, UNMET_STREAK_FOR_PROPOSAL)
   if (

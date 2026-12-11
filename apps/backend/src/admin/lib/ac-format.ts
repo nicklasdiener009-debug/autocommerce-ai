@@ -25,10 +25,16 @@ export function isSimulated(record: unknown): boolean {
 }
 
 /** The label a record states itself, or the given default (live reads are `actual`). */
-export function labelOf(record: unknown, fallback: EvidenceLabel = "actual"): EvidenceLabel {
+export function labelOf(
+  record: unknown,
+  fallback: EvidenceLabel = "actual"
+): EvidenceLabel {
   if (isSimulated(record)) return "simulated"
   const own = (record as { label?: unknown } | null)?.label
-  if (typeof own === "string" && (EVIDENCE_LABELS as readonly string[]).includes(own)) {
+  if (
+    typeof own === "string" &&
+    (EVIDENCE_LABELS as readonly string[]).includes(own)
+  ) {
     return own as EvidenceLabel
   }
   return fallback
@@ -44,8 +50,10 @@ export function currencyExponent(currency: string): number {
   let exp = 2
   try {
     exp =
-      new Intl.NumberFormat("en", { style: "currency", currency: c }).resolvedOptions()
-        .maximumFractionDigits ?? 2
+      new Intl.NumberFormat("en", {
+        style: "currency",
+        currency: c,
+      }).resolvedOptions().maximumFractionDigits ?? 2
   } catch {
     exp = 2
   }
@@ -58,7 +66,8 @@ export function currencyExponent(currency: string): number {
  * (contract 1.4): 12345 eur → "123.45", -5 eur → "-0.05".
  */
 export function minorToDecimal(amountMinor: number, currency: string): string {
-  if (!Number.isSafeInteger(amountMinor)) throw new Error("amount_minor must be a safe integer")
+  if (!Number.isSafeInteger(amountMinor))
+    throw new Error("amount_minor must be a safe integer")
   const exp = currencyExponent(currency)
   const neg = amountMinor < 0
   const digits = String(Math.abs(amountMinor))
@@ -76,7 +85,8 @@ export function formatMinor(
   locale = "en"
 ): string {
   if (amountMinor === null || amountMinor === undefined || !currency) return "—"
-  if (!Number.isSafeInteger(amountMinor) || !/^[a-z]{3}$/i.test(currency)) return "—"
+  if (!Number.isSafeInteger(amountMinor) || !/^[a-z]{3}$/i.test(currency))
+    return "—"
   const decimal = minorToDecimal(amountMinor, currency)
   try {
     const fmt = new Intl.NumberFormat(locale, {
@@ -100,10 +110,20 @@ export function bpToPercent(bp: number): string {
 export type Freshness = { seconds: number; stale: boolean }
 
 /** How old a read is; older than `staleAfterS` (default 300 s) is stale. */
-export function freshness(fetchedAt: number | string | Date, now: number | Date = Date.now(), staleAfterS = 300): Freshness {
-  const t = fetchedAt instanceof Date ? fetchedAt.getTime() : typeof fetchedAt === "string" ? Date.parse(fetchedAt) : fetchedAt
+export function freshness(
+  fetchedAt: number | string | Date,
+  now: number | Date = Date.now(),
+  staleAfterS = 300
+): Freshness {
+  const t =
+    fetchedAt instanceof Date
+      ? fetchedAt.getTime()
+      : typeof fetchedAt === "string"
+        ? Date.parse(fetchedAt)
+        : fetchedAt
   const n = now instanceof Date ? now.getTime() : now
-  if (!Number.isFinite(t) || t <= 0) return { seconds: Number.POSITIVE_INFINITY, stale: true }
+  if (!Number.isFinite(t) || t <= 0)
+    return { seconds: Number.POSITIVE_INFINITY, stale: true }
   const seconds = Math.max(0, Math.floor((n - t) / 1000))
   return { seconds, stale: seconds > staleAfterS }
 }
@@ -113,7 +133,10 @@ export function formatDateTime(v: unknown, locale = "en"): string {
   if (typeof v !== "string" && !(v instanceof Date)) return "—"
   const d = v instanceof Date ? v : new Date(v)
   if (Number.isNaN(d.getTime())) return "—"
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(d)
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(d)
 }
 
 /**
@@ -127,7 +150,8 @@ export function describeRequest(req: AcRequest): string {
   }
   const q = qs.toString()
   const lines = [`${req.method} ${req.path}${q ? `?${q}` : ""}`]
-  for (const [k, v] of Object.entries(req.headers ?? {})) lines.push(`${k}: ${v}`)
+  for (const [k, v] of Object.entries(req.headers ?? {}))
+    lines.push(`${k}: ${v}`)
   if (req.method === "POST") lines.push(JSON.stringify(req.body ?? {}, null, 2))
   return lines.join("\n")
 }

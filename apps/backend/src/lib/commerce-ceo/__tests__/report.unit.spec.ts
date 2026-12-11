@@ -1,4 +1,9 @@
-import { REPORT_MAX_ITEMS, buildReport, periodFor, previousPeriod } from "../report"
+import {
+  REPORT_MAX_ITEMS,
+  buildReport,
+  periodFor,
+  previousPeriod,
+} from "../report"
 import { RULES_VERSION } from "../rules"
 import { NOW, STORE, stateWith } from "./fixtures"
 
@@ -13,9 +18,15 @@ describe("reports (6.8)", () => {
       start: new Date("2026-12-07T00:00:00.000Z"),
       end: new Date("2026-12-14T00:00:00.000Z"),
     })
-    expect(periodFor("weekly", new Date("2026-12-13T23:59:59Z")).start.toISOString()).toBe("2026-12-07T00:00:00.000Z")
-    expect(previousPeriod("daily", NOW).start.toISOString()).toBe("2026-12-10T00:00:00.000Z")
-    expect(previousPeriod("weekly", NOW).start.toISOString()).toBe("2026-11-30T00:00:00.000Z")
+    expect(
+      periodFor("weekly", new Date("2026-12-13T23:59:59Z")).start.toISOString()
+    ).toBe("2026-12-07T00:00:00.000Z")
+    expect(previousPeriod("daily", NOW).start.toISOString()).toBe(
+      "2026-12-10T00:00:00.000Z"
+    )
+    expect(previousPeriod("weekly", NOW).start.toISOString()).toBe(
+      "2026-11-30T00:00:00.000Z"
+    )
   })
 
   it("labels every value: actual state, estimated impacts, actual, pending or unknown outcomes", () => {
@@ -25,7 +36,13 @@ describe("reports (6.8)", () => {
       trigger: "objective_miss:support.open_cases",
       objective_version: "default-v1",
       execution_status: "recorded",
-      expected_impact: { label: "estimated", metric: "support.open_cases", direction: "decrease", target: 25, baseline: 40 },
+      expected_impact: {
+        label: "estimated",
+        metric: "support.open_cases",
+        direction: "decrease",
+        target: 25,
+        baseline: 40,
+      },
       outcome,
       created_at: NOW,
     })
@@ -37,7 +54,12 @@ describe("reports (6.8)", () => {
       state: stateWith(),
       decisions: [
         decision("d1", null),
-        decision("d2", { label: "actual", observed: 10, met: true, observed_at: "x" }),
+        decision("d2", {
+          label: "actual",
+          observed: 10,
+          met: true,
+          observed_at: "x",
+        }),
         decision("d3", { label: "unknown", reason: "source_timeout" }),
         decision("d4", { label: "unknown" }),
       ],
@@ -49,17 +71,39 @@ describe("reports (6.8)", () => {
       proposals_pending: 1,
     })
     expect(body.rules_version).toBe(RULES_VERSION)
-    expect(body.state.sources.find((s) => s.source === "campaigns")).toMatchObject({ status: "unavailable", label: "unknown", reason: "source_not_installed" })
-    expect(body.state.sources.find((s) => s.source === "orders")).not.toHaveProperty("reason")
-    expect(body.actual_vs_estimated.map((r) => [r.estimated.label, r.actual.label])).toEqual([
+    expect(
+      body.state.sources.find((s) => s.source === "campaigns")
+    ).toMatchObject({
+      status: "unavailable",
+      label: "unknown",
+      reason: "source_not_installed",
+    })
+    expect(
+      body.state.sources.find((s) => s.source === "orders")
+    ).not.toHaveProperty("reason")
+    expect(
+      body.actual_vs_estimated.map((r) => [r.estimated.label, r.actual.label])
+    ).toEqual([
       ["estimated", "pending"],
       ["estimated", "actual"],
       ["estimated", "unknown"],
       ["estimated", "unknown"],
     ])
-    expect(body.actual_vs_estimated[3].actual).toEqual({ label: "unknown", reason: "unknown" })
-    expect(body.decisions).toMatchObject({ total: 4, listed: 4, truncated: false, by_agent: { support_triage: 4 } })
-    expect(body.cycles).toEqual({ total: 2, by_status: { completed: 1, paused: 1 }, by_kind: { manual: 1, scheduled: 1 } })
+    expect(body.actual_vs_estimated[3].actual).toEqual({
+      label: "unknown",
+      reason: "unknown",
+    })
+    expect(body.decisions).toMatchObject({
+      total: 4,
+      listed: 4,
+      truncated: false,
+      by_agent: { support_triage: 4 },
+    })
+    expect(body.cycles).toEqual({
+      total: 2,
+      by_status: { completed: 1, paused: 1 },
+      by_kind: { manual: 1, scheduled: 1 },
+    })
     expect(body.learning).toEqual({ proposals_pending: 1 })
   })
 
@@ -85,6 +129,10 @@ describe("reports (6.8)", () => {
       cycles: [],
       proposals_pending: 0,
     })
-    expect(body.decisions).toMatchObject({ total: 80, listed: REPORT_MAX_ITEMS, truncated: true })
+    expect(body.decisions).toMatchObject({
+      total: 80,
+      listed: REPORT_MAX_ITEMS,
+      truncated: true,
+    })
   })
 })

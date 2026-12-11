@@ -17,10 +17,18 @@ type Container = { resolve: (key: string) => unknown }
 
 export const SCHEDULE_ENV = "COMMERCE_CEO_SCHEDULE"
 export const CYCLE_SLOT_MS = 30 * 60 * 1000
-export const CYCLE_JOB_ACTOR: GovernanceActor = { type: "system", id: "commerce-ceo-cycle-job" }
-export const REPORT_JOB_ACTOR: GovernanceActor = { type: "system", id: "commerce-ceo-report-job" }
+export const CYCLE_JOB_ACTOR: GovernanceActor = {
+  type: "system",
+  id: "commerce-ceo-cycle-job",
+}
+export const REPORT_JOB_ACTOR: GovernanceActor = {
+  type: "system",
+  id: "commerce-ceo-report-job",
+}
 
-export function scheduleEnabled(env: Record<string, string | undefined> = process.env): boolean {
+export function scheduleEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
   return env[SCHEDULE_ENV] === "on"
 }
 
@@ -28,7 +36,8 @@ export type ScheduleSummary = { stores: number; ok: number; failed: string[] }
 
 function errorName(e: unknown): string {
   const code = (e as { code?: unknown })?.code
-  if (typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)) return code
+  if (typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code))
+    return code
   return e instanceof Error ? e.name : "unknown"
 }
 
@@ -43,9 +52,14 @@ async function stores(container: Container): Promise<string[]> {
 }
 
 /** One scheduled cycle per store and 30-minute slot (the slot is the idempotency key). */
-export async function runScheduledCycles(container: Container, now: Date): Promise<ScheduleSummary> {
+export async function runScheduledCycles(
+  container: Container,
+  now: Date
+): Promise<ScheduleSummary> {
   const list = await stores(container)
-  const slot = new Date(Math.floor(now.getTime() / CYCLE_SLOT_MS) * CYCLE_SLOT_MS).toISOString()
+  const slot = new Date(
+    Math.floor(now.getTime() / CYCLE_SLOT_MS) * CYCLE_SLOT_MS
+  ).toISOString()
   const out: ScheduleSummary = { stores: list.length, ok: 0, failed: [] }
   for (const store_id of list) {
     try {
@@ -63,9 +77,15 @@ export async function runScheduledCycles(container: Container, now: Date): Promi
 }
 
 /** The previous day's report for every store, and on Mondays the previous week's. */
-export async function runScheduledReports(container: Container, now: Date): Promise<ScheduleSummary> {
+export async function runScheduledReports(
+  container: Container,
+  now: Date
+): Promise<ScheduleSummary> {
   const list = await stores(container)
-  const kinds = now.getUTCDay() === 1 ? (["daily", "weekly"] as const) : (["daily"] as const)
+  const kinds =
+    now.getUTCDay() === 1
+      ? (["daily", "weekly"] as const)
+      : (["daily"] as const)
   const out: ScheduleSummary = { stores: list.length, ok: 0, failed: [] }
   for (const store_id of list) {
     for (const kind of kinds) {
@@ -73,7 +93,12 @@ export async function runScheduledReports(container: Container, now: Date): Prom
       try {
         await generateReport(
           container,
-          { store_id, kind, period, idempotency_key: `job:${kind}:${period.start.toISOString()}` },
+          {
+            store_id,
+            kind,
+            period,
+            idempotency_key: `job:${kind}:${period.start.toISOString()}`,
+          },
           REPORT_JOB_ACTOR,
           now
         )

@@ -6,7 +6,12 @@ import { experimentFlow } from "../../../../../../../workflows/marketing-ops/flo
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
-  await run(req, res, { body: experimentBody, status: 201 }, async (ctx, body) => ({
-    proposal: await experimentFlow(ctx, id, body),
-  }))
+  await run(
+    req,
+    res,
+    { body: experimentBody, status: 201 },
+    async (ctx, body) => ({
+      proposal: await experimentFlow(ctx, id, body),
+    })
+  )
 }

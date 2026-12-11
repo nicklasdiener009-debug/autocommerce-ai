@@ -95,9 +95,4 @@ export type CreativeStatus = (typeof CREATIVE_STATUSES)[number]
 
 /** Value labels (contract 2.5). */
 export type ValueLabel =
-  | "actual"
-  | "estimated"
-  | "pending"
-  | "incomplete"
-  | "simulated"
-  | "unknown"
+  "actual" | "estimated" | "pending" | "incomplete" | "simulated" | "unknown"

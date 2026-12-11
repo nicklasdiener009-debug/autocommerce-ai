@@ -25,7 +25,11 @@ export const SUPPLIER_ATTENTION_STATES = [
   "blocked_by_policy",
   "rejected",
 ] as const
-export const OPEN_EXCEPTION_STATES = ["open", "in_progress", "waiting_approval"] as const
+export const OPEN_EXCEPTION_STATES = [
+  "open",
+  "in_progress",
+  "waiting_approval",
+] as const
 export const OPEN_CASE_STATES = [
   "new",
   "open",
@@ -63,7 +67,8 @@ type ListWithCount = (...args: any[]) => Promise<{ count: number }>
 async function total(fn: ListWithCount, ...args: unknown[]): Promise<number> {
   const r = await fn(...args)
   const n = Number(r?.count)
-  if (!Number.isSafeInteger(n) || n < 0) throw Object.assign(new TypeError("bad count"), { reason: "source_error" })
+  if (!Number.isSafeInteger(n) || n < 0)
+    throw Object.assign(new TypeError("bad count"), { reason: "source_error" })
   return n
 }
 
@@ -76,10 +81,17 @@ async function sumOver<T extends string>(
   return n
 }
 
-export type SourceReader = (container: Container, store_id: string, now: Date) => Promise<Counts>
+export type SourceReader = (
+  container: Container,
+  store_id: string,
+  now: Date
+) => Promise<Counts>
 
 /** store_id → the store's sales channel (2.3; a sales channel id stands in until store_profile). */
-async function salesChannelOf(container: Container, store_id: string): Promise<string> {
+async function salesChannelOf(
+  container: Container,
+  store_id: string
+): Promise<string> {
   try {
     const launch = container.resolve("store_launch") as {
       getStore(id: string): Promise<{ sales_channel_id: string }>
@@ -88,7 +100,9 @@ async function salesChannelOf(container: Container, store_id: string): Promise<s
     return store.sales_channel_id
   } catch {
     if (store_id.startsWith("sc_")) return store_id
-    throw Object.assign(new Error("store not resolved"), { reason: "store_not_resolved" })
+    throw Object.assign(new Error("store not resolved"), {
+      reason: "store_not_resolved",
+    })
   }
 }
 
@@ -97,19 +111,31 @@ async function salesChannelOf(container: Container, store_id: string): Promise<s
  * transition a sales channel (2.3). Unknown stores answer 404 and never
  * join the scheduled jobs (review M1).
  */
-export async function storeExists(container: Container, store_id: string): Promise<boolean> {
-  if (typeof store_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(store_id)) return false
+export async function storeExists(
+  container: Container,
+  store_id: string
+): Promise<boolean> {
+  if (typeof store_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(store_id))
+    return false
   try {
-    const launch = container.resolve("store_launch") as { getStore(id: string): Promise<unknown> }
+    const launch = container.resolve("store_launch") as {
+      getStore(id: string): Promise<unknown>
+    }
     if (await launch.getStore(store_id)) return true
   } catch {
     // not a store_profile id (or the module is absent): try the sales channel
   }
   try {
     const channels = container.resolve(Modules.SALES_CHANNEL) as {
-      listSalesChannels(f: { id: string }, c: { take: number; select: string[] }): Promise<unknown[]>
+      listSalesChannels(
+        f: { id: string },
+        c: { take: number; select: string[] }
+      ): Promise<unknown[]>
     }
-    const found = await channels.listSalesChannels({ id: store_id }, { take: 1, select: ["id"] })
+    const found = await channels.listSalesChannels(
+      { id: store_id },
+      { take: 1, select: ["id"] }
+    )
     return found.length > 0
   } catch {
     return false
@@ -119,10 +145,9 @@ export async function storeExists(container: Container, store_id: string): Promi
 export const READERS: Record<StateSource, SourceReader | null> = {
   async orders(container, store_id, now) {
     const sales_channel_id = await salesChannelOf(container, store_id)
-    const orders = service<{ listAndCountOrders: (...a: any[]) => Promise<[unknown[], number]> }>(
-      container,
-      Modules.ORDER
-    )
+    const orders = service<{
+      listAndCountOrders: (...a: any[]) => Promise<[unknown[], number]>
+    }>(container, Modules.ORDER)
     const count = async (since: Date) => {
       // Draft, cancelled and archived orders are not sales (review L6).
       const [, n] = await orders.listAndCountOrders(
@@ -142,28 +167,44 @@ export const READERS: Record<StateSource, SourceReader | null> = {
     }
   },
   async supplier_orders(container, store_id) {
-    const so = service<{ listScoped: ListWithCount }>(container, "supplier_order")
+    const so = service<{ listScoped: ListWithCount }>(
+      container,
+      "supplier_order"
+    )
     const by = (status: string) =>
       total(so.listScoped.bind(so), { store_id, status }, { limit: 1 })
     return {
-      "supplier_orders.attention_count": await sumOver(SUPPLIER_ATTENTION_STATES, by),
+      "supplier_orders.attention_count": await sumOver(
+        SUPPLIER_ATTENTION_STATES,
+        by
+      ),
       "supplier_orders.awaiting_approval_count": await by("awaiting_approval"),
     }
   },
   async exceptions(container, store_id) {
     const ex = service<{ list: ListWithCount }>(container, "ops_exception")
     const by = (status: string, severity?: string) =>
-      total(ex.list.bind(ex), { store_id, status, ...(severity ? { severity } : {}), limit: 1 })
+      total(ex.list.bind(ex), {
+        store_id,
+        status,
+        ...(severity ? { severity } : {}),
+        limit: 1,
+      })
     return {
-      "exceptions.open_count": await sumOver(OPEN_EXCEPTION_STATES, (s) => by(s)),
-      "exceptions.high_open_count": await sumOver(OPEN_EXCEPTION_STATES, async (s) =>
-        (await by(s, "high")) + (await by(s, "critical"))
+      "exceptions.open_count": await sumOver(OPEN_EXCEPTION_STATES, (s) =>
+        by(s)
+      ),
+      "exceptions.high_open_count": await sumOver(
+        OPEN_EXCEPTION_STATES,
+        async (s) => (await by(s, "high")) + (await by(s, "critical"))
       ),
     }
   },
   async ledger(container, store_id, now) {
     const ledger = service<{
-      listEntries: (f: Record<string, unknown>) => Promise<{ entries: LedgerRow[]; count: number }>
+      listEntries: (
+        f: Record<string, unknown>
+      ) => Promise<{ entries: LedgerRow[]; count: number }>
     }>(container, "finance_ledger")
     const from = new Date(now.getTime() - 7 * 24 * HOUR)
     // The ledger is insert-only: an estimate or pending entry replaced by a
@@ -171,9 +212,16 @@ export const READERS: Record<StateSource, SourceReader | null> = {
     // that still count are reported (review L5). Corrections are dated at
     // or after their target, so those from the window start cover it.
     const scan = async (filter: Record<string, unknown>) => {
-      const r = await ledger.listEntries({ store_id, from, limit: LEDGER_SCAN_MAX, ...filter })
+      const r = await ledger.listEntries({
+        store_id,
+        from,
+        limit: LEDGER_SCAN_MAX,
+        ...filter,
+      })
       if (r.count > LEDGER_SCAN_MAX) {
-        throw Object.assign(new RangeError("ledger scan limit"), { reason: "ledger_scan_limit" })
+        throw Object.assign(new RangeError("ledger scan limit"), {
+          reason: "ledger_scan_limit",
+        })
       }
       return r.entries
     }
@@ -210,7 +258,13 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
     p.finally(() => timer && clearTimeout(timer)),
     new Promise<T>((_, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { reason: "source_timeout" })), ms)
+      timer = setTimeout(
+        () =>
+          reject(
+            Object.assign(new Error("timeout"), { reason: "source_timeout" })
+          ),
+        ms
+      )
     }),
   ])
 }
@@ -224,14 +278,24 @@ export async function readBusinessState(
   timeout_ms: number = SOURCE_TIMEOUT_MS
 ): Promise<BusinessState> {
   const reads: Partial<Record<StateSource, SourceRead>> = {}
-  for (const [source, reader] of Object.entries(readers) as [StateSource, SourceReader | null][]) {
+  for (const [source, reader] of Object.entries(readers) as [
+    StateSource,
+    SourceReader | null,
+  ][]) {
     if (!reader) {
       reads[source] = { ok: false, reason: "source_not_installed" }
       continue
     }
     try {
-      const metrics = await withTimeout(reader(container, store_id, now), timeout_ms)
-      reads[source] = { ok: true, observed_at: new Date().toISOString(), metrics }
+      const metrics = await withTimeout(
+        reader(container, store_id, now),
+        timeout_ms
+      )
+      reads[source] = {
+        ok: true,
+        observed_at: new Date().toISOString(),
+        metrics,
+      }
     } catch (e) {
       const reason =
         e instanceof NotInstalled

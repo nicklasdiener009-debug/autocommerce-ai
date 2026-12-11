@@ -16,8 +16,19 @@ import {
   type BudgetVersion,
 } from "../budget"
 
-const day = (d: string, amount: number, label: "actual" | "pending" = "actual") => ({ day: d, amount_minor: amount, currency: "eur", label })
-const v1 = () => openVersion([], { governance_key: "k:attempt:1", from: "2026-12-01", to: "2026-12-10", daily_minor: 1000, currency: "eur" })
+const day = (
+  d: string,
+  amount: number,
+  label: "actual" | "pending" = "actual"
+) => ({ day: d, amount_minor: amount, currency: "eur", label })
+const v1 = () =>
+  openVersion([], {
+    governance_key: "k:attempt:1",
+    from: "2026-12-01",
+    to: "2026-12-10",
+    daily_minor: 1000,
+    currency: "eur",
+  })
 
 describe("budget versions", () => {
   it("days and ranges", () => {
@@ -28,78 +39,219 @@ describe("budget versions", () => {
     expect(dayOf(new Date("2026-12-11T23:59:59Z"))).toBe("2026-12-11")
     expect(() => assertDay("2026-13-01")).toThrow("invalid_day")
     expect(() => assertDay("11-12-2026")).toThrow()
-    expect(() => assertCampaignRange("2026-12-02", "2026-12-01")).toThrow("end before start")
-    expect(() => assertCampaignRange("2026-01-01", addDays("2026-01-01", MAX_CAMPAIGN_DAYS))).toThrow("too long")
-    expect(() => assertCampaignRange("2026-01-01", addDays("2026-01-01", MAX_CAMPAIGN_DAYS - 1))).not.toThrow()
-    expect(() => reservationFor(-1, "2026-12-01", "2026-12-01")).toThrow("invalid_daily_minor")
-    expect(() => reservationFor(1.5, "2026-12-01", "2026-12-01")).toThrow("invalid_daily_minor")
+    expect(() => assertCampaignRange("2026-12-02", "2026-12-01")).toThrow(
+      "end before start"
+    )
+    expect(() =>
+      assertCampaignRange(
+        "2026-01-01",
+        addDays("2026-01-01", MAX_CAMPAIGN_DAYS)
+      )
+    ).toThrow("too long")
+    expect(() =>
+      assertCampaignRange(
+        "2026-01-01",
+        addDays("2026-01-01", MAX_CAMPAIGN_DAYS - 1)
+      )
+    ).not.toThrow()
+    expect(() => reservationFor(-1, "2026-12-01", "2026-12-01")).toThrow(
+      "invalid_daily_minor"
+    )
+    expect(() => reservationFor(1.5, "2026-12-01", "2026-12-01")).toThrow(
+      "invalid_daily_minor"
+    )
   })
 
   it("opens a version reserving daily × days and cuts earlier ones without overlap", () => {
     const [v] = v1()
-    expect(v).toMatchObject({ n: 1, reserved_minor: 10_000, state: "committed", confirmed_minor: null, closed_on: null })
-    const after = openVersion(v1(), { governance_key: "k:attempt:2", from: "2026-12-05", to: "2026-12-10", daily_minor: 2000, currency: "eur" })
-    expect(after[0]).toMatchObject({ to: "2026-12-04", closed_on: "2026-12-05" })
-    expect(after[1]).toMatchObject({ n: 2, from: "2026-12-05", reserved_minor: 12_000 })
+    expect(v).toMatchObject({
+      n: 1,
+      reserved_minor: 10_000,
+      state: "committed",
+      confirmed_minor: null,
+      closed_on: null,
+    })
+    const after = openVersion(v1(), {
+      governance_key: "k:attempt:2",
+      from: "2026-12-05",
+      to: "2026-12-10",
+      daily_minor: 2000,
+      currency: "eur",
+    })
+    expect(after[0]).toMatchObject({
+      to: "2026-12-04",
+      closed_on: "2026-12-05",
+    })
+    expect(after[1]).toMatchObject({
+      n: 2,
+      from: "2026-12-05",
+      reserved_minor: 12_000,
+    })
     expect(currentVersion(after, "2026-12-06")?.n).toBe(2)
     expect(currentVersion(after, "2026-12-03")?.n).toBe(1)
     expect(currentVersion(after, "2026-12-11")).toBeNull()
-    expect(currentVersion([{ ...after[1], state: "released" }], "2026-12-06")).toBeNull()
+    expect(
+      currentVersion([{ ...after[1], state: "released" }], "2026-12-06")
+    ).toBeNull()
   })
 
   it("closing keeps the day of the change covered for drift", () => {
     const closed = closeOpenVersions(v1(), "2026-12-04", "2026-12-04")
-    expect(closed[0]).toMatchObject({ to: "2026-12-04", closed_on: "2026-12-04" })
-    expect(closeOpenVersions(closed, "2026-12-08", "2026-12-08")[0]).toEqual(closed[0])
-    const resumed = openVersion(closed, { governance_key: "k:attempt:2", from: "2026-12-04", to: "2026-12-10", daily_minor: 500, currency: "eur" })
-    expect(resumed[0]).toMatchObject({ to: "2026-12-03", closed_on: "2026-12-04" })
+    expect(closed[0]).toMatchObject({
+      to: "2026-12-04",
+      closed_on: "2026-12-04",
+    })
+    expect(closeOpenVersions(closed, "2026-12-08", "2026-12-08")[0]).toEqual(
+      closed[0]
+    )
+    const resumed = openVersion(closed, {
+      governance_key: "k:attempt:2",
+      from: "2026-12-04",
+      to: "2026-12-10",
+      daily_minor: 500,
+      currency: "eur",
+    })
+    expect(resumed[0]).toMatchObject({
+      to: "2026-12-03",
+      closed_on: "2026-12-04",
+    })
     // The day of the pause allows the higher of the two budgets.
-    expect(allowedDaily(resumed, "2026-12-04")).toEqual({ daily_minor: 1000, currency: "eur" })
-    expect(allowedDaily(resumed, "2026-12-05")).toEqual({ daily_minor: 500, currency: "eur" })
+    expect(allowedDaily(resumed, "2026-12-04")).toEqual({
+      daily_minor: 1000,
+      currency: "eur",
+    })
+    expect(allowedDaily(resumed, "2026-12-05")).toEqual({
+      daily_minor: 500,
+      currency: "eur",
+    })
     expect(allowedDaily(resumed, "2026-11-30")).toBeNull()
   })
 
   it("settles only after the range ended and the provider reports it final", () => {
     const [v] = v1()
-    expect(settleVersion(v, null, "2026-12-10")).toEqual({ action: "wait", reason: "range_open" })
-    expect(settleVersion(v, null, "2026-12-11")).toEqual({ action: "wait", reason: "spend_pending" })
-    expect(settleVersion(v, { days: [], complete: false, currency: "eur" }, "2026-12-11")).toEqual({ action: "wait", reason: "spend_pending" })
-    expect(settleVersion(v, { days: [], complete: true, currency: "usd" }, "2026-12-11")).toEqual({ action: "wait", reason: "spend_pending" })
+    expect(settleVersion(v, null, "2026-12-10")).toEqual({
+      action: "wait",
+      reason: "range_open",
+    })
+    expect(settleVersion(v, null, "2026-12-11")).toEqual({
+      action: "wait",
+      reason: "spend_pending",
+    })
     expect(
-      settleVersion(v, { days: [day("2026-11-30", 99), day("2026-12-01", 1000), day("2026-12-10", 1200)], complete: true, currency: "eur" }, "2026-12-11")
+      settleVersion(
+        v,
+        { days: [], complete: false, currency: "eur" },
+        "2026-12-11"
+      )
+    ).toEqual({ action: "wait", reason: "spend_pending" })
+    expect(
+      settleVersion(
+        v,
+        { days: [], complete: true, currency: "usd" },
+        "2026-12-11"
+      )
+    ).toEqual({ action: "wait", reason: "spend_pending" })
+    expect(
+      settleVersion(
+        v,
+        {
+          days: [
+            day("2026-11-30", 99),
+            day("2026-12-01", 1000),
+            day("2026-12-10", 1200),
+          ],
+          complete: true,
+          currency: "eur",
+        },
+        "2026-12-11"
+      )
     ).toEqual({ action: "confirm", amount_minor: 2200 })
-    expect(settleVersion({ ...v, state: "confirmed" }, null, "2026-12-11")).toEqual({ action: "none" })
-    expect(settleVersion({ ...v, to: "2026-11-30" }, null, "2026-12-01")).toEqual({ action: "confirm", amount_minor: 0 })
+    expect(
+      settleVersion({ ...v, state: "confirmed" }, null, "2026-12-11")
+    ).toEqual({ action: "none" })
+    expect(
+      settleVersion({ ...v, to: "2026-11-30" }, null, "2026-12-01")
+    ).toEqual({ action: "confirm", amount_minor: 0 })
   })
 
   it("flags budget mismatch, spend over the day's budget and uncovered spend", () => {
     const vs = v1()
-    expect(budgetFindings(vs, { budget: { daily_minor: 1000, currency: "eur" } }, [day("2026-12-02", 1000)], "2026-12-03")).toEqual([])
-    expect(budgetFindings(vs, { budget: { daily_minor: 1500, currency: "eur" } }, [], "2026-12-03").map((f) => f.code)).toEqual(["budget_mismatch"])
-    expect(budgetFindings(vs, null, [day("2026-12-02", 1001)], "2026-12-03").map((f) => f.code)).toEqual(["spend_over_budget"])
-    expect(budgetFindings(vs, null, [day("2026-12-12", 5), day("2026-12-13", 5)], "2026-12-13")).toEqual([
-      { code: "spend_over_budget", severity: "critical", suggested_state: "paused", exception_kind: "budget_overrun" },
+    expect(
+      budgetFindings(
+        vs,
+        { budget: { daily_minor: 1000, currency: "eur" } },
+        [day("2026-12-02", 1000)],
+        "2026-12-03"
+      )
+    ).toEqual([])
+    expect(
+      budgetFindings(
+        vs,
+        { budget: { daily_minor: 1500, currency: "eur" } },
+        [],
+        "2026-12-03"
+      ).map((f) => f.code)
+    ).toEqual(["budget_mismatch"])
+    expect(
+      budgetFindings(vs, null, [day("2026-12-02", 1001)], "2026-12-03").map(
+        (f) => f.code
+      )
+    ).toEqual(["spend_over_budget"])
+    expect(
+      budgetFindings(
+        vs,
+        null,
+        [day("2026-12-12", 5), day("2026-12-13", 5)],
+        "2026-12-13"
+      )
+    ).toEqual([
+      {
+        code: "spend_over_budget",
+        severity: "critical",
+        suggested_state: "paused",
+        exception_kind: "budget_overrun",
+      },
     ])
-    expect(budgetFindings(vs, null, [day("2026-12-12", 0)], "2026-12-13")).toEqual([])
+    expect(
+      budgetFindings(vs, null, [day("2026-12-12", 0)], "2026-12-13")
+    ).toEqual([])
   })
 
   it("property: settlement ranges never overlap and reservations stay integer", () => {
     fc.assert(
       fc.property(
-        fc.array(fc.record({ offset: fc.integer({ min: 0, max: 30 }), daily: fc.integer({ min: 0, max: 1_000_000 }) }), { minLength: 1, maxLength: 8 }),
+        fc.array(
+          fc.record({
+            offset: fc.integer({ min: 0, max: 30 }),
+            daily: fc.integer({ min: 0, max: 1_000_000 }),
+          }),
+          { minLength: 1, maxLength: 8 }
+        ),
         (steps) => {
           let vs: BudgetVersion[] = []
           let from = "2026-12-01"
           for (const s of steps) {
             from = addDays(from, s.offset)
-            vs = openVersion(vs, { governance_key: `k:${vs.length}`, from, to: "2027-02-28", daily_minor: s.daily, currency: "eur" })
+            vs = openVersion(vs, {
+              governance_key: `k:${vs.length}`,
+              from,
+              to: "2027-02-28",
+              daily_minor: s.daily,
+              currency: "eur",
+            })
           }
           for (let i = 0; i < vs.length; i++) {
             if (!Number.isSafeInteger(vs[i].reserved_minor)) return false
             for (let j = i + 1; j < vs.length; j++) {
               const a = vs[i]
               const b = vs[j]
-              if (a.from <= a.to && b.from <= b.to && a.from <= b.to && b.from <= a.to) return false
+              if (
+                a.from <= a.to &&
+                b.from <= b.to &&
+                a.from <= b.to &&
+                b.from <= a.to
+              )
+                return false
             }
           }
           return true

@@ -16,7 +16,9 @@ export type BudgetLike = {
 export type BudgetState = "no_limit" | "within" | "at_limit" | "over"
 
 /** Integer comparison only; a missing limit is shown as such, never as 0. */
-export function budgetState(b: Pick<BudgetLike, "limit_minor" | "spent_minor">): BudgetState {
+export function budgetState(
+  b: Pick<BudgetLike, "limit_minor" | "spent_minor">
+): BudgetState {
   if (b.limit_minor === null || b.limit_minor === undefined) return "no_limit"
   if (b.spent_minor > b.limit_minor) return "over"
   if (b.spent_minor === b.limit_minor) return "at_limit"
@@ -24,14 +26,19 @@ export function budgetState(b: Pick<BudgetLike, "limit_minor" | "spent_minor">):
 }
 
 /** Remaining minor units (negative when over); null without a limit. */
-export function budgetRemaining(b: Pick<BudgetLike, "limit_minor" | "spent_minor">): number | null {
+export function budgetRemaining(
+  b: Pick<BudgetLike, "limit_minor" | "spent_minor">
+): number | null {
   if (b.limit_minor === null || b.limit_minor === undefined) return null
   return b.limit_minor - b.spent_minor
 }
 
 export type ExceptionLike = { severity: string; status: string }
 
-export function countBy<T>(rows: readonly T[], key: (r: T) => string): Record<string, number> {
+export function countBy<T>(
+  rows: readonly T[],
+  key: (r: T) => string
+): Record<string, number> {
   const out: Record<string, number> = {}
   for (const r of rows) {
     const k = key(r)
@@ -40,11 +47,22 @@ export function countBy<T>(rows: readonly T[], key: (r: T) => string): Record<st
   return out
 }
 
-export type PauseLike = { scope: string; target: string | null; active: boolean }
+export type PauseLike = {
+  scope: string
+  target: string | null
+  active: boolean
+}
 
 /** Is this exact scope (and target) paused now? */
-export function isPaused(current: readonly PauseLike[], scope: string, target: string | null = null): boolean {
-  return current.some((p) => p.active && p.scope === scope && (p.target ?? null) === (target ?? null))
+export function isPaused(
+  current: readonly PauseLike[],
+  scope: string,
+  target: string | null = null
+): boolean {
+  return current.some(
+    (p) =>
+      p.active && p.scope === scope && (p.target ?? null) === (target ?? null)
+  )
 }
 
 /** Does any active pause stop everything (global)? */
@@ -53,19 +71,29 @@ export function globalPaused(current: readonly PauseLike[]): boolean {
 }
 
 /** "100+" when a list hit its page size, so a capped count is never shown as exact. */
-export function cappedCount(rows: readonly unknown[] | undefined, pageSize: number): string {
+export function cappedCount(
+  rows: readonly unknown[] | undefined,
+  pageSize: number
+): string {
   if (!rows) return "—"
   return rows.length >= pageSize ? `${pageSize}+` : String(rows.length)
 }
 
 /** Supplier order states that need a person (4.4). */
-export const SUPPLIER_ATTENTION = ["submission_uncertain", "manual_intervention", "blocked_by_policy", "awaiting_approval"] as const
+export const SUPPLIER_ATTENTION = [
+  "submission_uncertain",
+  "manual_intervention",
+  "blocked_by_policy",
+  "awaiting_approval",
+] as const
 
 /** Draft messages in a case that wait for an admin decision (5.4). */
-export function pendingDrafts<M extends { direction: string; rejected_at?: unknown; approved_at?: unknown }>(
-  messages: readonly M[]
-): M[] {
-  return messages.filter((m) => m.direction === "outbound_draft" && !m.rejected_at && !m.approved_at)
+export function pendingDrafts<
+  M extends { direction: string; rejected_at?: unknown; approved_at?: unknown },
+>(messages: readonly M[]): M[] {
+  return messages.filter(
+    (m) => m.direction === "outbound_draft" && !m.rejected_at && !m.approved_at
+  )
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -76,7 +104,10 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
  * day, so the last day is included. Undefined when a value is missing or
  * the range is empty.
  */
-export function dayRange(fromDay: string, toDay: string): { from: string; to: string } | undefined {
+export function dayRange(
+  fromDay: string,
+  toDay: string
+): { from: string; to: string } | undefined {
   if (!DAY.test(fromDay) || !DAY.test(toDay)) return undefined
   const from = Date.parse(`${fromDay}T00:00:00.000Z`)
   const toStart = Date.parse(`${toDay}T00:00:00.000Z`)
@@ -87,8 +118,21 @@ export function dayRange(fromDay: string, toDay: string): { from: string; to: st
 }
 
 export type RunView = {
-  run: { id: string; rule_version?: string; summary?: Record<string, unknown>; started_at?: string; finished_at?: string }
-  discrepancies: { id: string; order_id?: string | null; code: string; expected_minor?: number | null; actual_minor?: number | null; currency?: string }[]
+  run: {
+    id: string
+    rule_version?: string
+    summary?: Record<string, unknown>
+    started_at?: string
+    finished_at?: string
+  }
+  discrepancies: {
+    id: string
+    order_id?: string | null
+    code: string
+    expected_minor?: number | null
+    actual_minor?: number | null
+    currency?: string
+  }[]
 }
 
 /**
@@ -102,7 +146,11 @@ export function normalizeRun(data: unknown): RunView | undefined {
   if (!d.run || typeof d.run !== "object") return undefined
   const run = d.run as RunView["run"] & { discrepancies?: unknown }
   if (typeof run.id !== "string") return undefined
-  const list = Array.isArray(d.discrepancies) ? d.discrepancies : Array.isArray(run.discrepancies) ? run.discrepancies : []
+  const list = Array.isArray(d.discrepancies)
+    ? d.discrepancies
+    : Array.isArray(run.discrepancies)
+      ? run.discrepancies
+      : []
   const { discrepancies: _ignored, ...rest } = run
   void _ignored
   return { run: rest, discrepancies: list as RunView["discrepancies"] }

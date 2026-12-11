@@ -6,5 +6,7 @@ import { recordClaimFlow } from "../../../../../../../workflows/marketing-ops/fl
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
-  await run(req, res, { body: claimBody, status: 201 }, (ctx, body) => recordClaimFlow(ctx, id, body))
+  await run(req, res, { body: claimBody, status: 201 }, (ctx, body) =>
+    recordClaimFlow(ctx, id, body)
+  )
 }

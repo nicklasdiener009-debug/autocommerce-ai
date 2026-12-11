@@ -9,7 +9,9 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">
 
-export function readStoredScope(storage: StorageLike | undefined): string | null {
+export function readStoredScope(
+  storage: StorageLike | undefined
+): string | null {
   try {
     const v = storage?.getItem(SCOPE_STORAGE_KEY) ?? null
     return v && ID.test(v) ? v : null
@@ -18,7 +20,10 @@ export function readStoredScope(storage: StorageLike | undefined): string | null
   }
 }
 
-export function writeStoredScope(storage: StorageLike | undefined, v: string | null): void {
+export function writeStoredScope(
+  storage: StorageLike | undefined,
+  v: string | null
+): void {
   try {
     if (v && ID.test(v)) storage?.setItem(SCOPE_STORAGE_KEY, v)
     else storage?.removeItem(SCOPE_STORAGE_KEY)

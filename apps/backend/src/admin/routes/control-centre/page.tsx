@@ -5,13 +5,36 @@ import { Link } from "react-router-dom"
 import { formatMinor } from "../../lib/ac-format"
 import { useAcQuery, useCapability, useStoreScope } from "../../lib/ac-hooks"
 import { wave2Area } from "../../lib/ac-capability"
-import { budgetState, cappedCount, countBy, globalPaused, type BudgetLike, type PauseLike } from "../../lib/ac-overview"
+import {
+  budgetState,
+  cappedCount,
+  countBy,
+  globalPaused,
+  type BudgetLike,
+  type PauseLike,
+} from "../../lib/ac-overview"
 import { GLOBAL_SCOPE, reads } from "../../lib/ac-requests"
-import { CcShell, LabelBadge, NeedStore, QueryState, Section } from "./components/ac-ui"
+import {
+  CcShell,
+  LabelBadge,
+  NeedStore,
+  QueryState,
+  Section,
+} from "./components/ac-ui"
 
 type Count = { count: number }
 
-function Tile({ title, value, to, label = "actual" as const }: { title: string; value: string; to: string; label?: "actual" | "simulated" }) {
+function Tile({
+  title,
+  value,
+  to,
+  label = "actual" as const,
+}: {
+  title: string
+  value: string
+  to: string
+  label?: "actual" | "simulated"
+}) {
   return (
     <Link
       to={to}
@@ -34,15 +57,50 @@ const OverviewPage = () => {
   const { t, i18n } = useTranslation()
   const [store] = useStoreScope()
   const storeId = store && store !== GLOBAL_SCOPE ? store : null
-  const open = useAcQuery<Count>(storeId ? reads.exceptions(storeId, { status: "open", limit: 1 }) : null, { refetchMs: 60_000 })
-  const critical = useAcQuery<Count>(storeId ? reads.exceptions(storeId, { status: "open", severity: "critical", limit: 1 }) : null)
-  const approvals = useAcQuery<{ approvals: unknown[] }>(store ? reads.approvals(store, { decision: "pending", limit: 100 }) : null)
+  const open = useAcQuery<Count>(
+    storeId ? reads.exceptions(storeId, { status: "open", limit: 1 }) : null,
+    { refetchMs: 60_000 }
+  )
+  const critical = useAcQuery<Count>(
+    storeId
+      ? reads.exceptions(storeId, {
+          status: "open",
+          severity: "critical",
+          limit: 1,
+        })
+      : null
+  )
+  const approvals = useAcQuery<{ approvals: unknown[] }>(
+    store ? reads.approvals(store, { decision: "pending", limit: 100 }) : null
+  )
   const pauses = useAcQuery<{ current: PauseLike[] }>(reads.pauses())
-  const budgets = useAcQuery<{ budgets: BudgetLike[] }>(store ? reads.budgets(store) : null)
-  const overruns = useAcQuery<{ reservations: unknown[] }>(store ? reads.reservations(store, { overrun: true }) : null)
-  const uncertain = useAcQuery<Count>(storeId ? reads.supplierOrders(storeId, { status: "submission_uncertain", limit: 1 }) : null)
-  const manual = useAcQuery<Count>(storeId ? reads.supplierOrders(storeId, { status: "manual_intervention", limit: 1 }) : null)
-  const escalated = useAcQuery<Count>(storeId ? reads.supportCases(storeId, { status: "escalated", limit: 1 }) : null)
+  const budgets = useAcQuery<{ budgets: BudgetLike[] }>(
+    store ? reads.budgets(store) : null
+  )
+  const overruns = useAcQuery<{ reservations: unknown[] }>(
+    store ? reads.reservations(store, { overrun: true }) : null
+  )
+  const uncertain = useAcQuery<Count>(
+    storeId
+      ? reads.supplierOrders(storeId, {
+          status: "submission_uncertain",
+          limit: 1,
+        })
+      : null
+  )
+  const manual = useAcQuery<Count>(
+    storeId
+      ? reads.supplierOrders(storeId, {
+          status: "manual_intervention",
+          limit: 1,
+        })
+      : null
+  )
+  const escalated = useAcQuery<Count>(
+    storeId
+      ? reads.supportCases(storeId, { status: "escalated", limit: 1 })
+      : null
+  )
   const ceoArea = wave2Area("commerce-ceo")!
   const ceo = useCapability(ceoArea, storeId ?? undefined)
 
@@ -60,7 +118,11 @@ const OverviewPage = () => {
               {t("acControl.overview.globalPaused")}
             </Text>
           ) : (
-            <Text role="status">{t("acControl.overview.activePauses", { count: activePauses.length })}</Text>
+            <Text role="status">
+              {t("acControl.overview.activePauses", {
+                count: activePauses.length,
+              })}
+            </Text>
           )}
           <ul className="list-disc pl-5">
             {activePauses.map((p) => (
@@ -86,13 +148,51 @@ const OverviewPage = () => {
             )}
             <QueryState query={approvals}>
               <div className="flex flex-wrap gap-3">
-                {storeId && <Tile title={t("acControl.overview.openExceptions")} value={n(open)} to="/control-centre/exceptions" />}
-                {storeId && <Tile title={t("acControl.overview.criticalExceptions")} value={n(critical)} to="/control-centre/exceptions" />}
-                <Tile title={t("acControl.overview.pendingApprovals")} value={cappedCount(approvals.data?.approvals, 100)} to="/control-centre/approvals" />
-                <Tile title={t("acControl.overview.overruns")} value={cappedCount(overruns.data?.reservations, 100)} to="/control-centre/budgets" />
-                {storeId && <Tile title={t("acControl.overview.uncertainSupplier")} value={n(uncertain)} to="/control-centre/supplier-orders" />}
-                {storeId && <Tile title={t("acControl.overview.manualSupplier")} value={n(manual)} to="/control-centre/supplier-orders" />}
-                {storeId && <Tile title={t("acControl.overview.escalatedCases")} value={n(escalated)} to="/control-centre/support" />}
+                {storeId && (
+                  <Tile
+                    title={t("acControl.overview.openExceptions")}
+                    value={n(open)}
+                    to="/control-centre/exceptions"
+                  />
+                )}
+                {storeId && (
+                  <Tile
+                    title={t("acControl.overview.criticalExceptions")}
+                    value={n(critical)}
+                    to="/control-centre/exceptions"
+                  />
+                )}
+                <Tile
+                  title={t("acControl.overview.pendingApprovals")}
+                  value={cappedCount(approvals.data?.approvals, 100)}
+                  to="/control-centre/approvals"
+                />
+                <Tile
+                  title={t("acControl.overview.overruns")}
+                  value={cappedCount(overruns.data?.reservations, 100)}
+                  to="/control-centre/budgets"
+                />
+                {storeId && (
+                  <Tile
+                    title={t("acControl.overview.uncertainSupplier")}
+                    value={n(uncertain)}
+                    to="/control-centre/supplier-orders"
+                  />
+                )}
+                {storeId && (
+                  <Tile
+                    title={t("acControl.overview.manualSupplier")}
+                    value={n(manual)}
+                    to="/control-centre/supplier-orders"
+                  />
+                )}
+                {storeId && (
+                  <Tile
+                    title={t("acControl.overview.escalatedCases")}
+                    value={n(escalated)}
+                    to="/control-centre/support"
+                  />
+                )}
               </div>
             </QueryState>
             <Text size="xsmall" className="text-ui-fg-muted">
@@ -114,9 +214,16 @@ const OverviewPage = () => {
                   .filter((b) => budgetState(b) === "over")
                   .map((b) => (
                     <li key={b.id} className="flex items-center gap-2">
-                      <LabelBadge label={b.mode === "simulation" ? "simulated" : "actual"} />
+                      <LabelBadge
+                        label={b.mode === "simulation" ? "simulated" : "actual"}
+                      />
                       <Text size="small">
-                        {t(`acControl.budgets.categories.${b.category}`, { defaultValue: b.category })}: {formatMinor(b.spent_minor, b.currency, i18n.language)} /{" "}
+                        {t(`acControl.budgets.categories.${b.category}`, {
+                          defaultValue: b.category,
+                        })}
+                        :{" "}
+                        {formatMinor(b.spent_minor, b.currency, i18n.language)}{" "}
+                        /{" "}
                         {formatMinor(b.limit_minor, b.currency, i18n.language)}
                       </Text>
                     </li>
@@ -131,7 +238,10 @@ const OverviewPage = () => {
           <Text size="small">{t("acControl.state.loading")}</Text>
         ) : ceo.data?.capability === "available" ? (
           <Text size="small">
-            <Link className="text-ui-fg-interactive underline" to="/control-centre/wave-2/commerce-ceo">
+            <Link
+              className="text-ui-fg-interactive underline"
+              to="/control-centre/wave-2/commerce-ceo"
+            >
               {t("acControl.overview.businessStateOpen")}
             </Link>
           </Text>

@@ -3,8 +3,25 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTime, labelOf } from "../../../lib/ac-format"
 import { useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
-import { actions, EXCEPTION_SEVERITIES, EXCEPTION_STATUSES, GLOBAL_SCOPE, NOTE_CODES, reads, type NoteCode } from "../../../lib/ac-requests"
-import { CcShell, ConfirmButton, DataTable, LabelBadge, LabeledSelect, NeedStore, QueryState, Section } from "../components/ac-ui"
+import {
+  actions,
+  EXCEPTION_SEVERITIES,
+  EXCEPTION_STATUSES,
+  GLOBAL_SCOPE,
+  NOTE_CODES,
+  reads,
+  type NoteCode,
+} from "../../../lib/ac-requests"
+import {
+  CcShell,
+  ConfirmButton,
+  DataTable,
+  LabelBadge,
+  LabeledSelect,
+  NeedStore,
+  QueryState,
+  Section,
+} from "../components/ac-ui"
 
 type ExceptionRow = {
   id: string
@@ -37,10 +54,27 @@ function Row({ store, row }: { store: string; row: ExceptionRow }) {
         onChange={(v) => v && setNote(v)}
         optionLabel={(v) => t(`acControl.exceptions.noteCodes.${v}`)}
       />
-      <ConfirmButton label={t("acControl.exceptions.acknowledge")} request={actions.acknowledgeException(store, row.id)} disabled={!active} />
-      <ConfirmButton label={t("acControl.exceptions.addNote")} request={actions.noteException(store, row.id, note)} disabled={!active} />
-      <ConfirmButton label={t("acControl.exceptions.resolve")} request={actions.resolveException(store, row.id, note)} disabled={!active} />
-      <ConfirmButton danger label={t("acControl.exceptions.dismiss")} request={actions.dismissException(store, row.id, note)} disabled={!active} />
+      <ConfirmButton
+        label={t("acControl.exceptions.acknowledge")}
+        request={actions.acknowledgeException(store, row.id)}
+        disabled={!active}
+      />
+      <ConfirmButton
+        label={t("acControl.exceptions.addNote")}
+        request={actions.noteException(store, row.id, note)}
+        disabled={!active}
+      />
+      <ConfirmButton
+        label={t("acControl.exceptions.resolve")}
+        request={actions.resolveException(store, row.id, note)}
+        disabled={!active}
+      />
+      <ConfirmButton
+        danger
+        label={t("acControl.exceptions.dismiss")}
+        request={actions.dismissException(store, row.id, note)}
+        disabled={!active}
+      />
     </div>
   )
 }
@@ -49,10 +83,20 @@ const ExceptionsPage = () => {
   const { t, i18n } = useTranslation()
   const [store] = useStoreScope()
   const storeId = store && store !== GLOBAL_SCOPE ? store : null
-  const [status, setStatus] = useState<(typeof EXCEPTION_STATUSES)[number] | "">("open")
-  const [severity, setSeverity] = useState<(typeof EXCEPTION_SEVERITIES)[number] | "">("")
+  const [status, setStatus] = useState<
+    (typeof EXCEPTION_STATUSES)[number] | ""
+  >("open")
+  const [severity, setSeverity] = useState<
+    (typeof EXCEPTION_SEVERITIES)[number] | ""
+  >("")
   const q = useAcQuery<{ exceptions: ExceptionRow[]; count: number }>(
-    storeId ? reads.exceptions(storeId, { status: status || undefined, severity: severity || undefined, limit: 100 }) : null,
+    storeId
+      ? reads.exceptions(storeId, {
+          status: status || undefined,
+          severity: severity || undefined,
+          limit: 100,
+        })
+      : null,
     { refetchMs: 60_000 }
   )
   const rows = q.data?.exceptions ?? []
@@ -65,8 +109,20 @@ const ExceptionsPage = () => {
           title={t("acControl.exceptions.queue", { count: q.data?.count ?? 0 })}
           actions={
             <div className="flex flex-wrap gap-3">
-              <LabeledSelect label={t("acControl.filters.status")} value={status} options={EXCEPTION_STATUSES} onChange={setStatus} includeEmpty={t("acControl.filters.all")} />
-              <LabeledSelect label={t("acControl.filters.severity")} value={severity} options={EXCEPTION_SEVERITIES} onChange={setSeverity} includeEmpty={t("acControl.filters.all")} />
+              <LabeledSelect
+                label={t("acControl.filters.status")}
+                value={status}
+                options={EXCEPTION_STATUSES}
+                onChange={setStatus}
+                includeEmpty={t("acControl.filters.all")}
+              />
+              <LabeledSelect
+                label={t("acControl.filters.severity")}
+                value={severity}
+                options={EXCEPTION_SEVERITIES}
+                onChange={setSeverity}
+                includeEmpty={t("acControl.filters.all")}
+              />
             </div>
           }
         >
@@ -83,13 +139,30 @@ const ExceptionsPage = () => {
                   key: "severity",
                   header: t("acControl.exceptions.severity"),
                   cell: (r) => (
-                    <Badge size="2xsmall" color={r.severity === "critical" ? "red" : r.severity === "high" ? "orange" : "grey"}>
+                    <Badge
+                      size="2xsmall"
+                      color={
+                        r.severity === "critical"
+                          ? "red"
+                          : r.severity === "high"
+                            ? "orange"
+                            : "grey"
+                      }
+                    >
                       {r.severity}
                     </Badge>
                   ),
                 },
-                { key: "kind", header: t("acControl.exceptions.kind"), cell: (r) => <span>{r.kind}</span> },
-                { key: "status", header: t("acControl.filters.status"), cell: (r) => <span>{r.status}</span> },
+                {
+                  key: "kind",
+                  header: t("acControl.exceptions.kind"),
+                  cell: (r) => <span>{r.kind}</span>,
+                },
+                {
+                  key: "status",
+                  header: t("acControl.filters.status"),
+                  cell: (r) => <span>{r.status}</span>,
+                },
                 {
                   key: "subject",
                   header: t("acControl.exceptions.subject"),
@@ -100,11 +173,42 @@ const ExceptionsPage = () => {
                     </span>
                   ),
                 },
-                { key: "reason", header: t("acControl.exceptions.reason"), cell: (r) => <span>{r.reason_code}{r.recommended_action ? ` → ${r.recommended_action}` : ""}</span> },
-                { key: "attempts", header: t("acControl.exceptions.attempts"), cell: (r) => <span>{r.attempts}/{r.max_attempts}</span> },
-                { key: "created", header: t("acControl.common.created"), cell: (r) => <span>{formatDateTime(r.created_at, i18n.language)}</span> },
-                { key: "label", header: t("acControl.common.label"), cell: (r) => <LabelBadge label={labelOf(r)} /> },
-                { key: "actions", header: t("acControl.common.actions"), cell: (r) => <Row store={storeId} row={r} /> },
+                {
+                  key: "reason",
+                  header: t("acControl.exceptions.reason"),
+                  cell: (r) => (
+                    <span>
+                      {r.reason_code}
+                      {r.recommended_action ? ` → ${r.recommended_action}` : ""}
+                    </span>
+                  ),
+                },
+                {
+                  key: "attempts",
+                  header: t("acControl.exceptions.attempts"),
+                  cell: (r) => (
+                    <span>
+                      {r.attempts}/{r.max_attempts}
+                    </span>
+                  ),
+                },
+                {
+                  key: "created",
+                  header: t("acControl.common.created"),
+                  cell: (r) => (
+                    <span>{formatDateTime(r.created_at, i18n.language)}</span>
+                  ),
+                },
+                {
+                  key: "label",
+                  header: t("acControl.common.label"),
+                  cell: (r) => <LabelBadge label={labelOf(r)} />,
+                },
+                {
+                  key: "actions",
+                  header: t("acControl.common.actions"),
+                  cell: (r) => <Row store={storeId} row={r} />,
+                },
               ]}
             />
           </QueryState>

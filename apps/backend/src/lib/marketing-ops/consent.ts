@@ -74,7 +74,10 @@ export function consentHashKey(
     return configured.length >= CONSENT_HASH_KEY_MIN_LENGTH ? configured : null
   }
   const name = acEnvironment(env)
-  if ((name === "development" || name === "test") && env.NODE_ENV !== "production") {
+  if (
+    (name === "development" || name === "test") &&
+    env.NODE_ENV !== "production"
+  ) {
     return DEV_CONSENT_HASH_KEY
   }
   return null
@@ -91,7 +94,8 @@ export function subjectKey(
   address: string,
   hash_key: string
 ): string {
-  if (!hash_key) throw new ConsentRuleError("hash_key_missing", "no subject hash key")
+  if (!hash_key)
+    throw new ConsentRuleError("hash_key_missing", "no subject hash key")
   const a = normaliseAddress(address)
   return `msub_${createHmac("sha256", hash_key).update(`${store_id}\n${a}`).digest("hex")}`
 }
@@ -180,7 +184,10 @@ export function nextConsent(
       if (tokenHash(step.token) !== current.token_hash) {
         throw new ConsentRuleError("invalid_token", "token does not match")
       }
-      if (now.getTime() - current.recorded_at.getTime() > DOUBLE_OPT_IN_TTL_MS) {
+      if (
+        now.getTime() - current.recorded_at.getTime() >
+        DOUBLE_OPT_IN_TTL_MS
+      ) {
         throw new ConsentRuleError("token_expired", "token has expired")
       }
       return {
@@ -204,14 +211,10 @@ export function nextConsent(
 }
 
 export type SendBlock =
-  | "suppressed"
-  | "no_consent"
-  | "consent_pending"
-  | "consent_withdrawn"
+  "suppressed" | "no_consent" | "consent_pending" | "consent_withdrawn"
 
 export type SendEligibility =
-  | { eligible: true }
-  | { eligible: false; reason: SendBlock }
+  { eligible: true } | { eligible: false; reason: SendBlock }
 
 /** Suppression first, then a confirmed (double opt-in) marketing consent. */
 export function sendEligibility(

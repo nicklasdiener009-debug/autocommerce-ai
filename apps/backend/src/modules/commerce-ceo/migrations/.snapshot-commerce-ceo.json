@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -195,11 +193,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "low",
-            "medium",
-            "high"
-          ],
+          "enumItems": ["low", "medium", "high"],
           "mappedType": "enum"
         },
         "confidence_bp": {
@@ -467,9 +461,7 @@
         },
         {
           "keyName": "business_decision_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -575,10 +567,7 @@
           "scale": null,
           "default": "'active'",
           "comment": null,
-          "enumItems": [
-            "active",
-            "superseded"
-          ],
+          "enumItems": ["active", "superseded"],
           "mappedType": "enum"
         },
         "note_code": {
@@ -710,9 +699,7 @@
         },
         {
           "keyName": "business_objective_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -770,10 +757,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "daily",
-            "weekly"
-          ],
+          "enumItems": ["daily", "weekly"],
           "mappedType": "enum"
         },
         "period_start": {
@@ -953,9 +937,7 @@
         },
         {
           "keyName": "business_report_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1109,12 +1091,7 @@
           "scale": null,
           "default": "'none'",
           "comment": null,
-          "enumItems": [
-            "none",
-            "proposed",
-            "accepted",
-            "rejected"
-          ],
+          "enumItems": ["none", "proposed", "accepted", "rejected"],
           "mappedType": "enum"
         },
         "decided_by": {
@@ -1246,9 +1223,7 @@
         },
         {
           "keyName": "learning_record_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1306,10 +1281,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "manual",
-            "scheduled"
-          ],
+          "enumItems": ["manual", "scheduled"],
           "mappedType": "enum"
         },
         "idempotency_key": {
@@ -1616,9 +1588,7 @@
         },
         {
           "keyName": "operating_cycle_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

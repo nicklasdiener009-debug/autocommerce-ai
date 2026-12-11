@@ -147,7 +147,9 @@ export type ExperimentDesign = {
 
 const bad = (m: string) => new MedusaError(MedusaError.Types.INVALID_DATA, m)
 
-export function designExperiment(input: ExperimentDesignInput): ExperimentDesign {
+export function designExperiment(
+  input: ExperimentDesignInput
+): ExperimentDesign {
   const arms = input.arms ?? []
   if (arms.length < 2 || arms.length > 4) throw bad("invalid_arms: 2 to 4")
   if (new Set(arms.map((a) => a.creative_id)).size !== arms.length) {
@@ -155,7 +157,10 @@ export function designExperiment(input: ExperimentDesignInput): ExperimentDesign
   }
   if (
     arms.some(
-      (a) => !Number.isSafeInteger(a.split_bp) || a.split_bp < 1000 || a.split_bp > 9000
+      (a) =>
+        !Number.isSafeInteger(a.split_bp) ||
+        a.split_bp < 1000 ||
+        a.split_bp > 9000
     ) ||
     arms.reduce((n, a) => n + a.split_bp, 0) !== 10000
   ) {
@@ -172,7 +177,10 @@ export function designExperiment(input: ExperimentDesignInput): ExperimentDesign
   if (!Number.isSafeInteger(min) || min < MIN_VERIFIED_ORDERS || min > 10_000) {
     throw bad("invalid_min_orders")
   }
-  if (!Number.isSafeInteger(input.break_even_cac_minor) || input.break_even_cac_minor < 0) {
+  if (
+    !Number.isSafeInteger(input.break_even_cac_minor) ||
+    input.break_even_cac_minor < 0
+  ) {
     throw bad("invalid_break_even_cac")
   }
   return {
@@ -184,7 +192,10 @@ export function designExperiment(input: ExperimentDesignInput): ExperimentDesign
     plan_id: input.plan_id,
     hypothesis_code: input.hypothesis_code,
     metric: input.metric,
-    arms: arms.map((a) => ({ creative_id: a.creative_id, split_bp: a.split_bp })),
+    arms: arms.map((a) => ({
+      creative_id: a.creative_id,
+      split_bp: a.split_bp,
+    })),
     max_days: input.max_days,
     min_orders_per_arm: min,
     break_even_budget_minor: mulMinor(

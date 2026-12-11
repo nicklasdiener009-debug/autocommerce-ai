@@ -28,7 +28,14 @@ import type {
   ConsentStatus,
   SuppressionReason,
 } from "../../lib/marketing-ops/types"
-import { conflict, forbiddenWrite, invalid, notFound, selfApproval, MarketingOpsError } from "./errors"
+import {
+  conflict,
+  forbiddenWrite,
+  invalid,
+  notFound,
+  selfApproval,
+  MarketingOpsError,
+} from "./errors"
 import Campaign from "./models/campaign"
 import CampaignEvent from "./models/campaign-event"
 import Creative from "./models/creative"
@@ -211,7 +218,12 @@ const PATCH_FIELDS: (keyof CampaignPatch)[] = [
   "audience",
   "daily_minor",
 ]
-const JSON_FIELDS = new Set(["attempts", "budget_versions", "last_reconcile", "audience"])
+const JSON_FIELDS = new Set([
+  "attempts",
+  "budget_versions",
+  "last_reconcile",
+  "audience",
+])
 
 export type CampaignChange = {
   /** The status the caller read; the change applies only if it is still current. */
@@ -500,7 +512,8 @@ class MarketingOpsModuleService extends MedusaService({
     if (decision === "approved") {
       // Four-eyes (SEC-W2-07): the author never approves their own plan.
       const current = await this.getPlan(store_id, plan_id, sharedContext)
-      if (current.created_by === `admin:${requireId(user_id, "user_id")}`) throw selfApproval()
+      if (current.created_by === `admin:${requireId(user_id, "user_id")}`)
+        throw selfApproval()
     }
     const from = decision === "approved" ? ["draft"] : ["draft", "approved"]
     const rows = await sql.execute(
@@ -616,8 +629,15 @@ class MarketingOpsModuleService extends MedusaService({
     const sql = sharedContext.transactionManager as unknown as Sql
     if (decision === "approved") {
       // Four-eyes (SEC-W2-07): whoever drafted a creative never approves it.
-      const current = await this.getCreative(store_id, creative_id, sharedContext)
-      if (current.drafted_by_type === "admin" && current.drafted_by_id === requireId(user_id, "user_id")) {
+      const current = await this.getCreative(
+        store_id,
+        creative_id,
+        sharedContext
+      )
+      if (
+        current.drafted_by_type === "admin" &&
+        current.drafted_by_id === requireId(user_id, "user_id")
+      ) {
         throw selfApproval()
       }
     }
@@ -662,14 +682,18 @@ class MarketingOpsModuleService extends MedusaService({
     try {
       assertCampaignRange(v.start_day, v.end_day)
     } catch {
-      throw invalid("start_day and end_day must be a range of 1 to 90 days", "invalid_range")
+      throw invalid(
+        "start_day and end_day must be a range of 1 to 90 days",
+        "invalid_range"
+      )
     }
     const sql = sharedContext.transactionManager as unknown as Sql
     const existing = await sql.execute(
       `select * from "marketing_campaign" where "store_id" = ? and "idempotency_key" = ? and "deleted_at" is null`,
       [store, v.idempotency_key]
     )
-    if (existing[0]) return { campaign: toCampaign(existing[0]), created: false }
+    if (existing[0])
+      return { campaign: toCampaign(existing[0]), created: false }
     const plans = await sql.execute(
       `select * from "marketing_plan" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
       [v.plan_id, store]
@@ -680,7 +704,10 @@ class MarketingOpsModuleService extends MedusaService({
       throw conflict("plan_not_approved", "the plan must be approved first")
     }
     if (!plan.channels.includes(v.channel)) {
-      throw invalid("the plan does not name this channel", "channel_not_in_plan")
+      throw invalid(
+        "the plan does not name this channel",
+        "channel_not_in_plan"
+      )
     }
     if (plan.economics.currency !== v.currency) {
       throw invalid("currency differs from the plan", "currency_mismatch")
@@ -812,19 +839,26 @@ class MarketingOpsModuleService extends MedusaService({
     const store = requireId(store_id, "store_id")
     const id = requireId(campaign_id, "campaign_id")
     const from = check(campaignStatus, change?.expect_status, "expect_status")
-    const to = change.to === undefined ? from : check(campaignStatus, change.to, "to")
+    const to =
+      change.to === undefined ? from : check(campaignStatus, change.to, "to")
     const actor = check(actorSchema, change.event?.actor, "actor")
     if (to !== from) {
       try {
         assertTransition(from, to)
       } catch {
-        throw conflict("invalid_transition", `invalid_transition: ${from} -> ${to}`)
+        throw conflict(
+          "invalid_transition",
+          `invalid_transition: ${from} -> ${to}`
+        )
       }
     }
     const sets = [`"status" = ?`, `"updated_at" = now()`]
     const params: unknown[] = [to]
     if (to !== from) {
-      if (change.at !== undefined && !(change.at instanceof Date && !Number.isNaN(change.at.getTime()))) {
+      if (
+        change.at !== undefined &&
+        !(change.at instanceof Date && !Number.isNaN(change.at.getTime()))
+      ) {
         throw invalid("at is invalid")
       }
       sets.push(`"status_changed_at" = coalesce(?::timestamptz, now())`)
@@ -837,7 +871,12 @@ class MarketingOpsModuleService extends MedusaService({
         params.push(JSON_FIELDS.has(f) ? JSON.stringify(value ?? null) : value)
       }
     }
-    const where = [`"id" = ?`, `"store_id" = ?`, `"status" = ?`, `"deleted_at" is null`]
+    const where = [
+      `"id" = ?`,
+      `"store_id" = ?`,
+      `"status" = ?`,
+      `"deleted_at" is null`,
+    ]
     params.push(id, store, from)
     if (change.expect_governance_seq !== undefined) {
       where.push(`"governance_seq" = ?`)
@@ -893,9 +932,16 @@ class MarketingOpsModuleService extends MedusaService({
     sql: Sql,
     store_id: string,
     campaign_id: string,
-    e: { type: string; from: string | null; to: string | null; actor: Actor; data: Record<string, unknown> }
+    e: {
+      type: string
+      from: string | null
+      to: string | null
+      actor: Actor
+      data: Record<string, unknown>
+    }
   ) {
-    if (!/^[a-z][a-z0-9_.]{0,63}$/.test(e.type)) throw invalid("event type is invalid")
+    if (!/^[a-z][a-z0-9_.]{0,63}$/.test(e.type))
+      throw invalid("event type is invalid")
     await sql.execute(
       `insert into "marketing_campaign_event" ("id", "store_id", "campaign_id", "type", "from_status", "to_status", "actor_type", "actor_id", "data")
        values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)`,
@@ -941,12 +987,25 @@ class MarketingOpsModuleService extends MedusaService({
     const subject = check(subjectKeySchema, subject_key, "subject_key")
     const p = check(purposeSchema, purpose, "purpose")
     const a = check(actorSchema, actor, "actor")
-    if (evidence_ref !== null && (typeof evidence_ref !== "string" || !/^[A-Za-z0-9_:.-]{1,200}$/.test(evidence_ref))) {
+    if (
+      evidence_ref !== null &&
+      (typeof evidence_ref !== "string" ||
+        !/^[A-Za-z0-9_:.-]{1,200}$/.test(evidence_ref))
+    ) {
       throw invalid("evidence_ref is invalid")
     }
     if (typeof simulated !== "boolean") throw invalid("simulated is invalid")
     const sql = sharedContext.transactionManager as unknown as Sql
-    return this.consentStep_(sql, store, subject, p, step, a, evidence_ref, simulated)
+    return this.consentStep_(
+      sql,
+      store,
+      subject,
+      p,
+      step,
+      a,
+      evidence_ref,
+      simulated
+    )
   }
 
   private async consentStep_(
@@ -1029,7 +1088,11 @@ class MarketingOpsModuleService extends MedusaService({
   ): Promise<Map<string, ConsentStatus>> {
     const store = requireId(store_id, "store_id")
     const p = check(purposeSchema, purpose, "purpose")
-    const keys = [...new Set(subject_keys.map((k) => check(subjectKeySchema, k, "subject_key")))]
+    const keys = [
+      ...new Set(
+        subject_keys.map((k) => check(subjectKeySchema, k, "subject_key"))
+      ),
+    ]
     const out = new Map<string, ConsentStatus>()
     const sql = sharedContext.manager as unknown as Sql
     for (let i = 0; i < keys.length; i += LIST_CHUNK) {
@@ -1076,7 +1139,13 @@ class MarketingOpsModuleService extends MedusaService({
       `insert into "marketing_suppression" ("id", "store_id", "subject_key", "reason", "recorded_by", "recorded_at")
        values (?, ?, ?, ?, ?, now())
        on conflict ("store_id", "subject_key") where "deleted_at" is null do nothing returning "id"`,
-      [generateEntityId(undefined, "msup"), store, subject, reason, `${actor.type}:${actor.id}`]
+      [
+        generateEntityId(undefined, "msup"),
+        store,
+        subject,
+        reason,
+        `${actor.type}:${actor.id}`,
+      ]
     )
     return { created: rows.length > 0 }
   }
@@ -1097,8 +1166,23 @@ class MarketingOpsModuleService extends MedusaService({
       throw invalid("source is invalid")
     }
     const sql = sharedContext.transactionManager as unknown as Sql
-    const s = await this.suppress_(sql, store, subject, source === "unsubscribe_link" ? "unsubscribed" : "admin", a)
-    const c = await this.consentStep_(sql, store, subject, "marketing_email", { kind: "withdraw", source }, a, null, false)
+    const s = await this.suppress_(
+      sql,
+      store,
+      subject,
+      source === "unsubscribe_link" ? "unsubscribed" : "admin",
+      a
+    )
+    const c = await this.consentStep_(
+      sql,
+      store,
+      subject,
+      "marketing_email",
+      { kind: "withdraw", source },
+      a,
+      null,
+      false
+    )
     return { suppressed: s.created, status: c.status }
   }
 
@@ -1110,7 +1194,11 @@ class MarketingOpsModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<Set<string>> {
     const store = requireId(store_id, "store_id")
-    const keys = [...new Set(subject_keys.map((k) => check(subjectKeySchema, k, "subject_key")))]
+    const keys = [
+      ...new Set(
+        subject_keys.map((k) => check(subjectKeySchema, k, "subject_key"))
+      ),
+    ]
     const out = new Set<string>()
     const sql = sharedContext.manager as unknown as Sql
     for (let i = 0; i < keys.length; i += LIST_CHUNK) {
@@ -1250,7 +1338,12 @@ class MarketingOpsModuleService extends MedusaService({
       [requireId(input.plan_id, "plan_id"), store]
     )
     if (!plan[0]) throw notFound("plan")
-    if (input.campaign_id) await this.ownCampaign(sql, store, requireId(input.campaign_id, "campaign_id"))
+    if (input.campaign_id)
+      await this.ownCampaign(
+        sql,
+        store,
+        requireId(input.campaign_id, "campaign_id")
+      )
     const rows = await sql.execute(
       `insert into "marketing_proposal" ("id", "store_id", "plan_id", "campaign_id", "type", "body", "status", "created_by")
        values (?, ?, ?, ?, ?, ?::jsonb, 'proposal', ?) returning *`,

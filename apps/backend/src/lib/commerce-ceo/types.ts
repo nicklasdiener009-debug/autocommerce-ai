@@ -66,10 +66,14 @@ export const METRICS = {
   { source: StateSource; direction: MetricDirection }
 >
 export type MetricKey = keyof typeof METRICS
-export const METRIC_KEYS = Object.freeze(Object.keys(METRICS)) as readonly MetricKey[]
+export const METRIC_KEYS = Object.freeze(
+  Object.keys(METRICS)
+) as readonly MetricKey[]
 
 export function isMetricKey(v: unknown): v is MetricKey {
-  return typeof v === "string" && Object.prototype.hasOwnProperty.call(METRICS, v)
+  return (
+    typeof v === "string" && Object.prototype.hasOwnProperty.call(METRICS, v)
+  )
 }
 
 export type MetricValue = { value: number; label: Label }
@@ -93,7 +97,11 @@ export type BusinessState = {
 }
 
 /** Objective targets (versioned per store and key). */
-export type ObjectiveTarget = { metric: MetricKey; op: "max" | "min"; value: number }
+export type ObjectiveTarget = {
+  metric: MetricKey
+  op: "max" | "min"
+  value: number
+}
 
 export const DECISION_EXECUTION_STATUSES = [
   "recorded",

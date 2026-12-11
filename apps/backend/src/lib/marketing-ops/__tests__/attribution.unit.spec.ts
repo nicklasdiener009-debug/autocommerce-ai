@@ -1,7 +1,15 @@
 import fc from "fast-check"
-import { NOT_CAUSAL_NOTICE, claimStatus, summariseAttribution, type VerifiedOrder } from "../attribution"
+import {
+  NOT_CAUSAL_NOTICE,
+  claimStatus,
+  summariseAttribution,
+  type VerifiedOrder,
+} from "../attribution"
 
-const order = (id: string, over: Partial<VerifiedOrder> = {}): VerifiedOrder => ({
+const order = (
+  id: string,
+  over: Partial<VerifiedOrder> = {}
+): VerifiedOrder => ({
   order_id: id,
   store_id: "sc_a",
   paid_verified: true,
@@ -25,9 +33,27 @@ describe("attribution", () => {
       currency: "eur",
       campaign_ids: ["c1", "c2", "c1"],
       aggregates: [
-        { campaign_id: "c1", conversions: 10, value_minor: 50_000, currency: "eur", kind: "mock" },
-        { campaign_id: "c1", conversions: 1, value_minor: 1, currency: "usd", kind: "mock" },
-        { campaign_id: "c2", conversions: 2, value_minor: 3000, currency: "eur", kind: "live" },
+        {
+          campaign_id: "c1",
+          conversions: 10,
+          value_minor: 50_000,
+          currency: "eur",
+          kind: "mock",
+        },
+        {
+          campaign_id: "c1",
+          conversions: 1,
+          value_minor: 1,
+          currency: "usd",
+          kind: "mock",
+        },
+        {
+          campaign_id: "c2",
+          conversions: 2,
+          value_minor: 3000,
+          currency: "eur",
+          kind: "live",
+        },
       ],
       claims: [
         { campaign_id: "c1", order_id: "o1" },
@@ -41,8 +67,20 @@ describe("attribution", () => {
       ],
       orders,
       spend: [
-        { campaign_id: "c1", amount_minor: 500, currency: "eur", complete: true, kind: "mock" },
-        { campaign_id: "c2", amount_minor: 800, currency: "eur", complete: false, kind: "mock" },
+        {
+          campaign_id: "c1",
+          amount_minor: 500,
+          currency: "eur",
+          complete: true,
+          kind: "mock",
+        },
+        {
+          campaign_id: "c2",
+          amount_minor: 800,
+          currency: "eur",
+          complete: false,
+          kind: "mock",
+        },
       ],
     })
     expect(s.causal).toBe(false)
@@ -51,12 +89,22 @@ describe("attribution", () => {
       claimed: 6,
       verified_paid: 2,
       contested: 1,
-      unverified: { not_found: 1, not_paid: 1, other_store: 1, currency_mismatch: 1 },
+      unverified: {
+        not_found: 1,
+        not_paid: 1,
+        other_store: 1,
+        currency_mismatch: 1,
+      },
     })
     const [c1, c2] = s.campaigns
     expect(c1).toMatchObject({
       campaign_id: "c1",
-      provider_reported: { conversions: 10, value_minor: 50_000, label: "simulated", source: "provider_reported" },
+      provider_reported: {
+        conversions: 10,
+        value_minor: 50_000,
+        label: "simulated",
+        source: "provider_reported",
+      },
       verified: { orders: 1, net_sales_minor: 1000, label: "actual" },
       contested_orders: 1,
       spend: { amount_minor: 500, label: "simulated" },
@@ -80,7 +128,15 @@ describe("attribution", () => {
       aggregates: [],
       claims: [],
       orders: new Map(),
-      spend: [{ campaign_id: "c2", amount_minor: 0, currency: "eur", complete: true, kind: "live" }],
+      spend: [
+        {
+          campaign_id: "c2",
+          amount_minor: 0,
+          currency: "eur",
+          complete: true,
+          kind: "live",
+        },
+      ],
     })
     expect(s.campaigns.map((c) => [c.spend, c.verified_roas_reason])).toEqual([
       [null, "no_spend"],
@@ -90,19 +146,47 @@ describe("attribution", () => {
 
   it("claimStatus order of checks", () => {
     expect(claimStatus(null, "a", "eur")).toBe("not_found")
-    expect(claimStatus(order("x", { store_id: "b", paid_verified: false }), "sc_a", "eur")).toBe("other_store")
+    expect(
+      claimStatus(
+        order("x", { store_id: "b", paid_verified: false }),
+        "sc_a",
+        "eur"
+      )
+    ).toBe("other_store")
   })
 
   it("property: an order counts at most once however often it is claimed", () => {
     fc.assert(
       fc.property(
-        fc.array(fc.record({ campaign_id: fc.constantFrom("c1", "c2", "c3"), order_id: fc.constantFrom("o1", "o2", "o3", "o4") }), { maxLength: 40 }),
+        fc.array(
+          fc.record({
+            campaign_id: fc.constantFrom("c1", "c2", "c3"),
+            order_id: fc.constantFrom("o1", "o2", "o3", "o4"),
+          }),
+          { maxLength: 40 }
+        ),
         (claims) => {
-          const orders = new Map(["o1", "o2", "o3", "o4"].map((id) => [id, order(id)]))
-          const s = summariseAttribution({ store_id: "sc_a", currency: "eur", campaign_ids: ["c1", "c2", "c3"], aggregates: [], claims, orders, spend: [] })
-          const credited = s.campaigns.reduce((n, c) => n + c.verified.orders, 0)
+          const orders = new Map(
+            ["o1", "o2", "o3", "o4"].map((id) => [id, order(id)])
+          )
+          const s = summariseAttribution({
+            store_id: "sc_a",
+            currency: "eur",
+            campaign_ids: ["c1", "c2", "c3"],
+            aggregates: [],
+            claims,
+            orders,
+            spend: [],
+          })
+          const credited = s.campaigns.reduce(
+            (n, c) => n + c.verified.orders,
+            0
+          )
           const distinct = new Set(claims.map((c) => c.order_id)).size
-          return credited + s.orders.contested === distinct && s.orders.verified_paid === distinct
+          return (
+            credited + s.orders.contested === distinct &&
+            s.orders.verified_paid === distinct
+          )
         }
       )
     )

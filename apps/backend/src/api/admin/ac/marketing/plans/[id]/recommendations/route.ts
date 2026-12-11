@@ -13,5 +13,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
-  await run(req, res, { body: emptyBody, status: 201 }, (ctx) => recommendationsFlow(ctx, id, true))
+  await run(req, res, { body: emptyBody, status: 201 }, (ctx) =>
+    recommendationsFlow(ctx, id, true)
+  )
 }

@@ -27,22 +27,37 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   try {
     const r = await activateFlow(
-      { container: req.scope, store_id, actor: actorOf(req), now: resolveClock(req.scope).now() },
+      {
+        container: req.scope,
+        store_id,
+        actor: actorOf(req),
+        now: resolveClock(req.scope).now(),
+      },
       id,
       body
     )
     const a = r.authorization
     if (r.outcome === "blocked" && a && a.decision !== "allow") {
       res.status(403).json({
-        code: a.decision === "require_approval" ? "approval_required" : "governance_denied",
+        code:
+          a.decision === "require_approval"
+            ? "approval_required"
+            : "governance_denied",
         message: `governance answered ${a.decision}`,
         reasons: a.reasons,
-        ...(a.decision === "require_approval" ? { approval_request_id: a.approval_request_id } : {}),
+        ...(a.decision === "require_approval"
+          ? { approval_request_id: a.approval_request_id }
+          : {}),
         campaign: r.campaign,
       })
       return
     }
-    res.json({ campaign: r.campaign, outcome: r.outcome, mock_sends: r.mock_sends ?? null, label: "SIMULATED" })
+    res.json({
+      campaign: r.campaign,
+      outcome: r.outcome,
+      mock_sends: r.mock_sends ?? null,
+      label: "SIMULATED",
+    })
   } catch (e) {
     sendError(res, e)
   }

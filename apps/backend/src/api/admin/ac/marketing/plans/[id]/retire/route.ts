@@ -6,6 +6,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
   await run(req, res, { user: true, body: emptyBody }, async (ctx) => ({
-    plan: await marketing(req).decidePlan(ctx.store_id, id, "retired", ctx.actor.id),
+    plan: await marketing(req).decidePlan(
+      ctx.store_id,
+      id,
+      "retired",
+      ctx.actor.id
+    ),
   }))
 }

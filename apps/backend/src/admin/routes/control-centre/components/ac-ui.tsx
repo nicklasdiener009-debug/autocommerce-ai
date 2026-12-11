@@ -1,15 +1,27 @@
-import { Badge, Button, Container, Heading, Prompt, Table, Text, toast } from "@medusajs/ui"
+import {
+  Badge,
+  Button,
+  Container,
+  Heading,
+  Prompt,
+  Table,
+  Text,
+  toast,
+} from "@medusajs/ui"
 import { useId, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useLocation } from "react-router-dom"
 import type { AcRequest } from "../../../lib/ac-api"
-import { describeRequest, freshness, type EvidenceLabel } from "../../../lib/ac-format"
+import {
+  describeRequest,
+  freshness,
+  type EvidenceLabel,
+} from "../../../lib/ac-format"
 import { useAcAction, useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
 import { CC_PAGES, type CcPageKey } from "../../../lib/ac-pages"
 import { GLOBAL_SCOPE, reads } from "../../../lib/ac-requests"
 
 export { CC_PAGES }
-
 
 export function CcNav() {
   const { t } = useTranslation()
@@ -25,7 +37,9 @@ export function CcNav() {
             aria-current={current ? "page" : undefined}
             className={
               "txt-compact-small rounded-md px-2 py-1 outline-none focus-visible:shadow-borders-focus " +
-              (current ? "bg-ui-bg-base-pressed text-ui-fg-base font-medium" : "text-ui-fg-subtle hover:bg-ui-bg-base-hover")
+              (current
+                ? "bg-ui-bg-base-pressed text-ui-fg-base font-medium"
+                : "text-ui-fg-subtle hover:bg-ui-bg-base-hover")
             }
           >
             {t(`acControl.pages.${p.key}`)}
@@ -39,11 +53,17 @@ export function CcNav() {
 type SalesChannel = { id: string; name: string }
 
 /** Store scope picker (sales channel = store until store_profile, contract 2.3). */
-export function StorePicker({ allowGlobal = false }: { allowGlobal?: boolean }) {
+export function StorePicker({
+  allowGlobal = false,
+}: {
+  allowGlobal?: boolean
+}) {
   const { t } = useTranslation()
   const id = useId()
   const [scope, setScope] = useStoreScope()
-  const channels = useAcQuery<{ sales_channels: SalesChannel[] }>(reads.salesChannels())
+  const channels = useAcQuery<{ sales_channels: SalesChannel[] }>(
+    reads.salesChannels()
+  )
   const list = channels.data?.sales_channels ?? []
   const value = scope ?? ""
   return (
@@ -58,7 +78,9 @@ export function StorePicker({ allowGlobal = false }: { allowGlobal?: boolean }) 
         className="txt-compact-small rounded-md border border-ui-border-base bg-ui-bg-field px-2 py-1 text-ui-fg-base focus-visible:shadow-borders-focus outline-none"
       >
         <option value="">{t("acControl.store.choose")}</option>
-        {allowGlobal && <option value={GLOBAL_SCOPE}>{t("acControl.store.global")}</option>}
+        {allowGlobal && (
+          <option value={GLOBAL_SCOPE}>{t("acControl.store.global")}</option>
+        )}
         {list.map((c) => (
           <option key={c.id} value={c.id}>
             {c.name} ({c.id})
@@ -104,9 +126,21 @@ export function CcShell({
 export function LabelBadge({ label }: { label: EvidenceLabel }) {
   const { t } = useTranslation()
   const color =
-    label === "simulated" ? "purple" : label === "actual" ? "green" : label === "unknown" ? "red" : "orange"
+    label === "simulated"
+      ? "purple"
+      : label === "actual"
+        ? "green"
+        : label === "unknown"
+          ? "red"
+          : "orange"
   return (
-    <Badge size="2xsmall" color={color} aria-label={t("acControl.labels.aria", { label: t(`acControl.labels.${label}`) })}>
+    <Badge
+      size="2xsmall"
+      color={color}
+      aria-label={t("acControl.labels.aria", {
+        label: t(`acControl.labels.${label}`),
+      })}
+    >
       {t(`acControl.labels.${label}`)}
     </Badge>
   )
@@ -117,7 +151,10 @@ export function FreshnessNote({ updatedAt }: { updatedAt: number }) {
   if (!updatedAt) return null
   const f = freshness(updatedAt)
   return (
-    <Text size="xsmall" className={f.stale ? "text-ui-fg-error" : "text-ui-fg-muted"}>
+    <Text
+      size="xsmall"
+      className={f.stale ? "text-ui-fg-error" : "text-ui-fg-muted"}
+    >
       {f.stale
         ? t("acControl.freshness.stale", { seconds: f.seconds })
         : t("acControl.freshness.fresh", { seconds: f.seconds })}
@@ -125,7 +162,15 @@ export function FreshnessNote({ updatedAt }: { updatedAt: number }) {
   )
 }
 
-export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+export function Section({
+  title,
+  children,
+  actions,
+}: {
+  title: string
+  children: ReactNode
+  actions?: ReactNode
+}) {
   return (
     <Container className="flex flex-col gap-y-3 px-6 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -168,7 +213,10 @@ export function QueryState({
     const e = query.error as Error & { code?: string; status?: number }
     return (
       <Text size="small" role="alert" className="text-ui-fg-error">
-        {t("acControl.state.error", { code: e.code ?? "error", message: e.message })}
+        {t("acControl.state.error", {
+          code: e.code ?? "error",
+          message: e.message,
+        })}
       </Text>
     )
   }
@@ -186,9 +234,23 @@ export function QueryState({
   )
 }
 
-export type Column<R> = { key: string; header: string; cell: (row: R) => ReactNode }
+export type Column<R> = {
+  key: string
+  header: string
+  cell: (row: R) => ReactNode
+}
 
-export function DataTable<R>({ columns, rows, rowKey, caption }: { columns: Column<R>[]; rows: R[]; rowKey: (r: R) => string; caption: string }) {
+export function DataTable<R>({
+  columns,
+  rows,
+  rowKey,
+  caption,
+}: {
+  columns: Column<R>[]
+  rows: R[]
+  rowKey: (r: R) => string
+  caption: string
+}) {
   return (
     <div className="overflow-x-auto">
       <Table>
@@ -243,7 +305,11 @@ export function ConfirmButton({
   const off = disabled || !request || action.isPending
   return (
     <span className="inline-flex flex-col gap-1">
-      <Prompt open={open} onOpenChange={setOpen} variant={danger ? "danger" : "confirmation"}>
+      <Prompt
+        open={open}
+        onOpenChange={setOpen}
+        variant={danger ? "danger" : "confirmation"}
+      >
         <Button
           size="small"
           variant={danger ? "danger" : "secondary"}
@@ -256,11 +322,18 @@ export function ConfirmButton({
         </Button>
         <Prompt.Content>
           <Prompt.Header>
-            <Prompt.Title>{t("acControl.confirm.title", { action: label })}</Prompt.Title>
-            <Prompt.Description>{t("acControl.confirm.description")}</Prompt.Description>
+            <Prompt.Title>
+              {t("acControl.confirm.title", { action: label })}
+            </Prompt.Title>
+            <Prompt.Description>
+              {t("acControl.confirm.description")}
+            </Prompt.Description>
           </Prompt.Header>
           <div className="px-6">
-            <pre className="txt-compact-xsmall max-h-64 overflow-auto rounded-md bg-ui-bg-subtle p-3 font-mono text-ui-fg-base" aria-label={t("acControl.confirm.requestAria")}>
+            <pre
+              className="txt-compact-xsmall max-h-64 overflow-auto rounded-md bg-ui-bg-subtle p-3 font-mono text-ui-fg-base"
+              aria-label={t("acControl.confirm.requestAria")}
+            >
               {request ? describeRequest(request) : ""}
             </pre>
           </div>
@@ -275,7 +348,11 @@ export function ConfirmButton({
                   toast.success(t("acControl.confirm.done"))
                   onDone?.(r.data)
                 } else {
-                  const msg = t("acControl.confirm.failed", { status: r.status, code: r.code, message: r.message })
+                  const msg = t("acControl.confirm.failed", {
+                    status: r.status,
+                    code: r.code,
+                    message: r.message,
+                  })
                   setResult(msg)
                   toast.error(msg)
                 }

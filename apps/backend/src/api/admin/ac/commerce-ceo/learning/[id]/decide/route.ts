@@ -1,5 +1,13 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ceo, parse, proposalBody, requireUser, sendError, storeQuery, scoped } from "../../../shared"
+import {
+  ceo,
+  parse,
+  proposalBody,
+  requireUser,
+  sendError,
+  storeQuery,
+  scoped,
+} from "../../../shared"
 
 /**
  * POST /admin/ac/commerce-ceo/learning/:id/decide?store_id {decision,
@@ -14,7 +22,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const b = parse(proposalBody, req.body, res)
   if (!b) return
   try {
-    res.json({ learning: await ceo(req).decideProposal(req.params.id, q.store_id, b, user) })
+    res.json({
+      learning: await ceo(req).decideProposal(
+        req.params.id,
+        q.store_id,
+        b,
+        user
+      ),
+    })
   } catch (e) {
     sendError(res, e)
   }

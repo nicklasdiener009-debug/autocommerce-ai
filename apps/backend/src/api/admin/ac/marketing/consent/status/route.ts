@@ -11,7 +11,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   await run(req, res, { body: consentStatusBody }, async (ctx, body) => {
     const svc = marketing(req)
     const simulated = resolveMailer(req.scope).kind === "mock"
-    const statuses = await svc.consentStatuses(ctx.store_id, body.subject_keys, "marketing_email", simulated)
+    const statuses = await svc.consentStatuses(
+      ctx.store_id,
+      body.subject_keys,
+      "marketing_email",
+      simulated
+    )
     const suppressed = await svc.suppressedKeys(ctx.store_id, body.subject_keys)
     return {
       simulated,

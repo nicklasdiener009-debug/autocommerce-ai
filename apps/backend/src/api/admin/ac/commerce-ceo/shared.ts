@@ -106,7 +106,10 @@ export function parse<T>(
   const issue = r.error.issues[0]
   res.status(400).json({
     code: "invalid_request",
-    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(0, 300),
+    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(
+      0,
+      300
+    ),
   })
   return undefined
 }
@@ -123,7 +126,9 @@ export async function scoped<T extends { store_id: string }>(
   const q = parse(schema, req.query, res)
   if (!q) return undefined
   if (!(await storeExists(req.scope, q.store_id))) {
-    res.status(404).json({ code: "store_not_found", message: "store not found" })
+    res
+      .status(404)
+      .json({ code: "store_not_found", message: "store not found" })
     return undefined
   }
   return q
@@ -149,7 +154,9 @@ export async function requireUser(
       .listUsers({ id: auth.actor_id }, { take: 1 })
     if (user) return { type: "admin", id: user.id }
   }
-  res.status(403).json({ code: "forbidden", message: "this needs a signed-in admin user" })
+  res
+    .status(403)
+    .json({ code: "forbidden", message: "this needs a signed-in admin user" })
   return undefined
 }
 

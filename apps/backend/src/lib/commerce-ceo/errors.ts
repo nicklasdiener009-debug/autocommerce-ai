@@ -17,4 +17,8 @@ export class CommerceCeoError extends Error {
 export const invalid = (message: string) =>
   new CommerceCeoError("invalid_request", 400, message)
 export const notFound = (what: string) =>
-  new CommerceCeoError(`${what}_not_found`, 404, `${what.replace(/_/g, " ")} not found`)
+  new CommerceCeoError(
+    `${what}_not_found`,
+    404,
+    `${what.replace(/_/g, " ")} not found`
+  )

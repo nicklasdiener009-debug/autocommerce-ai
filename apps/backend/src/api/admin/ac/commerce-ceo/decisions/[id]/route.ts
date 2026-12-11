@@ -6,7 +6,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = await scoped(req, res, storeQuery)
   if (!q) return
   try {
-    res.json({ decision: await ceo(req).getDecision(req.params.id, q.store_id) })
+    res.json({
+      decision: await ceo(req).getDecision(req.params.id, q.store_id),
+    })
   } catch (e) {
     sendError(res, e)
   }

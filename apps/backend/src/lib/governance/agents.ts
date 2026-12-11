@@ -104,7 +104,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 const invalidAgent = (message: string) =>
-  new MedusaError(MedusaError.Types.INVALID_DATA, `invalid_agent_catalogue: ${message}`)
+  new MedusaError(
+    MedusaError.Types.INVALID_DATA,
+    `invalid_agent_catalogue: ${message}`
+  )
 
 /** Throws when an entry breaks a catalogue rule (run at module load and in tests). */
 export function assertAgentCatalogue(list: readonly AgentDefinition[]): void {
@@ -145,7 +148,9 @@ export const AGENTS: readonly Readonly<AgentDefinition>[] = deepFreeze(
   definitions.map((d) => ({ ...d, allowed_actions: [...d.allowed_actions] }))
 )
 
-export const AGENT_IDS: readonly string[] = Object.freeze(AGENTS.map((a) => a.id))
+export const AGENT_IDS: readonly string[] = Object.freeze(
+  AGENTS.map((a) => a.id)
+)
 
 /** The agent, or null when unknown. */
 export function lookupAgent(id: unknown): Readonly<AgentDefinition> | null {

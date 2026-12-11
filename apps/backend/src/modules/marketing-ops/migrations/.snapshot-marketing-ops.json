@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -573,9 +571,7 @@
         },
         {
           "keyName": "marketing_campaign_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -804,9 +800,7 @@
         },
         {
           "keyName": "marketing_campaign_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -880,9 +874,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "marketing_email"
-          ],
+          "enumItems": ["marketing_email"],
           "mappedType": "enum"
         },
         "status": {
@@ -898,11 +890,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "pending",
-            "confirmed",
-            "withdrawn"
-          ],
+          "enumItems": ["pending", "confirmed", "withdrawn"],
           "mappedType": "enum"
         },
         "source": {
@@ -1078,9 +1066,7 @@
         },
         {
           "keyName": "marketing_consent_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1250,10 +1236,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "human",
-            "ai_suggested"
-          ],
+          "enumItems": ["human", "ai_suggested"],
           "mappedType": "enum"
         },
         "drafted_by_type": {
@@ -1349,12 +1332,7 @@
           "scale": null,
           "default": "'draft'",
           "comment": null,
-          "enumItems": [
-            "draft",
-            "checked",
-            "approved",
-            "rejected"
-          ],
+          "enumItems": ["draft", "checked", "approved", "rejected"],
           "mappedType": "enum"
         },
         "decided_by": {
@@ -1461,9 +1439,7 @@
         },
         {
           "keyName": "marketing_creative_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1617,11 +1593,7 @@
           "scale": null,
           "default": "'draft'",
           "comment": null,
-          "enumItems": [
-            "draft",
-            "approved",
-            "retired"
-          ],
+          "enumItems": ["draft", "approved", "retired"],
           "mappedType": "enum"
         },
         "economics": {
@@ -1817,9 +1789,7 @@
         },
         {
           "keyName": "marketing_plan_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1909,10 +1879,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "recommendation",
-            "experiment"
-          ],
+          "enumItems": ["recommendation", "experiment"],
           "mappedType": "enum"
         },
         "body": {
@@ -2035,9 +2002,7 @@
         },
         {
           "keyName": "marketing_proposal_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -2127,10 +2092,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "aggregate",
-            "order_claim"
-          ],
+          "enumItems": ["aggregate", "order_claim"],
           "mappedType": "enum"
         },
         "order_id": {
@@ -2374,9 +2336,7 @@
         },
         {
           "keyName": "marketing_provider_conversion_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -2563,9 +2523,7 @@
         },
         {
           "keyName": "marketing_suppression_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

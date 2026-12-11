@@ -7,10 +7,17 @@ import {
   generateEntityId,
 } from "@medusajs/framework/utils"
 import type { StepLog } from "../../lib/commerce-ceo/cycle"
-import { CommerceCeoError, invalid, notFound } from "../../lib/commerce-ceo/errors"
+import {
+  CommerceCeoError,
+  invalid,
+  notFound,
+} from "../../lib/commerce-ceo/errors"
 import { suggestRuleChange, type Outcome } from "../../lib/commerce-ceo/outcome"
 import type { DecisionDraft } from "../../lib/commerce-ceo/rules"
-import { objectiveInput, type ObjectiveInput } from "../../lib/commerce-ceo/state"
+import {
+  objectiveInput,
+  type ObjectiveInput,
+} from "../../lib/commerce-ceo/state"
 import {
   CODE,
   CYCLE_LIMITS,
@@ -307,7 +314,9 @@ class CommerceCeoModuleService extends MedusaService({
     const parsed = objectiveInput.safeParse(input)
     if (!parsed.success) {
       const issue = parsed.error.issues[0]
-      throw invalid(`${issue.path.join(".") || "objective"}: ${issue.message}`.slice(0, 300))
+      throw invalid(
+        `${issue.path.join(".") || "objective"}: ${issue.message}`.slice(0, 300)
+      )
     }
     const v = parsed.data
     const sql = sharedContext.transactionManager as unknown as Sql
@@ -391,10 +400,18 @@ class CommerceCeoModuleService extends MedusaService({
   ): Promise<{ decision: DecisionRow; created: boolean }> {
     requireId(store_id, "store_id")
     if (cycle_id !== null) requireId(cycle_id, "cycle_id")
-    if (typeof idempotency_key !== "string" || idempotency_key.length < 1 || idempotency_key.length > 256) {
+    if (
+      typeof idempotency_key !== "string" ||
+      idempotency_key.length < 1 ||
+      idempotency_key.length > 256
+    ) {
       throw invalid("idempotency_key is invalid")
     }
-    if (!Number.isSafeInteger(draft.confidence_bp) || draft.confidence_bp < 0 || draft.confidence_bp > 10000) {
+    if (
+      !Number.isSafeInteger(draft.confidence_bp) ||
+      draft.confidence_bp < 0 ||
+      draft.confidence_bp > 10000
+    ) {
       throw invalid("confidence_bp is invalid")
     }
     const sql = sharedContext.manager as unknown as Sql
@@ -427,7 +444,11 @@ class CommerceCeoModuleService extends MedusaService({
       [idempotency_key]
     )
     if (!existing[0] || existing[0].store_id !== store_id) {
-      throw new CommerceCeoError("idempotency_conflict", 409, "key belongs to another record")
+      throw new CommerceCeoError(
+        "idempotency_conflict",
+        409,
+        "key belongs to another record"
+      )
     }
     return { decision: toDecision(existing[0]), created: false }
   }
@@ -549,14 +570,21 @@ class CommerceCeoModuleService extends MedusaService({
     outcome: Outcome,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ decision: DecisionRow; learning: LearningRow | null }> {
-    if (!outcome || (outcome.label !== "actual" && outcome.label !== "unknown")) {
+    if (
+      !outcome ||
+      (outcome.label !== "actual" && outcome.label !== "unknown")
+    ) {
       throw invalid("outcome is invalid")
     }
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows = await sql.execute(
       `update "business_decision" set "outcome" = ?::jsonb, "outcome_evaluated_at" = now(), "updated_at" = now()
        where "id" = ? and "store_id" = ? and "outcome" is null and "deleted_at" is null returning *`,
-      [JSON.stringify(outcome), requireId(id, "id"), requireId(store_id, "store_id")]
+      [
+        JSON.stringify(outcome),
+        requireId(id, "id"),
+        requireId(store_id, "store_id"),
+      ]
     )
     if (!rows[0]) {
       const d = await this.getDecision(id, store_id, sharedContext)
@@ -592,7 +620,10 @@ class CommerceCeoModuleService extends MedusaService({
         decision.agent_id,
         rule_id,
         outcome_met,
-        JSON.stringify({ outcome, objective_version: decision.objective_version }),
+        JSON.stringify({
+          outcome,
+          objective_version: decision.objective_version,
+        }),
         suggestion ? JSON.stringify(suggestion) : null,
         suggestion ? "proposed" : "none",
       ]
@@ -690,8 +721,12 @@ class CommerceCeoModuleService extends MedusaService({
   ): Promise<{ cycle: CycleRow; created: boolean; stale: CycleRow[] }> {
     const a = requireActor(actor)
     const store_id = requireId(input?.store_id, "store_id")
-    if (input.kind !== "manual" && input.kind !== "scheduled") throw invalid("kind is invalid")
-    if (typeof input.idempotency_key !== "string" || !/^[A-Za-z0-9_:.-]{1,200}$/.test(input.idempotency_key)) {
+    if (input.kind !== "manual" && input.kind !== "scheduled")
+      throw invalid("kind is invalid")
+    if (
+      typeof input.idempotency_key !== "string" ||
+      !/^[A-Za-z0-9_:.-]{1,200}$/.test(input.idempotency_key)
+    ) {
       throw invalid("idempotency_key is invalid")
     }
     if (
@@ -705,12 +740,15 @@ class CommerceCeoModuleService extends MedusaService({
       throw invalid("limits are out of range")
     }
     const sql = sharedContext.transactionManager as unknown as Sql
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`ceo_cycle:${store_id}`])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `ceo_cycle:${store_id}`,
+    ])
     const existing = await sql.execute(
       `select * from "operating_cycle" where "store_id" = ? and "idempotency_key" = ? and "deleted_at" is null`,
       [store_id, input.idempotency_key]
     )
-    if (existing[0]) return { cycle: toCycle(existing[0]), created: false, stale: [] }
+    if (existing[0])
+      return { cycle: toCycle(existing[0]), created: false, stale: [] }
     const staleRows = await sql.execute(
       `update "operating_cycle" set "status" = 'dead_lettered', "stop_reason" = 'stale', "error_code" = 'stale_running_cycle', "finished_at" = now(), "updated_at" = now()
        where "store_id" = ? and "status" = 'running' and "deleted_at" is null
@@ -722,7 +760,11 @@ class CommerceCeoModuleService extends MedusaService({
       [store_id]
     )
     if (running[0]) {
-      throw new CommerceCeoError("cycle_running", 409, "a cycle is already running for this store")
+      throw new CommerceCeoError(
+        "cycle_running",
+        409,
+        "a cycle is already running for this store"
+      )
     }
     const rows = await sql.execute(
       `insert into "operating_cycle" ("id", "store_id", "kind", "idempotency_key", "status", "max_steps", "max_runtime_ms", "steps_done", "started_at", "step_log", "requested_by_type", "requested_by")
@@ -738,7 +780,11 @@ class CommerceCeoModuleService extends MedusaService({
         a.id,
       ]
     )
-    return { cycle: toCycle(rows[0]), created: true, stale: staleRows.map(toCycle) }
+    return {
+      cycle: toCycle(rows[0]),
+      created: true,
+      stale: staleRows.map(toCycle),
+    }
   }
 
   /**
@@ -756,7 +802,11 @@ class CommerceCeoModuleService extends MedusaService({
     const rows = await sql.execute(
       `select 1 from "operating_cycle" where "id" = ? and "store_id" = ? and "status" = 'running' and "deleted_at" is null
        and "started_at" + (("max_runtime_ms" + ?) * interval '1 millisecond') >= now()`,
-      [requireId(id, "id"), requireId(store_id, "store_id"), CYCLE_LIMITS.stale_grace_ms]
+      [
+        requireId(id, "id"),
+        requireId(store_id, "store_id"),
+        CYCLE_LIMITS.stale_grace_ms,
+      ]
     )
     return rows.length > 0
   }
@@ -808,7 +858,12 @@ class CommerceCeoModuleService extends MedusaService({
     const rows = await sql.execute(
       `update "operating_cycle" set "status" = 'dead_lettered', "stop_reason" = 'error', "error_code" = ?, "step_log" = ?::jsonb, "finished_at" = now(), "updated_at" = now()
        where "id" = ? and "store_id" = ? and "status" = 'running' and "deleted_at" is null returning *`,
-      [code, JSON.stringify(log ?? []), requireId(id, "id"), requireId(store_id, "store_id")]
+      [
+        code,
+        JSON.stringify(log ?? []),
+        requireId(id, "id"),
+        requireId(store_id, "store_id"),
+      ]
     )
     if (rows[0]) return toCycle(rows[0])
     return this.getCycle(id, store_id, sharedContext)
@@ -824,7 +879,11 @@ class CommerceCeoModuleService extends MedusaService({
     const sql = sharedContext.manager as unknown as Sql
     await sql.execute(
       `update "operating_cycle" set "exception_id" = ?, "updated_at" = now() where "id" = ? and "store_id" = ? and "exception_id" is null and "deleted_at" is null`,
-      [requireId(exception_id, "exception_id"), requireId(id, "id"), requireId(store_id, "store_id")]
+      [
+        requireId(exception_id, "exception_id"),
+        requireId(id, "id"),
+        requireId(store_id, "store_id"),
+      ]
     )
   }
 
@@ -854,7 +913,8 @@ class CommerceCeoModuleService extends MedusaService({
     const where = [`"store_id" = ?`, `"deleted_at" is null`]
     const params: unknown[] = [requireId(store_id, "store_id")]
     if (filter.status !== undefined) {
-      if (!CYCLE_STATUSES.includes(filter.status)) throw invalid("status is invalid")
+      if (!CYCLE_STATUSES.includes(filter.status))
+        throw invalid("status is invalid")
       where.push(`"status" = ?`)
       params.push(filter.status)
     }
@@ -907,7 +967,11 @@ class CommerceCeoModuleService extends MedusaService({
     const where = [`"store_id" = ?`, `"deleted_at" is null`]
     const params: unknown[] = [requireId(store_id, "store_id")]
     if (filter.proposal_status !== undefined) {
-      if (!["none", "proposed", "accepted", "rejected"].includes(filter.proposal_status)) {
+      if (
+        !["none", "proposed", "accepted", "rejected"].includes(
+          filter.proposal_status
+        )
+      ) {
         throw invalid("proposal_status is invalid")
       }
       where.push(`"proposal_status" = ?`)
@@ -945,14 +1009,18 @@ class CommerceCeoModuleService extends MedusaService({
       throw invalid("decision is invalid")
     }
     const ref = input.decision_ref ?? null
-    if (input.decision === "accepted" && (typeof ref !== "string" || !DECISION_REF.test(ref))) {
+    if (
+      input.decision === "accepted" &&
+      (typeof ref !== "string" || !DECISION_REF.test(ref))
+    ) {
       throw invalid("accepting needs the owner's decision_ref (D-number)")
     }
     if (ref !== null && (typeof ref !== "string" || !DECISION_REF.test(ref))) {
       throw invalid("decision_ref is invalid")
     }
     const sql = sharedContext.manager as unknown as Sql
-    if (typeof id !== "string" || !ID.test(id)) throw notFound("learning_record")
+    if (typeof id !== "string" || !ID.test(id))
+      throw notFound("learning_record")
     const rows = await sql.execute(
       `update "learning_record" set "proposal_status" = ?, "decided_by" = ?, "decided_at" = now(), "decision_ref" = ?, "updated_at" = now()
        where "id" = ? and "store_id" = ? and "proposal_status" = 'proposed' and "deleted_at" is null returning *`,
@@ -964,7 +1032,11 @@ class CommerceCeoModuleService extends MedusaService({
       [id, store_id]
     )
     if (!found[0]) throw notFound("learning_record")
-    throw new CommerceCeoError("proposal_not_open", 409, "there is no open proposal on this record")
+    throw new CommerceCeoError(
+      "proposal_not_open",
+      409,
+      "there is no open proposal on this record"
+    )
   }
 
   @InjectManager()

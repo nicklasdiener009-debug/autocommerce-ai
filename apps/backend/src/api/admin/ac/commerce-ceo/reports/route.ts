@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { periodFor } from "../../../../../lib/commerce-ceo/report"
 import { generateReport } from "../../../../../workflows/commerce-ceo/reports"
-import { ceo, parse, reportBody, reportsQuery, requireUser, sendError, storeQuery, scoped } from "../shared"
+import {
+  ceo,
+  parse,
+  reportBody,
+  reportsQuery,
+  requireUser,
+  sendError,
+  storeQuery,
+  scoped,
+} from "../shared"
 
 /** GET /admin/ac/commerce-ceo/reports?store_id[&kind&limit&offset]: report headers, newest first. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {

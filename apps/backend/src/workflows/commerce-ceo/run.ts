@@ -8,11 +8,22 @@ import {
   type StepLog,
 } from "../../lib/commerce-ceo/cycle"
 import { CommerceCeoError } from "../../lib/commerce-ceo/errors"
-import { EVALUATE_AFTER_MS, evaluateOutcome } from "../../lib/commerce-ceo/outcome"
-import { runAgentRules, type Recommendation, type TargetInForce } from "../../lib/commerce-ceo/rules"
+import {
+  EVALUATE_AFTER_MS,
+  evaluateOutcome,
+} from "../../lib/commerce-ceo/outcome"
+import {
+  runAgentRules,
+  type Recommendation,
+  type TargetInForce,
+} from "../../lib/commerce-ceo/rules"
 import { POLICY_VERSION } from "../../lib/governance/policy"
 import { mergeTargets } from "../../lib/commerce-ceo/state"
-import type { BusinessState, CycleKind, MetricKey } from "../../lib/commerce-ceo/types"
+import type {
+  BusinessState,
+  CycleKind,
+  MetricKey,
+} from "../../lib/commerce-ceo/types"
 import {
   EXCEPTION_PORT_KEY,
   type ExceptionKind,
@@ -54,7 +65,10 @@ export type ApprovalGateway = {
     },
     actor: GovernanceActor
   ): Promise<{ id: string }>
-  getApproval(id: string, scope: { store_id?: string | null }): Promise<{ decision: string }>
+  getApproval(
+    id: string,
+    scope: { store_id?: string | null }
+  ): Promise<{ decision: string }>
   listApprovals?(filter: {
     store_id: string
     action: string
@@ -104,10 +118,18 @@ export const DEAD_LETTER_KIND = "operating_cycle_failed" as ExceptionKind
 
 function isApprovalGateway(v: unknown): v is ApprovalGateway {
   const g = v as Partial<ApprovalGateway> | null
-  return !!g && typeof g.requestApproval === "function" && typeof g.getApproval === "function"
+  return (
+    !!g &&
+    typeof g.requestApproval === "function" &&
+    typeof g.getApproval === "function"
+  )
 }
 
-function optional<T>(container: Container, key: string, guard: (v: unknown) => v is T): T | null {
+function optional<T>(
+  container: Container,
+  key: string,
+  guard: (v: unknown) => v is T
+): T | null {
   try {
     const v = container.resolve(key)
     return guard(v) ? v : null
@@ -117,15 +139,21 @@ function optional<T>(container: Container, key: string, guard: (v: unknown) => v
 }
 
 export function resolveDeps(container: Container): CeoDeps {
-  const logger = optional(container, "logger", (v): v is { warn(m: string): void } =>
-    typeof (v as { warn?: unknown })?.warn === "function"
+  const logger = optional(
+    container,
+    "logger",
+    (v): v is { warn(m: string): void } =>
+      typeof (v as { warn?: unknown })?.warn === "function"
   )
   return {
     ceo: container.resolve(COMMERCE_CEO_MODULE) as CeoService,
     governance: resolveGovernance(container),
     approvals: optional(container, "governance", isApprovalGateway),
-    exceptions: optional(container, EXCEPTION_PORT_KEY, (v): v is ExceptionPort =>
-      typeof (v as { open?: unknown })?.open === "function"
+    exceptions: optional(
+      container,
+      EXCEPTION_PORT_KEY,
+      (v): v is ExceptionPort =>
+        typeof (v as { open?: unknown })?.open === "function"
     ),
     readState: (store_id, now) => readBusinessState(container, store_id, now),
     now: () => Date.now(),
@@ -134,7 +162,10 @@ export function resolveDeps(container: Container): CeoDeps {
   }
 }
 
-const APPROVAL_STATUS: Record<string, "approved" | "rejected" | "expired" | "cancelled"> = {
+const APPROVAL_STATUS: Record<
+  string,
+  "approved" | "rejected" | "expired" | "cancelled"
+> = {
   approved: "approved",
   rejected: "rejected",
   revision_requested: "rejected",
@@ -144,7 +175,9 @@ const APPROVAL_STATUS: Record<string, "approved" | "rejected" | "expired" | "can
 
 function errorCode(e: unknown): string {
   const code = (e as { code?: unknown })?.code
-  return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : "step_failed"
+  return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)
+    ? code
+    : "step_failed"
 }
 
 const LEASE_LOST = "cycle_lease_lost"
@@ -156,7 +189,11 @@ function isLeaseLost(e: unknown): boolean {
 /** Stops a cycle that lost its lease (dead-lettered as stale) before it writes (review L2). */
 async function requireLease(deps: CeoDeps, cycle: CycleRow): Promise<void> {
   if (!(await deps.ceo.holdsLease(cycle.id, cycle.store_id))) {
-    throw new CommerceCeoError(LEASE_LOST, 409, "the cycle no longer holds its lease")
+    throw new CommerceCeoError(
+      LEASE_LOST,
+      409,
+      "the cycle no longer holds its lease"
+    )
   }
 }
 
@@ -172,8 +209,17 @@ async function findRequestedApproval(
   decision_id: string
 ): Promise<string | null> {
   if (!approvals.listApprovals) return null
-  const pending = await approvals.listApprovals({ store_id, action, decision: "pending", limit: 100 })
-  const hit = pending.find((a) => (a.evidence as { decision_id?: unknown } | null)?.decision_id === decision_id)
+  const pending = await approvals.listApprovals({
+    store_id,
+    action,
+    decision: "pending",
+    limit: 100,
+  })
+  const hit = pending.find(
+    (a) =>
+      (a.evidence as { decision_id?: unknown } | null)?.decision_id ===
+      decision_id
+  )
   return hit?.id ?? null
 }
 
@@ -194,7 +240,11 @@ async function runAgentStep(
   let held = 0
   for (const draft of decisions) {
     await requireLease(deps, cycle)
-    let decision = await deps.ceo.findOpenDecision(cycle.store_id, agent.id, draft.trigger)
+    let decision = await deps.ceo.findOpenDecision(
+      cycle.store_id,
+      agent.id,
+      draft.trigger
+    )
     if (decision) {
       deduped += 1
     } else {
@@ -211,7 +261,11 @@ async function runAgentStep(
     // An open decision of an earlier cycle whose request was held by a
     // pause (or lost in a crash) is requested again here.
     const rec = decision.recommendation as Recommendation
-    if (rec?.kind !== "action" || decision.approval_id || decision.execution_status !== "recorded") {
+    if (
+      rec?.kind !== "action" ||
+      decision.approval_id ||
+      decision.execution_status !== "recorded"
+    ) {
       continue
     }
     if (!agent.allowed_actions.includes(rec.action) || !deps.approvals) {
@@ -221,13 +275,24 @@ async function runAgentStep(
     }
     // Governance requestApproval checks no pause, so the cycle checks the
     // requested action itself, not only the agent's first action (review M2).
-    if (await deps.governance.isPaused({ action: rec.action, store_id: cycle.store_id, agent_id: agent.id })) {
+    if (
+      await deps.governance.isPaused({
+        action: rec.action,
+        store_id: cycle.store_id,
+        agent_id: agent.id,
+      })
+    ) {
       held += 1
       continue
     }
     try {
       const approval_id =
-        (await findRequestedApproval(deps.approvals, cycle.store_id, rec.action, decision.id)) ??
+        (await findRequestedApproval(
+          deps.approvals,
+          cycle.store_id,
+          rec.action,
+          decision.id
+        )) ??
         (
           await deps.approvals.requestApproval(
             {
@@ -237,7 +302,11 @@ async function runAgentStep(
               resource: rec.resource,
               params: rec.params,
               reason_code: rec.reason_code,
-              evidence: { decision_id: decision.id, trigger: decision.trigger, objective_version: decision.objective_version },
+              evidence: {
+                decision_id: decision.id,
+                trigger: decision.trigger,
+                objective_version: decision.objective_version,
+              },
             },
             { type: "agent", id: agent.id }
           )
@@ -273,22 +342,38 @@ async function syncApprovals(deps: CeoDeps, cycle: CycleRow) {
   let failed = 0
   for (const d of waiting) {
     try {
-      const a = await deps.approvals.getApproval(d.approval_id as string, { store_id: cycle.store_id })
+      const a = await deps.approvals.getApproval(d.approval_id as string, {
+        store_id: cycle.store_id,
+      })
       const status = APPROVAL_STATUS[a.decision]
       if (status) await requireLease(deps, cycle)
-      if (status && (await deps.ceo.syncApprovalStatus(d.id, cycle.store_id, status))) changed += 1
+      if (
+        status &&
+        (await deps.ceo.syncApprovalStatus(d.id, cycle.store_id, status))
+      )
+        changed += 1
     } catch (e) {
       if (isLeaseLost(e)) throw e
       failed += 1
       deps.warn(`approval_read_failed:${errorCode(e)}`)
     }
   }
-  return { code: "approvals_synced", counts: { checked: waiting.length, changed, failed } }
+  return {
+    code: "approvals_synced",
+    counts: { checked: waiting.length, changed, failed },
+  }
 }
 
-async function evaluateOutcomes(deps: CeoDeps, cycle: CycleRow, state: BusinessState) {
+async function evaluateOutcomes(
+  deps: CeoDeps,
+  cycle: CycleRow,
+  state: BusinessState
+) {
   const now = new Date(deps.now())
-  const due = await deps.ceo.dueForOutcome(cycle.store_id, new Date(now.getTime() - EVALUATE_AFTER_MS))
+  const due = await deps.ceo.dueForOutcome(
+    cycle.store_id,
+    new Date(now.getTime() - EVALUATE_AFTER_MS)
+  )
   let evaluated = 0
   let proposals = 0
   for (const d of due) {
@@ -299,11 +384,17 @@ async function evaluateOutcomes(deps: CeoDeps, cycle: CycleRow, state: BusinessS
     evaluated += 1
     if (r.learning?.proposal_status === "proposed") proposals += 1
   }
-  return { code: "outcomes_evaluated", counts: { due: due.length, evaluated, proposals } }
+  return {
+    code: "outcomes_evaluated",
+    counts: { due: due.length, evaluated, proposals },
+  }
 }
 
 /** Opens the dead-letter exception for a cycle and links it (best effort, deduped per cycle). */
-export async function openDeadLetter(deps: CeoDeps, cycle: CycleRow): Promise<void> {
+export async function openDeadLetter(
+  deps: CeoDeps,
+  cycle: CycleRow
+): Promise<void> {
   if (!deps.exceptions) {
     deps.warn("dead_letter_exception_port_missing")
     return
@@ -336,7 +427,10 @@ export async function openDeadLetter(deps: CeoDeps, cycle: CycleRow): Promise<vo
 }
 
 /** Runs a claimed (running) cycle to its end state. Never throws for a step failure. */
-export async function runClaimedCycle(deps: CeoDeps, cycle: CycleRow): Promise<CycleRow> {
+export async function runClaimedCycle(
+  deps: CeoDeps,
+  cycle: CycleRow
+): Promise<CycleRow> {
   const log: StepLog[] = []
   const started = deps.now()
   try {
@@ -344,8 +438,12 @@ export async function runClaimedCycle(deps: CeoDeps, cycle: CycleRow): Promise<C
     const state = await deps.readState(cycle.store_id, now)
     const objectives = await deps.ceo.listObjectives(cycle.store_id)
     const { targets } = mergeTargets(objectives)
-    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-    const runs = countAgentRuns(await deps.ceo.cycleLogsSince(cycle.store_id, dayStart))
+    const dayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    )
+    const runs = countAgentRuns(
+      await deps.ceo.cycleLogsSince(cycle.store_id, dayStart)
+    )
     const result = await runCycleSteps(
       planCycle(),
       { max_steps: cycle.max_steps, max_runtime_ms: cycle.max_runtime_ms },
@@ -356,7 +454,8 @@ export async function runClaimedCycle(deps: CeoDeps, cycle: CycleRow): Promise<C
         isPaused: (scope) => deps.governance.isPaused(scope),
         runsToday: (id) => runs.get(id) ?? 0,
         execute: (step: CycleStep) => {
-          if (step.kind === "agent") return runAgentStep(deps, cycle, step.agent_id, state, targets)
+          if (step.kind === "agent")
+            return runAgentStep(deps, cycle, step.agent_id, state, targets)
           if (step.kind === "sync_approvals") return syncApprovals(deps, cycle)
           return evaluateOutcomes(deps, cycle, state)
         },
@@ -367,7 +466,12 @@ export async function runClaimedCycle(deps: CeoDeps, cycle: CycleRow): Promise<C
   } catch (e) {
     // Lost lease: the claimer already dead-lettered this cycle and opened its exception.
     if (isLeaseLost(e)) return deps.ceo.getCycle(cycle.id, cycle.store_id)
-    const dead = await deps.ceo.deadLetterCycle(cycle.id, cycle.store_id, errorCode(e), log)
+    const dead = await deps.ceo.deadLetterCycle(
+      cycle.id,
+      cycle.store_id,
+      errorCode(e),
+      log
+    )
     await openDeadLetter(deps, dead)
     return deps.ceo.getCycle(cycle.id, cycle.store_id)
   }
@@ -389,11 +493,20 @@ export async function claimCycle(
 ): Promise<{ cycle: CycleRow; created: boolean }> {
   if (actor.type !== "admin" && actor.type !== "system") {
     // Agents never start cycles (they are what a cycle runs).
-    throw new CommerceCeoError("forbidden", 403, "only an admin user or the scheduler starts a cycle")
+    throw new CommerceCeoError(
+      "forbidden",
+      403,
+      "only an admin user or the scheduler starts a cycle"
+    )
   }
   const limits = cycleLimits(input)
   const claimed = await deps.ceo.claimCycle(
-    { store_id: input.store_id, kind: input.kind, idempotency_key: input.idempotency_key, ...limits },
+    {
+      store_id: input.store_id,
+      kind: input.kind,
+      idempotency_key: input.idempotency_key,
+      ...limits,
+    },
     actor
   )
   for (const stale of claimed.stale) await openDeadLetter(deps, stale)

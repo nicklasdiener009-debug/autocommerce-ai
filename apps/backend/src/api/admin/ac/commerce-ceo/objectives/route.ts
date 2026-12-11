@@ -1,5 +1,13 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ceo, objectivesQuery, parse, requireUser, sendError, storeQuery, scoped } from "../shared"
+import {
+  ceo,
+  objectivesQuery,
+  parse,
+  requireUser,
+  sendError,
+  storeQuery,
+  scoped,
+} from "../shared"
 
 /** GET /admin/ac/commerce-ceo/objectives?store_id[&key&history]: active objectives, or every version. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -26,7 +34,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
   try {
-    const objective = await ceo(req).setObjective(q.store_id, req.body as never, user)
+    const objective = await ceo(req).setObjective(
+      q.store_id,
+      req.body as never,
+      user
+    )
     res.status(201).json({ objective })
   } catch (e) {
     sendError(res, e)

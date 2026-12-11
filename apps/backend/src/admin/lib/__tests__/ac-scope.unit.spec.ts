@@ -1,4 +1,8 @@
-import { readStoredScope, SCOPE_STORAGE_KEY, writeStoredScope } from "../ac-scope"
+import {
+  readStoredScope,
+  SCOPE_STORAGE_KEY,
+  writeStoredScope,
+} from "../ac-scope"
 
 function memory() {
   const m = new Map<string, string>()

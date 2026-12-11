@@ -1,9 +1,26 @@
 import fc from "fast-check"
-import { bpToPercent, currencyExponent, describeRequest, formatDateTime, formatMinor, freshness, isSimulated, labelOf, minorToDecimal, prettyJson } from "../ac-format"
+import {
+  bpToPercent,
+  currencyExponent,
+  describeRequest,
+  formatDateTime,
+  formatMinor,
+  freshness,
+  isSimulated,
+  labelOf,
+  minorToDecimal,
+  prettyJson,
+} from "../ac-format"
 
 describe("ac-format", () => {
   it("marks every simulation field as SIMULATED (contract 1.3)", () => {
-    for (const k of ["kind", "connector_kind", "source", "mode", "effect_mode"]) {
+    for (const k of [
+      "kind",
+      "connector_kind",
+      "source",
+      "mode",
+      "effect_mode",
+    ]) {
       expect(isSimulated({ [k]: "simulation" })).toBe(true)
       expect(labelOf({ [k]: "simulation", label: "actual" })).toBe("simulated")
     }
@@ -25,7 +42,9 @@ describe("ac-format", () => {
     expect(minorToDecimal(0, "eur")).toBe("0.00")
     expect(minorToDecimal(500, "jpy")).toBe("500")
     expect(minorToDecimal(1234, "kwd")).toBe("1.234")
-    expect(minorToDecimal(Number.MAX_SAFE_INTEGER, "eur")).toBe("90071992547409.91")
+    expect(minorToDecimal(Number.MAX_SAFE_INTEGER, "eur")).toBe(
+      "90071992547409.91"
+    )
     expect(() => minorToDecimal(1.5, "eur")).toThrow()
     expect(currencyExponent("EUR")).toBe(2)
     expect(currencyExponent("zzz-invalid")).toBe(2)
@@ -33,10 +52,14 @@ describe("ac-format", () => {
 
   it("round-trips every safe integer (property)", () => {
     fc.assert(
-      fc.property(fc.maxSafeInteger(), fc.constantFrom("eur", "usd", "jpy", "kwd"), (n, c) => {
-        const s = minorToDecimal(n, c)
-        return BigInt(s.replace(".", "")) === BigInt(n)
-      })
+      fc.property(
+        fc.maxSafeInteger(),
+        fc.constantFrom("eur", "usd", "jpy", "kwd"),
+        (n, c) => {
+          const s = minorToDecimal(n, c)
+          return BigInt(s.replace(".", "")) === BigInt(n)
+        }
+      )
     )
   })
 
@@ -48,7 +71,9 @@ describe("ac-format", () => {
     expect(formatMinor(100, null)).toBe("—")
     expect(formatMinor(1.5, "eur")).toBe("—")
     expect(formatMinor(100, "euro")).toBe("—")
-    expect(formatMinor(Number.MAX_SAFE_INTEGER, "eur", "en")).toBe("€90,071,992,547,409.91")
+    expect(formatMinor(Number.MAX_SAFE_INTEGER, "eur", "en")).toBe(
+      "€90,071,992,547,409.91"
+    )
     expect(formatMinor(100, "xyz", "en")).toMatch(/1\.00/)
   })
 
@@ -62,8 +87,14 @@ describe("ac-format", () => {
   it("freshness flags old reads as stale", () => {
     const now = Date.parse("2026-12-11T12:00:00Z")
     expect(freshness(now - 10_000, now)).toEqual({ seconds: 10, stale: false })
-    expect(freshness("2026-12-11T11:50:00Z", now)).toEqual({ seconds: 600, stale: true })
-    expect(freshness(new Date(now + 5000), new Date(now))).toEqual({ seconds: 0, stale: false })
+    expect(freshness("2026-12-11T11:50:00Z", now)).toEqual({
+      seconds: 600,
+      stale: true,
+    })
+    expect(freshness(new Date(now + 5000), new Date(now))).toEqual({
+      seconds: 0,
+      stale: false,
+    })
     expect(freshness(0, now).stale).toBe(true)
     expect(freshness("nope", now).stale).toBe(true)
     expect(freshness(now - 60_000, now, 30).stale).toBe(true)
@@ -71,7 +102,9 @@ describe("ac-format", () => {
 
   it("formats dates and refuses non-dates", () => {
     expect(formatDateTime("2026-12-11T12:00:00Z", "en")).toMatch(/2026/)
-    expect(formatDateTime(new Date("2026-12-11T12:00:00Z"), "de")).toMatch(/2026/)
+    expect(formatDateTime(new Date("2026-12-11T12:00:00Z"), "de")).toMatch(
+      /2026/
+    )
     expect(formatDateTime("x")).toBe("—")
     expect(formatDateTime(5)).toBe("—")
   })
@@ -84,9 +117,19 @@ describe("ac-format", () => {
         body: { reason: "inaccurate" },
         headers: { "x-ac-store-id": "sc_1" },
       })
-    ).toBe('POST /admin/ac/support/cases/c1/drafts/m1/reject\nx-ac-store-id: sc_1\n{\n  "reason": "inaccurate"\n}')
-    expect(describeRequest({ method: "GET", path: "/admin/ac/x", query: { a: 1, b: undefined, c: "" } })).toBe("GET /admin/ac/x?a=1")
-    expect(describeRequest({ method: "POST", path: "/admin/ac/x" })).toBe("POST /admin/ac/x\n{}")
+    ).toBe(
+      'POST /admin/ac/support/cases/c1/drafts/m1/reject\nx-ac-store-id: sc_1\n{\n  "reason": "inaccurate"\n}'
+    )
+    expect(
+      describeRequest({
+        method: "GET",
+        path: "/admin/ac/x",
+        query: { a: 1, b: undefined, c: "" },
+      })
+    ).toBe("GET /admin/ac/x?a=1")
+    expect(describeRequest({ method: "POST", path: "/admin/ac/x" })).toBe(
+      "POST /admin/ac/x\n{}"
+    )
   })
 
   it("pretty-prints redacted params and survives cycles", () => {

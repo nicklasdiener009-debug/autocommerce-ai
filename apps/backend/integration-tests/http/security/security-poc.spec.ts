@@ -184,30 +184,27 @@ medusaIntegrationTestRunner({
 
     describe("SEC-0915-07 two maximal admin adjustments make the order's entry listing fail", () => {
       // Fixed in wave 2 (AG-009-02b): now a plain test.
-      it(
-        "GET entries for the order still answers 200 with its entries",
-        async () => {
-          const order_id = `order_sec_${Date.now()}`
-          for (const i of [1, 2]) {
-            const w = await post("/admin/ac/finance/entries", {
-              kind: "adjustment",
-              store_id: "store_sec",
-              order_id,
-              amount_minor: Number.MAX_SAFE_INTEGER,
-              currency: "eur",
-              status: "confirmed",
-              source_ref: `sec-overflow-${i}`,
-              idempotency_key: key(`overflow-${i}`),
-              occurred_at: new Date().toISOString(),
-            })
-            expect(w.status).toBe(201)
-          }
-          const r = await get(
-            `/admin/ac/finance/entries?store_id=store_sec&order_id=${order_id}`
-          )
-          expect(r.status).toBe(200)
+      it("GET entries for the order still answers 200 with its entries", async () => {
+        const order_id = `order_sec_${Date.now()}`
+        for (const i of [1, 2]) {
+          const w = await post("/admin/ac/finance/entries", {
+            kind: "adjustment",
+            store_id: "store_sec",
+            order_id,
+            amount_minor: Number.MAX_SAFE_INTEGER,
+            currency: "eur",
+            status: "confirmed",
+            source_ref: `sec-overflow-${i}`,
+            idempotency_key: key(`overflow-${i}`),
+            occurred_at: new Date().toISOString(),
+          })
+          expect(w.status).toBe(201)
         }
-      )
+        const r = await get(
+          `/admin/ac/finance/entries?store_id=store_sec&order_id=${order_id}`
+        )
+        expect(r.status).toBe(200)
+      })
     })
 
     describe("SEC-0915-08 an exception marked approval_required is dismissed without any approval", () => {

@@ -148,7 +148,8 @@ export function summariseAttribution(input: {
     verifiedCount += 1
     if (campaigns.size > 1) {
       contested += 1
-      for (const c of campaigns) contestedBy.set(c, (contestedBy.get(c) ?? 0) + 1)
+      for (const c of campaigns)
+        contestedBy.set(c, (contestedBy.get(c) ?? 0) + 1)
       continue
     }
     const [campaign] = [...campaigns]

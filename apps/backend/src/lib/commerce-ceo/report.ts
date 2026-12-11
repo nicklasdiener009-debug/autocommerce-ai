@@ -11,16 +11,23 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export const REPORT_MAX_ITEMS = 50
 
 /** UTC period that contains `at`: a day, or the ISO week starting Monday. */
-export function periodFor(kind: ReportKind, at: Date): { start: Date; end: Date } {
+export function periodFor(
+  kind: ReportKind,
+  at: Date
+): { start: Date; end: Date } {
   const day = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
-  if (kind === "daily") return { start: new Date(day), end: new Date(day + DAY_MS) }
+  if (kind === "daily")
+    return { start: new Date(day), end: new Date(day + DAY_MS) }
   const weekday = (new Date(day).getUTCDay() + 6) % 7 // Monday = 0
   const start = day - weekday * DAY_MS
   return { start: new Date(start), end: new Date(start + 7 * DAY_MS) }
 }
 
 /** The last complete period before `at` (what a scheduled job reports on). */
-export function previousPeriod(kind: ReportKind, at: Date): { start: Date; end: Date } {
+export function previousPeriod(
+  kind: ReportKind,
+  at: Date
+): { start: Date; end: Date } {
   const current = periodFor(kind, at)
   return periodFor(kind, new Date(current.start.getTime() - 1))
 }
@@ -50,13 +57,18 @@ export type ReportInput = {
   proposals_pending: number
 }
 
-function countBy<T>(items: readonly T[], key: (t: T) => string): Record<string, number> {
+function countBy<T>(
+  items: readonly T[],
+  key: (t: T) => string
+): Record<string, number> {
   const out: Record<string, number> = {}
   for (const i of items) out[key(i)] = (out[key(i)] ?? 0) + 1
   return out
 }
 
-function actualOf(outcome: Record<string, unknown> | null): Record<string, unknown> & { label: Label } {
+function actualOf(
+  outcome: Record<string, unknown> | null
+): Record<string, unknown> & { label: Label } {
   if (!outcome) return { label: "pending" }
   if (outcome.label === "actual") {
     return {

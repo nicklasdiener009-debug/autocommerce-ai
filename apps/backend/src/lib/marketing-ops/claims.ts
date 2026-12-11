@@ -79,7 +79,8 @@ const PATTERNS: { code: ClaimFindingCode; re: RegExp }[] = [
 ]
 
 const PRICE = /(€\s?\d|\d[\d.,]*\s?(€|eur\b|euro\b))/i
-const DISCOUNT = /(\d{1,3}\s?%|\b(sale|off|rabatt|korting|reduziert|afgeprijsd)\b)/i
+const DISCOUNT =
+  /(\d{1,3}\s?%|\b(sale|off|rabatt|korting|reduziert|afgeprijsd)\b)/i
 
 function canonical(facts: ProductFacts): string {
   return JSON.stringify(
@@ -129,7 +130,11 @@ export function checkCreative(
       }
     }
     if (PRICE.test(text) && !priceBacked) {
-      findings.push({ code: "price_claim_unverified", severity: "blocker", field })
+      findings.push({
+        code: "price_claim_unverified",
+        severity: "blocker",
+        field,
+      })
     }
     if (DISCOUNT.test(text) && !discountBacked) {
       findings.push({

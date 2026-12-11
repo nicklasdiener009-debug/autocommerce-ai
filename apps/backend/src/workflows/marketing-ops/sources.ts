@@ -1,5 +1,9 @@
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { createMockAdapter, MOCK_CHANNELS, type MockChannel } from "../../lib/marketing-channels/mock"
+import {
+  createMockAdapter,
+  MOCK_CHANNELS,
+  type MockChannel,
+} from "../../lib/marketing-channels/mock"
 import type { MarketingChannelAdapter } from "../../lib/marketing-channels/types"
 import type { ProductFacts } from "../../lib/marketing-ops/claims"
 import type { VerifiedOrder } from "../../lib/marketing-ops/attribution"
@@ -28,7 +32,11 @@ export const MARKETING_CLOCK_KEY = "acMarketingClock"
 
 /** Clock of the marketing workflows (tests bind a fixed one); default: the system clock. */
 export function resolveClock(c: Resolver): { now(): Date } {
-  return tryResolve<{ now(): Date }>(c, MARKETING_CLOCK_KEY, "now") ?? { now: () => new Date() }
+  return (
+    tryResolve<{ now(): Date }>(c, MARKETING_CLOCK_KEY, "now") ?? {
+      now: () => new Date(),
+    }
+  )
 }
 
 export interface ValidationFactsSource {
@@ -103,7 +111,8 @@ export class MockMailOutbox implements MarketingMailer {
   readonly sent: MockMail[] = []
   async send(mail: MockMail) {
     this.sent.push({ ...mail, kind: "mock" })
-    if (this.sent.length > 10_000) this.sent.splice(0, this.sent.length - 10_000)
+    if (this.sent.length > 10_000)
+      this.sent.splice(0, this.sent.length - 10_000)
   }
 }
 let processOutbox: MockMailOutbox | null = null
@@ -123,7 +132,11 @@ type ValidationService = {
 
 export function resolveValidationFacts(c: Resolver): ValidationFactsSource {
   return (
-    tryResolve<ValidationFactsSource>(c, MARKETING_VALIDATION_FACTS_KEY, "read") ?? {
+    tryResolve<ValidationFactsSource>(
+      c,
+      MARKETING_VALIDATION_FACTS_KEY,
+      "read"
+    ) ?? {
       async read(link_id, store_id) {
         const svc = c.resolve(PRODUCT_VALIDATION_MODULE) as ValidationService
         const run = await svc.latestFinishedRun(link_id, store_id)
@@ -132,14 +145,18 @@ export function resolveValidationFacts(c: Resolver): ValidationFactsSource {
         const margin = (full.results ?? []).find(
           (r: any) => r.check_id === "commercial.margin"
         )
-        const pairs = Array.isArray(margin?.details?.pairs) ? margin.details.pairs : []
+        const pairs = Array.isArray(margin?.details?.pairs)
+          ? margin.details.pairs
+          : []
         return {
           run_id: run.id,
           link_id: run.link_id,
           product_id: run.product_id,
           store_id: run.store_id ?? null,
           effective_status: run.effective_status,
-          finished_at: run.finished_at ? new Date(run.finished_at).toISOString() : null,
+          finished_at: run.finished_at
+            ? new Date(run.finished_at).toISOString()
+            : null,
           margin_pairs: pairs.map((p: any) => ({
             variant_id: String(p.variant_id),
             market: String(p.market),
@@ -170,15 +187,23 @@ export function resolveProductFacts(c: Resolver): ProductFactsSource {
         }
         const [p] = await svc.listProducts(
           { id: product_id },
-          { take: 1, select: ["id", "title", "material", "origin_country", "weight"] }
+          {
+            take: 1,
+            select: ["id", "title", "material", "origin_country", "weight"],
+          }
         )
         if (!p) return null
         const facts: ProductFacts = {}
         if (typeof p.title === "string") facts.title = p.title
-        if (typeof p.material === "string" && p.material) facts.material = p.material
+        if (typeof p.material === "string" && p.material)
+          facts.material = p.material
         if (typeof p.origin_country === "string" && p.origin_country)
           facts.origin_country = p.origin_country.toLowerCase()
-        if (p.weight !== null && p.weight !== undefined && Number.isSafeInteger(Number(p.weight)))
+        if (
+          p.weight !== null &&
+          p.weight !== undefined &&
+          Number.isSafeInteger(Number(p.weight))
+        )
           facts.weight_g = Number(p.weight)
         return facts
       },
@@ -205,7 +230,11 @@ function cents(v: unknown): number {
  */
 export function resolveOrderFacts(c: Resolver): MarketingOrderFactsSource {
   return (
-    tryResolve<MarketingOrderFactsSource>(c, MARKETING_ORDER_FACTS_KEY, "read") ?? {
+    tryResolve<MarketingOrderFactsSource>(
+      c,
+      MARKETING_ORDER_FACTS_KEY,
+      "read"
+    ) ?? {
       async read(order_ids) {
         const out = new Map<string, VerifiedOrder | null>()
         const ids = [...new Set(order_ids)]

@@ -124,7 +124,12 @@ export async function acRequest<T>(
   try {
     url = buildUrl(opts.base ?? backendUrl(), req.path, req.query)
   } catch (e) {
-    return { ok: false, status: 0, code: "invalid_path", message: String((e as Error).message) }
+    return {
+      ok: false,
+      status: 0,
+      code: "invalid_path",
+      message: String((e as Error).message),
+    }
   }
   const headers: Record<string, string> = {
     accept: "application/json",
@@ -160,7 +165,11 @@ export async function acRequest<T>(
     return { ok: true, status: res.status, data: text as unknown as T }
   }
   const parsed = type.includes("application/json") ? parseJson(text) : undefined
-  const err = (parsed ?? {}) as { code?: unknown; type?: unknown; message?: unknown }
+  const err = (parsed ?? {}) as {
+    code?: unknown
+    type?: unknown
+    message?: unknown
+  }
   const code =
     typeof err.code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(err.code)
       ? err.code

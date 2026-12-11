@@ -1,7 +1,10 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../lib/log"
-import { runScheduledReports, scheduleEnabled } from "../workflows/commerce-ceo/schedule"
+import {
+  runScheduledReports,
+  scheduleEnabled,
+} from "../workflows/commerce-ceo/schedule"
 
 /**
  * Daily (and on Mondays weekly) commerce CEO reports (6.8, AG-011-02). Off
@@ -14,11 +17,18 @@ export default async function commerceCeoReports(container: MedusaContainer) {
   try {
     const r = await runScheduledReports(container, new Date())
     if (r.failed.length) {
-      logger.warn(formatLog("commerce_ceo", "reports.partial", { ok: r.ok, failed: r.failed.length }))
+      logger.warn(
+        formatLog("commerce_ceo", "reports.partial", {
+          ok: r.ok,
+          failed: r.failed.length,
+        })
+      )
     }
   } catch (e) {
     logger.error(
-      formatLog("commerce_ceo", "reports.failed", { error: e instanceof Error ? e.name : "unknown" })
+      formatLog("commerce_ceo", "reports.failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
 }

@@ -81,11 +81,16 @@ describe("runtime agent catalogue", () => {
     const map = agentActionsMap()
     map.ceo_planner.push("governance.lift_pause")
     map.intruder = ["refund.execute"]
-    expect(agentActionsMap().ceo_planner).toEqual(["price.propose", "campaign.draft"])
+    expect(agentActionsMap().ceo_planner).toEqual([
+      "price.propose",
+      "campaign.draft",
+    ])
     expect(agentActionsMap().intruder).toBeUndefined()
     const view = agentCatalogueView()
     view[0].allowed_actions.push("refund.execute")
-    expect(lookupAgent(view[0].id)?.allowed_actions).not.toContain("refund.execute")
+    expect(lookupAgent(view[0].id)?.allowed_actions).not.toContain(
+      "refund.execute"
+    )
   })
 
   it("looks agents up by id only", () => {
@@ -99,7 +104,11 @@ describe("runtime agent catalogue", () => {
     ["AI on", { ai: "on" as never }, /AI off/],
     ["no actions", { allowed_actions: [] }, /at least one action/],
     ["unknown action", { allowed_actions: ["nope.do"] }, /unknown action/],
-    ["governance action", { allowed_actions: ["governance.set_autonomy"] }, /may not hold/],
+    [
+      "governance action",
+      { allowed_actions: ["governance.set_autonomy"] },
+      /may not hold/,
+    ],
     ["ai.invoke", { allowed_actions: ["ai.invoke"] }, /ai.invoke/],
     ["zero runs", { max_runs_per_day: 0 }, /max_runs_per_day/],
     ["fraction runs", { max_runs_per_day: 1.5 }, /max_runs_per_day/],

@@ -18,7 +18,11 @@ import {
  * `unavailable` with a reason and no metrics; it is never reported as zero.
  */
 export type SourceRead =
-  | { ok: true; observed_at: string; metrics: Partial<Record<MetricKey, number>> }
+  | {
+      ok: true
+      observed_at: string
+      metrics: Partial<Record<MetricKey, number>>
+    }
   | { ok: false; reason: string }
 
 export function buildState(
@@ -68,18 +72,31 @@ function unavailable(source: StateSource, reason: string): SourceSnapshot {
 }
 
 export type MetricReading =
-  | { available: true; value: number; label: MetricValue["label"]; observed_at: string }
+  | {
+      available: true
+      value: number
+      label: MetricValue["label"]
+      observed_at: string
+    }
   | { available: false; reason: string }
 
 /** One metric from the state, or why it is unknown. */
-export function readMetric(state: BusinessState, metric: MetricKey): MetricReading {
+export function readMetric(
+  state: BusinessState,
+  metric: MetricKey
+): MetricReading {
   const src = state.sources.find((s) => s.source === METRICS[metric].source)
   if (!src || src.status !== "available" || !src.observed_at) {
     return { available: false, reason: src?.reason ?? "source_not_read" }
   }
   const m = src.metrics[metric]
   if (!m) return { available: false, reason: "metric_missing" }
-  return { available: true, value: m.value, label: m.label, observed_at: src.observed_at }
+  return {
+    available: true,
+    value: m.value,
+    label: m.label,
+    observed_at: src.observed_at,
+  }
 }
 
 // ----- objectives -------------------------------------------------------------
@@ -136,19 +153,34 @@ export function meetsTarget(t: ObjectiveTarget, value: number): boolean {
 
 /** Combined objective in force: each active objective's targets (later key wins per metric). */
 export function mergeTargets(
-  objectives: readonly { key: string; version: number; targets: readonly ObjectiveTarget[] }[]
-): { targets: Map<MetricKey, ObjectiveTarget & { objective_version: string }> } {
-  const targets = new Map<MetricKey, ObjectiveTarget & { objective_version: string }>()
+  objectives: readonly {
+    key: string
+    version: number
+    targets: readonly ObjectiveTarget[]
+  }[]
+): {
+  targets: Map<MetricKey, ObjectiveTarget & { objective_version: string }>
+} {
+  const targets = new Map<
+    MetricKey,
+    ObjectiveTarget & { objective_version: string }
+  >()
   if (objectives.length === 0) {
     for (const t of DEFAULT_TARGETS) {
-      targets.set(t.metric, { ...t, objective_version: DEFAULT_OBJECTIVE_VERSION })
+      targets.set(t.metric, {
+        ...t,
+        objective_version: DEFAULT_OBJECTIVE_VERSION,
+      })
     }
     return { targets }
   }
   const sorted = [...objectives].sort((a, b) => a.key.localeCompare(b.key))
   for (const o of sorted) {
     for (const t of o.targets) {
-      targets.set(t.metric, { ...t, objective_version: `${o.key}@v${o.version}` })
+      targets.set(t.metric, {
+        ...t,
+        objective_version: `${o.key}@v${o.version}`,
+      })
     }
   }
   return { targets }

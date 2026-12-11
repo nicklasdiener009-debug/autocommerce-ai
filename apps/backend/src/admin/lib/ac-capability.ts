@@ -16,7 +16,13 @@ export function capabilityFromStatus(status: number): Capability {
 
 /** Wave 2 areas of the control centre and the read route each page probes. */
 export type Wave2Area = {
-  key: "post-purchase" | "order-ops" | "pricing" | "marketing" | "stores" | "commerce-ceo"
+  key:
+    | "post-purchase"
+    | "order-ops"
+    | "pricing"
+    | "marketing"
+    | "stores"
+    | "commerce-ceo"
   /** Read route that answers GET once the package is merged. */
   probe: string
   /** Where the probe path comes from (route seen on the worker branch, or a GUESS). */
@@ -26,14 +32,44 @@ export type Wave2Area = {
 }
 
 export const WAVE2_AREAS: readonly Wave2Area[] = [
-  { key: "post-purchase", probe: "/admin/ac/post-purchase/refunds", source: "worker_branch", storeScope: "query" },
+  {
+    key: "post-purchase",
+    probe: "/admin/ac/post-purchase/refunds",
+    source: "worker_branch",
+    storeScope: "query",
+  },
   // GUESS: AG-009-04 (head 8008d8b) has no admin read route; adjust when one exists.
-  { key: "order-ops", probe: "/admin/ac/order-ops/orders", source: "guess", storeScope: "query" },
-  { key: "pricing", probe: "/admin/ac/pricing/proposals", source: "worker_branch", storeScope: "query" },
-  { key: "marketing", probe: "/admin/ac/marketing/campaigns", source: "worker_branch", storeScope: "query" },
+  {
+    key: "order-ops",
+    probe: "/admin/ac/order-ops/orders",
+    source: "guess",
+    storeScope: "query",
+  },
+  {
+    key: "pricing",
+    probe: "/admin/ac/pricing/proposals",
+    source: "worker_branch",
+    storeScope: "query",
+  },
+  {
+    key: "marketing",
+    probe: "/admin/ac/marketing/campaigns",
+    source: "worker_branch",
+    storeScope: "query",
+  },
   // AG-014-01 (head 86a6f77): GET /admin/ac/stores?status&limit&offset, no store scope.
-  { key: "stores", probe: "/admin/ac/stores", source: "worker_branch", storeScope: "none" },
-  { key: "commerce-ceo", probe: "/admin/ac/commerce-ceo/state", source: "worker_branch", storeScope: "query" },
+  {
+    key: "stores",
+    probe: "/admin/ac/stores",
+    source: "worker_branch",
+    storeScope: "none",
+  },
+  {
+    key: "commerce-ceo",
+    probe: "/admin/ac/commerce-ceo/state",
+    source: "worker_branch",
+    storeScope: "query",
+  },
 ] as const
 
 export function wave2Area(key: string): Wave2Area | undefined {
@@ -66,8 +102,19 @@ export async function checkCapability(
 ): Promise<ProbeResult> {
   const r = await acRequest<unknown>(req, opts)
   const checked_at = (opts.now?.() ?? new Date()).toISOString()
-  if (r.ok) return { capability: "available", status: r.status, data: r.data, checked_at }
-  return { capability: capabilityFromStatus(r.status), status: r.status, code: r.code, checked_at }
+  if (r.ok)
+    return {
+      capability: "available",
+      status: r.status,
+      data: r.data,
+      checked_at,
+    }
+  return {
+    capability: capabilityFromStatus(r.status),
+    status: r.status,
+    code: r.code,
+    checked_at,
+  }
 }
 
 /**
@@ -77,19 +124,25 @@ export async function checkCapability(
 export function firstRowList(
   data: unknown,
   maxColumns = 8
-): { key: string; columns: string[]; rows: Record<string, string>[] } | undefined {
+):
+  | { key: string; columns: string[]; rows: Record<string, string>[] }
+  | undefined {
   if (!data || typeof data !== "object" || Array.isArray(data)) return undefined
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
     if (!Array.isArray(value)) continue
     const objects = value.filter(
-      (v): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
+      (v): v is Record<string, unknown> =>
+        !!v && typeof v === "object" && !Array.isArray(v)
     )
     if (objects.length !== value.length) continue
     const columns: string[] = []
     for (const o of objects) {
       for (const [c, v] of Object.entries(o)) {
         if (columns.length >= maxColumns) break
-        if (!columns.includes(c) && (v === null || ["string", "number", "boolean"].includes(typeof v))) {
+        if (
+          !columns.includes(c) &&
+          (v === null || ["string", "number", "boolean"].includes(typeof v))
+        ) {
           columns.push(c)
         }
       }
@@ -98,7 +151,14 @@ export function firstRowList(
       Object.fromEntries(
         columns.map((c) => {
           const v = o[c]
-          return [c, v === null || v === undefined ? "" : typeof v === "object" ? "" : String(v)]
+          return [
+            c,
+            v === null || v === undefined
+              ? ""
+              : typeof v === "object"
+                ? ""
+                : String(v),
+          ]
         })
       )
     )

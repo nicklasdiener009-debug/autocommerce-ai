@@ -27,16 +27,40 @@ export const NOTE_CODES = [
 ] as const
 export type NoteCode = (typeof NOTE_CODES)[number]
 
-export const EXCEPTION_STATUSES = ["open", "in_progress", "waiting_approval", "resolved", "dismissed"] as const
-export const EXCEPTION_SEVERITIES = ["low", "medium", "high", "critical"] as const
+export const EXCEPTION_STATUSES = [
+  "open",
+  "in_progress",
+  "waiting_approval",
+  "resolved",
+  "dismissed",
+] as const
+export const EXCEPTION_SEVERITIES = [
+  "low",
+  "medium",
+  "high",
+  "critical",
+] as const
 
-export const APPROVAL_DECISIONS = ["approved", "rejected", "revision_requested"] as const
+export const APPROVAL_DECISIONS = [
+  "approved",
+  "rejected",
+  "revision_requested",
+] as const
 export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number]
 /** Reason codes the governance service accepts per decision (governance rules DECIDE_REASONS). */
 export const DECIDE_REASONS = {
   approved: ["evidence_reviewed", "within_policy"],
-  rejected: ["evidence_reviewed", "outside_policy", "insufficient_evidence", "risk_too_high"],
-  revision_requested: ["insufficient_evidence", "parameters_wrong", "requires_follow_up"],
+  rejected: [
+    "evidence_reviewed",
+    "outside_policy",
+    "insufficient_evidence",
+    "risk_too_high",
+  ],
+  revision_requested: [
+    "insufficient_evidence",
+    "parameters_wrong",
+    "requires_follow_up",
+  ],
 } as const satisfies Record<ApprovalDecision, readonly string[]>
 
 /** Pause scopes the control centre offers (contract 6.5). */
@@ -79,7 +103,15 @@ export const SUPPLIER_ORDER_STATUSES = [
   "cancelled",
 ] as const
 
-export const CASE_STATUSES = ["new", "open", "waiting_customer", "waiting_internal", "escalated", "resolved", "closed"] as const
+export const CASE_STATUSES = [
+  "new",
+  "open",
+  "waiting_customer",
+  "waiting_internal",
+  "escalated",
+  "resolved",
+  "closed",
+] as const
 
 const CODE = /^[a-z][a-z0-9_]{0,63}$/
 
@@ -100,18 +132,36 @@ export const reads = {
   }),
   exceptions: (
     store_id: string,
-    f: { status?: string; severity?: string; kind?: string; limit?: number; offset?: number } = {}
+    f: {
+      status?: string
+      severity?: string
+      kind?: string
+      limit?: number
+      offset?: number
+    } = {}
   ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/exceptions",
-    query: { store_id, status: f.status, severity: f.severity, kind: f.kind, ...page(f.limit, f.offset) },
+    query: {
+      store_id,
+      status: f.status,
+      severity: f.severity,
+      kind: f.kind,
+      ...page(f.limit, f.offset),
+    },
   }),
-  approvals: (store_id: string, f: { decision?: string; limit?: number; offset?: number } = {}): AcRequest => ({
+  approvals: (
+    store_id: string,
+    f: { decision?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/governance/approvals",
     query: { store_id, decision: f.decision, ...page(f.limit, f.offset) },
   }),
-  budgets: (store_id: string, f: { mode?: string; limit?: number } = {}): AcRequest => ({
+  budgets: (
+    store_id: string,
+    f: { mode?: string; limit?: number } = {}
+  ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/governance/budgets",
     query: { store_id, mode: f.mode, ...page(f.limit ?? 100) },
@@ -132,9 +182,15 @@ export const reads = {
   pauses: (history = false): AcRequest => ({
     method: "GET",
     path: "/admin/ac/governance/pauses",
-    query: { history: history ? "true" : undefined, limit: history ? 50 : undefined },
+    query: {
+      history: history ? "true" : undefined,
+      limit: history ? 50 : undefined,
+    },
   }),
-  supplierOrders: (store_id: string, f: { status?: string; limit?: number; offset?: number } = {}): AcRequest => ({
+  supplierOrders: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/supplier-orders",
     query: { store_id, status: f.status, ...page(f.limit, f.offset) },
@@ -146,13 +202,30 @@ export const reads = {
   }),
   ledgerEntries: (
     store_id: string,
-    f: { kind?: string; status?: string; from?: string; to?: string; limit?: number; offset?: number } = {}
+    f: {
+      kind?: string
+      status?: string
+      from?: string
+      to?: string
+      limit?: number
+      offset?: number
+    } = {}
   ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/finance/entries",
-    query: { store_id, kind: f.kind, status: f.status, from: f.from, to: f.to, ...page(f.limit, f.offset) },
+    query: {
+      store_id,
+      kind: f.kind,
+      status: f.status,
+      from: f.from,
+      to: f.to,
+      ...page(f.limit, f.offset),
+    },
   }),
-  ledgerCsv: (store_id: string, f: { from?: string; to?: string } = {}): AcRequest => ({
+  ledgerCsv: (
+    store_id: string,
+    f: { from?: string; to?: string } = {}
+  ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/finance/entries.csv",
     query: { store_id, from: f.from, to: f.to },
@@ -162,7 +235,10 @@ export const reads = {
     path: `/admin/ac/finance/reconciliations/${seg(id)}`,
     query: { store_id },
   }),
-  supportCases: (store_id: string, f: { status?: string; limit?: number; offset?: number } = {}): AcRequest => ({
+  supportCases: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/support/cases",
     query: { status: f.status, ...page(f.limit, f.offset) },
@@ -184,32 +260,57 @@ export const actions = {
     path: `/admin/ac/exceptions/${seg(id)}/note`,
     body: { store_id, note_code: "investigated" },
   }),
-  noteException: (store_id: string, id: string, note_code: NoteCode): AcRequest => ({
+  noteException: (
+    store_id: string,
+    id: string,
+    note_code: NoteCode
+  ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/exceptions/${seg(id)}/note`,
     body: { store_id, note_code },
   }),
-  resolveException: (store_id: string, id: string, note_code: NoteCode): AcRequest => ({
+  resolveException: (
+    store_id: string,
+    id: string,
+    note_code: NoteCode
+  ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/exceptions/${seg(id)}/resolve`,
     body: { store_id, note_code },
   }),
-  dismissException: (store_id: string, id: string, note_code: NoteCode): AcRequest => ({
+  dismissException: (
+    store_id: string,
+    id: string,
+    note_code: NoteCode
+  ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/exceptions/${seg(id)}/dismiss`,
     body: { store_id, note_code },
   }),
-  decideActionApproval: (store_id: string, id: string, decision: ApprovalDecision, reason_code: string): AcRequest => ({
+  decideActionApproval: (
+    store_id: string,
+    id: string,
+    decision: ApprovalDecision,
+    reason_code: string
+  ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/governance/approvals/${seg(id)}/decide`,
     body: { decision, reason_code, store_id },
   }),
-  setPause: (scope: PauseScope, target: string | null, reason: string): AcRequest => ({
+  setPause: (
+    scope: PauseScope,
+    target: string | null,
+    reason: string
+  ): AcRequest => ({
     method: "POST",
     path: "/admin/ac/governance/pauses",
     body: target ? { scope, target, reason } : { scope, reason },
   }),
-  liftPause: (scope: PauseScope, target: string | null, reason: string): AcRequest => ({
+  liftPause: (
+    scope: PauseScope,
+    target: string | null,
+    reason: string
+  ): AcRequest => ({
     method: "POST",
     path: "/admin/ac/governance/pauses/lift",
     body: target ? { scope, target, reason } : { scope, reason },
@@ -222,25 +323,41 @@ export const actions = {
   ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/governance/reservations/${seg(id)}/resolve`,
-    body: amount_minor === undefined ? { state, store_id } : { state, amount_minor, store_id },
+    body:
+      amount_minor === undefined
+        ? { state, store_id }
+        : { state, amount_minor, store_id },
   }),
   reconcileSupplierOrder: (store_id: string, id: string): AcRequest => ({
     method: "POST",
     path: `/admin/ac/supplier-orders/${seg(id)}/reconcile`,
     body: { store_id },
   }),
-  runReconciliation: (store_id: string, from: string, to: string): AcRequest => ({
+  runReconciliation: (
+    store_id: string,
+    from: string,
+    to: string
+  ): AcRequest => ({
     method: "POST",
     path: "/admin/ac/finance/reconciliations",
     body: { store_id, from, to },
   }),
-  approveDraft: (store_id: string, case_id: string, message_id: string): AcRequest => ({
+  approveDraft: (
+    store_id: string,
+    case_id: string,
+    message_id: string
+  ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/support/cases/${seg(case_id)}/drafts/${seg(message_id)}/approve`,
     body: {},
     headers: { [STORE_HEADER]: store_id },
   }),
-  rejectDraft: (store_id: string, case_id: string, message_id: string, reason: (typeof DRAFT_REJECT_REASONS)[number]): AcRequest => ({
+  rejectDraft: (
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    reason: (typeof DRAFT_REJECT_REASONS)[number]
+  ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/support/cases/${seg(case_id)}/drafts/${seg(message_id)}/reject`,
     body: { reason },
@@ -249,10 +366,18 @@ export const actions = {
 }
 
 /** Pause target rule (governance rules.ts): store needs a store id, action_category a category, the rest none. */
-export function pauseTargetError(scope: PauseScope, target: string | null): string | null {
-  if (scope === "store") return target && /^[A-Za-z0-9_-]{1,128}$/.test(target) ? null : "target_store_required"
+export function pauseTargetError(
+  scope: PauseScope,
+  target: string | null
+): string | null {
+  if (scope === "store")
+    return target && /^[A-Za-z0-9_-]{1,128}$/.test(target)
+      ? null
+      : "target_store_required"
   if (scope === "action_category") {
-    return target && (ACTION_CATEGORIES as readonly string[]).includes(target) ? null : "target_category_required"
+    return target && (ACTION_CATEGORIES as readonly string[]).includes(target)
+      ? null
+      : "target_category_required"
   }
   return target ? "target_not_allowed" : null
 }

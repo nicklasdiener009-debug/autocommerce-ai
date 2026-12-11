@@ -6,7 +6,12 @@ import { adminReconcileFlow } from "../../../../../../../../workflows/marketing-
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
-  await run(req, res, { user: true, body: adminReconcileBody }, async (ctx, body) => ({
-    campaign: await adminReconcileFlow(ctx, id, body),
-  }))
+  await run(
+    req,
+    res,
+    { user: true, body: adminReconcileBody },
+    async (ctx, body) => ({
+      campaign: await adminReconcileFlow(ctx, id, body),
+    })
+  )
 }

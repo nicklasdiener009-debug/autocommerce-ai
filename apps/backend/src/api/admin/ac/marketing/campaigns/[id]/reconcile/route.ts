@@ -6,5 +6,7 @@ import { reconcileFlow } from "../../../../../../../workflows/marketing-ops/flow
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
-  await run(req, res, { body: emptyBody }, async (ctx) => ({ campaign: await reconcileFlow(ctx, id) }))
+  await run(req, res, { body: emptyBody }, async (ctx) => ({
+    campaign: await reconcileFlow(ctx, id),
+  }))
 }

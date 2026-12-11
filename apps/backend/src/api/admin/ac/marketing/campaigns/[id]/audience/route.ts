@@ -8,7 +8,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return
   await run(req, res, { body: audienceBody }, async (ctx, body) => {
     const c = await setAudienceFlow(ctx, id, body.subject_keys)
-    const { eligible: _eligible, ...audience } = (c.audience ?? {}) as Record<string, unknown>
+    const { eligible: _eligible, ...audience } = (c.audience ?? {}) as Record<
+      string,
+      unknown
+    >
     return { campaign_id: c.id, audience }
   })
 }

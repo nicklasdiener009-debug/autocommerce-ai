@@ -6,5 +6,7 @@ import { attributionFlow } from "../../../../../workflows/marketing-ops/flows"
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(attributionQuery, req.query, res)
   if (!q) return
-  await run(req, res, {}, async (ctx) => ({ attribution: await attributionFlow(ctx, { plan_id: q.plan_id }) }))
+  await run(req, res, {}, async (ctx) => ({
+    attribution: await attributionFlow(ctx, { plan_id: q.plan_id }),
+  }))
 }

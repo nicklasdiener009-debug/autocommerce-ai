@@ -14,7 +14,11 @@ import { invalid } from "./errors"
 
 export const ID = /^[A-Za-z0-9_-]{1,128}$/
 const id = z.string().regex(ID)
-const key = z.string().min(1).max(200).regex(/^[A-Za-z0-9_:.-]+$/)
+const key = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9_:.-]+$/)
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const currency = z.string().regex(/^[a-z]{3}$/)
 /** Daily budgets up to 10,000,000.00 in minor units (integer column). */
@@ -42,11 +46,7 @@ export const planInput = z.strictObject({
 })
 export type PlanInput = z.infer<typeof planInput>
 
-const factValue = z.union([
-  z.string().max(500),
-  z.number().int(),
-  z.boolean(),
-])
+const factValue = z.union([z.string().max(500), z.number().int(), z.boolean()])
 export const creativeInput = z.strictObject({
   plan_id: id,
   channel: z.enum(CAMPAIGN_CHANNELS),
@@ -112,11 +112,20 @@ export const claimInput = z.strictObject({
 })
 export type ClaimInput = z.infer<typeof claimInput>
 
-export function check<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
+export function check<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  what: string
+): T {
   const r = schema.safeParse(value)
   if (!r.success) {
     const issue = r.error.issues[0]
-    throw invalid(`${what}: ${issue.path.join(".") || "value"} ${issue.message}`.slice(0, 300))
+    throw invalid(
+      `${what}: ${issue.path.join(".") || "value"} ${issue.message}`.slice(
+        0,
+        300
+      )
+    )
   }
   return r.data
 }

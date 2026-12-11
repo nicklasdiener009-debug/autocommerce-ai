@@ -151,7 +151,9 @@ export function closeOpenVersions(
   today: string
 ): BudgetVersion[] {
   return versions.map((v) =>
-    v.to > last_day ? { ...v, to: last_day, closed_on: v.closed_on ?? today } : v
+    v.to > last_day
+      ? { ...v, to: last_day, closed_on: v.closed_on ?? today }
+      : v
   )
 }
 
@@ -167,7 +169,11 @@ export function allowedDaily(
   let best: { daily_minor: number; currency: string } | null = null
   for (const v of versions) {
     const end = v.closed_on && v.closed_on > v.to ? v.closed_on : v.to
-    if (v.from <= day && day <= end && (!best || v.daily_minor > best.daily_minor)) {
+    if (
+      v.from <= day &&
+      day <= end &&
+      (!best || v.daily_minor > best.daily_minor)
+    ) {
       best = { daily_minor: v.daily_minor, currency: v.currency }
     }
   }
@@ -240,10 +246,14 @@ export function budgetFindings(
       continue
     }
     out.push(
-      ...detectBudgetDrift(allowed, { budget: allowed }, {
-        days: [d],
-        currency: d.currency,
-      })
+      ...detectBudgetDrift(
+        allowed,
+        { budget: allowed },
+        {
+          days: [d],
+          currency: d.currency,
+        }
+      )
     )
   }
   // One finding per code is enough for the caller.
