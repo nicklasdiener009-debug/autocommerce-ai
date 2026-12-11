@@ -47,13 +47,13 @@ function world(states: Record<string, number>) {
   const modules: Record<string, unknown> = {
     [LIFECYCLE_MODULE]: lifecycle,
     [PRODUCT_VALIDATION_MODULE]: {
-      latestFinishedRun: async (id: string) => {
+      latestFinishedRunsByStore: async (id: string) => {
         checked.push(id)
         if (broken.has(id))
           throw Object.assign(new Error("Titel: Tasse 39,95"), {
             code: "read_failed",
           })
-        return null
+        return []
       },
       expireRun: async () => true,
     },

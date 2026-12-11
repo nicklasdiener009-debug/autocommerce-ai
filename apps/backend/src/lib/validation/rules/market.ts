@@ -1,5 +1,12 @@
-import { MARKETS } from "../types"
-import { blocked, outcome, parseMinor, sorted, type Rule } from "./helpers"
+import { marketsOf } from "../types"
+import {
+  blocked,
+  marketNames,
+  outcome,
+  parseMinor,
+  sorted,
+  type Rule,
+} from "./helpers"
 
 /** Stage 5: market. */
 
@@ -8,7 +15,7 @@ export const marketPrices: Rule = (i) => {
   const missing: string[] = []
   const defects: string[] = []
   for (const v of i.variants) {
-    for (const m of MARKETS) {
+    for (const m of marketsOf(i)) {
       const rows = i.prices.filter(
         (p) => p.variant_id === v.id && p.market === m
       )
@@ -41,7 +48,7 @@ export const marketPrices: Rule = (i) => {
   return outcome(
     "passed",
     "verified",
-    "Every variant has a positive EUR price in NL and DE.",
+    `Every variant has a positive EUR price in ${marketNames(i)}.`,
     {
       variants: i.variants.length,
     }

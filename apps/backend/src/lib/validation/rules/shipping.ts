@@ -1,12 +1,20 @@
-import { MARKETS, type Market } from "../types"
-import { blocked, cmp, outcome, parseMinor, sorted, type Rule } from "./helpers"
+import { marketsOf, type Market } from "../types"
+import {
+  blocked,
+  marketNames,
+  cmp,
+  outcome,
+  parseMinor,
+  sorted,
+  type Rule,
+} from "./helpers"
 
 /** Stage 8: shipping. */
 
 export const shippingOption: Rule = (i) => {
   const missing: Market[] = []
   const demoOnly: Market[] = []
-  for (const m of MARKETS) {
+  for (const m of marketsOf(i)) {
     const options = i.shipping_options.filter((o) => o.market === m)
     if (options.length === 0) missing.push(m)
     else if (options.every((o) => o.is_demo)) demoOnly.push(m)
@@ -27,7 +35,7 @@ export const shippingOption: Rule = (i) => {
   return outcome(
     "passed",
     "verified",
-    "A shipping option exists for NL and DE."
+    `A shipping option exists for ${marketNames(i)}.`
   )
 }
 
@@ -35,7 +43,7 @@ export const shippingCost: Rule = (i) => {
   const missing: Market[] = []
   const invalid: Market[] = []
   const entered: Record<string, string> = {}
-  for (const m of MARKETS) {
+  for (const m of marketsOf(i)) {
     // Latest row wins; ties break on ID so input order cannot matter.
     const time = (c: { entered_at: string }) => {
       const t = Date.parse(c.entered_at)

@@ -58,6 +58,7 @@ import {
   sameAddress,
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
   checkLimit,
   clientIpKey,
@@ -388,6 +389,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           logger
         )
         const locale = MARKET_LOCALE[regionCountry]
+        // AG-007-05: the return URL comes from the cart's store profile,
+        // chosen here on the server (never from the request).
+        const returnBase = await resolveReturnBase(req.scope, cart, logger)
         // AG6-03 / S3-05: bind exactly the snapshot that validateCart checked.
         // Medusa's store cart workflows lock the cart id, not this route's
         // lock key, so an edit may land while start runs; every later read
@@ -455,7 +459,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         if (candidate) {
           // AG6-04: Stripe must still show it open and bound to this cart,
           // and the cart must still be what start validated (AG6-03).
+          // A session made for another return URL (store URL changed) is
+          // never handed out again.
+          const sameReturn =
+            (candidate.data.return_base ?? null) ===
+            ("return_base" in returnBase ? returnBase.return_base : null)
           const refusal =
+            (sameReturn ? null : "return_url_changed") ??
             reuseRefusal(
               candidate,
               retrieved.get(candidate.data.checkout_session_id),
@@ -513,6 +523,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
               order_ref: access.order_ref,
               email: cart.email,
               locale,
+              ...returnBase,
             },
           },
         })
@@ -549,6 +560,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
   } catch (e) {
     if (e instanceof CheckoutError) {
+      res.status(e.status).json({ code: e.code, message: e.message })
+      return
+    }
+    if (e instanceof StoreReturnUrlError) {
       res.status(e.status).json({ code: e.code, message: e.message })
       return
     }
