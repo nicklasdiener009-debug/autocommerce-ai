@@ -48,6 +48,14 @@ const routed = (
   })),
 })
 
+const r0 = () => ({
+  order_line_id: "line_a",
+  supplier_variant_ref: "REF-line_a",
+  quantity: 1,
+  expected_cost_minor: 1,
+  currency: "eur",
+})
+
 const ORDER_LINES = ["line_a", "line_b", "line_c"].map((l) => ({
   order_line_id: l,
   variant_id: `variant_${l}`,
@@ -329,6 +337,61 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
           expect(await failure(create({ routing: usd }))).toMatchObject({
             status: 400,
           })
+        })
+
+        it("refuses malformed groups and a line owned by another supplier on reuse", async () => {
+          const r = routed([["sup_1", [["line_a", 1, 1]]]])
+          const g = (r as any).groups[0]
+          for (const [mut, code] of [
+            [() => (g.lines = []), "invalid_request"],
+            [
+              () => (g.lines = [{ ...r0(), supplier_variant_ref: "" }]),
+              "invalid_request",
+            ],
+            [() => (g.lines = [{ ...r0(), quantity: 0 }]), "invalid_request"],
+            [
+              () => (g.lines = [{ ...r0(), quantity: 1001 }]),
+              "invalid_request",
+            ],
+          ] as const) {
+            const saved = g.lines
+            mut()
+            expect(await failure(create({ routing: r }))).toMatchObject({
+              code,
+              status: 400,
+            })
+            g.lines = saved
+          }
+          expect(
+            await failure(create({ destination_country: undefined as never }))
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(create({ currency: undefined as never }))
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(create({ order_lines: undefined }))
+          ).toMatchObject({ status: 400 })
+          await create({
+            routing: routed([
+              ["sup_1", [["line_a", 2, 500]]],
+              ["sup_2", [["line_b", 1, 300]]],
+            ]),
+          })
+          expect(
+            await failure(
+              create({
+                routing: routed([
+                  [
+                    "sup_1",
+                    [
+                      ["line_a", 2, 500],
+                      ["line_b", 1, 300],
+                    ],
+                  ],
+                ]),
+              })
+            )
+          ).toMatchObject({ code: "line_already_routed", status: 409 })
         })
 
         it("does not let another store reuse or see the order", async () => {
@@ -1484,6 +1547,168 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
           ).toMatchObject({ status: 404 })
         })
 
+        it("guards the attempt lifecycle against out-of-order calls", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          // A refusal without policy version or reasons is stored with safe defaults.
+          await service.recordGovernanceRefusal({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            authorization: { decision: "deny" } as never,
+          })
+          const [auth] = await sql(
+            `select "policy_version", "reasons" from "supplier_order_authorization" where "submission_id" = ?`,
+            [c.submission.id]
+          )
+          expect(auth).toEqual({ policy_version: "unknown", reasons: [] })
+          expect(
+            await failure(
+              service.recordGovernanceRefusal({
+                submission_id: c.submission.id,
+                store_id: "store_a",
+                authorization: DENY,
+              })
+            )
+          ).toMatchObject({ code: "invalid_state", status: 409 })
+          expect(
+            await failure(
+              service.markSent({
+                submission_id: c.submission.id,
+                store_id: "store_a",
+                authorization: ALLOW,
+                send_lease_ms: 60_000,
+              })
+            )
+          ).toMatchObject({ status: 409 })
+        })
+
+        it("refuses an invalid supplier reference in an ack or a snapshot", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            authorization: ALLOW,
+            send_lease_ms: 60_000,
+          })
+          expect(
+            await failure(
+              service.recordSubmissionOutcome({
+                submission_id: c.submission.id,
+                store_id: "store_a",
+                outcome: {
+                  kind: "accepted",
+                  ack: {
+                    external_order_ref: "bad ref with spaces",
+                    status: "accepted",
+                    confirmed_cost_minor: 1,
+                    currency: "eur",
+                    accepted_at: "2026-12-11T00:00:00Z",
+                  },
+                },
+              })
+            )
+          ).toMatchObject({ code: "invalid_request", status: 400 })
+          await service.recordSubmissionOutcome({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            outcome: { kind: "uncertain", code: "timeout" },
+          })
+          const found = (external_order_ref: string, cost: number | null) =>
+            service.recordReconciliation({
+              supplier_order_id: so.id,
+              store_id: "store_a",
+              actor: ADMIN,
+              result: {
+                kind: "found",
+                snapshot: {
+                  external_order_ref,
+                  idempotency_key: null,
+                  status: "accepted",
+                  confirmed_cost_minor: cost,
+                  currency: "eur",
+                },
+              },
+            })
+          expect(await failure(found("bad ref", 1))).toMatchObject({
+            code: "invalid_request",
+          })
+          const r = await found("SIM-NULL-COST", null)
+          expect(r.order).toMatchObject({
+            status: "accepted",
+            confirmed_cost_minor: null,
+          })
+          expect(r.governance).toMatchObject({
+            status: "succeeded",
+            amount_minor: null,
+          })
+        })
+
+        it("validates shipment estimates, raw codes and admin sources", async () => {
+          const so = await one()
+          await attempt(so.id, new SimulationSupplierOrderConnector())
+          const full = await service.getSupplierOrder(so.id, "store_a")
+          const base = {
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            observed_at: "2026-12-11T10:00:00Z",
+            items: [{ supplier_order_item_id: full.items[0].id, quantity: 1 }],
+          }
+          expect(
+            await failure(
+              service.recordShipment({
+                ...base,
+                source: "supplier",
+                estimated_delivery: "2026-12-15T00:00:00Z",
+                estimated_delivery_source: "Bad Source!",
+              })
+            )
+          ).toMatchObject({ code: "invalid_request", status: 400 })
+          const s = await service.recordShipment({
+            ...base,
+            source: "admin",
+            external_shipment_ref: "admin:k1",
+            estimated_delivery: "2026-12-15T00:00:00Z",
+          })
+          expect(s.shipment).toMatchObject({
+            source: "admin",
+            estimated_delivery_source: "admin",
+          })
+          expect(s.order.status).toBe("partially_shipped")
+          expect(
+            await failure(
+              service.recordShipmentStatus({
+                store_id: "store_a",
+                shipment_id: s.shipment.id,
+                status: "in_transit",
+                source: "admin",
+                observed_at: "2026-12-12T00:00:00Z",
+                raw_code: "NOT VALID",
+              })
+            )
+          ).toMatchObject({ code: "invalid_request" })
+          const byRef = await service.recordShipmentStatus({
+            store_id: "store_a",
+            supplier_order_id: so.id,
+            external_shipment_ref: "admin:k1",
+            status: "in_transit",
+            source: "admin",
+            observed_at: "2026-12-12T00:00:00Z",
+          })
+          expect(byRef.applied).toBe(true)
+          expect(
+            await failure(
+              service.recordShipmentStatus({
+                store_id: "store_a",
+                supplier_order_id: so.id,
+                status: "in_transit",
+                source: "admin",
+                observed_at: "2026-12-12T00:00:00Z",
+              } as never)
+            )
+          ).toMatchObject({ status: 404 })
+        })
+
         it("stores a pending exception when none could be opened", async () => {
           const so = await one()
           await service.recordPendingException({
@@ -1505,6 +1730,98 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             reason_code: "governance_denied",
             failure: "no_exception_port",
           })
+        })
+      })
+
+      describe("pending exceptions for the sweep job", () => {
+        const pend = (
+          so: { id: string; order_id: string },
+          reason_code: string
+        ) =>
+          service.recordPendingException({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            reason: "exception_port_failed",
+            exception: {
+              kind: "supplier_rejected",
+              reason_code,
+              supplier_order_id: so.id,
+              order_id: so.order_id,
+              store_id: "store_a",
+            },
+          })
+
+        it("lists pending exceptions oldest first, bounded", async () => {
+          const a = await one()
+          const b = (await create({ order_id: "order_2" })).supplier_orders[0]
+          await create({ order_id: "order_3" })
+          await pend(b, "first")
+          await pend(a, "second")
+          const all = await service.listPendingExceptions()
+          expect(all).toEqual([
+            {
+              supplier_order_id: b.id,
+              store_id: "store_a",
+              order_id: "order_2",
+              exception: {
+                kind: "supplier_rejected",
+                reason_code: "first",
+                supplier_order_id: b.id,
+                order_id: "order_2",
+                store_id: "store_a",
+              },
+            },
+            expect.objectContaining({ supplier_order_id: a.id }),
+          ])
+          expect(
+            await service.listPendingExceptions({ limit: 1 })
+          ).toHaveLength(1)
+          expect(
+            await service.listPendingExceptions({ limit: 0 })
+          ).toHaveLength(1)
+          expect(
+            await service.listPendingExceptions({ limit: 10_000 })
+          ).toHaveLength(2)
+          expect(
+            await service.listPendingExceptions({ limit: Number.NaN })
+          ).toHaveLength(2)
+        })
+
+        it("clears only a matching record in its store (compare-and-clear)", async () => {
+          const so = await one()
+          await pend(so, "supplier_rejected")
+          const clear = (o: Record<string, unknown> = {}) =>
+            service.clearPendingException({
+              supplier_order_id: so.id,
+              store_id: "store_a",
+              kind: "supplier_rejected",
+              reason_code: "supplier_rejected",
+              ...o,
+            } as never)
+          expect(await clear({ reason_code: "other" })).toEqual({
+            cleared: false,
+          })
+          expect(await clear({ kind: "governance_denied" })).toEqual({
+            cleared: false,
+          })
+          expect(await clear({ store_id: "store_b" })).toEqual({
+            cleared: false,
+          })
+          expect(
+            (await service.getSupplierOrder(so.id, "store_a")).pending_exception
+          ).toMatchObject({
+            kind: "supplier_rejected",
+            reason_code: "supplier_rejected",
+          })
+          expect(await failure(clear({ kind: undefined }))).toMatchObject({
+            status: 400,
+          })
+          expect(await clear()).toEqual({ cleared: true })
+          expect(
+            (await service.getSupplierOrder(so.id, "store_a")).pending_exception
+          ).toBeNull()
+          expect(await clear()).toEqual({ cleared: false })
+          expect(await service.listPendingExceptions()).toEqual([])
         })
       })
 

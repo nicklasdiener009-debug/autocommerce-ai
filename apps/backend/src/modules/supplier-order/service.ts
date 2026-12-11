@@ -1042,7 +1042,7 @@ class SupplierOrderModuleService extends MedusaService({
       auth.decision === "deny" ? "blocked_by_policy" : "awaiting_approval",
       SYSTEM,
       code,
-      auth.policy_version.slice(0, 128)
+      String(auth.policy_version ?? "unknown").slice(0, 128)
     )
     return {
       order: next,
@@ -1594,6 +1594,88 @@ class SupplierOrderModuleService extends MedusaService({
         id(input.store_id, "store_id"),
       ]
     )
+  }
+
+  /**
+   * Supplier orders whose exception could not be opened, oldest update
+   * first, for the sweep job to retry (limit 1..500, default 100).
+   */
+  @InjectManager()
+  async listPendingExceptions(
+    input: { limit?: number } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    {
+      supplier_order_id: string
+      store_id: string
+      order_id: string
+      exception: ExceptionRequest
+    }[]
+  > {
+    const raw = Number(input?.limit ?? 100)
+    const limit = Number.isFinite(raw)
+      ? Math.min(Math.max(Math.trunc(raw), 1), 500)
+      : 100
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "id", "store_id", "order_id", "pending_exception" from "supplier_order"
+       where "pending_exception" is not null and "deleted_at" is null
+       order by "updated_at" asc, "id" asc limit ?`,
+      [limit]
+    )
+    return rows.map((r: any) => {
+      const p = json(r.pending_exception) as {
+        kind: ExceptionKind
+        reason_code: string
+      }
+      return {
+        supplier_order_id: r.id,
+        store_id: r.store_id,
+        order_id: r.order_id,
+        exception: {
+          kind: p.kind,
+          reason_code: p.reason_code,
+          supplier_order_id: r.id,
+          order_id: r.order_id,
+          store_id: r.store_id,
+        },
+      }
+    })
+  }
+
+  /**
+   * Compare-and-clear: removes the pending exception only when the stored
+   * kind and reason code still match (a newer failure is kept). Store scoped.
+   */
+  @InjectManager()
+  async clearPendingException(
+    input: {
+      supplier_order_id: string
+      store_id: string
+      kind: ExceptionKind
+      reason_code: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ cleared: boolean }> {
+    if (
+      typeof input?.kind !== "string" ||
+      typeof input.reason_code !== "string"
+    )
+      throw new Err("invalid_request", 400, "kind and reason_code are required")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `update "supplier_order" set "pending_exception" = null, "updated_at" = now()
+       where "id" = ? and "store_id" = ? and "deleted_at" is null
+         and "pending_exception"->>'kind' = ? and "pending_exception"->>'reason_code' = ?
+       returning "id"`,
+      [
+        id(input.supplier_order_id, "supplier_order_id"),
+        id(input.store_id, "store_id"),
+        input.kind,
+        input.reason_code,
+      ]
+    )
+    return { cleared: rows.length > 0 }
   }
 
   // ----- shipments -------------------------------------------------------------------
