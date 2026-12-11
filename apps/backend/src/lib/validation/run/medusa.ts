@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { DEFAULT_TARGETS } from "../../../modules/catalogue-import/lib/state"
 import { parseImageHosts } from "../../../modules/catalogue-import/lib/validate"
 import { PRODUCT_RESEARCH_MODULE } from "../../../modules/product-research"
 import {
@@ -42,6 +43,17 @@ const priceOf = (p: any): RawPrice => ({
   currency_code: String(p.currency_code).toLowerCase(),
   amount: p.amount,
   price_list_id: p.price_list_id ?? null,
+  price_list: p.price_list
+    ? {
+        status: p.price_list.status,
+        starts_at: p.price_list.starts_at ?? null,
+        ends_at: p.price_list.ends_at ?? null,
+        rules_count: Number(p.price_list.rules_count ?? 0),
+        rules: (p.price_list.price_list_rules ?? []).map((r: any) => ({
+          attribute: r.attribute,
+        })),
+      }
+    : null,
   min_quantity: num(p.min_quantity),
   max_quantity: num(p.max_quantity),
   rules_count: Number(p.rules_count ?? 0),
@@ -60,6 +72,8 @@ const PRODUCT_FIELDS = [
   "thumbnail",
   "images.url",
   "categories.id",
+  "categories.is_active",
+  "categories.is_internal",
   "options.id",
   "options.title",
   "options.values.id",
@@ -68,7 +82,10 @@ const PRODUCT_FIELDS = [
   "variants.id",
   "variants.title",
   "variants.sku",
+  "variants.thumbnail",
   "variants.manage_inventory",
+  "variants.allow_backorder",
+  "variants.options.id",
   "variants.options.value",
   "variants.options.option_id",
   "variants.price_set.prices.amount",
@@ -77,15 +94,33 @@ const PRODUCT_FIELDS = [
   "variants.price_set.prices.max_quantity",
   "variants.price_set.prices.price_list_id",
   "variants.price_set.prices.rules_count",
+  "variants.price_set.prices.price_list.status",
+  "variants.price_set.prices.price_list.starts_at",
+  "variants.price_set.prices.price_list.ends_at",
+  "variants.price_set.prices.price_list.rules_count",
+  "variants.price_set.prices.price_list.price_list_rules.attribute",
   "variants.price_set.prices.price_rules.attribute",
   "variants.price_set.prices.price_rules.operator",
   "variants.price_set.prices.price_rules.value",
 ]
 
+const SHIPPING_FIELDS = [
+  "id",
+  "price_type",
+  "type.code",
+  "rules.attribute",
+  "rules.operator",
+  "rules.value",
+  "service_zone.geo_zones.type",
+  "service_zone.geo_zones.country_code",
+  "service_zone.fulfillment_set.id",
+  "service_zone.fulfillment_set.type",
+  "provider.is_enabled",
+  "prices.*",
+  "prices.price_rules.*",
+]
+
 function productOf(p: any): RawProduct {
-  const titleOf = new Map<string, string>(
-    (p.options ?? []).map((o: any) => [o.id, o.title])
-  )
   return {
     id: p.id,
     title: p.title ?? null,
@@ -93,7 +128,11 @@ function productOf(p: any): RawProduct {
     description: p.description ?? null,
     thumbnail: p.thumbnail ?? null,
     image_urls: (p.images ?? []).map((i: any) => i.url),
-    category_ids: (p.categories ?? []).map((c: any) => c.id),
+    categories: (p.categories ?? []).map((c: any) => ({
+      id: c.id,
+      is_active: c.is_active === true,
+      is_internal: c.is_internal !== false,
+    })),
     options: (p.options ?? []).map((o: any) => ({
       id: o.id,
       title: o.title,
@@ -103,13 +142,15 @@ function productOf(p: any): RawProduct {
       id: v.id,
       title: v.title ?? null,
       sku: v.sku ?? null,
+      thumbnail: v.thumbnail ?? null,
       manage_inventory: v.manage_inventory === true,
-      options: Object.fromEntries(
-        (v.options ?? []).map((o: any) => [
-          titleOf.get(o.option_id) ?? o.option_id,
-          o.value,
-        ])
-      ),
+      // Unknown counts as allowed, which the check refuses.
+      allow_backorder: v.allow_backorder !== false,
+      options: (v.options ?? []).map((o: any) => ({
+        option_id: o.option_id,
+        value_id: o.id,
+        value: o.value,
+      })),
       prices: (v.price_set?.prices ?? []).map(priceOf),
     })),
   }
@@ -181,18 +222,43 @@ export function containerValidationSource(
     return rows.filter((a: any) => a.pending).map((a: any) => a.id)
   }
 
+  /**
+   * Fulfilment sets a storefront cart can use, found as Medusa does: sales
+   * channel, its stock locations, their sets. Products are sold through the
+   * import's target channel; an unknown or ambiguous name gives no set.
+   */
+  async function storefrontSets(): Promise<Set<string>> {
+    const channels = await r(Modules.SALES_CHANNEL).listSalesChannels({
+      name:
+        process.env.CATALOGUE_IMPORT_SALES_CHANNEL ||
+        DEFAULT_TARGETS.salesChannel,
+    })
+    if (channels.length !== 1 || channels[0].is_disabled) return new Set()
+    const { data } = await r(ContainerRegistrationKeys.QUERY).graph({
+      entity: "sales_channel",
+      fields: ["stock_locations.fulfillment_sets.id"],
+      filters: { id: channels[0].id },
+    })
+    return new Set(
+      (data[0]?.stock_locations ?? []).flatMap((l: any) =>
+        (l?.fulfillment_sets ?? []).map((s: any) => s?.id).filter(Boolean)
+      )
+    )
+  }
+
   async function shippingOptions(
     shipping_profile_id: string | undefined
   ): Promise<RawShippingOption[]> {
     if (!shipping_profile_id) return []
-    const rows = await r(Modules.FULFILLMENT).listShippingOptions(
-      { shipping_profile_id },
-      {
-        ...ALL,
-        relations: ["type", "rules", "service_zone", "service_zone.geo_zones"],
-      }
-    )
-    return rows.map((o: any) => ({
+    const [sets, { data }] = await Promise.all([
+      storefrontSets(),
+      r(ContainerRegistrationKeys.QUERY).graph({
+        entity: "shipping_option",
+        fields: SHIPPING_FIELDS,
+        filters: { shipping_profile_id },
+      }),
+    ])
+    return data.map((o: any) => ({
       id: o.id,
       type_code: o.type?.code ?? null,
       rules: (o.rules ?? []).map((x: any) => ({
@@ -203,6 +269,11 @@ export function containerValidationSource(
       countries: (o.service_zone?.geo_zones ?? [])
         .filter((g: any) => g.type === "country")
         .map((g: any) => g.country_code),
+      in_storefront_channel: sets.has(o.service_zone?.fulfillment_set?.id),
+      fulfillment_set_type: o.service_zone?.fulfillment_set?.type ?? null,
+      provider_enabled: o.provider?.is_enabled ?? null,
+      price_type: o.price_type ?? null,
+      prices: (o.prices ?? []).map(priceOf),
     }))
   }
 

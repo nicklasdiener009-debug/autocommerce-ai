@@ -24,6 +24,14 @@ export type RawPrice = {
   currency_code: string
   amount: unknown
   price_list_id: string | null
+  /** Null without a price list, or when the list could not be read. */
+  price_list: {
+    status: string
+    starts_at: string | Date | null
+    ends_at: string | Date | null
+    rules_count: number
+    rules: { attribute: string }[]
+  } | null
   min_quantity: number | null
   max_quantity: number | null
   rules_count: number
@@ -38,7 +46,7 @@ export type RawProduct = {
   description: string | null
   thumbnail: string | null
   image_urls: string[]
-  category_ids: string[]
+  categories: { id: string; is_active: boolean; is_internal: boolean }[]
   options: {
     id: string
     title: string
@@ -48,8 +56,10 @@ export type RawProduct = {
     id: string
     title: string | null
     sku: string | null
+    thumbnail: string | null
     manage_inventory: boolean
-    options: Record<string, string>
+    allow_backorder: boolean
+    options: { option_id: string; value_id: string; value: string }[]
     prices: RawPrice[]
   }[]
 }
@@ -67,6 +77,14 @@ export type RawShippingOption = {
   rules: { attribute: string; operator: string; value: unknown }[]
   /** Countries its service zone covers completely. */
   countries: string[]
+  /** Its fulfilment set belongs to a stock location of the storefront's sales channel. */
+  in_storefront_channel: boolean
+  /** Type of the fulfilment set, for example "shipping" or "pickup". */
+  fulfillment_set_type: string | null
+  provider_enabled: boolean | null
+  /** "flat" uses `prices`; "calculated" is known only for a real cart. */
+  price_type: string | null
+  prices: RawPrice[]
 }
 
 /** Stored rows of one link, read at `now`; nothing is interpreted yet. */

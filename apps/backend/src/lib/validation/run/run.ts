@@ -59,6 +59,9 @@ const STATE_VALIDATED = 5
 export const validationLockKey = (link_id: string) =>
   `product-validation:${link_id}`
 
+/** Decisions on other content that the eligibility read still shows. */
+const OLDER_ATTESTATIONS = 20
+
 const PASSING: readonly ValidationStatus[] = ["passed", "passed_with_warnings"]
 
 const linkNotFound = () =>
@@ -74,12 +77,17 @@ export function evaluate(inputs: ValidationInputs): {
   return { status: ready.status, results: [...results, ready.result] }
 }
 
+/** Why a run decided nothing: what it looked at is no longer current. */
+export type ChangedReason = "inputs_changed" | "state_changed"
+
 /**
- * The only result of a run whose inputs changed. The checks it made are about
+ * The only result of a run whose inputs or lifecycle state changed. The checks it made are about
  * data that no longer exists, so they are not stored; a missing check is
  * `blocked` (section 7.1).
  */
-const changedDuringRun = (): {
+const changedDuringRun = (
+  reason: ChangedReason
+): {
   status: CheckStatus
   results: CheckResult[]
 } => ({
@@ -90,8 +98,11 @@ const changedDuringRun = (): {
       ...CHECKS["readiness.all_mandatory"],
       status: "blocked",
       evidence: "unknown",
-      details: { reason: "inputs_changed" },
-      message: "The product data changed during the run. Run it again.",
+      details: { reason },
+      message:
+        reason === "inputs_changed"
+          ? "The product data changed during the run. Run it again."
+          : "The lifecycle state changed during the run. Run it again.",
     },
   ],
 })
@@ -108,9 +119,9 @@ export type RunOutcome = {
   run: ValidationRunRow
   eligible: boolean
   /** Why the run decided nothing, else null. */
-  reason: "inputs_changed" | null
+  reason: ChangedReason | null
   transition: { from: number; to: number } | null
-  lifecycle_state: number
+  lifecycle_state: number | null
   rerun_required: boolean
 }
 
@@ -184,8 +195,15 @@ async function lockedRun(
   // The image facts are reused: another image URL changes the hash anyway.
   const again = await deps.source.load(link_id)
   const input_hash = inputHash(inputs)
-  const changed = !again || inputHash(buildInputs(again, images)) !== input_hash
-  const { status, results } = changed ? changedDuringRun() : evaluated
+  // The state was read before the run; somebody may have moved the link since.
+  const state_now = await deps.lifecycle.currentState(link_id)
+  const changed: ChangedReason | null =
+    !again || inputHash(buildInputs(again, images)) !== input_hash
+      ? "inputs_changed"
+      : state_now !== state
+        ? "state_changed"
+        : null
+  const { status, results } = changed ? changedDuringRun(changed) : evaluated
 
   const run = await deps.store.finishRun(started.id, {
     status,
@@ -215,10 +233,10 @@ async function lockedRun(
   return {
     run,
     eligible,
-    reason: changed ? "inputs_changed" : null,
+    reason: changed,
     transition: to === null ? null : { from: state, to },
-    lifecycle_state: to ?? state,
-    rerun_required: changed,
+    lifecycle_state: to ?? state_now,
+    rerun_required: changed !== null,
   }
 }
 
@@ -248,6 +266,8 @@ export const notChecked = (url: string): ImageFact => ({
 
 export type IneligibleReason =
   | "no_finished_run"
+  /** Research has not evaluated the link, or it was moved back. */
+  | "state_below_evaluated"
   | `run_${Exclude<ValidationStatus, "passed" | "passed_with_warnings">}`
   | DependencyChange
 
@@ -279,7 +299,10 @@ export async function readEligibility(deps: ValidationDeps, link_id: string) {
         buildDependencies(inputs)
       )
     )
+  if (lifecycle_state === null || lifecycle_state < STATE_EVALUATED)
+    reasons.push("state_below_evaluated")
   const eligible = reasons.length === 0
+  const view = catalogueView(raw)
   return {
     link_id,
     product_id: raw.link.product_id,
@@ -295,15 +318,21 @@ export async function readEligibility(deps: ValidationDeps, link_id: string) {
     catalogue: {
       hash: inputs.catalogue_hash,
       content: inputs.content,
+      thumbnail: view.thumbnail,
       image_urls: imageUrls(raw),
       variants: inputs.variants,
       category_ids: inputs.category_ids,
-      other_texts: catalogueView(raw).other_texts,
+      other_texts: inputs.other_texts,
+      untranslated: inputs.untranslated,
     },
-    attestations: raw.attestations.map((a) => ({
-      ...a,
-      current: current.has(a),
-    })),
+    attestations: [
+      ...[...current].map((a) => ({ ...a, current: true })),
+      ...raw.attestations
+        .filter((a) => !current.has(a))
+        .sort((a, b) => b.decided_at.getTime() - a.decided_at.getTime())
+        .slice(0, OLDER_ATTESTATIONS)
+        .map((a) => ({ ...a, current: false })),
+    ],
     cost_inputs: raw.cost_inputs,
   }
 }

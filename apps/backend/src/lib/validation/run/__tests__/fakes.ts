@@ -1,4 +1,5 @@
 import { checkFinishInput } from "../../../../modules/product-validation/rules"
+import { ProductValidationError } from "../../../../modules/product-validation/errors"
 import type {
   AttestationRow,
   CostInputRow,
@@ -58,6 +59,7 @@ export const price = (
   currency_code: "eur",
   amount,
   price_list_id: null,
+  price_list: null,
   min_quantity: null,
   max_quantity: null,
   rules_count: 0,
@@ -153,7 +155,11 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
       description: "Eine blaue Tasse aus Keramik mit 300 ml Inhalt.",
       thumbnail: "/demo/mug.svg",
       image_urls: ["/demo/mug.svg", "/demo/cap.svg"],
-      category_ids: ["pcat_1", "pcat_2"],
+      categories: ["pcat_1", "pcat_2"].map((id) => ({
+        id,
+        is_active: true,
+        is_internal: false,
+      })),
       options: [
         {
           id: "opt_1",
@@ -170,7 +176,11 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
           title: "Blau",
           sku: "SYN-MUG-1",
           manage_inventory: true,
-          options: { Farbe: "Blau" },
+          thumbnail: null,
+          allow_backorder: false,
+          options: [
+            { option_id: "opt_1", value_id: "optval_1", value: "Blau" },
+          ],
           prices: [price(48.4)],
         },
         {
@@ -178,7 +188,11 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
           title: "Weiß",
           sku: "SYN-MUG-2",
           manage_inventory: true,
-          options: { Farbe: "Weiß" },
+          thumbnail: null,
+          allow_backorder: false,
+          options: [
+            { option_id: "opt_1", value_id: "optval_2", value: "Weiß" },
+          ],
           prices: [price(48.4)],
         },
       ],
@@ -190,8 +204,20 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
         translations: {
           title: "Blauwe mok",
           description: "Een blauwe mok van keramiek met 300 ml inhoud.",
+          subtitle: "Voor elke dag",
         },
       },
+      ...Object.entries({
+        opt_1: { title: "Kleur" },
+        optval_1: { value: "Blauw" },
+        optval_2: { value: "Wit" },
+        variant_1: { title: "Blauw" },
+        variant_2: { title: "Wit" },
+      }).map(([reference_id, translations]) => ({
+        reference_id,
+        locale_code: "nl-NL",
+        translations,
+      })),
     ],
     regions: [
       { id: "reg_nl", currency_code: "eur", countries: ["nl"] },
@@ -210,6 +236,11 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
         { attribute: "is_return", operator: "eq", value: "false" },
       ],
       countries: [m],
+      in_storefront_channel: true,
+      fulfillment_set_type: "shipping",
+      provider_enabled: true,
+      price_type: "flat",
+      prices: [price(0)],
     })),
     cost_inputs: (["nl", "de"] as const).flatMap((m) => [
       cost("splink_1", m, "shipping_cost_minor", "500"),
@@ -284,6 +315,13 @@ export class FakeWorld {
       // The real storage guard, so a refused combination fails here too.
       const c = checkFinishInput(input)
       const run = this.runs.find((r) => r.id === id)!
+      const later = this.runs.slice(this.runs.indexOf(run) + 1)
+      if (later.some((r) => r.link_id === run.link_id))
+        throw new ProductValidationError(
+          "run_superseded",
+          409,
+          "a later run of this link has started"
+        )
       Object.assign(run, {
         status: c.status,
         effective_status: c.status,
@@ -316,8 +354,9 @@ export class FakeWorld {
       this.locks.set(key, owner)
       this.acquired++
     },
-    release: async (key) => {
-      this.locks.delete(key)
+    release: async (key, owner) => {
+      // Like the locking module: never somebody else's lock.
+      if (this.locks.get(key) === owner) this.locks.delete(key)
     },
   }
 

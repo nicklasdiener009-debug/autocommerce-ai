@@ -7,7 +7,7 @@ import {
   inputHash,
 } from "../hash"
 import { buildInputs } from "../inputs"
-import type { RawValidation } from "../ports"
+import type { RawPrice, RawValidation } from "../ports"
 import { attested, price, translate, validRaw } from "./fakes"
 
 const FIXED = attested(validRaw())
@@ -85,7 +85,8 @@ describe("hashes", () => {
       const p = r.product!
       p.variants.reverse()
       p.image_urls.reverse()
-      p.category_ids.reverse()
+      p.categories.reverse()
+      p.options.reverse()
       p.options[0].values.reverse()
       for (const k of [
         "supplier_variants",
@@ -128,19 +129,31 @@ describe("hashes", () => {
     ],
     [
       "Dutch option title",
-      (r) => translate(r, "nl-NL", "opt_1", { title: "Kleur" }),
+      (r) => translate(r, "nl-NL", "opt_1", { title: "Tint" }),
     ],
     [
       "Dutch option value",
-      (r) => translate(r, "nl-NL", "optval_1", { value: "Blauw" }),
+      (r) => translate(r, "nl-NL", "optval_1", { value: "Azuur" }),
     ],
     ["variant title", (r) => (r.product!.variants[0].title = "Dunkelblau")],
     [
       "Dutch variant title",
-      (r) => translate(r, "nl-NL", "variant_1", { title: "Blauw" }),
+      (r) => translate(r, "nl-NL", "variant_1", { title: "Azuur" }),
     ],
     ["image", (r) => r.product!.image_urls.push("/demo/socks.svg")],
     ["thumbnail", (r) => (r.product!.thumbnail = "/demo/poster.svg")],
+    [
+      "thumbnail swapped with a gallery image",
+      (r) => (r.product!.thumbnail = "/demo/cap.svg"),
+    ],
+    [
+      "variant thumbnail",
+      (r) => (r.product!.variants[0].thumbnail = "/demo/cap.svg"),
+    ],
+    [
+      "deactivated category",
+      (r) => (r.product!.categories[0].is_active = false),
+    ],
     ["option title", (r) => (r.product!.options[0].title = "Color")],
     [
       "option value",
@@ -149,10 +162,10 @@ describe("hashes", () => {
     ],
     [
       "variant option value",
-      (r) => (r.product!.variants[0].options.Farbe = "Rot"),
+      (r) => (r.product!.variants[0].options[0].value = "Rot"),
     ],
     ["sku", (r) => (r.product!.variants[0].sku = "SYN-NEW")],
-    ["category", (r) => r.product!.category_ids.pop()],
+    ["category", (r) => r.product!.categories.pop()],
   ])("%s changes the catalogue hash, not the price hash", (_n, change) => {
     expect(hashes(build(change))).toEqual({
       catalogue: true,
@@ -171,7 +184,7 @@ describe("hashes", () => {
     ],
     [
       "blank translation",
-      (r) => translate(r, "nl-NL", "prod_1", { subtitle: " " }),
+      (r) => translate(r, "de-DE", "prod_1", { subtitle: " " }),
     ],
     [
       "row in another locale",
@@ -183,6 +196,32 @@ describe("hashes", () => {
       price: false,
       input: false,
     })
+  })
+
+  it("change when another price is added, edited or activated", () => {
+    const hashWith = (p: Partial<RawPrice> | null) =>
+      build((r) => {
+        if (p) r.product!.variants[0].prices = [price(48.4), price(30, p)]
+      }).price_hash
+    const list = (status: string, ends_at: string | null = null) => ({
+      price_list_id: "plist_1",
+      price_list: {
+        status,
+        starts_at: null,
+        ends_at,
+        rules_count: 0,
+        rules: [],
+      },
+    })
+    const all = [
+      hashWith(null),
+      hashWith(list("draft")),
+      hashWith(list("active")),
+      hashWith(list("draft", "2027-01-01T00:00:00.000Z")),
+      hashWith({ min_quantity: 5 }),
+      hashWith({ min_quantity: 6 }),
+    ]
+    expect(new Set(all).size).toBe(all.length)
   })
 
   it.each<[string, (r: RawValidation) => void]>([
@@ -259,6 +298,36 @@ describe("hashes", () => {
   })
 })
 
+describe("a supplier sync during a run", () => {
+  it("changes nothing for an unchanged product", () => {
+    const i = build((r) => {
+      r.link.last_run_id = "run_9"
+      r.link.last_result = "no_change"
+      for (const o of r.offers) {
+        o.stock_run_id = "run_9"
+        o.cost_run_id = "run_9"
+        o.stock_observed_at = later(o.stock_observed_at!)
+      }
+      r.runs.unshift({
+        id: "run_9",
+        status: "failed",
+        finished_at: later(r.runs[0].finished_at!),
+      })
+    })
+    expect(hashes(i)).toEqual({ catalogue: false, price: false, input: false })
+  })
+  it("counts when the recent runs now fail the check", () => {
+    const i = build((r) => {
+      r.runs = [1, 2, 3, 4, 5].map((n) => ({
+        id: `run_f${n}`,
+        status: "failed",
+        finished_at: later(r.now),
+      }))
+    })
+    expect(hashes(i).input).toBe(true)
+  })
+})
+
 describe("dependencies", () => {
   const changes = (change: (r: RawValidation) => void) =>
     dependencyChanges(
@@ -314,6 +383,40 @@ describe("dependencies", () => {
       (r) => (r.score!.disqualifiers = [{ code: "no_cost" }]),
       ["research_changed"],
     ],
+    [
+      "untracked stock",
+      (r) => (r.product!.variants[0].manage_inventory = false),
+      ["setup_changed"],
+    ],
+    [
+      "backorders",
+      (r) => (r.product!.variants[0].allow_backorder = true),
+      ["setup_changed"],
+    ],
+    [
+      "supplier variants swapped",
+      (r) => {
+        r.supplier_variants[0].variant_id = "variant_2"
+        r.supplier_variants[1].variant_id = "variant_1"
+      },
+      ["setup_changed"],
+    ],
+    [
+      "paused supplier",
+      (r) => (r.supplier!.status = "paused"),
+      ["supplier_inactive"],
+    ],
+    ["deleted supplier", (r) => (r.supplier = null), ["supplier_inactive"]],
+    [
+      "quarantine",
+      (r) => (r.link.quarantine = ["schema_invalid"]),
+      ["quarantined"],
+    ],
+    [
+      "quarantined import",
+      (r) => (r.link.last_result = "quarantined"),
+      ["quarantined"],
+    ],
     ["lost score", (r) => (r.score = null), ["research_changed"]],
     [
       "threshold",
@@ -332,7 +435,7 @@ describe("dependencies", () => {
           ...r.supplier_variants[0],
           external_variant_id: "ext_3",
         }),
-      ["sellability_changed"],
+      ["setup_changed", "sellability_changed"],
     ],
     // Threshold 1000 bp of 1500 is 150.
     ["cost at +10 %", (r) => (r.offers[0].cost_amount_minor = "1650"), []],
