@@ -93,6 +93,7 @@ describe("buildInputs", () => {
           "a list whose group rule is not counted",
           list({ rules_count: 0, rules: [group] }),
         ],
+        ["a list for groups", list({ rules_count: 1, rules: [group] })],
         ["an unreadable list", { price_list_id: "plist_1" }],
         ["a tier within the line limit", { min_quantity: 10 }],
         ["a price up to a quantity", { max_quantity: 1 }],
@@ -106,7 +107,6 @@ describe("buildInputs", () => {
       it.each<[string, Partial<RawPrice>]>([
         ["a draft list", list({ status: "draft" })],
         ["an ended list", list({ ends_at: "2026-12-11T11:59:59.000Z" })],
-        ["a list for groups", list({ rules_count: 1, rules: [group] })],
         ["a tier above the line limit", { min_quantity: 11 }],
         ["another currency", { currency_code: "usd", ...list() }],
         ["a region that is no market", ruled("region_id", "reg_fr")],

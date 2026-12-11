@@ -229,24 +229,17 @@ const isPlain = (p: RawPrice) =>
   p.rules.every(isRegionRule)
 
 /**
- * A list for customer groups never applies to a guest, and the shop has only
- * guests. Medusa needs `rules_count` matching rules, so a lower count could
- * still apply.
+ * EUR prices that could reach a customer of the region, plain or not. A list
+ * for customer groups counts too: a guest cart carries the customer found by
+ * its email, with that customer's groups, in Medusa's pricing context.
  */
-const isForGroups = (l: NonNullable<RawPrice["price_list"]>) =>
-  l.rules_count >= l.rules.length &&
-  l.rules.some((r) => GROUP_ATTRIBUTES.includes(r.attribute))
-const GROUP_ATTRIBUTES = ["customer.groups.id", "customer_group_id"]
-
-/** EUR prices that could reach a customer of the region, plain or not. */
 const reaching = (prices: RawPrice[], region_id: string) =>
   prices.filter(
     (p) =>
       p.currency_code === "eur" &&
       (p.min_quantity ?? 1) <= MAX_LINE_QUANTITY &&
       (p.max_quantity ?? 1) >= 1 &&
-      !p.rules.some((r) => isRegionRule(r) && r.value !== region_id) &&
-      !(p.price_list && isForGroups(p.price_list))
+      !p.rules.some((r) => isRegionRule(r) && r.value !== region_id)
   )
 
 /** Applies now or will: only a draft or an ended list does not. */
