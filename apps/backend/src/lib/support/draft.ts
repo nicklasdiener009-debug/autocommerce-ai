@@ -1,6 +1,7 @@
 import { normalise } from "./classify"
 import {
   SupportToolRunner,
+  TOOLS_BY_CATEGORY,
   type KnowledgeScope,
   type OrderFacts,
   type OrderFactsPort,
@@ -39,8 +40,26 @@ export const TEMPLATE_KNOWLEDGE: Readonly<Record<SupportCategory, string>> = {
   other: "general_contact",
 }
 
-export const templateId = (c: SupportCategory, l: SupportLanguage) =>
-  `tpl_${c}_${l}_${DRAFT_TEMPLATE_VERSION}`
+/**
+ * Template id: category, language and variant (`order` when a verified order
+ * grounds the draft, else `basic`), so a draft after verification is not
+ * "the same template twice" as the one before it.
+ */
+export type TemplateVariant = "order" | "basic"
+export const templateId = (
+  c: SupportCategory,
+  l: SupportLanguage,
+  variant: TemplateVariant
+) => `tpl_${c}_${l}_${variant}_${DRAFT_TEMPLATE_VERSION}`
+
+/** The variant a case gets: `order` only for order categories with a verified order. */
+export const templateVariant = (
+  c: SupportCategory,
+  verified_order_id: string | null
+): TemplateVariant =>
+  verified_order_id && TOOLS_BY_CATEGORY[c].includes("order.status")
+    ? "order"
+    : "basic"
 
 type Phrases = {
   greeting: string
@@ -62,7 +81,8 @@ const PHRASES: Record<SupportLanguage, Phrases> = {
     ack: {
       order_status: "Thank you for your question about your order.",
       shipping: "Thank you for your question about shipping.",
-      delivery_delay: "Thank you for letting us know that your delivery is taking longer than expected.",
+      delivery_delay:
+        "Thank you for letting us know that your delivery is taking longer than expected.",
       product_info: "Thank you for your question about our product.",
       availability: "Thank you for your question about availability.",
       cancellation: "Thank you for your message about cancelling your order.",
@@ -78,7 +98,8 @@ const PHRASES: Record<SupportLanguage, Phrases> = {
     },
     verify:
       "For details about a specific order, please reply through the secure link in your order confirmation so that we can verify the order first.",
-    escalated: "A colleague will review your message personally and get back to you.",
+    escalated:
+      "A colleague will review your message personally and get back to you.",
     orderStatus: (l) => `The current status of your order: ${l}.`,
     shipment: (l) => `Shipment status: ${l}.`,
     tracking: (c, t) => `Carrier: ${c}. Tracking number: ${t}.`,
@@ -106,10 +127,12 @@ const PHRASES: Record<SupportLanguage, Phrases> = {
     ack: {
       order_status: "Bedankt voor je vraag over je bestelling.",
       shipping: "Bedankt voor je vraag over verzending.",
-      delivery_delay: "Bedankt voor je bericht dat je levering langer duurt dan verwacht.",
+      delivery_delay:
+        "Bedankt voor je bericht dat je levering langer duurt dan verwacht.",
       product_info: "Bedankt voor je vraag over ons product.",
       availability: "Bedankt voor je vraag over de beschikbaarheid.",
-      cancellation: "Bedankt voor je bericht over het annuleren van je bestelling.",
+      cancellation:
+        "Bedankt voor je bericht over het annuleren van je bestelling.",
       return: "Bedankt voor je bericht over een retour.",
       refund: "Bedankt voor je bericht over een terugbetaling.",
       damaged: "Wat vervelend dat je artikel beschadigd is aangekomen.",
@@ -122,7 +145,8 @@ const PHRASES: Record<SupportLanguage, Phrases> = {
     },
     verify:
       "Voor details over een specifieke bestelling vragen we je te reageren via de beveiligde link in je orderbevestiging, zodat we de bestelling eerst kunnen controleren.",
-    escalated: "Een collega bekijkt je bericht persoonlijk en neemt contact met je op.",
+    escalated:
+      "Een collega bekijkt je bericht persoonlijk en neemt contact met je op.",
     orderStatus: (l) => `De huidige status van je bestelling: ${l}.`,
     shipment: (l) => `Status van de zending: ${l}.`,
     tracking: (c, t) => `Vervoerder: ${c}. Trackingnummer: ${t}.`,
@@ -150,23 +174,28 @@ const PHRASES: Record<SupportLanguage, Phrases> = {
     ack: {
       order_status: "Vielen Dank für Ihre Frage zu Ihrer Bestellung.",
       shipping: "Vielen Dank für Ihre Frage zum Versand.",
-      delivery_delay: "Vielen Dank für Ihren Hinweis, dass Ihre Lieferung länger dauert als erwartet.",
+      delivery_delay:
+        "Vielen Dank für Ihren Hinweis, dass Ihre Lieferung länger dauert als erwartet.",
       product_info: "Vielen Dank für Ihre Frage zu unserem Produkt.",
       availability: "Vielen Dank für Ihre Frage zur Verfügbarkeit.",
-      cancellation: "Vielen Dank für Ihre Nachricht zur Stornierung Ihrer Bestellung.",
+      cancellation:
+        "Vielen Dank für Ihre Nachricht zur Stornierung Ihrer Bestellung.",
       return: "Vielen Dank für Ihre Nachricht zu einer Rücksendung.",
       refund: "Vielen Dank für Ihre Nachricht zu einer Erstattung.",
       damaged: "Es tut uns leid, dass Ihr Artikel beschädigt angekommen ist.",
-      wrong_item: "Es tut uns leid, dass Sie einen anderen Artikel erhalten haben.",
+      wrong_item:
+        "Es tut uns leid, dass Sie einen anderen Artikel erhalten haben.",
       payment: "Vielen Dank für Ihre Frage zur Zahlung.",
       complaint: "Vielen Dank für Ihr Feedback. Wir nehmen es ernst.",
-      privacy_request: "Vielen Dank für Ihre Anfrage zu Ihren personenbezogenen Daten.",
+      privacy_request:
+        "Vielen Dank für Ihre Anfrage zu Ihren personenbezogenen Daten.",
       fraud_concern: "Vielen Dank, dass Sie uns das melden.",
       other: "Vielen Dank für Ihre Nachricht.",
     },
     verify:
       "Für Details zu einer bestimmten Bestellung antworten Sie bitte über den sicheren Link in Ihrer Bestellbestätigung, damit wir die Bestellung zuerst prüfen können.",
-    escalated: "Eine Kollegin oder ein Kollege prüft Ihre Nachricht persönlich und meldet sich bei Ihnen.",
+    escalated:
+      "Eine Kollegin oder ein Kollege prüft Ihre Nachricht persönlich und meldet sich bei Ihnen.",
     orderStatus: (l) => `Der aktuelle Status Ihrer Bestellung: ${l}.`,
     shipment: (l) => `Status der Sendung: ${l}.`,
     tracking: (c, t) => `Versanddienstleister: ${c}. Sendungsnummer: ${t}.`,
@@ -211,7 +240,10 @@ const MONTHS =
 const DAYS =
   "monday|tuesday|wednesday|thursday|friday|saturday|sunday|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag"
 
-const PROHIBITED: Record<Exclude<ProhibitedCode, "unstored_tracking">, RegExp[]> = {
+const PROHIBITED: Record<
+  Exclude<ProhibitedCode, "unstored_tracking">,
+  RegExp[]
+> = {
   refund_promise: [
     /\b(we|i) (will|shall|are going to) (refund|reimburse|pay you back|issue (a|your) refund)/,
     /\b(we'll|i'll) (refund|reimburse)/,
@@ -240,7 +272,9 @@ const PROHIBITED: Record<Exclude<ProhibitedCode, "unstored_tracking">, RegExp[]>
     /\b(wir haben|ich habe) .{0,30}(storniert|erstattet|ersetzt)\b/,
   ],
   delivery_date: [
-    /\b\d{1,2}[./]\d{1,2}([./]\d{2,4})?\b/,
+    // Day and month (24.12., 3/4/2027); a price such as 4.95 or 1.10 has no
+    // second separator and never matches.
+    /\b(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])[./](\d{4}|\d{2})?(?!\d)/,
     /\b\d{4}-\d{2}-\d{2}\b/,
     new RegExp(`\\b(${MONTHS})\\b`),
     new RegExp(`\\b(on|by|before|op|uiterlijk|voor|am|bis|vor) (${DAYS})\\b`),
@@ -248,8 +282,19 @@ const PROHIBITED: Record<Exclude<ProhibitedCode, "unstored_tracking">, RegExp[]>
   ],
 }
 
-/** Tokens that look like tracking or reference numbers. */
-const TRACKING_LIKE = /\b(?=[a-z0-9-]*\d)[a-z0-9][a-z0-9-]{8,}[a-z0-9]\b/g
+/**
+ * Tokens that look like tracking numbers: 10+ letters and digits, mixed.
+ * Pure digit runs (phone numbers, chamber of commerce numbers) and VAT or
+ * IBAN shapes are not tracking numbers.
+ */
+const TOKEN = /\b[a-z0-9]{10,}\b/g
+const NOT_TRACKING = [
+  /^[a-z]{2}\d{9}b\d{2}$/, // NL VAT
+  /^(de|at|be|fr|it|es)[a-z]?\d{8,11}$/, // other EU VAT shapes
+  /^[a-z]{2}\d{2}[a-z0-9]{11,30}$/, // IBAN (15+ characters; UPU tracking numbers have 13)
+]
+const trackingLike = (tok: string) =>
+  /\d/.test(tok) && /[a-z]/.test(tok) && !NOT_TRACKING.some((p) => p.test(tok))
 
 /**
  * Prohibited content in a draft (5.4): promises of refunds, discounts or
@@ -266,7 +311,7 @@ export function findProhibited(
     if (PROHIBITED[code].some((p) => p.test(t))) found.push(code)
   }
   const allowed = new Set(allowedTokens.map((a) => a.toLowerCase()))
-  const tokens = t.match(TRACKING_LIKE) ?? []
+  const tokens = (t.match(TOKEN) ?? []).filter(trackingLike)
   if (tokens.some((tok) => !allowed.has(tok))) found.push("unstored_tracking")
   return found
 }
@@ -351,7 +396,12 @@ export async function composeDraft(input: DraftInput): Promise<Draft> {
         usedOrder = true
         const tn = shipment.tracking_number
         const carrier = shipment.carrier
-        if (tn && carrier && TRACKING_FORMAT.test(tn) && CARRIER_FORMAT.test(carrier)) {
+        if (
+          tn &&
+          carrier &&
+          TRACKING_FORMAT.test(tn) &&
+          CARRIER_FORMAT.test(carrier)
+        ) {
           parts.push(p.tracking(carrier, tn))
           allowedTokens.push(tn)
         }
@@ -366,7 +416,11 @@ export async function composeDraft(input: DraftInput): Promise<Draft> {
   const body = parts.join("\n\n")
   return {
     body,
-    template_id: templateId(c.category, c.language),
+    template_id: templateId(
+      c.category,
+      c.language,
+      templateVariant(c.category, c.verified_order_id)
+    ),
     evidence_refs: evidence,
     tools_used: runner.calls,
     missing_knowledge: missing,

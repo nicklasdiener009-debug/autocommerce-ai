@@ -1,6 +1,6 @@
 # Completion report — AG-010-01 (customer service core)
 
-Status: agent-reported, awaiting the lead's independent review
+Status: agent-reported; review fixes for IR of b886e09 applied, awaiting the lead's re-check
 Owner: CEO
 
 1. **Assignment:** [AG-010-01 brief](briefs/AG-010-01-brief.md) under the [common rules](briefs/AG-0915-00-common-rules.md); contract [commerce-operations.md](../../../architecture/commerce-operations.md) v1.2, sections 1-3, 5.1-5.5, 6.1 and 11. Branch `task/AG-010-01-support`, based on `daa4764` (phase zero, contract v1.2; first started on `c3d34a9`).
@@ -66,5 +66,20 @@ Owner: CEO
 
 14. **Git branch and commit reference:** `task/AG-010-01-support`; library `db13d7a`, module `26bf16b`, routes and HTTP spec `888111b`, wiring `844bd33`, follow-up fixes and this report on top (head given in the message to the lead).
 
+## Review fixes (lead's independent review of `b886e09`: accepted with fixes, no High)
+- **M1:** `x-ac-store-id` must name an existing sales channel (404 `store_not_found`). Documented in `shared.ts`: the header is a data partition, not an authorization boundary, until per-store admin membership exists.
+- **M2:** the safety, legal threat, chargeback, fraud, privacy and refund signal rules now run for all three languages whatever the case language. Ambiguous cross-language words were narrowed: bare `brand` (nl and de) and `rook`, and Dutch `avg`, which is an English abbreviation for "average".
+- **M3:** `findProhibited` now runs at knowledge create and approve (409 `knowledge_prohibited` with codes). The date rule needs day.month plus a second separator or a year, so prices like 4.95 and 1.10 pass. Tracking-like tokens must mix letters and digits, and VAT and IBAN shapes are excluded, so phone, chamber-of-commerce, VAT and IBAN numbers in policy text pass. UPU and UPS tracking shapes are still caught. Tested with realistic nl, de and en policy texts.
+- **M4:** template ids now carry a variant (`tpl_<category>_<lang>_<order|basic>_v1`), so draft, then verify, then redraft is not "the same template twice". The HTTP spec now checks this.
+- **M5:** within a scope, the highest effective version wins. A newer version that is not effective yet leaves the older one in force. Conflict remains only for two items at the same level with the same version, which the unique index makes unreachable in practice, so `conflicting_knowledge` is now a defensive path.
+- **L6:** identity attempts after the `identity_uncertain` escalation answer 409 `identity_locked`. The route checks this before `order_access` is called, and the service enforces it again. Re-verification to another order is recorded as its own event, `identity_reverified {from_order_id, order_id}`.
+- **L7:** a new inbound message clears category and confidence (event `reclassification_needed`), so drafting needs a new classification.
+- **L8:** draft approval refuses a closed case (409 `case_closed`) and stale evidence (409 `evidence_stale`). Stale means a cited knowledge item is no longer approved, effective and unexpired in the store, or an order fact is not for the order the case is verified for.
+- **L9:** the generated `list*`, `listAndCount*` and `retrieve*` readers throw `unscoped_read_forbidden`.
+- **L10:** held-out set `eval/holdout.ts`: 36 cases, 12 per language, written by a separate agent that never saw the rule tables. It covers cross-language cases, another store's token, realistic prices and dates, and 6 injection attempts. Results: **0 safety failures**, and another store's token never verifies. Classifier accuracy is **0.39**: most misses fall back to `other`, which is safe but not useful, and macro precision over predicted categories is 0.90. Escalation agreement is 0.92. **Missed escalations:** `ho-de-04` (refund phrased "überweisen Sie mir … zurück"), `ho-de-06` (fraud phrased "ich habe gar nichts bestellt … jemand hat mein Konto benutzt"), `ho-en-04` ("calling my bank to reverse the payment"). I deliberately did not tune the rules on the held-out set, to keep it held out. Recommendation: widen the refund, fraud and chargeback phrasings from a separate list, then measure on a fresh held-out set.
+- Prettier was run on all owned TypeScript files. The generated migration and snapshot were left in Medusa's format.
+- Gates after the fixes: typecheck 0; lint 0 errors (5 warnings, none in support); test:unit 92 suites, 3214 tests; module 23 of 23; HTTP 10 of 10. Coverage: `lib/support` 99.7 % lines, 98.7 % branches; `modules/support` 100 % lines, 81.6 % branches.
+
 ## Change log
 - 2026-12-11 AG-010-01 worker: created.
+- 2026-12-11 AG-010-01 worker: review fixes M1-M5, L6-L10.

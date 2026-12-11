@@ -2,8 +2,14 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
-import { medusaOrderForCart, type IdentityDeps } from "../../../../lib/support/identity"
-import { medusaOrderFacts, type OrderFactsPort } from "../../../../lib/support/tools"
+import {
+  medusaOrderForCart,
+  type IdentityDeps,
+} from "../../../../lib/support/identity"
+import {
+  medusaOrderFacts,
+  type OrderFactsPort,
+} from "../../../../lib/support/tools"
 import {
   CASE_STATUSES,
   DRAFT_REJECT_REASONS,
@@ -18,7 +24,10 @@ import { ORDER_ACCESS_MODULE } from "../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../modules/order-access/service"
 import { SUPPORT_MODULE, SupportError } from "../../../../modules/support"
 import type SupportModuleService from "../../../../modules/support/service"
-import { MAX_BODY_CHARS, type SupportActor } from "../../../../modules/support/service"
+import {
+  MAX_BODY_CHARS,
+  type SupportActor,
+} from "../../../../modules/support/service"
 import { ROUTE_ID } from "../lifecycle/shared"
 
 /**
@@ -44,7 +53,9 @@ export const supportAdminRateLimit = rateLimit({
 export const support = (req: MedusaRequest) =>
   req.scope.resolve<SupportModuleService>(SUPPORT_MODULE)
 
-type Query = { graph: (config: Record<string, unknown>) => Promise<{ data: any[] }> }
+type Query = {
+  graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
 const query = (req: MedusaRequest) =>
   req.scope.resolve(ContainerRegistrationKeys.QUERY) as unknown as Query
 
@@ -54,7 +65,8 @@ export const orderFacts = (req: MedusaRequest): OrderFactsPort =>
 
 /** Identity through `order_access.resolveAccess` and Medusa's order_cart link. */
 export function identityDeps(req: MedusaRequest): IdentityDeps {
-  const orderAccess = req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
+  const orderAccess =
+    req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
   return {
     resolveAccess: (ref, token) => orderAccess.resolveAccess(ref, token),
     orderForCart: medusaOrderForCart(query(req)),
@@ -65,32 +77,70 @@ type Auth = { actor_id?: string; actor_type?: string }
 const authOf = (req: MedusaRequest): Auth | undefined =>
   (req as MedusaRequest & { auth_context?: Auth }).auth_context
 
-/** Store scope from the header; 400 when missing or malformed. */
-export function storeScope(req: MedusaRequest, res: MedusaResponse): string | undefined {
+/**
+ * Store scope from the header: 400 when missing or malformed, 404 when no
+ * such store exists (until `store_profile` is on main, a store is a sales
+ * channel, contract 2.3).
+ *
+ * The header is a data partition, not an authorization boundary: every
+ * admin user may choose any store. Per-store admin membership does not exist
+ * yet; until it does, isolation guarantees only that one request reads and
+ * writes one store's records (contract 2.1).
+ */
+export async function storeScope(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<string | undefined> {
   const raw = req.get(STORE_HEADER)
-  if (typeof raw === "string" && ROUTE_ID.test(raw)) return raw
-  res.status(400).json({ code: "store_scope_required", message: `${STORE_HEADER} header is required` })
+  if (typeof raw !== "string" || !ROUTE_ID.test(raw)) {
+    res
+      .status(400)
+      .json({
+        code: "store_scope_required",
+        message: `${STORE_HEADER} header is required`,
+      })
+    return undefined
+  }
+  const [channel] = await req.scope
+    .resolve(Modules.SALES_CHANNEL)
+    .listSalesChannels({ id: raw }, { take: 1, select: ["id"] })
+  if (channel) return raw
+  res.status(404).json({ code: "store_not_found", message: "store not found" })
   return undefined
 }
 
 /** Admin user → actor admin; a secret API key → actor system (contract 2.2). */
 export function actorOf(req: MedusaRequest): SupportActor {
   const a = authOf(req)
-  const id = typeof a?.actor_id === "string" && a.actor_id ? a.actor_id : "unknown"
-  return a?.actor_type === "user" ? { type: "admin", id } : { type: "system", id: `api_key:${id}` }
+  const id =
+    typeof a?.actor_id === "string" && a.actor_id ? a.actor_id : "unknown"
+  return a?.actor_type === "user"
+    ? { type: "admin", id }
+    : { type: "system", id: `api_key:${id}` }
 }
 
 /**
  * Decisions (draft approval or rejection, knowledge approval or retirement)
  * need an existing, signed-in admin user. A secret API key gets 403.
  */
-export async function requireUser(req: MedusaRequest, res: MedusaResponse): Promise<string | undefined> {
+export async function requireUser(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<string | undefined> {
   const auth = authOf(req)
-  if (auth?.actor_type === "user" && typeof auth.actor_id === "string" && ROUTE_ID.test(auth.actor_id)) {
-    const [user] = await req.scope.resolve(Modules.USER).listUsers({ id: auth.actor_id }, { take: 1 })
+  if (
+    auth?.actor_type === "user" &&
+    typeof auth.actor_id === "string" &&
+    ROUTE_ID.test(auth.actor_id)
+  ) {
+    const [user] = await req.scope
+      .resolve(Modules.USER)
+      .listUsers({ id: auth.actor_id }, { take: 1 })
     if (user) return user.id
   }
-  res.status(403).json({ code: "forbidden", message: "this needs a signed-in admin user" })
+  res
+    .status(403)
+    .json({ code: "forbidden", message: "this needs a signed-in admin user" })
   return undefined
 }
 
@@ -122,9 +172,14 @@ export const identityBody = z.strictObject({
   token: z.string().min(1).max(256),
 })
 export const escalateBody = z.strictObject({
-  reasons: z.array(z.enum(MANUAL_ESCALATION_REASONS)).min(1).max(MANUAL_ESCALATION_REASONS.length),
+  reasons: z
+    .array(z.enum(MANUAL_ESCALATION_REASONS))
+    .min(1)
+    .max(MANUAL_ESCALATION_REASONS.length),
 })
-export const rejectBody = z.strictObject({ reason: z.enum(DRAFT_REJECT_REASONS) })
+export const rejectBody = z.strictObject({
+  reason: z.enum(DRAFT_REJECT_REASONS),
+})
 export const knowledgeBody = z.strictObject({
   key: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/),
   /** true = the item applies to all stores (store_id null). */
@@ -138,7 +193,10 @@ export const knowledgeBody = z.strictObject({
   review_by: z.iso.datetime({ offset: true }).nullable().optional(),
 })
 export const knowledgeQuery = z.strictObject({
-  key: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/).optional(),
+  key: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{1,63}$/)
+    .optional(),
   status: z.enum(KNOWLEDGE_STATUSES).optional(),
   language: z.enum(SUPPORT_LANGUAGES).optional(),
   ...page,

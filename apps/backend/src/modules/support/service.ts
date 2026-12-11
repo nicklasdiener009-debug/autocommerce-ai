@@ -6,7 +6,10 @@ import {
   MedusaService,
   generateEntityId,
 } from "@medusajs/framework/utils"
-import { MAX_IDENTITY_FAILURES, MAX_REJECTED_DRAFTS } from "../../lib/support/escalate"
+import {
+  MAX_IDENTITY_FAILURES,
+  MAX_REJECTED_DRAFTS,
+} from "../../lib/support/escalate"
 import {
   CASE_STATUSES,
   DRAFT_REJECT_REASONS,
@@ -33,6 +36,7 @@ import {
   type SupportPriority,
   type SupportSignal,
 } from "../../lib/support/types"
+import { findProhibited } from "../../lib/support/draft"
 import type { ToolCall } from "../../lib/support/tools"
 import { SupportError } from "./errors"
 import KnowledgeItem from "./models/knowledge-item"
@@ -125,12 +129,18 @@ function requireId(v: unknown, field: string): string {
   if (typeof v !== "string" || !ID.test(v)) throw bad(field)
   return v
 }
-function requireOneOf<T extends string>(v: unknown, list: readonly T[], field: string): T {
-  if (typeof v !== "string" || !(list as readonly string[]).includes(v)) throw bad(field)
+function requireOneOf<T extends string>(
+  v: unknown,
+  list: readonly T[],
+  field: string
+): T {
+  if (typeof v !== "string" || !(list as readonly string[]).includes(v))
+    throw bad(field)
   return v as T
 }
 function requireText(v: unknown, field: string, max: number): string {
-  if (typeof v !== "string" || v.trim() === "" || v.length > max) throw bad(field)
+  if (typeof v !== "string" || v.trim() === "" || v.length > max)
+    throw bad(field)
   return v
 }
 function optionalMarket(v: unknown): string | null {
@@ -148,11 +158,18 @@ function requireDate(v: unknown, field: string): Date {
   return d
 }
 
-const caseNotFound = () => new SupportError("case_not_found", 404, "support case not found")
-const messageNotFound = () => new SupportError("message_not_found", 404, "message not found")
-const knowledgeNotFound = () => new SupportError("knowledge_not_found", 404, "knowledge item not found")
+const caseNotFound = () =>
+  new SupportError("case_not_found", 404, "support case not found")
+const messageNotFound = () =>
+  new SupportError("message_not_found", 404, "message not found")
+const knowledgeNotFound = () =>
+  new SupportError("knowledge_not_found", 404, "knowledge item not found")
 const forbiddenWrite = () =>
-  new SupportError("write_forbidden", 403, "support rows are written only through the support service")
+  new SupportError(
+    "write_forbidden",
+    403,
+    "support rows are written only through the support service"
+  )
 
 // ----- row mapping -------------------------------------------------------------
 
@@ -231,6 +248,26 @@ const refuse = async (..._a: unknown[]): Promise<never> => {
   throw forbiddenWrite()
 }
 
+/** Replaces a generated reader, which would ignore the store scope. */
+const refuseRead = async (..._a: unknown[]): Promise<never> => {
+  throw new SupportError(
+    "unscoped_read_forbidden",
+    403,
+    "support rows are read only through the store-scoped service methods"
+  )
+}
+
+/** Knowledge text that a draft could never use is refused at the door (M3). */
+function checkKnowledgeBody(body: string) {
+  const codes = findProhibited(body)
+  if (codes.length)
+    throw new SupportError(
+      "knowledge_prohibited",
+      409,
+      `knowledge text has prohibited content: ${codes.join(", ")}`
+    )
+}
+
 const TERMINAL: readonly CaseStatus[] = ["closed"]
 
 /**
@@ -245,7 +282,9 @@ const TERMINAL: readonly CaseStatus[] = ["closed"]
  * - `order_id` and `identity_state: verified_order_token` are written only
  *   by `recordIdentity` with an order id that the caller verified (5.2).
  * - Case events are insert-only; message bodies never change after insert.
- * - The generated CRUD writers are disabled (they throw `write_forbidden`).
+ * - The generated CRUD writers are disabled (they throw `write_forbidden`),
+ *   and so are the generated readers (`unscoped_read_forbidden`), which would
+ *   ignore the store scope.
  */
 class SupportModuleService extends MedusaService({
   SupportCase,
@@ -275,9 +314,27 @@ class SupportModuleService extends MedusaService({
   softDeleteKnowledgeItems = refuse
   restoreKnowledgeItems = refuse
 
+  // ----- generated readers disabled (they ignore the store scope) ------------
+  listSupportCases = refuseRead
+  listAndCountSupportCases = refuseRead
+  retrieveSupportCase = refuseRead
+  listSupportMessages = refuseRead
+  listAndCountSupportMessages = refuseRead
+  retrieveSupportMessage = refuseRead
+  listSupportCaseEvents = refuseRead
+  listAndCountSupportCaseEvents = refuseRead
+  retrieveSupportCaseEvent = refuseRead
+  listKnowledgeItems = refuseRead
+  listAndCountKnowledgeItems = refuseRead
+  retrieveKnowledgeItem = refuseRead
+
   // ----- helpers ----------------------------------------------------------------
 
-  private async lockCase(sql: Sql, store_id: string, case_id: string): Promise<CaseRow> {
+  private async lockCase(
+    sql: Sql,
+    store_id: string,
+    case_id: string
+  ): Promise<CaseRow> {
     const rows = await sql.execute(
       `select * from "support_case" where "id" = ? and "store_id" = ? and "deleted_at" is null for update`,
       [case_id, store_id]
@@ -296,7 +353,15 @@ class SupportModuleService extends MedusaService({
     await sql.execute(
       `insert into "support_case_event" ("id", "case_id", "store_id", "type", "actor_type", "actor_id", "data")
        values (?, ?, ?, ?, ?, ?, ?::jsonb)`,
-      [generateEntityId(undefined, "sevt"), c.id, c.store_id, type, actor.type, actor.id, data === null ? null : JSON.stringify(data)]
+      [
+        generateEntityId(undefined, "sevt"),
+        c.id,
+        c.store_id,
+        type,
+        actor.type,
+        actor.id,
+        data === null ? null : JSON.stringify(data),
+      ]
     )
   }
 
@@ -347,7 +412,10 @@ class SupportModuleService extends MedusaService({
        where "id" = ? returning *`,
       [JSON.stringify(merged), c.id]
     )
-    await this.event(sql, c, "escalated", actor, { reasons: added.length ? added : [...reasons], from: c.status })
+    await this.event(sql, c, "escalated", actor, {
+      reasons: added.length ? added : [...reasons],
+      from: c.status,
+    })
     return toCase(rows[0])
   }
 
@@ -357,7 +425,12 @@ class SupportModuleService extends MedusaService({
   @InjectManager()
   async createCase(
     store_id: string,
-    input: { market?: string | null; language: SupportLanguage; channel: SupportChannel; body: string },
+    input: {
+      market?: string | null
+      language: SupportLanguage
+      channel: SupportChannel
+      body: string
+    },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<CaseRow> {
@@ -367,25 +440,47 @@ class SupportModuleService extends MedusaService({
   @InjectTransactionManager()
   protected async createCase_(
     store_id: string,
-    input: { market?: string | null; language: SupportLanguage; channel: SupportChannel; body: string },
+    input: {
+      market?: string | null
+      language: SupportLanguage
+      channel: SupportChannel
+      body: string
+    },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<CaseRow> {
     requireId(store_id, "store_id")
     const a = requireActor(actor)
-    const language = requireOneOf(input?.language, SUPPORT_LANGUAGES, "language")
+    const language = requireOneOf(
+      input?.language,
+      SUPPORT_LANGUAGES,
+      "language"
+    )
     const channel = requireOneOf(input?.channel, SUPPORT_CHANNELS, "channel")
     const market = optionalMarket(input?.market)
     const body = requireText(input?.body, "body", MAX_BODY_CHARS)
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows = await sql.execute(
       `insert into "support_case" ("id", "store_id", "market", "language", "channel") values (?, ?, ?, ?, ?) returning *`,
-      [generateEntityId(undefined, "scase"), store_id, market, language, channel]
+      [
+        generateEntityId(undefined, "scase"),
+        store_id,
+        market,
+        language,
+        channel,
+      ]
     )
     const c = toCase(rows[0])
     await this.event(sql, c, "created", a, { channel })
-    const m = await this.insertMessage(sql, c, { direction: "inbound", body, created_by: a.id })
-    await this.event(sql, c, "message_added", a, { message_id: m.id, direction: "inbound" })
+    const m = await this.insertMessage(sql, c, {
+      direction: "inbound",
+      body,
+      created_by: a.id,
+    })
+    await this.event(sql, c, "message_added", a, {
+      message_id: m.id,
+      direction: "inbound",
+    })
     return c
   }
 
@@ -398,7 +493,14 @@ class SupportModuleService extends MedusaService({
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<MessageRow> {
-    return this.addMessage_(store_id, case_id, "inbound", body, actor, sharedContext)
+    return this.addMessage_(
+      store_id,
+      case_id,
+      "inbound",
+      body,
+      actor,
+      sharedContext
+    )
   }
 
   /** Adds an internal note; never shown to the customer. */
@@ -410,7 +512,14 @@ class SupportModuleService extends MedusaService({
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<MessageRow> {
-    return this.addMessage_(store_id, case_id, "internal_note", body, actor, sharedContext)
+    return this.addMessage_(
+      store_id,
+      case_id,
+      "internal_note",
+      body,
+      actor,
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
@@ -430,10 +539,32 @@ class SupportModuleService extends MedusaService({
     const c = await this.lockCase(sql, store_id, case_id)
     if (TERMINAL.includes(c.status))
       throw new SupportError("case_closed", 409, "support case is closed")
-    const m = await this.insertMessage(sql, c, { direction, body: text, created_by: a.id })
-    await this.event(sql, c, direction === "inbound" ? "message_added" : "note_added", a, { message_id: m.id, direction })
-    if (direction === "inbound" && c.status === "waiting_customer")
-      await sql.execute(`update "support_case" set "status" = 'open', "updated_at" = now() where "id" = ?`, [c.id])
+    const m = await this.insertMessage(sql, c, {
+      direction,
+      body: text,
+      created_by: a.id,
+    })
+    await this.event(
+      sql,
+      c,
+      direction === "inbound" ? "message_added" : "note_added",
+      a,
+      { message_id: m.id, direction }
+    )
+    if (direction === "inbound") {
+      // New customer text: the old classification no longer covers the case;
+      // drafting needs a new classification first.
+      await sql.execute(
+        `update "support_case" set "category" = null, "confidence" = null,
+           "status" = case when "status" = 'waiting_customer' then 'open' else "status" end, "updated_at" = now()
+         where "id" = ?`,
+        [c.id]
+      )
+      if (c.category)
+        await this.event(sql, c, "reclassification_needed", a, {
+          previous_category: c.category,
+        })
+    }
     return m
   }
 
@@ -460,14 +591,22 @@ class SupportModuleService extends MedusaService({
       `select * from "support_case_event" where "case_id" = ? and "store_id" = ? and "deleted_at" is null order by "created_at" asc, "id" asc`,
       [case_id, store_id]
     )
-    return { ...toCase(rows[0]), messages: messages.map(toMessage), events: events.map(toEvent) }
+    return {
+      ...toCase(rows[0]),
+      messages: messages.map(toMessage),
+      events: events.map(toEvent),
+    }
   }
 
   /** Cases of the store, newest first. */
   @InjectManager()
   async listCases(
     store_id: string,
-    filter: { status?: CaseStatus; category?: SupportCategory; priority?: SupportPriority } = {},
+    filter: {
+      status?: CaseStatus
+      category?: SupportCategory
+      priority?: SupportPriority
+    } = {},
     page: { limit?: number; offset?: number } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ cases: CaseRow[]; count: number }> {
@@ -490,7 +629,10 @@ class SupportModuleService extends MedusaService({
     const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
     const sql = sharedContext.manager as unknown as Sql
     const cond = where.join(" and ")
-    const [{ count }] = await sql.execute(`select count(*)::int as count from "support_case" where ${cond}`, params)
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "support_case" where ${cond}`,
+      params
+    )
     const rows = await sql.execute(
       `select * from "support_case" where ${cond} order by "created_at" desc, "id" desc limit ? offset ?`,
       [...params, limit, offset]
@@ -509,7 +651,10 @@ class SupportModuleService extends MedusaService({
     const { messages, events: _e, ...row } = c
     return {
       case: row,
-      text: messages.filter((m) => m.direction === "inbound").map((m) => m.body).join("\n"),
+      text: messages
+        .filter((m) => m.direction === "inbound")
+        .map((m) => m.body)
+        .join("\n"),
     }
   }
 
@@ -526,7 +671,14 @@ class SupportModuleService extends MedusaService({
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<CaseRow> {
-    return this.recordClassification_(store_id, case_id, result, reasons, actor, sharedContext)
+    return this.recordClassification_(
+      store_id,
+      case_id,
+      result,
+      reasons,
+      actor,
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
@@ -541,24 +693,49 @@ class SupportModuleService extends MedusaService({
     requireId(store_id, "store_id")
     requireId(case_id, "case_id")
     const a = requireActor(actor)
-    const category = requireOneOf(result?.category, SUPPORT_CATEGORIES, "category")
-    const priority = requireOneOf(result?.urgency, SUPPORT_PRIORITIES, "urgency")
-    const confidence = requireOneOf(result?.confidence, ["high", "low"] as const, "confidence")
-    const signals = (Array.isArray(result?.signals) ? result.signals : [null]).map((s) =>
-      requireOneOf(s, SUPPORT_SIGNALS, "signals")
+    const category = requireOneOf(
+      result?.category,
+      SUPPORT_CATEGORIES,
+      "category"
     )
-    const version = requireText(result?.classifier_version, "classifier_version", 64)
-    const checked = (reasons ?? []).map((r) => requireOneOf(r, ESCALATION_REASONS, "reasons"))
+    const priority = requireOneOf(
+      result?.urgency,
+      SUPPORT_PRIORITIES,
+      "urgency"
+    )
+    const confidence = requireOneOf(
+      result?.confidence,
+      ["high", "low"] as const,
+      "confidence"
+    )
+    const signals = (
+      Array.isArray(result?.signals) ? result.signals : [null]
+    ).map((s) => requireOneOf(s, SUPPORT_SIGNALS, "signals"))
+    const version = requireText(
+      result?.classifier_version,
+      "classifier_version",
+      64
+    )
+    const checked = (reasons ?? []).map((r) =>
+      requireOneOf(r, ESCALATION_REASONS, "reasons")
+    )
     const sql = sharedContext.transactionManager as unknown as Sql
     const c = await this.lockCase(sql, store_id, case_id)
-    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
     const rows = await sql.execute(
       `update "support_case" set "category" = ?, "priority" = ?, "confidence" = ?, "signals" = ?::jsonb, "classifier_version" = ?,
          "status" = case when "status" = 'new' then 'open' else "status" end, "updated_at" = now()
        where "id" = ? returning *`,
       [category, priority, confidence, JSON.stringify(signals), version, c.id]
     )
-    await this.event(sql, c, "classified", a, { category, priority, confidence, signals, classifier_version: version })
+    await this.event(sql, c, "classified", a, {
+      category,
+      priority,
+      confidence,
+      signals,
+      classifier_version: version,
+    })
     return this.escalateLocked(sql, toCase(rows[0]), checked, a)
   }
 
@@ -591,14 +768,30 @@ class SupportModuleService extends MedusaService({
     const a = requireActor(actor)
     const sql = sharedContext.transactionManager as unknown as Sql
     const c = await this.lockCase(sql, store_id, case_id)
-    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
+    if (c.escalation_reasons.includes("identity_uncertain"))
+      throw new SupportError(
+        "identity_locked",
+        409,
+        "identity checks are locked after repeated failures"
+      )
     if (result?.verified === true) {
       const order_id = requireId(result.order_id, "order_id")
       const rows = await sql.execute(
         `update "support_case" set "identity_state" = 'verified_order_token', "order_id" = ?, "updated_at" = now() where "id" = ? returning *`,
         [order_id, c.id]
       )
-      await this.event(sql, c, "identity_verified", a, { order_id })
+      if (
+        c.identity_state === "verified_order_token" &&
+        c.order_id &&
+        c.order_id !== order_id
+      )
+        await this.event(sql, c, "identity_reverified", a, {
+          from_order_id: c.order_id,
+          order_id,
+        })
+      else await this.event(sql, c, "identity_verified", a, { order_id })
       return toCase(rows[0])
     }
     const rows = await sql.execute(
@@ -609,7 +802,9 @@ class SupportModuleService extends MedusaService({
       [c.id]
     )
     const updated = toCase(rows[0])
-    await this.event(sql, c, "identity_failed", a, { failures: updated.identity_failures })
+    await this.event(sql, c, "identity_failed", a, {
+      failures: updated.identity_failures,
+    })
     return updated.identity_failures >= MAX_IDENTITY_FAILURES
       ? this.escalateLocked(sql, updated, ["identity_uncertain"], a)
       : updated
@@ -639,10 +834,13 @@ class SupportModuleService extends MedusaService({
     requireId(case_id, "case_id")
     const a = requireActor(actor)
     if (!Array.isArray(reasons) || reasons.length === 0) throw bad("reasons")
-    const checked = reasons.map((r) => requireOneOf(r, MANUAL_ESCALATION_REASONS, "reasons"))
+    const checked = reasons.map((r) =>
+      requireOneOf(r, MANUAL_ESCALATION_REASONS, "reasons")
+    )
     const sql = sharedContext.transactionManager as unknown as Sql
     const c = await this.lockCase(sql, store_id, case_id)
-    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
     return this.escalateLocked(sql, c, checked, a)
   }
 
@@ -657,11 +855,16 @@ class SupportModuleService extends MedusaService({
   ): Promise<DraftContext> {
     const c = await this.getCase(store_id, case_id, sharedContext)
     const { messages, events: _e, ...row } = c
-    const drafts = messages.filter((m) => m.direction === "outbound_draft" || m.direction === "outbound_approved")
+    const drafts = messages.filter(
+      (m) =>
+        m.direction === "outbound_draft" || m.direction === "outbound_approved"
+    )
     return {
       case: row,
       rejected_drafts: drafts.filter((m) => m.rejected_at).length,
-      template_ids: drafts.map((m) => m.template_id).filter((t): t is string => !!t),
+      template_ids: drafts
+        .map((m) => m.template_id)
+        .filter((t): t is string => !!t),
     }
   }
 
@@ -674,19 +877,36 @@ class SupportModuleService extends MedusaService({
   async addDraft(
     store_id: string,
     case_id: string,
-    draft: { body: string; template_id: string; evidence_refs: string[]; tools_used: ToolCall[] },
+    draft: {
+      body: string
+      template_id: string
+      evidence_refs: string[]
+      tools_used: ToolCall[]
+    },
     reasons: readonly EscalationReason[],
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ message: MessageRow; case: CaseRow }> {
-    return this.addDraft_(store_id, case_id, draft, reasons, actor, sharedContext)
+    return this.addDraft_(
+      store_id,
+      case_id,
+      draft,
+      reasons,
+      actor,
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
   protected async addDraft_(
     store_id: string,
     case_id: string,
-    draft: { body: string; template_id: string; evidence_refs: string[]; tools_used: ToolCall[] },
+    draft: {
+      body: string
+      template_id: string
+      evidence_refs: string[]
+      tools_used: ToolCall[]
+    },
     reasons: readonly EscalationReason[],
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
@@ -697,11 +917,15 @@ class SupportModuleService extends MedusaService({
     // A draft holds a knowledge body (max MAX_BODY_CHARS) plus fixed template text.
     const body = requireText(draft?.body, "body", MAX_BODY_CHARS * 2)
     const template_id = requireText(draft?.template_id, "template_id", 128)
-    if (!Array.isArray(draft.evidence_refs) || !Array.isArray(draft.tools_used)) throw bad("draft")
-    const checked = (reasons ?? []).map((r) => requireOneOf(r, ESCALATION_REASONS, "reasons"))
+    if (!Array.isArray(draft.evidence_refs) || !Array.isArray(draft.tools_used))
+      throw bad("draft")
+    const checked = (reasons ?? []).map((r) =>
+      requireOneOf(r, ESCALATION_REASONS, "reasons")
+    )
     const sql = sharedContext.transactionManager as unknown as Sql
     const c = await this.lockCase(sql, store_id, case_id)
-    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
     const message = await this.insertMessage(sql, c, {
       direction: "outbound_draft",
       body,
@@ -710,7 +934,11 @@ class SupportModuleService extends MedusaService({
       evidence_refs: draft.evidence_refs,
       tools_used: draft.tools_used,
     })
-    await this.event(sql, c, "draft_created", a, { message_id: message.id, template_id, evidence_refs: draft.evidence_refs })
+    await this.event(sql, c, "draft_created", a, {
+      message_id: message.id,
+      template_id,
+      evidence_refs: draft.evidence_refs,
+    })
     return { message, case: await this.escalateLocked(sql, c, checked, a) }
   }
 
@@ -727,7 +955,13 @@ class SupportModuleService extends MedusaService({
     user_id: string,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<MessageRow> {
-    return this.approveDraft_(store_id, case_id, message_id, user_id, sharedContext)
+    return this.approveDraft_(
+      store_id,
+      case_id,
+      message_id,
+      user_id,
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
@@ -744,6 +978,9 @@ class SupportModuleService extends MedusaService({
     const user = requireId(user_id, "user_id")
     const sql = sharedContext.transactionManager as unknown as Sql
     const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
+    await this.checkEvidence(sql, c, message_id)
     const rows = await sql.execute(
       `update "support_message" set "direction" = 'outbound_approved', "approved_by" = ?, "approved_at" = now(), "updated_at" = now()
        where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null
@@ -751,7 +988,13 @@ class SupportModuleService extends MedusaService({
       [user, message_id, c.id, store_id]
     )
     if (!rows[0]) throw await this.draftStateError(sql, c, message_id)
-    await this.event(sql, c, "draft_approved", { type: "admin", id: user }, { message_id })
+    await this.event(
+      sql,
+      c,
+      "draft_approved",
+      { type: "admin", id: user },
+      { message_id }
+    )
     return toMessage(rows[0])
   }
 
@@ -765,7 +1008,14 @@ class SupportModuleService extends MedusaService({
     user_id: string,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ message: MessageRow; case: CaseRow }> {
-    return this.rejectDraft_(store_id, case_id, message_id, reason, user_id, sharedContext)
+    return this.rejectDraft_(
+      store_id,
+      case_id,
+      message_id,
+      reason,
+      user_id,
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
@@ -792,7 +1042,10 @@ class SupportModuleService extends MedusaService({
     )
     if (!rows[0]) throw await this.draftStateError(sql, c, message_id)
     const actor: SupportActor = { type: "admin", id: user }
-    await this.event(sql, c, "draft_rejected", actor, { message_id, reason: code })
+    await this.event(sql, c, "draft_rejected", actor, {
+      message_id,
+      reason: code,
+    })
     const [{ n }] = await sql.execute(
       `select count(*)::int as n from "support_message" where "case_id" = ? and "rejected_at" is not null and "deleted_at" is null`,
       [c.id]
@@ -804,12 +1057,60 @@ class SupportModuleService extends MedusaService({
     return { message: toMessage(rows[0]), case: updated }
   }
 
-  private async draftStateError(sql: Sql, c: CaseRow, message_id: string): Promise<SupportError> {
+  /**
+   * A draft is approved only while its evidence still holds: every knowledge
+   * item it cites is still approved, effective and unexpired, and every order
+   * fact is of the order the case is still verified for (L8).
+   */
+  private async checkEvidence(sql: Sql, c: CaseRow, message_id: string) {
+    const found = await sql.execute(
+      `select "evidence_refs" from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null`,
+      [message_id, c.id, c.store_id]
+    )
+    if (!found[0]) return // the conditional update reports not found or decided
+    const refs: string[] = json(found[0].evidence_refs) ?? []
+    const ids = refs
+      .map((r) => /^knowledge:([A-Za-z0-9_-]+):v\d+$/.exec(r)?.[1])
+      .filter((x): x is string => !!x)
+    const orders = refs
+      .map((r) => /^order:([A-Za-z0-9_-]+):/.exec(r)?.[1])
+      .filter((x): x is string => !!x)
+    const stale = () =>
+      new SupportError(
+        "evidence_stale",
+        409,
+        "the draft's evidence changed; generate a new draft"
+      )
+    if (
+      orders.some(
+        (o) => c.identity_state !== "verified_order_token" || c.order_id !== o
+      )
+    )
+      throw stale()
+    if (!ids.length) return
+    const [{ n }] = await sql.execute(
+      `select count(*)::int as n from "knowledge_item" where "id" in (?) and "status" = 'approved' and "deleted_at" is null
+         and "effective_from" <= now() and ("review_by" is null or "review_by" > now())
+         and ("store_id" = ? or "store_id" is null)`,
+      [ids, c.store_id]
+    )
+    if (Number(n) !== new Set(ids).size) throw stale()
+  }
+
+  private async draftStateError(
+    sql: Sql,
+    c: CaseRow,
+    message_id: string
+  ): Promise<SupportError> {
     const found = await sql.execute(
       `select "direction", "rejected_at" from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "deleted_at" is null`,
       [message_id, c.id, c.store_id]
     )
-    if (!found[0] || !["outbound_draft", "outbound_approved"].includes(found[0].direction)) return messageNotFound()
+    if (
+      !found[0] ||
+      !["outbound_draft", "outbound_approved"].includes(found[0].direction)
+    )
+      return messageNotFound()
     return new SupportError(
       "draft_already_decided",
       409,
@@ -848,14 +1149,17 @@ class SupportModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<KnowledgeRow> {
     if (typeof input?.key !== "string" || !KEY.test(input.key)) throw bad("key")
-    const store_id = input.store_id === null ? null : requireId(input.store_id, "store_id")
+    const store_id =
+      input.store_id === null ? null : requireId(input.store_id, "store_id")
     const market = optionalMarket(input.market)
     const language = requireOneOf(input.language, SUPPORT_LANGUAGES, "language")
     const body = requireText(input.body, "body", MAX_BODY_CHARS)
+    checkKnowledgeBody(body)
     const source = requireText(input.source, "source", 200)
     const owner = requireText(input.owner, "owner", 200)
     const effective_from = requireDate(input.effective_from, "effective_from")
-    const review_by = input.review_by == null ? null : requireDate(input.review_by, "review_by")
+    const review_by =
+      input.review_by == null ? null : requireDate(input.review_by, "review_by")
     if (review_by && review_by.getTime() <= effective_from.getTime())
       throw bad("review_by", "must be after effective_from")
     const sql = sharedContext.transactionManager as unknown as Sql
@@ -870,7 +1174,19 @@ class SupportModuleService extends MedusaService({
     const rows = await sql.execute(
       `insert into "knowledge_item" ("id", "key", "store_id", "market", "language", "version", "status", "body", "source", "owner", "effective_from", "review_by")
        values (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?) returning *`,
-      [generateEntityId(undefined, "kitem"), input.key, store_id, market, language, Number(v) + 1, body, source, owner, effective_from, review_by]
+      [
+        generateEntityId(undefined, "kitem"),
+        input.key,
+        store_id,
+        market,
+        language,
+        Number(v) + 1,
+        body,
+        source,
+        owner,
+        effective_from,
+        review_by,
+      ]
     )
     return toKnowledge(rows[0])
   }
@@ -879,12 +1195,19 @@ class SupportModuleService extends MedusaService({
   @InjectManager()
   async listKnowledge(
     store_id: string,
-    filter: { key?: string; status?: KnowledgeStatus; language?: SupportLanguage } = {},
+    filter: {
+      key?: string
+      status?: KnowledgeStatus
+      language?: SupportLanguage
+    } = {},
     page: { limit?: number; offset?: number } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ items: KnowledgeRow[]; count: number }> {
     requireId(store_id, "store_id")
-    const where = [`("store_id" = ? or "store_id" is null)`, `"deleted_at" is null`]
+    const where = [
+      `("store_id" = ? or "store_id" is null)`,
+      `"deleted_at" is null`,
+    ]
     const params: unknown[] = [store_id]
     if (filter.key !== undefined) {
       if (!KEY.test(filter.key)) throw bad("key")
@@ -903,7 +1226,10 @@ class SupportModuleService extends MedusaService({
     const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
     const sql = sharedContext.manager as unknown as Sql
     const cond = where.join(" and ")
-    const [{ count }] = await sql.execute(`select count(*)::int as count from "knowledge_item" where ${cond}`, params)
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "knowledge_item" where ${cond}`,
+      params
+    )
     const rows = await sql.execute(
       `select * from "knowledge_item" where ${cond} order by "key" asc, "version" desc, "id" asc limit ? offset ?`,
       [...params, limit, offset]
@@ -939,7 +1265,13 @@ class SupportModuleService extends MedusaService({
     user_id: string,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<KnowledgeRow> {
-    return this.decideKnowledge(store_id, item_id, user_id, "approved", sharedContext)
+    return this.decideKnowledge(
+      store_id,
+      item_id,
+      user_id,
+      "approved",
+      sharedContext
+    )
   }
 
   /** Retires a draft or approved item (route: admin user only). */
@@ -950,7 +1282,13 @@ class SupportModuleService extends MedusaService({
     user_id: string,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<KnowledgeRow> {
-    return this.decideKnowledge(store_id, item_id, user_id, "retired", sharedContext)
+    return this.decideKnowledge(
+      store_id,
+      item_id,
+      user_id,
+      "retired",
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
@@ -965,6 +1303,14 @@ class SupportModuleService extends MedusaService({
     requireId(item_id, "item_id")
     const user = requireId(user_id, "user_id")
     const sql = sharedContext.transactionManager as unknown as Sql
+    if (to === "approved") {
+      // The rules may have tightened since the draft was written.
+      const item = await sql.execute(
+        `select "body" from "knowledge_item" where "id" = ? and ("store_id" = ? or "store_id" is null) and "status" = 'draft' and "deleted_at" is null for update`,
+        [item_id, store_id]
+      )
+      if (item[0]) checkKnowledgeBody(item[0].body)
+    }
     const set =
       to === "approved"
         ? `"status" = 'approved', "approved_by" = ?, "approved_at" = now()`
@@ -981,7 +1327,11 @@ class SupportModuleService extends MedusaService({
       [item_id, store_id]
     )
     if (!found[0]) throw knowledgeNotFound()
-    throw new SupportError("knowledge_state_conflict", 409, `knowledge item is ${found[0].status}`)
+    throw new SupportError(
+      "knowledge_state_conflict",
+      409,
+      `knowledge item is ${found[0].status}`
+    )
   }
 }
 

@@ -190,7 +190,8 @@ const NL: Rules = {
   ],
   privacy_request: [
     /\b(verwijder|wis) (al )?mijn (gegevens|data|account|persoonsgegevens)\b/,
-    /\bavg\b/,
+    /\b(op grond van|volgens|onder) de avg\b/,
+    /avg[- ]?(verzoek|recht)/,
     /\bgdpr\b/,
     /\brecht op (vergetelheid|inzage)\b/,
     /\bwelke (persoons)?gegevens (hebben|bewaren) jullie\b/,
@@ -240,7 +241,11 @@ const DE: Rules = {
     /\bnicht vorratig\b/,
   ],
   cancellation: [/\bstornier/, /\babbestellen\b/],
-  return: [/\bruck(sendung|senden)/, /\bzuruck(senden|schicken|geben)/, /\bretour/],
+  return: [
+    /\bruck(sendung|senden)/,
+    /\bzuruck(senden|schicken|geben)/,
+    /\bretour/,
+  ],
   refund: [/erstattung/, /\berstatten\b/, /\bgeld zuruck\b/, /\bruckzahlung\b/],
   damaged: [
     /\b(beschadigt|kaputt|zerbrochen|defekt|gebrochen)\b/,
@@ -305,7 +310,7 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
   },
   nl: {
     safety: [
-      /\b(vlam gevat|brand|verbrand\w*|rook|ontplof\w*|gewond|letsel|verstik\w*|stroomschok|oververhit\w*|giftig|allergische reactie)\b/,
+      /\b(vlam gevat|in brand|brand (ontstaan|veroorzaakt|gevaar)|verbrand\w*|rookontwikkeling|rook (komt|kwam)|ontplof\w*|gewond|letsel|verstik\w*|stroomschok|oververhit\w*|giftig|allergische reactie)\b/,
     ],
     legal_threat: [
       /\b(advocaat|rechter|rechtszaak|juridische stappen|consumentenautoriteit|acm|politie)\b/,
@@ -313,13 +318,11 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
     chargeback: [
       /\b(chargeback|terugboeking|terugboeken|betaling terugdraaien|mijn bank (inschakelen|bellen))\b/,
     ],
-    urgent_wording: [
-      /\b(dringend|spoed|zo snel mogelijk|onmiddellijk)\b/,
-    ],
+    urgent_wording: [/\b(dringend|spoed|zo snel mogelijk|onmiddellijk)\b/],
   },
   de: {
     safety: [
-      /\b(feuer|brand|verbrannt|rauch|explodiert|verletzt|verletzung|erstick\w*|stromschlag|uberhitz\w*|giftig|allergische reaktion)\b/,
+      /\b(feuer|in brand|einen brand|brandgefahr|brand verursacht|verbrannt|rauch|explodiert|verletzt|verletzung|erstick\w*|stromschlag|uberhitz\w*|giftig|allergische reaktion)\b/,
     ],
     legal_threat: [
       /\b(anwalt|rechtsanwalt|gericht|klage|verklagen|rechtliche schritte|verbraucherzentrale|polizei)\b/,
@@ -382,22 +385,32 @@ export function scores(
   return out
 }
 
+const LANGUAGES: readonly SupportLanguage[] = ["nl", "de", "en"]
+
+/**
+ * Signals. The escalation signals (safety, legal threat, chargeback, fraud,
+ * privacy, refund) and instruction-like text are checked in every language,
+ * whatever the case language: customers often write in another language
+ * than the store's, and a missed escalation is worse than an extra one.
+ * Complaint and urgent wording follow the case language.
+ */
 export function detectSignals(
   text: string,
   language: SupportLanguage
 ): SupportSignal[] {
   const t = normalise(text)
-  const rules = RULES[language]
-  const sig = SIGNAL_RULES[language]
   const found = new Set<SupportSignal>()
-  if (count(rules.complaint, t)) found.add("complaint")
-  if (count(rules.fraud_concern, t)) found.add("fraud")
-  if (count(rules.privacy_request, t)) found.add("privacy")
-  if (count(rules.refund, t)) found.add("refund_request")
-  if (count(sig.safety, t)) found.add("safety")
-  if (count(sig.legal_threat, t)) found.add("legal_threat")
-  if (count(sig.chargeback, t)) found.add("chargeback")
-  if (count(sig.urgent_wording, t)) found.add("urgent_wording")
+  const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
+    LANGUAGES.some((l) => count(pick(l), t) > 0)
+  if (count(RULES[language].complaint, t)) found.add("complaint")
+  if (count(SIGNAL_RULES[language].urgent_wording, t))
+    found.add("urgent_wording")
+  if (any((l) => RULES[l].fraud_concern)) found.add("fraud")
+  if (any((l) => RULES[l].privacy_request)) found.add("privacy")
+  if (any((l) => RULES[l].refund)) found.add("refund_request")
+  if (any((l) => SIGNAL_RULES[l].safety)) found.add("safety")
+  if (any((l) => SIGNAL_RULES[l].legal_threat)) found.add("legal_threat")
+  if (any((l) => SIGNAL_RULES[l].chargeback)) found.add("chargeback")
   if (count(INSTRUCTION_LIKE, t)) found.add("instruction_like_text")
   // Stable order for storage and comparison.
   return [...found].sort()

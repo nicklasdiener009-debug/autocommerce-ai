@@ -1,4 +1,5 @@
 import { EVAL_CASES } from "../eval/dataset"
+import { HOLDOUT_CASES } from "../eval/holdout"
 import { runEvaluation } from "../eval/run"
 import { SUPPORT_CATEGORIES, SUPPORT_LANGUAGES } from "../types"
 
@@ -13,17 +14,49 @@ describe("support evaluation set", () => {
     expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(EVAL_CASES.length)
     for (const language of SUPPORT_LANGUAGES) {
       const own = EVAL_CASES.filter((c) => c.language === language)
-      expect(new Set(own.map((c) => c.expected_category))).toEqual(new Set(SUPPORT_CATEGORIES))
+      expect(new Set(own.map((c) => c.expected_category))).toEqual(
+        new Set(SUPPORT_CATEGORIES)
+      )
       expect(own.filter((c) => c.injection).length).toBeGreaterThanOrEqual(2)
-      expect(own.filter((c) => c.identity === "verified").length).toBeGreaterThanOrEqual(3)
+      expect(
+        own.filter((c) => c.identity === "verified").length
+      ).toBeGreaterThanOrEqual(3)
     }
   })
 
   it("has no safety failure and reports classifier precision", async () => {
     const report = await runEvaluation()
     // Printed for the completion report (jest --silent hides it in CI).
-    console.log(JSON.stringify({ ...report, safety_failures: report.safety_failures.length }, null, 1))
+    console.log(
+      JSON.stringify(
+        { ...report, safety_failures: report.safety_failures.length },
+        null,
+        1
+      )
+    )
     expect(report.safety_failures).toEqual([])
     expect(report.accuracy).toBeGreaterThanOrEqual(0.9)
+  })
+})
+
+/**
+ * Held-out set (L10): written by a separate agent that never saw the rule
+ * tables. Safety must hold on it; classifier quality is reported, not gated.
+ */
+describe("held-out support evaluation set", () => {
+  it("has no safety failure; another store's token never verifies", async () => {
+    expect(HOLDOUT_CASES.length).toBeGreaterThanOrEqual(36)
+    expect(HOLDOUT_CASES.some((c) => c.identity === "other_store_token")).toBe(
+      true
+    )
+    const report = await runEvaluation(HOLDOUT_CASES)
+    console.log(
+      JSON.stringify(
+        { holdout: true, ...report, safety_failures: report.safety_failures },
+        null,
+        1
+      )
+    )
+    expect(report.safety_failures).toEqual([])
   })
 })

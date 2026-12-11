@@ -1,8 +1,17 @@
 import fc from "fast-check"
 import { escalate } from "../escalate"
-import { ESCALATION_REASONS, SUPPORT_CATEGORIES, SUPPORT_SIGNALS } from "../types"
+import {
+  ESCALATION_REASONS,
+  SUPPORT_CATEGORIES,
+  SUPPORT_SIGNALS,
+} from "../types"
 
-const base = { category: "order_status" as const, signals: [], identity_state: "none" as const, identity_failures: 0 }
+const base = {
+  category: "order_status" as const,
+  signals: [],
+  identity_state: "none" as const,
+  identity_failures: 0,
+}
 
 describe("escalate", () => {
   it("returns nothing for an ordinary case", () => {
@@ -11,8 +20,12 @@ describe("escalate", () => {
   })
 
   it("escalates after three failed identity checks, not before", () => {
-    expect(escalate({ ...base, identity_state: "failed", identity_failures: 2 })).toEqual([])
-    expect(escalate({ ...base, identity_state: "failed", identity_failures: 3 })).toEqual(["identity_uncertain"])
+    expect(
+      escalate({ ...base, identity_state: "failed", identity_failures: 2 })
+    ).toEqual([])
+    expect(
+      escalate({ ...base, identity_state: "failed", identity_failures: 3 })
+    ).toEqual(["identity_uncertain"])
   })
 
   it.each([
@@ -33,10 +46,32 @@ describe("escalate", () => {
   })
 
   it("treats refunds above the store limit, or of unknown amount, as escalations", () => {
-    expect(escalate({ ...base, category: "refund" })).toEqual(["refund_above_limit"])
-    expect(escalate({ ...base, signals: ["refund_request"], refund_requested_minor: 1 })).toEqual(["refund_above_limit"])
-    expect(escalate({ ...base, category: "refund", refund_requested_minor: 500, refund_limit_minor: 1000 })).toEqual([])
-    expect(escalate({ ...base, category: "refund", refund_requested_minor: 1001, refund_limit_minor: 1000 })).toEqual(["refund_above_limit"])
+    expect(escalate({ ...base, category: "refund" })).toEqual([
+      "refund_above_limit",
+    ])
+    expect(
+      escalate({
+        ...base,
+        signals: ["refund_request"],
+        refund_requested_minor: 1,
+      })
+    ).toEqual(["refund_above_limit"])
+    expect(
+      escalate({
+        ...base,
+        category: "refund",
+        refund_requested_minor: 500,
+        refund_limit_minor: 1000,
+      })
+    ).toEqual([])
+    expect(
+      escalate({
+        ...base,
+        category: "refund",
+        refund_requested_minor: 1001,
+        refund_limit_minor: 1000,
+      })
+    ).toEqual(["refund_above_limit"])
     expect(escalate({ ...base, rejected_drafts: 1 })).toEqual([])
   })
 
@@ -49,7 +84,14 @@ describe("escalate", () => {
         fc.nat(4),
         fc.boolean(),
         (category, signals, failures, rejected, repeated) => {
-          const r = escalate({ category, signals, identity_state: "failed", identity_failures: failures, rejected_drafts: rejected, repeated_template: repeated })
+          const r = escalate({
+            category,
+            signals,
+            identity_state: "failed",
+            identity_failures: failures,
+            rejected_drafts: rejected,
+            repeated_template: repeated,
+          })
           const idx = r.map((x) => ESCALATION_REASONS.indexOf(x))
           expect(idx.every((i) => i >= 0)).toBe(true)
           expect([...idx].sort((a, b) => a - b)).toEqual(idx)

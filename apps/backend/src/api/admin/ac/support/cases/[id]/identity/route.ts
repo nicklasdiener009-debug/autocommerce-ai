@@ -1,7 +1,15 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { verifyCaseIdentity } from "../../../../../../../lib/support/pipeline"
 import { notFound, parse } from "../../../../lifecycle/shared"
-import { actorOf, identityBody, identityDeps, pathId, sendError, storeScope, support } from "../../../shared"
+import {
+  actorOf,
+  identityBody,
+  identityDeps,
+  pathId,
+  sendError,
+  storeScope,
+  support,
+} from "../../../shared"
 
 /**
  * POST /admin/ac/support/cases/:id/identity {order_ref, token}: verifies the
@@ -10,16 +18,24 @@ import { actorOf, identityBody, identityDeps, pathId, sendError, storeScope, sup
  * neither stored nor echoed. The third failure escalates the case.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const store = storeScope(req, res)
+  const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)
   if (!id) return notFound(res, "support case")
   const body = parse(identityBody, req.body, res)
   if (!body) return
   try {
-    const c = await verifyCaseIdentity(support(req), identityDeps(req), store, id, body, actorOf(req))
+    const c = await verifyCaseIdentity(
+      support(req),
+      identityDeps(req),
+      store,
+      id,
+      body,
+      actorOf(req)
+    )
     res.json({
-      verified: c.identity_state === "verified_order_token" && c.order_id !== null,
+      verified:
+        c.identity_state === "verified_order_token" && c.order_id !== null,
       case: c,
     })
   } catch (e) {

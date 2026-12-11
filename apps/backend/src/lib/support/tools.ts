@@ -119,7 +119,11 @@ export function medusaOrderFacts(query: Query): OrderFactsPort {
       })
       const order = data[0]
       if (!order) return null
-      return { order_id: order.id, status: toStatus(order.status), shipment: null }
+      return {
+        order_id: order.id,
+        status: toStatus(order.status),
+        shipment: null,
+      }
     },
   }
 }
@@ -157,8 +161,12 @@ export type KnowledgeSelection =
 /**
  * The grounding item for a key: among approved, effective, unexpired items of
  * the case language that apply to the store and market, the most specific
- * one. Two or more at the same most specific level are a conflict (an older
- * version was not retired): none of them is used and the case escalates.
+ * level wins (store and market > store > market > all stores). Each level is
+ * exactly one (key, store, market, language) scope, so within it the highest
+ * effective version wins: an older approved version that was not retired is
+ * simply superseded. Two items with the same version at that level are
+ * ambiguous (the unique index normally prevents it): neither is used and the
+ * case escalates as conflicting knowledge.
  */
 export function selectKnowledge(
   items: readonly KnowledgeView[],
@@ -177,8 +185,12 @@ export function selectKnowledge(
     }
     found.push(item)
   }
-  if (found.length === 1) return { key, item: found[0], conflict: false }
-  return { key, item: null, conflict: found.length > 1 }
+  if (!found.length) return { key, item: null, conflict: false }
+  const top = Math.max(...found.map((i) => i.version))
+  const best = found.filter((i) => i.version === top)
+  return best.length === 1
+    ? { key, item: best[0], conflict: false }
+    : { key, item: null, conflict: true }
 }
 
 // ----- runner ----------------------------------------------------------------
@@ -255,7 +267,10 @@ export class SupportToolRunner {
 
   async orderShipment(): Promise<OrderFacts["shipment"]> {
     this.guard("order.shipment")
-    this.calls.push({ tool: "order.shipment", ref: this.opts.verified_order_id! })
+    this.calls.push({
+      tool: "order.shipment",
+      ref: this.opts.verified_order_id!,
+    })
     return (await this.loadFacts())?.shipment ?? null
   }
 }

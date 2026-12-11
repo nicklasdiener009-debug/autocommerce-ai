@@ -1,5 +1,8 @@
 import { model } from "@medusajs/framework/utils"
-import { MESSAGE_DIRECTIONS, SUPPORT_LANGUAGES } from "../../../lib/support/types"
+import {
+  MESSAGE_DIRECTIONS,
+  SUPPORT_LANGUAGES,
+} from "../../../lib/support/types"
 
 /**
  * A message of a case (5.1). `body` of an inbound message is untrusted

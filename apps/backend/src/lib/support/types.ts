@@ -6,7 +6,12 @@
 export const SUPPORT_LANGUAGES = ["nl", "de", "en"] as const
 export type SupportLanguage = (typeof SUPPORT_LANGUAGES)[number]
 
-export const SUPPORT_CHANNELS = ["email", "contact_form", "chat", "other"] as const
+export const SUPPORT_CHANNELS = [
+  "email",
+  "contact_form",
+  "chat",
+  "other",
+] as const
 export type SupportChannel = (typeof SUPPORT_CHANNELS)[number]
 
 export const SUPPORT_CATEGORIES = [
@@ -42,7 +47,11 @@ export const CASE_STATUSES = [
 ] as const
 export type CaseStatus = (typeof CASE_STATUSES)[number]
 
-export const IDENTITY_STATES = ["none", "verified_order_token", "failed"] as const
+export const IDENTITY_STATES = [
+  "none",
+  "verified_order_token",
+  "failed",
+] as const
 export type IdentityState = (typeof IDENTITY_STATES)[number]
 
 export const MESSAGE_DIRECTIONS = [

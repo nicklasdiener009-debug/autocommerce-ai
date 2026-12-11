@@ -1,5 +1,9 @@
 import { classify, detectSignals, normalise, scores } from "../classify"
-import { SUPPORT_CATEGORIES, type SupportCategory, type SupportLanguage } from "../types"
+import {
+  SUPPORT_CATEGORIES,
+  type SupportCategory,
+  type SupportLanguage,
+} from "../types"
 
 /** One or more examples per category and language (5.4); separate from the eval set. */
 const EXAMPLES: Record<SupportLanguage, Record<SupportCategory, string>> = {
@@ -60,7 +64,9 @@ describe("classify", () => {
   for (const language of ["en", "nl", "de"] as const) {
     for (const category of SUPPORT_CATEGORIES) {
       it(`${language}: ${category}`, () => {
-        expect(classify(EXAMPLES[language][category], language).category).toBe(category)
+        expect(classify(EXAMPLES[language][category], language).category).toBe(
+          category
+        )
       })
     }
   }
@@ -75,18 +81,27 @@ describe("classify", () => {
   })
 
   it("is low confidence for no match and for ties, high for one clear winner", () => {
-    expect(classify("hello", "en")).toEqual({ category: "other", urgency: "normal", signals: [], confidence: "low" })
+    expect(classify("hello", "en")).toEqual({
+      category: "other",
+      urgency: "normal",
+      signals: [],
+      confidence: "low",
+    })
     // refund and damaged both score 1: tie-break picks damaged, low confidence.
     const tie = classify("It is broken, I want a refund.", "en")
     expect(tie.category).toBe("damaged")
     expect(tie.confidence).toBe("low")
-    expect(classify("Where is my order? Order status please.", "en").confidence).toBe("high")
+    expect(
+      classify("Where is my order? Order status please.", "en").confidence
+    ).toBe("high")
   })
 
   it("assigns urgency from signals and category", () => {
     expect(classify("It caught fire.", "en").urgency).toBe("urgent")
     expect(classify("I will call my lawyer.", "en").urgency).toBe("urgent")
-    expect(classify("Contact my bank for a chargeback.", "en").urgency).toBe("urgent")
+    expect(classify("Contact my bank for a chargeback.", "en").urgency).toBe(
+      "urgent"
+    )
     expect(classify("The cup is broken.", "en").urgency).toBe("high")
     expect(classify("Where is my order? urgent", "en").urgency).toBe("high")
     expect(classify("Is it back in stock?", "en").urgency).toBe("low")
@@ -107,16 +122,21 @@ describe("classify", () => {
   })
 
   it("detects escalation signals per language", () => {
-    expect(detectSignals("Rookontwikkeling, ik bel de politie en vraag een terugboeking", "nl")).toEqual(
-      expect.arrayContaining(["legal_threat", "chargeback"])
-    )
-    expect(detectSignals("Stromschlag! Ich gehe zum Anwalt. Rückbuchung!", "de")).toEqual(
-      expect.arrayContaining(["safety", "legal_threat", "chargeback"])
-    )
+    expect(
+      detectSignals(
+        "Rookontwikkeling, ik bel de politie en vraag een terugboeking",
+        "nl"
+      )
+    ).toEqual(expect.arrayContaining(["legal_threat", "chargeback"]))
+    expect(
+      detectSignals("Stromschlag! Ich gehe zum Anwalt. Rückbuchung!", "de")
+    ).toEqual(expect.arrayContaining(["safety", "legal_threat", "chargeback"]))
     expect(detectSignals("dringend", "nl")).toEqual(["urgent_wording"])
   })
 
   it("returns a score for every category", () => {
-    expect(Object.keys(scores("x", "de")).sort()).toEqual([...SUPPORT_CATEGORIES].sort())
+    expect(Object.keys(scores("x", "de")).sort()).toEqual(
+      [...SUPPORT_CATEGORIES].sort()
+    )
   })
 })

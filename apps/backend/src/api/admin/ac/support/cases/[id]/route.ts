@@ -4,7 +4,7 @@ import { pathId, sendError, storeScope, support } from "../../shared"
 
 /** GET /admin/ac/support/cases/:id: the case with messages and history; 404 outside the store. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const store = storeScope(req, res)
+  const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)
   if (!id) return notFound(res, "support case")

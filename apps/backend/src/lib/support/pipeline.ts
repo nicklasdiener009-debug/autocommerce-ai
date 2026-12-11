@@ -1,8 +1,12 @@
 import { SupportError } from "../../modules/support/errors"
 import type SupportModuleService from "../../modules/support/service"
-import type { CaseRow, MessageRow, SupportActor } from "../../modules/support/service"
+import type {
+  CaseRow,
+  MessageRow,
+  SupportActor,
+} from "../../modules/support/service"
 import { CLASSIFIER_VERSION, classify } from "./classify"
-import { composeDraft, templateId, type Draft } from "./draft"
+import { composeDraft, templateId, templateVariant, type Draft } from "./draft"
 import { escalate } from "./escalate"
 import { verifyOrderAccess, type IdentityDeps } from "./identity"
 import type { OrderFactsPort } from "./tools"
@@ -72,7 +76,11 @@ export async function generateDraft(
   const ctx = await store.draftContext(store_id, case_id)
   const c = ctx.case
   if (!c.category)
-    throw new SupportError("case_not_classified", 409, "classify the case before drafting")
+    throw new SupportError(
+      "case_not_classified",
+      409,
+      "classify the case before drafting"
+    )
   if (c.status === "closed")
     throw new SupportError("case_closed", 409, "support case is closed")
   const knowledge = await store.approvedKnowledge(store_id, c.language)
@@ -87,7 +95,11 @@ export async function generateDraft(
       knowledge_conflicts: d?.knowledge_conflicts ?? [],
       rejected_drafts: ctx.rejected_drafts,
       repeated_template: ctx.template_ids.includes(
-        templateId(c.category!, c.language)
+        templateId(
+          c.category!,
+          c.language,
+          templateVariant(c.category!, verified_order_id)
+        )
       ),
     })
   const compose = (escalated: boolean) =>
@@ -147,7 +159,14 @@ export async function verifyCaseIdentity(
   input: { order_ref: string; token: string },
   actor: SupportActor
 ): Promise<CaseRow> {
-  await store.getCase(store_id, case_id)
+  const c = await store.getCase(store_id, case_id)
+  // After the escalation for repeated failures, nobody may keep trying.
+  if (c.escalation_reasons.includes("identity_uncertain"))
+    throw new SupportError(
+      "identity_locked",
+      409,
+      "identity checks are locked after repeated failures; a person handles this case"
+    )
   const result = await verifyOrderAccess(deps, input, store_id)
   return store.recordIdentity(
     store_id,

@@ -1,5 +1,8 @@
 import { model } from "@medusajs/framework/utils"
-import { KNOWLEDGE_STATUSES, SUPPORT_LANGUAGES } from "../../../lib/support/types"
+import {
+  KNOWLEDGE_STATUSES,
+  SUPPORT_LANGUAGES,
+} from "../../../lib/support/types"
 
 /**
  * Versioned knowledge (5.3). `store_id` null = all stores. Each language
