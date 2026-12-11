@@ -157,6 +157,7 @@ describe("order independence", () => {
         shipping_options: shuffled(i.shipping_options),
         category_ids: shuffled(i.category_ids),
         open_match_ids: shuffled(i.open_match_ids),
+        other_texts: shuffled(i.other_texts),
       })
       .map((p) => [i, { ...i, ...p }] as const)
   )
