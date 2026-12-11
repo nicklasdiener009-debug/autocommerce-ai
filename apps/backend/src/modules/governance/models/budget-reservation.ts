@@ -21,6 +21,8 @@ const BudgetReservation = model
     ]),
     action: model.text(),
     store_id: model.text().nullable(),
+    /** Set when a confirm above the reservation put the account over its limit (review M1). */
+    overrun_at: model.dateTime().nullable(),
   })
   .indexes([
     { on: ["account_id", "idempotency_key"], unique: true },

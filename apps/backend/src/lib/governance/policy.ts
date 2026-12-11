@@ -26,7 +26,8 @@ import {
  *  6a financial without amount and currency → deny amount_required
  *  7 autonomy level: 0 disabled, 1 observe_only, 2 recommend_only,
  *    3 continue with a valid approval (else require_approval), 4/5 continue
- *    within the setting's limit (else require_approval)
+ *    within the setting's limit (else require_approval); a live financial
+ *    action whose setting has no limit always needs an approval
  *  8 budget (financial): the service reserves `budget`, against
  *    `simulation` accounts for simulated actions; failure denies there even
  *    with an approval
@@ -397,7 +398,18 @@ export function evaluate(input: EvaluationInput): Evaluation {
   let needsApproval = level === 3
   const reasons: string[] = []
   if (level === 3) reasons.push("approval_required")
-  if (level >= 4 && setting && setting.max_amount_minor !== null) {
+  if (
+    level >= 4 &&
+    entry.effect === "financial" &&
+    r.effect_mode === "live" &&
+    setting?.max_amount_minor == null
+  ) {
+    // Review M2: a live financial action never runs unlimited on autonomy;
+    // without a limit on the setting every amount needs an approval.
+    // Simulated actions are capped by their fixed simulation budget.
+    needsApproval = true
+    reasons.push("no_autonomy_limit")
+  } else if (level >= 4 && setting && setting.max_amount_minor !== null) {
     const within =
       hasAmount &&
       setting.currency === r.currency &&

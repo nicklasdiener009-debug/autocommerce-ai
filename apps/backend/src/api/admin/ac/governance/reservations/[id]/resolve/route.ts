@@ -11,7 +11,8 @@ import {
 
 /**
  * POST /admin/ac/governance/reservations/:id/resolve {state: confirmed|released,
- * amount_minor?}: an admin user settles an uncertain or committed reservation.
+ * amount_minor?, store_id?}: an admin user settles an uncertain or committed
+ * reservation together with its store/global twin; another store's is 404.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
@@ -20,10 +21,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(id)) return notFound(res, "reservation")
   const b = parse(resolveBody, req.body, res)
   if (!b) return
+  const { store_id, ...input } = b
   try {
-    res.json({
-      reservation: await governance(req).resolveReservation(id, b, user),
-    })
+    const reservations = await governance(req).resolveReservation(
+      id,
+      input,
+      user,
+      "store_id" in b ? { store_id } : {}
+    )
+    res.json({ reservations })
   } catch (e) {
     sendError(res, e)
   }

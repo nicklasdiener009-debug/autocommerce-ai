@@ -207,6 +207,10 @@ medusaIntegrationTestRunner({
           (await get(`/approvals?store_id=store_a&decision=pending`)).data
             .approvals
         ).toHaveLength(1)
+        // the admin sees the bound params (redacted copy)
+        expect((await get(`/approvals/${a.id}`)).data.approval.params).toEqual({
+          lines: 1,
+        })
         expect(
           (
             await post(`/approvals/${a.id}/decide`, {
@@ -289,6 +293,7 @@ medusaIntegrationTestRunner({
           period_start: "2026-01-01T00:00:00.000Z",
           currency: "eur",
           limit_minor: 5000,
+          decision_ref: "D-051",
           store_id: "store_a",
         })
         expect(created.status).toBe(201)
@@ -398,7 +403,7 @@ medusaIntegrationTestRunner({
         const res = await post(`/reservations/${row.id}/resolve`, {
           state: "released",
         })
-        expect([res.status, res.data.reservation.state]).toEqual([
+        expect([res.status, res.data.reservations[0].state]).toEqual([
           200,
           "released",
         ])

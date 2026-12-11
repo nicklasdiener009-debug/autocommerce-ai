@@ -18,6 +18,8 @@ const ActionApproval = model
     resource_type: model.text(),
     resource_id: model.text(),
     params_hash: model.text(),
+    /** Redacted canonical copy of the params, for the admin who decides (review M3). */
+    params_view: model.json(),
     amount_minor: model.bigNumber().nullable(),
     currency: model.text().nullable(),
     reason_code: model.text(),

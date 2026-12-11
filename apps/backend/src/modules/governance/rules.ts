@@ -272,8 +272,9 @@ export type Outcome = {
  * confirm's mapping (6.1): succeeded with amount → confirmed at that amount;
  * succeeded without → committed; failed → released; uncertain → uncertain.
  * A repeat of the same outcome changes nothing. Committed can still become
- * confirmed (the provider reported the amount later) or released. Once
- * confirmed, released or uncertain, only an admin resolution changes it.
+ * confirmed (the provider reported the amount later) or uncertain, never
+ * released by confirm (review L5). Once confirmed, released or uncertain,
+ * only an admin resolution changes it.
  */
 export function nextReservation(
   current: { state: ReservationState; amount_minor: number },
@@ -301,8 +302,11 @@ export function nextReservation(
     return "noop"
   if (current.state === "reserved") return target
   if (current.state === "committed") {
+    // Review L5: money may already have left; only an admin releases it.
     if (target.state === "committed") return "noop"
-    return target
+    if (target.state === "confirmed" || target.state === "uncertain")
+      return target
+    return "conflict"
   }
   return "conflict"
 }

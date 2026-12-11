@@ -1,5 +1,6 @@
 import fc from "fast-check"
 import { canonicalJson, paramsHash, sha256Hex } from "../canonical"
+import { REDACTED, redactParams } from "../redact"
 import {
   CATALOGUE,
   CATALOGUE_ACTIONS,
@@ -194,5 +195,28 @@ describe("catalogue", () => {
     const view = catalogueView()
     expect(view.actions).toHaveLength(15)
     expect(view.families[0].pattern).toBe("governance.*")
+  })
+})
+
+describe("redactParams", () => {
+  it("keeps safe structure and redacts personal-data keys and values", () => {
+    expect(
+      redactParams({
+        order_id: "order_1",
+        quantity: 2,
+        lines: [{ sku: "A", customer_email: "x" }],
+        note: "write to a@b.nl",
+        nested: { shipping_address: { line: "x" }, ok: true, n: null },
+      })
+    ).toEqual({
+      order_id: "order_1",
+      quantity: 2,
+      lines: [{ sku: "A", customer_email: REDACTED }],
+      note: REDACTED,
+      nested: { shipping_address: REDACTED, ok: true, n: null },
+    })
+    let deep: unknown = "x"
+    for (let i = 0; i < 40; i++) deep = [deep]
+    expect(JSON.stringify(redactParams({ deep }))).toContain(REDACTED)
   })
 })

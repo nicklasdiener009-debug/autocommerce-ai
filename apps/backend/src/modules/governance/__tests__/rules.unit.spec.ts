@@ -61,8 +61,11 @@ describe("governance rules", () => {
     expect(
       nextReservation(r("committed"), { status: "succeeded", amount_minor: 45 })
     ).toEqual(r("confirmed", 45))
-    expect(nextReservation(r("committed"), { status: "failed" })).toEqual(
-      r("released")
+    expect(nextReservation(r("committed"), { status: "failed" })).toBe(
+      "conflict"
+    )
+    expect(nextReservation(r("committed"), { status: "uncertain" })).toEqual(
+      r("uncertain")
     )
     expect(
       nextReservation(r("confirmed", 40), {

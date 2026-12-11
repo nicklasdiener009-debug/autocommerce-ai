@@ -277,7 +277,7 @@ describe("evaluate: order of checks", () => {
         level: 0,
       })
     })
-    it("lets a live financial action reach the budget step in production", () => {
+    it("lets a live financial action reach the budget step in production only within a limit", () => {
       const r = req({
         action: "refund.execute",
         amount_minor: 10,
@@ -293,6 +293,26 @@ describe("evaluate: order of checks", () => {
                 action: "refund.execute",
                 level: 4,
                 decision_ref: "D-051",
+              }),
+            ],
+          })
+        )
+      ).toMatchObject({
+        decision: "require_approval",
+        reasons: ["no_autonomy_limit"],
+      })
+      expect(
+        evaluate(
+          input({
+            request: r,
+            environment: "production",
+            settings: [
+              setting({
+                action: "refund.execute",
+                level: 4,
+                decision_ref: "D-051",
+                max_amount_minor: 10,
+                currency: "eur",
               }),
             ],
           })
@@ -686,6 +706,10 @@ describe("evaluate: properties", () => {
         const out = run(v)
         if (out.decision !== "allow" || out.approval) return
         const s = effectiveSetting(v.settings, v.request)
+        const e = lookupAction(v.request.action)!
+        if (e.effect === "financial" && v.request.effect_mode === "live") {
+          expect(s?.max_amount_minor ?? null).not.toBeNull()
+        }
         if (s && s.max_amount_minor !== null) {
           expect(v.request.amount_minor).toBeDefined()
           expect(v.request.amount_minor!).toBeLessThanOrEqual(

@@ -74,12 +74,14 @@ export const reservationsQuery = z.strictObject({
   state: z
     .enum(["reserved", "committed", "confirmed", "released", "uncertain"])
     .optional(),
+  overrun: z.enum(["true", "false"]).optional(),
   store_id: storeScope,
   ...page,
 })
 export const resolveBody = z.strictObject({
   state: z.enum(["confirmed", "released"]),
   amount_minor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  store_id: storeScope,
 })
 export const autonomyQuery = z.strictObject({
   action: z.string().max(128).optional(),

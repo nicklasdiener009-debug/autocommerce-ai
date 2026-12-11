@@ -13,7 +13,7 @@ Agent-reported; nothing here is verified until the lead's independent review and
    - Admin routes under `/admin/ac/governance`: `GET catalogue`, `POST evaluate` (dry run), `GET approvals`, `GET approvals/:id`, `POST approvals/:id/decide`, `POST approvals/:id/cancel`, `GET|POST budgets`, `GET budgets/:id`, `GET reservations`, `POST reservations/:id/resolve`, `GET|POST autonomy`, `GET|POST pauses`, `POST pauses/lift`. Every POST needs a signed-in admin user that still exists (API keys and deleted users 403). `store_id` query/body scopes reads and decisions (`global` = store null; another store's record is 404).
    - Wiring commit (final commit): module entry in `medusa-config.ts`, rate-limit matcher in `middlewares.ts`.
 
-3. **Files created:** `apps/backend/src/lib/governance/{errors,canonical,catalogue,policy}.ts` and `__tests__/{canonical,policy}.unit.spec.ts`; `apps/backend/src/modules/governance/{index,service,rules}.ts`, `models/` (7 models), `migrations/Migration20261211164745.ts` and `.snapshot-governance.json`, `__tests__/{governance.spec,rules.unit.spec}.ts`; `apps/backend/src/api/admin/ac/governance/**` (shared.ts and 13 route files); `apps/backend/integration-tests/http/governance.spec.ts`; this report.
+3. **Files created:** `apps/backend/src/lib/governance/{errors,canonical,catalogue,policy}.ts` and `__tests__/{canonical,policy}.unit.spec.ts`; `apps/backend/src/modules/governance/{index,service,rules}.ts`, `models/` (7 models), `migrations/Migration20261211175023.ts` and `.snapshot-governance.json`, `__tests__/{governance.spec,rules.unit.spec}.ts`; `apps/backend/src/api/admin/ac/governance/**` (shared.ts and 13 route files); `apps/backend/integration-tests/http/governance.spec.ts`; this report.
 
 4. **Files modified:** wiring commit only: `apps/backend/medusa-config.ts` (one module entry at the end), `apps/backend/src/api/middlewares.ts` (one import, one matcher `GET|POST /admin/ac/governance/*` with `governanceAdminRateLimit`, env `GOVERNANCE_ADMIN_RATE_LIMIT`, default 60).
 
@@ -62,7 +62,23 @@ Agent-reported; nothing here is verified until the lead's independent review and
 
 13. **Recommended next steps:** independent Opus review plus security review of `service.ts` (authorize transaction, reserve, confirm) and the routes; then integration wiring by the lead.
 
-14. **Git:** branch `task/AG-011-01-governance`, based on phase zero `cf97c35`, merged up to phase zero `b4fa880` (contract v1.2.1); the wiring commit `chore(AG-011-01): wiring for integration` is the final commit. No migration other than `Migration20261211164745` (governance only).
+14. **Git:** branch `task/AG-011-01-governance`, based on phase zero `cf97c35`, merged up to phase zero `b4fa880` (contract v1.2.1); the wiring commit `chore(AG-011-01): wiring for integration` is the final commit. No migration other than `Migration20261211175023` (governance only).
+
+## Review fixes (security review of e4e2be5: accept with fixes)
+- **M1** `budget_overrun` reaches an exception path: `confirm` keeps the port signature; the reservation gets `overrun_at`, and after commit the module emits `ac.governance.budget_overrun` (AcEvent, checked by `assertEventSafe`; entity account_id/reservation_id, payload currency/limit_minor/spent_minor, idempotency_key `overrun:<reservation_id>`, correlation_id = the authorization key). A subscriber in the app container opens the exception (not part of this package). A lost event is recoverable: `GET /reservations?overrun=true`.
+- **M2** a live financial action at level 4/5 whose setting has no `max_amount_minor` needs an approval (`no_autonomy_limit`). Simulated actions stay capped by their fixed simulation budget only (so AG-009-01's simulated submissions keep working at the default level); flag this if you want it stricter.
+- **M3** `action_approval.params_view`: canonical (sorted) params with every key or string value that `assertEventSafe` rejects replaced by `[redacted]`; returned as `params` on approval reads. The hash still binds the full params. Key order in the response is Postgres jsonb order.
+- **M4** trust boundary written into the service JSDoc: the `actor` argument is trusted; only the runtime builds it (routes from `requireUser`, jobs/steps their own system id). `setAutonomy`, `setBudgetLimit`, `liftPause`, `decideActionApproval`, `cancelApproval`, `resolveReservation` must never be exposed as agent tools; agents only reach `authorize`, `requestApproval` and `setPause`.
+- **L5** from `committed`, confirm allows only `confirmed` (with amount) or `uncertain`; `failed` is 409, release only by admin resolve.
+- **L6** `resolveReservation` settles all reservations of the same idempotency key (store and global twins) in one transaction, accounts locked in id order, optional store scope (another store's is 404). Returns the list; the route answers `{reservations}`.
+- **L7** an admin may cancel an approved, unconsumed approval (`cancelled_by_admin`); a consumed one is 409.
+- **L8** a malformed actor in `authorize` is `deny invalid_request`, never a 400.
+- **L9** no code change (callers put supplier_id and market in params per the contract update).
+- **L11** a new `real` account with limit > 0 needs a `decision_ref` (`decision_ref_required`, 400); a new real account with a later `period_start` than an existing one of the same category, currency, period and store logs a warning (it supersedes the earlier one from then on).
+- Migration regenerated in place (unmerged): `Migration20261211175023` replaces `Migration20261211164745`, with the same seeds and tuple index.
+- Re-run after the fixes: typecheck clean; lint 0 errors; unit 88 suites / 3195 passed; governance module 55 passed; HTTP governance.spec 17 passed; prettier clean. Coverage: `src/lib/governance` lines 100 %, branches 99.5 %; `src/modules/governance` lines 98 %, branches 81 % (`service.ts` branches 78 %).
+- The fix commits come after the wiring commit, which is unchanged (no history rewrite on a pushed branch).
 
 ## Change log
 - 2026-12-11 AG-011-01: created.
+- 2026-12-11 AG-011-01: review fixes M1-M4, L5-L8, L11.

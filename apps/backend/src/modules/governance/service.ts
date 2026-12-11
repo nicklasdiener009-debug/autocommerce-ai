@@ -16,6 +16,8 @@ import {
   sha256Hex,
 } from "../../lib/governance/canonical"
 import { GovernanceError } from "../../lib/governance/errors"
+import { redactParams } from "../../lib/governance/redact"
+import { assertEventSafe, type AcEvent } from "../../lib/ops/events"
 import {
   POLICY_VERSION,
   evaluate,
@@ -70,6 +72,13 @@ import {
 } from "./rules"
 
 type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
+type EventBus = {
+  emit(messages: { name: string; data: unknown }[]): Promise<void>
+}
+type Logger = { warn(message: string): void }
+
+export const BUDGET_OVERRUN_EVENT = "ac.governance.budget_overrun"
+const GOVERNANCE_SOURCE = "governance"
 
 export type GovernanceModuleOptions = {
   /** Overrides AC_ENVIRONMENT (tests). */
@@ -92,6 +101,8 @@ export type ApprovalRow = {
   store_id: string | null
   resource: { type: string; id: string }
   params_hash: string
+  /** Redacted canonical copy of the bound params (review M3). */
+  params: Record<string, unknown>
   amount_minor: number | null
   currency: string | null
   reason_code: string
@@ -133,6 +144,7 @@ export type ReservationRow = {
   store_id: string | null
   created_at: Date
   updated_at: Date
+  overrun_at: Date | null
 }
 
 export type AutonomyRow = AutonomySettingView & { set_by: string }
@@ -150,7 +162,14 @@ export type PauseRow = {
 
 export type ConfirmResult = {
   /** Accounts over their limit after this confirm (6.1 budget_overrun). */
-  budget_overrun: { account_id: string; reservation_id: string }[]
+  budget_overrun: {
+    account_id: string
+    reservation_id: string
+    store_id: string | null
+    currency: string
+    limit_minor: number
+    spent_minor: number
+  }[]
 }
 
 export type DryRun = {
@@ -205,6 +224,7 @@ const toApproval = (r: Record<string, any>, now: Date): ApprovalRow => {
     store_id: r.store_id ?? null,
     resource: { type: r.resource_type, id: r.resource_id },
     params_hash: r.params_hash,
+    params: json(r.params_view) ?? {},
     amount_minor: num(r.amount_minor),
     currency: r.currency ?? null,
     reason_code: r.reason_code,
@@ -228,6 +248,7 @@ const toReservation = (r: Record<string, any>): ReservationRow => ({
   state: r.state,
   action: r.action,
   store_id: r.store_id ?? null,
+  overrun_at: dateOrNull(r.overrun_at),
   created_at: date(r.created_at),
   updated_at: date(r.updated_at),
 })
@@ -270,6 +291,15 @@ const toPause = (r: Record<string, any>): PauseRow => ({
  *   writers are disabled.
  * - Decision operations check the actor (admin only) as defence in depth;
  *   routes check that the admin is a signed-in user.
+ *
+ * TRUST BOUNDARY (review M4): the `actor` argument is trusted as given. Only
+ * the runtime builds it: admin routes pass the actor from `requireUser`
+ * (a signed-in admin user that still exists), jobs and workflow steps pass
+ * their own system identity. `setAutonomy`, `setBudgetLimit`, `liftPause`,
+ * `decideActionApproval`, `cancelApproval` and `resolveReservation` must
+ * never be exposed as tools to runtime agents, and no agent may choose the
+ * actor it is called with. Agents reach governance only through
+ * `authorize` (as `{type: "agent"}`), `requestApproval` and `setPause`.
  */
 class GovernanceModuleService
   extends MedusaService({
@@ -284,6 +314,7 @@ class GovernanceModuleService
   implements GovernancePort
 {
   protected readonly options_: GovernanceModuleOptions
+  protected readonly logger_: Logger | null
   private pauseCache_: { at: number; pauses: ActivePause[] } | null = null
 
   constructor(
@@ -292,6 +323,13 @@ class GovernanceModuleService
   ) {
     super(...arguments)
     this.options_ = options ?? {}
+    let logger: Logger | null = null
+    try {
+      logger = (cradle?.logger as Logger) ?? null
+    } catch {
+      logger = null
+    }
+    this.logger_ = logger
   }
 
   // ----- generated writers disabled ------------------------------------------
@@ -388,6 +426,15 @@ class GovernanceModuleService
     }
     if (!/^[\x21-\x7e]{1,256}$/.test(req.idempotency_key))
       return deny("invalid_request")
+    // Review L8: a malformed actor is a deny, never a thrown 400.
+    if (
+      !req.actor ||
+      !["admin", "system", "agent"].includes(req.actor.type) ||
+      typeof req.actor.id !== "string" ||
+      !ID.test(req.actor.id)
+    ) {
+      return deny("invalid_request")
+    }
     if (
       !req.resource ||
       typeof req.resource !== "object" ||
@@ -612,6 +659,7 @@ class GovernanceModuleService
         },
         amount_minor: req.amount_minor ?? null,
         currency: req.currency ?? null,
+        params: req.params,
         params_hash,
         reason_code: reasons[0] ?? "approval_required",
         evidence: { reasons },
@@ -729,7 +777,48 @@ class GovernanceModuleService
         "idempotency_key is required"
       )
     const checked = parseInput(outcomeInput, outcome)
-    return this.confirm_(key, checked, sharedContext)
+    const result = await this.confirm_(key, checked, sharedContext)
+    // After commit: the overrun is stored on the reservation (overrun_at), so
+    // a lost event is recoverable from listReservations({overrun: true}).
+    await this.emitOverruns(key, result)
+    return result
+  }
+
+  /**
+   * Review M1: one `ac.governance.budget_overrun` event per overrun
+   * reservation (contract 2.4) for a subscriber in the app container to open
+   * the `budget_overrun` exception through ExceptionPort.
+   */
+  private async emitOverruns(
+    key: string,
+    result: ConfirmResult
+  ): Promise<void> {
+    if (!result.budget_overrun.length) return
+    const bus = (this as unknown as { eventBusModuleService_?: EventBus })
+      .eventBusModuleService_
+    if (!bus) return
+    const events = result.budget_overrun.map((o) => {
+      const event_id = generateEntityId(undefined, "gevt")
+      const event: AcEvent = {
+        event_id,
+        type: BUDGET_OVERRUN_EVENT,
+        version: 1,
+        occurred_at: new Date().toISOString(),
+        source: GOVERNANCE_SOURCE,
+        store_id: o.store_id,
+        correlation_id: key,
+        idempotency_key: `overrun:${o.reservation_id}`,
+        entity: { account_id: o.account_id, reservation_id: o.reservation_id },
+        payload: {
+          currency: o.currency,
+          limit_minor: o.limit_minor,
+          spent_minor: o.spent_minor,
+        },
+      }
+      assertEventSafe(event)
+      return { name: BUDGET_OVERRUN_EVENT, data: event }
+    })
+    await bus.emit(events)
   }
 
   @InjectTransactionManager()
@@ -784,7 +873,18 @@ class GovernanceModuleService
           limit[0] &&
           (await this.spent(sql, account, now)) > big(limit[0].limit_minor)
         ) {
-          overrun.push({ account_id: row.account_id, reservation_id: row.id })
+          await sql.execute(
+            `update "budget_reservation" set "overrun_at" = ? where "id" = ?`,
+            [now, row.id]
+          )
+          overrun.push({
+            account_id: row.account_id,
+            reservation_id: row.id,
+            store_id: row.store_id,
+            currency: row.currency,
+            limit_minor: Number(big(limit[0].limit_minor)),
+            spent_minor: Number(await this.spent(sql, account, now)),
+          })
         }
       }
     }
@@ -1039,6 +1139,7 @@ class GovernanceModuleService
       resource: { type: string; id: string }
       amount_minor?: number | null
       currency?: string | null
+      params: Record<string, unknown>
       params_hash: string
       reason_code: string
       evidence: Record<string, unknown>
@@ -1048,8 +1149,8 @@ class GovernanceModuleService
     now: Date
   ): Promise<ApprovalRow> {
     const rows = await sql.execute(
-      `insert into "action_approval" ("id", "action", "effect_mode", "actor_type", "actor_id", "store_id", "resource_type", "resource_id", "params_hash", "amount_minor", "raw_amount_minor", "currency", "reason_code", "evidence", "expires_at", "decision", "created_at", "updated_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?::jsonb, ?, 'pending', ?, ?) returning *`,
+      `insert into "action_approval" ("id", "action", "effect_mode", "actor_type", "actor_id", "store_id", "resource_type", "resource_id", "params_hash", "params_view", "amount_minor", "raw_amount_minor", "currency", "reason_code", "evidence", "expires_at", "decision", "created_at", "updated_at")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?::jsonb, ?, 'pending', ?, ?) returning *`,
       [
         generateEntityId(undefined, "gapr"),
         v.action,
@@ -1060,6 +1161,8 @@ class GovernanceModuleService
         v.resource.type,
         v.resource.id,
         v.params_hash,
+        // Canonical (sorted keys), then redacted for display.
+        JSON.stringify(redactParams(JSON.parse(canonicalJson(v.params)))),
         v.amount_minor ?? null,
         raw(v.amount_minor ?? null),
         v.currency ?? null,
@@ -1168,7 +1271,9 @@ class GovernanceModuleService
       await this.decide_(
         id,
         "cancelled",
-        "cancelled_by_requester",
+        actor.type === "admin"
+          ? "cancelled_by_admin"
+          : "cancelled_by_requester",
         a,
         scope,
         sharedContext
@@ -1217,12 +1322,19 @@ class GovernanceModuleService
       // Thrown by the caller after commit, so the expiry is kept.
       return "expired"
     }
-    if (current !== "pending")
+    // Review L7: an admin may also withdraw an approved, unconsumed approval.
+    const adminWithdraw =
+      decision === "cancelled" &&
+      actor.type === "admin" &&
+      current === "approved" &&
+      !row.consumed_at &&
+      !row.consumed_by_key
+    if (current !== "pending" && !adminWithdraw)
       throw conflict("approval_already_decided", `the approval is ${current}`)
     const rows = await sql.execute(
       `update "action_approval" set "decision" = ?, "decided_by" = ?, "decided_at" = ?, "decision_reason_code" = ?, "updated_at" = ?
-       where "id" = ? and "decision" = 'pending' returning *`,
-      [decision, actor.id, now, reason_code, now, id]
+       where "id" = ? and "decision" = ? and "consumed_at" is null returning *`,
+      [decision, actor.id, now, reason_code, now, id, row.decision]
     )
     return toApproval(rows[0], now)
   }
@@ -1267,6 +1379,34 @@ class GovernanceModuleService
     const sql = sharedContext.transactionManager as unknown as Sql
     const period_start = new Date(v.period_start)
     const key = accountKey({ ...v, period_start })
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_account:${key}`,
+    ])
+    const existing = await sql.execute(
+      `select "id" from "budget_account" where "account_key" = ? and "deleted_at" is null`,
+      [key]
+    )
+    if (!existing[0] && v.mode === "real") {
+      // Review L11: a new real account that allows spending is an owner decision.
+      if (v.limit_minor > 0 && !v.decision_ref) {
+        throw new GovernanceError(
+          "decision_ref_required",
+          400,
+          "a new real budget account above 0 needs an owner decision_ref"
+        )
+      }
+      // A later period_start replaces an earlier account as the applicable one.
+      const earlier = await sql.execute(
+        `select "id" from "budget_account" where "category" = ? and "mode" = 'real' and "currency" = ? and "period" = ?
+           and "store_id" is not distinct from ? and "period_start" < ? and "deleted_at" is null`,
+        [v.category, v.currency, v.period, v.store_id ?? null, period_start]
+      )
+      if (earlier.length) {
+        this.logger_?.warn(
+          `governance: new real budget account for ${v.category}/${v.currency}/${v.period} (store ${v.store_id ?? "global"}) starts ${period_start.toISOString()} and supersedes ${earlier.length} earlier account(s) from then on; set by ${actor.id}`
+        )
+      }
+    }
     await sql.execute(
       `insert into "budget_account" ("id", "account_key", "category", "mode", "store_id", "period", "period_start", "currency")
        values (?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`,
@@ -1416,6 +1556,7 @@ class GovernanceModuleService
   async listReservations(
     filter: {
       account_id?: string
+      overrun?: boolean
       state?: ReservationState
       store_id?: string | null
       idempotency_key?: string
@@ -1433,6 +1574,7 @@ class GovernanceModuleService
         params.push(filter[k])
       }
     }
+    if (filter.overrun) where.push(`"overrun_at" is not null`)
     if (filter.store_id !== undefined) {
       where.push(
         filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`
@@ -1452,8 +1594,9 @@ class GovernanceModuleService
     id: string,
     input: { state: "confirmed" | "released"; amount_minor?: number },
     actor: GovernanceActor,
+    scope: { store_id?: string | null } = {},
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<ReservationRow> {
+  ): Promise<ReservationRow[]> {
     requireAdmin(actor)
     if (input?.state !== "confirmed" && input?.state !== "released") {
       throw new GovernanceError(
@@ -1472,42 +1615,61 @@ class GovernanceModuleService
         "amount_minor must be a non-negative safe integer"
       )
     }
-    return this.resolveReservation_(id, input, sharedContext)
+    return this.resolveReservation_(id, input, scope, sharedContext)
   }
 
+  /**
+   * Review L6: settles every reservation of the same authorization (the store
+   * and global twins) together, accounts locked in id order like reserve.
+   */
   @InjectTransactionManager()
   protected async resolveReservation_(
     id: string,
     input: { state: "confirmed" | "released"; amount_minor?: number },
+    scope: { store_id?: string | null },
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<ReservationRow> {
+  ): Promise<ReservationRow[]> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const found = await sql.execute(
       `select * from "budget_reservation" where "id" = ? and "deleted_at" is null`,
       [id]
     )
-    if (!found[0]) throw notFound("reservation")
-    await sql.execute(
-      `select 1 from "budget_account" where "id" = ? for update`,
-      [found[0].account_id]
-    )
-    const row = toReservation(
-      (
-        await sql.execute(
-          `select * from "budget_reservation" where "id" = ? for update`,
-          [id]
-        )
-      )[0]
-    )
-    if (row.state !== "uncertain" && row.state !== "committed") {
-      throw conflict("reservation_not_open", `reservation is ${row.state}`)
+    if (
+      !found[0] ||
+      (scope.store_id !== undefined &&
+        (found[0].store_id ?? null) !== scope.store_id)
+    ) {
+      throw notFound("reservation")
     }
-    const amount = input.amount_minor ?? row.amount_minor
-    const rows = await sql.execute(
-      `update "budget_reservation" set "state" = ?, "amount_minor" = ?, "raw_amount_minor" = ?::jsonb, "updated_at" = now() where "id" = ? returning *`,
-      [input.state, amount, raw(amount), id]
+    const key = found[0].idempotency_key
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_authz:${key}`,
+    ])
+    await sql.execute(
+      `select 1 from "budget_account" where "id" in (select "account_id" from "budget_reservation" where "idempotency_key" = ? and "deleted_at" is null) order by "id" for update`,
+      [key]
     )
-    return toReservation(rows[0])
+    const rows = (
+      await sql.execute(
+        `select * from "budget_reservation" where "idempotency_key" = ? and "deleted_at" is null order by "id" for update`,
+        [key]
+      )
+    ).map(toReservation)
+    for (const row of rows) {
+      if (row.state !== "uncertain" && row.state !== "committed") {
+        throw conflict("reservation_not_open", `reservation is ${row.state}`)
+      }
+    }
+    const out: ReservationRow[] = []
+    for (const row of rows) {
+      const amount = input.amount_minor ?? row.amount_minor
+      const updated = await sql.execute(
+        `update "budget_reservation" set "state" = ?, "amount_minor" = ?, "raw_amount_minor" = ?::jsonb, "updated_at" = now() where "id" = ? returning *`,
+        [input.state, amount, raw(amount), row.id]
+      )
+      out.push(toReservation(updated[0]))
+    }
+    return out
   }
 
   // ----- autonomy --------------------------------------------------------------

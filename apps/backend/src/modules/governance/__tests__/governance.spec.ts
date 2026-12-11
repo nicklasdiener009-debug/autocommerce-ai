@@ -1,6 +1,7 @@
+import { Modules } from "@medusajs/framework/utils"
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import type { AuthorizeRequest } from "../../../lib/ops/governance-port"
-import { Migration20261211164745 } from "../migrations/Migration20261211164745"
+import { Migration20261211175023 } from "../migrations/Migration20261211175023"
 import ActionApproval from "../models/action-approval"
 import AuthorizationDecision from "../models/authorization-decision"
 import AutonomySetting from "../models/autonomy-setting"
@@ -11,6 +12,14 @@ import PauseSwitchEvent from "../models/pause-switch-event"
 import type GovernanceModuleService from "../service"
 
 jest.setTimeout(180000)
+
+/** Records what the module emits (review M1). */
+const emitted: { name: string; data: any }[] = []
+const bus = {
+  emit: async (messages: { name: string; data: any }[]) => {
+    emitted.push(...messages)
+  },
+}
 
 const ADMIN = { type: "admin" as const, id: "user_admin" }
 const SYSTEM = { type: "system" as const, id: "job_routing" }
@@ -70,6 +79,7 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
     pause_cache_ms: 1000,
     agent_actions: { pricing_agent: ["price.propose"] },
   },
+  injectedDependencies: { [Modules.EVENT_BUS]: bus },
   moduleModels: [
     ActionApproval,
     AuthorizationDecision,
@@ -85,7 +95,7 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
 
     /** Runs the migration's seed statements (tables come from the models). */
     async function seed() {
-      const m = new Migration20261211164745({} as never, {} as never)
+      const m = new Migration20261211175023({} as never, {} as never)
       await m.up()
       for (const q of m.getQueries() as unknown as string[]) {
         if (
@@ -113,7 +123,14 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
     ) => {
       env("production")
       await service.setAutonomy(
-        { action: "refund.execute", level: 4, decision_ref: "D-051", ...over },
+        {
+          action: "refund.execute",
+          level: 4,
+          decision_ref: "D-051",
+          max_amount_minor: 1_000_000,
+          currency: "eur",
+          ...over,
+        },
         ADMIN
       )
       return service.setBudgetLimit(
@@ -123,6 +140,7 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           period_start: "2026-01-01T00:00:00.000Z",
           currency: "eur",
           limit_minor: limit,
+          decision_ref: "D-051",
         },
         ADMIN
       )
@@ -194,7 +212,13 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         it("denies a live ai call even in production with a setting, because the budget is 0", async () => {
           env("production")
           await service.setAutonomy(
-            { action: "ai.invoke", level: 4, decision_ref: "D-099" },
+            {
+              action: "ai.invoke",
+              level: 4,
+              decision_ref: "D-099",
+              max_amount_minor: 100,
+              currency: "eur",
+            },
             ADMIN
           )
           const out = await service.authorize(
@@ -365,7 +389,13 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           ).toMatchObject({ reasons: ["budget_missing"] })
           env("production")
           await service.setAutonomy(
-            { action: "refund.execute", level: 4, decision_ref: "D-051" },
+            {
+              action: "refund.execute",
+              level: 4,
+              decision_ref: "D-051",
+              max_amount_minor: 100,
+              currency: "eur",
+            },
             ADMIN
           )
           expect(await service.authorize(refund(1))).toMatchObject({
@@ -744,6 +774,7 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
               period_start: "2026-01-01T00:00:00.000Z",
               currency: "eur",
               limit_minor: 100,
+              decision_ref: "D-051",
             },
             ADMIN
           )
@@ -857,6 +888,10 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
               {
                 account_id: expect.any(String),
                 reservation_id: expect.any(String),
+                store_id: "store_a",
+                currency: "eur",
+                limit_minor: 100,
+                spent_minor: 120,
               },
             ],
           })
@@ -864,6 +899,26 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
             idempotency_key: r.idempotency_key,
           })
           expect(row).toMatchObject({ state: "confirmed", amount_minor: 120 })
+          // M1: stored on the reservation and emitted as an event
+          expect(row.overrun_at).toBeInstanceOf(Date)
+          expect(
+            await service.listReservations({ overrun: true })
+          ).toHaveLength(1)
+          const event = emitted.find(
+            (e) => e.data.entity.reservation_id === row.id
+          )
+          expect(event).toMatchObject({
+            name: "ac.governance.budget_overrun",
+            data: {
+              type: "ac.governance.budget_overrun",
+              version: 1,
+              source: "governance",
+              store_id: "store_a",
+              correlation_id: r.idempotency_key,
+              idempotency_key: `overrun:${row.id}`,
+              payload: { currency: "eur", limit_minor: 100, spent_minor: 120 },
+            },
+          })
           expect(
             await failure(service.confirm(ref, { status: "failed" }))
           ).toMatchObject({ code: "confirm_conflict", status: 409 })
@@ -939,7 +994,7 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
               { state: "confirmed", amount_minor: 35 },
               ADMIN
             )
-          ).toMatchObject({ state: "confirmed", amount_minor: 35 })
+          ).toMatchObject([{ state: "confirmed", amount_minor: 35 }])
           expect(
             await failure(
               service.resolveReservation(row.id, { state: "released" }, ADMIN)
@@ -954,6 +1009,239 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
               )
             )
           ).toMatchObject({ status: 404 })
+        })
+      })
+
+      describe("review fixes", () => {
+        it("M2: a live financial action without an autonomy limit needs an approval", async () => {
+          env("production")
+          await service.setAutonomy(
+            { action: "refund.execute", level: 4, decision_ref: "D-051" },
+            ADMIN
+          )
+          await service.setBudgetLimit(
+            {
+              category: "refund",
+              period: "total",
+              period_start: "2026-01-01T00:00:00.000Z",
+              currency: "eur",
+              limit_minor: 1000,
+              decision_ref: "D-051",
+            },
+            ADMIN
+          )
+          expect(await service.authorize(refund(5))).toMatchObject({
+            decision: "require_approval",
+            reasons: ["no_autonomy_limit"],
+          })
+        })
+
+        it("M3: stores a redacted canonical copy of the params and returns it", async () => {
+          const a = await service.requestApproval(
+            {
+              action: "return.authorise",
+              effect_mode: "live",
+              store_id: "store_a",
+              resource: { type: "return_request", id: "ret_9" },
+              params: {
+                z_lines: [{ sku: "A", qty: 1 }],
+                customer_email: "x",
+                note: "call +31 6 1234 5678",
+              },
+              reason_code: "approval_required",
+            },
+            SYSTEM
+          )
+          const read = await service.getApproval(a.id)
+          expect(read.params).toEqual({
+            customer_email: "[redacted]",
+            note: "[redacted]",
+            z_lines: [{ qty: 1, sku: "A" }],
+          })
+          // the hash still binds the full, unredacted params
+          expect(read.params_hash).toMatch(/^[0-9a-f]{64}$/)
+        })
+
+        it("L5: a committed reservation is never released by confirm", async () => {
+          await liveRefundSetup(100)
+          const r = refund(30)
+          await service.authorize(r)
+          const ref = { idempotency_key: r.idempotency_key }
+          await service.confirm(ref, { status: "succeeded" })
+          expect(
+            await failure(service.confirm(ref, { status: "failed" }))
+          ).toMatchObject({ code: "confirm_conflict" })
+          await service.confirm(ref, { status: "uncertain" })
+          expect(
+            (
+              await service.listReservations({
+                idempotency_key: r.idempotency_key,
+              })
+            )[0].state
+          ).toBe("uncertain")
+        })
+
+        it("L6: resolve settles the store and global twins together, store-scoped", async () => {
+          await liveRefundSetup(1000)
+          await service.setBudgetLimit(
+            {
+              category: "refund",
+              store_id: "store_a",
+              period: "total",
+              period_start: "2026-01-01T00:00:00.000Z",
+              currency: "eur",
+              limit_minor: 500,
+              decision_ref: "D-051",
+            },
+            ADMIN
+          )
+          const r = refund(40)
+          await service.authorize(r)
+          await service.confirm(
+            { idempotency_key: r.idempotency_key },
+            { status: "uncertain" }
+          )
+          const twins = await service.listReservations({
+            idempotency_key: r.idempotency_key,
+          })
+          expect(twins).toHaveLength(2)
+          expect(
+            await failure(
+              service.resolveReservation(
+                twins[0].id,
+                { state: "released" },
+                ADMIN,
+                {
+                  store_id: "store_b",
+                }
+              )
+            )
+          ).toMatchObject({ status: 404 })
+          const out = await service.resolveReservation(
+            twins[0].id,
+            { state: "released" },
+            ADMIN,
+            { store_id: "store_a" }
+          )
+          expect(out.map((x) => x.state)).toEqual(["released", "released"])
+        })
+
+        it("L7: an admin may withdraw an approved, unconsumed approval, not a consumed one", async () => {
+          env("production")
+          await service.setAutonomy(
+            {
+              action: "supplier_order.cancel",
+              level: 3,
+              decision_ref: "D-053",
+            },
+            ADMIN
+          )
+          const r = req({
+            action: "supplier_order.cancel",
+            resource: { type: "supplier_order", id: "so_w" },
+          })
+          const a1 = ((await service.authorize(r)) as any).approval_request_id
+          await service.decideActionApproval(
+            a1,
+            { decision: "approved", reason_code: "within_policy" },
+            ADMIN
+          )
+          expect(
+            await failure(service.cancelApproval(a1, SYSTEM))
+          ).toMatchObject({ code: "approval_already_decided" })
+          expect(await service.cancelApproval(a1, ADMIN)).toMatchObject({
+            decision: "cancelled",
+            decision_reason_code: "cancelled_by_admin",
+          })
+          expect(
+            await service.authorize({
+              ...r,
+              idempotency_key: key(),
+              approval_id: a1,
+            })
+          ).toMatchObject({ reasons: ["approval_cancelled"] })
+
+          const r2 = { ...r, resource: { type: "supplier_order", id: "so_w2" } }
+          const a2 = (
+            (await service.authorize({ ...r2, idempotency_key: key() })) as any
+          ).approval_request_id
+          await service.decideActionApproval(
+            a2,
+            { decision: "approved", reason_code: "within_policy" },
+            ADMIN
+          )
+          await service.authorize({
+            ...r2,
+            idempotency_key: key(),
+            approval_id: a2,
+          })
+          expect(
+            await failure(service.cancelApproval(a2, ADMIN))
+          ).toMatchObject({
+            code: "approval_already_decided",
+          })
+        })
+
+        it("L8: a malformed actor id is a deny, not an error", async () => {
+          env("production")
+          await service.setAutonomy(
+            {
+              action: "supplier_order.cancel",
+              level: 3,
+              decision_ref: "D-053",
+            },
+            ADMIN
+          )
+          expect(
+            await service.authorize(
+              req({
+                action: "supplier_order.cancel",
+                actor: { type: "system", id: "has space" },
+              })
+            )
+          ).toMatchObject({ decision: "deny", reasons: ["invalid_request"] })
+        })
+
+        it("L11: a new real account above 0 needs an owner decision_ref", async () => {
+          const input = {
+            category: "advertising" as const,
+            period: "month" as const,
+            period_start: "2026-01-01T00:00:00.000Z",
+            currency: "eur",
+            limit_minor: 10,
+          }
+          expect(
+            await failure(service.setBudgetLimit(input, ADMIN))
+          ).toMatchObject({ code: "decision_ref_required", status: 400 })
+          expect(
+            (await service.setBudgetLimit({ ...input, limit_minor: 0 }, ADMIN))
+              .limit_minor
+          ).toBe(0)
+          // existing account: a later version needs no new decision
+          expect(
+            (await service.setBudgetLimit(input, ADMIN)).limit_version
+          ).toBe(2)
+          // a later account superseding it needs one again, and is logged
+          expect(
+            (
+              await service.setBudgetLimit(
+                {
+                  ...input,
+                  period_start: "2026-06-01T00:00:00.000Z",
+                  decision_ref: "D-054",
+                },
+                ADMIN
+              )
+            ).limit_minor
+          ).toBe(10)
+          expect(
+            (
+              await service.setBudgetLimit(
+                { ...input, mode: "simulation", limit_minor: 50 },
+                ADMIN
+              )
+            ).limit_minor
+          ).toBe(50)
         })
       })
 

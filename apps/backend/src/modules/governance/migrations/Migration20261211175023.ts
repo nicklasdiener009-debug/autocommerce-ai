@@ -1,6 +1,6 @@
 import { Migration } from "@medusajs/framework/mikro-orm/migrations"
 
-export class Migration20261211164745 extends Migration {
+export class Migration20261211175023 extends Migration {
   override async up(): Promise<void> {
     this.addSql(
       `alter table if exists "budget_reservation" drop constraint if exists "budget_reservation_account_id_idempotency_key_unique";`
@@ -15,7 +15,7 @@ export class Migration20261211164745 extends Migration {
       `alter table if exists "authorization_decision" drop constraint if exists "authorization_decision_idempotency_key_unique";`
     )
     this.addSql(
-      `create table if not exists "action_approval" ("id" text not null, "action" text not null, "effect_mode" text check ("effect_mode" in ('live', 'simulation')) not null, "actor_type" text check ("actor_type" in ('admin', 'system', 'agent')) not null, "actor_id" text not null, "store_id" text null, "resource_type" text not null, "resource_id" text not null, "params_hash" text not null, "amount_minor" numeric null, "currency" text null, "reason_code" text not null, "evidence" jsonb not null, "expires_at" timestamptz not null, "decision" text check ("decision" in ('pending', 'approved', 'rejected', 'revision_requested', 'cancelled', 'expired')) not null, "decided_by" text null, "decided_at" timestamptz null, "decision_reason_code" text null, "consumed_at" timestamptz null, "consumed_by_key" text null, "raw_amount_minor" jsonb null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "action_approval_pkey" primary key ("id"));`
+      `create table if not exists "action_approval" ("id" text not null, "action" text not null, "effect_mode" text check ("effect_mode" in ('live', 'simulation')) not null, "actor_type" text check ("actor_type" in ('admin', 'system', 'agent')) not null, "actor_id" text not null, "store_id" text null, "resource_type" text not null, "resource_id" text not null, "params_hash" text not null, "params_view" jsonb not null, "amount_minor" numeric null, "currency" text null, "reason_code" text not null, "evidence" jsonb not null, "expires_at" timestamptz not null, "decision" text check ("decision" in ('pending', 'approved', 'rejected', 'revision_requested', 'cancelled', 'expired')) not null, "decided_by" text null, "decided_at" timestamptz null, "decision_reason_code" text null, "consumed_at" timestamptz null, "consumed_by_key" text null, "raw_amount_minor" jsonb null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "action_approval_pkey" primary key ("id"));`
     )
     this.addSql(
       `CREATE INDEX IF NOT EXISTS "IDX_action_approval_deleted_at" ON "action_approval" ("deleted_at") WHERE deleted_at IS NULL;`
@@ -77,7 +77,7 @@ export class Migration20261211164745 extends Migration {
     )
 
     this.addSql(
-      `create table if not exists "budget_reservation" ("id" text not null, "account_id" text not null, "idempotency_key" text not null, "amount_minor" numeric not null, "currency" text not null, "state" text check ("state" in ('reserved', 'committed', 'confirmed', 'released', 'uncertain')) not null, "action" text not null, "store_id" text null, "raw_amount_minor" jsonb not null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "budget_reservation_pkey" primary key ("id"));`
+      `create table if not exists "budget_reservation" ("id" text not null, "account_id" text not null, "idempotency_key" text not null, "amount_minor" numeric not null, "currency" text not null, "state" text check ("state" in ('reserved', 'committed', 'confirmed', 'released', 'uncertain')) not null, "action" text not null, "store_id" text null, "overrun_at" timestamptz null, "raw_amount_minor" jsonb not null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "budget_reservation_pkey" primary key ("id"));`
     )
     this.addSql(
       `CREATE INDEX IF NOT EXISTS "IDX_budget_reservation_deleted_at" ON "budget_reservation" ("deleted_at") WHERE deleted_at IS NULL;`
