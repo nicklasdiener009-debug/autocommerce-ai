@@ -396,6 +396,30 @@ class OrderOpsModuleService extends MedusaService({
     return toOps(row)
   }
 
+  /** Per-status counts of the store's operations rows (store-scoped; statuses with no rows are 0). */
+  @InjectManager()
+  async statusSummary(
+    store_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ total: number; by_status: Record<OrderOpsStatus, number> }> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "status", count(*)::int as count from "order_ops" where "deleted_at" is null and "store_id" = ? group by "status"`,
+      [id(store_id, "store_id")]
+    )
+    const by_status = Object.fromEntries(
+      ORDER_OPS_STATUSES.map((s) => [s, 0])
+    ) as Record<OrderOpsStatus, number>
+    let total = 0
+    for (const r of rows) {
+      if (r.status in by_status) {
+        by_status[r.status as OrderOpsStatus] = Number(r.count)
+        total += Number(r.count)
+      }
+    }
+    return { total, by_status }
+  }
+
   @InjectManager()
   async list(
     filter: { store_id: string; status?: OrderOpsStatus },
