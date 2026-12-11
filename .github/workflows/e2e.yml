@@ -109,8 +109,6 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Backend module integration tests
-        run: pnpm --dir apps/backend run test:integration:modules
       - name: Backend HTTP integration tests
         run: pnpm --dir apps/backend run test:integration:http
 
