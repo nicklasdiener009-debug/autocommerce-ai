@@ -365,6 +365,8 @@ export function evaluate(input: EvaluationInput): Evaluation {
   // 5
   if (stale(entry, r, input.now)) return deny(["stale_data"])
   // 6
+  if (input.environment === "misconfigured")
+    return deny(["environment_misconfigured"])
   const setting = effectiveSetting(input.settings, r)
   const settingId = setting?.id ?? null
   let level: AutonomyLevel

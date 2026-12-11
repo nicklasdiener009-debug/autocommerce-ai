@@ -112,12 +112,22 @@ describe("resolveGovernance and environment", () => {
     }
     expect(resolveGovernance({ resolve: () => port })).toBe(port)
   })
-  it("reads AC_ENVIRONMENT, unknown values are production", () => {
+  it("reads AC_ENVIRONMENT, unknown values are misconfigured", () => {
     expect(acEnvironment({})).toBe("development")
+    expect(acEnvironment({ AC_ENVIRONMENT: "" })).toBe("development")
     expect(acEnvironment({ AC_ENVIRONMENT: "test" })).toBe("test")
     expect(acEnvironment({ AC_ENVIRONMENT: "staging" })).toBe("staging")
     expect(acEnvironment({ AC_ENVIRONMENT: "production" })).toBe("production")
-    expect(acEnvironment({ AC_ENVIRONMENT: "prod" })).toBe("production")
+    for (const v of ["prod", "Staging", "production ", "PRODUCTION"]) {
+      expect(acEnvironment({ AC_ENVIRONMENT: v })).toBe("misconfigured")
+    }
+  })
+  it("treats a missing AC_ENVIRONMENT on a production node as misconfigured", () => {
+    expect(acEnvironment({ NODE_ENV: "production" })).toBe("misconfigured")
+    expect(
+      acEnvironment({ NODE_ENV: "production", AC_ENVIRONMENT: "staging" })
+    ).toBe("staging")
+    expect(acEnvironment({ NODE_ENV: "test" })).toBe("development")
   })
 })
 
