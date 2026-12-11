@@ -109,6 +109,8 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Backend module integration tests
+        run: pnpm --dir apps/backend run test:integration:modules
       - name: Backend HTTP integration tests
         run: pnpm --dir apps/backend run test:integration:http
 
@@ -152,6 +154,9 @@ jobs:
       E2E_STOREFRONT_URL: http://localhost:8000
       E2E_ADMIN_EMAIL: ci-admin@example.test
       E2E_STRIPE: "1"
+      # A listed host that is never fetched: the image test reads the markup only.
+      CATALOGUE_IMAGE_HOSTS: img.example.test
+      E2E_IMAGE_HOST: img.example.test
     steps:
       - name: Record job start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
