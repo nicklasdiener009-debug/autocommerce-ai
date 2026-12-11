@@ -9,7 +9,7 @@ import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
 import { loadCart, type CartPageData } from "@/lib/cart-page"
 import { BackendUnavailableError } from "@/lib/medusa/client"
-import { formatMoney } from "@/lib/money"
+import { formatMoney, shownCents } from "@/lib/money"
 import { pageLocale } from "@/lib/page-locale"
 import styles from "./checkout.module.css"
 
@@ -50,7 +50,14 @@ async function Checkout({ locale }: { locale: Locale }) {
   const cart = data.cart
   return (
     <div className={styles.layout}>
-      <CheckoutForm locale={locale} text={dict.checkout} />
+      <CheckoutForm
+        locale={locale}
+        text={dict.checkout}
+        shownTotalCents={shownCents(
+          cart.total?.amount,
+          cart.total?.currencyCode
+        )}
+      />
       <aside
         className={styles.summary}
         aria-labelledby="checkout-summary-heading"

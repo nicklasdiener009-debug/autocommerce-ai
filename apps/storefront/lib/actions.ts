@@ -8,6 +8,7 @@ import { parseQuantity } from "./cart"
 import { isUnchangedOverLimitQuantity } from "./cart-quantity"
 import { readId } from "./ids"
 import {
+  SHOWN_TOTAL_FIELD,
   emptyCheckoutState,
   isStripeCheckoutUrl,
   mapBackendError,
@@ -25,6 +26,7 @@ import {
   orderCookieOptions,
 } from "./cookies"
 import { BackendUnavailableError } from "./medusa/client"
+import { shownCents } from "./money"
 import {
   addLineItem,
   addShippingMethod,
@@ -164,6 +166,8 @@ export async function startCheckoutAction(
     return { values, fieldErrors, formError: null }
   }
   const fail = (code: string | null): CheckoutFormState => {
+    // Show the new total, so the next submit confirms it.
+    if (code === "price_changed") refresh()
     const mapped = mapBackendError(code)
     return {
       values,
@@ -200,6 +204,15 @@ export async function startCheckoutAction(
     if (options.length === 0) return fail("no_shipping_method")
     const method = await addShippingMethod(cartId, options[0].id)
     if (!method.ok) return fail("no_shipping_method")
+
+    // Storing the address or shipping can change the total. The customer must
+    // have seen the current one; the form value is used for nothing else.
+    const updated = method.data?.cart
+    const total = shownCents(updated?.total, updated?.currency_code)
+    if (total === null) return fail(null)
+    if (formData.get(SHOWN_TOTAL_FIELD) !== String(total)) {
+      return fail("price_changed")
+    }
 
     const started = await startCheckout(cartId)
     if (!started.ok || !started.data) return fail(started.code)

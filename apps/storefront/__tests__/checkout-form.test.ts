@@ -85,6 +85,7 @@ describe("backend error codes", () => {
       "item_unavailable",
       "no_shipping_method",
       "payment_pending",
+      "price_changed",
       "rate_limited",
     ]) {
       const { formError } = mapBackendError(code)
