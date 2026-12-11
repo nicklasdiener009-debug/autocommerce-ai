@@ -13,7 +13,7 @@ import {
 import { CAMPAIGN_STATES } from "../../../../lib/marketing-channels/states"
 import { MARKETING_OPS_MODULE, MarketingOpsError } from "../../../../modules/marketing-ops"
 import type MarketingOpsModuleService from "../../../../modules/marketing-ops/service"
-import { MAX_DAILY_MINOR } from "../../../../modules/marketing-ops/rules"
+import { MAX_DAILY_MINOR, MAX_INT4 } from "../../../../modules/marketing-ops/rules"
 import type { Actor } from "../../../../modules/marketing-ops/rules"
 import type { FlowCtx } from "../../../../workflows/marketing-ops/flows"
 import { resolveClock } from "../../../../workflows/marketing-ops/sources"
@@ -209,7 +209,7 @@ export const adminReconcileBody = z.strictObject({
 })
 export const claimBody = z.strictObject({
   order_id: id,
-  value_minor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  value_minor: z.number().int().min(0).max(MAX_INT4),
 })
 export const experimentBody = z.strictObject({
   hypothesis_code: z.string().regex(/^[a-z][a-z0-9_]{2,63}$/),

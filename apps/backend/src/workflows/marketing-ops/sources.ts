@@ -51,6 +51,8 @@ export type MockMail = {
   subject_key: string
   template: "double_opt_in" | "campaign"
   campaign_id?: string
+  /** The double opt-in token travels only in the mail, never back to the caller (SEC-W2-02). */
+  confirmation_token?: string
   kind: "mock"
 }
 export interface MarketingMailer {

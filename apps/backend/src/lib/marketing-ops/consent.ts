@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto"
+import { createHash, createHmac } from "node:crypto"
+import { acEnvironment } from "../ops/governance-port"
 import {
   CONSENT_SOURCES,
   NOT_CONSENT_SOURCES,
@@ -35,7 +36,8 @@ export class ConsentRuleError extends Error {
       | "invalid_source"
       | "invalid_token"
       | "token_expired"
-      | "not_pending",
+      | "not_pending"
+      | "hash_key_missing",
     message?: string
   ) {
     super(message ?? code)
@@ -52,13 +54,46 @@ export function normaliseAddress(address: string): string {
   return a
 }
 
+/** Server secret for subject keys (SEC-W2-04); required outside development and test. */
+export const CONSENT_HASH_KEY_ENV = "MARKETING_CONSENT_HASH_KEY"
+/** Minimum length of a configured key. */
+export const CONSENT_HASH_KEY_MIN_LENGTH = 32
+/** Fixed key used only in development and test when none is configured. */
+export const DEV_CONSENT_HASH_KEY = "marketing-consent-dev-and-test-only-key"
+
 /**
- * Store-scoped pseudonymous subject key: the same address in two stores gives
- * two unrelated keys, so stores cannot be linked through consent records.
+ * The HMAC key for subject keys, or null when none may be used: a configured
+ * key must be at least 32 characters; without one, only development and test
+ * (AC_ENVIRONMENT, and NODE_ENV not production) fall back to a fixed key.
  */
-export function subjectKey(store_id: string, address: string): string {
+export function consentHashKey(
+  env: Record<string, string | undefined> = process.env
+): string | null {
+  const configured = env[CONSENT_HASH_KEY_ENV]
+  if (configured !== undefined && configured !== "") {
+    return configured.length >= CONSENT_HASH_KEY_MIN_LENGTH ? configured : null
+  }
+  const name = acEnvironment(env)
+  if ((name === "development" || name === "test") && env.NODE_ENV !== "production") {
+    return DEV_CONSENT_HASH_KEY
+  }
+  return null
+}
+
+/**
+ * Store-scoped pseudonymous subject key: HMAC-SHA256 under a server secret of
+ * the store id and the normalised address. Without the secret a list of
+ * addresses cannot be matched to keys, and the same address in two stores
+ * gives two unrelated keys.
+ */
+export function subjectKey(
+  store_id: string,
+  address: string,
+  hash_key: string
+): string {
+  if (!hash_key) throw new ConsentRuleError("hash_key_missing", "no subject hash key")
   const a = normaliseAddress(address)
-  return `msub_${createHash("sha256").update(`${store_id}\n${a}`).digest("hex")}`
+  return `msub_${createHmac("sha256", hash_key).update(`${store_id}\n${a}`).digest("hex")}`
 }
 
 export const SUBJECT_KEY = /^msub_[0-9a-f]{64}$/

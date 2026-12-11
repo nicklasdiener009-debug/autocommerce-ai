@@ -28,7 +28,7 @@ import type {
   ConsentStatus,
   SuppressionReason,
 } from "../../lib/marketing-ops/types"
-import { conflict, forbiddenWrite, invalid, notFound, MarketingOpsError } from "./errors"
+import { conflict, forbiddenWrite, invalid, notFound, selfApproval, MarketingOpsError } from "./errors"
 import Campaign from "./models/campaign"
 import CampaignEvent from "./models/campaign-event"
 import Creative from "./models/creative"
@@ -497,6 +497,11 @@ class MarketingOpsModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<PlanRow> {
     const sql = sharedContext.transactionManager as unknown as Sql
+    if (decision === "approved") {
+      // Four-eyes (SEC-W2-07): the author never approves their own plan.
+      const current = await this.getPlan(store_id, plan_id, sharedContext)
+      if (current.created_by === `admin:${requireId(user_id, "user_id")}`) throw selfApproval()
+    }
     const from = decision === "approved" ? ["draft"] : ["draft", "approved"]
     const rows = await sql.execute(
       `update "marketing_plan" set "status" = ?, "approved_by" = case when ? = 'approved' then ? else "approved_by" end,
@@ -609,6 +614,13 @@ class MarketingOpsModuleService extends MedusaService({
   ): Promise<CreativeRow> {
     const from = decision === "approved" ? ["checked"] : ["draft", "checked"]
     const sql = sharedContext.transactionManager as unknown as Sql
+    if (decision === "approved") {
+      // Four-eyes (SEC-W2-07): whoever drafted a creative never approves it.
+      const current = await this.getCreative(store_id, creative_id, sharedContext)
+      if (current.drafted_by_type === "admin" && current.drafted_by_id === requireId(user_id, "user_id")) {
+        throw selfApproval()
+      }
+    }
     const rows = await sql.execute(
       `update "marketing_creative" set "status" = ?, "decided_by" = ?, "decided_at" = now(), "updated_at" = now()
        where "id" = ? and "store_id" = ? and "deleted_at" is null and "status" in (${from.map(() => "?").join(", ")}) returning *`,
@@ -907,6 +919,12 @@ class MarketingOpsModuleService extends MedusaService({
    * Applies one consent step (request, confirm, withdraw) for one subject,
    * serialised per subject with an advisory lock. Rule errors (invalid
    * token, not pending, expired) answer 400 and write nothing.
+   *
+   * `simulated` (SEC-W2-02) marks request and confirm rows made while the
+   * confirmation mail is mock only: a live step ignores simulated rows, and
+   * live reads (`consentStatuses` without `include_simulated`) never count
+   * them. A withdrawal is always real: it reads every row and is stored with
+   * `simulated = false`, so a live send honours it.
    */
   @InjectTransactionManager()
   async consentStep(
@@ -916,6 +934,7 @@ class MarketingOpsModuleService extends MedusaService({
     step: ConsentStep,
     actor: Actor,
     evidence_ref: string | null = null,
+    simulated = true,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ status: ConsentStatus; written: boolean }> {
     const store = requireId(store_id, "store_id")
@@ -925,8 +944,9 @@ class MarketingOpsModuleService extends MedusaService({
     if (evidence_ref !== null && (typeof evidence_ref !== "string" || !/^[A-Za-z0-9_:.-]{1,200}$/.test(evidence_ref))) {
       throw invalid("evidence_ref is invalid")
     }
+    if (typeof simulated !== "boolean") throw invalid("simulated is invalid")
     const sql = sharedContext.transactionManager as unknown as Sql
-    return this.consentStep_(sql, store, subject, p, step, a, evidence_ref)
+    return this.consentStep_(sql, store, subject, p, step, a, evidence_ref, simulated)
   }
 
   private async consentStep_(
@@ -936,14 +956,17 @@ class MarketingOpsModuleService extends MedusaService({
     purpose: ConsentPurpose,
     step: ConsentStep,
     actor: Actor,
-    evidence_ref: string | null
+    evidence_ref: string | null,
+    simulated: boolean
   ): Promise<{ status: ConsentStatus; written: boolean }> {
+    const real = step.kind === "withdraw" || !simulated
     await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
       `marketing_consent:${store}:${subject}:${purpose}`,
     ])
     const rows = await sql.execute(
       `select "status", "source", "token_hash", "recorded_at" from "marketing_consent"
        where "store_id" = ? and "subject_key" = ? and "purpose" = ? and "deleted_at" is null
+       ${step.kind !== "withdraw" && !simulated ? `and "simulated" = false` : ""}
        order by "recorded_at" desc, "id" desc limit 1`,
       [store, subject, purpose]
     )
@@ -972,8 +995,8 @@ class MarketingOpsModuleService extends MedusaService({
         ? new Date(current.recorded_at.getTime() + 1)
         : now
     await sql.execute(
-      `insert into "marketing_consent" ("id", "store_id", "subject_key", "purpose", "status", "source", "token_hash", "evidence_ref", "recorded_by", "recorded_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `insert into "marketing_consent" ("id", "store_id", "subject_key", "purpose", "status", "source", "token_hash", "evidence_ref", "recorded_by", "recorded_at", "simulated")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         generateEntityId(undefined, "mcons"),
         store,
@@ -985,17 +1008,23 @@ class MarketingOpsModuleService extends MedusaService({
         evidence_ref,
         `${actor.type}:${actor.id}`,
         at,
+        !real,
       ]
     )
     return { status: next.status, written: true }
   }
 
-  /** The current consent status per subject (absent = no record). */
+  /**
+   * The current consent status per subject (absent = no record). Simulated
+   * rows count only with `include_simulated` (mock mail); a live send passes
+   * false and sees real rows only.
+   */
   @InjectManager()
   async consentStatuses(
     store_id: string,
     subject_keys: string[],
     purpose: ConsentPurpose,
+    include_simulated = false,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<Map<string, ConsentStatus>> {
     const store = requireId(store_id, "store_id")
@@ -1007,7 +1036,8 @@ class MarketingOpsModuleService extends MedusaService({
       const chunk = keys.slice(i, i + LIST_CHUNK)
       const rows = await sql.execute(
         `select distinct on ("subject_key") "subject_key", "status" from "marketing_consent"
-         where "store_id" = ? and "purpose" = ? and "deleted_at" is null and "subject_key" in (${chunk.map(() => "?").join(", ")})
+         where "store_id" = ? and "purpose" = ? and "deleted_at" is null ${include_simulated === true ? "" : `and "simulated" = false`}
+         and "subject_key" in (${chunk.map(() => "?").join(", ")})
          order by "subject_key", "recorded_at" desc, "id" desc`,
         [store, p, ...chunk]
       )
@@ -1068,7 +1098,7 @@ class MarketingOpsModuleService extends MedusaService({
     }
     const sql = sharedContext.transactionManager as unknown as Sql
     const s = await this.suppress_(sql, store, subject, source === "unsubscribe_link" ? "unsubscribed" : "admin", a)
-    const c = await this.consentStep_(sql, store, subject, "marketing_email", { kind: "withdraw", source }, a, null)
+    const c = await this.consentStep_(sql, store, subject, "marketing_email", { kind: "withdraw", source }, a, null, false)
     return { suppressed: s.created, status: c.status }
   }
 

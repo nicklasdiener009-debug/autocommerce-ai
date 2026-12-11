@@ -38,6 +38,7 @@ import {
   ConsentRuleError,
   checkConsentSource,
   planAudience,
+  consentHashKey,
   subjectKey,
   tokenHash,
 } from "../../lib/marketing-ops/consent"
@@ -68,6 +69,7 @@ import {
   MARKETING_OPS_MODULE,
   MarketingOpsError,
 } from "../../modules/marketing-ops"
+import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
 import type { Actor } from "../../modules/marketing-ops/rules"
@@ -203,6 +205,7 @@ function authorizeRequest(
     from: string
     to: string
     approval_id?: string
+    data_observed_at: string
   }
 ): AuthorizeRequest {
   return {
@@ -228,7 +231,22 @@ function authorizeRequest(
     risk: "high",
     ...(input.approval_id ? { approval_id: input.approval_id } : {}),
     idempotency_key: input.key,
+    data_observed_at: input.data_observed_at,
   }
+}
+
+/**
+ * The time the economics behind a campaign were observed (contract 12,
+ * `data_observed_at`): when the validation run of its plan finished, else
+ * when the plan was created from it.
+ */
+async function observedAt(ctx: FlowCtx, c: CampaignRow): Promise<string> {
+  const plan = await ops(ctx.container).getPlan(ctx.store_id, c.plan_id)
+  const at = plan.economics?.data_observed_at
+  if (typeof at === "string" && !Number.isNaN(Date.parse(at))) {
+    return new Date(at).toISOString()
+  }
+  return plan.created_at.toISOString()
 }
 
 // ----- plans ----------------------------------------------------------------------------
@@ -443,10 +461,12 @@ export async function setAudienceFlow(
 
 async function audiencePlan(ctx: FlowCtx, keys: string[]) {
   const svc = ops(ctx.container)
+  // Simulated consent counts only while mail is mock (SEC-W2-02).
   const consents = await svc.consentStatuses(
     ctx.store_id,
     keys,
-    "marketing_email"
+    "marketing_email",
+    resolveMailer(ctx.container).kind === "mock"
   )
   const suppressed = await svc.suppressedKeys(ctx.store_id, keys)
   return planAudience(
@@ -542,6 +562,7 @@ export async function activateFlow(
     }
   }
 
+  const observed = await observedAt(ctx, c)
   // Claim the attempt before anything leaves (crash-safe: an in-flight attempt is never resent).
   const attempts: SubmissionAttempt[] = [
     ...c.attempts,
@@ -571,6 +592,7 @@ export async function activateFlow(
     from,
     to: c.end_day,
     approval_id: opts.approval_id,
+    data_observed_at: observed,
   })
   const governance = resolveGovernance(ctx.container)
   const authorization = await governance.authorize(request)
@@ -881,6 +903,7 @@ async function governedCall(
   if (from > c.end_day)
     throw fail("campaign_window_passed", 409, "the campaign window has ended")
   const adapter = adapterFor(ctx, c)
+  const observed = await observedAt(ctx, c)
   const seq = c.governance_seq + 1
   const key = `${c.provider_key}:attempt:${seq}`
   // Reserve the key number first, so two concurrent calls cannot share it.
@@ -902,6 +925,7 @@ async function governedCall(
     from,
     to: c.end_day,
     approval_id,
+    data_observed_at: observed,
   })
   const governance = resolveGovernance(ctx.container)
   const authorization = await governance.authorize(request)
@@ -1461,11 +1485,18 @@ const ruleError = (e: unknown) => {
   return e
 }
 
+/** The subject-key secret; 503 hash_key_missing when it may not fall back (SEC-W2-04). */
+function hashKey(): string {
+  const key = consentHashKey()
+  if (!key) throw hashKeyMissing()
+  return key
+}
+
 /**
  * Signup with double opt-in. The address is turned into the store's subject
- * key at once and never stored. The confirmation mail is mock only, so the
- * token is returned to the caller labelled SIMULATED (it would be in the
- * mail); a live mailer would never return it.
+ * key at once and never stored. The token travels only in the confirmation
+ * mail (mock outbox), never back to the caller, and rows made under mock mail
+ * are `simulated` (SEC-W2-02).
  */
 export async function signupFlow(
   ctx: FlowCtx,
@@ -1476,36 +1507,35 @@ export async function signupFlow(
     checkConsentSource(input.source)
     if (input.source !== "signup_form")
       throw new ConsentRuleError("invalid_source")
-    key = subjectKey(ctx.store_id, input.address)
+    key = subjectKey(ctx.store_id, input.address, hashKey())
   } catch (e) {
     throw ruleError(e)
   }
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
+  const mailer = resolveMailer(ctx.container)
   const step = await svc.consentStep(
     ctx.store_id,
     key,
     "marketing_email",
     { kind: "request", token_hash: tokenHash(token) },
     ctx.actor,
-    input.evidence_ref
+    input.evidence_ref,
+    mailer.kind === "mock"
   )
-  const mailer = resolveMailer(ctx.container)
   if (step.written) {
     await mailer.send({
       store_id: ctx.store_id,
       subject_key: key,
       template: "double_opt_in",
+      confirmation_token: token,
       kind: "mock",
     })
   }
   return {
     subject_key: key,
     status: step.status,
-    simulated: true as const,
-    ...(step.written && mailer.kind === "mock"
-      ? { simulated_confirmation_token: token }
-      : {}),
+    simulated: mailer.kind === "mock",
   }
 }
 
@@ -1518,7 +1548,9 @@ export async function confirmFlow(
     input.subject_key,
     "marketing_email",
     { kind: "confirm", token: input.token },
-    ctx.actor
+    ctx.actor,
+    null,
+    resolveMailer(ctx.container).kind === "mock"
   )
 }
 
@@ -1533,7 +1565,7 @@ export async function unsubscribeFlow(
   let key = input.subject_key
   if (!key) {
     try {
-      key = subjectKey(ctx.store_id, input.address ?? "")
+      key = subjectKey(ctx.store_id, input.address ?? "", hashKey())
     } catch (e) {
       throw ruleError(e)
     }
@@ -1556,7 +1588,7 @@ export async function suppressFlow(
   let key = input.subject_key
   if (!key) {
     try {
-      key = subjectKey(ctx.store_id, input.address ?? "")
+      key = subjectKey(ctx.store_id, input.address ?? "", hashKey())
     } catch (e) {
       throw ruleError(e)
     }

@@ -6,7 +6,7 @@
 export class MarketingOpsError extends Error {
   constructor(
     readonly code: string,
-    readonly status: 400 | 403 | 404 | 409,
+    readonly status: 400 | 403 | 404 | 409 | 503,
     message: string
   ) {
     super(message)
@@ -25,4 +25,18 @@ export const forbiddenWrite = () =>
     "write_forbidden",
     403,
     "marketing rows are written only through the marketing_ops service"
+  )
+
+export const selfApproval = () =>
+  new MarketingOpsError(
+    "self_approval_forbidden",
+    403,
+    "the author cannot approve their own work"
+  )
+
+export const hashKeyMissing = () =>
+  new MarketingOpsError(
+    "hash_key_missing",
+    503,
+    "MARKETING_CONSENT_HASH_KEY is not configured"
   )

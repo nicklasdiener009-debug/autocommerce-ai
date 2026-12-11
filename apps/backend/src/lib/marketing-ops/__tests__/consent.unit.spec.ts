@@ -1,6 +1,8 @@
 import {
   ConsentRuleError,
+  DEV_CONSENT_HASH_KEY,
   DOUBLE_OPT_IN_TTL_MS,
+  consentHashKey,
   checkConsentSource,
   currentConsent,
   nextConsent,
@@ -14,6 +16,7 @@ import {
 } from "../consent"
 
 const now = new Date("2026-12-11T12:00:00.000Z")
+const K = "k".repeat(32)
 const rec = (over: Partial<ConsentRecord> = {}): ConsentRecord => ({
   status: "pending",
   source: "signup_form",
@@ -41,14 +44,35 @@ describe("consent rules", () => {
 
   it("normalises addresses into store-scoped keys without keeping the address", () => {
     expect(normaliseAddress("  Person@Example.TEST ")).toBe("person@example.test")
-    const a = subjectKey("sc_a", "Person@Example.test")
+    const a = subjectKey("sc_a", "Person@Example.test", K)
     expect(a).toMatch(SUBJECT_KEY)
-    expect(a).toBe(subjectKey("sc_a", "person@example.test "))
-    expect(a).not.toBe(subjectKey("sc_b", "person@example.test"))
+    expect(a).toBe(subjectKey("sc_a", "person@example.test ", K))
+    expect(a).not.toBe(subjectKey("sc_b", "person@example.test", K))
     expect(a).not.toContain("person")
     expect(code(() => normaliseAddress("not an address"))).toBe("invalid_address")
     expect(code(() => normaliseAddress(42 as never))).toBe("invalid_address")
     expect(code(() => normaliseAddress(`${"a".repeat(310)}@example.test`))).toBe("invalid_address")
+  })
+
+  it("keys subjects with an HMAC under a server secret (SEC-W2-04)", () => {
+    const { createHash } = require("node:crypto")
+    const a = subjectKey("sc_a", "person@example.test", K)
+    // Not the unkeyed SHA-256 of the input, and a different secret gives a different key.
+    expect(a).not.toBe(`msub_${createHash("sha256").update("sc_a\nperson@example.test").digest("hex")}`)
+    expect(a).not.toBe(subjectKey("sc_a", "person@example.test", "x".repeat(32)))
+    expect(code(() => subjectKey("sc_a", "person@example.test", ""))).toBe("hash_key_missing")
+  })
+
+  it("requires a configured hash key outside development and test", () => {
+    expect(consentHashKey({ MARKETING_CONSENT_HASH_KEY: K, AC_ENVIRONMENT: "production" })).toBe(K)
+    expect(consentHashKey({ MARKETING_CONSENT_HASH_KEY: "short", AC_ENVIRONMENT: "development" })).toBeNull()
+    expect(consentHashKey({ AC_ENVIRONMENT: "production" })).toBeNull()
+    expect(consentHashKey({ AC_ENVIRONMENT: "staging" })).toBeNull()
+    expect(consentHashKey({ AC_ENVIRONMENT: "unknown" })).toBeNull()
+    expect(consentHashKey({ AC_ENVIRONMENT: "test", NODE_ENV: "production" })).toBeNull()
+    expect(consentHashKey({ AC_ENVIRONMENT: "test", MARKETING_CONSENT_HASH_KEY: "" })).toBe(DEV_CONSENT_HASH_KEY)
+    expect(consentHashKey({})).toBe(DEV_CONSENT_HASH_KEY)
+    expect([null, DEV_CONSENT_HASH_KEY]).toContain(consentHashKey())
   })
 
   it("double opt-in: request, confirm with the token, never with another", () => {

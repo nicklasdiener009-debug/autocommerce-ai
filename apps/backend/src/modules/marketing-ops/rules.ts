@@ -19,6 +19,8 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const currency = z.string().regex(/^[a-z]{3}$/)
 /** Daily budgets up to 10,000,000.00 in minor units (integer column). */
 export const MAX_DAILY_MINOR = 1_000_000_000
+/** Largest value of a Postgres `integer` column (amount columns of this module are int4). */
+export const MAX_INT4 = 2_147_483_647
 const minor = z.number().int().min(0).max(MAX_DAILY_MINOR)
 
 export const actorSchema = z.strictObject({
@@ -91,7 +93,7 @@ export const aggregateInput = z.strictObject({
   period_from: day,
   period_to: day,
   conversions: z.number().int().min(0).max(10_000_000),
-  value_minor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  value_minor: z.number().int().min(0).max(MAX_INT4),
   currency,
   kind: z.enum(["mock", "live"]),
   idempotency_key: key,
@@ -103,7 +105,7 @@ export const claimInput = z.strictObject({
   campaign_id: id,
   channel: z.string().min(1).max(32),
   order_id: id,
-  value_minor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  value_minor: z.number().int().min(0).max(MAX_INT4),
   currency,
   kind: z.enum(["mock", "live"]),
   observed_at: z.date(),

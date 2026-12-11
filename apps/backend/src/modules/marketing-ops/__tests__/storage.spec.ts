@@ -1,6 +1,9 @@
 import { MedusaService } from "@medusajs/framework/utils"
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
-import { subjectKey, tokenHash } from "../../../lib/marketing-ops/consent"
+import { subjectKey as hmacKey, tokenHash } from "../../../lib/marketing-ops/consent"
+import { Migration20261211225703 } from "../migrations/Migration20261211225703"
+
+const subjectKey = (store: string, address: string) => hmacKey(store, address, "k".repeat(32))
 import Campaign from "../models/campaign"
 import CampaignEvent from "../models/campaign-event"
 import Creative from "../models/creative"
@@ -35,14 +38,14 @@ const failure = async (p: Promise<unknown>) => {
 
 const A = "sc_store_a"
 const B = "sc_store_b"
-const admin = { type: "admin" as const, id: "user_1" }
+const admin = { type: "admin" as const, id: "author_1" }
 const system = { type: "system" as const, id: "test" }
 
 moduleIntegrationTestRunner<MarketingOpsModuleService>({
   moduleName: "marketing_ops",
   resolve: "./src/modules/marketing-ops",
   moduleModels: Object.values(MODELS),
-  testSuite: ({ service }) => {
+  testSuite: ({ service, MikroOrmWrapper }) => {
     let seq = 0
     const plan = async (store = A, over: Record<string, unknown> = {}) =>
       (
@@ -144,7 +147,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
             admin
           )
           expect(again).toMatchObject({ created: false, plan: { id: p.id, product_id: "prod_1" } })
-          expect(p).toMatchObject({ status: "draft", kind: "simulation", created_by: "admin:user_1" })
+          expect(p).toMatchObject({ status: "draft", kind: "simulation", created_by: "admin:author_1" })
           expect(await failure(service.getPlan(B, p.id))).toMatchObject({ code: "plan_not_found", status: 404 })
           expect(await failure(service.decidePlan(B, p.id, "approved", "user_1"))).toMatchObject({ status: 404 })
           const other = await plan(B, { idempotency_key: "same" })
@@ -177,7 +180,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
         it("stores provenance; only a checked creative can be approved", async () => {
           const p = await plan()
           const bad = await creative(A, p.id, false)
-          expect(bad).toMatchObject({ status: "draft", drafted_by_type: "admin", drafted_by_id: "user_1", product_id: "prod_1" })
+          expect(bad).toMatchObject({ status: "draft", drafted_by_type: "admin", drafted_by_id: "author_1", product_id: "prod_1" })
           expect(await failure(service.decideCreative(A, bad.id, "approved", "user_1"))).toMatchObject({
             code: "claims_check_failed",
             status: 409,
@@ -314,7 +317,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
           expect(
             await service.consentStep(A, s, "marketing_email", { kind: "request", token_hash: tokenHash(token) }, system, "form_v1")
           ).toEqual({ status: "pending", written: true })
-          expect((await service.consentStatuses(A, [s], "marketing_email")).get(s)).toBe("pending")
+          expect((await service.consentStatuses(A, [s], "marketing_email", true)).get(s)).toBe("pending")
           expect(
             await failure(service.consentStep(A, s, "marketing_email", { kind: "confirm", token: "wrong" }, system))
           ).toMatchObject({ code: "invalid_token", status: 400 })
@@ -329,7 +332,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
           expect(
             await service.consentStep(A, s, "marketing_email", { kind: "request", token_hash: tokenHash("t2") }, system)
           ).toEqual({ status: "confirmed", written: false })
-          expect((await service.consentStatuses(B, [s], "marketing_email")).size).toBe(0)
+          expect((await service.consentStatuses(B, [s], "marketing_email", true)).size).toBe(0)
         })
 
         it("unsubscribe suppresses and withdraws in one step, idempotently", async () => {
@@ -352,7 +355,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
             )
           )
           expect(rs.every((r) => r.status === "pending")).toBe(true)
-          expect((await service.consentStatuses(A, [s], "marketing_email")).get(s)).toBe("pending")
+          expect((await service.consentStatuses(A, [s], "marketing_email", true)).get(s)).toBe("pending")
         })
 
         it("rejects malformed subject keys and evidence refs", async () => {
@@ -364,6 +367,74 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
               service.consentStep(A, subjectKey(A, "a@b.test"), "marketing_email", { kind: "withdraw", source: "admin_withdrawal" }, admin, "has space")
             )
           ).toMatchObject({ status: 400 })
+        })
+      })
+
+      describe("review fixes", () => {
+        it("refuses self-approval of plans and creatives (four-eyes)", async () => {
+          const p = await plan()
+          expect(await failure(service.decidePlan(A, p.id, "approved", "author_1"))).toMatchObject({
+            code: "self_approval_forbidden",
+            status: 403,
+          })
+          // The author may still retire their own draft.
+          const q = await plan()
+          expect((await service.decidePlan(A, q.id, "retired", "author_1")).status).toBe("retired")
+          await service.decidePlan(A, p.id, "approved", "user_1")
+          const c = await creative(A, p.id)
+          expect(await failure(service.decideCreative(A, c.id, "approved", "author_1"))).toMatchObject({
+            code: "self_approval_forbidden",
+            status: 403,
+          })
+          expect((await service.decideCreative(A, c.id, "approved", "user_1")).status).toBe("approved")
+          const d = await creative(A, p.id)
+          expect((await service.decideCreative(A, d.id, "rejected", "author_1")).status).toBe("rejected")
+        })
+
+        it("marks mock consent simulated; live reads and live steps ignore it, withdrawals are real", async () => {
+          const s = subjectKey(A, "sim@example.test")
+          await service.consentStep(A, s, "marketing_email", { kind: "request", token_hash: tokenHash("t") }, system, null, true)
+          await service.consentStep(A, s, "marketing_email", { kind: "confirm", token: "t" }, system, null, true)
+          expect((await service.consentStatuses(A, [s], "marketing_email", true)).get(s)).toBe("confirmed")
+          expect((await service.consentStatuses(A, [s], "marketing_email")).has(s)).toBe(false)
+          // A live signup does not see the simulated confirmation.
+          expect(
+            await service.consentStep(A, s, "marketing_email", { kind: "request", token_hash: tokenHash("live") }, system, null, false)
+          ).toEqual({ status: "pending", written: true })
+          expect((await service.consentStatuses(A, [s], "marketing_email")).get(s)).toBe("pending")
+          // A withdrawal reads every row and is never simulated.
+          await service.unsubscribe(A, s, "unsubscribe_link", system)
+          expect((await service.consentStatuses(A, [s], "marketing_email")).get(s)).toBe("withdrawn")
+          expect((await service.consentStatuses(A, [s], "marketing_email", true)).get(s)).toBe("withdrawn")
+          expect(
+            await failure(service.consentStep(A, s, "marketing_email", { kind: "withdraw", source: "admin_withdrawal" }, admin, null, "yes" as never))
+          ).toMatchObject({ status: 400 })
+        })
+
+        it("keeps consent and campaign events append-only at the database level", async () => {
+          const sql = (q: string, params: unknown[] = []) => MikroOrmWrapper.forkManager().execute(q, params)
+          const m = new Migration20261211225703({} as never, {} as never)
+          await m.up()
+          const queries = (m.getQueries() as unknown as string[]).filter((q) => /trigger|function/i.test(q))
+          for (const q of queries) await sql(q)
+          try {
+            const s = subjectKey(A, "trigger@example.test")
+            await service.consentStep(A, s, "marketing_email", { kind: "request", token_hash: tokenHash("x") }, system)
+            const c = await campaign()
+            for (const table of ["marketing_consent", "marketing_campaign_event"]) {
+              await expect(sql(`update "${table}" set "store_id" = ? where "store_id" = ?`, [B, A])).rejects.toThrow(/append_only/)
+              await expect(sql(`delete from "${table}" where "store_id" = ?`, [A])).rejects.toThrow(/append_only/)
+              await expect(sql(`truncate "${table}"`)).rejects.toThrow(/append_only/)
+            }
+            // Inserts still work.
+            await service.consentStep(A, s, "marketing_email", { kind: "withdraw", source: "admin_withdrawal" }, admin)
+            expect((await service.campaignHistory(A, c.id)).length).toBeGreaterThan(0)
+          } finally {
+            for (const table of ["marketing_consent", "marketing_campaign_event"]) {
+              await sql(`drop trigger if exists "${table}_append_only" on "${table}"`)
+              await sql(`drop trigger if exists "${table}_no_truncate" on "${table}"`)
+            }
+          }
         })
       })
 

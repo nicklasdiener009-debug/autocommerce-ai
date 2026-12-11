@@ -15,7 +15,10 @@ import { ChannelError } from "../../src/lib/marketing-channels/errors"
 import type { CampaignRef, DateRange, SpendReport } from "../../src/lib/marketing-channels/types"
 import type { ValidationFacts } from "../../src/lib/marketing-ops/plan"
 import type { VerifiedOrder } from "../../src/lib/marketing-ops/attribution"
-import { subjectKey } from "../../src/lib/marketing-ops/consent"
+import { consentHashKey, subjectKey as hmacKey } from "../../src/lib/marketing-ops/consent"
+
+const subjectKey = (store: string, address: string) => hmacKey(store, address, consentHashKey()!)
+import { MARKETING_OPS_MODULE } from "../../src/modules/marketing-ops"
 import marketingOpsSync from "../../src/jobs/marketing-ops-sync"
 import {
   MARKETING_ADAPTERS_KEY,
@@ -77,6 +80,7 @@ medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
     let container: MedusaContainer
     let admin: { headers: Record<string, string> }
+    let reviewer: { headers: Record<string, string> }
     let apiKey: { headers: Record<string, string> }
     let A = ""
     let B = ""
@@ -153,10 +157,10 @@ medusaIntegrationTestRunner({
       validation.set(link, passing(link, store))
       const plan = await post("/plans", { link_id: link, market: "nl", objective: "sales", channels: [channel], idempotency_key: k("plan") }, store)
       expect(plan.status).toBe(201)
-      expect((await post(`/plans/${plan.data.plan.id}/approve`, {}, store)).status).toBe(200)
+      expect((await post(`/plans/${plan.data.plan.id}/approve`, {}, store, reviewer)).status).toBe(200)
       const cr = await post("/creatives", { plan_id: plan.data.plan.id, channel, locale: "nl-NL", headline: "Linen tote", body: "Made of linen.", claims: [{ key: "material", value: "linen" }] }, store)
       expect(cr.data.creative.status).toBe("checked")
-      expect((await post(`/creatives/${cr.data.creative.id}/approve`, {}, store)).status).toBe(200)
+      expect((await post(`/creatives/${cr.data.creative.id}/approve`, {}, store, reviewer)).status).toBe(200)
       const camp = await post("/campaigns", {
         plan_id: plan.data.plan.id,
         channel,
@@ -195,6 +199,15 @@ medusaIntegrationTestRunner({
       A = a.id
       B = b.id
       adminId = user.id
+      const second = await container.resolve(Modules.USER).createUsers({ email: "marketing-reviewer@example.test" })
+      reviewer = {
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            { actor_id: second.id, actor_type: "user", auth_identity_id: "authid_reviewer", app_metadata: { user_id: second.id } },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      }
     })
 
     beforeEach(() => {
@@ -264,12 +277,16 @@ medusaIntegrationTestRunner({
         expect(bad.data.creative.check.findings.map((f: { code: string }) => f.code)).toEqual(
           expect.arrayContaining(["claim_unknown_fact", "review_or_rating_claim", "superlative_claim"])
         )
-        expect((await post(`/creatives/${bad.data.creative.id}/approve`)).data.code).toBe("claims_check_failed")
+        expect((await post(`/creatives/${bad.data.creative.id}/approve`, {}, A, reviewer)).data.code).toBe("claims_check_failed")
         expect((await post(`/creatives/${bad.data.creative.id}/reject`)).data.creative.status).toBe("rejected")
         const plain = await post("/creatives", { plan_id: plan.id, channel: "meta_ads", locale: "de-DE", headline: "Leinentasche", body: "Aus Leinen.", origin: "ai_suggested" })
         expect(plain.data.creative).toMatchObject({ status: "checked", origin: "ai_suggested" })
-        expect((await post(`/creatives/${plain.data.creative.id}/approve`, {}, B)).status).toBe(404)
-        expect((await post(`/creatives/${plain.data.creative.id}/approve`)).data.creative).toMatchObject({ status: "approved", decided_by: expect.any(String) })
+        expect((await post(`/creatives/${plain.data.creative.id}/approve`, {}, B, reviewer)).status).toBe(404)
+        // Four-eyes (SEC-W2-07): the author cannot approve their own creative or plan.
+        expect((await post(`/creatives/${plain.data.creative.id}/approve`)).data).toMatchObject({ code: "self_approval_forbidden" })
+        expect((await post(`/creatives/${plain.data.creative.id}/approve`)).status).toBe(403)
+        expect((await post(`/plans/${plan.id}/approve`)).data).toMatchObject({ code: "self_approval_forbidden" })
+        expect((await post(`/creatives/${plain.data.creative.id}/approve`, {}, A, reviewer)).data.creative).toMatchObject({ status: "approved", decided_by: expect.any(String) })
       })
     })
 
@@ -301,6 +318,8 @@ medusaIntegrationTestRunner({
           params: { purpose: "activate", daily_minor: 1000, from: today(), to: plusDays(4) },
         })
         expect(governance.calls[0].idempotency_key).toBe(`camp:${campaign.id}:v1:attempt:1`)
+        // data_observed_at: when the plan's validation run finished (contract 12).
+        expect(governance.calls.every((c) => c.data_observed_at === "2026-12-11T10:00:00.000Z")).toBe(true)
         expect(governance.confirms).toEqual([{ key: req.idempotency_key, status: "succeeded" }])
         expect(r.data.campaign.budget_versions).toEqual([
           expect.objectContaining({ n: 1, reserved_minor: 5000, state: "committed", governance_key: req.idempotency_key }),
@@ -440,12 +459,16 @@ medusaIntegrationTestRunner({
         expect(s1.status).toBe(201)
         expect(s1.data).toMatchObject({ status: "pending", simulated: true, subject_key: subjectKey(A, "one@example.test") })
         expect(JSON.stringify(s1.data)).not.toContain("one@example.test")
+        // SEC-W2-02: the token travels only in the (mock) mail, never back to the caller.
+        expect(Object.keys(s1.data).sort()).toEqual(["simulated", "status", "subject_key"])
+        const tokenOf = (subject_key: string) => outbox.sent.find((m) => m.subject_key === subject_key && m.template === "double_opt_in")?.confirmation_token
+        expect(tokenOf(s1.data.subject_key)).toEqual(expect.any(String))
         expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: "x".repeat(32) })).data.code).toBe("invalid_token")
-        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: s1.data.simulated_confirmation_token }, B)).data.code).toBe("not_pending")
-        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: s1.data.simulated_confirmation_token })).data).toEqual({ status: "confirmed", written: true })
+        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: tokenOf(s1.data.subject_key) }, B)).data.code).toBe("not_pending")
+        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: tokenOf(s1.data.subject_key) })).data).toEqual({ status: "confirmed", written: true })
         const s2 = await post("/consent/signups", { address: "two@example.test", source: "signup_form", evidence_ref: "form_v1" })
         const s3 = await post("/consent/signups", { address: "three@example.test", source: "signup_form", evidence_ref: "form_v1" })
-        await post("/consent/confirm", { subject_key: s3.data.subject_key, token: s3.data.simulated_confirmation_token })
+        await post("/consent/confirm", { subject_key: s3.data.subject_key, token: tokenOf(s3.data.subject_key) })
         expect((await post("/suppressions", { address: "three@example.test", reason: "hard_bounce" })).data).toMatchObject({ created: true })
         const nobody = subjectKey(A, "nobody@example.test")
 
@@ -460,6 +483,9 @@ medusaIntegrationTestRunner({
         const sends = outbox.sent.filter((m) => m.template === "campaign")
         expect(sends).toEqual([{ store_id: A, subject_key: s1.data.subject_key, template: "campaign", campaign_id: campaign.id, kind: "mock" }])
         expect(JSON.stringify(outbox.sent)).not.toContain("@")
+        // Every consent row made under mock mail is marked simulated (SEC-W2-02).
+        const rows = await container.resolve<any>(MARKETING_OPS_MODULE).consentStatuses(A, [s1.data.subject_key], "marketing_email")
+        expect(rows.has(s1.data.subject_key)).toBe(false)
 
         // After an unsubscribe, a second campaign to the same person has nobody to send to.
         expect((await post("/consent/unsubscribe", { subject_key: s1.data.subject_key, source: "unsubscribe_link" }, A, apiKey)).data).toMatchObject({ suppressed: true, status: "withdrawn" })
@@ -467,6 +493,7 @@ medusaIntegrationTestRunner({
         await post(`/campaigns/${second.campaign.id}/audience`, { subject_keys: [s1.data.subject_key] })
         expect((await post(`/campaigns/${second.campaign.id}/activate`)).data.code).toBe("no_eligible_recipients")
         const status = await post("/consent/status", { subject_keys: [s1.data.subject_key, s2.data.subject_key] })
+        expect(status.data.simulated).toBe(true)
         expect(status.data.subjects).toEqual(expect.arrayContaining([
           { subject_key: s1.data.subject_key, consent: "withdrawn", suppressed: true },
           { subject_key: s2.data.subject_key, consent: "pending", suppressed: false },
@@ -661,6 +688,39 @@ medusaIntegrationTestRunner({
         expect((await post("/consent/unsubscribe", { source: "admin_withdrawal" })).status).toBe(400)
       })
     })
+    describe("review fixes", () => {
+      it("signup and confirm need a signed-in admin; a missing hash key answers 503", async () => {
+        expect((await post("/consent/signups", { address: "k@example.test", source: "signup_form", evidence_ref: "form_v1" }, A, apiKey)).status).toBe(403)
+        expect((await post("/consent/confirm", { subject_key: subjectKey(A, "k@example.test"), token: "x".repeat(32) }, A, apiKey)).status).toBe(403)
+        const saved = { env: process.env.AC_ENVIRONMENT, key: process.env.MARKETING_CONSENT_HASH_KEY }
+        process.env.AC_ENVIRONMENT = "production"
+        delete process.env.MARKETING_CONSENT_HASH_KEY
+        try {
+          const r = await post("/consent/signups", { address: "k@example.test", source: "signup_form", evidence_ref: "form_v1" })
+          expect([r.status, r.data.code]).toEqual([503, "hash_key_missing"])
+          expect((await post("/consent/unsubscribe", { address: "k@example.test", source: "admin_withdrawal" })).status).toBe(503)
+          expect((await post("/suppressions", { address: "k@example.test", reason: "admin" })).status).toBe(503)
+          // A configured key works in production.
+          process.env.MARKETING_CONSENT_HASH_KEY = "p".repeat(32)
+          const ok = await post("/consent/signups", { address: "k@example.test", source: "signup_form", evidence_ref: "form_v1" })
+          expect(ok.status).toBe(201)
+          expect(ok.data.subject_key).toBe(hmacKey(A, "k@example.test", "p".repeat(32)))
+        } finally {
+          if (saved.env === undefined) delete process.env.AC_ENVIRONMENT
+          else process.env.AC_ENVIRONMENT = saved.env
+          if (saved.key === undefined) delete process.env.MARKETING_CONSENT_HASH_KEY
+          else process.env.MARKETING_CONSENT_HASH_KEY = saved.key
+        }
+      })
+
+      it("answers 400, not 500, for a claim value above the column range", async () => {
+        const { campaign } = await scheduled("google_ads", A, 1000, 3)
+        const r = await post(`/campaigns/${campaign.id}/claims`, { order_id: "order_big", value_minor: 2_147_483_648 })
+        expect(r.status).toBe(400)
+        expect((await post(`/campaigns/${campaign.id}/claims`, { order_id: "order_big", value_minor: 2_147_483_647 })).status).toBeLessThan(300)
+      })
+    })
+
     describe("with the real governance module", () => {
       it("needs an approval bound to the exact request and reserves the simulation advertising budget", async () => {
         const { campaign } = await scheduled("google_ads", A, 1000, 5)

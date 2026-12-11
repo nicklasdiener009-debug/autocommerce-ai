@@ -32,6 +32,7 @@ describe("evaluatePlan", () => {
         break_even_roas_bp: breakEvenRoasBp(2000, 700),
         label: "estimated",
         validation_run_id: "vrun_1",
+        data_observed_at: "2026-12-10T00:00:00.000Z",
         target_cac_minor: null,
       }),
     })

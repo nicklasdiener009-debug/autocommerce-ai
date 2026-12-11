@@ -76,6 +76,8 @@ export type PlanEconomics = {
   label: "estimated"
   assumptions: string[]
   validation_run_id: string
+  /** When the validation run that produced the estimate finished (governance `data_observed_at`). */
+  data_observed_at: string | null
 }
 
 export type PlanEligibilityReason =
@@ -181,6 +183,7 @@ export function evaluatePlan(
         "worst_variant_used",
       ],
       validation_run_id: facts.run_id,
+      data_observed_at: facts.finished_at,
     },
   }
 }
