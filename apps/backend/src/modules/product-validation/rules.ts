@@ -5,6 +5,7 @@ import {
   MARKETS,
   type CheckResult,
   type CostInputKind,
+  type ValidationDependencies,
   type ValidationStatus,
 } from "../../lib/validation/types"
 import { ProductValidationError } from "./errors"
@@ -196,6 +197,7 @@ export function checkFinishInput(input: FinishInput) {
     }
   })
   checkStatusSupported(status, results)
+  if (PASSING.includes(status)) checkDependencies(dependencies)
   return { status, input_hash, dependencies, results }
 }
 
@@ -203,6 +205,8 @@ const PASSING = ["passed", "passed_with_warnings"]
 
 const unsupported = (message: string) =>
   new ProductValidationError("status_not_supported_by_results", 400, message)
+
+const STAGE_LEGAL = 9
 
 /**
  * Storage fails closed: a run that reads as eligible must carry a complete,
@@ -214,18 +218,23 @@ function checkStatusSupported(
   status: FinishStatus,
   results: {
     check_id: string
+    stage: number
     mandatory: boolean
     status: string
     evidence: string
   }[]
 ) {
-  for (const r of results)
-    if (
-      r.mandatory &&
-      PASSING.includes(r.status) &&
-      r.evidence === "ai_suggested"
-    )
-      throw unsupported(`${r.check_id} cannot pass on ai_suggested evidence`)
+  for (const r of results) {
+    const passes = PASSING.includes(r.status)
+    // Optional checks can only pass or warn (checks.ts).
+    if (!r.mandatory && !passes)
+      throw unsupported(`${r.check_id} is optional and cannot be ${r.status}`)
+    if (!r.mandatory || !passes) continue
+    if (r.evidence === "ai_suggested" || r.evidence === "unknown")
+      throw unsupported(`${r.check_id} cannot pass on ${r.evidence} evidence`)
+    if (r.stage === STAGE_LEGAL && r.evidence !== "assumed")
+      throw unsupported(`${r.check_id} passes only on assumed evidence`)
+  }
   if (!PASSING.includes(status)) return
   const byId = new Map(results.map((r) => [r.check_id, r]))
   for (const [check_id, c] of Object.entries(CHECKS)) {
@@ -241,4 +250,76 @@ function checkStatusSupported(
         `${warned.check_id} has warnings, so the run is not passed`
       )
   }
+}
+
+type Shape =
+  | "string"
+  | "string_or_null"
+  | "boolean"
+  | "number"
+  | "boolean_map"
+  | "cost_map"
+
+/**
+ * Every key of ValidationDependencies and its basic type. `Record<keyof ...>`
+ * makes this fail typecheck when the type gains or loses a key.
+ */
+const DEPENDENCY_SHAPES: Record<keyof ValidationDependencies, Shape> = {
+  rule_version: "string",
+  link_content_hash: "string_or_null",
+  catalogue_hash: "string",
+  price_hash: "string",
+  cost_inputs_hash: "string",
+  attestations_hash: "string",
+  research_disqualified: "boolean",
+  cost_threshold_bp: "number",
+  sellable: "boolean_map",
+  costs: "cost_map",
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
+
+const shapeOk = (shape: Shape, v: unknown): boolean => {
+  switch (shape) {
+    case "string":
+      return typeof v === "string" && v.length > 0
+    case "string_or_null":
+      return v === null || typeof v === "string"
+    case "boolean":
+      return typeof v === "boolean"
+    case "number":
+      return Number.isSafeInteger(v) && (v as number) >= 0
+    case "boolean_map":
+      return (
+        isObject(v) && Object.values(v).every((x) => typeof x === "boolean")
+      )
+    case "cost_map":
+      return (
+        isObject(v) &&
+        Object.values(v).every(
+          (c) =>
+            c === null ||
+            (isObject(c) &&
+              typeof c.currency === "string" &&
+              typeof c.amount_minor === "string" &&
+              (c.includes_vat === null || typeof c.includes_vat === "boolean"))
+        )
+      )
+  }
+}
+
+/** A passing run must store every dependency, so it can be expired later. */
+function checkDependencies(deps: Record<string, unknown>) {
+  const invalid = (message: string) =>
+    new ProductValidationError("invalid_dependencies", 400, message)
+  for (const key of Object.keys(deps))
+    if (!Object.prototype.hasOwnProperty.call(DEPENDENCY_SHAPES, key))
+      throw invalid(`dependencies.${key} is not a known key`)
+  for (const [key, shape] of Object.entries(DEPENDENCY_SHAPES))
+    if (
+      !Object.prototype.hasOwnProperty.call(deps, key) ||
+      !shapeOk(shape, deps[key])
+    )
+      throw invalid(`dependencies.${key} is missing or invalid`)
 }

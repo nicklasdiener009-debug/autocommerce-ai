@@ -206,9 +206,24 @@ class ProductValidationModuleService extends MedusaService({
 
   // ----- runs ----------------------------------------------------------------
 
-  /** Writes a `pending` run. One run per link at a time is the caller's lock. */
+  /**
+   * Writes a `pending` run. One run per link at a time is the caller's lock.
+   *
+   * Lock order, everywhere: 1. the per-link advisory lock, 2. the run row.
+   * `startRun` and `finishRun` both take the link lock first, so they cannot
+   * deadlock. `started_at` rises strictly per link under that lock, so "a
+   * later run" is never ambiguous.
+   */
   @InjectManager()
   async startRun(
+    input: StartRunInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ValidationRunRow> {
+    return this.startRun_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async startRun_(
     input: StartRunInput,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ValidationRunRow> {
@@ -216,16 +231,19 @@ class ProductValidationModuleService extends MedusaService({
     const product_id = requireId(input.product_id, "product_id")
     const store_id = optionalId(input.store_id, "store_id")
     const rule_version = requireText(input.rule_version, "rule_version")
-    const sql = sharedContext.manager as unknown as Sql
+    const sql = sharedContext.transactionManager as unknown as Sql
+    await lockLink(sql, link_id)
     const rows = await sql.execute(
       `insert into "validation_run" ("id", "link_id", "product_id", "store_id", "rule_version", "status", "started_at")
-       values (?, ?, ?, ?, ?, 'pending', now()) returning *`,
+       values (?, ?, ?, ?, ?, 'pending', greatest(clock_timestamp(), coalesce((select max("started_at") from "validation_run" where "link_id" = ?), '-infinity'::timestamptz) + interval '1 millisecond'))
+       returning *`,
       [
         generateEntityId(undefined, "vrun"),
         link_id,
         product_id,
         store_id,
         rule_version,
+        link_id,
       ]
     )
     return toRun(rows[0])
@@ -254,7 +272,13 @@ class ProductValidationModuleService extends MedusaService({
     requireId(run_id, "run_id")
     const checked = checkFinishInput(input)
     const sql = sharedContext.transactionManager as unknown as Sql
-    // The row lock makes a concurrent second finish wait, then see 409.
+    // Lock order: link lock, then the run row (see startRun).
+    const link = await sql.execute(
+      `select "link_id" from "validation_run" where "id" = ? and "deleted_at" is null`,
+      [run_id]
+    )
+    if (!link[0]) throw notFound()
+    await lockLink(sql, link[0].link_id)
     const found = await sql.execute(
       `select * from "validation_run" where "id" = ? and "deleted_at" is null for update`,
       [run_id]
@@ -265,6 +289,21 @@ class ProductValidationModuleService extends MedusaService({
         "run_already_finished",
         409,
         "validation run is already finished"
+      )
+    // An older run must never become the latest finished one, whatever the
+    // status of the later run.
+    const later = await sql.execute(
+      `select 1 from "validation_run"
+       where "link_id" = ? and "deleted_at" is null
+         and ("started_at", "id") > (select "started_at", "id" from "validation_run" where "id" = ?)
+       limit 1`,
+      [found[0].link_id, run_id]
+    )
+    if (later[0])
+      throw new ProductValidationError(
+        "run_superseded",
+        409,
+        "a later run of this link has started"
       )
     for (const r of checked.results) {
       await sql.execute(
@@ -284,10 +323,11 @@ class ProductValidationModuleService extends MedusaService({
       )
     }
     const rows = await sql.execute(
-      `update "validation_run" set "status" = ?, "finished_at" = now(), "input_hash" = ?, "dependencies" = ?::jsonb, "updated_at" = now()
+      `update "validation_run" set "status" = ?, "finished_at" = greatest(clock_timestamp(), coalesce((select max("finished_at") from "validation_run" where "link_id" = ?), '-infinity'::timestamptz) + interval '1 millisecond'), "input_hash" = ?, "dependencies" = ?::jsonb, "updated_at" = now()
        where "id" = ? returning *`,
       [
         checked.status,
+        found[0].link_id,
         checked.input_hash,
         JSON.stringify(checked.dependencies),
         run_id,
@@ -551,6 +591,13 @@ class ProductValidationModuleService extends MedusaService({
     )
     return rows.map(toCost)
   }
+}
+
+/** Serialises writes of one link; always the first lock taken. */
+async function lockLink(sql: Sql, link_id: string) {
+  await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+    `validation_run:${link_id}`,
+  ])
 }
 
 /** Strictly after the previous row of the same key, never in the past. */
