@@ -49,10 +49,13 @@ export const ATTESTATION_REASONS = {
   ],
 } as const
 
-export const runBody = z.strictObject({ link_id: id })
+/** A run is always for one store (section 7.2). */
+export const runBody = z.strictObject({ link_id: id, store_id: id })
+export const eligibilityQuery = z.strictObject({ store_id: id.optional() })
 export const runsQuery = z.strictObject({
   link_id: id.optional(),
   product_id: id.optional(),
+  store_id: id.optional(),
   status: z.enum(VALIDATION_STATUSES).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),

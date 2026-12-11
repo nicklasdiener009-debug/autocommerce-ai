@@ -19,9 +19,11 @@ import type {
   ImageChecker,
   RawPrice,
   RawValidation,
+  StoreContext,
   ValidationDeps,
   ValidationStore,
 } from "../ports"
+import { ValidationError } from "../run"
 import { notChecked } from "../run"
 
 /** In-memory stand-ins for the validation ports (unit tests only). */
@@ -271,6 +273,70 @@ export const attested = (
     decided_at: RECENT,
   }))
 
+/** A store selling in NL, with its own list and channel (section 7.2). */
+export const STORE_NL: StoreContext = {
+  id: "acstore_nl",
+  sales_channel_id: "sc_nl",
+  price_list_id: "plist_nl",
+  market: "nl",
+}
+export const STORE_DE: StoreContext = {
+  id: "acstore_de",
+  sales_channel_id: "sc_de",
+  price_list_id: "plist_de",
+  market: "de",
+}
+
+/** A row of a store's own list, shaped as section 7.2 allows. */
+export const storePrice = (
+  store: StoreContext,
+  amount: unknown,
+  p: Partial<RawPrice> = {}
+): RawPrice =>
+  price(amount, {
+    price_list_id: store.price_list_id,
+    price_list: {
+      type: "override",
+      status: "active",
+      starts_at: null,
+      ends_at: null,
+      rules_count: 1,
+      rules: [
+        { attribute: "sales_channel_id", values: [store.sales_channel_id] },
+      ],
+    },
+    ...p,
+  })
+
+/**
+ * Adds a store price to every variant of `raw`, and what Medusa calculates
+ * for it, unless `calculated` is false.
+ */
+export function withStorePrice(
+  raw: RawValidation,
+  store: StoreContext,
+  amount: number,
+  { calculated = true }: { calculated?: boolean } = {}
+): RawValidation {
+  for (const v of raw.product?.variants ?? []) {
+    v.prices.push(storePrice(store, amount))
+    if (calculated)
+      raw.calculated = [
+        ...(raw.calculated ?? []).filter(
+          (c) => !(c.variant_id === v.id && c.market === store.market)
+        ),
+        {
+          variant_id: v.id,
+          market: store.market,
+          amount,
+          currency_code: "eur",
+          price_list_id: store.price_list_id,
+        },
+      ]
+  }
+  return raw
+}
+
 export class FakeWorld {
   /** Rows as stored now; tests change them, or replace them per load. */
   raw: RawValidation | null = validRaw()
@@ -282,6 +348,12 @@ export class FakeWorld {
   runs: (ValidationRunRow & { results: CheckResult[] })[] = []
   attestations: Record<string, unknown>[] = []
   costInputs: Record<string, unknown>[] = []
+  stores = new Map<string, StoreContext>([
+    [STORE_NL.id, STORE_NL],
+    [STORE_DE.id, STORE_DE],
+  ])
+  /** Store IDs whose setup check fails. */
+  misconfigured = new Set<string>()
   locks = new Map<string, string>()
   lockError: Error | null = null
   acquired = 0
@@ -290,12 +362,13 @@ export class FakeWorld {
     startRun: async (i: {
       link_id: string
       product_id: string
+      store_id?: string | null
       rule_version: string
     }) => {
       const run = {
         ...i,
         id: `vrun_${this.runs.length + 1}`,
-        store_id: null,
+        store_id: i.store_id ?? null,
         status: "pending" as const,
         effective_status: "pending" as const,
         started_at: NOW,
@@ -317,7 +390,11 @@ export class FakeWorld {
       const c = checkFinishInput(input)
       const run = this.runs.find((r) => r.id === id)!
       const later = this.runs.slice(this.runs.indexOf(run) + 1)
-      if (later.some((r) => r.link_id === run.link_id))
+      if (
+        later.some(
+          (r) => r.link_id === run.link_id && r.store_id === run.store_id
+        )
+      )
         throw new ProductValidationError(
           "run_superseded",
           409,
@@ -333,10 +410,33 @@ export class FakeWorld {
       })
       return run
     },
-    latestFinishedRun: async (link_id: string) =>
+    latestFinishedRun: async (
+      link_id: string,
+      store_id: string | null = null
+    ) =>
       [...this.runs]
         .reverse()
-        .find((r) => r.link_id === link_id && r.finished_at) ?? null,
+        .find(
+          (r) =>
+            r.link_id === link_id && r.store_id === store_id && r.finished_at
+        ) ?? null,
+    latestFinishedRunsByStore: async (link_id: string) => {
+      const latest = new Map<string | null, ValidationRunRow>()
+      for (const r of this.runs)
+        if (r.link_id === link_id && r.finished_at) latest.set(r.store_id, r)
+      // As storage orders them: by store, the runs without one last.
+      return [...latest.values()].sort((a, b) =>
+        a.store_id === b.store_id
+          ? 0
+          : a.store_id === null
+            ? 1
+            : b.store_id === null
+              ? -1
+              : a.store_id < b.store_id
+                ? -1
+                : 1
+      )
+    },
     addAttestation: async (i: Record<string, unknown>) => {
       this.attestations.push(i)
       return i
@@ -365,10 +465,27 @@ export class FakeWorld {
     source: {
       findLink: async () =>
         this.raw && { product_id: this.raw.link.product_id },
-      load: async () => {
+      load: async (_link_id: string, store?: StoreContext | null) => {
         await this.onLoad?.(++this.loads)
-        return this.raw && structuredClone(this.raw)
+        return (
+          this.raw && { ...structuredClone(this.raw), store: store ?? null }
+        )
       },
+    },
+    stores: {
+      forRun: async (store_id: string) => {
+        const s = this.stores.get(store_id)
+        if (!s)
+          throw new ValidationError("store_not_found", 404, "store not found")
+        if (this.misconfigured.has(store_id))
+          throw new ValidationError(
+            "store_misconfigured",
+            409,
+            "store setup is not valid"
+          )
+        return s
+      },
+      find: async (store_id: string) => this.stores.get(store_id) ?? null,
     },
     store: this.store as unknown as ValidationStore,
     lifecycle: {
