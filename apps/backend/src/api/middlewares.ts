@@ -25,6 +25,10 @@ import {
   LIFECYCLE_PATH,
   lifecycleAdminRateLimit,
 } from "./admin/ac/lifecycle/shared"
+import {
+  RESEARCH_PATH,
+  researchAdminRateLimit,
+} from "./admin/ac/research/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -77,6 +81,13 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: `${APPROVALS_PATH}/*`,
       middlewares: [lifecycleAdminRateLimit],
+    },
+    // Product research API (product-lifecycle.md section 5.2): admin-only,
+    // shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${RESEARCH_PATH}/*`,
+      middlewares: [researchAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
