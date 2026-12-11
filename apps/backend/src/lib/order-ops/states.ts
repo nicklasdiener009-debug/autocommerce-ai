@@ -1,6 +1,6 @@
 /**
  * State machines of the commerce operations contract
- * (docs/architecture/commerce-operations.md section 4.1, frozen v1.1).
+ * (docs/architecture/commerce-operations.md section 4.1, frozen v1, as amended in contract v1.2).
  * Pure: no I/O. Every machine is a const transition table.
  */
 
@@ -255,6 +255,8 @@ export const SUPPLIER_ORDER: Machine<SupplierOrderStatus> =
         "rejected",
         "submission_uncertain",
         "submission_pending",
+        "blocked_by_policy",
+        "awaiting_approval",
       ],
       blocked_by_policy: ["draft", "cancellation_requested"],
       submission_uncertain: [
@@ -265,9 +267,14 @@ export const SUPPLIER_ORDER: Machine<SupplierOrderStatus> =
       ],
       accepted: ["processing", "shipped", "cancellation_requested"],
       rejected: [],
-      processing: ["partially_shipped", "shipped", "cancellation_requested"],
-      partially_shipped: ["shipped"],
-      shipped: ["delivered"],
+      processing: [
+        "partially_shipped",
+        "shipped",
+        "cancellation_requested",
+        "manual_intervention",
+      ],
+      partially_shipped: ["shipped", "manual_intervention"],
+      shipped: ["delivered", "manual_intervention"],
       delivered: [],
       cancellation_requested: [
         "cancelled",
@@ -284,6 +291,7 @@ export const SUPPLIER_ORDER: Machine<SupplierOrderStatus> =
         "cancelled",
         "processing",
         "shipped",
+        "delivered",
       ],
       cancelled: [],
     },
@@ -394,7 +402,7 @@ export const REFUND_REQUEST: Machine<RefundStatus> = define<RefundStatus>({
     approved: ["submitted"],
     submitted: ["succeeded", "failed"],
     succeeded: [],
-    failed: ["approved"],
+    failed: ["approved", "cancelled"],
     cancelled: [],
   },
   terminal: ["succeeded", "cancelled"],

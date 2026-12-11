@@ -98,7 +98,9 @@ describe("listed transitions", () => {
         "accepted",
         "rejected",
         "submission_uncertain",
-        "submission_pending"
+        "submission_pending",
+        "blocked_by_policy",
+        "awaiting_approval"
       ),
       ...fan(
         "submission_uncertain",
@@ -115,6 +117,9 @@ describe("listed transitions", () => {
       ),
       ...fan("accepted", "shipped"),
       ...fan("processing", "shipped"),
+      ...["processing", "partially_shipped", "shipped"].flatMap((s) =>
+        fan(s, "manual_intervention")
+      ),
       ...[
         "draft",
         "awaiting_approval",
@@ -134,7 +139,8 @@ describe("listed transitions", () => {
         "rejected",
         "cancelled",
         "processing",
-        "shipped"
+        "shipped",
+        "delivered"
       ),
     ],
     shipment: [
@@ -169,7 +175,7 @@ describe("listed transitions", () => {
       ...fan("submitted", "failed"),
       ...fan("requested", "cancelled"),
       ...fan("awaiting_approval", "cancelled"),
-      ...fan("failed", "approved"),
+      ...fan("failed", "approved", "cancelled"),
     ],
   }
 
