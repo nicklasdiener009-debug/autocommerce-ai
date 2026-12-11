@@ -12,6 +12,7 @@ import {
   SupplierOrderFlowError,
   confirmation,
   createSupplierOrdersForOrder,
+  offerDataObservedAt,
   reconcileSettleMs,
   reconcileSupplierOrder,
   recordShipment,
@@ -46,6 +47,7 @@ const SO = {
   items: [
     {
       id: "suoit_1",
+      variant_id: "var_1",
       supplier_variant_ref: "ref-1",
       quantity: 2,
     },
@@ -302,6 +304,63 @@ describe("pure helpers", () => {
   })
 })
 
+describe("offer data observation time", () => {
+  const order = {
+    supplier_id: "sup_1",
+    items: [
+      { variant_id: "var_1", supplier_variant_ref: "ref-1" },
+      { variant_id: "var_2", supplier_variant_ref: "ref-2" },
+    ],
+  }
+  const at = (m: number) =>
+    new Date(Date.UTC(2026, 11, 11, 17, m)).toISOString()
+  const observed = (offers: any[], o: any = order) =>
+    offerDataObservedAt(setup({ offers }).container, o)
+
+  it("is the oldest item's freshest matching offer", async () => {
+    expect(
+      await observed([
+        offer({ stock_observed_at: at(10) }),
+        offer({ stock_observed_at: at(20) }),
+        offer({
+          variant_id: "var_2",
+          supplier_variant_ref: "ref-2",
+          stock_observed_at: at(15),
+        }),
+        offer({ supplier_id: "sup_2", stock_observed_at: at(59) }),
+      ])
+    ).toBe(at(15))
+  })
+
+  it("is undefined (stale for governance) when an item has no usable offer", async () => {
+    expect(
+      await observed([offer({ stock_observed_at: at(10) })])
+    ).toBeUndefined()
+    expect(
+      await observed([
+        offer({ stock_observed_at: at(10) }),
+        offer({
+          variant_id: "var_2",
+          supplier_variant_ref: "other",
+          stock_observed_at: at(10),
+        }),
+      ])
+    ).toBeUndefined()
+    expect(
+      await observed(
+        [
+          offer({ stock_observed_at: null }),
+          offer({ stock_observed_at: "not a date" }),
+        ],
+        { supplier_id: "sup_1", items: [order.items[0]] }
+      )
+    ).toBeUndefined()
+    expect(
+      await observed([], { supplier_id: "sup_1", items: [] })
+    ).toBeUndefined()
+  })
+})
+
 describe("create from routing", () => {
   const create = (container: any) =>
     createSupplierOrdersForOrder(container, {
@@ -396,7 +455,8 @@ describe("create from routing", () => {
 
 describe("submit", () => {
   it("allow: claim, authorize, mark sent, send once, record, confirm succeeded", async () => {
-    const t = setup()
+    const observed = "2026-12-11T17:59:00.000Z"
+    const t = setup({ offers: [offer({ stock_observed_at: observed })] })
     const r = await submit(t.container, { approval_id: "appr_1" })
     expect(r).toMatchObject({
       outcome: "accepted",
@@ -410,6 +470,8 @@ describe("submit", () => {
       risk: "high",
       approval_id: "appr_1",
       idempotency_key: "so:suord_1:attempt:1",
+      market: "nl",
+      data_observed_at: observed,
     })
     expect(t.conn.createOrder).toHaveBeenCalledTimes(1)
     expect((t.conn.createOrder.mock.calls[0] as any)[1]).toMatchObject({

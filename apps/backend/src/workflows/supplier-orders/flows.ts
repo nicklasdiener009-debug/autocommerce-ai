@@ -211,6 +211,45 @@ async function send(
 }
 
 /**
+ * When the supplier's cost and stock data behind this order was observed:
+ * the oldest `stock_observed_at` of the current offers that match the
+ * order's items (same supplier and supplier variant reference). Governance
+ * denies a submission on data older than the catalogue's max_data_age_s.
+ * An item without a matching offer or observation time gives `undefined`,
+ * which governance treats as stale (fail closed).
+ */
+export async function offerDataObservedAt(
+  container: Container,
+  order: {
+    supplier_id: string
+    items: { variant_id: string; supplier_variant_ref: string }[]
+  }
+): Promise<string | undefined> {
+  if (!order.items?.length) return undefined
+  const offers = await resolveRoutingOffers(container).offersFor([
+    ...new Set(order.items.map((i) => i.variant_id)),
+  ])
+  let oldest: number | undefined
+  for (const item of order.items) {
+    const times = offers
+      .filter(
+        (o) =>
+          o.supplier_id === order.supplier_id &&
+          o.variant_id === item.variant_id &&
+          o.supplier_variant_ref === item.supplier_variant_ref &&
+          typeof o.stock_observed_at === "string"
+      )
+      .map((o) => Date.parse(o.stock_observed_at as string))
+      .filter((t) => !Number.isNaN(t))
+    if (times.length === 0) return undefined
+    // Several matching offers: the freshest one is what the supplier shows now.
+    const t = Math.max(...times)
+    oldest = oldest === undefined ? t : Math.min(oldest, t)
+  }
+  return oldest === undefined ? undefined : new Date(oldest).toISOString()
+}
+
+/**
  * One submission attempt (contract 4.4), in this order: payment
  * precondition → connector → claim (fixes the attempt number) → governance
  * authorize with key so:<id>:attempt:<n> → on deny/require-approval close
@@ -262,11 +301,13 @@ export async function submitSupplierOrder(
   const governance = resolveGovernance(container)
   let authorization: Authorization
   try {
+    const data_observed_at = await offerDataObservedAt(container, order)
     authorization = await governance.authorize({
       actor: input.actor,
       action: "supplier_order.submit",
       store_id: input.store_id,
-      market: order.destination_country,
+      // Governance markets are lowercase ISO codes ("nl", "de").
+      market: order.destination_country.toLowerCase(),
       supplier_id: order.supplier_id,
       resource: { type: "supplier_order", id: order.id },
       effect_mode: connector.kind === "simulation" ? "simulation" : "live",
@@ -282,6 +323,7 @@ export async function submitSupplierOrder(
       risk: "high",
       approval_id: input.approval_id,
       idempotency_key: submission.governance_key,
+      data_observed_at,
     })
   } catch {
     authorization = {
