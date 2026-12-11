@@ -219,4 +219,18 @@ describe("redactParams", () => {
     for (let i = 0; i < 40; i++) deep = [deep]
     expect(JSON.stringify(redactParams({ deep }))).toContain(REDACTED)
   })
+
+  it("redacts key text that is an e-mail address or phone number (SEC-0915-16)", () => {
+    expect(
+      redactParams({
+        "jane@example.com": "x",
+        "+31 6 12345678": 1,
+        safe: { "a@b.nl": true, ok: 1 },
+      })
+    ).toEqual({
+      [`${REDACTED}_1`]: REDACTED,
+      [`${REDACTED}_2`]: REDACTED,
+      safe: { [`${REDACTED}_1`]: REDACTED, ok: 1 },
+    })
+  })
 })

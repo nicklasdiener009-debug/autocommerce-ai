@@ -228,7 +228,8 @@ const toApproval = (r: Record<string, any>, now: Date): ApprovalRow => {
     amount_minor: num(r.amount_minor),
     currency: r.currency ?? null,
     reason_code: r.reason_code,
-    evidence: json(r.evidence) ?? {},
+    // Redacted again on read, for rows stored before SEC-0915-16.
+    evidence: redactParams(json(r.evidence) ?? {}),
     expires_at,
     decision: effectiveDecision(r.decision, expires_at, now),
     decided_by: r.decided_by ?? null,
@@ -1180,7 +1181,8 @@ class GovernanceModuleService
         raw(v.amount_minor ?? null),
         v.currency ?? null,
         v.reason_code,
-        JSON.stringify(v.evidence),
+        // Review SEC-0915-16: evidence is display data only, never hashed.
+        JSON.stringify(redactParams(JSON.parse(canonicalJson(v.evidence)))),
         new Date(now.getTime() + v.expires_in_s * 1000),
         now,
         now,
@@ -1323,6 +1325,18 @@ class GovernanceModuleService
       !(row.actor_type === actor.type && row.actor_id === actor.id)
     ) {
       throw forbidden("only the requester or an admin user may cancel")
+    }
+    // Review SEC-0915-01: an admin user never decides their own request.
+    if (
+      decision !== "cancelled" &&
+      row.actor_type === "admin" &&
+      row.actor_id === actor.id
+    ) {
+      throw new GovernanceError(
+        "self_approval_forbidden",
+        403,
+        "an admin user may not decide an approval they requested"
+      )
     }
     const current = effectiveDecision(row.decision, date(row.expires_at), now)
     if (current === "expired") {

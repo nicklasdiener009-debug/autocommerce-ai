@@ -287,6 +287,9 @@ export type Evaluation =
     }
 
 const CURRENCY = /^[a-z]{3}$/
+// Review SEC-0915-04: markets are lower-case codes ("nl", "de-at"); any other
+// spelling would silently skip a market-scoped autonomy setting.
+const MARKET = /^[a-z]{2}(-[a-z]{2})?$/
 const SKEW_MS = 60_000
 
 function malformed(r: AuthorizeRequest): boolean {
@@ -310,6 +313,12 @@ function malformed(r: AuthorizeRequest): boolean {
     r.currency !== undefined &&
     r.currency !== null &&
     !CURRENCY.test(r.currency)
+  )
+    return true
+  if (
+    r.market !== undefined &&
+    r.market !== null &&
+    (typeof r.market !== "string" || !MARKET.test(r.market))
   )
     return true
   if (
