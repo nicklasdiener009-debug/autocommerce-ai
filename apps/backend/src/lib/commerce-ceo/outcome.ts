@@ -28,9 +28,7 @@ type DecisionForOutcome = {
   expected_impact: unknown
 }
 
-function impactOf(
-  v: unknown
-): {
+function impactOf(v: unknown): {
   metric: MetricKey
   baseline: number
   target: number

@@ -318,13 +318,11 @@ medusaIntegrationTestRunner({
           )}`,
         },
       }
-      const key = await container
-        .resolve(Modules.API_KEY)
-        .createApiKeys({
-          title: "marketing test key",
-          type: "secret",
-          created_by: user.id,
-        })
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "marketing test key",
+        type: "secret",
+        created_by: user.id,
+      })
       apiKey = {
         headers: {
           authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
