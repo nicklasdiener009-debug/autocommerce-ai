@@ -1,5 +1,5 @@
-import Image from "next/image"
 import Link from "next/link"
+import { CatalogueImage } from "@/components/CatalogueImage"
 import type { Locale } from "@/i18n/config"
 import { fill, type Dictionary } from "@/i18n/types"
 import type { ProductView } from "@/lib/catalogue"
@@ -44,12 +44,11 @@ export function ProductGrid({
               href={`/${locale}/products/${product.handle}`}
               className={styles.link}
             >
-              <Image
+              <CatalogueImage
                 src={product.images[0]}
                 alt=""
-                width={600}
-                height={600}
-                unoptimized
+                size={600}
+                sizes="(min-width: 48rem) 15rem, 100vw"
                 className={styles.image}
               />
               <span className={styles.body}>

@@ -57,7 +57,7 @@ Both run in CI ([ci-cd](ci-cd.md)) on every PR. Local setup: [local-development]
 State on 2026-11-27 (after PROMPT-003):
 - Product tests exist for every custom backend piece and the storefront: backend unit (Stack CI, `pnpm test`), backend HTTP integration on real Postgres and Redis service containers (`backend-integration` job in `e2e.yml`, on every PR that touches `apps/**`), storefront Vitest, and the Playwright E2E suite against real Stripe TEST mode (`e2e` job).
 - Stripe is replaced by a local FIXTURE server and locally signed webhooks in the integration tests (labelled as such); real Stripe runs only in the E2E job.
-- Module integration tests (`test:integration:modules`) have no specs yet.
+- Module integration tests (`test:integration:modules`): the `product_validation` storage module has specs since 2026-12-11 (PROMPT-006); they run on real Postgres in the `backend-integration` job.
 - Mutation and property testing are not adopted yet.
 
 ### Coverage measurement (AG7-16)

@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { checkAfterCostAlert } from "../../../../../../lib/validation/expiry/medusa"
 import {
   ROUTE_ID,
   decisionBody,
@@ -26,6 +27,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       actor
     )
     if (!alert) return notFound(res, "alert")
+    if (body.decision === "accept") checkAfterCostAlert(req.scope, alert)
     res.json({ alert })
   } catch (e) {
     sendError(res, e)
