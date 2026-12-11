@@ -20,13 +20,19 @@ import {
  *  3 agent and action not in its catalogue entry → deny agent_action_not_allowed
  *  4 governance.* by a non-admin → deny admin_only
  *  5 data older than max_data_age_s (or unknown) → deny stale_data
- *  6 environment: live external/financial needs a decision_ref on the
- *    effective setting; simulation is denied in production and otherwise
- *    defaults to the catalogue's simulation_level
+ *  6 environment: live external/financial needs environment production AND
+ *    a decision_ref on the effective setting; simulation is denied in
+ *    production and otherwise defaults to the catalogue's simulation_level
  *  6a financial without amount and currency → deny amount_required
  *  7 autonomy level: 0 disabled, 1 observe_only, 2 recommend_only,
- *    3 approval, 4/5 allow within the setting's limit else approval
- *  8 budget (financial) is reserved by the service; failure denies there.
+ *    3 continue with a valid approval (else require_approval), 4/5 continue
+ *    within the setting's limit (else require_approval)
+ *  8 budget (financial): the service reserves `budget`, against
+ *    `simulation` accounts for simulated actions; failure denies there even
+ *    with an approval
+ *  9 the service allows and consumes the approval in the same transaction.
+ *
+ * "allow" from `evaluate` therefore means "continue to steps 8 and 9".
  */
 export const POLICY_VERSION = "governance-policy-v1"
 
@@ -217,7 +223,12 @@ export type EvaluationInput = {
   approval: ApprovalView | null
 }
 
-export type BudgetNeed = { category: BudgetCategory; amount_minor: number; currency: string }
+export type BudgetNeed = {
+  category: BudgetCategory
+  mode: "real" | "simulation"
+  amount_minor: number
+  currency: string
+}
 
 export type Evaluation =
   | { decision: "deny"; reasons: string[]; level: AutonomyLevel | null; setting_id: string | null }
@@ -311,7 +322,7 @@ export function evaluate(input: EvaluationInput): Evaluation {
     if (input.environment === "production") return deny(["simulation_in_production"], null, settingId)
     level = setting ? setting.level : (entry.simulation_level ?? entry.default_level)
   } else {
-    if (hasOutsideEffect(entry) && !setting?.decision_ref) {
+    if (hasOutsideEffect(entry) && (input.environment !== "production" || !setting?.decision_ref)) {
       return deny(["live_not_enabled"], null, settingId)
     }
     level = setting ? setting.level : entry.default_level
@@ -354,6 +365,7 @@ export function evaluate(input: EvaluationInput): Evaluation {
     entry.effect === "financial" && entry.budget_category
       ? {
           category: entry.budget_category,
+          mode: r.effect_mode === "simulation" ? "simulation" : "real",
           amount_minor: r.amount_minor as number,
           currency: r.currency as string,
         }

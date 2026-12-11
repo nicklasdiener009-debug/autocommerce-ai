@@ -156,7 +156,7 @@ describe("evaluate: order of checks", () => {
       expect(sim(new Date(NOW.getTime() - 899_000).toISOString())).toMatchObject({
         decision: "allow",
         level: 4,
-        budget: { category: "supplier_purchase", amount_minor: 100, currency: "eur" },
+        budget: { category: "supplier_purchase", mode: "simulation", amount_minor: 100, currency: "eur" },
       })
     })
   })
@@ -168,8 +168,17 @@ describe("evaluate: order of checks", () => {
         evaluate(input({ request: liveCancel(), settings: [cancelSetting({ decision_ref: null })] }))
       ).toMatchObject({ reasons: ["live_not_enabled"] })
     })
-    it("passes live external with a decision_ref, then applies its level", () => {
-      expect(evaluate(input({ request: liveCancel(), settings: [cancelSetting()] }))).toMatchObject({
+    it("denies live external outside production even with a decision_ref", () => {
+      for (const environment of ["development", "test", "staging"] as const) {
+        expect(
+          evaluate(input({ request: liveCancel(), settings: [cancelSetting()], environment }))
+        ).toMatchObject({ reasons: ["live_not_enabled"] })
+      }
+    })
+    it("passes live external in production with a decision_ref, then applies its level", () => {
+      expect(
+        evaluate(input({ request: liveCancel(), settings: [cancelSetting()], environment: "production" }))
+      ).toMatchObject({
         decision: "require_approval",
         reasons: ["approval_required"],
         level: 3,
@@ -199,6 +208,18 @@ describe("evaluate: order of checks", () => {
     it("uses default_level for a simulated action without simulation_level", () => {
       const r = req({ action: "customer_message.send", effect_mode: "simulation" })
       expect(evaluate(input({ request: r }))).toMatchObject({ reasons: ["disabled"], level: 0 })
+    })
+    it("lets a live financial action reach the budget step in production", () => {
+      const r = req({ action: "refund.execute", amount_minor: 10, currency: "eur" })
+      expect(
+        evaluate(
+          input({
+            request: r,
+            environment: "production",
+            settings: [setting({ action: "refund.execute", level: 4, decision_ref: "D-051" })],
+          })
+        )
+      ).toMatchObject({ decision: "allow", budget: { category: "refund", mode: "real", amount_minor: 10 } })
     })
     it("does not gate live internal actions on a decision_ref", () => {
       expect(evaluate(input({ request: req({ action: "refund.request" }) })).decision).toBe("allow")
@@ -244,7 +265,12 @@ describe("evaluate: order of checks", () => {
     it("level 3 with a valid approval allows and asks to consume it", () => {
       expect(
         evaluate(
-          input({ request: liveCancel({ approval_id: "gapr_1" }), settings: [cancelSetting()], approval: approval() })
+          input({
+            request: liveCancel({ approval_id: "gapr_1" }),
+            settings: [cancelSetting()],
+            approval: approval(),
+            environment: "production",
+          })
         )
       ).toMatchObject({
         decision: "allow",
@@ -259,6 +285,7 @@ describe("evaluate: order of checks", () => {
           input({
             request: liveCancel({ approval_id: "gapr_1" }),
             settings: [cancelSetting()],
+            environment: "production",
             approval: approval({ consumed_at: NOW, consumed_by_key: "other" }),
           })
         )
@@ -489,9 +516,13 @@ describe("evaluate: properties", () => {
         const entry = lookupAction(v.request.action)!
         if (v.request.effect_mode === "simulation") expect(v.environment).not.toBe("production")
         if (v.request.effect_mode === "live" && (entry.effect === "external" || entry.effect === "financial")) {
+          expect(v.environment).toBe("production")
           expect(effectiveSetting(v.settings, v.request)?.decision_ref).toBeTruthy()
         }
-        if (entry.effect === "financial") expect(out.budget).not.toBeNull()
+        if (entry.effect === "financial") {
+          expect(out.budget).not.toBeNull()
+          expect(out.budget!.mode).toBe(v.request.effect_mode === "simulation" ? "simulation" : "real")
+        }
       })
     )
   })
