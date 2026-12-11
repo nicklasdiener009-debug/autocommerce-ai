@@ -37,15 +37,19 @@ describe("runSupplierOrderSweep", () => {
       events: [{ type: "ac.supplier_order.uncertain" }],
       exceptions: [],
     }
-    const service = { sweepExpiredSubmissions: jest.fn(async () => swept) }
+    const service = {
+      sweepExpiredSubmissions: jest.fn(async () => swept),
+      listPendingExceptions: jest.fn(async () => []),
+      clearPendingException: jest.fn(),
+    }
     const emit = jest.fn(async () => undefined)
     const { d } = deps(service, async () => true)
     expect(await runSupplierOrderSweep(d, { limit: 9999, emit })).toEqual({
       swept: 1,
       exceptions_opened: 0,
       exceptions_failed: 0,
-      pending_exception_retry: "unsupported",
     })
+    expect(service.listPendingExceptions).toHaveBeenCalledWith({ limit: 500 })
     expect(service.sweepExpiredSubmissions).toHaveBeenCalledWith({ limit: 500 })
     expect(emit).toHaveBeenCalledWith(swept)
     await runSupplierOrderSweep(d)
@@ -69,7 +73,6 @@ describe("runSupplierOrderSweep", () => {
       swept: 0,
       exceptions_opened: 1,
       exceptions_failed: 1,
-      pending_exception_retry: "ok",
     })
     expect(service.listPendingExceptions).toHaveBeenCalledWith({ limit: 1 })
     expect(service.clearPendingException).toHaveBeenCalledTimes(1)

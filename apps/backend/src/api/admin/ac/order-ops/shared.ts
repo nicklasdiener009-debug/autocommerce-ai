@@ -94,6 +94,25 @@ export async function requireUser(
   return undefined
 }
 
+/**
+ * The named store must exist (contract 12: wave 2 routes check it; until
+ * `store_profile` is on main a store is a sales channel, contract 2.3).
+ * 404 `store_not_found` otherwise. The store key partitions data; it is not
+ * an authorization boundary.
+ */
+export async function requireStore(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  store_id: string
+): Promise<boolean> {
+  const [channel] = await req.scope
+    .resolve(Modules.SALES_CHANNEL)
+    .listSalesChannels({ id: store_id }, { take: 1, select: ["id"] })
+  if (channel) return true
+  res.status(404).json({ code: "store_not_found", message: "store not found" })
+  return false
+}
+
 /** Coded errors to their status and `{code, message}`; anything else to Medusa's 500. */
 export function sendError(res: MedusaResponse, e: unknown) {
   if (e instanceof OrderOpsError) {

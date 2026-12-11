@@ -51,7 +51,7 @@ function setup() {
     kind: "ready",
     to: "buyer@example.test",
     template: "fulfilment-shipped",
-    market: "NL",
+    market: "nl",
     data: { locale: "nl-NL", display_id: 1, parcels: [] },
   }
   let sendError: Error | null = null
@@ -132,7 +132,8 @@ describe("sendNotice", () => {
       action: "customer_message.send",
       effect_mode: "simulation",
       store_id: "sc_a",
-      market: "NL",
+      market: "nl",
+      data_observed_at: NOW.toISOString(),
       resource: { type: "order_notice", id: "ordntc_1" },
       idempotency_key: "notice:ordntc_1:attempt:1",
     })

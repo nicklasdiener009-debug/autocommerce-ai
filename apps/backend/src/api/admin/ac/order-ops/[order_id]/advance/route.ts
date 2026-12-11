@@ -1,7 +1,14 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { orderOpsDeps } from "../../../../../../workflows/order-ops/deps"
 import { advanceOrder } from "../../../../../../workflows/order-ops/flows"
-import { parse, requireUser, routeId, sendError, storeBody } from "../../shared"
+import {
+  requireStore,
+  parse,
+  requireUser,
+  routeId,
+  sendError,
+  storeBody,
+} from "../../shared"
 
 /**
  * POST /admin/ac/order-ops/:order_id/advance {store_id} — an admin asks the
@@ -16,6 +23,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!order_id) return
   const body = parse(storeBody, req.body, res)
   if (!body) return
+  if (!(await requireStore(req, res, body.store_id))) return
   try {
     const deps = orderOpsDeps(req.scope)
     await deps.store.get(order_id, body.store_id)

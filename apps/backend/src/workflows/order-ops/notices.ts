@@ -124,6 +124,7 @@ export async function sendNotice(
         action: "customer_message.send",
         store_id: notice.store_id,
         market: prepared.market,
+        data_observed_at: deps.now().toISOString(),
         resource: { type: "order_notice", id: notice.id },
         effect_mode,
         params: {

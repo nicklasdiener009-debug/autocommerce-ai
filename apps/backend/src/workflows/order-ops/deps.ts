@@ -191,7 +191,7 @@ async function prepareNotice(
     template: FULFILMENT_TEMPLATES[n.kind],
     market:
       typeof country === "string" && /^[a-z]{2}$/i.test(country)
-        ? country.toUpperCase()
+        ? country.toLowerCase()
         : null,
     data: {
       locale: fulfilmentLocale(order.locale, country),

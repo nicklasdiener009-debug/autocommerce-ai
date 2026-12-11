@@ -2,6 +2,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { orderOpsDeps } from "../../../../../../../workflows/order-ops/deps"
 import { sendNotice } from "../../../../../../../workflows/order-ops/notices"
 import {
+  requireStore,
   parse,
   requireUser,
   routeId,
@@ -23,6 +24,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return
   const body = parse(sendBody, req.body, res)
   if (!body) return
+  if (!(await requireStore(req, res, body.store_id))) return
   try {
     const deps = orderOpsDeps(req.scope)
     await deps.store.requeueNotice({
