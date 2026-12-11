@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import {
   convert,
   isSupportedCurrency,
@@ -60,10 +61,10 @@ export function crossStoreReport(
   }
 ): CrossStoreReport {
   const to = opts.reporting_currency
-  if (!isSupportedCurrency(to)) throw new Error("unsupported_currency")
+  if (!isSupportedCurrency(to)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "unsupported_currency")
   const rows: ReportRow[] = figures.map((f) => {
     if (!Number.isSafeInteger(f.revenue_minor) || !Number.isSafeInteger(f.order_count))
-      throw new Error("invalid_figure")
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_figure")
     if (!isSupportedCurrency(f.currency))
       return { ...f, reporting: { comparable: false, label: "unknown", reason: "unsupported_currency" } }
     if (f.currency === to)
@@ -94,7 +95,7 @@ export function crossStoreReport(
   for (const r of used) {
     amount += (r.reporting as { amount_minor: number }).amount_minor
     orders += r.order_count
-    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(orders)) throw new Error("total_overflow")
+    if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(orders)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "total_overflow")
   }
   return {
     reporting_currency: to,
