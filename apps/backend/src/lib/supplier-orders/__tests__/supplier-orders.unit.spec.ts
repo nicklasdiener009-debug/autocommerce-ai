@@ -325,8 +325,12 @@ describe("connector registry", () => {
   })
 
   it("has no connector in production or an unknown environment", () => {
-    for (const env of ["production", "prod"]) {
-      const r = defaultConnectorRegistry({ AC_ENVIRONMENT: env })
+    for (const env of [
+      { AC_ENVIRONMENT: "production" },
+      { AC_ENVIRONMENT: "prod" },
+      { NODE_ENV: "production" },
+    ]) {
+      const r = defaultConnectorRegistry(env)
       expect(r.forSupplier("any")).toBeNull()
       expect(r.byId("simulation")).toBeNull()
     }

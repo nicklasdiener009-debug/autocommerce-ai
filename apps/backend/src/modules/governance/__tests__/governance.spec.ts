@@ -344,10 +344,13 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           expect(
             (await service.authorize(req({ action: "price.apply" }))).decision
           ).toBe("allow")
-          env("prod") // unknown = production
+          env("prod") // unknown = misconfigured, fails closed (SEC-0915-02)
           expect(
-            (await service.authorize(req({ action: "price.apply" }))).decision
-          ).toBe("allow")
+            await service.authorize(req({ action: "price.apply" }))
+          ).toMatchObject({
+            decision: "deny",
+            reasons: ["environment_misconfigured"],
+          })
         })
 
         it("allows a simulated supplier order against the simulation budget only", async () => {

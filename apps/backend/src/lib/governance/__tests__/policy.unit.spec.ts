@@ -251,6 +251,22 @@ describe("evaluate: order of checks", () => {
         level: 3,
       })
     })
+    it("denies every effect mode when the environment is misconfigured", () => {
+      for (const effect_mode of ["simulation", "live"] as const) {
+        const r = req({
+          action: "campaign.activate",
+          effect_mode,
+          amount_minor: 5,
+          currency: "eur",
+        })
+        expect(
+          evaluate(input({ request: r, environment: "misconfigured" }))
+        ).toMatchObject({
+          decision: "deny",
+          reasons: ["environment_misconfigured"],
+        })
+      }
+    })
     it("lets a setting override simulation_level", () => {
       const r = req({
         action: "campaign.activate",
