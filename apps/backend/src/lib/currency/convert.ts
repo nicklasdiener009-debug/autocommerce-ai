@@ -36,7 +36,14 @@ export type ConversionPolicy = {
 export const IDENTITY_RATE_VERSION = "identity"
 
 export type ConversionResult =
-  { amount_minor: number; rate_version: string } | { error: RateError }
+  | {
+      amount_minor: number
+      rate_version: string
+      /** The rate used; 1,000,000 for the identity conversion. */
+      rate_ppm: number
+      rounding: ConversionRounding
+    }
+  | { error: RateError }
 
 const POW10 = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000]
 
@@ -121,7 +128,12 @@ export function convert(
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_now")
   }
   if (from === to) {
-    return { amount_minor, rate_version: IDENTITY_RATE_VERSION }
+    return {
+      amount_minor,
+      rate_version: IDENTITY_RATE_VERSION,
+      rate_ppm: 1_000_000,
+      rounding: policy.rounding,
+    }
   }
   const parsed =
     rate === null || rate === undefined ? null : parseExchangeRate(rate)
@@ -136,6 +148,8 @@ export function convert(
   return {
     amount_minor: scaleRound(amount_minor, parsed.rate_ppm, k, policy.rounding),
     rate_version: parsed.version,
+    rate_ppm: parsed.rate_ppm,
+    rounding: policy.rounding,
   }
 }
 
@@ -154,7 +168,14 @@ export function convertMoney<
   rate: unknown,
   policy: ConversionPolicy,
   now: Date
-): { money: RoleMoney<To>; rate_version: string } | { error: RateError } {
+):
+  | {
+      money: RoleMoney<To>
+      rate_version: string
+      rate_ppm: number
+      rounding: ConversionRounding
+    }
+  | { error: RateError } {
   const result = convert(
     money.amount_minor,
     money.currency,
@@ -173,5 +194,7 @@ export function convertMoney<
       currency: toCurrency,
     },
     rate_version: result.rate_version,
+    rate_ppm: result.rate_ppm,
+    rounding: result.rounding,
   }
 }

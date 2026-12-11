@@ -1,5 +1,12 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import { assertMinor, divRoundHalfUp, sumMinor } from "../ops/money"
+import { orderLineContribution } from "../analytics/rules/order-line"
+import type {
+  OrderLineCosts,
+  OrderLineInput,
+  OrderLineResult,
+  RefundState,
+} from "../analytics/types"
 import {
   COGS_COMPONENTS,
   evaluateCostModel,
@@ -49,10 +56,14 @@ function assertLine(line: SalesLine): void {
 /** Gross amount of one line incl. VAT after discount: `unit * qty - discount`. */
 export function lineGross(line: SalesLine): number {
   assertLine(line)
-  return subMinor(
-    mulMinor(line.unit_price_minor, line.quantity),
-    line.discount_minor
-  )
+  const gross = mulMinor(line.unit_price_minor, line.quantity)
+  if (line.discount_minor > gross) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_money: discount exceeds the line amount"
+    )
+  }
+  return subMinor(gross, line.discount_minor)
 }
 
 /** 2.1 `grossSales = Σ (unit_price * quantity - discount)`, incl. VAT, before refunds. */
@@ -144,34 +155,38 @@ export function grossMarginBp(
     : null
 }
 
-export type VariableCosts = {
-  payment_fees_minor: number
-  return_allowance_minor: number
-  refund_allowance_minor: number
-  chargeback_allowance_minor: number
-  advertising_minor: number
-  other_minor: number
-}
-
 /**
- * 2.6 `contribution = grossProfit - payment_fees - return_allowance -
- * refund_allowance - chargeback_allowance - advertising - other`.
+ * 2.6 `contribution = Σ order-contribution-v1 line contributions` (PROMPT-008,
+ * `src/lib/analytics/rules/order-line.ts`, reused unchanged): net price minus
+ * supplier cost and shipping on the order date, the line's share of the
+ * order's payment fee, and refunds without VAT. null when any line is null.
  * Not profit: overhead, salaries, tools and taxes on income are not in it.
  */
 export function contribution(
-  gross_profit_minor: number,
-  costs: VariableCosts
+  lines: readonly Pick<OrderLineResult, "contribution">[]
+): number | null {
+  const values: number[] = []
+  for (const l of lines) {
+    if (l.contribution === null) return null
+    values.push(assertMinor(Number(l.contribution)))
+  }
+  return sumMinor(values)
+}
+
+/**
+ * 2.6a `contributionAfterAllowances = contribution - allowances - advertising`,
+ * where allowances are the cost-model extras order-contribution-v1 does not
+ * deduct (fx_cost, packaging, return, refund and chargeback allowances,
+ * other). A separately named figure, never called contribution.
+ */
+export function contributionAfterAllowances(
+  contribution_minor: number,
+  allowances_minor: number,
+  advertising_minor: number
 ): number {
   return subMinor(
-    gross_profit_minor,
-    sumMinor([
-      costs.payment_fees_minor,
-      costs.return_allowance_minor,
-      costs.refund_allowance_minor,
-      costs.chargeback_allowance_minor,
-      costs.advertising_minor,
-      costs.other_minor,
-    ])
+    contribution_minor,
+    sumMinor([allowances_minor, advertising_minor])
   )
 }
 
@@ -252,23 +267,36 @@ export function breakEvenRoasBp(
     : null
 }
 
-export type ProductSalesLine = SalesLine & { cost: CostModel }
+/** One order line of the product, with the inputs order-contribution-v1 needs. */
+export type ProductOrderLine = {
+  line: OrderLineInput
+  /** Order-date costs as PROMPT-008 reads them (append-only history). */
+  costs: OrderLineCosts
+  /** The line's share of the order's payment fee (`splitOrderFee` over the whole order). */
+  fee_share: string | null
+  refunds: RefundState
+  settled: boolean
+  customer_paid_shipping?: boolean
+  /** cost-v1 model of the line's variant, for the extras order-contribution-v1 does not deduct. */
+  extras: CostModel
+}
 
 export type ProductProfitabilityInput = {
   product_id: string
+  /** order-contribution-v1 is EUR-only; any other currency is refused. */
   currency: string
-  lines: ProductSalesLine[]
-  /** null = refunds not checked: the result is incomplete. */
-  refunds_ex_vat_minor: number | null
-  /** Payment fees actually charged; null = not known. */
-  payment_fees_minor: number | null
+  lines: ProductOrderLine[]
   /** Advertising spend allocated to the product; null = not known. */
   advertising_minor: number | null
   new_customers: number | null
 }
 
+/** Contract 2.5 labels used here; `pending` = an order not yet settled (PROMPT-008 `delayed`). */
+export type ProfitLabel = ValueLabel | "pending"
+
 export type ProductProfitability = {
   formula: typeof PROFITABILITY_FORMULA_ID
+  contribution_formula: "order-contribution-v1"
   product_id: string
   currency: string
   gross_sales_minor: number
@@ -276,143 +304,201 @@ export type ProductProfitability = {
   cogs_minor: number | null
   gross_profit_minor: number | null
   gross_margin_bp: number | null
+  markup_bp: number | null
+  /** Σ order-contribution-v1 line contributions. */
   contribution_minor: number | null
   contribution_margin_bp: number | null
-  markup_bp: number | null
+  /** fx_cost, packaging, return, refund and chargeback allowances, other (present ones). */
+  allowances_minor: number
   advertising_minor: number | null
+  /** contribution - allowances - advertising (2.6a); not the contribution. */
+  contribution_after_allowances_minor: number | null
+  contribution_after_allowances_margin_bp: number | null
   roas_bp: number | null
   cac_minor: number | null
   break_even_cac_minor: number | null
   break_even_roas_bp: number | null
-  label: ValueLabel
+  label: ProfitLabel
   reasons: string[]
   not_included: string[]
+  /** Per-line order-contribution-v1 results, unchanged. */
+  lines: OrderLineResult[]
 }
 
-const ALLOWANCES: readonly CostComponentKey[] = [
+/** Extras not in order-contribution-v1; fx_cost and packaging are also part of cogs (2.3). */
+const EXTRAS: readonly CostComponentKey[] = [
+  "fx_cost",
+  "packaging",
   "return_allowance",
   "refund_allowance",
   "chargeback_allowance",
   "other",
 ]
 
-/** Sum of one allowance over all lines; missing counts as not included, never 0. */
-function allowanceTotal(
-  lines: readonly ProductSalesLine[],
-  key: CostComponentKey,
-  notIncluded: Set<string>,
-  reasons: string[]
-): { amount: number; estimated: boolean } {
-  const amounts: number[] = []
-  let estimated = false
-  for (const l of lines) {
-    const c = l.cost.components[key]
-    if (c.amount_minor === null || c.class === "missing") {
-      notIncluded.add(key)
-      continue
-    }
-    if (c.currency !== l.cost.currency) {
-      reasons.push(`${key}_currency_mismatch:${l.cost.variant_id}`)
-      continue
-    }
-    if (c.class !== "known") {
-      estimated = true
-    }
-    amounts.push(mulMinor(c.amount_minor, l.quantity))
-  }
-  return { amount: sumMinor(amounts), estimated }
-}
+const LABEL_ORDER: readonly ProfitLabel[] = [
+  "actual",
+  "estimated",
+  "pending",
+  "incomplete",
+]
+const worst = (labels: readonly ProfitLabel[]): ProfitLabel =>
+  labels.reduce<ProfitLabel>(
+    (a, b) => (LABEL_ORDER.indexOf(b) > LABEL_ORDER.indexOf(a) ? b : a),
+    "actual"
+  )
 
-/** 2.13 All metrics for one product; any missing input gives `incomplete`. */
+const toMinor = (value: string | null): number | null =>
+  value === null ? null : assertMinor(Number(value))
+
+/**
+ * 2.13 All metrics for one product. Contribution is order-contribution-v1
+ * (2.6) computed here through `orderLineContribution` itself, so cost on the
+ * order date, the per-order fee split, refunds and customer-paid shipping
+ * follow PROMPT-008 exactly. Extras are reported apart (2.6a).
+ */
 export function productProfitability(
   input: ProductProfitabilityInput
 ): ProductProfitability {
   const reasons: string[] = []
   const notIncluded = new Set<string>()
-  for (const l of input.lines) {
-    if (l.cost.currency !== input.currency) {
-      reasons.push(`cost_currency_mismatch:${l.cost.variant_id}`)
-    }
-  }
-  const gross = grossSales(input.lines)
-  const net =
-    input.refunds_ex_vat_minor === null
-      ? null
-      : netSales(input.lines, input.refunds_ex_vat_minor)
-  if (net === null) {
-    reasons.push("refunds_not_checked")
-  }
-  const c = cogs(
-    input.lines.map((l) => ({ cost: l.cost, quantity: l.quantity }))
+  const labels: ProfitLabel[] = []
+  if (input.currency !== "eur") reasons.push("currency_not_eur")
+
+  const results = input.lines.map((l) =>
+    orderLineContribution(l.line, l.costs, l.fee_share, l.refunds, {
+      settled: l.settled,
+      customer_paid_shipping: l.customer_paid_shipping,
+    })
   )
-  reasons.push(...c.reasons)
-  let estimated = c.label === "estimated"
-  const allowances = ALLOWANCES.map((k) => {
-    const a = allowanceTotal(input.lines, k, notIncluded, reasons)
-    estimated = estimated || a.estimated
-    return a.amount
+
+  const net: number[] = []
+  const cogsParts: number[] = []
+  const allowances: number[] = []
+  let netKnown = true
+  let cogsKnown = true
+  input.lines.forEach((l, i) => {
+    const r = results[i]
+    reasons.push(...r.reasons)
+    labels.push(r.label === "delayed" ? "pending" : r.label)
+    if (l.line.product_id !== input.product_id) {
+      reasons.push(`line_other_product:${l.line.line_id}`)
+    }
+    if (
+      l.extras.variant_id !== l.line.variant_id ||
+      l.extras.currency !== input.currency
+    ) {
+      reasons.push(`cost_model_mismatch:${l.line.line_id}`)
+    }
+    const total = toMinor(r.revenue)
+    const vat = r.reasons.includes("invalid_line")
+      ? null
+      : toMinor(l.line.vat_bp)
+    const refund = toMinor(r.refunds)
+    if (total === null || vat === null || refund === null) {
+      netKnown = false
+    } else {
+      net.push(subMinor(divRoundHalfUp(mulMinor(total, BP), BP + vat), refund))
+    }
+    const unitCost =
+      l.costs.unit_cost_reason === null ? toMinor(l.costs.unit_cost) : null
+    const unitShip = toMinor(l.costs.unit_shipping)
+    if (
+      unitCost === null ||
+      unitShip === null ||
+      r.reasons.includes("invalid_line")
+    ) {
+      cogsKnown = false
+    } else {
+      cogsParts.push(mulMinor(sumMinor([unitCost, unitShip]), l.line.quantity))
+    }
+    for (const key of EXTRAS) {
+      const c = l.extras.components[key]
+      if (c.amount_minor === null || c.class === "missing") {
+        notIncluded.add(key)
+        continue
+      }
+      if (c.currency !== l.extras.currency) {
+        reasons.push(`${key}_currency_mismatch:${l.line.line_id}`)
+        continue
+      }
+      if (c.class !== "known") labels.push("estimated")
+      const amount = mulMinor(c.amount_minor, Math.max(0, l.line.quantity))
+      allowances.push(amount)
+      if (key === "fx_cost" || key === "packaging") cogsParts.push(amount)
+    }
   })
-  if (input.payment_fees_minor === null) {
-    reasons.push("payment_fees_unknown")
-  }
-  if (input.advertising_minor === null) {
-    reasons.push("advertising_unknown")
-  }
-  const complete = reasons.length === 0
+
+  const gross = sumMinor(results.map((r) => toMinor(r.revenue) as number))
+  const netSalesMinor = netKnown ? sumMinor(net) : null
+  const cogsMinor = cogsKnown ? sumMinor(cogsParts) : null
+  const contrib = contribution(results)
+  const allowancesMinor = sumMinor(allowances)
+  if (input.advertising_minor === null) reasons.push("advertising_unknown")
+  const sorted = [...new Set(reasons)]
+  const complete = sorted.length === 0
+
   const gp =
-    net !== null && c.amount_minor !== null
-      ? grossProfit(net, c.amount_minor)
+    complete && netSalesMinor !== null && cogsMinor !== null
+      ? grossProfit(netSalesMinor, cogsMinor)
       : null
   const beforeAds =
-    complete && gp !== null
-      ? contribution(gp, {
-          payment_fees_minor: input.payment_fees_minor as number,
-          return_allowance_minor: allowances[0],
-          refund_allowance_minor: allowances[1],
-          chargeback_allowance_minor: allowances[2],
-          other_minor: allowances[3],
-          advertising_minor: 0,
-        })
-      : null
-  const contrib =
+    complete && contrib !== null ? subMinor(contrib, allowancesMinor) : null
+  const after =
     beforeAds !== null
-      ? subMinor(beforeAds, input.advertising_minor as number)
+      ? contributionAfterAllowances(
+          contrib as number,
+          allowancesMinor,
+          input.advertising_minor as number
+        )
       : null
   const ads = input.advertising_minor
   const customers = input.new_customers
+  if (notIncluded.size > 0) labels.push("estimated")
+  const ratio = (x: number | null) =>
+    x !== null && netSalesMinor !== null
+      ? contributionMarginBp(x, netSalesMinor)
+      : null
+
   return {
     formula: PROFITABILITY_FORMULA_ID,
+    contribution_formula: "order-contribution-v1",
     product_id: input.product_id,
     currency: input.currency,
     gross_sales_minor: gross,
-    net_sales_minor: net,
-    cogs_minor: c.amount_minor,
-    gross_profit_minor: complete ? gp : null,
+    net_sales_minor: netSalesMinor,
+    cogs_minor: cogsMinor,
+    gross_profit_minor: gp,
     gross_margin_bp:
-      complete && gp !== null && net !== null ? grossMarginBp(gp, net) : null,
-    contribution_minor: contrib,
-    contribution_margin_bp:
-      contrib !== null && net !== null
-        ? contributionMarginBp(contrib, net)
+      gp !== null && netSalesMinor !== null
+        ? grossMarginBp(gp, netSalesMinor)
         : null,
     markup_bp:
-      complete && net !== null && c.amount_minor !== null
-        ? markupBp(net, c.amount_minor)
+      complete && netSalesMinor !== null && cogsMinor !== null
+        ? markupBp(netSalesMinor, cogsMinor)
         : null,
+    contribution_minor: complete ? contrib : null,
+    contribution_margin_bp: complete ? ratio(contrib) : null,
+    allowances_minor: allowancesMinor,
     advertising_minor: ads,
-    roas_bp: complete && ads !== null && net !== null ? roasBp(net, ads) : null,
+    contribution_after_allowances_minor: after,
+    contribution_after_allowances_margin_bp: ratio(after),
+    roas_bp:
+      complete && ads !== null && netSalesMinor !== null
+        ? roasBp(netSalesMinor, ads)
+        : null,
     cac_minor: ads !== null && customers !== null ? cac(ads, customers) : null,
     break_even_cac_minor:
       beforeAds !== null && customers !== null
         ? breakEvenCac(beforeAds, customers)
         : null,
     break_even_roas_bp:
-      beforeAds !== null && net !== null
-        ? breakEvenRoasBp(net, beforeAds)
+      beforeAds !== null && netSalesMinor !== null
+        ? breakEvenRoasBp(netSalesMinor, beforeAds)
         : null,
-    label: !complete ? "incomplete" : estimated ? "estimated" : "actual",
-    reasons,
+    label: complete ? worst(labels) : "incomplete",
+    reasons: sorted,
     not_included: [...notIncluded].sort(),
+    lines: results,
   }
 }
 
@@ -426,9 +512,14 @@ export type StoreProfitability = {
   net_sales_minor: number | null
   contribution_minor: number | null
   contribution_margin_bp: number | null
+  contribution_after_allowances_minor: number | null
   /** Sums over the complete products only, shown separately (never as the total). */
-  complete_only: { net_sales_minor: number; contribution_minor: number }
-  label: ValueLabel
+  complete_only: {
+    net_sales_minor: number
+    contribution_minor: number
+    contribution_after_allowances_minor: number
+  }
+  label: ProfitLabel
   reasons: string[]
 }
 
@@ -456,6 +547,9 @@ export function storeProfitability(
   })
   const net = sumMinor(complete.map((p) => p.net_sales_minor as number))
   const contrib = sumMinor(complete.map((p) => p.contribution_minor as number))
+  const after = sumMinor(
+    complete.map((p) => p.contribution_after_allowances_minor as number)
+  )
   const all = reasons.length === 0
   return {
     formula: PROFITABILITY_FORMULA_ID,
@@ -466,12 +560,13 @@ export function storeProfitability(
     net_sales_minor: all ? net : null,
     contribution_minor: all ? contrib : null,
     contribution_margin_bp: all ? contributionMarginBp(contrib, net) : null,
-    complete_only: { net_sales_minor: net, contribution_minor: contrib },
-    label: !all
-      ? "incomplete"
-      : complete.some((p) => p.label === "estimated")
-        ? "estimated"
-        : "actual",
+    contribution_after_allowances_minor: all ? after : null,
+    complete_only: {
+      net_sales_minor: net,
+      contribution_minor: contrib,
+      contribution_after_allowances_minor: after,
+    },
+    label: all ? worst(complete.map((p) => p.label)) : "incomplete",
     reasons,
   }
 }

@@ -1,4 +1,8 @@
 import { z } from "@medusajs/framework/zod"
+import {
+  isSupportedCurrency,
+  type SupportedCurrency,
+} from "../currency/exponents"
 
 /**
  * Pricing rule sets (commerce-operations.md section 7.2, frozen v1 pure part).
@@ -19,6 +23,8 @@ export type PricingRuleSet = {
   max_change_bp: number
   min_hours_between_changes: number
   rounding: PriceRounding
+  /** Currency of min/max price; required when either limit is set. */
+  currency?: SupportedCurrency
   store_id?: string
   market?: string
 }
@@ -39,6 +45,10 @@ export const pricingRuleSetSchema = z
     max_change_bp: z.number().int().min(1).max(100000),
     min_hours_between_changes: z.number().int().min(0).max(87600),
     rounding: z.enum(PRICE_ROUNDINGS),
+    currency: z
+      .string()
+      .refine(isSupportedCurrency, { message: "unsupported_currency" })
+      .optional(),
     store_id: z.string().min(1).max(128).optional(),
     market: z.string().min(1).max(16).optional(),
   })
@@ -49,6 +59,12 @@ export const pricingRuleSetSchema = z
       r.max_price_minor === undefined ||
       r.min_price_minor <= r.max_price_minor,
     { message: "min_price_minor must not exceed max_price_minor" }
+  )
+  .refine(
+    (r) =>
+      r.currency !== undefined ||
+      (r.min_price_minor === undefined && r.max_price_minor === undefined),
+    { message: "currency is required when a price limit is set" }
   )
 
 /** Validates rule set input; the margin default (D-030) is applied here. */

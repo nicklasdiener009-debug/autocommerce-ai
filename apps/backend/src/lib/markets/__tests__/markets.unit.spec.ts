@@ -6,9 +6,11 @@ import {
 } from "../../ops/governance-port"
 import {
   MARKET_ACTIVATE_ACTION,
+  PENDING_CONSUMER_POLICY,
   TEST_MARKETS,
   activateMarket,
   getTestMarket,
+  marketDefinitionHash,
   parseMarketDefinition,
   transitionMarket,
   type MarketDefinition,
@@ -36,6 +38,7 @@ function fakeGovernance(
 const reviewed = (): MarketDefinition => ({
   ...(getTestMarket("nl") as MarketDefinition),
   status: "reviewed",
+  consumer_policy_ref: "policy-test-1",
 })
 
 describe("market definitions", () => {
@@ -124,7 +127,11 @@ describe("market activation guard", () => {
         market: "nl",
         resource: { type: "market", id: "nl" },
         effect_mode: "live",
-        params: { code: "nl", from_status: "reviewed" },
+        params: {
+          code: "nl",
+          from_status: "reviewed",
+          definition_hash: marketDefinitionHash(m),
+        },
         risk: "high",
         idempotency_key: "mkt:nl:1",
       },
@@ -134,6 +141,34 @@ describe("market activation guard", () => {
       { governance: gov, actor, idempotency_key: "mkt:nl:2" }
     )
     expect(paused).toMatchObject({ ok: true })
+  })
+  it("binds the approval to a canonical hash of the whole definition", () => {
+    const m = reviewed()
+    const h = marketDefinitionHash(m)
+    expect(h).toMatch(/^[0-9a-f]{64}$/)
+    // Key order does not matter; any field change does.
+    const reordered = Object.fromEntries(
+      Object.entries(m).reverse()
+    ) as MarketDefinition
+    expect(marketDefinitionHash(reordered)).toBe(h)
+    expect(
+      marketDefinitionHash({ ...m, disclosures: [...m.disclosures, "x"] })
+    ).not.toBe(h)
+    expect(
+      marketDefinitionHash({ ...m, shipping: { ...m.shipping, note: "y" } })
+    ).not.toBe(h)
+  })
+  it("refuses while the consumer policy is pending an owner decision", async () => {
+    const gov = fakeGovernance({ decision: "allow", policy_version: "p1" })
+    const m = { ...reviewed(), consumer_policy_ref: PENDING_CONSUMER_POLICY }
+    expect(
+      await activateMarket(m, { governance: gov, actor, idempotency_key: "k" })
+    ).toEqual({
+      ok: false,
+      reason: "consumer_policy_pending",
+    })
+    expect(gov.calls).toHaveLength(0)
+    expect(TEST_MARKETS.nl.consumer_policy_ref).toBe(PENDING_CONSUMER_POLICY)
   })
   it("treats require_approval as a refusal", async () => {
     const gov = fakeGovernance({

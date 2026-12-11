@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { z } from "@medusajs/framework/zod"
 import type {
   Authorization,
@@ -27,6 +28,9 @@ export const MARKET_ACTIVATE_ACTION = "market.activate"
 
 /** Label every test configuration carries (D-021). */
 export const MARKET_TEST_LABEL = "TEST CONFIGURATION"
+
+/** Consumer policy reference of a market whose policy the owner has not decided. */
+export const PENDING_CONSUMER_POLICY = "pending-owner-policy"
 
 export type MarketDefinition = {
   code: string
@@ -103,7 +107,7 @@ const testMarket = (
   supplier_eligibility: { ships_to: [code], require_known_cost_currency: true },
   payment_methods: ["pp_stripe-checkout_stripe-checkout"],
   tax_config_ref: vatRef,
-  consumer_policy_ref: "pending-owner-policy",
+  consumer_policy_ref: PENDING_CONSUMER_POLICY,
   product_restrictions: [],
   disclosures: [
     MARKET_TEST_LABEL,
@@ -137,6 +141,29 @@ export function getTestMarket(code: string): MarketDefinition | null {
   return code === "nl" || code === "de"
     ? structuredClone(TEST_MARKETS[code])
     : null
+}
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`
+  if (value && typeof value === "object") {
+    const entries = Object.keys(value as Record<string, unknown>)
+      .sort()
+      .map(
+        (k) =>
+          `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`
+      )
+    return `{${entries.join(",")}}`
+  }
+  return JSON.stringify(value)
+}
+
+/**
+ * SHA-256 of the canonical JSON of the whole definition (keys sorted at
+ * every level). Sent in the `market.activate` params so an approval binds
+ * exactly the definition that is activated.
+ */
+export function marketDefinitionHash(market: MarketDefinition): string {
+  return createHash("sha256").update(canonical(market)).digest("hex")
 }
 
 /** Transitions that need no governance. `active` is never one of them. */
@@ -175,7 +202,8 @@ export type MarketActivationResult =
 
 /**
  * Activation guard. Checks locally first (valid definition, a market with
- * test configuration, status `reviewed` or `paused`), then asks governance
+ * test configuration, status `reviewed` or `paused`, a decided consumer
+ * policy, an idempotency key), then asks governance
  * for `market.activate` and returns an `active` copy only on `allow`.
  * `require_approval` and `deny` are refusals. Nothing is stored here: the
  * wave 2 caller persists the result and then calls `governance.confirm`.
@@ -197,6 +225,9 @@ export async function activateMarket(
   if (!ACTIVATABLE_FROM.includes(market.status)) {
     return { ok: false, reason: `invalid_transition:${market.status}->active` }
   }
+  if (market.consumer_policy_ref === PENDING_CONSUMER_POLICY) {
+    return { ok: false, reason: "consumer_policy_pending" }
+  }
   if (!deps.idempotency_key) {
     return { ok: false, reason: "idempotency_key_required" }
   }
@@ -208,7 +239,11 @@ export async function activateMarket(
     resource: { type: "market", id: market.code },
     // Activating a market changes what customers can buy: never a simulation.
     effect_mode: "live",
-    params: { code: market.code, from_status: market.status },
+    params: {
+      code: market.code,
+      from_status: market.status,
+      definition_hash: marketDefinitionHash(market),
+    },
     risk: "high",
     idempotency_key: deps.idempotency_key,
   })

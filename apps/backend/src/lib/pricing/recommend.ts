@@ -1,5 +1,5 @@
 import { z } from "@medusajs/framework/zod"
-import { applyBp, assertMinor, divCeil, sumMinor } from "../ops/money"
+import { applyBp, assertMinor, divCeil, divFloor, sumMinor } from "../ops/money"
 import { contribution as contributionV1 } from "../validation/commercial/formula"
 import { exponentOf } from "../currency/exponents"
 import {
@@ -195,6 +195,27 @@ export function marginLowerBound(
 }
 
 /** Risk of a proposal from the size of the change: >= 10 % high, >= 3 % medium. */
+/**
+ * Upper bound U (null = none): no price above U can reach margin m.
+ * `margin >= m` needs `net * (10000 - m) >= 10000 * fee >= p * fee_bp`, and
+ * half-up rounding gives `2 * net * d <= 2 * p * 10000 + d` with
+ * `d = 10000 + vat`. So with `D = fee_bp * d - (10000 - m) * 10000 > 0`,
+ * every compliant p satisfies `p <= (10000 - m) * d / (2 * D)`. When D <= 0
+ * the margin can still be reached at a high enough price: no bound.
+ */
+export function marginUpperBound(
+  u: Pick<Unit, "vat_bp" | "fee_bp">,
+  min_margin_bp: number
+): number | null {
+  const d = 10000 + u.vat_bp
+  const big = subMinor(
+    mulMinor(u.fee_bp, d),
+    mulMinor(10000 - min_margin_bp, 10000)
+  )
+  if (big <= 0) return null
+  return divFloor(mulMinor(10000 - min_margin_bp, d), mulMinor(2, big))
+}
+
 function riskOf(change_bp: number): PriceRecommendation["risk"] {
   const a = Math.abs(change_bp)
   return a >= 1000 ? "high" : a >= 300 ? "medium" : "low"
@@ -287,6 +308,10 @@ export function recommendPrice(
     reasons.push("rule_scope_mismatch")
     return out({ ...base, confidence: "low" })
   }
+  if (r.currency !== undefined && r.currency !== model.currency) {
+    reasons.push("rule_currency_mismatch")
+    return out({ ...base, confidence: "low" })
+  }
   const g = grid(r.rounding, exponentOf(model.currency))
   if (!g) {
     reasons.push("rounding_unsupported_for_currency")
@@ -373,6 +398,7 @@ export function recommendPrice(
   const goingDown =
     r.max_price_minor !== undefined && current_minor > r.max_price_minor
 
+  const upper = marginUpperBound(u, m)
   let found: number | null = null
   let required: number | null = null
   let exhausted = false
@@ -380,7 +406,10 @@ export function recommendPrice(
     reasons.push(
       ok(current_minor) ? "raise_to_min_price" : "raise_to_min_margin"
     )
-    const ceiling = r.max_price_minor ?? Number.MAX_SAFE_INTEGER
+    const ceiling = Math.min(
+      r.max_price_minor ?? Number.MAX_SAFE_INTEGER,
+      upper ?? Number.MAX_SAFE_INTEGER
+    )
     let p = gridUp(
       Math.max(
         sumMinor([current_minor, 1]),
@@ -402,8 +431,11 @@ export function recommendPrice(
     }
   } else {
     reasons.push("lower_to_max_price")
-    const floor = Math.max(1, r.min_price_minor ?? 1)
-    let p = gridDown(r.max_price_minor as number, g)
+    const floor = Math.max(1, r.min_price_minor ?? 1, marginLowerBound(u, m))
+    let p = gridDown(
+      Math.min(r.max_price_minor as number, upper ?? Number.MAX_SAFE_INTEGER),
+      g
+    )
     for (let i = 0; p >= floor; i++, p = subMinor(p, g.step)) {
       if (i >= MAX_SEARCH_STEPS) {
         exhausted = true

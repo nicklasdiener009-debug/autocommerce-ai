@@ -55,6 +55,7 @@ export function rules(patch: Partial<PricingRuleSet> = {}): PricingRuleSet {
     max_change_bp: 10000,
     min_hours_between_changes: 24,
     rounding: "ends_95",
+    currency: "eur",
     ...patch,
   }
 }

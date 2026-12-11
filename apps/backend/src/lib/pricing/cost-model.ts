@@ -147,7 +147,8 @@ export type CostEvaluation = {
  * - a missing mandatory component, or any present component in another
  *   currency, makes the result `incomplete` with `total_minor: null`;
  * - a missing optional component is listed in `not_included`, never 0;
- * - label `actual` only when every included component is `known`, else
+ * - label `actual` only when every included component is `known` and none
+ *   is missing (an optional one missing caps it at `estimated`), else
  *   `estimated` (estimated, allocated or historical), else `incomplete`.
  */
 export function evaluateCostModel(
@@ -189,6 +190,11 @@ export function evaluateCostModel(
     missing,
     currency_mismatch: mismatch,
     not_included: notIncluded,
-    label: !complete ? "incomplete" : allKnown ? "actual" : "estimated",
+    // A missing optional component means the total may be too low: at most estimated.
+    label: !complete
+      ? "incomplete"
+      : allKnown && notIncluded.length === 0
+        ? "actual"
+        : "estimated",
   }
 }

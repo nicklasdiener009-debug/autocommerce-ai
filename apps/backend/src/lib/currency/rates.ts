@@ -34,6 +34,12 @@ export const exchangeRateSchema = z
   .strict()
   .refine((r) => r.base !== r.quote, { message: "rate_same_currency" })
 
+/** Fixed-locale numeric collation, so the order never depends on the host. */
+const VERSION_ORDER = new Intl.Collator("en", {
+  numeric: true,
+  sensitivity: "variant",
+})
+
 export type RateError = "rate_stale" | "rate_missing"
 
 /** Parses untrusted rate data. Returns null for anything unusable. */
@@ -83,8 +89,8 @@ export function isRateFresh(
  * Picks the newest valid rate for exactly `base -> quote`. Never inverts a
  * rate of the opposite direction and never falls back to an older or stale
  * one: if the newest valid rate is stale, the answer is `rate_stale`.
- * Equal `observed_at`: the greater `version` (string order) wins, so the
- * choice is deterministic.
+ * Equal `observed_at`: the greater `version` wins, compared with numeric
+ * collation ("sim-10" > "sim-9"), so the choice is deterministic.
  */
 export function selectRate(
   candidates: readonly unknown[],
@@ -107,7 +113,10 @@ export function selectRate(
     }
     const a = Date.parse(rate.observed_at)
     const b = Date.parse(best.observed_at)
-    if (a > b || (a === b && rate.version > best.version)) {
+    if (
+      a > b ||
+      (a === b && VERSION_ORDER.compare(rate.version, best.version) > 0)
+    ) {
       best = rate
     }
   }

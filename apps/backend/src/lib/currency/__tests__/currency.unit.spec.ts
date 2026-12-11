@@ -11,6 +11,7 @@ import {
   selectRate,
   type ConversionRounding,
   type ExchangeRate,
+  type StorefrontMoney,
   type SupplierMoney,
 } from ".."
 
@@ -81,6 +82,17 @@ describe("exchange rates", () => {
     expect(() => isRateFresh(rate(), NOW, -1)).toThrow("invalid_policy")
     expect(() => isRateFresh(rate(), new Date("x"), 1)).toThrow("invalid_now")
   })
+  it("breaks equal-time ties by numeric version order", () => {
+    const at = "2026-12-11T11:30:00Z"
+    const v9 = rate({ observed_at: at, version: "sim-9" })
+    const v10 = rate({ observed_at: at, version: "sim-10" })
+    expect(selectRate([v10, v9], "eur", "gbp", NOW, 7200)).toEqual({
+      rate: v10,
+    })
+    expect(selectRate([v9, v10], "eur", "gbp", NOW, 7200)).toEqual({
+      rate: v10,
+    })
+  })
   it("selects the newest valid rate of the exact pair and never inverts", () => {
     const older = rate({
       observed_at: "2026-12-11T10:00:00Z",
@@ -139,12 +151,16 @@ describe("convert", () => {
     expect(convert(1234, "eur", "eur", null, policy(), NOW)).toEqual({
       amount_minor: 1234,
       rate_version: "identity",
+      rate_ppm: 1_000_000,
+      rounding: "round_half_up",
     })
   })
   it("converts between two-decimal currencies with each rounding", () => {
     expect(convert(1000, "eur", "gbp", rate(), policy(), NOW)).toEqual({
       amount_minor: 850,
       rate_version: "sim-1",
+      rate_ppm: 850000,
+      rounding: "round_half_up",
     })
     const r = rate({ rate_ppm: 855000 })
     const at = (amount: number, mode: ConversionRounding) =>
@@ -262,6 +278,16 @@ describe("convert", () => {
       convert(1, "eur", "gbp", rate(), policy(), new Date("x"))
     ).toThrow("invalid_now")
   })
+  it("keeps currency roles apart at compile time", () => {
+    const supplier: SupplierMoney = {
+      role: "supplier",
+      amount_minor: 1,
+      currency: "eur",
+    }
+    const takesStorefront = (m: StorefrontMoney) => m.amount_minor
+    // @ts-expect-error a supplier amount is not a storefront amount
+    expect(takesStorefront(supplier)).toBe(1)
+  })
   it("keeps currency roles explicit", () => {
     const cost: SupplierMoney = {
       role: "supplier",
@@ -272,6 +298,8 @@ describe("convert", () => {
     expect(out).toEqual({
       money: { role: "reporting", amount_minor: 850, currency: "gbp" },
       rate_version: "sim-1",
+      rate_ppm: 850000,
+      rounding: "round_half_up",
     })
     expect(
       convertMoney(cost, "storefront", "gbp", null, policy(), NOW)
