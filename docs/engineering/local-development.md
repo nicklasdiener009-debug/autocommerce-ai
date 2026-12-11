@@ -157,10 +157,10 @@ What happens to a webhook: a middleware verifies the signature (300 s tolerance;
 
 ### Integration tests
 ```
-export DB_HOST=127.0.0.1 DB_USERNAME=autocommerce DB_PASSWORD=local-dev-only REDIS_URL=redis://127.0.0.1:6379
+export DB_HOST=localhost DB_USERNAME=autocommerce DB_PASSWORD=local-dev-only REDIS_URL=redis://localhost:6379
 pnpm --filter @autocommerce/backend test:integration:http
 ```
-The runner creates its own temporary database (the DB user needs `CREATEDB`). The tests start a local Stripe **fixture** server on port `12111 + JEST_WORKER_ID` and set fixture-only environment values (`integration-tests/helpers.ts`); `STRIPE_FIXTURE_API_URL` is honoured only when `NODE_ENV=test` and only for localhost. CI command: the same, with Postgres and Redis service containers.
+Use `localhost`, not `127.0.0.1`: the Medusa 2.23.0 test runner turns on TLS for any other host, and the local Postgres has none, so every suite times out. The runner creates its own temporary database (the DB user needs `CREATEDB`). The tests start a local Stripe **fixture** server on port `12111 + JEST_WORKER_ID` and set fixture-only environment values (`integration-tests/helpers.ts`); `STRIPE_FIXTURE_API_URL` is honoured only when `NODE_ENV=test` and only for localhost. CI command: the same, with Postgres and Redis service containers.
 
 ### Rate limits
 Both limits are simple in-process fixed windows (contract section 7); counters are per process and reset on restart. Over the limit the answer is `429 { code: "rate_limited" }`.
