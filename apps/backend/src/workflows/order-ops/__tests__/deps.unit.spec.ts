@@ -258,11 +258,18 @@ describe("orderOpsDeps", () => {
     expect(d.mail.effectMode()).toBe("simulation")
     process.env.MAIL_TRANSPORT = before
     const since = new Date("2026-12-10T00:00:00Z")
-    expect(await d.recentOrderIds(since, 7)).toEqual(["order_1", "order_2"])
+    expect(await d.recentOrderIds(since, { skip: 500, take: 7 })).toEqual([
+      "order_1",
+      "order_2",
+    ])
     expect(graph).toHaveBeenLastCalledWith(
       expect.objectContaining({
         filters: { created_at: { $gte: since } },
-        pagination: { take: 7, order: { created_at: "DESC" } },
+        pagination: {
+          skip: 500,
+          take: 7,
+          order: { created_at: "ASC", id: "ASC" },
+        },
       })
     )
   })

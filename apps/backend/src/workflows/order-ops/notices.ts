@@ -98,6 +98,29 @@ export async function sendNotice(
     if (PERMANENT.has(reason) || attempt >= NOTICE_MAX_ATTEMPTS) {
       await finish("failed", reason)
       deps.log("warn", "notice.failed", { ...fields, reason })
+      if (reason === "governance_unavailable") {
+        const opened = await deps.openException({
+          kind: "governance_denied",
+          severity: "medium",
+          store_id: notice.store_id,
+          order_id: notice.order_id,
+          subject_type: "order_notice",
+          subject_id: notice.id,
+          dedupe_key: `governance_denied:${notice.id}:governance_unavailable`,
+          reason_code: "governance_unavailable",
+          evidence: { notice_kind: notice.kind, attempts: attempt },
+          responsible_role: "operations",
+          recommended_action:
+            "Check the governance module, then requeue the notice (POST /admin/ac/order-ops/notices/:id/send).",
+          retry_eligible: true,
+          approval_required: false,
+        })
+        if (!opened)
+          deps.log("warn", "exception.open_failed", {
+            ...fields,
+            reason,
+          })
+      }
       return "failed"
     }
     await finish("pending", reason, {
@@ -142,11 +165,9 @@ export async function sendNotice(
         idempotency_key: ref.idempotency_key,
       })
     } catch {
-      auth = {
-        decision: "deny",
-        policy_version: "unavailable",
-        reasons: ["governance_unavailable"],
-      }
+      // Fail closed (nothing is sent) but not final: governance being down
+      // is transient, so retry with backoff and alert once it keeps failing.
+      return await retryOrFail("governance_unavailable")
     }
     if (auth.decision === "deny") {
       await finish("denied", reasonCode(auth.reasons[0], "governance_denied"), {

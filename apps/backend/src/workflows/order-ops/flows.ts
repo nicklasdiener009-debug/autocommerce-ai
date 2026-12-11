@@ -596,6 +596,9 @@ export async function onBusinessEvent(
   return advanceOrder(deps, { order_id })
 }
 
+/** Discovery paging: missingOrderIds takes at most 500 ids; 20 pages cover 10,000 orders per window. */
+export const DISCOVERY = { page: 500, max_pages: 20 }
+
 export type SweepResult = {
   discovered: number
   advanced: number
@@ -616,13 +619,28 @@ export async function runOrderOpsSweep(
 ): Promise<SweepResult> {
   const limit = Math.min(Math.max(Math.trunc(input.limit ?? 25), 1), 200)
   const since = new Date(deps.now().getTime() - deps.config.discovery_window_ms)
-  const missing = await deps.store.missingOrderIds(
-    await deps.recentOrderIds(since, limit)
-  )
+  // Page through every order of the discovery window (oldest first) and
+  // ingest those without a row, at most `limit` per run, so a burst of
+  // orders never hides an older lost one behind the newest page.
   let discovered = 0
-  for (const order_id of missing) {
-    const r = await ingestOrder(deps, { order_id })
-    if (r.status !== "skipped") discovered++
+  let ingested = 0
+  let pages = 0
+  for (let skip = 0; ingested < limit; skip += DISCOVERY.page) {
+    if (pages++ >= DISCOVERY.max_pages) {
+      deps.log("warn", "discovery.window_truncated", { scanned: skip })
+      break
+    }
+    const ids = await deps.recentOrderIds(since, {
+      skip,
+      take: DISCOVERY.page,
+    })
+    for (const order_id of await deps.store.missingOrderIds(ids)) {
+      if (ingested >= limit) break
+      ingested++
+      const r = await ingestOrder(deps, { order_id })
+      if (r.status !== "skipped") discovered++
+    }
+    if (ids.length < DISCOVERY.page) break
   }
   let advanced = 0
   let busy = 0

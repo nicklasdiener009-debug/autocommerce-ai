@@ -750,6 +750,70 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       expect(await statusOf("order_lost")).toBe("in_fulfilment")
     })
 
+    it("pages through the whole discovery window, so a burst never hides an older lost order", async () => {
+      // 1,100 orders in the window; all but one already have a row, and the
+      // lost one is on the third page (oldest first).
+      await sql(
+        `insert into order_ops (id, order_id, store_id, status, status_changed_at, next_attempt_at)
+         select 'ordops_k' || g, 'order_k' || lpad(g::text, 4, '0'), 'sc_a', 'completed', now(), null
+         from generate_series(1, 1100) g where g <> 1050`
+      )
+      const window = Array.from(
+        { length: 1100 },
+        (_, i) => `order_k${String(i + 1).padStart(4, "0")}`
+      )
+      facts.set("order_k1050", fact("order_k1050"))
+      const pages: { skip: number; take: number }[] = []
+      const r = await runOrderOpsSweep(
+        build({
+          recentOrderIds: async (_since, page) => {
+            pages.push(page)
+            return window.slice(page.skip, page.skip + page.take)
+          },
+        })
+      )
+      expect(pages).toEqual([
+        { skip: 0, take: 500 },
+        { skip: 500, take: 500 },
+        { skip: 1000, take: 500 },
+      ])
+      expect(r.discovered).toBe(1)
+      expect(await statusOf("order_k1050")).toBe("in_fulfilment")
+    })
+
+    it("stops discovery at the per-run limit and at the page cap", async () => {
+      const pages: number[] = []
+      const logs: unknown[][] = []
+      // Every id is unknown: the limit bounds the ingests of one run.
+      const r = await runOrderOpsSweep(
+        build({
+          recentOrderIds: async (_since, page) => {
+            pages.push(page.skip)
+            return Array.from(
+              { length: page.take },
+              (_, i) => `order_x${page.skip + i}`
+            )
+          },
+          log: (...a) => logs.push(a),
+        }),
+        { limit: 3 }
+      )
+      expect(r.discovered).toBe(0)
+      expect(pages).toEqual([0])
+      // With nothing missing, the scan stops at the page cap and says so.
+      const known = build({
+        recentOrderIds: async () =>
+          Array.from({ length: 500 }, () => "order_k0001"),
+        log: (...a) => logs.push(a),
+      })
+      await sql(
+        `insert into order_ops (id, order_id, store_id, status, status_changed_at, next_attempt_at)
+         values ('ordops_kk', 'order_k0001', 'sc_a', 'completed', now(), null)`
+      )
+      await runOrderOpsSweep(known)
+      expect(logs.map((l) => l[1])).toContain("discovery.window_truncated")
+    })
+
     it("opens delay and missing-tracking exceptions and stops polling an overdue fulfilment", async () => {
       facts.set("order_s1", fact("order_s1"))
       await ingestOrder(deps, { order_id: "order_s1" })

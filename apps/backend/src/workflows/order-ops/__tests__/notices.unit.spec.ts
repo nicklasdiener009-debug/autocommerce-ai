@@ -103,6 +103,7 @@ function setup() {
       }),
       lookup: jest.fn(async () => lookup),
     },
+    openException: jest.fn(async () => true),
     log: (...a: unknown[]) => logs.push(a),
     now: () => NOW,
     config: { notice_lease_ms: 1000 },
@@ -186,12 +187,38 @@ describe("sendNotice", () => {
       status: "awaiting_approval",
       approval_request_id: "apr_1",
     })
-    t.rows.set("ordntc_1", notice())
+    expect(t.sends).toHaveLength(0)
+  })
+
+  it("retries while governance is unavailable (fail closed) and alerts once it keeps failing", async () => {
+    const t = setup()
     t.deps.governance.authorize = async () => {
       throw new Error("down")
     }
-    expect(await sendNotice(t.deps, "ordntc_1")).toBe("denied")
-    expect(last(t.finishes).reason).toBe("governance_unavailable")
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("retry")
+    expect(last(t.finishes)).toMatchObject({
+      status: "pending",
+      reason: "governance_unavailable",
+      next_attempt_at: new Date(NOW.getTime() + 60_000),
+    })
+    expect(t.deps.openException).not.toHaveBeenCalled()
+    t.rows.set("ordntc_1", notice({ attempts: NOTICE_MAX_ATTEMPTS - 1 }))
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
+    expect(t.deps.openException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "governance_denied",
+        reason_code: "governance_unavailable",
+        subject_type: "order_notice",
+        subject_id: "ordntc_1",
+        dedupe_key: "governance_denied:ordntc_1:governance_unavailable",
+        retry_eligible: true,
+      })
+    )
+    // An alert that cannot be opened is logged, never thrown.
+    t.rows.set("ordntc_1", notice({ attempts: NOTICE_MAX_ATTEMPTS - 1 }))
+    ;(t.deps.openException as jest.Mock).mockResolvedValueOnce(false)
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
+    expect(last(t.logs)[1]).toBe("exception.open_failed")
     expect(t.sends).toHaveLength(0)
   })
 
