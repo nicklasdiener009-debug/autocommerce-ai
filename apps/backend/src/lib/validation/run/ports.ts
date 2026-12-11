@@ -123,6 +123,7 @@ export type ValidationStore = Pick<
   | "addCostInput"
 >
 
+/** One fact per URL, in input order. A fact's `url` can be a cleaned form. */
 export type ImageChecker = (urls: string[]) => Promise<ImageFact[]>
 
 export type ValidationDeps = {

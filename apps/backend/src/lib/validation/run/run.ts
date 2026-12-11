@@ -222,16 +222,17 @@ async function lockedRun(
   }
 }
 
-/** One fact per URL; a URL without an answer is `not_checked`, never `ok`. */
+/**
+ * The checker answers in input order, and its `url` is cleaned for storage,
+ * so facts are matched by position. No answer is `not_checked`, never `ok`.
+ */
 async function imageFacts(
   deps: ValidationDeps,
   raw: RawValidation
 ): Promise<ImageFact[]> {
   const urls = imageUrls(raw)
-  const facts = new Map(
-    (await deps.checkImages(urls)).map((f) => [f.url, f] as const)
-  )
-  return urls.map((url) => facts.get(url) ?? notChecked(url))
+  const facts = await deps.checkImages(urls)
+  return urls.map((url, n) => facts[n] ?? notChecked(url))
 }
 
 export const notChecked = (url: string): ImageFact => ({

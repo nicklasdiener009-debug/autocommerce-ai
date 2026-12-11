@@ -4,6 +4,7 @@ import { buildInputs } from "../inputs"
 import {
   addAttestation,
   addCostInput,
+  notChecked,
   readEligibility,
   runValidation,
   validationLockKey,
@@ -116,6 +117,21 @@ describe("runValidation", () => {
     expect(
       w.runs[0].results.find((x) => x.check_id === "images.valid")!.status
     ).toBe("blocked")
+  })
+
+  it("keeps a refusal whose stored URL was cleaned, without touching the hash", async () => {
+    const before = buildInputs(w.raw!, []).catalogue_hash
+    w.deps.checkImages = async (urls) =>
+      urls.map(() => ({
+        ...notChecked("https://img.example.test/"),
+        outcome: "unsafe" as const,
+      }))
+    const r = await run()
+    expect(r.reason).toBeNull()
+    expect(
+      w.runs[0].results.find((x) => x.check_id === "images.valid")!.status
+    ).toBe("failed")
+    expect(r.run.dependencies).toMatchObject({ catalogue_hash: before })
   })
 
   describe("data that changes during the run", () => {
