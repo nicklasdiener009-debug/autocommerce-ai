@@ -25,6 +25,7 @@ import {
   checkAttestation,
   checkCostInput,
   checkFinishInput,
+  checkRuleVersion,
   effectiveStatus,
   optionalId,
   requireCode,
@@ -170,9 +171,9 @@ const refuse = async (..._a: unknown[]): Promise<never> => {
  *   in one transaction by `finishRun`, and expired at most once by
  *   `expireRun`. Nothing else changes it.
  * - Results, attestations and cost inputs are append-only; the latest row per
- *   key counts. Timestamps of one key rise strictly (an advisory lock plus
- *   max(now, last + 1 ms)), and ties still resolve by `id`, so "newest" is
- *   always deterministic.
+ *   key counts (attestations: per kind and catalogue hash). Timestamps of one
+ *   key rise strictly (an advisory lock plus max(now, last + 1 ms)), and ties
+ *   still resolve by `id`, so "newest" is always deterministic.
  * - The generated CRUD writers are disabled (they throw `write_forbidden`);
  *   reads stay available.
  */
@@ -252,7 +253,8 @@ class ProductValidationModuleService extends MedusaService({
   /**
    * Writes the results and the finished run in ONE transaction. Refuses an
    * unknown run (404), a run that is already finished (409), status `pending`
-   * or `expired`, an unknown check and duplicate check IDs (400).
+   * or `expired`, an unknown check, duplicate check IDs and a passing status
+   * that the results or dependencies cannot support (400).
    */
   @InjectManager()
   async finishRun(
@@ -305,6 +307,11 @@ class ProductValidationModuleService extends MedusaService({
         409,
         "a later run of this link has started"
       )
+    checkRuleVersion(
+      checked.status,
+      checked.dependencies,
+      found[0].rule_version
+    )
     for (const r of checked.results) {
       await sql.execute(
         `insert into "validation_result" ("id", "run_id", "check_id", "stage", "mandatory", "status", "evidence", "details", "message")
@@ -505,7 +512,10 @@ class ProductValidationModuleService extends MedusaService({
     return toAttestation(rows[0])
   }
 
-  /** The newest attestation per kind for a link. */
+  /**
+   * The newest attestation per kind and catalogue hash for a link, so a
+   * decision on other content never hides the one on the current content.
+   */
   @InjectManager()
   async latestAttestations(
     link_id: string,
@@ -514,9 +524,9 @@ class ProductValidationModuleService extends MedusaService({
     requireId(link_id, "link_id")
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
-      `select distinct on ("kind") * from "validation_attestation"
+      `select distinct on ("kind", "catalogue_hash") * from "validation_attestation"
        where "link_id" = ? and "deleted_at" is null
-       order by "kind", "decided_at" desc, "id" desc`,
+       order by "kind", "catalogue_hash", "decided_at" desc, "id" desc`,
       [link_id]
     )
     return rows.map(toAttestation)
