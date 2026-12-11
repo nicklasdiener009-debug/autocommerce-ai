@@ -20,6 +20,7 @@ import {
   type CandidateFacts,
   type CandidateRow,
   type LifecyclePort,
+  type MatchRow,
   type ReportRowStored,
   type ResearchDeps,
   type ResearchSource,
@@ -211,23 +212,20 @@ export function containerSource(container: MedusaContainer): ResearchSource {
       for (const q of rows) out.set(q.link_id, q)
       return out
     },
-    async matchPartners(linkIds) {
-      const out = new Map<string, string[]>()
-      if (!linkIds.length) return out
+    async matches(linkIds) {
+      if (!linkIds.length) return []
       const rows = await catalogue().listSupplierMatchCandidates(
         {
           $or: [{ link_a_id: linkIds }, { link_b_id: linkIds }],
-          status: ["proposed", "confirmed_same"],
+          status: ["proposed", "confirmed_same", "different"],
         },
         { take: null }
       )
-      const add = (a: string, b: string) =>
-        out.set(a, [...(out.get(a) ?? []), b])
-      for (const m of rows) {
-        add(m.link_a_id, m.link_b_id)
-        add(m.link_b_id, m.link_a_id)
-      }
-      return out
+      return rows.map((m: MatchRow) => ({
+        link_a_id: m.link_a_id,
+        link_b_id: m.link_b_id,
+        status: m.status,
+      }))
     },
     async loadFacts(candidates, rules: ResearchRules) {
       const out = new Map<string, CandidateFacts>()
