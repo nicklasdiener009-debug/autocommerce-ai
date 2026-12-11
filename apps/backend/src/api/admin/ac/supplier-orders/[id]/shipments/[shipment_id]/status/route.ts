@@ -44,6 +44,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       observed_at: body.observed_at ?? new Date().toISOString(),
       raw_code: body.raw_code ?? null,
       estimated_delivery: body.estimated_delivery ?? null,
+      actor,
     })
     res.json({
       shipment: r.shipment,

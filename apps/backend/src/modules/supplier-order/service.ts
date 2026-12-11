@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { Context } from "@medusajs/framework/types"
 import {
   InjectManager,
@@ -112,6 +113,8 @@ export type ShipmentRow = {
   estimated_delivery: Date | null
   estimated_delivery_source: string | null
   delivered_at: Date | null
+  actor_type: Actor["type"]
+  actor_id: string
 }
 
 /** An exception the caller (a workflow step) must open through the ExceptionPort. */
@@ -153,6 +156,8 @@ export type RecordShipmentInput = {
   estimated_delivery_source?: string | null
   raw_code?: string | null
   items: { supplier_order_item_id: string; quantity: number }[]
+  /** Required for source "admin": the admin user who typed the parcel in (audit). */
+  actor?: Actor
 }
 
 export type RecordShipmentStatusInput = {
@@ -165,6 +170,8 @@ export type RecordShipmentStatusInput = {
   observed_at: string | Date
   raw_code?: string | null
   estimated_delivery?: string | Date | null
+  /** Required for source "admin": the admin user who recorded the status (audit). */
+  actor?: Actor
 }
 
 // ----- mapping ------------------------------------------------------------------
@@ -234,6 +241,8 @@ const toShipment = (r: any): ShipmentRow => ({
   estimated_delivery: date(r.estimated_delivery),
   estimated_delivery_source: r.estimated_delivery_source ?? null,
   delivered_at: date(r.delivered_at),
+  actor_type: r.actor_type ?? "system",
+  actor_id: r.actor_id ?? SYSTEM.id,
 })
 
 // ----- validation ---------------------------------------------------------------
@@ -1739,14 +1748,28 @@ class SupplierOrderModuleService extends MedusaService({
         409,
         `no shipment can exist for a supplier order in status ${order.status}`
       )
+    const actor = shipmentActor(source, input.actor)
     const extRef = input.external_shipment_ref ?? null
     if (extRef !== null && !REF.test(extRef))
       throw new Err("invalid_request", 400, "external_shipment_ref is invalid")
+    // Admin entries carry a client key: the same key with another payload is a conflict.
+    const payloadHash = source === "admin" ? shipmentPayloadHash(input) : null
     if (extRef !== null) {
       const [dupe] = await sql.execute(
         `select * from "shipment" where "supplier_order_id" = ? and "external_shipment_ref" = ? and "deleted_at" is null`,
         [order.id, extRef]
       )
+      if (
+        dupe &&
+        payloadHash !== null &&
+        dupe.request_hash &&
+        dupe.request_hash !== payloadHash
+      )
+        throw new Err(
+          "idempotency_key_reused",
+          409,
+          "this idempotency key was used for a different parcel"
+        )
       if (dupe)
         return {
           shipment: toShipment(dupe),
@@ -1824,8 +1847,8 @@ class SupplierOrderModuleService extends MedusaService({
     }
     const shId = generateEntityId(undefined, "shpm")
     const [row] = await sql.execute(
-      `insert into "shipment" ("id", "supplier_order_id", "order_id", "store_id", "connector_kind", "external_shipment_ref", "carrier_code", "tracking_number", "tracking_url", "tracking_url_rejected", "status", "source", "estimated_delivery", "estimated_delivery_source", "delivered_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *`,
+      `insert into "shipment" ("id", "supplier_order_id", "order_id", "store_id", "connector_kind", "external_shipment_ref", "carrier_code", "tracking_number", "tracking_url", "tracking_url_rejected", "status", "source", "estimated_delivery", "estimated_delivery_source", "delivered_at", "actor_type", "actor_id", "request_hash")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *`,
       [
         shId,
         order.id,
@@ -1842,6 +1865,9 @@ class SupplierOrderModuleService extends MedusaService({
         estimate,
         estimateSource,
         status === "delivered" ? observed : null,
+        actor.type,
+        actor.id,
+        payloadHash,
       ]
     )
     for (const it of input.items) {
@@ -1856,7 +1882,7 @@ class SupplierOrderModuleService extends MedusaService({
       )
     }
     await sql.execute(
-      `insert into "shipment_status_event" ("id", "shipment_id", "status", "source", "observed_at", "raw_code", "applied") values (?, ?, ?, ?, ?, ?, true)`,
+      `insert into "shipment_status_event" ("id", "shipment_id", "status", "source", "observed_at", "raw_code", "applied", "actor_type", "actor_id") values (?, ?, ?, ?, ?, ?, true, ?, ?)`,
       [
         generateEntityId(undefined, "shpev"),
         shId,
@@ -1864,19 +1890,20 @@ class SupplierOrderModuleService extends MedusaService({
         source,
         observed,
         rawCode,
+        actor.type,
+        actor.id,
       ]
     )
     const full = items.every((i) => (shipped.get(i.id) ?? 0) >= i.quantity)
     let next = order
-    const actor = source === "admin" ? SYSTEM_ADMIN_SOURCE : SYSTEM
     const reason = full ? "shipment_complete" : "shipment_partial"
-    if (full && canMove(next.status, "shipped", actor)) {
+    if (full && canMove(next.status, "shipped")) {
       next = await transition(sql, next, "shipped", actor, reason, shId)
     } else if (!full) {
       if (next.status === "accepted")
         next = await transition(sql, next, "processing", actor, reason, shId)
       if (
-        canMove(next.status, "partially_shipped", actor) &&
+        canMove(next.status, "partially_shipped") &&
         next.status !== "partially_shipped"
       )
         next = await transition(
@@ -1919,7 +1946,7 @@ class SupplierOrderModuleService extends MedusaService({
         )
       )
     } else if (status === "lost" || status === "returned_to_sender") {
-      const d = await afterLost(sql, next, status, shId)
+      const d = await afterLost(sql, next, status, shId, actor)
       next = d.order
       exceptions.push(...d.exceptions)
     }
@@ -1958,6 +1985,7 @@ class SupplierOrderModuleService extends MedusaService({
     const rawCode = input.raw_code ?? null
     if (rawCode !== null && !CODE.test(rawCode))
       throw new Err("invalid_request", 400, "raw_code is invalid")
+    const actor = shipmentActor(source, input.actor)
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows = input.shipment_id
       ? await sql.execute(
@@ -2000,7 +2028,7 @@ class SupplierOrderModuleService extends MedusaService({
         `shipment ${shipment.status} -> ${input.status} is not allowed`
       )
     await sql.execute(
-      `insert into "shipment_status_event" ("id", "shipment_id", "status", "source", "observed_at", "raw_code", "applied") values (?, ?, ?, ?, ?, ?, ?)`,
+      `insert into "shipment_status_event" ("id", "shipment_id", "status", "source", "observed_at", "raw_code", "applied", "actor_type", "actor_id") values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         generateEntityId(undefined, "shpev"),
         shipment.id,
@@ -2009,6 +2037,8 @@ class SupplierOrderModuleService extends MedusaService({
         observed,
         rawCode,
         valid,
+        actor.type,
+        actor.id,
       ]
     )
     if (!valid)
@@ -2038,7 +2068,6 @@ class SupplierOrderModuleService extends MedusaService({
       ]
     )
     shipment = toShipment(updated)
-    const actor = source === "admin" ? SYSTEM_ADMIN_SOURCE : SYSTEM
     const events: AcEvent[] = [
       event(
         "ac.shipment.updated",
@@ -2069,7 +2098,7 @@ class SupplierOrderModuleService extends MedusaService({
       input.status === "lost" ||
       input.status === "returned_to_sender"
     ) {
-      const d = await afterLost(sql, order, input.status, shipment.id)
+      const d = await afterLost(sql, order, input.status, shipment.id, actor)
       exceptions.push(...d.exceptions)
     }
     return { shipment, applied: true, duplicate: false, events, exceptions }
@@ -2088,10 +2117,42 @@ export type ReconciledGovernance =
       amount_minor: number | null
     }
   | { idempotency_key: string; status: "failed" }
-/** Shipment facts an admin typed in move the order as the system, with the admin source on the event. */
-const SYSTEM_ADMIN_SOURCE: Actor = {
-  type: "system",
-  id: "supplier_order_admin_shipment",
+/**
+ * Who recorded a shipment fact (audit): the admin user for source "admin"
+ * (required, 403 otherwise), the system for supplier and carrier data.
+ */
+function shipmentActor(source: string, actor: Actor | undefined): Actor {
+  if (source !== "admin") return SYSTEM
+  if (!actor || actor.type !== "admin")
+    throw new Err(
+      "forbidden",
+      403,
+      "an admin shipment fact needs the admin user"
+    )
+  return actorOf(actor)
+}
+
+/** Hash of an admin parcel entry (without observed_at, which defaults to now). */
+function shipmentPayloadHash(input: RecordShipmentInput): string {
+  const est = input.estimated_delivery
+  const items = [...(input.items ?? [])]
+    .map((i) => [String(i?.supplier_order_item_id), Number(i?.quantity)])
+    .sort((a, b) =>
+      a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : Number(a[1]) - Number(b[1])
+    )
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        "shipment-v1",
+        input.carrier_code ?? null,
+        input.tracking_number ?? null,
+        input.tracking_url ?? null,
+        input.status ?? "pending",
+        est ? new Date(est as string).toISOString() : null,
+        items,
+      ])
+    )
+    .digest("hex")
 }
 
 /** "?, ?, ?" for an IN list (knex does not bind arrays to = any(?)). */
@@ -2274,19 +2335,20 @@ async function sweepOrder(
 }
 
 /**
- * Shipment facts move the order only along transitions the actor may take.
+ * Shipment facts move the order only along transitions the system may take,
+ * also when an admin typed them in (the admin is recorded as the actor, but
+ * recording a parcel is not an order-status decision).
  * A transition that needs an admin (for example out of manual_intervention)
  * is not taken: the shipment and its status event stay stored as evidence and
  * an admin decides the order status.
  */
 function canMove(
   from: SupplierOrderRow["status"],
-  to: SupplierOrderRow["status"],
-  actor: Actor
+  to: SupplierOrderRow["status"]
 ): boolean {
   return (
     SUPPLIER_ORDER.canTransition(from, to) &&
-    (actor.type === "admin" || !SUPPLIER_ORDER.requiresAdmin(from, to))
+    !SUPPLIER_ORDER.requiresAdmin(from, to)
   )
 }
 
@@ -2298,7 +2360,7 @@ async function afterDelivered(sql: Sql, order: SupplierOrderRow, actor: Actor) {
   if (
     Number(open) === 0 &&
     order.status === "shipped" &&
-    canMove(order.status, "delivered", actor)
+    canMove(order.status, "delivered")
   ) {
     return {
       order: await transition(
@@ -2318,13 +2380,14 @@ async function afterLost(
   sql: Sql,
   order: SupplierOrderRow,
   status: string,
-  shipment_id: string
+  shipment_id: string,
+  actor: Actor
 ) {
   const exceptions: ExceptionRequest[] = [
     exceptionFor(order, "shipment_delayed", `shipment_${status}`),
   ]
   if (
-    canMove(order.status, "manual_intervention", SYSTEM) &&
+    canMove(order.status, "manual_intervention") &&
     order.status !== "submission_pending" &&
     order.status !== "submission_uncertain"
   ) {
@@ -2333,7 +2396,7 @@ async function afterLost(
         sql,
         order,
         "manual_intervention",
-        SYSTEM,
+        actor,
         `shipment_${status}`,
         shipment_id
       ),
