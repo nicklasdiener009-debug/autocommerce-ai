@@ -88,6 +88,10 @@ class LinkTests(CheckCase):
         r = self.repo({"docs/a.md": "# A\n[w](https://x.invalid/nope) [m](mailto:a@b.c) [h](http://x.invalid)\n"})
         self.assertEqual(r.run(), [])
 
+    def test_network_path_is_external_and_root_path_is_checked(self):
+        r = self.repo({"docs/a.md": "[remote](//example.org/page) [local](/missing.md)\n"})
+        self.assertEqual(r.run(), ["docs/a.md:1: broken link '/missing.md' (file not found)"])
+
     def test_code_spans_and_fences_ignored(self):
         r = self.repo({
             "docs/a.md": "# A\n`[x](missing.md)`\n\n```\n[y](missing2.md)\n```\n\n~~~\n[z](m3.md)\n~~~\n",
