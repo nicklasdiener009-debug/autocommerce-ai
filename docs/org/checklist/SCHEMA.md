@@ -49,10 +49,12 @@ Unknown extra fields are an error, so a typo cannot hide data.
 - Denominator: every row except `NOT APPLICABLE`. `DEFERRED BY OWNER` and `ACCEPTED RISK` stay in the denominator, so deferring work never raises the percentage.
 - Verified %: `VERIFIED` rows / denominator, one decimal.
 - Implemented %: rows in `IMPLEMENTED`, `AWAITING REVIEW`, `AWAITING VERIFICATION`, `VERIFIED` / denominator.
-- Computed by `scripts/org/checklist_progress.py`; the page computes the same numbers live.
+- Computed by `scripts/org/checklist_progress.py`, which rounds half up like the page (`Math.round(1000*n/d)/10`), so both show the same numbers. Its numbers are meaningful only for a file that passes `scripts/org/checklist_validate.py`; run the validator first.
+- Ordering: rows sorted by `id` in plain code-point (ASCII) order. Reconciliation ids follow `REC-NNNN`.
 
 ## Reconciliation fields
 `{ "id": "REC-0001", "requested_at", "started_at", "finished_at": ISO-8601 UTC, "trigger": "button" | "owner-message" | "ceo" , "summary": string, "changed": [ { "id", "from", "to" } ], "blockers": [string] }`. Times come from `date -u`, never estimates.
 
 ## Change log
 - 2026-12-11 Created (organisation restoration, RST-D01).
+- 2026-12-11 Rounding, validate-first and ordering rules clarified after review AG-RST-03.

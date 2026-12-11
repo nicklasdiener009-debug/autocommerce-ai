@@ -44,7 +44,21 @@ No scheduled polling. Reconciliation runs on: owner button, owner message, agent
 - Now: one press, `sendToClaude` from the page (capabilities `db`, `user`, `comments` full form). First press asks the owner once to allow the page to comment for them.
 - The scheduled task path and its `mcp` capability are removed from the PROMPT-001 page. The PROMPT-000 page is closed history and keeps its old design.
 
+## Page v4 after the account migration (2026-12-11, D-035)
+The previous account's checklist pages and their databases are unreachable. From 2026-12-11 one page serves all programmes: https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 (slug `3e5499f4-7369-463b-9b5a-3d303b977181`, source [programme-checklist.html](../checklist/programme-checklist.html), capabilities `db` and `comments`).
+- Press: the page writes `reconcile_requests/<REQ-id>` (`state: saved`), then calls `comments.sendToClaude` anchored on the button with the request id, then stores `state: sent` (or `not_sent` with `wake_error`). The comment wakes the CEO session that published the page or called `watch` on it.
+- Watching: a new CEO session calls `watch` on the slug first. Without a watching session the page reports `no_session`; the request stays saved and the CEO processes every `reconcile_requests` document whose `processed` is false at the start of its next turn.
+- Manual fallback, labelled on the page: write "update status" in the CEO thread.
+- CEO steps for v4 (they replace steps 1, 8 and 10 above; the others stay):
+  1. Read `reqs`, `reconcile_requests` (unprocessed), `reconciliations` from the page database and `docs/org/checklist/programme-checklist.json`; set the request's `state: in_progress` and `started_at`.
+  2. Check live evidence: open and merged PRs and their check runs on the exact heads, branches, reports, the threads' latest results, test runs named in rows.
+  3. Change a status only with evidence; add a `history` entry for each change; a defect moves a row backwards honestly.
+  4. Validate first: `python3 scripts/org/checklist_validate.py`, then compute progress with `python3 scripts/org/checklist_progress.py docs/org/checklist/programme-checklist.json`.
+  5. Write the changed rows to the page database and the JSON file, append a reconciliation record (`REC-NNNN`) to both, mark the request `processed: true` with `processed_at` and a one-line `summary`, reply in the button's comment thread, and push the JSON change on the CEO's branch (merged by PR like any change).
+- Times come from `date -u`. No scheduled task is created for any of this.
+
 ## Change log
+- 2026-12-11 Restoration CEO: page v4 after the account migration (D-035).
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-11-26 PROMPT-001 CEO: PROMPT-001 design change section (A-006).
 - 2026-11-26 PROMPT-001 CEO (review fixes): trigger sentence points to per-prompt tasks (F-04).

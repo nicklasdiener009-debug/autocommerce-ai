@@ -32,7 +32,9 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | registers/ | Decisions, tasks, agents, risks, improvements, prompts, contracts, architecture, audit log |
 | scripts/org/ (repo root) | Scripts the CEO uses (checklist_progress.py) |
 | reports/ | Final reports per prompt and agent completion reports |
-| prompts/ | Verbatim copy of each owner prompt |
+| prompts/ | Verbatim copy of each owner prompt, including the permanent operating instruction of 2026-12-11 (D-034) |
+| checklist/ | Checklist page sources, the ac-checklist/2 format ([SCHEMA.md](checklist/SCHEMA.md)) and the durable checklist file |
+| reports/RESTORATION/ | Capability audit, acceptance exercise and restoration report of 2026-12-11 |
 
 ## Prompt checklists
 | Prompt | Checklist artifact |
@@ -40,6 +42,9 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | PROMPT-000 Multi-Agent Organisation | https://claude.ai/artifact/3vMxns6CKTUSa4EEGMsH5m |
 | PROMPT-001 Project Foundation | https://claude.ai/artifact/8z6q15svS8KnCnmritPxhE |
 | PROMPT-002 First Product Slice | https://claude.ai/artifact/KeBF6LSRMjNZwnYoUkBYh2 |
+| All programmes from 2026-12-11 (restoration, PROMPT-004..008 reconciliation, PROMPT-009..015) | https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 (slug `3e5499f4-7369-463b-9b5a-3d303b977181`; durable copy [checklist/programme-checklist.json](checklist/programme-checklist.json)) |
+
+The links above PROMPT-002 and the PROMPT-003/004 pages belonged to the previous Claude account and no longer open (checked 2026-12-11). Their page sources stay in `checklist/` as history; their statuses are lost.
 
 ## Change log
 - 2026-11-25 Created during PROMPT-000 (CEO).
@@ -48,3 +53,4 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 - 2026-11-26 PROMPT-001 CEO (review fixes): effective date of D-012 stated (F-05).
 - 2026-11-26 PROMPT-002 CEO: PROMPT-002 checklist row.
 - 2026-11-27 PROMPT-002 CEO: 07-token-efficiency-policy.md added (D-023).
+- 2026-12-11 Restoration CEO: new checklist page, old links marked unreachable, index rows for checklist/, prompts/ and reports/RESTORATION/.
