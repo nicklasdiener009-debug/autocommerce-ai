@@ -40,6 +40,15 @@ const page = {
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 }
 
+/**
+ * The stored key of an admin write: `admin:<store_id>:<key>`. System writers
+ * use their own prefixes (`<store_id>:<kind>:<source>:v1`), so an admin key
+ * can never collide with one (SEC-0915-15). A repeat of the same admin
+ * request maps to the same stored key.
+ */
+export const adminKey = (store_id: string, key: string) =>
+  `admin:${store_id}:${key}`
+
 export const storeQuery = z.strictObject({ store_id: id })
 
 export const entriesQuery = z.strictObject({

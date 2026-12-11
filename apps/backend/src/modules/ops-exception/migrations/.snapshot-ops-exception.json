@@ -47,7 +47,8 @@
             "reconciliation_discrepancy",
             "risk_review",
             "governance_denied",
-            "budget_overrun"
+            "budget_overrun",
+            "operating_cycle_failed"
           ],
           "mappedType": "enum"
         },
