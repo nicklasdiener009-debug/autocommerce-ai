@@ -15,7 +15,7 @@ Read this instead of exploring the repository. It covers what a worker needs for
 - **Module isolation.** Module services run in isolated containers. Governance (`governance`), exceptions (`ops_exception`) and payment reads are resolved in routes, workflow steps, subscribers or jobs (`resolveGovernance` in `src/lib/ops`), never inside another module's service.
 - **Governance.** Deny by default. Every governed call sends `data_observed_at` and a lower-case `market`; keys are per attempt. `AC_ENVIRONMENT` unknown means `misconfigured` (deny all).
 - **Store scope.** `store_id` = `store_profile.id`; body or query for admin routes, header `x-ac-store-id` for support. Unknown store answers 404 `store_not_found`.
-- **Money.** Integer minor units and `src/lib/money.ts`; never floats.
+- **Money.** Integer minor units and `src/lib/ops/money.ts` (Stripe code uses `src/modules/stripe-checkout/money.ts`); never floats.
 - **Module keys.** Never `pricing` (Medusa's own); renaming a key also renames the migrations `.snapshot-<key>.json`.
 - **Events.** `AcEvent` envelope, checked by `assertEventSafe` (no personal data).
 - **Stripe.** TEST keys only (`sk_test_`); browser Stripe journeys need the CI secret and cannot run in cloud threads.

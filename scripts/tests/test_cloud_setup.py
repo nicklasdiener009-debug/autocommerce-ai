@@ -25,6 +25,7 @@ class CloudSetupTest(unittest.TestCase):
         lines = cs.env_lines("/x/bin", cs.LOCAL_DB_PASSWORD)
         self.assertIn("export DB_HOST=localhost", lines)
         self.assertTrue(lines[0].startswith('export PATH="/x/bin:'))
+        self.assertIn("export DB_PASSWORD='a b'", cs.env_lines("/x/bin", "a b"))
 
     def test_dry_run_changes_nothing(self):
         out = io.StringIO()
@@ -32,6 +33,7 @@ class CloudSetupTest(unittest.TestCase):
             self.assertEqual(cs.main(["--dry-run", "--prefix", "/nonexistent-prefix"]), 0)
         text = out.getvalue()
         self.assertIn("pnpm install --frozen-lockfile", text)
+        self.assertIn("npm install -g pnpm@", text)
         self.assertIn("checksum-verified", text)
 
 

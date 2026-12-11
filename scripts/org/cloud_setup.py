@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def env_lines(node_bin: str, password: str) -> list[str]:
         'export PATH="%s:$PATH"' % node_bin,
         "export DB_HOST=localhost",
         "export DB_USERNAME=postgres",
-        "export DB_PASSWORD=%s" % password,
+        "export DB_PASSWORD=%s" % shlex.quote(password),
         "export REDIS_URL=redis://localhost:6379",
         "export PNPM_STORE_DIR=%s" % PNPM_STORE,
     ]
@@ -121,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
 
     node_bin = ensure_node(args.prefix, node_version(), args.dry_run)
     env = dict(os.environ, PATH=node_bin + os.pathsep + os.environ.get("PATH", ""))
-    if not shutil.which("pnpm", path=node_bin) or args.dry_run:
+    if not shutil.which("pnpm", path=node_bin):
         run(["npm", "install", "-g", "pnpm@" + pnpm_version()], args.dry_run, env=env)
     ensure_services(password, args.dry_run)
     if not args.skip_install:
