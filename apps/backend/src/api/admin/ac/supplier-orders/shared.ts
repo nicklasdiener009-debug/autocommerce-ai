@@ -51,6 +51,8 @@ export const submitBody = z.strictObject({
 })
 export const shipmentBody = z.strictObject({
   store_id: id,
+  /** Client key that makes a repeated admin entry return the first parcel. */
+  idempotency_key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/),
   carrier_code: z
     .string()
     .regex(/^[a-z0-9_.-]{1,64}$/)
