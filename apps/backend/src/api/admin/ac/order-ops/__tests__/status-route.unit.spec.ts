@@ -26,7 +26,11 @@ describe("GET /admin/ac/order-ops/status", () => {
       req({ store_id: "sc_a" }, [{ id: "sc_a" }], () => summary),
       r
     )
-    expect([r.statusCode, r.body]).toEqual([200, summary])
+    expect(r.statusCode).toBe(200)
+    expect(r.body).toEqual({
+      ...summary,
+      statuses: [{ status: "received", count: 2 }],
+    })
   })
   it("answers 400 without store_id or with extra params, 404 for an unknown store", async () => {
     for (const q of [
