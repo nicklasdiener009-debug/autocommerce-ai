@@ -1,6 +1,6 @@
 # Completion report — AG-010-02 (support intake, analytics, privacy requests)
 
-Status: agent-reported, awaiting the lead's independent review
+Status: agent-reported; fixes for review IR-W2-01 applied, awaiting the lead's re-check
 Owner: CEO
 
 1. **Assignment:** [AG-010-02 brief](briefs/AG-010-02-brief.md) under the [common rules](briefs/AG-0915-00-common-rules.md) and the [wave 2 addendum](briefs/AG-0915-W2-common-addendum.md); contract [commerce-operations.md](../../../architecture/commerce-operations.md) v1.2.1, sections 1-3, 2.4, 5.1-5.5 and 11. Branch `task/AG-010-02-support-intake` from `claude/prompt-009-015-wave-1` at `c39b4e8`. Checklist row P010-10.
@@ -63,5 +63,27 @@ Owner: CEO
 
 14. **Git:** branch `task/AG-010-02-support-intake`. Feature commits `ef2436a` and `3cb17af`, this report, then the final wiring commit `chore(AG-010-02): wiring for integration`. No PR, no merge.
 
+## Fix round after IR-W2-01 (ACCEPT WITH FIXES)
+- **Merged main `4076b02`** with a merge commit, not a rebase (M2). The wiring was taken out (`a10813d`) and re-applied unchanged as the last commit.
+- **HIGH-1, privacy verification bound to the address.**
+  - `src/lib/support-intake/requester.ts` (`checkOrderToken`, `medusaOrderWithEmail`) checks the token through `order_access.resolveAccess`, refuses an order of another store, and returns the HMAC of the order's e-mail.
+  - `privacy_request.recordVerification` verifies only when that hash equals the hash of the request's contact address. It re-reads the hash inside its own transaction.
+  - A mismatch, or an order without an address, counts as an ordinary failure. Neither the answer nor the event says which part failed. Three failures still lock the request.
+  - Export, deletion and correction act only on contacts with the contact's hash, which is now proven to be the order's.
+  - The support case keeps the 5.2 rule (a valid token of the store), so a question still gets order facts as before.
+  - I did not change `src/lib/support/identity.ts`, which is AG-010-01's path; the new reader lives in my own lib.
+  - Found while testing: the contact route used to pass a constant hash function. It now hashes each address, and the HTTP test catches a regression.
+  - Tests: module (mismatch, null address, bad hash; no start, export or completion follows), unit (`checkOrderToken`, `medusaOrderWithEmail`), HTTP (the contact form and the admin verify route refuse another person's address for access, deletion and correction; an export holds only the verified address's contacts). The earlier HTTP deletion test now verifies with the order's own address, written in upper case.
+- **M1:** no change, by the lead's decision (header `x-ac-store-id`).
+- **L1:** the `customer_message.send` authorize call carries `data_observed_at`, the intake time.
+- **L2:** a trigger also refuses TRUNCATE on `privacy_request_event` (tested).
+- **L3:** the admin create, verify and complete routes answer 503 `hash_key_missing` when `SUPPORT_EMAIL_HASH_KEY` is missing outside development and test (HTTP-tested).
+- **L4:** when admin create fails after the case is open, the case gets an internal note and a `manual_review` escalation. If that fails too, a log line carries ids only (unit-tested).
+- **Nit:** `emailHashKey` uses `acEnvironment()`.
+- `src/lib/support/analytics.ts` is unchanged, as asked.
+- **Gates, run once on the final code:** typecheck clean. eslint 0 errors. `format:check` clean for my files; the same AG-010-01 files fail it as before. Unit: 124 suites, 4170 tests, thresholds met. Module privacy-request: 17/17. HTTP `support-intake` plus `support`: 23/23.
+- **Coverage, unit run:** `src/lib/support-intake` 100 % lines and 98.9 % branches. Contact route 100 % lines and 100 % branches.
+
 ## Change log
 - 2026-12-11 AG-010-02 worker: created.
+- 2026-12-11 AG-010-02 worker: fix round for IR-W2-01 (HIGH-1, M2, L1-L4).
