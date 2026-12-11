@@ -199,5 +199,10 @@ module.exports = defineConfig({
       // learning records, reports (commerce-operations.md 6.7, 6.8)
       resolve: "./src/modules/commerce-ceo",
     },
+    {
+    // marketing plans, campaigns, consent, attribution (AG-013-02, simulation only)
+    {
+      resolve: "./src/modules/marketing-ops",
+    },
   ],
 })

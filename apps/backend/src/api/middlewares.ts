@@ -70,6 +70,10 @@ import {
   COMMERCE_CEO_PATH,
   commerceCeoAdminRateLimit,
 } from "./admin/ac/commerce-ceo/shared"
+import {
+  MARKETING_PATH,
+  marketingAdminRateLimit,
+} from "./admin/ac/marketing/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -140,6 +144,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${SUPPLIER_ORDERS_PATH}/*`,
       middlewares: [supplierOrdersAdminRateLimit],
+    },
+    // Marketing admin API (commerce-operations.md 8.3, AG-013-02): admin-only,
+    // shared limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${MARKETING_PATH}/*`,
+      middlewares: [marketingAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
