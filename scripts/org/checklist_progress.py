@@ -4,6 +4,11 @@
 Input is either a JSON array of {id, status} items (legacy v1) or a JSON object
 with "schema": "ac-checklist/2" and a "requirements" array (v2).
 Usage: checklist_progress.py FILE [--by programme|stage]  (--by is v2 only)
+
+v2 numbers are only meaningful for files that pass scripts/org/checklist_validate.py,
+which CI runs first; this script does not import or re-run the validator.
+v2 percentages use round-half-up to one decimal, matching the checklist page
+(Math.round(1000*n/d)/10); v1 keeps its original rounding.
 """
 import json
 import sys
@@ -24,6 +29,11 @@ _IMPLEMENTED = ("COMPLETED", "WAITING FOR REVIEW", "VERIFIED")
 
 def _pct(n, d):
     return round(100 * n / d, 1) if d else 0.0
+
+
+def _pct_v2(n, d):
+    """Round half up to 1 decimal using integer arithmetic (matches the page)."""
+    return (2000 * n + d) // (2 * d) / 10 if d else 0.0
 
 
 def compute(reqs):
@@ -106,8 +116,8 @@ def _metrics_v2(rows):
         "revision_required": by_status["REVISION REQUIRED"],
         "deferred_by_owner": by_status["DEFERRED BY OWNER"],
         "accepted_risk": by_status["ACCEPTED RISK"],
-        "implementation_pct": _pct(implemented, applicable),
-        "verified_pct": _pct(verified, applicable),
+        "implementation_pct": _pct_v2(implemented, applicable),
+        "verified_pct": _pct_v2(verified, applicable),
         "by_status": by_status,
     }
 
@@ -135,6 +145,8 @@ def compute_v2(doc, by=None):
             raise ValueError("item %s has missing or unknown status: %r" % (rid, status))
         if by is not None and not isinstance(item.get(by), str):
             raise ValueError("item %s has missing or non-string %s" % (rid, by))
+        if by is not None and (item[by] == "" or item[by] != item[by].strip()):
+            raise ValueError("item %s has empty or whitespace-padded %s: %r" % (rid, by, item[by]))
     result = _metrics_v2(reqs)
     if by is not None:
         groups = {}
@@ -142,6 +154,15 @@ def compute_v2(doc, by=None):
             groups.setdefault(row[by], []).append(row)
         result["groups"] = {k: _metrics_v2(groups[k]) for k in sorted(groups)}
     return result
+
+
+def _no_dup_pairs(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate key %r in object" % (k,))
+        out[k] = v
+    return out
 
 
 def main(argv=None):
@@ -164,12 +185,14 @@ def main(argv=None):
         return 2
     try:
         with open(args[0], encoding="utf-8") as f:
-            data = json.load(f)
+            text = f.read()
+        data = json.loads(text)
         if isinstance(data, list):
             if by is not None:
                 raise ValueError("--by needs ac-checklist/2 input; legacy array input has no %s" % by)
             result = compute(data)
         elif isinstance(data, dict):
+            data = json.loads(text, object_pairs_hook=_no_dup_pairs)
             result = compute_v2(data, by)
         else:
             raise ValueError("input must be a JSON array or an ac-checklist/2 object")

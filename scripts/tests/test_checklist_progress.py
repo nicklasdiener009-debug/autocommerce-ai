@@ -276,6 +276,22 @@ class ComputeV2Tests(unittest.TestCase):
         self.assertEqual(g["s2"]["total"], 2)
         self.assertEqual(g["s1"]["verified"], 1)
 
+    def test_half_up_pct(self):
+        def mk(n, d):
+            return v2(*(["VERIFIED"] * n + ["NOT STARTED"] * (d - n)))
+        for n, d, want in ((1, 16, 6.3), (3, 48, 6.3), (15, 48, 31.3), (0, 0, 0.0)):
+            with self.subTest(n=n, d=d):
+                r = cp.compute_v2(mk(n, d))
+                self.assertEqual(r["verified_pct"], want)
+                g = cp.compute_v2(mk(n, d), "programme")["groups"]
+                if d:
+                    self.assertEqual(g["P1"]["verified_pct"], want)
+        for n, d, want in ((1, 16, 6.3), (3, 48, 6.3), (15, 48, 31.3)):
+            with self.subTest(impl=(n, d)):
+                doc = v2(*(["IMPLEMENTED"] * n + ["NOT STARTED"] * (d - n)))
+                self.assertEqual(cp.compute_v2(doc)["implementation_pct"], want)
+                self.assertEqual(cp.compute_v2(doc, "stage")["groups"]["S1"]["implementation_pct"], want)
+
     def test_group_missing_key(self):
         doc = v2("VERIFIED")
         del doc["requirements"][0]["stage"]
@@ -283,7 +299,24 @@ class ComputeV2Tests(unittest.TestCase):
             cp.compute_v2(doc, "stage")
 
 
-class CliV2Tests(CliTests):
+class CliV2Tests(unittest.TestCase):
+    def write(self, text):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = os.path.join(d.name, "in.json")
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def assert_fail(self, text, *extra, contains=None):
+        code, out, err = self.run_args(text, *extra)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertTrue(err.startswith("error:"))
+        if contains:
+            self.assertIn(contains, err)
+
     def run_args(self, text, *extra):
         path = self.write(text)
         out, err = io.StringIO(), io.StringIO()
@@ -299,15 +332,53 @@ class CliV2Tests(CliTests):
     def test_v1_unchanged(self):
         code, out, _ = self.run_args(json.dumps(items("VERIFIED", "COMPLETED")))
         self.assertEqual(code, 0)
-        self.assertNotIn("schema", json.loads(out))
+        expected = {
+            "total": 2, "applicable": 2, "not_applicable": 0, "implemented": 2,
+            "verified": 1, "outstanding": 1, "blocked": 0, "awaiting_review": 0,
+            "implementation_pct": 100.0, "verified_pct": 50.0,
+            "by_status": {s: 0 for s in cp.STATUSES} | {"VERIFIED": 1, "COMPLETED": 1},
+        }
+        self.assertEqual(json.loads(out), expected)
+        self.assertEqual(out, json.dumps(expected, indent=2) + "\n")
+
+    def test_v1_rounding_unchanged(self):
+        # v1 keeps float round(): 3/48 -> 6.2 (half-even), by design.
+        r = cp.compute(items(*(["VERIFIED"] * 3 + ["NOT STARTED"] * 45)))
+        self.assertEqual(r["verified_pct"], 6.2)
+
+    def test_duplicate_key_v2(self):
+        text = ('{"schema":"ac-checklist/2","requirements":[{"id":"R0",'
+                '"status":"NOT STARTED","status":"VERIFIED"}]}')
+        self.assert_fail(text, contains="duplicate key")
+
+    def test_duplicate_key_v1_unchanged(self):
+        code, out, _ = self.run_args('[{"id":"R0","status":"NOT STARTED","status":"VERIFIED"}]')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["verified"], 1)
+
+    def test_by_empty_or_padded(self):
+        for bad in ("", " A", "A ", "\tA"):
+            for by in ("programme", "stage"):
+                with self.subTest(value=bad, by=by):
+                    doc = v2("VERIFIED")
+                    doc["requirements"][0][by] = bad
+                    self.assert_fail(json.dumps(doc), "--by", by, contains="R0")
+                    code, _, _ = self.run_args(json.dumps(doc))
+                    self.assertEqual(code, 0)
+
+    def test_half_up_in_cli_groups(self):
+        doc = v2(*([("VERIFIED", "A", "s")] * 3 + [("NOT STARTED", "A", "s")] * 45))
+        code, out, _ = self.run_args(json.dumps(doc), "--by", "programme")
+        r = json.loads(out)
+        self.assertEqual(r["verified_pct"], 6.3)
+        self.assertEqual(r["groups"]["A"]["verified_pct"], 6.3)
 
     def test_by_programme_and_stage(self):
         text = json.dumps(v2(("VERIFIED", "A", "x"), ("BLOCKED", "B", "x")))
         for by, keys in (("programme", ["A", "B"]), ("stage", ["x"])):
-            for argv in (("--by", by), ):
-                code, out, _ = self.run_args(text, *argv)
-                self.assertEqual(code, 0)
-                self.assertEqual(list(json.loads(out)["groups"]), keys)
+            code, out, _ = self.run_args(text, "--by", by)
+            self.assertEqual(code, 0)
+            self.assertEqual(list(json.loads(out)["groups"]), keys)
 
     def test_by_before_file(self):
         path = self.write(json.dumps(v2("VERIFIED")))
@@ -345,7 +416,11 @@ class CliV2Tests(CliTests):
         self.assertEqual(p.returncode, 0, p.stderr)
         r = json.loads(p.stdout)
         self.assertEqual(r["schema"], "ac-checklist/2")
-        self.assertGreater(r["total"], 0)
+        with open(REAL, encoding="utf-8") as f:
+            rows = len(json.load(f)["requirements"])
+        self.assertGreater(rows, 0)
+        self.assertEqual(r["total"], rows)
+        self.assertEqual(sum(r["by_status"].values()), r["total"])
         self.assertEqual(sum(g["total"] for g in r["groups"].values()), r["total"])
 
 
