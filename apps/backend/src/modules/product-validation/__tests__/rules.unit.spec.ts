@@ -386,7 +386,7 @@ describe("product validation input checks", () => {
             finish({
               status: "passed_with_warnings",
               dependencies: deps({
-                sellable: { v1: true, v2: true },
+                sellable: { v1: true, v2: false },
                 costs: { v2: cost({ amount_minor: "0" }), v1: cost() },
               }),
             })
@@ -433,9 +433,9 @@ describe("product validation input checks", () => {
         ["a cost without a variant", { costs: { v1: cost(), v2: cost() } }],
         ["different variants", { costs: { v2: cost() } }],
         [
-          "one variant not sellable",
+          "no variant sellable",
           {
-            sellable: { v1: true, v2: false },
+            sellable: { v1: false, v2: false },
             costs: { v1: cost(), v2: cost() },
           },
         ],

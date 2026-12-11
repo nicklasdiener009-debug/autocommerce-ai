@@ -299,7 +299,11 @@ const shapeOk = (shape: Shape, v: unknown): boolean => {
     case "number":
       return Number.isSafeInteger(v) && (v as number) >= 0
     case "sellable_map":
-      return filledMap(v, (x) => x === true)
+      // `inventory.available` passes with a warning while one variant sells.
+      return (
+        filledMap(v, (x) => typeof x === "boolean") &&
+        Object.values(v as object).includes(true)
+      )
     case "cost_map":
       return filledMap(v, costCanPass)
   }
