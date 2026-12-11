@@ -5,7 +5,13 @@ import {
   MedusaService,
   generateEntityId,
 } from "@medusajs/framework/utils"
-import type { StoreProfile as StoreProfileView } from "../../lib/launch/types"
+import type {
+  LaunchPackage as LaunchPackageView,
+  PublicationEvent as PublicationEventView,
+  PublicationKind,
+  PublicationStatus,
+  StoreProfile as StoreProfileView,
+} from "../../lib/launch/types"
 import type { Market } from "../../lib/validation/types"
 import {
   StoreLaunchError,
@@ -47,6 +53,82 @@ const toProfile = (r: Record<string, any>): StoreProfileView => ({
   measurement_cart_counts_enabled: Boolean(r.measurement_cart_counts_enabled),
   created_at: new Date(r.created_at).toISOString(),
 })
+
+const json = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v)
+const iso = (v: unknown) => new Date(v as string).toISOString()
+
+const toPackage = (r: Record<string, any>): LaunchPackageView => ({
+  id: r.id,
+  link_id: r.link_id,
+  product_id: r.product_id,
+  store_id: r.store_id,
+  validation_run_id: r.validation_run_id,
+  prices: json(r.prices),
+  catalogue_hash: r.catalogue_hash,
+  readiness: json(r.readiness),
+  evidence_hash: r.evidence_hash,
+  created_by: r.created_by,
+  created_at: iso(r.created_at),
+})
+
+const toEvent = (r: Record<string, any>): PublicationEventView => ({
+  id: r.id,
+  link_id: r.link_id,
+  product_id: r.product_id,
+  store_id: r.store_id,
+  kind: r.kind,
+  approval_id: r.approval_id ?? null,
+  status: r.status,
+  before: json(r.before),
+  intended: json(r.intended),
+  after: r.after == null ? null : json(r.after),
+  actor_type: r.actor_type,
+  actor_id: r.actor_id,
+  created_at: iso(r.created_at),
+  finished_at: r.finished_at ? iso(r.finished_at) : null,
+})
+
+export type NewLaunchPackage = Omit<LaunchPackageView, "id" | "created_at">
+export type NewPublicationEvent = Pick<
+  PublicationEventView,
+  | "link_id"
+  | "product_id"
+  | "store_id"
+  | "kind"
+  | "approval_id"
+  | "before"
+  | "intended"
+  | "actor_type"
+  | "actor_id"
+>
+export type EventFilter = {
+  link_id?: string
+  product_id?: string
+  store_id?: string
+  status?: PublicationStatus
+  kind?: PublicationKind
+}
+export type Page = { limit?: number; offset?: number }
+
+const pageOf = (p: Page = {}) => ({
+  limit: Math.min(Math.max(Math.trunc(p.limit ?? 50), 1), 100),
+  offset: Math.max(Math.trunc(p.offset ?? 0), 0),
+})
+
+/** `"col" = ?` conditions for the given ID filters; every value is an ID. */
+function idWhere(filter: Record<string, string | undefined>): {
+  cond: string
+  params: unknown[]
+} {
+  const where = [`"deleted_at" is null`]
+  const params: unknown[] = []
+  for (const [col, v] of Object.entries(filter)) {
+    if (v === undefined) continue
+    where.push(`"${col}" = ?`)
+    params.push(v)
+  }
+  return { cond: where.join(" and "), params }
+}
 
 /** Replaces a generated writer: always throws `write_forbidden`. */
 const refuse = async (..._a: unknown[]): Promise<never> => {
@@ -265,6 +347,254 @@ class StoreLaunchModuleService extends MedusaService({
       "restart_required",
       true
     )
+  }
+
+  // ----- launch packages (append-only) ---------------------------------------
+
+  /** Appends a package; callers build it in src/lib/launch/publish. */
+  @InjectManager()
+  async insertLaunchPackage(
+    input: NewLaunchPackage,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<LaunchPackageView> {
+    for (const f of [
+      "link_id",
+      "product_id",
+      "store_id",
+      "validation_run_id",
+    ] as const)
+      requireId(input?.[f], f)
+    if (!/^[0-9a-f]{64}$/.test(input.evidence_hash ?? ""))
+      throw invalidRequest("evidence_hash is invalid")
+    if (!/^[0-9a-f]{64}$/.test(input.catalogue_hash ?? ""))
+      throw invalidRequest("catalogue_hash is invalid")
+    if (!Array.isArray(input.prices) || !Array.isArray(input.readiness))
+      throw invalidRequest("prices and readiness must be lists")
+    requireId(input.created_by, "created_by")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `insert into "launch_package" ("id", "link_id", "product_id", "store_id", "validation_run_id", "prices", "catalogue_hash", "readiness", "evidence_hash", "created_by")
+       values (?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?) returning *`,
+      [
+        generateEntityId(undefined, "lpkg"),
+        input.link_id,
+        input.product_id,
+        input.store_id,
+        input.validation_run_id,
+        JSON.stringify(input.prices),
+        input.catalogue_hash,
+        JSON.stringify(input.readiness),
+        input.evidence_hash,
+        input.created_by,
+      ]
+    )
+    return toPackage(rows[0])
+  }
+
+  @InjectManager()
+  async getLaunchPackage(
+    id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<LaunchPackageView | null> {
+    if (!isId(id)) return null
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "launch_package" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
+    return rows[0] ? toPackage(rows[0]) : null
+  }
+
+  /** Newest first. */
+  @InjectManager()
+  async listLaunchPackages(
+    filter: { link_id?: string; product_id?: string; store_id?: string } = {},
+    page: Page = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ packages: LaunchPackageView[]; count: number }> {
+    for (const [k, v] of Object.entries(filter))
+      if (v !== undefined) requireId(v, k)
+    const { cond, params } = idWhere({
+      link_id: filter.link_id,
+      product_id: filter.product_id,
+      store_id: filter.store_id,
+    })
+    const { limit, offset } = pageOf(page)
+    const sql = sharedContext.manager as unknown as Sql
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "launch_package" where ${cond}`,
+      params
+    )
+    const rows = await sql.execute(
+      `select * from "launch_package" where ${cond} order by "created_at" desc, "id" desc limit ? offset ?`,
+      [...params, limit, offset]
+    )
+    return { packages: rows.map(toPackage), count: Number(count) }
+  }
+
+  // ----- publication events --------------------------------------------------
+
+  /**
+   * Inserts a `pending` event. The partial unique index on `approval_id`
+   * refuses a second event for one approval (409 `approval_already_used`).
+   */
+  @InjectManager()
+  async insertPublicationEvent(
+    input: NewPublicationEvent,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PublicationEventView> {
+    for (const f of ["link_id", "product_id", "store_id", "actor_id"] as const)
+      requireId(input?.[f], f)
+    if (!["publish", "unpublish", "rollback"].includes(input.kind))
+      throw invalidRequest("kind is invalid")
+    if (input.actor_type !== "admin" && input.actor_type !== "system")
+      throw invalidRequest("actor_type is invalid")
+    const approval_id =
+      input.approval_id == null
+        ? null
+        : requireId(input.approval_id, "approval_id")
+    if (input.kind === "publish" && approval_id === null)
+      throw invalidRequest("a publication needs an approval")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `insert into "publication_event" ("id", "link_id", "product_id", "store_id", "kind", "approval_id", "status", "before", "intended", "actor_type", "actor_id")
+       values (?, ?, ?, ?, ?, ?, 'pending', ?::jsonb, ?::jsonb, ?, ?)
+       on conflict do nothing returning *`,
+      [
+        generateEntityId(undefined, "pubevt"),
+        input.link_id,
+        input.product_id,
+        input.store_id,
+        input.kind,
+        approval_id,
+        JSON.stringify(input.before),
+        JSON.stringify(input.intended),
+        input.actor_type,
+        input.actor_id,
+      ]
+    )
+    if (!rows[0])
+      throw new StoreLaunchError(
+        "approval_already_used",
+        409,
+        "this approval already belongs to a publication"
+      )
+    return toEvent(rows[0])
+  }
+
+  /**
+   * Finishes a `pending` event once: `applied` or `failed`, with the state
+   * read back. Null when the event is not pending any more (another process
+   * finished it), so a finished event is never changed.
+   */
+  @InjectManager()
+  async finishPublicationEvent(
+    id: string,
+    status: Exclude<PublicationStatus, "pending">,
+    after: PublicationEventView["after"],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PublicationEventView | null> {
+    requireId(id, "id")
+    if (status !== "applied" && status !== "failed")
+      throw invalidRequest("status is invalid")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `update "publication_event" set "status" = ?, "after" = ?::jsonb, "finished_at" = now(), "updated_at" = now()
+       where "id" = ? and "status" = 'pending' and "deleted_at" is null returning *`,
+      [status, after === null ? null : JSON.stringify(after), id]
+    )
+    return rows[0] ? toEvent(rows[0]) : null
+  }
+
+  @InjectManager()
+  async getPublicationEvent(
+    id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PublicationEventView | null> {
+    if (!isId(id)) return null
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "publication_event" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
+    return rows[0] ? toEvent(rows[0]) : null
+  }
+
+  /** Newest first. */
+  @InjectManager()
+  async listPublicationEvents(
+    filter: EventFilter = {},
+    page: Page = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ events: PublicationEventView[]; count: number }> {
+    for (const k of ["link_id", "product_id", "store_id"] as const)
+      if (filter[k] !== undefined) requireId(filter[k], k)
+    if (
+      filter.status !== undefined &&
+      !["pending", "applied", "failed"].includes(filter.status)
+    )
+      throw invalidRequest("status is invalid")
+    if (
+      filter.kind !== undefined &&
+      !["publish", "unpublish", "rollback"].includes(filter.kind)
+    )
+      throw invalidRequest("kind is invalid")
+    const { cond, params } = idWhere({
+      link_id: filter.link_id,
+      product_id: filter.product_id,
+      store_id: filter.store_id,
+      status: filter.status,
+      kind: filter.kind,
+    })
+    const { limit, offset } = pageOf(page)
+    const sql = sharedContext.manager as unknown as Sql
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "publication_event" where ${cond}`,
+      params
+    )
+    const rows = await sql.execute(
+      `select * from "publication_event" where ${cond} order by "created_at" desc, "id" desc limit ? offset ?`,
+      [...params, limit, offset]
+    )
+    return { events: rows.map(toEvent), count: Number(count) }
+  }
+
+  /** `pending` events created before `before`, oldest first. */
+  @InjectManager()
+  async listPendingPublicationEvents(
+    before: Date,
+    limit = 50,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PublicationEventView[]> {
+    if (!(before instanceof Date) || Number.isNaN(before.getTime()))
+      throw invalidRequest("before is invalid")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "publication_event" where "status" = 'pending' and "created_at" < ? and "deleted_at" is null
+       order by "created_at" asc, "id" asc limit ?`,
+      [before, Math.min(Math.max(Math.trunc(limit), 1), 500)]
+    )
+    return rows.map(toEvent)
+  }
+
+  /**
+   * The latest `applied` event of the product in each store: what the
+   * publication record says each store shows now.
+   */
+  @InjectManager()
+  async latestAppliedEvents(
+    product_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PublicationEventView[]> {
+    requireId(product_id, "product_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select distinct on ("store_id") * from "publication_event"
+       where "product_id" = ? and "status" = 'applied' and "deleted_at" is null
+       order by "store_id", "finished_at" desc, "created_at" desc, "id" desc`,
+      [product_id]
+    )
+    return rows.map(toEvent)
   }
 
   private async updateFlag(
