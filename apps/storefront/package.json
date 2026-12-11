@@ -25,7 +25,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
-    "typescript": "^5",
+    "typescript": "^7",
     "vitest": "^4.0.0"
   },
   "description": "AutoCommerce AI multi-tenant storefront (Next.js). Foundation skeleton only: default page, no store features.",
