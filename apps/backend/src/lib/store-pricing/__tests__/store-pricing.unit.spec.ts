@@ -2,7 +2,10 @@ import {
   addStoreToPricingContext,
   AMBIGUOUS_KEY_EVENT,
   cartPricingContext,
+  PRICE_LISTS_MANAGED,
+  rejectAdminPriceListWrites,
   rejectSalesChannelChange,
+  requireKeyChannelOnCartCreate,
   SALES_CHANNEL_NOT_ALLOWED,
   storeChannel,
 } from ".."
@@ -135,6 +138,59 @@ describe("rejectSalesChannelChange", () => {
       expect(json).toHaveBeenCalledWith(SALES_CHANNEL_NOT_ALLOWED)
     }
   )
+})
+
+function createGuard(body: unknown, salesChannelIds?: string[]) {
+  const json = jest.fn()
+  const res = { status: jest.fn(() => ({ json })) }
+  const next = jest.fn()
+  const req = {
+    body,
+    publishable_key_context:
+      salesChannelIds === undefined
+        ? undefined
+        : { key: "pk", sales_channel_ids: salesChannelIds },
+  }
+  requireKeyChannelOnCartCreate(req as any, res as any, next)
+  return { res, json, next }
+}
+
+describe("requireKeyChannelOnCartCreate", () => {
+  it.each([
+    [{ region_id: "reg_1" }, ["sc_a"]],
+    [{ region_id: "reg_1" }, []],
+    [undefined, ["sc_a"]],
+    [{ sales_channel_id: "sc_a" }, ["sc_a"]],
+  ])("passes body %j with key channels %j", (body, channels) => {
+    const { res, next } = createGuard(body, channels)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(res.status).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ sales_channel_id: "sc_b" }, ["sc_a"]],
+    [{ sales_channel_id: "sc_a" }, []],
+    [{ sales_channel_id: "sc_a" }, undefined],
+    [{ sales_channel_id: "sc_a" }, ["sc_a", "sc_b"]],
+    [{ sales_channel_id: null }, ["sc_a"]],
+  ])("refuses body %j with key channels %j", (body, channels) => {
+    const { res, json, next } = createGuard(body, channels)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(json).toHaveBeenCalledWith(SALES_CHANNEL_NOT_ALLOWED)
+  })
+})
+
+describe("rejectAdminPriceListWrites", () => {
+  it("answers 403 and never calls next", () => {
+    const json = jest.fn()
+    const res = { status: jest.fn(() => ({ json })) }
+    const next = jest.fn()
+    rejectAdminPriceListWrites({} as any, res as any, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(json).toHaveBeenCalledWith(PRICE_LISTS_MANAGED)
+  })
 })
 
 describe("cart pricing hook", () => {

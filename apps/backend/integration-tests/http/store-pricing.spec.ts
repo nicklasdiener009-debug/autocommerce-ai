@@ -2,6 +2,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   ContainerRegistrationKeys,
   flattenObjectToKeyValuePairs,
+  generateJwtToken,
   isPresent,
   Modules,
   PriceListStatus,
@@ -20,7 +21,7 @@ import {
   linkSalesChannelsToStockLocationWorkflow,
   updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, NL_ADDRESS, TEST_EMAIL } from "../helpers"
+import { applyTestEnv, NL_ADDRESS, TEST_EMAIL, TEST_ENV } from "../helpers"
 import {
   seedDemo,
   SHIPPING_PROFILE_NAME,
@@ -413,6 +414,71 @@ medusaIntegrationTestRunner({
         filters: { id },
       })
       expect(data[0].sales_channel_id).toBe(a.channel)
+    })
+
+    it("case 6, cart creation: a cart is created only in the key's own store", async () => {
+      const noStore = await createKey("No store (test)", [])
+      // Medusa refuses another store's channel for a key that has channels;
+      // our guard covers the key without one, which Medusa lets through.
+      for (const [key, sales_channel_id, code] of [
+        [a.key, b.channel, undefined],
+        [noStore, a.channel, "sales_channel_not_allowed"],
+        [a.key, null, undefined],
+      ] as const) {
+        const res = await post(key, "/store/carts", {
+          region_id: seed.region_ids.nl,
+          sales_channel_id,
+        })
+        expect(res.status).toBe(400)
+        if (code) expect(res.data.code).toBe(code)
+      }
+      const own = await post(a.key, "/store/carts", {
+        region_id: seed.region_ids.nl,
+        sales_channel_id: a.channel,
+      })
+      expect(own.status).toBe(200)
+      expect(own.data.cart.sales_channel_id).toBe(a.channel)
+    })
+
+    it("admin price-list writes are refused, so no list can miss its store rule", async () => {
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "store-pricing-admin@example.test" })
+      const identity = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
+          provider_identities: [
+            {
+              provider: "emailpass",
+              entity_id: "store-pricing-admin@example.test",
+            },
+          ],
+          app_metadata: { user_id: user.id },
+        })
+      const token = generateJwtToken(
+        {
+          actor_id: user.id,
+          actor_type: "user",
+          auth_identity_id: identity.id,
+          app_metadata: { user_id: user.id },
+        },
+        { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+      )
+      const admin = {
+        validateStatus: () => true,
+        headers: { authorization: `Bearer ${token}` },
+      }
+      const list = await api.get("/admin/price-lists", admin)
+      expect(list.status).toBe(200)
+      const created = await api.post(
+        "/admin/price-lists",
+        { title: "No rule", description: "Test", type: "sale", prices: [] },
+        admin
+      )
+      expect(created.status).toBe(403)
+      expect(created.data.code).toBe("price_lists_managed")
+      const removed = await api.delete("/admin/price-lists/plist_none", admin)
+      expect(removed.status).toBe(403)
     })
 
     it("case 7: a base price edit leaves both store prices unchanged", async () => {

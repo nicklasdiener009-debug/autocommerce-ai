@@ -106,6 +106,54 @@ export function rejectSalesChannelChange(
 }
 
 /**
+ * Guard for `POST /store/carts`. Medusa checks a body `sales_channel_id`
+ * against the publishable key only when the key has channels, so a key without
+ * one could create a cart in any store. A body channel is accepted only when it
+ * is the key's single channel (400 `sales_channel_not_allowed` otherwise).
+ */
+export function requireKeyChannelOnCartCreate(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = req.body
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    Object.prototype.hasOwnProperty.call(body, "sales_channel_id")
+  ) {
+    const { channel } = storeChannel(
+      (req as StoreRequest).publishable_key_context?.sales_channel_ids
+    )
+    const requested = (body as Record<string, unknown>).sales_channel_id
+    if (!channel || requested !== channel) {
+      res.status(400).json(SALES_CHANNEL_NOT_ALLOWED)
+      return
+    }
+  }
+  next()
+}
+
+export const PRICE_LISTS_MANAGED = {
+  code: "price_lists_managed",
+  message: "Price lists are managed by the store service",
+} as const
+
+/**
+ * Guard for the Medusa admin price-list write routes. A list without its
+ * `sales_channel_id` rule would apply to every store, and a `sale` list would
+ * show a discount (D-032), so store prices are written only through the
+ * `store_launch` service (product-lifecycle.md section 7.2): 403 here.
+ */
+export function rejectAdminPriceListWrites(
+  _req: MedusaRequest,
+  res: MedusaResponse,
+  _next: MedusaNextFunction
+) {
+  res.status(403).json(PRICE_LISTS_MANAGED)
+}
+
+/**
  * Result of the `createCartWorkflow` `setPricingContext` hook: the cart's own
  * sales channel, which Medusa resolved from the body or the publishable key
  * and already validated. Nothing is added when there is none.

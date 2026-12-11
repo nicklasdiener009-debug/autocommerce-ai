@@ -35,7 +35,9 @@ import {
 } from "./admin/ac/validation/shared"
 import {
   addStoreToPricingContext,
+  rejectAdminPriceListWrites,
   rejectSalesChannelChange,
+  requireKeyChannelOnCartCreate,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
 
@@ -119,6 +121,12 @@ export default defineMiddlewares({
       matcher,
       middlewares: [addStoreToPricingContext],
     })),
+    // Store prices are written only through the store_launch service.
+    ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [rejectAdminPriceListWrites],
+    })),
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],
@@ -139,7 +147,13 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id",
       middlewares: [rejectMetadata],
     },
-    // A cart stays in the store it was created in (product-lifecycle.md 7.2).
+    // A cart is created in the key's own store and stays there
+    // (product-lifecycle.md 7.2).
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [requireKeyChannelOnCartCreate],
+    },
     {
       method: ["POST"],
       matcher: "/store/carts/:id",
