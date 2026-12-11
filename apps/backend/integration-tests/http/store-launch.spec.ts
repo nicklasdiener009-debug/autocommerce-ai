@@ -1,0 +1,1118 @@
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  createProductCategoriesWorkflow,
+  linkProductsToSalesChannelWorkflow,
+  updateProductsWorkflow,
+  updateProductVariantsWorkflow,
+} from "@medusajs/medusa/core-flows"
+import { applyTestEnv, TEST_ENV } from "../helpers"
+import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
+import { translateOptionTitles } from "../fixtures/option-titles"
+import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+import lifecycleBackfill from "../../src/scripts/lifecycle-backfill"
+import researchGenerate from "../../src/scripts/research-generate"
+import researchScore from "../../src/scripts/research-score"
+import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
+import { containerLaunchDeps } from "../../src/lib/launch/publish/medusa"
+import type { LaunchDeps } from "../../src/lib/launch/publish/ports"
+import {
+  publicationLockKey,
+  publish,
+} from "../../src/lib/launch/publish/publish"
+import { medusaLock } from "../../src/lib/supplier/orchestrator/lock"
+import { recoverPublications } from "../../src/lib/launch/publish/recovery"
+import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
+import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
+import { SUPPLIER_MODULE } from "../../src/modules/supplier"
+import {
+  STORE_LAUNCH_MODULE,
+  storeSetup,
+} from "../../src/modules/store-launch/setup"
+
+/**
+ * Launch packages, approvals, publication, unpublication, rollback and the
+ * recovery job (PROMPT-007 AG-007-07, product-lifecycle.md section 7.2) on
+ * real Medusa. A synthetic supplier feed goes through the real pipeline,
+ * back-fill and research to state 4, as in validation.spec.ts. Store A sells
+ * in NL, store B in DE, each with its own `override` price list; both are
+ * created through /admin/ac/stores, restarted and switched on in beforeAll.
+ * The runner restores the database after every test.
+ *
+ * Needs the store-pricing entries in src/api/middlewares.ts (wave 1).
+ */
+
+applyTestEnv()
+process.env.SUPPLIER_ADMIN_RATE_LIMIT = "1000"
+process.env.VALIDATION_ADMIN_RATE_LIMIT = "1000"
+process.env.STORES_ADMIN_RATE_LIMIT = "1000"
+process.env.LAUNCH_ADMIN_RATE_LIMIT = "1000"
+process.env.SUPPLIER_TEST_ALLOW_LOCALHOST = "1"
+process.env.CATALOGUE_IMAGE_HOSTS = "img.example.test"
+process.env.SUPPLIER_ACME_LAUNCH__API_KEY = "fixture-only-secret"
+jest.setTimeout(300 * 1000)
+
+/** Not shared: another spec's app can stop before it releases its Redis lock. */
+const SUPPLIER_ID = "acme-launch"
+const FEES = { payment_fee_bp: "200", payment_fee_fixed_minor: "25" }
+/** Store prices in minor units. */
+const PRICE_A = 3995
+const PRICE_B = 4495
+
+type Store = {
+  id: string
+  sales_channel_id: string
+  publishable_key_id: string
+  price_list_id: string
+}
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let seed: SeedResult
+    let admin: { headers: Record<string, string> }
+    let apiKey: { headers: Record<string, string> }
+    let userId = ""
+    let good: {
+      link_id: string
+      product_id: string
+      handle: string
+      variants: string[]
+    }
+    let storeA: Store
+    let storeB: Store
+    const keys: Record<string, string> = {}
+    const server = new SupplierTestServer()
+    const ok = { validateStatus: () => true }
+
+    const get = (p: string, h = admin) => api.get(p, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) =>
+      api.post(p, b, { ...ok, ...h })
+    const lifecycle = () => container.resolve(LIFECYCLE_MODULE) as any
+    const profiles = () => container.resolve(STORE_LAUNCH_MODULE) as any
+    const state = (): Promise<number | null> =>
+      lifecycle().currentState(good.link_id)
+
+    async function sync(kind: string) {
+      for (let retry = 0; retry < 300; retry++) {
+        const r = await post(`/admin/ac/suppliers/${SUPPLIER_ID}/sync`, {
+          kind,
+        })
+        if (r.status === 409) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+          continue
+        }
+        for (let i = 0; i < 600; i++) {
+          const { data } = await get(
+            `/admin/ac/suppliers/runs/${r.data.run.id}`
+          )
+          if (data.run.status !== "running") {
+            expect([kind, data.run.status]).toEqual([kind, "succeeded"])
+            return
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+      }
+      throw new Error(`${kind} did not finish`)
+    }
+
+    const catalogueHash = async () =>
+      (
+        await get(
+          `/admin/ac/validation/links/${good.link_id}?store_id=${storeA.id}`
+        )
+      ).data.catalogue.hash
+
+    async function enterCosts() {
+      for (const market of ["nl", "de"]) {
+        for (const [kind, value] of Object.entries(FEES))
+          expect(
+            (
+              await post("/admin/ac/validation/cost-inputs", {
+                market,
+                kind,
+                value,
+              })
+            ).status
+          ).toBe(201)
+        expect(
+          (
+            await post(
+              `/admin/ac/validation/links/${good.link_id}/cost-inputs`,
+              { market, kind: "shipping_cost_minor", value: "495" }
+            )
+          ).status
+        ).toBe(201)
+      }
+      const hash = await catalogueHash()
+      for (const kind of ["safety", "legal", "ip", "claims"])
+        expect(
+          (
+            await post(
+              `/admin/ac/validation/links/${good.link_id}/attestations`,
+              {
+                kind,
+                decision: "confirmed",
+                reason_code: "evidence_reviewed",
+                catalogue_hash: hash,
+              }
+            )
+          ).status
+        ).toBe(201)
+    }
+
+    async function validate(store: Store) {
+      const r = await post("/admin/ac/validation/runs", {
+        link_id: good.link_id,
+        store_id: store.id,
+      })
+      expect(r.status).toBe(201)
+      return r.data
+    }
+
+    async function buildPackage(store: Store) {
+      const r = await post("/admin/ac/launch/packages", {
+        link_id: good.link_id,
+        store_id: store.id,
+      })
+      expect([r.status, r.data.code]).toEqual([201, undefined])
+      return r.data.package
+    }
+
+    async function approve(
+      package_id: string,
+      subject_type: "launch" | "publication",
+      extra: Record<string, unknown> = {}
+    ): Promise<string> {
+      const r = await post(
+        `/admin/ac/launch/packages/${package_id}/approvals`,
+        {
+          subject_type,
+          ...extra,
+        }
+      )
+      expect(r.status).toBe(201)
+      const d = await post(
+        `/admin/ac/approvals/${r.data.approval.id}/decision`,
+        {
+          decision: "approved",
+        }
+      )
+      expect(d.status).toBe(200)
+      return r.data.approval.id
+    }
+
+    /**
+     * Packages a launch in one store and has both approvals decided, then
+     * accepts the launch approval. Validation runs only in state 4 or 5, so
+     * callers validate every store first.
+     */
+    async function launch(store: Store, accept = true) {
+      const pkg = await buildPackage(store)
+      const launchApproval = await approve(pkg.id, "launch")
+      if (accept) {
+        const accepted = await post(
+          `/admin/ac/launch/packages/${pkg.id}/accept`,
+          { approval_id: launchApproval }
+        )
+        expect([accepted.status, accepted.data.code]).toEqual([200, undefined])
+      }
+      return {
+        pkg,
+        launchApproval,
+        publication: await approve(pkg.id, "publication"),
+      }
+    }
+
+    const publishVia = (package_id: string, approval_id: string, h = admin) =>
+      post("/admin/ac/launch/publish", { package_id, approval_id }, h)
+
+    /** What a shopper of the store sees: null when the product is not shown. */
+    async function shopperPrice(store: Store, country: "nl" | "de") {
+      const r = await api.get(
+        `/store/products?handle=${good.handle}&region_id=${seed.region_ids[country]}&country_code=${country}`,
+        { ...ok, headers: { "x-publishable-api-key": keys[store.id] } }
+      )
+      expect(r.status).toBe(200)
+      const p = r.data.products[0]
+      return p ? p.variants[0].calculated_price.calculated_amount : null
+    }
+
+    async function product() {
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "product",
+        fields: ["id", "status", "sales_channels.id"],
+        filters: { id: good.product_id },
+      })
+      const p = data[0] as any
+      return {
+        status: p.status as string,
+        channels: (p.sales_channels ?? []).map((c: any) => c.id).sort(),
+      }
+    }
+
+    /** Store prices in a list, in minor units, by variant. */
+    async function listPrices(store: Store): Promise<Record<string, number>> {
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "variant",
+        fields: ["id", "price_set.id"],
+        filters: { id: good.variants },
+      })
+      const bySet = new Map(
+        (data as any[]).map((v) => [v.price_set?.id, v.id] as const)
+      )
+      const rows = await container
+        .resolve(Modules.PRICING)
+        .listPrices(
+          { price_list_id: [store.price_list_id] } as any,
+          { relations: ["price_set"], take: null } as any
+        )
+      const out: Record<string, number> = {}
+      for (const p of rows as any[]) {
+        const variant = bySet.get(p.price_set_id ?? p.price_set?.id)
+        if (variant) out[variant] = Math.round(Number(p.amount) * 100)
+      }
+      return out
+    }
+
+    const setStorePrice = (store: Store, amount: number) =>
+      storeSetup(container).setStorePrices(
+        store.id,
+        good.variants.map((variant_id) => ({
+          variant_id,
+          amount,
+          currency: "eur",
+        }))
+      )
+
+    beforeAll(async () => {
+      container = getContainer()
+      seed = await seedDemo(container)
+      await createProductCategoriesWorkflow(container).run({
+        input: {
+          product_categories: [
+            { name: "Test", handle: "test-category", is_active: true },
+          ],
+        },
+      })
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "store-launch-routes@example.test" })
+      userId = user.id
+      admin = {
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            {
+              actor_id: user.id,
+              actor_type: "user",
+              auth_identity_id: "authid_test",
+              app_metadata: { user_id: user.id },
+            },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      }
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "store launch test agent key",
+        type: "secret",
+        created_by: user.id,
+      })
+      apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
+
+      await server.start()
+      server.requireHeader = { name: "X-Api-Key", value: "fixture-only-secret" }
+      server.products = acmeCatalogue(1).map((p, i) => ({
+        ...p,
+        updated_at: new Date(Date.now() - 60_000).toISOString(),
+        description_nl: `Synthetisch testproduct nummer ${i + 1}.`,
+        variants: p.variants.map((v, j) => ({
+          ...v,
+          ...(j === 0 ? { ean: "4006381333931" } : {}),
+        })),
+      }))
+      const {
+        status: _s,
+        health: _h,
+        last_attempted_sync_at: _a,
+        last_successful_sync_at: _l,
+        ...config
+      } = acmeTestSupplier(server.baseUrl, { categories: ["test-category"] })
+      void [_s, _h, _a, _l]
+      const registry = container.resolve(SUPPLIER_MODULE) as any
+      await registry.createSupplier({
+        ...config,
+        id: SUPPLIER_ID,
+        auth: { ...config.auth, secret_ref: "SUPPLIER_ACME_LAUNCH__API_KEY" },
+        mapping: {
+          ...config.mapping,
+          fields: {
+            ...config.mapping.fields,
+            "description.nl-NL": "description_nl",
+          },
+        },
+      })
+      await registry.setStatus(SUPPLIER_ID, "active")
+      for (const kind of ["full_import", "stock_only", "price_only"])
+        await sync(kind)
+
+      const links = await (
+        container.resolve(SUPPLIER_CATALOGUE_MODULE) as any
+      ).findProductLinks(SUPPLIER_ID, ["ACME-P1"])
+      const l = links.get("ACME-P1")
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data: products } = await query.graph({
+        entity: "product",
+        fields: ["id", "handle"],
+        filters: { id: l.product_id },
+      })
+      good = {
+        link_id: l.id,
+        product_id: l.product_id,
+        handle: (products[0] as any).handle,
+        variants: l.variants.map((v: any) => v.variant_id),
+      }
+
+      await translateOptionTitles(container, [good.product_id])
+      for (const id of good.variants)
+        await updateProductVariantsWorkflow(container).run({
+          input: {
+            product_variants: [
+              { id, prices: [{ currency_code: "eur", amount: 39.95 }] },
+            ],
+          },
+        })
+
+      // Two stores through the admin routes (section 7.2).
+      const stores: Store[] = []
+      for (const [name, market, locales] of [
+        ["Launch store A", "nl", ["nl-NL"]],
+        ["Launch store B", "de", ["de-DE"]],
+      ] as const) {
+        const r = await post("/admin/ac/stores", {
+          name,
+          market,
+          locales,
+          storefront_url: `https://${market}.launch.example.test`,
+          stock_location_id: seed.stock_location_id,
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.store).toMatchObject({
+          publication_enabled: false,
+          restart_required: true,
+        })
+        stores.push(r.data.store)
+      }
+      ;[storeA, storeB] = stores
+      for (const [store, amount] of [
+        [storeA, PRICE_A],
+        [storeB, PRICE_B],
+      ] as const) {
+        const r = await post(`/admin/ac/stores/${store.id}/prices`, {
+          prices: good.variants.map((variant_id) => ({
+            variant_id,
+            amount,
+            currency: "eur",
+          })),
+        })
+        expect(r.status).toBe(200)
+        // Both processes restarted (not a route, section 7.2).
+        await profiles().markRestarted(store.id)
+        const s = await post(`/admin/ac/stores/${store.id}/switch`, {
+          publication_enabled: true,
+        })
+        expect(s.data.store).toMatchObject({
+          publication_enabled: true,
+          restart_required: false,
+        })
+        const k = await container
+          .resolve(Modules.API_KEY)
+          .retrieveApiKey(store.publishable_key_id)
+        keys[store.id] = k.token
+      }
+      await updateProductsWorkflow(container).run({
+        input: {
+          selector: { id: good.product_id },
+          update: {
+            thumbnail: "/demo/mug.svg",
+            images: [{ url: "/demo/mug.svg" }],
+          },
+        },
+      })
+
+      await lifecycleBackfill({ container, args: [] } as any)
+      await researchGenerate({ container, args: [] } as any)
+      await researchScore({ container, args: [] } as any)
+      expect(await state()).toBe(4)
+      process.env.CATALOGUE_IMAGE_HOSTS = ""
+      await enterCosts()
+    })
+    afterAll(() => server.stop())
+
+    it("answers 401 without admin auth and keeps API keys off every person-only route", async () => {
+      for (const path of [
+        "/admin/ac/stores",
+        "/admin/ac/launch/packages",
+        "/admin/ac/launch/events",
+      ])
+        expect((await api.get(path, ok)).status).toBe(401)
+
+      for (const body of [
+        { publication_enabled: false },
+        { measurement_cart_counts_enabled: true },
+      ]) {
+        const r = await post(
+          `/admin/ac/stores/${storeA.id}/switch`,
+          body,
+          apiKey
+        )
+        expect([r.status, r.data.code]).toEqual([403, "forbidden"])
+      }
+      for (const [path, body] of [
+        ["publish", { package_id: "lpkg_x", approval_id: "appr_x" }],
+        ["unpublish", { link_id: good.link_id, store_id: storeA.id }],
+        ["rollback", { event_id: "pubevt_x" }],
+      ] as const) {
+        const r = await post(`/admin/ac/launch/${path}`, body, apiKey)
+        expect([path, r.status]).toEqual([path, 403])
+      }
+      // A key may read and request, but nothing above changed.
+      const stores = await get("/admin/ac/stores", apiKey)
+      expect(stores.status).toBe(200)
+      expect(
+        stores.data.stores.map((s: any) => [
+          s.id,
+          s.publication_enabled,
+          s.measurement_cart_counts_enabled,
+        ])
+      ).toEqual([
+        [storeA.id, true, false],
+        [storeB.id, true, false],
+      ])
+      // The measurement switch for a signed-in user (PROMPT-008, D-033).
+      const m = await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        measurement_cart_counts_enabled: true,
+      })
+      expect(m.data.store.measurement_cart_counts_enabled).toBe(true)
+    })
+
+    it("rejects invalid bodies with 400 and unknown IDs with 404", async () => {
+      const bad: [string, unknown][] = [
+        [
+          "/admin/ac/stores",
+          {
+            name: "x",
+            market: "fr",
+            locales: ["nl-NL"],
+            storefront_url: "https://x.test",
+          },
+        ],
+        [`/admin/ac/stores/${storeA.id}/switch`, {}],
+        [
+          `/admin/ac/stores/${storeA.id}/switch`,
+          { publication_enabled: "yes" },
+        ],
+        [
+          `/admin/ac/stores/${storeA.id}/prices`,
+          {
+            prices: [
+              { variant_id: good.variants[0], amount: 0, currency: "eur" },
+            ],
+          },
+        ],
+        [
+          `/admin/ac/stores/${storeA.id}/prices`,
+          {
+            prices: [
+              { variant_id: good.variants[0], amount: 100, currency: "usd" },
+            ],
+          },
+        ],
+        [
+          "/admin/ac/launch/packages",
+          { link_id: good.link_id, store_id: storeA.id, extra: 1 },
+        ],
+        ["/admin/ac/launch/publish", { package_id: "lpkg_x" }],
+        [
+          "/admin/ac/launch/unpublish",
+          { link_id: "bad id", store_id: storeA.id },
+        ],
+      ]
+      for (const [path, body] of bad) {
+        const r = await post(path, body)
+        expect([path, r.status, r.data.code]).toEqual([
+          path,
+          400,
+          "invalid_request",
+        ])
+      }
+      expect((await get("/admin/ac/stores/acstore_missing")).status).toBe(404)
+      expect((await get("/admin/ac/launch/packages/lpkg_missing")).status).toBe(
+        404
+      )
+      expect((await get("/admin/ac/launch/events/pubevt_missing")).status).toBe(
+        404
+      )
+      const setup = await get(`/admin/ac/stores/${storeA.id}/setup-check`)
+      expect(setup.data).toEqual({
+        store_id: storeA.id,
+        ok: true,
+        problems: [],
+      })
+    })
+
+    it("publishes in A, then B, unpublishes per store, and moves 6 → 7 → 6", async () => {
+      // An imported product left in the demo channel (AC 3).
+      await linkProductsToSalesChannelWorkflow(container).run({
+        input: { id: seed.sales_channel_id, add: [good.product_id] },
+      })
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+
+      await validate(storeA)
+      await validate(storeB)
+      expect(await state()).toBe(5)
+      const a = await launch(storeA)
+      expect(await state()).toBe(6)
+      // No store price is written by a launch, and nothing is shown yet.
+      expect(await product()).toMatchObject({ status: "draft" })
+
+      const pa = await publishVia(a.pkg.id, a.publication)
+      expect([pa.status, pa.data.code]).toEqual([201, undefined])
+      expect(pa.data.event).toMatchObject({
+        kind: "publish",
+        status: "applied",
+        store_id: storeA.id,
+        approval_id: a.publication,
+        actor_type: "admin",
+        actor_id: userId,
+        before: { product_status: "draft", store: { linked: false } },
+        after: { product_status: "published", store: { linked: true } },
+      })
+      expect(pa.data.removed_channel_ids).toEqual([seed.sales_channel_id])
+      expect(pa.data.transition).toEqual({ from: 6, to: 7 })
+      expect(await state()).toBe(7)
+      expect(await product()).toEqual({
+        status: "published",
+        channels: [storeA.sales_channel_id],
+      })
+      expect(await shopperPrice(storeA, "nl")).toBe(PRICE_A / 100)
+      expect(await shopperPrice(storeB, "de")).toBeNull()
+
+      // A second publish with the same approval is refused (AC 4).
+      const again = await publishVia(a.pkg.id, a.publication)
+      expect([again.status, again.data.code]).toEqual([
+        409,
+        "approval_already_consumed",
+      ])
+
+      const b = await launch(storeB)
+      const pb = await publishVia(b.pkg.id, b.publication)
+      expect([pb.status, pb.data.code]).toEqual([201, undefined])
+      expect(pb.data.transition).toBeNull()
+      expect(pb.data.removed_channel_ids).toEqual([])
+      expect((await product()).channels).toEqual(
+        [storeA.sales_channel_id, storeB.sales_channel_id].sort()
+      )
+      expect(await shopperPrice(storeB, "de")).toBe(PRICE_B / 100)
+      expect(await shopperPrice(storeA, "nl")).toBe(PRICE_A / 100)
+
+      const ua = await post("/admin/ac/launch/unpublish", {
+        link_id: good.link_id,
+        store_id: storeA.id,
+      })
+      expect([ua.status, ua.data.event?.status]).toEqual([201, "applied"])
+      expect(ua.data.transition).toBeNull()
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+      expect(await shopperPrice(storeB, "de")).toBe(PRICE_B / 100)
+      expect(await product()).toEqual({
+        status: "published",
+        channels: [storeB.sales_channel_id],
+      })
+      // Store A's prices stay in its list; only the link went.
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A)
+      )
+      const twice = await post("/admin/ac/launch/unpublish", {
+        link_id: good.link_id,
+        store_id: storeA.id,
+      })
+      expect([twice.status, twice.data.code]).toEqual([409, "not_published"])
+
+      const ub = await post("/admin/ac/launch/unpublish", {
+        link_id: good.link_id,
+        store_id: storeB.id,
+      })
+      expect(ub.data.transition).toEqual({ from: 7, to: 6 })
+      expect(await state()).toBe(6)
+      expect(await product()).toEqual({ status: "draft", channels: [] })
+
+      const events = await get(
+        `/admin/ac/launch/events?product_id=${good.product_id}`
+      )
+      expect(
+        events.data.events.map((e: any) => [e.kind, e.store_id, e.status])
+      ).toEqual([
+        ["unpublish", storeB.id, "applied"],
+        ["unpublish", storeA.id, "applied"],
+        ["publish", storeB.id, "applied"],
+        ["publish", storeA.id, "applied"],
+      ])
+    })
+
+    it("refuses a package without a store price, or when the store is not ready", async () => {
+      // A third store with no price for the product: never sold at the general price.
+      const c = await post("/admin/ac/stores", {
+        name: "Launch store C",
+        market: "nl",
+        locales: ["nl-NL"],
+        storefront_url: "https://c.launch.example.test",
+        stock_location_id: seed.stock_location_id,
+      })
+      await profiles().markRestarted(c.data.store.id)
+      await post(`/admin/ac/stores/${c.data.store.id}/switch`, {
+        publication_enabled: true,
+      })
+      await validate(storeA)
+      const r = await post("/admin/ac/launch/packages", {
+        link_id: good.link_id,
+        store_id: c.data.store.id,
+      })
+      expect([r.status, r.data.code]).toEqual([409, "not_ready"])
+      expect(
+        r.data.readiness.find(
+          (x: any) => x.check_id === "store_prices_complete"
+        )
+      ).toMatchObject({ status: "not_ready", reason: "store_price_missing" })
+      expect(r.data.eligible).toBe(false)
+
+      // Switch off: the package is not ready either, and nothing is stored.
+      await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        publication_enabled: false,
+      })
+      const off = await post("/admin/ac/launch/packages", {
+        link_id: good.link_id,
+        store_id: storeA.id,
+      })
+      expect([off.status, off.data.code]).toEqual([409, "not_ready"])
+      expect(
+        off.data.readiness.find(
+          (x: any) => x.check_id === "publication_enabled"
+        )
+      ).toMatchObject({ status: "not_ready", reason: "publication_disabled" })
+      expect((await get("/admin/ac/launch/packages")).data.count).toBe(0)
+    })
+
+    it("refuses publication without a valid approval for this product, store and evidence", async () => {
+      await validate(storeA)
+      await validate(storeB)
+      const a = await launch(storeA)
+      const b = await launch(storeB, false)
+      const refuse = async (
+        package_id: string,
+        approval_id: string,
+        code: string,
+        status = 409
+      ) => {
+        const r = await publishVia(package_id, approval_id)
+        expect([code, r.status, r.data.code]).toEqual([code, status, code])
+      }
+      await refuse(a.pkg.id, "appr_missing", "approval_not_found", 404)
+      // B's publication approval names the same product but store B.
+      await refuse(a.pkg.id, b.publication, "approval_store_mismatch")
+      // A launch approval is not a publication approval.
+      await refuse(a.pkg.id, a.launchApproval, "approval_subject_mismatch")
+      // Requested but not decided.
+      const pending = await post(
+        `/admin/ac/launch/packages/${a.pkg.id}/approvals`,
+        { subject_type: "publication" }
+      )
+      await refuse(a.pkg.id, pending.data.approval.id, "approval_not_decided")
+      // Expired.
+      const short = await approve(a.pkg.id, "publication", {
+        expires_at: new Date(Date.now() + 3000).toISOString(),
+      })
+      await new Promise((resolve) => setTimeout(resolve, 3500))
+      await refuse(a.pkg.id, short, "approval_expired")
+
+      // The store switch, a due restart and an API key.
+      await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        publication_enabled: false,
+      })
+      await refuse(a.pkg.id, a.publication, "publication_disabled")
+      await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        publication_enabled: true,
+      })
+      await profiles().markRestartRequired(storeA.id)
+      await refuse(a.pkg.id, a.publication, "restart_required")
+      await profiles().markRestarted(storeA.id)
+      const key = await publishVia(a.pkg.id, a.publication, apiKey)
+      expect(key.status).toBe(403)
+
+      // A store price edit after the approval expires the store's
+      // validation, so the approved evidence cannot be shown again.
+      await setStorePrice(storeA, PRICE_A + 100)
+      await refuse(a.pkg.id, a.publication, "not_ready")
+
+      // Nothing was published, and the refused approvals stay unused.
+      expect(await product()).toMatchObject({ status: "draft", channels: [] })
+      const events = await get("/admin/ac/launch/events")
+      expect(events.data.count).toBe(0)
+      expect(
+        (await lifecycle().getApproval(a.publication)).consumed_at
+      ).toBeNull()
+      expect(await state()).toBe(6)
+    })
+
+    it("refuses publication before the launch is approved, and a launch on changed evidence", async () => {
+      await validate(storeA)
+      const a = await launch(storeA, false)
+      const r = await publishVia(a.pkg.id, a.publication)
+      expect([r.status, r.data.code]).toEqual([409, "launch_not_approved"])
+      expect(await state()).toBe(5)
+
+      // The price changes and validation passes again with it: the package
+      // and its approvals are for the old price.
+      await setStorePrice(storeA, PRICE_A + 100)
+      await validate(storeA)
+      const accept = await post(
+        `/admin/ac/launch/packages/${a.pkg.id}/accept`,
+        {
+          approval_id: a.launchApproval,
+        }
+      )
+      expect([accept.status, accept.data.code]).toEqual([
+        409,
+        "package_outdated",
+      ])
+      expect(await state()).toBe(5)
+      // A new package for the new price can be launched.
+      const fresh = await launch(storeA)
+      expect(fresh.pkg.evidence_hash).not.toBe(a.pkg.evidence_hash)
+      expect(fresh.pkg.prices[0]).toMatchObject({
+        amount: String(PRICE_A + 100),
+      })
+      expect(await state()).toBe(6)
+    })
+
+    it("answers 423 while the product is locked, and undoes a failed publication", async () => {
+      await validate(storeA)
+      const a = await launch(storeA)
+      const lock = medusaLock(container)
+      await lock.acquire(
+        publicationLockKey(good.product_id),
+        "other-process",
+        60
+      )
+      const busy = await publishVia(a.pkg.id, a.publication)
+      expect([busy.status, busy.data.code]).toEqual([423, "publication_busy"])
+      await lock.release(publicationLockKey(good.product_id), "other-process")
+
+      // Medusa refuses the status step once: the link is undone.
+      const real = containerLaunchDeps(container)
+      let failures = 0
+      const failing: LaunchDeps = {
+        ...real,
+        catalogue: {
+          ...real.catalogue,
+          setStatus: async (id, status) => {
+            if (failures++ === 0) throw new Error("medusa unavailable")
+            return real.catalogue.setStatus(id, status)
+          },
+        },
+      }
+      await expect(
+        publish(
+          failing,
+          { package_id: a.pkg.id, approval_id: a.publication },
+          { actor_type: "admin", actor_id: userId }
+        )
+      ).rejects.toMatchObject({ code: "publication_failed", status: 409 })
+      const [event] = (await real.stores.listPublicationEvents({})).events
+      expect(event).toMatchObject({
+        kind: "publish",
+        status: "failed",
+        after: { product_status: "draft", store: { linked: false } },
+      })
+      expect(await product()).toEqual({ status: "draft", channels: [] })
+      expect(await state()).toBe(6)
+      // The approval was used by the failed attempt; a new one is needed.
+      const again = await publishVia(a.pkg.id, a.publication)
+      expect(again.data.code).toBe("approval_already_consumed")
+      const fresh = await approve(a.pkg.id, "publication")
+      expect((await publishVia(a.pkg.id, fresh)).status).toBe(201)
+    })
+
+    it("finishes or undoes a publication that stopped after any step (recovery job)", async () => {
+      await validate(storeA)
+      const a = await launch(storeA)
+      const real = containerLaunchDeps(container)
+      const later = (): LaunchDeps => ({
+        ...containerLaunchDeps(container),
+        now: () => new Date(Date.now() + 6 * 60 * 1000),
+      })
+
+      class Crash extends Error {}
+      /** Deps of a process that dies after `writes` Medusa writes, or at consumption. */
+      function dying(at: number | "consume"): LaunchDeps {
+        let writes = 0
+        let dead = false
+        const guard =
+          <A extends unknown[], R>(
+            fn: (...a: A) => Promise<R>,
+            write = false
+          ) =>
+          async (...args: A): Promise<R> => {
+            if (dead) throw new Crash("process stopped")
+            const r = await fn(...args)
+            if (write && ++writes === at) {
+              dead = true
+              throw new Crash("process stopped")
+            }
+            return r
+          }
+        const c = real.catalogue
+        return {
+          ...real,
+          catalogue: {
+            product: guard(c.product.bind(c)),
+            setStorePrices: guard(c.setStorePrices.bind(c), true),
+            removeStorePrices: guard(c.removeStorePrices.bind(c), true),
+            link: guard(c.link.bind(c), true),
+            unlink: guard(c.unlink.bind(c), true),
+            setStatus: guard(c.setStatus.bind(c), true),
+          },
+          stores: {
+            ...real.stores,
+            insertPublicationEvent: real.stores.insertPublicationEvent.bind(
+              real.stores
+            ),
+            getPublicationEvent: guard(
+              real.stores.getPublicationEvent.bind(real.stores)
+            ),
+            finishPublicationEvent: guard(
+              real.stores.finishPublicationEvent.bind(real.stores)
+            ),
+            latestAppliedEvents: real.stores.latestAppliedEvents.bind(
+              real.stores
+            ),
+            listStores: real.stores.listStores.bind(real.stores),
+            getStore: real.stores.getStore.bind(real.stores),
+            getLaunchPackage: real.stores.getLaunchPackage.bind(real.stores),
+          } as any,
+          lifecycle: {
+            ...real.lifecycle,
+            currentState: real.lifecycle.currentState.bind(real.lifecycle),
+            recordTransition: real.lifecycle.recordTransition.bind(
+              real.lifecycle
+            ),
+            getApproval: real.lifecycle.getApproval.bind(real.lifecycle),
+            isApprovalValid: real.lifecycle.isApprovalValid.bind(
+              real.lifecycle
+            ),
+            listApprovals: real.lifecycle.listApprovals.bind(real.lifecycle),
+            requestApproval: real.lifecycle.requestApproval.bind(
+              real.lifecycle
+            ),
+            consumeApproval: (async (...args: any[]) => {
+              const r = await (real.lifecycle.consumeApproval as any)(...args)
+              if (at === "consume") {
+                dead = true
+                throw new Crash("process stopped")
+              }
+              return r
+            }) as any,
+          } as any,
+        }
+      }
+
+      const actor = { actor_type: "admin" as const, actor_id: userId }
+      let approval = a.publication
+      // Writes of a publish in A: demo-channel unlink, link to A, status.
+      for (const at of ["consume", 1, 2, 3] as const) {
+        await linkProductsToSalesChannelWorkflow(container).run({
+          input: { id: seed.sales_channel_id, add: [good.product_id] },
+        })
+        await expect(
+          publish(
+            dying(at),
+            { package_id: a.pkg.id, approval_id: approval },
+            actor
+          )
+        ).rejects.toThrow()
+        const [pending] = (
+          await real.stores.listPublicationEvents({ status: "pending" })
+        ).events
+        expect([at, pending?.approval_id]).toEqual([at, approval])
+
+        // Younger than 5 minutes: left alone.
+        expect(await recoverPublications(real)).toMatchObject({ checked: 0 })
+        const counts = await recoverPublications(later())
+        expect([at, counts]).toEqual([
+          at,
+          { checked: 1, applied: 1, failed: 0, skipped: 0 },
+        ])
+        const done = await real.stores.getPublicationEvent(pending.id)
+        expect([at, done?.status, done?.after?.store.linked]).toEqual([
+          at,
+          "applied",
+          true,
+        ])
+        expect(await product()).toEqual({
+          status: "published",
+          channels: [storeA.sales_channel_id],
+        })
+        expect(await state()).toBe(7)
+        // A second publish with the consumed approval is refused.
+        const again = await publishVia(a.pkg.id, approval)
+        expect(again.data.code).toBe("approval_already_consumed")
+
+        const u = await post("/admin/ac/launch/unpublish", {
+          link_id: good.link_id,
+          store_id: storeA.id,
+        })
+        expect(u.status).toBe(201)
+        approval = await approve(a.pkg.id, "publication")
+      }
+
+      // Stopped before consumption: nothing changed, the event fails and the
+      // approval is never used.
+      const crashBefore = dying(1)
+      const beforeConsume: LaunchDeps = {
+        ...crashBefore,
+        lifecycle: {
+          ...crashBefore.lifecycle,
+          consumeApproval: (async () => {
+            throw new Crash("process stopped")
+          }) as any,
+        },
+        stores: {
+          ...crashBefore.stores,
+          finishPublicationEvent: (async () => {
+            throw new Crash("process stopped")
+          }) as any,
+        },
+      }
+      await expect(
+        publish(
+          beforeConsume,
+          { package_id: a.pkg.id, approval_id: approval },
+          actor
+        )
+      ).rejects.toBeInstanceOf(Crash)
+      expect(await recoverPublications(later())).toMatchObject({
+        checked: 1,
+        failed: 1,
+      })
+      expect((await lifecycle().getApproval(approval)).consumed_at).toBeNull()
+      expect(await product()).toMatchObject({ status: "draft", channels: [] })
+
+      // Stopped after linking, and the store switch went off meanwhile: undone.
+      await expect(
+        publish(
+          dying(1),
+          {
+            package_id: a.pkg.id,
+            approval_id: (approval = await approve(a.pkg.id, "publication")),
+          },
+          actor
+        )
+      ).rejects.toThrow()
+      expect((await product()).channels).toEqual([storeA.sales_channel_id])
+      await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        publication_enabled: false,
+      })
+      expect(await recoverPublications(later())).toMatchObject({
+        checked: 1,
+        failed: 1,
+      })
+      expect(await product()).toEqual({ status: "draft", channels: [] })
+      expect(await state()).toBe(6)
+      expect(
+        (await real.stores.listPublicationEvents({ status: "pending" })).count
+      ).toBe(0)
+    })
+
+    it("rolls back one store's link and prices only, and never puts a product online again", async () => {
+      await validate(storeA)
+      await validate(storeB)
+      const a = await launch(storeA)
+      const pa = await publishVia(a.pkg.id, a.publication)
+      const b = await launch(storeB)
+      expect((await publishVia(b.pkg.id, b.publication)).status).toBe(201)
+
+      // A live product's price needs a price approval, which no route grants yet.
+      const edit = await post(`/admin/ac/stores/${storeA.id}/prices`, {
+        prices: [
+          { variant_id: good.variants[0], amount: 4995, currency: "eur" },
+        ],
+      })
+      expect([edit.status, edit.data.code]).toEqual([
+        409,
+        "price_approval_required",
+      ])
+
+      // A later change of store A's price outside the publication.
+      await setStorePrice(storeA, 4995)
+      await profiles().markRestarted(storeA.id)
+      const pricesB = await listPrices(storeB)
+
+      const notLatest = await post("/admin/ac/launch/rollback", {
+        event_id: "pubevt_missing",
+      })
+      expect(notLatest.status).toBe(404)
+      const r = await post("/admin/ac/launch/rollback", {
+        event_id: pa.data.event.id,
+      })
+      expect([r.status, r.data.code]).toEqual([201, undefined])
+      expect(r.data.event).toMatchObject({
+        kind: "rollback",
+        status: "applied",
+        store_id: storeA.id,
+        after: { product_status: "published", store: { linked: false } },
+      })
+      // Store A: unlinked, its price as before the publication.
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A)
+      )
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+      // Store B untouched.
+      expect(await listPrices(storeB)).toEqual(pricesB)
+      expect(await shopperPrice(storeB, "de")).toBe(PRICE_B / 100)
+      expect(await product()).toEqual({
+        status: "published",
+        channels: [storeB.sales_channel_id],
+      })
+      expect(await state()).toBe(7)
+
+      // Rolling back the rollback would publish A again: refused.
+      const back = await post("/admin/ac/launch/rollback", {
+        event_id: r.data.event.id,
+      })
+      expect([back.status, back.data.code]).toEqual([
+        409,
+        "rollback_would_publish",
+      ])
+      // The publish is no longer A's latest event.
+      const old = await post("/admin/ac/launch/rollback", {
+        event_id: pa.data.event.id,
+      })
+      expect([old.status, old.data.code]).toEqual([409, "rollback_not_latest"])
+      const key = await post(
+        "/admin/ac/launch/rollback",
+        { event_id: pa.data.event.id },
+        apiKey
+      )
+      expect(key.status).toBe(403)
+    })
+  },
+})
