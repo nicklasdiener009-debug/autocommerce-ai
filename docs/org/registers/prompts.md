@@ -12,6 +12,7 @@ Owner: CEO
 | PROMPT-004 | Supplier Integration & Product Data Pipeline (stage 1 of PROMPT-004..008 since 2026-11-29) | 2026-11-27 20:27 UTC | owner message in the PROMPT-004 thread | https://claude.ai/artifact/G7eAEtKYfh8Eo61uz9NxM5 | reports/PROMPT-004/FINAL-REPORT.md | in progress | not assessed |
 | PROMPT-004..008 | Integrated programme: supplier pipeline, product research, validation, launch operations, growth | 2026-11-29 14:12 UTC | owner message in the programme thread (plus parallel-execution addendum 15:35 UTC) | https://claude.ai/artifact/G7eAEtKYfh8Eo61uz9NxM5 (master checklist) | reports/PROMPT-004-008/FINAL-PROGRAMME-REPORT.md | in progress (Phase 1) | not assessed |
 | RESTORATION | Master CEO restoration and permanent operating instruction (account migration) | 2026-12-11 15:41 UTC | prompts/OPERATING-INSTRUCTION-2026-12-11.md | https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 | reports/RESTORATION/RESTORATION-REPORT.md | see report | standing instruction (D-034) |
+| PROMPT-009..015 | Master execution programme II: orders and fulfilment, customer service, runtime commerce CEO, pricing, marketing, multi-store expansion, full integration | 2026-12-11 16:19 UTC | prompts/PROMPT-009-015.md | https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 (programme PROMPT-009..015) | reports/PROMPT-009-015/FINAL-PROGRAMME-REPORT.md | in progress (Phase Zero) | programme authorised by the owner's message; activation gates unchanged |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -22,3 +23,4 @@ Owner: CEO
 - 2026-11-27 PROMPT-004 CEO: PROMPT-003 row (missing) and PROMPT-004 row.
 - 2026-11-29 programme CEO: PROMPT-004..008 programme row; PROMPT-004 checklist page became the master checklist.
 - 2026-12-11 Restoration CEO: RESTORATION row. The PROMPT-004..008 row's checklist link belonged to the lost account; reconciled state is in checklist/programme-checklist.json.
+- 2026-12-11 PROMPT-009..015 lead: PROMPT-009..015 row.

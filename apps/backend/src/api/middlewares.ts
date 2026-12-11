@@ -33,6 +33,13 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import {
+  addStoreToPricingContext,
+  rejectAdminPriceListWrites,
+  rejectSalesChannelChange,
+  requireKeyChannelOnCartCreate,
+  STORE_PRICED_ROUTES,
+} from "../lib/store-pricing"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -107,6 +114,19 @@ export default defineMiddlewares({
       bodyParser: { preserveRawBody: true },
       middlewares: [stripeWebhookGuard],
     },
+    // Product pages show the price of the key's store (product-lifecycle.md
+    // 7.2). Medusa's own matchers, so these run after its setPricingContext.
+    ...STORE_PRICED_ROUTES.map((matcher) => ({
+      method: ["GET" as const],
+      matcher,
+      middlewares: [addStoreToPricingContext],
+    })),
+    // Store prices are written only through the store_launch service.
+    ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [rejectAdminPriceListWrites],
+    })),
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],
@@ -126,6 +146,18 @@ export default defineMiddlewares({
       method: ["POST", "DELETE"],
       matcher: "/store/carts/:id",
       middlewares: [rejectMetadata],
+    },
+    // A cart is created in the key's own store and stays there
+    // (product-lifecycle.md 7.2).
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [requireKeyChannelOnCartCreate],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [rejectSalesChannelChange],
     },
     {
       method: ["POST", "DELETE"],

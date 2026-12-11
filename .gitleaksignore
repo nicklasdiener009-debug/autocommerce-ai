@@ -12,3 +12,10 @@ c57776a5e1efb2562a462bf7e4c40129f6805ff6:docs/operations/staging/backup.env.exam
 # ("SYNTHETIC-KEY-123") for SUPPLIER_ACME_TEST_API_KEY in a unit test of the
 # test-only "acme-test" supplier; never a real key.
 d746a102c586d8655449183cfdbb023d41a46573:apps/backend/src/lib/supplier/connectors/__tests__/connectors.unit.spec.ts:generic-api-key:31
+# Commits 897b634 and 8321d58 (branch AG-011-01, governance module tests)
+# pass idempotency_key values read from test variables (r1.idempotency_key)
+# to confirm(); no secret. The rule matches the key name.
+897b634312f292c850ef071a7aec1f3d0a05f921:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:785
+897b634312f292c850ef071a7aec1f3d0a05f921:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:810
+8321d58055d7792f1643cccfc0e50227780c0b8f:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:431
+8321d58055d7792f1643cccfc0e50227780c0b8f:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:437
