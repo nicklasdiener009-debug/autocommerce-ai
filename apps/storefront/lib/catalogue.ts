@@ -59,9 +59,9 @@ export function variantPrice(variant: StoreVariant): Money | null {
 }
 
 export function isVariantAvailable(variant: StoreVariant): boolean {
-  if (variant.manage_inventory === false) return true
-  if (variant.allow_backorder) return true
-  return (variant.inventory_quantity ?? 0) > 0
+  return (
+    variant.manage_inventory === true && (variant.inventory_quantity ?? 0) > 0
+  )
 }
 
 /**
@@ -89,7 +89,7 @@ export function toProductView(product: StoreProduct): ProductView | null {
   const variants: VariantView[] = []
   for (const variant of rawVariants) {
     const price = variantPrice(variant)
-    if (!variant.sku || !price) return null
+    if (variant.manage_inventory !== true || !variant.sku || !price) return null
     const optionValues: Record<string, string> = {}
     for (const option of variant.options ?? []) {
       if (option.option_id) optionValues[option.option_id] = option.value
