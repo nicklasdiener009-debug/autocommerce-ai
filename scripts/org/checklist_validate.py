@@ -21,8 +21,9 @@ from pathlib import Path
 SCHEMA = "ac-checklist/2"
 ROOT = Path(__file__).resolve().parent.parent.parent
 
-ID_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]*$")
-TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+ID_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*", re.ASCII)
+TS_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", re.ASCII)
+PR_RE = re.compile(r"[1-9][0-9]*", re.ASCII)
 
 TOP_KEYS = {
     "schema": str, "title": str, "updated_at": str,
@@ -44,6 +45,7 @@ EVIDENCE_STATUSES = (
     "VERIFIED", "IMPLEMENTED", "AWAITING REVIEW", "AWAITING VERIFICATION", "ACCEPTED RISK",
 )
 NON_EMPTY = ("programme", "stage", "title")
+NO_PAD = ("id", "programme", "stage", "title", "agent", "priority", "status")
 STR_FIELDS = ("agent", "evidence", "tests", "reviewer", "blocker")
 LIST_FIELDS = ("depends_on", "files", "commits", "prs")
 REQ_FIELDS = {
@@ -66,7 +68,7 @@ class UsageError(Exception):
 
 
 def _ts_ok(value):
-    if not isinstance(value, str) or not TS_RE.match(value):
+    if not isinstance(value, str) or not TS_RE.fullmatch(value):
         return False
     try:
         datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
@@ -93,7 +95,6 @@ def _check_history(rid, req, out):
         out(rid, "history must not be empty")
         return
     for i, entry in enumerate(history):
-        where = "%s: history[%d]" % (rid, i)
         if not isinstance(entry, dict):
             out(rid, "history[%d] must be an object" % i)
             continue
@@ -122,14 +123,21 @@ def _check_requirement(req, out):
     if "id" in req:
         if not isinstance(req["id"], str):
             out(rid, "id must be a string")
-        elif not ID_RE.match(req["id"]):
+        elif not ID_RE.fullmatch(req["id"]):
             out(rid, "id does not match ^[A-Z0-9][A-Z0-9-]*$")
     for key in NON_EMPTY:
         if key in req and (not isinstance(req[key], str) or not req[key].strip()):
             out(rid, "%s must be a non-empty string" % key)
+    for key in NO_PAD:
+        if isinstance(req.get(key), str) and req[key] != req[key].strip():
+            out(rid, "%s must not have leading or trailing whitespace" % key)
     for key in STR_FIELDS:
         if key in req and not isinstance(req[key], str):
             out(rid, "%s must be a string" % key)
+    if "prs" in req and _str_list(req["prs"]):
+        for pr in req["prs"]:
+            if not PR_RE.fullmatch(pr):
+                out(rid, "prs entries must be PR numbers as strings, got %r" % (pr,))
     for key in LIST_FIELDS:
         if key in req and not _str_list(req[key]):
             out(rid, "%s must be an array of strings" % key)
@@ -154,30 +162,68 @@ def _check_requirement(req, out):
 
 
 def _find_cycles(graph):
-    """Return a list of cycles (each a list of ids), one per back edge found."""
-    cycles, state = [], {}
-    for start in sorted(graph):
-        if start in state:
+    """Return one example cycle (list of ids, first == last) per strongly connected component."""
+    index, low, on_stack, stack, sccs = {}, {}, set(), [], []
+    counter = 0
+    for root in sorted(graph):
+        if root in index:
             continue
-        stack = [(start, iter(graph[start]))]
-        path = [start]
-        state[start] = 1
-        while stack:
-            node, it = stack[-1]
+        index[root] = low[root] = counter
+        counter += 1
+        stack.append(root)
+        on_stack.add(root)
+        work = [(root, iter(graph[root]))]
+        while work:
+            node, it = work[-1]
+            advanced = False
             for nxt in it:
                 if nxt not in graph:
                     continue
-                if state.get(nxt) == 1:
-                    cycles.append(path[path.index(nxt):] + [nxt])
-                elif nxt not in state:
-                    state[nxt] = 1
-                    path.append(nxt)
-                    stack.append((nxt, iter(graph[nxt])))
+                if nxt not in index:
+                    index[nxt] = low[nxt] = counter
+                    counter += 1
+                    stack.append(nxt)
+                    on_stack.add(nxt)
+                    work.append((nxt, iter(graph[nxt])))
+                    advanced = True
                     break
-            else:
-                state[node] = 2
-                path.pop()
-                stack.pop()
+                if nxt in on_stack:
+                    low[node] = min(low[node], index[nxt])
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                comp = []
+                while True:
+                    w = stack.pop()
+                    on_stack.discard(w)
+                    comp.append(w)
+                    if w == node:
+                        break
+                if len(comp) > 1:
+                    sccs.append(set(comp))
+    cycles = []
+    for comp in sorted(sccs, key=min):
+        start = min(comp)
+        parent, queue, found = {start: None}, [start], None
+        for node in queue:
+            for nxt in graph[node]:
+                if nxt == start:
+                    found = node
+                    break
+                if nxt in comp and nxt not in parent:
+                    parent[nxt] = node
+                    queue.append(nxt)
+            if found is not None:
+                break
+        path = []
+        while found is not None:
+            path.append(found)
+            found = parent[found]
+        cycles.append(path[::-1] + [start])
     return cycles
 
 
@@ -217,11 +263,34 @@ def _check_reconciliation(rec, out):
                 out(where, "changed[%d].to is not a valid status: %r" % (i, ch["to"]))
 
 
+def _check_encodable(data, out):
+    """Report every string (key or value) that cannot be encoded as UTF-8."""
+    todo = [("$", data)]
+    while todo:
+        path, node = todo.pop()
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                out("$", "string at %s is not valid UTF-8 (lone surrogate)" % path)
+        elif isinstance(node, list):
+            todo.extend(("%s[%d]" % (path, i), v) for i, v in enumerate(node))
+        elif isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(k, str):
+                    try:
+                        k.encode("utf-8")
+                    except UnicodeEncodeError:
+                        out("$", "key at %s is not valid UTF-8 (lone surrogate)" % path)
+                todo.append(("%s.%s" % (path, k), v))
+
+
 def validate_data(data):
     """Return a list of (where, problem) tuples for a parsed checklist."""
     problems = []
     def out(where, msg):
         problems.append((where, msg))
+    _check_encodable(data, out)
 
     if not isinstance(data, dict):
         out("$", "top level must be an object")
@@ -292,16 +361,34 @@ def validate_file(path):
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise UsageError("%s: cannot read: %s" % (path, exc))
+    dups = []
+
+    def hook(pairs):
+        seen = set()
+        for k, _ in pairs:
+            if k in seen:
+                ident = next((v for kk, v in pairs if kk == "id"), None)
+                dups.append((ident if isinstance(ident, str) else "$",
+                             "duplicate key %s" % json.dumps(k)))
+            seen.add(k)
+        return dict(pairs)
+
     try:
-        data = json.loads(text)
+        data = json.loads(text, object_pairs_hook=hook)
     except (ValueError, RecursionError) as exc:
         raise UsageError("%s: invalid JSON: %s" % (path, exc))
     n = len(data["requirements"]) if isinstance(data, dict) \
         and isinstance(data.get("requirements"), list) else 0
-    return n, validate_data(data)
+    return n, dups + validate_data(data)
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="backslashreplace")
+            except (ValueError, OSError):
+                pass
     argv = sys.argv[1:] if argv is None else argv
     if any(a.startswith("-") for a in argv):
         print("usage: checklist_validate.py [FILE ...]", file=sys.stderr)

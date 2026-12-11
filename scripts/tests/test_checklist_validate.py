@@ -188,7 +188,59 @@ class RuleTests(unittest.TestCase):
 
     def test_multiple_problems_collected(self):
         d = doc(req("B", status="X"), req("A", depends_on=["A"]), schema="bad")
-        self.assertGreaterEqual(len(problems(d)), 4)
+        self.assertEqual(sorted(cv.validate_data(d)), sorted([
+            ("$", "schema must be 'ac-checklist/2', got 'bad'"),
+            ("$", "requirements are not sorted by id"),
+            ("B", "status must be one of %s, got 'X'" % ", ".join(cv.STATUSES)),
+            ("B", "last history entry to='READY' does not equal status 'X'"),
+            ("A", "depends_on references itself"),
+        ]))
+
+    def test_surrogate_rejected(self):
+        self.assertProblem(doc(req("A\ud800")), "not valid UTF-8")
+        self.assertProblem(doc(req("A", title="x\udc00")), "not valid UTF-8")
+        d = doc(req("A"))
+        d["\ud800"] = 1
+        self.assertProblem(d, "key at $ is not valid UTF-8")
+
+    def test_id_trailing_newline(self):
+        self.assertProblem(doc(req("A\n")), "id does not match")
+
+    def test_non_ascii_digits_in_timestamp(self):
+        for bad in ("\u0662026-12-11T16:00:00Z", "\uff12026-12-11T16:00:00Z", TS + "\n"):
+            self.assertProblem(doc(req("A"), updated_at=bad), "updated_at must be")
+
+    def test_prs_must_be_numbers(self):
+        for bad in ("abc", "0", "012", "#5", "5\n", "\u0662"):
+            self.assertProblem(doc(req("A", prs=[bad])), "prs entries must be PR numbers")
+        self.assertEqual(problems(doc(req("A", prs=["5", "123"]))), [])
+
+    def test_whitespace_padding(self):
+        for key in ("programme", "stage", "title", "agent"):
+            self.assertProblem(doc(req("A", **{key: " x"})), "%s must not have leading" % key)
+            self.assertProblem(doc(req("A", **{key: "x\n"})), "%s must not have leading" % key)
+        self.assertProblem(doc(req("A", priority="P1 ")), "priority must not have leading")
+        self.assertProblem(doc(req("A", status=" READY")), "status must not have leading")
+        self.assertProblem(doc(req(" A")), "id must not have leading")
+
+    def test_one_cycle_per_component(self):
+        n = 60
+        names = ["R%03d" % i for i in range(n)]
+        d = doc(*[req(x, depends_on=[y for y in names if y != x]) for x in names])
+        cyc = [m for m in problems(d) if "dependency cycle" in m]
+        self.assertEqual(len(cyc), 1)
+        two = doc(req("A", depends_on=["B"]), req("B", depends_on=["A"]),
+                  req("C", depends_on=["D"]), req("D", depends_on=["C"]))
+        self.assertEqual([m for m in problems(two) if "cycle" in m],
+                         ["dependency cycle: A -> B -> A", "dependency cycle: C -> D -> C"])
+
+    def test_long_chain_fast(self):
+        import time
+        n = 50000
+        rows = [req("R%06d" % i, depends_on=["R%06d" % (i - 1)] if i else []) for i in range(n)]
+        t0 = time.time()
+        self.assertEqual(problems(doc(*rows)), [])
+        self.assertLess(time.time() - t0, 20)
 
     def test_non_object_top_level(self):
         self.assertProblem([], "top level must be an object")
@@ -248,6 +300,24 @@ class CliTests(unittest.TestCase):
         r = self.run_cli(p)
         self.assertEqual(r.returncode, 2)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_duplicate_keys_reported(self):
+        raw = json.dumps(doc(req("A")), indent=2).replace(
+            '"status": "READY"', '"status": "NOT STARTED", "status": "READY"')
+        p = self.write("d.json", raw, raw=True)
+        r = self.run_cli(p)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('%s: A: duplicate key "status"' % p, r.stdout)
+        p2 = self.write("d2.json", '{"schema": 1, "schema": 2}', raw=True)
+        self.assertIn('%s: $: duplicate key "schema"' % p2, self.run_cli(p2).stdout)
+
+    def test_surrogate_no_traceback(self):
+        raw = json.dumps(doc(req("A\ud800"))).replace("\\\\", "\\")
+        p = self.write("s.json", raw, raw=True)
+        r = self.run_cli(p)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("not valid UTF-8", r.stdout)
 
     def test_default_discovery_passes(self):
         r = self.run_cli()
