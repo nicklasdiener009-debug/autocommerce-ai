@@ -193,7 +193,7 @@ export const actions = {
     path: `/admin/ac/exceptions/${seg(id)}/dismiss`,
     body: { store_id, note_code },
   }),
-  decideApproval: (store_id: string, id: string, decision: ApprovalDecision, reason_code: string): AcRequest => ({
+  decideActionApproval: (store_id: string, id: string, decision: ApprovalDecision, reason_code: string): AcRequest => ({
     method: "POST",
     path: `/admin/ac/governance/approvals/${seg(id)}/decide`,
     body: { decision, reason_code, store_id },

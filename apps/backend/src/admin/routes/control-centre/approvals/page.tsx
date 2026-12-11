@@ -63,9 +63,9 @@ function ApprovalCard({ a }: { a: Approval }) {
               {t("acControl.approvals.reasonHint")}
             </Text>
           </div>
-          <ConfirmButton label={t("acControl.approvals.approve")} request={valid ? actions.decideApproval(a.store_id ?? "global", a.id, "approved", reason) : null} />
-          <ConfirmButton label={t("acControl.approvals.revision")} request={valid ? actions.decideApproval(a.store_id ?? "global", a.id, "revision_requested", reason) : null} />
-          <ConfirmButton danger label={t("acControl.approvals.reject")} request={valid ? actions.decideApproval(a.store_id ?? "global", a.id, "rejected", reason) : null} />
+          <ConfirmButton label={t("acControl.approvals.approve")} request={valid ? actions.decideActionApproval(a.store_id ?? "global", a.id, "approved", reason) : null} />
+          <ConfirmButton label={t("acControl.approvals.revision")} request={valid ? actions.decideActionApproval(a.store_id ?? "global", a.id, "revision_requested", reason) : null} />
+          <ConfirmButton danger label={t("acControl.approvals.reject")} request={valid ? actions.decideActionApproval(a.store_id ?? "global", a.id, "rejected", reason) : null} />
         </div>
       )}
     </li>
