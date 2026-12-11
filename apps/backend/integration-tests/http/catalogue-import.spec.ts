@@ -7,6 +7,10 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  createSalesChannelsWorkflow,
+  linkProductsToSalesChannelWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { runImport } from "../../src/modules/catalogue-import/lib/run"
@@ -66,11 +70,16 @@ medusaIntegrationTestRunner({
           "handle",
           "variants.sku",
           "variants.price_set.prices.amount",
+          "sales_channels.id",
         ],
         filters: { external_id: { $like: `${source}:%` } },
       })
       return data as any[]
     }
+
+    /** Sorted sales channel ids linked to a product (AG-007-06). */
+    const channelsOf = (p: any): string[] =>
+      (p.sales_channels ?? []).map((sc: any) => sc.id).sort()
 
     async function stockOf(sku: string) {
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -225,6 +234,18 @@ medusaIntegrationTestRunner({
           products.find((p) => p.external_id === "first-src:first-src-DS-1002")
             .status
         ).toBe("draft")
+        // AG-007-06: the draft has no channel link; the published one only the import's.
+        const linksOf = async () =>
+          Object.fromEntries(
+            (await productsOf("first-src")).map((p) => [
+              p.external_id,
+              channelsOf(p),
+            ])
+          )
+        expect(await linksOf()).toEqual({
+          "first-src:first-src-DS-1001": [seed.sales_channel_id],
+          "first-src:first-src-DS-1002": [],
+        })
 
         // Storefront view: the published product shows in NL with its price; the draft never does.
         const handle = "imp-first-src-first-src-ds-1001"
@@ -258,6 +279,10 @@ medusaIntegrationTestRunner({
           applied: 0,
         })
         expect(await productsOf("first-src")).toHaveLength(2)
+        expect(await linksOf()).toEqual({
+          "first-src:first-src-DS-1001": [seed.sales_channel_id],
+          "first-src:first-src-DS-1002": [],
+        })
 
         // The run is stored and exported as CSV.
         const run = await api.get(`${IMPORT}/runs/${applied.data.report.id}`, {
@@ -413,6 +438,7 @@ medusaIntegrationTestRunner({
           x.external_id.endsWith("DS-1001")
         )
         expect(failed.status).toBe("draft")
+        expect(channelsOf(failed)).toEqual([])
         const hidden = await storeGet(
           `/store/products?handle=imp-fail-src-fail-src-ds-1001&region_id=${seed.region_ids.nl}`
         )
@@ -430,6 +456,10 @@ medusaIntegrationTestRunner({
           `/store/products?handle=imp-fail-src-fail-src-ds-1001&region_id=${seed.region_ids.nl}`
         )
         expect(nl.data.products[0].title).toBe("Import-testbeker")
+        const repaired = (await productsOf("fail-src")).find((x) =>
+          x.external_id.endsWith("DS-1001")
+        )
+        expect(channelsOf(repaired)).toEqual([seed.sales_channel_id])
 
         const third = await importFeed(feed, { apply: true, publish: true })
         expect(third.data.report.counts).toMatchObject({
@@ -473,6 +503,85 @@ medusaIntegrationTestRunner({
           x.external_id.endsWith("DS-1001")
         )
         expect(q.status).toBe("draft")
+      })
+
+      it("creates drafts without a channel link and publishing adds only its own channel (AG-007-06)", async () => {
+        const feed = feedFor("link-src")
+        // Without the publish flag every record becomes a draft.
+        const drafts = await importFeed(feed, { apply: true })
+        expect(drafts.data.report.counts).toMatchObject({
+          create: 2,
+          applied: 2,
+        })
+        let products = await productsOf("link-src")
+        expect(products).toHaveLength(2)
+        for (const p of products) {
+          expect(p.status).toBe("draft")
+          expect(channelsOf(p)).toEqual([])
+        }
+        const one = products.find((p) => p.external_id.endsWith("DS-1001"))
+        const two = products.find((p) => p.external_id.endsWith("DS-1002"))
+
+        // Re-running, also with changes, keeps the drafts unlinked.
+        const rerun = await importFeed(feed, { apply: true })
+        expect(rerun.data.report.counts).toMatchObject({ unchanged: 2 })
+        feed.products[1].variants[0].stock = 3
+        feed.products[1].content["nl-NL"].title = "Gewijzigd concept"
+        const changed = await importFeed(feed, {
+          apply: true,
+          confirm_updates: true,
+        })
+        expect(changed.data.report.records[1].result).toBe("applied")
+        products = await productsOf("link-src")
+        for (const p of products) expect(channelsOf(p)).toEqual([])
+
+        // Another store's channel links the first draft (as its own approval would).
+        const {
+          result: [other],
+        } = await createSalesChannelsWorkflow(container).run({
+          input: { salesChannelsData: [{ name: "AG-007-06 other store" }] },
+        })
+        await linkProductsToSalesChannelWorkflow(container).run({
+          input: { id: other.id, add: [one.id] },
+        })
+
+        // Publishing adds the import's channel and leaves the other link in place.
+        const published = await importFeed(feed, {
+          apply: true,
+          publish: true,
+          confirm_updates: true,
+        })
+        expect(published.data.report.records[0]).toMatchObject({
+          result: "applied",
+        })
+        products = await productsOf("link-src")
+        const p1 = products.find((p) => p.id === one.id)
+        const p2 = products.find((p) => p.id === two.id)
+        expect(p1.status).toBe("published")
+        expect(channelsOf(p1)).toEqual([seed.sales_channel_id, other.id].sort())
+        // The feed's draft record stays a draft without any link.
+        expect(p2.status).toBe("draft")
+        expect(channelsOf(p2)).toEqual([])
+        const nl = await storeGet(
+          `/store/products?handle=imp-link-src-link-src-ds-1001&region_id=${seed.region_ids.nl}`
+        )
+        expect(nl.data.products).toHaveLength(1)
+
+        // A repeat publish run adds nothing and removes nothing.
+        const again = await importFeed(feed, {
+          apply: true,
+          publish: true,
+          confirm_updates: true,
+        })
+        expect(again.data.report.counts).toMatchObject({
+          unchanged: 2,
+          applied: 0,
+        })
+        products = await productsOf("link-src")
+        expect(channelsOf(products.find((p) => p.id === one.id))).toEqual(
+          [seed.sales_channel_id, other.id].sort()
+        )
+        expect(channelsOf(products.find((p) => p.id === two.id))).toEqual([])
       })
 
       it("lets only one apply per source run at a time (no duplicates)", async () => {
