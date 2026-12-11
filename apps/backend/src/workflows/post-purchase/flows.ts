@@ -109,8 +109,14 @@ async function openException(
   }
 ): Promise<string | null> {
   const port = resolveExceptionPort(container)
+  if (!port) {
+    warn(container, "exception.no_port", {
+      kind: e.kind,
+      subject_id: e.subject_id,
+    })
+    return null
+  }
   try {
-    if (!port) throw new Error("no_exception_port")
     const r = await port.open({
       ...e,
       responsible_role: "operations",

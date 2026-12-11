@@ -136,6 +136,7 @@ describe("createStripeRefundExecutor.create", () => {
     for (const bad of [
       stripeRefund({ status: "weird" }),
       stripeRefund({ payment_intent: "pi_other" }),
+      stripeRefund({ payment_intent: null }),
       stripeRefund({ object: "charge" }),
       stripeRefund({ amount: -1 }),
       null,
@@ -292,7 +293,20 @@ describe("createStripeRefundExecutor.lookup", () => {
     ).rejects.toMatchObject({ code: "stripe_key_not_test" })
   })
 
-  it("without injected refunds it builds the TEST client (no request is made here)", () => {
-    expect(() => createStripeRefundExecutor(TEST_ENV)).not.toThrow()
-  })
+  it("without injected refunds it uses the TEST client (local closed port, no internet)", async () => {
+    const env = {
+      ...TEST_ENV,
+      NODE_ENV: "test",
+      STRIPE_FIXTURE_API_URL: "http://127.0.0.1:1",
+    }
+    const ex = createStripeRefundExecutor(env)
+    expect(await ex.create(req(), ALLOW)).toEqual({
+      kind: "unknown",
+      code: "stripe_no_answer",
+    })
+    expect(await ex.lookup(ref)).toEqual({
+      kind: "unknown",
+      code: "stripe_no_answer",
+    })
+  }, 30_000)
 })

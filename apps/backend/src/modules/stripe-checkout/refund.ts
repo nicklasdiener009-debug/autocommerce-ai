@@ -89,15 +89,6 @@ export class StripeRefundRefused extends Error {
   }
 }
 
-const piOf = (v: unknown): string | null =>
-  typeof v === "string"
-    ? v
-    : v &&
-        typeof v === "object" &&
-        typeof (v as { id?: unknown }).id === "string"
-      ? (v as { id: string }).id
-      : null
-
 /** Validated refund for the expected PaymentIntent, or null when Stripe's answer is unusable. */
 function toProviderRefund(
   raw: unknown,
@@ -105,7 +96,9 @@ function toProviderRefund(
 ): ProviderRefund | null {
   const r = refundSchema.safeParse(raw)
   if (!r.success) return null
-  if (piOf(r.data.payment_intent) !== payment_intent_id) return null
+  const pi = r.data.payment_intent
+  const piId = typeof pi === "string" ? pi : (pi?.id ?? null)
+  if (piId !== payment_intent_id) return null
   return {
     id: r.data.id,
     status: r.data.status,
@@ -121,7 +114,7 @@ type RefundsApi = Pick<Stripe["refunds"], "create" | "list">
  * pass `refunds` to replace the Stripe client; the key check still runs.
  */
 export function createStripeRefundExecutor(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined>,
   deps: { refunds?: RefundsApi } = {}
 ): StripeRefundExecutor {
   const key = (env.STRIPE_TEST_SECRET_KEY ?? "").trim()
@@ -132,9 +125,8 @@ export function createStripeRefundExecutor(
     if (!key.startsWith("sk_test_"))
       throw new StripeRefundRefused("stripe_key_not_test")
     if (deps.refunds) return deps.refunds
-    const client = createStripeClient(stripeOptionsFromEnv(env))
-    if (!client) throw new StripeRefundRefused("stripe_not_configured")
-    return client.refunds
+    // The key is a non-empty TEST key here, so the client exists.
+    return (createStripeClient(stripeOptionsFromEnv(env)) as Stripe).refunds
   }
 
   return {

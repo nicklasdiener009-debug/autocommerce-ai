@@ -92,7 +92,7 @@ export function resolveRefundExecutor(
       container,
       REFUND_EXECUTOR_KEY,
       hasFns("create", "lookup")
-    ) ?? createStripeRefundExecutor()
+    ) ?? createStripeRefundExecutor(process.env)
   )
 }
 

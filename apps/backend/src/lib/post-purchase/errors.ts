@@ -15,5 +15,3 @@ export class PostPurchaseError extends Error {
   }
 }
 
-export const invalid = (message: string) =>
-  new PostPurchaseError("invalid_request", 400, message)
