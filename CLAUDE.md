@@ -8,6 +8,47 @@ AutoCommerce AI is planned as a multi-storefront commerce platform with one shar
 ## Current phase
 PROMPT-001 — project foundation: documents, process, CI and a stack skeleton (`apps/backend`, `apps/storefront`). **No product features** (catalogue, checkout, accounts, AI, marketing) until a product prompt approves them. Guest checkout only for first stores (D-016); never set a Medusa licence key or enable Enterprise features (D-017). New top-level directories (`services/`, `packages/`, `infrastructure/`, `integrations/`) need a decision first.
 
+## Orchestration
+The session the owner talks to is the **lead** (Opus). Workers are defined in `.claude/agents/`. Where a skill conflicts with this file, this file wins: in particular, no skill authorises a push, a merge or a decision that belongs to the owner.
+
+**Role separation.** The lead never implements a large multi-file feature inline. For each feature:
+1. Settle requirements with `grill-me` (the lead calls `grilling`). Look facts up; ask the owner only for decisions.
+2. Write the wave plan to `.planning/<plan-id>/` with `planning-with-files`: tasks, shared API contract, file list per task, acceptance checks. Only the lead edits the plan.
+3. Partition file ownership and check open PRs for overlapping paths.
+4. Dispatch each wave (`subagent-driven-development`). Every brief gives the goal, allowed files, contract and gate commands.
+5. Verify with `test-reviewer`, then merge the worker branches into the local feature branch.
+6. Finish with `finishing-a-development-branch`, clean up, and save what matters with `project-memory`.
+
+**Ownership.** Two workers may never edit the same file in the same wave.
+| Owner | Paths |
+|---|---|
+| `backend-worker` | `apps/backend/**` |
+| `frontend-worker` | `apps/storefront/**` |
+| `test-reviewer` | None, read-only |
+| Lead only | Root config, `pnpm-lock.yaml`, `docker-compose*.yml`, `.github/`, `.claude/`, `docs/`, `scripts/` |
+
+Two workers of the same kind need separate file lists. Dependencies, migration order and shared contracts go through the lead, one at a time.
+
+**Anti-overengineering.** No speculative abstractions, no silent assumptions, and no touching files outside the assigned ownership boundary.
+
+**Scaling.** Hard maximum of 3–5 concurrent local workers/worktrees, counting Orca and Herdr ones. Queue larger work in waves of 3–4; start a wave only when the previous one is verified and merged into the feature branch.
+
+**Routing.**
+| Work | Route |
+|---|---|
+| Quick fix | Inline, or one haiku/sonnet subagent |
+| Parallel feature work | `.claude/agents/` workers, `isolation: worktree` |
+| Visual storefront or checkout preview, diff review | Orca: `orca worktree …`, `orca orchestration …` (guide: `orca skills get orca-cli`) |
+| Live multi-process work (servers, watchers, logs) | Herdr inside the active worktree: `hc run --bg --name <name> --cwd <worktree> "<command>"`, `hc read`, `hc wait` |
+
+Herdr's terminal command is `hc`, not `herdr`. If `orca` is not on PATH, use `/Applications/Orca.app/Contents/Resources/bin/orca`.
+
+**Verification gate.** Every worker must run and pass typechecks, linters, and relevant unit/integration tests before reporting completion. A check that could not run is BLOCKED, not passed. Backend HTTP integration tests use a fixed port, so the lead lets one worker run them at a time. `test-reviewer` then repeats the checks, and the lead reads every payment, authentication, order-access and migration diff personally.
+
+**Storage hygiene.** Once a worker's branch is verified and merged into the feature branch, immediately remove its worktree (`git worktree remove <path>`, or `orca worktree rm --worktree <selector>`) and stop its idle panes (`hc kill <name>`, `orca orchestration worker-release`). Remove only worktrees and panes this feature created. Never use `--force`: if removal is refused, inspect the uncommitted files first.
+
+**Worktrees.** Claude Code worktrees start from the lead's current commit (`worktree.baseRef` in `.claude/settings.json`), so commit before dispatching. Claude Code copies the env files named in `.worktreeinclude`; a plain `git worktree add` does not.
+
 ## Repository structure
 | Path | Content |
 |---|---|
@@ -20,6 +61,7 @@ PROMPT-001 — project foundation: documents, process, CI and a stack skeleton (
 | `apps/storefront/` | Next.js storefront (skeleton) |
 | `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `docker-compose.yml` | Monorepo and local Postgres/Redis |
 | `scripts/` | Repo tooling, Python 3.11+ stdlib only; tests in `scripts/tests/` |
+| `.claude/`, `.worktreeinclude` | Worker agents, project skills ([sources](.claude/skills/README.md)), settings, env files for worktrees |
 | `.github/` | PR/issue templates, CODEOWNERS, dependabot, workflows |
 
 ## Approved decisions

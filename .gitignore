@@ -60,6 +60,10 @@ tmp/
 
 # Local Claude Code state
 .claude/settings.local.json
+.claude/worktrees/
+
+# Local wave plans (planning-with-files)
+.planning/
 
 # Local Redis snapshots (redis-server started in the repo directory)
 *.rdb

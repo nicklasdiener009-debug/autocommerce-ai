@@ -1,0 +1,4 @@
+# Git-ignored local env files that Claude Code copies into each new worktree.
+# Same syntax as .gitignore. Local development and Stripe test values only.
+.env
+.env.local
