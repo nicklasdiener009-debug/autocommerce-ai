@@ -29,4 +29,4 @@
 <!-- What could go wrong; how to revert (usually: revert the squash commit). -->
 
 ## Owner approval needed?
-<!-- Yes/No. If yes, reference the request in the approvals thread. -->
+<!-- Yes/No. If yes, reference the owner's decision (D-034: approvals come from the owner in the current Claude project). -->

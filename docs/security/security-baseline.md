@@ -96,7 +96,7 @@ Authentication and session design (owner approval required, per constitution), a
 
 ## Incident response
 1. Stop the harm: pause the automation, revoke the credential, disable the integration.
-2. Tell the owner immediately via the approvals thread/directly; do not discuss secrets in public places.
+2. Tell the owner immediately and directly (D-034); do not discuss secrets in public places.
 3. Preserve evidence (logs, commit IDs); do not delete data without owner approval.
 4. Rotate affected secrets; assess exposure; legal/personal-data breaches escalate to the owner for notification duties.
 5. Write a short post-incident note in [risks](../org/registers/risks.md) and fix the root cause with a test.
