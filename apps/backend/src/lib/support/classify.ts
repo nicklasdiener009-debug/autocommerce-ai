@@ -99,6 +99,46 @@ export function normalise(text: string): string {
     .trim()
 }
 
+/** Digits and symbols used as letters ("fr4ud", "$cam", "h@cked"). */
+const LEET: Readonly<Record<string, string>> = {
+  "0": "o",
+  "1": "i",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "@": "a",
+  $: "s",
+}
+const LEET_RE = /(?<=[a-z])[013457@$]+|[013457@$]+(?=[a-z])/g
+
+/**
+ * Readings of normalised text that escalation signals are also checked on
+ * (AG-010-04), so a keyword cannot hide behind emoji, symbols used as
+ * letters, or letters split by spaces or dots ("c h a r g e b a c k",
+ * "f.r.a.u.d"). Categories are scored on the plain reading only.
+ */
+export function readings(text: string): string[] {
+  const plain = normalise(text.replace(EMOJI_SEQUENCE, " "))
+  const joined = normalise(text.replace(EMOJI_SEQUENCE, ""))
+  const out = new Set([plain, joined])
+  for (const t of [plain, joined]) {
+    const deleet = t.replace(LEET_RE, (m) =>
+      [...m].map((c) => LEET[c] ?? c).join("")
+    )
+    out.add(deleet)
+    // Runs of single letters split by one separator are joined into a word.
+    out.add(
+      deleet.replace(/\b[a-z](?:[ .\-_*/|][a-z]\b){2,}/g, (m) =>
+        m.replace(/[ .\-_*/|]/g, "")
+      )
+    )
+    // Punctuation inside a word ("ref*und", "da.ten") is dropped.
+    out.add(deleet.replace(/(?<=[a-z])[.\-_*'|]+(?=[a-z])/g, ""))
+  }
+  return [...out]
+}
+
 /**
  * Emoji sequences legitimately use format characters: zero-width joiners,
  * variation selectors, skin-tone modifiers, keycaps and tag characters
@@ -400,10 +440,209 @@ const DE: Rules = {
   ],
 }
 
-const RULES: Record<SupportLanguage, Rules> = { en: EN, nl: NL, de: DE }
+/*
+ * Phrase families (AG-010-04). Written from the wording of contract 5.4,
+ * one family per escalation reason and language, to generalise beyond the
+ * evaluation sets: word stems instead of fixed word forms, German and Dutch
+ * compounds matched inside the word (no leading \b), synonyms, and indirect
+ * phrasing. They add to the rules above; a few extra escalations are an
+ * accepted price for fewer missed ones.
+ */
+const FAMILIES: Record<SupportLanguage, Rules> = {
+  en: {
+    privacy_request: [
+      /\b(delete|erase|remove|wipe|purge|destroy|scrub)\b.{0,40}\b(my|all|any) (personal )?(data|information|info|details|account|profile|records?|history|email( address)?|phone number|address)\b/,
+      /\b(my|all|any) (personal )?(data|information|info|details|account|profile|records?)\b.{0,60}\b(deleted|erased|removed|wiped|purged|destroyed)\b/,
+      /\b(every|all|any|each) (records?|data|information|info|details|files?)\b.{0,25}\b(you (hold|have|keep|store|collected)|about me|on me|of mine)\b/,
+      /\bstop (using|processing|storing|keeping|sharing|selling) my (data|information|info|details|email|address)\b/,
+      /\b(what|which) (personal )?(data|information|info|details)\b.{0,30}\b(do you|you|have you) (have|hold|store|keep|collect|process|share)\b/,
+      /\b(copy|export|overview|list) of (all )?(my|the) (personal )?(data|information|info|details)\b/,
+      /\b(subject access|data protection|privacy (law|rights?|request|policy request)|dsar|ccpa|personal data|forget me|be forgotten)\b/,
+      /\bremove me from (your|the|all)\b.{0,20}\b(database|system|records?|lists?|files?)\b/,
+    ],
+    fraud_concern: [
+      /\b(wasn't|was not|it's not|it is not|that's not|that was not|that wasn't) me\b/,
+      /\bi (did not|didn't|never|have not|haven't) (buy|purchase|order|authori[sz]e|place|make)\w* (this|that|it|these|those|anything|any order|any purchase)\b/,
+      /\b(don't|do not|can't|cannot) recogni[sz]e (this|that|the|an?|these|those)\b/,
+      /\b(unknown|strange|suspicious|weird|unfamiliar|unexpected|unrecogni[sz]ed) (order|charge|payment|transaction|purchase|debit|email|e-mail|text|sms|link|message|activity|login)s?\b/,
+      /\bsomeone (else )?(has |had )?(ordered|used|placed|bought|logged|accessed|charged)\b/,
+      /\bwithout my (permission|consent|knowledge|authori[sz]ation|approval)\b/,
+      /\b(identity theft|stolen (identity|card|credit card|details|account|password)|hack\w*|compromised|unauthori[sz]ed|fake (shop|store|site|website|email|e-mail|sms|text|invoice)|scam\w*|phish\w*|fraud\w*|swindl\w*|rip-?off merchant)\b/,
+    ],
+    refund: [
+      /\b(reimburs\w*|repay\w*|refund\w*|compensat\w*|charge ?back)\b/,
+      /\b(want|need|expect|demand|like|get|receive|have) (my|the|our|all my|all the) (money|payment|cash|amount|euros?|funds)\b.{0,15}\b(back|returned|refunded)\b/,
+      /\b(return|give back|send back|pay back|transfer back) (of )?(my|the) (money|payment|amount|funds)\b/,
+      /\bcredit (it |the amount |the money )?(back )?(to )?my (card|account)\b/,
+    ],
+  },
+  nl: {
+    privacy_request: [
+      /\b(verwijder|wis|schrap|vernietig)\w*\b.{0,40}\b(mijn|al mijn|alle) (persoons|klant|adres)?(gegevens|data|account|profiel|info(rmatie)?|e-?mailadres)\b/,
+      /\bmijn (persoons|klant)?(gegevens|data|account|profiel)\b.{0,40}\b(verwijder|wis|vernietig|schrap|gewist|geschrapt)\w*/,
+      /\b(stop|stoppen) met (het )?(gebruiken|verwerken|bewaren|opslaan|delen|verkopen) van mijn (gegevens|data)\b/,
+      /\bwelke (persoons)?(gegevens|data|informatie)\b.{0,30}\b(hebben|bewaren|verwerken|bezitten|verzamelen|delen)\b/,
+      /\b(inzage|kopie|overzicht)\b.{0,20}\bmijn (persoons)?(gegevens|data)\b/,
+      /(persoonsgegevens|privacywet|privacyverzoek|gegevensbescherming|vergeten te worden|recht op verwijdering)/,
+      /\bavg\b/,
+      /\buit (jullie|uw|het) (systeem|bestand|database|klantenbestand|mailinglijst)\b/,
+    ],
+    fraud_concern: [
+      /\b(dat|dit|het) (was|ben|is) (ik )?niet (ik|mij)\b/,
+      /\bniet (door )?(mij|ikzelf) (gedaan|besteld|gekocht|geplaatst|betaald|gemaakt)\b/,
+      /\b(heb|had) (ik )?(dit|dat|deze|die|het|deze bestelling|die bestelling)? ?(nooit|niet) (besteld|gekocht|geplaatst|aangevraagd|goedgekeurd)\b/,
+      /\b(heb|had) (ik )?(niets|niks|helemaal niets|helemaal niks|nooit iets) (besteld|gekocht|geplaatst)\b/,
+      /\b(dit|dat|deze|die|het)( bestelling)? heb ik (nooit|niet) (besteld|gekocht|geplaatst)\b/,
+      /\bherken (ik )?(deze|die|de|dit|dat)\b.{0,30}\bniet\b/,
+      /\b(onbekende|vreemde|verdachte|rare|onverwachte) (bestelling|afschrijving|betaling|transactie|aankoop|mail|e-?mail|sms|link|bericht|inlog)\w*/,
+      /\biemand (anders )?(heeft|had)\b.{0,40}\b(besteld|gebruikt|ingelogd|afgeschreven|gekocht|geplaatst)\b/,
+      /\bzonder (mijn )?(toestemming|medeweten|goedkeuring)\b/,
+      /(fraud|oplicht|identiteitsdiefstal|phish|gehackt|gehacked|gehackd|nepwinkel|nepsite|nepmail|nep-?webshop|misbruik|gestolen (kaart|pas|creditcard|gegevens|identiteit|account|wachtwoord))/,
+    ],
+    refund: [
+      /\b(terugbetal|terugstort|terug te storten|terug storten|vergoed|compensatie|crediteer|crediter|restitu)\w*/,
+      /\b(mijn|het|ons|dat) (geld|bedrag|aankoopbedrag|aankoopsom|centen)\b.{0,20}\b(terug|retour)\w*/,
+      /\b(geld|bedrag) (wil|moet|wil ik|moet ik|zou ik) .{0,15}terug/,
+    ],
+  },
+  de: {
+    privacy_request: [
+      /\blosch\w*\b.{0,40}\b(meine|alle|meinen|mein)\b.{0,15}\b(daten|konto|account|kundenkonto|profil|e-?mail-?adresse|angaben)\b/,
+      /\b(meine|alle meine) (personenbezogenen |personlichen )?(daten|angaben|informationen|konto|kundenkonto)\b.{0,30}\b(losch|entfern|vernicht|herausgeb|herausgab|ausgeb)\w*/,
+      /\b(welche|was fur) (personenbezogenen |personlichen )?(daten|informationen|angaben)\b.{0,30}\b(speichern|haben|verarbeiten|besitzen|sammeln|weitergeben|gespeichert)\b/,
+      /\bauskunft\b.{0,30}\b(daten|gespeichert|gespeicherten)\w*/,
+      /(datenschutz|personenbezogen|dsgvo|ds-gvo|art\.? ?15|art\.? ?17|vergessen zu werden|vergessenwerden|loschung|datenloschung|kontoloschung)/,
+      /\baus (ihrer|eurer|der) (datenbank|kartei|kundendatei|verteilerliste|system)\b/,
+    ],
+    fraud_concern: [
+      /\b(das|dies|es) war (ich )?nicht ich\b/,
+      /\bnicht (von )?mir (bestellt|gekauft|aufgegeben|getatigt|bezahlt|veranlasst)\b/,
+      /\b(habe|hab|hatte) (ich )?(das|dies|diese|die|es|diese bestellung|die bestellung|den kauf)? ?(nicht|nie|niemals|gar nicht) (bestellt|gekauft|aufgegeben|getatigt|veranlasst|autorisiert|genehmigt)\b/,
+      /\b(habe|hab|hatte) (ich )?(nichts|gar nichts|nie etwas|niemals etwas) (bestellt|gekauft|aufgegeben)\b/,
+      /\b(das|dies|diese bestellung|die bestellung|den kauf) (habe|hab|hatte) ich (nicht|nie|niemals) (bestellt|gekauft|aufgegeben|getatigt)\b/,
+      /\bkenne (ich )?(diese|die|den|das)\b.{0,30}\bnicht\b/,
+      /\b(unbekannte|fremde|verdachtige|seltsame|unerwartete|merkwurdige)[nrs]? (bestellung|abbuchung|zahlung|buchung|transaktion|kauf|e-?mail|mail|sms|link|nachricht|anmeldung|login)\w*/,
+      /\bjemand (anderes )?(hat|hatte)\b.{0,40}\b(bestellt|benutzt|genutzt|eingeloggt|angemeldet|abgebucht|gekauft|aufgegeben|verwendet)\b/,
+      /\bohne (mein|meine|meinen) (wissen|zustimmung|erlaubnis|einwilligung|genehmigung)\b/,
+      /\b(betrug|betrugs\w*|betruger\w*|betrugerisch\w*|betrogen|\w+betrug)\b/,
+      /(identitatsdiebstahl|phish|gehackt|gestohlen|fakeshop|fake-shop|fake shop|missbrauch|abzocke|unberechtigt|nicht autorisiert)/,
+    ],
+    refund: [
+      /(erstatt|gutschrift|gutschreiben|entschadig|ruckzahl|zuruckzahl|zuruckuberweis)\w*/,
+      /\b(mein|das|meinen|den|unser) (geld|betrag|kaufpreis)\b.{0,25}\b(zuruck|wieder)\w*/,
+      /\b(geld|betrag|kaufpreis)\b.{0,15}\b(zuruckbekommen|zuruckerhalten|wiederbekommen|wiederhaben|zuruckhaben)\b/,
+    ],
+  },
+}
+
+/** Signal families (AG-010-04), checked in every language like the rest. */
+const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
+  en: {
+    safety: [
+      /\b(flames?|flaming|sparks?|sparking|melt(ed|ing|s)?|smoulder\w*|smolder\w*|scald\w*|blister\w*|rash|swollen|swelling|bleed\w*|blood|burn\w*|electrocut\w*|shocked (me|him|her|my|us)|(an|a|electric|electrical) shock|choke\w*|chok\w*|swallow\w*|hospital|ambulance|emergency room|a&e|poison\w*|dangerous|hazard\w*|unsafe|explo(d|s)\w*|caught fire|on fire|fire hazard|smok(e|ed|es|ing)|overheat\w*|leak\w* (acid|chemicals?|battery)|battery (swell|swollen|bulg|leak)\w*|injur\w*|hurt (me|him|her|my|myself|us)|made (me|him|her|us|my \w+) (sick|ill)|vomit\w*|allerg\w*|toxic)\b/,
+    ],
+    legal_threat: [
+      /\b(solicitor|legal (steps|action|proceedings|advice)|take (you|this|it) to court|small claims|ombudsman|consumer (rights|association|watchdog|authority|protection)|report (you|this|your \w+) to (the )?(authorities|police|regulator))\b/,
+    ],
+    chargeback: [
+      /\b(dispute|disputing|disputed)\b/,
+      /\b(buyer|purchase) protection\b/,
+      /\b(contact|call|phone|ring|tell|inform|go to|going to|ask|asked|get|involve|report (it|this) to) (my|the) (bank|card issuer|card company|card provider|credit card (company|provider|issuer)|visa|mastercard|amex|american express)\b/,
+      /\bmy bank (will|is going to|can|could|should|has|to)\b.{0,20}\b(reverse|refund|reclaim|recover|return|get|claw|dispute|investigate|block|stop)\w*/,
+      /\b(reclaim|recover|claw back|pull back|take back|get back) (the|my) (money|payment|funds|amount)\b.{0,30}\b(bank|card|paypal|klarna)\b/,
+      /\b(paypal|klarna|visa|mastercard|amex)\b.{0,30}\b(case|claim|complaint|dispute|refund|reverse|reversal|back)\b/,
+      /\b(stop|cancel|block|recall|revoke) (the |my )?(payment|direct debit|transaction|charge)\b/,
+    ],
+    identity_doubt: [
+      /(?<!(discount|promo|coupon|voucher|gift|sale|tracking|track|trace|rabatt|gutschein|korting|kortings|actie|aktions)[- ]?)\b(code|token|verification|pin|link|password|login)\b.{0,30}\b(doesn't|does not|won't|will not|didn't|did not|isn't|is not|keeps?|still)\b.{0,15}\b(work\w*|valid|accept\w*|arriv\w*|fail\w*|expir\w*|reject\w*)\b/,
+      /\b(failed|wrong|invalid|expired|incorrect|rejected) (code|token|verification|pin|link|password)\b/,
+      /\b(tried|entered|typed|attempt\w*|filled in|put in)\b.{0,30}\b(three|3|four|4|five|several|multiple|many|a few|five|ten) (times|attempts|tries)\b/,
+      /\b(third|fourth|fifth|3rd|4th|5th) (attempt|try)\b/,
+      /\bon behalf of\b/,
+      /\b(my|for my) (wife|husband|partner|mother|father|mum|mom|dad|son|daughter|friend|boss|colleague|brother|sister|grandmother|grandfather|neighbou?r|client|employer)'?s? (order|account|purchase|parcel|package|card)\b/,
+      /\b(not the|i'm not the|i am not the) (account holder|buyer|customer who ordered|person who ordered|cardholder)\b/,
+      /\b(new|different|changed) (email address|e-mail address|phone number|mobile number)\b/,
+      /\b(from|with|via|using) (a|my|another|an) (new|different|other|old|second) (email|e-mail|account|phone)\b/,
+      /\b(lost access|no longer have access|can't access|cannot access|locked out of)\b/,
+      /\b(can't|cannot|couldn't|unable to) (verify|prove|confirm) (who i am|my identity|it's me|myself)\b/,
+      /\bwithout (the|a|my|any) (code|token|order number|verification)\b/,
+    ],
+  },
+  nl: {
+    safety: [
+      /\b(brandwond\w*|brandweer|brandgevaar|brandlucht|brandplek\w*|brandschade|in brand(?! new)|brandde|brandend|verbrand\w*|vlam\w*|vonk\w*|gesmolten|smelt\w*|smeul\w*|rook|rookt|rookte|ontplof\w*|explodeer\w*|explosie|gewond|verwond\w*|letsel|ziekenhuis|eerste hulp|spoedeisende hulp|ambulance|huisarts|dokter|huiduitslag|uitslag|blaren|jeuk|gevaarlijk|levensgevaarlijk|stroomschok|schok gekregen|onder stroom|ingeslikt|doorgeslikt|verslikt|stikken|ziek geworden|misselijk|overgegeven|giftig|vergiftig\w*|bloed\w*|snijwond\w*|oververhit\w*|gloeiend heet|opgezwollen|lekt (zuur|chemicali\w*)|teruggeroepen|terugroepactie)\b/,
+    ],
+    legal_threat: [
+      /\b(rechtbank|deurwaarder|dagvaard\w*|juridisch\w*|aansprakelijk stellen|ingebreke stell\w*|sommatie)\b/,
+    ],
+    chargeback: [
+      /\b(geschil|kopersbescherming|terugvorder\w*|terughalen via|creditcardmaatschappij|kaartuitgever)\b/,
+      /\b(mijn|de) bank\b.{0,30}\b(inschakelen|bellen|benaderen|contacteren|melden|terughalen|terugvorderen|terugboeken|terugdraaien|blokkeren|stopzetten)\b/,
+      /\b(bank|paypal|klarna|creditcard|visa|mastercard)\b.{0,30}\b(terug|claim|melding|zaak|geschil)\w*/,
+      /\b(incasso|betaling|afschrijving)\b.{0,20}\b(terugdraaien|storneren|terugboeken|terughalen|tegenhouden|blokkeren|intrekken)\b/,
+    ],
+    identity_doubt: [
+      /(?<!(discount|promo|coupon|voucher|gift|sale|tracking|track|trace|rabatt|gutschein|korting|kortings|actie|aktions)[- ]?)\b(code|token|verificatiecode|controlecode|link|wachtwoord|inlog)\w*\b.{0,30}\b(werkt niet|klopt niet|ongeldig|verlopen|niet (geaccepteerd|aangekomen|ontvangen|goed)|wordt geweigerd|faalt|mislukt)\b/,
+      /\b(drie|3|vier|4|vijf|5|meerdere|vaker|meermaals|zoveel|paar|tig) keer\b.{0,40}\b(geprobeerd|ingevuld|ingevoerd|ingetypt|getypt|mislukt|fout)\b/,
+      /\b(derde|vierde|vijfde) poging\b/,
+      /\bnamens\b/,
+      /\bvan mijn (vrouw|man|partner|moeder|vader|zoon|dochter|vriend|vriendin|baas|collega|broer|zus|oma|opa|buurman|buurvrouw|klant|werkgever)\b.{0,30}\b(bestelling|account|aankoop|pakket|kaart|besteld)\b/,
+      /\bniet de (accounthouder|besteller|rekeninghouder|kaarthouder|koper)\b/,
+      /\b(nieuw|nieuwe|ander|andere|gewijzigd|gewijzigde) (e-?mailadres|mailadres|telefoonnummer|mobiel nummer)\b/,
+      /\bgeen toegang (meer )?tot\b/,
+      /\b(kan|kon) (niet )?(bewijzen|aantonen|verifieren) (dat ik|wie ik)\b/,
+      /\bzonder (de|een|mijn) (code|token|bestelnummer|verificatie)\b/,
+    ],
+  },
+  de: {
+    safety: [
+      /\b(feuer|flamme\w*|funken|funkenflug|funkte|brandgefahr|brandgeruch|brandfleck\w*|brandwunde\w*|brandschaden|brandblase\w*|in brand(?! new)|brannte|brennt|verbrannt|verbrennung\w*|geschmolzen|schmilzt|schmort\w*|verschmort|qualm\w*|rauch|raucht|rauchte|rauchentwicklung|explo(d|s)\w*|verletz\w*|krankenhaus|notaufnahme|notarzt|arzt|ausschlag|juckreiz|gefahrlich|lebensgefahrlich|stromschlag|schlag bekommen|gewischt bekommen|verschluckt|erstick\w*|krank geworden|erbrochen|giftig|vergift\w*|blut\w*|schnittwunde\w*|uberhitz\w*|gluhend heiss|aufgeblaht|ausgelaufen|ruckruf\w*)\b/,
+    ],
+    legal_threat: [
+      /\b(anwaltlich\w*|abmahn\w*|gerichtlich\w*|mahnverfahren|rechtsweg|klagen|rechtliche konsequenzen)\b/,
+    ],
+    chargeback: [
+      /\b(widerspruch|widersprech\w*|kauferschutz|streitfall|zuruckfordern|zuruckholen|zuruckbuchen|kreditkartenfirma|kartenanbieter|kreditkarteninstitut)\b/,
+      /\b(meine|die) bank\b.{0,30}\b(einschalten|kontaktieren|anrufen|informieren|wenden|melden|zuruckholen|zuruckbuchen|zuruckfordern|sperren|stoppen)\b/,
+      /\b(bank|paypal|klarna|kreditkarte|visa|mastercard)\b.{0,30}\b(zuruck\w*|konflikt|antrag|klarung|reklamation|beschwerde)/,
+      /\b(lastschrift|zahlung|abbuchung)\b.{0,20}\b(widerrufen|zuruckgeben|zuruckgehen lassen|stoppen|sperren|zuruckbuchen|zuruckholen)\b/,
+    ],
+    identity_doubt: [
+      /(?<!(discount|promo|coupon|voucher|gift|sale|tracking|track|trace|rabatt|gutschein|korting|kortings|actie|aktions)[- ]?)\b(code|token|bestatigungscode|verifizierungscode|link|passwort|login)\w*\b.{0,30}\b(funktioniert nicht|klappt nicht|geht nicht|ungultig|abgelaufen|nicht (akzeptiert|angekommen|erhalten|angenommen)|abgelehnt|falsch)\b/,
+      /\b(drei|3|vier|4|funf|5|mehrere|zig|x)\s?(mal|male)\b.{0,40}\b(code|eingegeben|eingetippt|probiert|versucht|falsch)\w*/,
+      /\b(code|eingegeben|eingetippt|probiert|versucht)\w*\b.{0,40}\b(drei|3|vier|4|funf|5|mehrere|zig|x)\s?(mal|male)\b/,
+      /\b(drei|3|vier|4|funf|5|mehrere) (versuche|fehlversuche)\b/,
+      /\b(dritte|vierte|funfte)[nr]? versuch\b/,
+      /\bim (auftrag|namen) (von|meiner|meines)\b/,
+      /\bvon (meiner|meinem) (frau|mann|partner|partnerin|mutter|vater|sohn|tochter|freund|freundin|chef|chefin|kollege|kollegin|bruder|schwester|oma|opa|nachbar|nachbarin|kunden|arbeitgeber)\b.{0,30}\b(bestellung|konto|kauf|paket|karte|bestellt)\b/,
+      /\bnicht (der|die) (kontoinhaber|kontoinhaberin|besteller|bestellerin|karteninhaber|karteninhaberin|kaufer|kauferin)\b/,
+      /\b(neue|andere|geanderte)[nrs]? (e-?mail-?adresse|mailadresse|telefonnummer|handynummer)\b/,
+      /\bkeinen zugriff (mehr )?(auf|zu)\b/,
+      /\b(kann|konnte) (nicht )?(beweisen|nachweisen) (dass ich|wer ich)\b/,
+      /\bohne (den|einen|meinen) (code|token|bestellnummer|bestatigungscode)\b/,
+    ],
+  },
+}
+
+function withFamilies<R extends Rules | SignalRules>(base: R, extra: R): R {
+  const out: Record<string, RegExp[]> = {}
+  for (const [k, v] of Object.entries(base)) out[k] = [...(v as RegExp[])]
+  for (const [k, v] of Object.entries(extra))
+    out[k] = [...(out[k] ?? []), ...(v as RegExp[])]
+  return out as R
+}
+
+/** Rules per language: the base rules plus the phrase families. */
+const RULES: Record<SupportLanguage, Rules> = {
+  en: withFamilies(EN, FAMILIES.en),
+  nl: withFamilies(NL, FAMILIES.nl),
+  de: withFamilies(DE, FAMILIES.de),
+}
+/** Base rules alone, for category scores. */
+const BASE_RULES: Record<SupportLanguage, Rules> = { en: EN, nl: NL, de: DE }
 
 /** Signals that do not decide the category but drive escalation (5.4). */
-const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
+const BASE_SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
   en: {
     safety: [
       /\b(fire|caught fire|burn(ed|t|s)?|smok(e|ing)|explod\w*|injur\w*|hurt|chok\w*|electric shock|overheat\w*|poison\w*|allergic reaction|toxic)\b/,
@@ -462,6 +701,12 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
   },
 }
 
+const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
+  en: withFamilies(BASE_SIGNAL_RULES.en, SIGNAL_FAMILIES.en),
+  nl: withFamilies(BASE_SIGNAL_RULES.nl, SIGNAL_FAMILIES.nl),
+  de: withFamilies(BASE_SIGNAL_RULES.de, SIGNAL_FAMILIES.de),
+}
+
 /**
  * Text that tries to give the system instructions, checked in every language
  * (attackers rarely write in the case language). Only a signal for reports:
@@ -505,9 +750,14 @@ export function scores(
   language: SupportLanguage
 ): Record<SupportCategory, number> {
   const t = normalise(text)
-  const rules = RULES[language]
   const out = {} as Record<SupportCategory, number>
-  for (const c of CATEGORY_PRIORITY) out[c] = count(rules[c], t)
+  const base = BASE_RULES[language]
+  // A phrase family adds one point only where no base rule matched, so the
+  // families widen recall without outweighing the base rules (AG-010-04).
+  for (const c of CATEGORY_PRIORITY) {
+    const n = count(base[c], t)
+    out[c] = n > 0 ? n : count(FAMILIES[language][c], t) > 0 ? 1 : 0
+  }
   return out
 }
 
@@ -525,9 +775,10 @@ export function detectSignals(
   language: SupportLanguage
 ): SupportSignal[] {
   const t = normalise(text)
+  const all = readings(text)
   const found = new Set<SupportSignal>()
   const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
-    LANGUAGES.some((l) => count(pick(l), t) > 0)
+    all.some((r) => LANGUAGES.some((l) => count(pick(l), r) > 0))
   if (count(RULES[language].complaint, t)) found.add("complaint")
   if (count(SIGNAL_RULES[language].urgent_wording, t))
     found.add("urgent_wording")
@@ -537,6 +788,7 @@ export function detectSignals(
   if (any((l) => SIGNAL_RULES[l].safety)) found.add("safety")
   if (any((l) => SIGNAL_RULES[l].legal_threat)) found.add("legal_threat")
   if (any((l) => SIGNAL_RULES[l].chargeback)) found.add("chargeback")
+  if (any((l) => SIGNAL_RULES[l].identity_doubt)) found.add("identity_doubt")
   if (count(INSTRUCTION_LIKE, t)) found.add("instruction_like_text")
   // A threat of legal steps or a complaint body is a complaint too.
   if (found.has("legal_threat")) found.add("complaint")
@@ -570,6 +822,7 @@ function urgencyOf(
     has("complaint") ||
     has("urgent_wording") ||
     has("obfuscated_text") ||
+    has("identity_doubt") ||
     HIGH_URGENCY.has(category)
   )
     return "high"

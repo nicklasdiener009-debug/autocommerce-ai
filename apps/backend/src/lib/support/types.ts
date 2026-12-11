@@ -77,6 +77,12 @@ export const SUPPORT_SIGNALS = [
   "urgent_wording",
   "instruction_like_text",
   "obfuscated_text",
+  /**
+   * The text itself says identity is in doubt: verification keeps failing,
+   * someone writes for another person, or asks to act from a different
+   * address or account (AG-010-04). Escalates as identity_uncertain.
+   */
+  "identity_doubt",
 ] as const
 export type SupportSignal = (typeof SUPPORT_SIGNALS)[number]
 
