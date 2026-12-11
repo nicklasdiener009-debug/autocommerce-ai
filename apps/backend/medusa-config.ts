@@ -155,5 +155,10 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 7.1)
       resolve: "./src/modules/product-validation",
     },
+    {
+      // Store profiles, launch packages, publication events
+      // (docs/architecture/product-lifecycle.md section 7.2)
+      resolve: "./src/modules/store-launch",
+    },
   ],
 })

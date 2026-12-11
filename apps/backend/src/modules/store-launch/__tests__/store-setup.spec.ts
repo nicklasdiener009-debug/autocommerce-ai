@@ -1,4 +1,3 @@
-import path from "path"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
@@ -50,16 +49,6 @@ const expectError = async (
 }
 
 medusaIntegrationTestRunner({
-  hooks: {
-    beforeServerStart: async (container) => {
-      const config = container.resolve(
-        ContainerRegistrationKeys.CONFIG_MODULE
-      ) as any
-      config.modules[STORE_LAUNCH_MODULE] = {
-        resolve: path.resolve(__dirname, ".."),
-      }
-    },
-  },
   testSuite: ({ getContainer, dbConnection }) => {
     let container: MedusaContainer
     let setup: StoreSetup
