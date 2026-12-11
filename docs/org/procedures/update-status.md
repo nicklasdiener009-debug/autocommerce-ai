@@ -55,6 +55,8 @@ The previous account's checklist pages and their databases are unreachable. From
   3. Change a status only with evidence; add a `history` entry for each change; a defect moves a row backwards honestly.
   4. Validate first: `python3 scripts/org/checklist_validate.py`, then compute progress with `python3 scripts/org/checklist_progress.py docs/org/checklist/programme-checklist.json`.
   5. Write the changed rows to the page database and the JSON file, append a reconciliation record (`REC-NNNN`) to both, mark the request `processed: true` with `processed_at` and a one-line `summary`, reply in the button's comment thread, and push the JSON change on the CEO's branch (merged by PR like any change).
+- Steps 6 and 7 above use the ac-checklist/2 statuses (`IMPLEMENTED`, `AWAITING REVIEW`, `AWAITING VERIFICATION`, `VERIFIED`, ...) and the row `history` field; `COMPLETED`, `WAITING FOR REVIEW` and `review_notes` apply only to the PROMPT-000..004 pages. Step 11 is step 5 here.
+- Reconciliations the CEO starts itself (agent completion, review, test, merge) are recorded with trigger `ceo`.
 - Times come from `date -u`. No scheduled task is created for any of this.
 
 ## Change log

@@ -3,12 +3,12 @@
 Status: record
 Owner: CEO
 
-Phase A of the owner's [permanent operating instruction](../../prompts/OPERATING-INSTRUCTION-2026-12-11.md). Audited 2026-12-11 15:41–16:10 UTC by the CEO session of the project thread "Restore the AutoCommerce dev organisation" (Claude Opus 5.5, model id `claude-opus-5-5`, running as a Claude Code cloud session). Every "verified" line names the check that was actually run. Classes are the owner's six: available and verified, available but not yet verified, requires authentication, requires owner connection, unavailable, unknown.
+Phase A of the owner's [permanent operating instruction](../../prompts/OPERATING-INSTRUCTION-2026-12-11.md). Audited 2026-12-11 15:41–16:10 UTC by the CEO session of the project thread "Restore the AutoCommerce dev organisation" (Claude Opus 5.5, model id `claude-opus-5-5`, running as a Claude Code cloud session). Every "verified" line names the check that was actually run. Capability classes (not to be confused with the seven evidence classes of SCHEMA.md) are the owner's six: available and verified, available but not yet verified, requires authentication, requires owner connection, unavailable, unknown.
 
 ## Results
 | Capability | Class | Evidence |
 |---|---|---|
-| GitHub repository `nicklasdiener009-debug/autocommerce-ai` | Available and verified | Attached with push access; shallow clone of `main` at `8838100` |
+| GitHub repository `nicklasdiener009-debug/autocommerce-ai` | Available and verified | Attached with push access; shallow clone of `main` at `8838100` (15:41 UTC; `main` has moved since) |
 | Current `main`, previous commits | Available and verified | `git log`; deeper history by bounded `git fetch --depth=N` |
 | Pull requests (read, create, update, merge) | Available and verified | `gh api repos/.../pulls` listed PRs 56–86; this restoration opened its own PR (see report). Only `gh api` REST works; GraphQL and `gh pr` are refused |
 | GitHub Actions results | Available and verified | `gh api .../commits/<sha>/check-runs` read 8 green checks on PR 85 head `4a4964a`. Re-running checks: only failed jobs, through the REST endpoint |

@@ -44,7 +44,7 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | PROMPT-002 First Product Slice | https://claude.ai/artifact/KeBF6LSRMjNZwnYoUkBYh2 |
 | All programmes from 2026-12-11 (restoration, PROMPT-004..008 reconciliation, PROMPT-009..015) | https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 (slug `3e5499f4-7369-463b-9b5a-3d303b977181`; durable copy [checklist/programme-checklist.json](checklist/programme-checklist.json)) |
 
-The links above PROMPT-002 and the PROMPT-003/004 pages belonged to the previous Claude account and no longer open (checked 2026-12-11). Their page sources stay in `checklist/` as history; their statuses are lost.
+The PROMPT-000..002 links above, and the PROMPT-003/004 and programme pages named in registers/prompts.md, belonged to the previous Claude account. The programme master page (`G7eAEtKYfh8Eo61uz9NxM5`) returned "not found" on 2026-12-11; the others are assumed unreachable. Their page sources stay in `checklist/` as history; their statuses are lost.
 
 ## Change log
 - 2026-11-25 Created during PROMPT-000 (CEO).

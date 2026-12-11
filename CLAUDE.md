@@ -13,7 +13,7 @@ The owner's [permanent CEO operating instruction](docs/org/prompts/OPERATING-INS
 **Checklist.** One interactive checklist per programme, backed by `docs/org/checklist/programme-checklist.json` ([format](docs/org/checklist/SCHEMA.md), D-035). Statuses change only through reconciliation ([update-status.md](docs/org/procedures/update-status.md)); final reports stay separate.
 
 ## Current phase
-Organisation restored on 2026-12-11 after the owner lost the previous Claude account ([restoration report](docs/org/reports/RESTORATION/RESTORATION-REPORT.md)). PROMPT-004 accepted; PROMPT-005 merged without a stage report; PROMPT-006 in PR 85; PROMPT-007 and 008 planned. PROMPT-009..015 wait for the owner's master prompt. Product work only as an owner prompt approves it. Guest checkout only for first stores (D-016); never set a Medusa licence key or enable Enterprise features (D-017). New top-level directories (`services/`, `packages/`, `infrastructure/`, `integrations/`) need a decision first.
+Organisation restored on 2026-12-11 after the owner lost the previous Claude account ([restoration report](docs/org/reports/RESTORATION/RESTORATION-REPORT.md)). PROMPT-004 accepted; PROMPT-005 merged without a stage report; PROMPT-006 merged (PR 85, `d3b9de3`); PROMPT-007 and 008 in wave 0/1 (PRs 86, 88 and worker branches). PROMPT-009..015 wait for the owner's master prompt. Product work only as an owner prompt approves it. Guest checkout only for first stores (D-016); never set a Medusa licence key or enable Enterprise features (D-017). New top-level directories (`services/`, `packages/`, `infrastructure/`, `integrations/`) need a decision first.
 
 ## Orchestration
 The session the owner talks to is the **lead** (Opus). Workers are defined in `.claude/agents/`. Where a skill conflicts with this file, this file wins: in particular, no skill authorises a push, a merge or a decision that belongs to the owner.
@@ -38,13 +38,13 @@ Two workers of the same kind need separate file lists. Dependencies, migration o
 
 **Anti-overengineering.** No speculative abstractions, no silent assumptions, and no touching files outside the assigned ownership boundary.
 
-**Scaling (D-036).** Parallel execution is the default. Cloud: one project thread per independent workstream (the coordinator starts them; send it ready briefs), and inside a thread as many concurrent subagents as there are independent, file-disjoint work packages, each in its own `git worktree` created by the lead (built-in `isolation: worktree` may be refused by the permission mode). Local on the owner's Mac: at most 3–5 concurrent workers/worktrees counting Orca and Herdr. Stop starting new agents when usage limits are hit.
+**Scaling (D-036).** Parallel execution is the default. Cloud: one project thread per independent workstream (the coordinator starts them; send it ready briefs), and inside a thread as many concurrent subagents as there are independent, file-disjoint work packages, each in its own `git worktree` created by the lead (built-in `isolation: worktree` may be refused by the permission mode). Local on the owner's Mac: at most 3–5 concurrent workers/worktrees counting Orca and Herdr. A package starts only when its dependencies are VERIFIED and any shared interface contract is frozen. Stop starting new agents when usage limits are hit.
 
 **Routing.**
 | Work | Route |
 |---|---|
 | Quick fix | Inline, or one haiku/sonnet subagent |
-| Parallel feature work | `.claude/agents/` workers, `isolation: worktree` |
+| Parallel feature work | `.claude/agents/` workers in lead-created `git worktree`s; built-in `isolation: worktree` where permitted |
 | Visual storefront or checkout preview, diff review | Orca: `orca worktree …`, `orca orchestration …` (guide: `orca skills get orca-cli`) |
 | Live multi-process work (servers, watchers, logs) | Herdr inside the active worktree: `hc run --bg --name <name> --cwd <worktree> "<command>"`, `hc read`, `hc wait` |
 

@@ -1,7 +1,7 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:04:31Z",
+  "updated_at": "2026-12-11T16:12:18Z",
   "last_reconciliation": null,
   "requirements": [
     {
@@ -117,16 +117,18 @@
         "P005-CODE"
       ],
       "agent": "thread: PROMPT-006",
-      "status": "AWAITING VERIFICATION",
-      "evidence_class": "agent-reported",
-      "evidence": "PR 85 head 4a4964a: all 8 checks green; FINAL-REPORT.md on branch; merge pending",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 85 merged 15:44 UTC as d3b9de3; all 8 checks green on head 4a4964a (CEO checked); FINAL-REPORT.md with independent review (agent-reported) on main; owner items open: NL/DE message review, supplier.recent_runs tolerance",
       "files": [],
-      "commits": [],
+      "commits": [
+        "d3b9de3"
+      ],
       "prs": [
         "85"
       ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "PROMPT-006 thread 1 independent reviewer (agent-reported); CEO checked CI and merge",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -136,9 +138,16 @@
           "to": "AWAITING VERIFICATION",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "AWAITING VERIFICATION",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "PR 85 merged (coordinator correction, verified on GitHub)"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "P007-IMPL",
@@ -151,15 +160,15 @@
         "P007-PLAN"
       ],
       "agent": "",
-      "status": "BLOCKED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "IN PROGRESS",
+      "evidence_class": "agent-reported",
+      "evidence": "Wave 1 worker branches claude/prompt-007-w1-a (3fcfbbf), -w1-b (b2b7cfe), -w1-c (c445a8a), integration branch claude/prompt-007-wave-1 (8cb44a8)",
       "files": [],
       "commits": [],
       "prs": [],
       "tests": "",
       "reviewer": "",
-      "blocker": "Waits for PR 85 merge and plan approval",
+      "blocker": "",
       "origin": "reconstructed",
       "history": [
         {
@@ -168,9 +177,16 @@
           "to": "BLOCKED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "BLOCKED",
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "PR 85 merged; wave 1 under way"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "P007-PLAN",
@@ -182,7 +198,7 @@
       "agent": "thread: PROMPT-007",
       "status": "AWAITING REVIEW",
       "evidence_class": "agent-reported",
-      "evidence": "Draft PR 86; owner accepted P7-01..07",
+      "evidence": "Draft PR 86 head 8fa5a32: plan, contract 7.2 frozen, launch types (wave 0), D-032; owner accepted P7-01..07",
       "files": [
         "docs/org/reports/PROMPT-007/implementation-plan.md"
       ],
@@ -201,9 +217,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING REVIEW",
+          "by": "CEO",
+          "note": "wave 0 in PR 86"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "P008-IMPL",
@@ -216,15 +239,15 @@
         "P008-PLAN"
       ],
       "agent": "",
-      "status": "BLOCKED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "IN PROGRESS",
+      "evidence_class": "agent-reported",
+      "evidence": "Wave 1 branches task/AG-008-01-analytics-module (91082c9), task/AG-008-02-analytics-rules (2f3c84c)",
       "files": [],
       "commits": [],
       "prs": [],
       "tests": "",
       "reviewer": "",
-      "blocker": "Waits for PR 85 merge",
+      "blocker": "",
       "origin": "reconstructed",
       "history": [
         {
@@ -233,9 +256,16 @@
           "to": "BLOCKED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "BLOCKED",
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "PR 85 merged; wave 1 under way"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "P008-PLAN",
@@ -247,12 +277,14 @@
       "agent": "thread: PROMPT-008",
       "status": "VERIFIED",
       "evidence_class": "owner-confirmed",
-      "evidence": "Owner accepted P8-01..08 on 2026-12-11; branch claude/prompt-008-measurement-plan",
+      "evidence": "Owner accepted P8-01..08 on 2026-12-11; plan and wave 0 (D-033, contract 8.1) in PR 88 head ca7b245",
       "files": [
         "docs/org/reports/PROMPT-008/implementation-plan.md"
       ],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "88"
+      ],
       "tests": "",
       "reviewer": "Owner",
       "blocker": "",
@@ -264,9 +296,16 @@
           "to": "VERIFIED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "VERIFIED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "wave 0 in PR 88"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "RST-A01",
@@ -593,7 +632,7 @@
       "agent": "CEO",
       "status": "IMPLEMENTED",
       "evidence_class": "recovered-record",
-      "evidence": "decisions.md: D-001..D-028 on main; D-029..D-030 on claude/validation-test-run; D-031 on claude/prompt-006-finish (PR 85)",
+      "evidence": "D-001..D-028, D-030, D-031 on main (PR 85 merged); D-029 reserved in a change-log line only; D-032 on PR 86, D-033 on PR 88",
       "files": [
         "docs/org/registers/decisions.md"
       ],
@@ -610,9 +649,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "IMPLEMENTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "post-merge correction"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "RST-B04",
@@ -655,7 +701,7 @@
       "agent": "CEO",
       "status": "IMPLEMENTED",
       "evidence_class": "independently-reproduced",
-      "evidence": "See rows P004..P008; 004 accepted, 005 merged without stage report, 006 in PR 85, 007/008 planned only",
+      "evidence": "See rows P004..P008: 004 and 006 accepted, 005 merged without stage report, 007/008 in wave 0/1",
       "files": [],
       "commits": [],
       "prs": [
@@ -673,9 +719,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "IMPLEMENTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "post-merge correction"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "RST-B06",
@@ -1124,7 +1177,7 @@
       ],
       "agent": "CEO",
       "status": "IMPLEMENTED",
-      "evidence_class": "independently-reproduced",
+      "evidence_class": "agent-reported",
       "evidence": "Page saves reconcile_requests doc then comments.sendToClaude; publish result wake armed for this session",
       "files": [],
       "commits": [],
@@ -1147,9 +1200,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "awaiting end-to-end press"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "IMPLEMENTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "wake armed is not delivery; end-to-end test is RST-D05"
         }
       ],
-      "last_reconciled": "2026-12-11T16:04:31Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "RST-D05",
@@ -1395,7 +1455,7 @@
       "agent": "CEO",
       "status": "IMPLEMENTED",
       "evidence_class": "independently-reproduced",
-      "evidence": "CEO reran the suite on the integrated head 1b7dd6b: 130 tests OK on Python 3.13 and 3.11",
+      "evidence": "CEO reran the suite on integrated heads 1b7dd6b and 2cce2d7: 130 tests OK on Python 3.13 and 3.11; CI run 48821385199 green on 4e2239f",
       "files": [],
       "commits": [
         "1b7dd6b"
@@ -1419,9 +1479,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "CI run pending"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "IMPLEMENTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "CI green"
         }
       ],
-      "last_reconciled": "2026-12-11T15:55:21Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "RST-E04",
@@ -1564,12 +1631,14 @@
         "RST-E06"
       ],
       "agent": "CEO",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "IN PROGRESS",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 89 open; CI green on 4e2239f (run 48821385199); docs review AG-RST-06 (sonnet) ACCEPT WITH FIXES, fixes applied; CI rerun on new head pending",
       "files": [],
       "commits": [],
-      "prs": [],
+      "prs": [
+        "89"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1581,9 +1650,16 @@
           "to": "NOT STARTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:12:18Z",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "PR opened"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:12:18Z"
     },
     {
       "id": "RST-E08",

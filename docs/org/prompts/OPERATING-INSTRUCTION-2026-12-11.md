@@ -3,7 +3,7 @@
 Status: record
 Owner: CEO
 
-Verbatim copy of the owner's message of 2026-12-11 15:41 UTC in the AutoCommerce project thread "Restore the AutoCommerce dev organisation". Not edited. Decision D-034 adopts it as a permanent instruction; the operative rules are summarised in [CLAUDE.md](../../../CLAUDE.md).
+Copy of the owner's message of 2026-12-11 15:41 UTC in the AutoCommerce project thread "Restore the AutoCommerce dev organisation", made by subagent AG-RST-04 and spot-checked by the CEO; not byte-compared against the original. If the owner's original differs, the original governs. Decision D-034 adopts it as a permanent instruction; the operative rules are summarised in [CLAUDE.md](../../../CLAUDE.md).
 
 ---
 

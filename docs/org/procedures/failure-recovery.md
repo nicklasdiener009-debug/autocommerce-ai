@@ -13,10 +13,10 @@ Owner: CEO
 
 ## Session start and account migration (2026-12-11, D-034)
 A new CEO session, a new Claude account or another tool resumes from the repository alone, never from chat history:
-1. Read `CLAUDE.md`, then the latest handover: `docs/org/reports/RESTORATION/RESTORATION-REPORT.md` section "Continuation point" until a newer programme handover exists, then that programme's `HANDOFF.md` or final report.
+1. Read `CLAUDE.md`, then the newest handover: a programme's `HANDOFF.md` or final report if newer than `docs/org/reports/RESTORATION/RESTORATION-REPORT.md` section "Continuation point"; check its date against GitHub before trusting it.
 2. Read `docs/org/checklist/programme-checklist.json` (the durable checklist) and check it with `python3 scripts/org/checklist_validate.py`.
 3. Verify live state on GitHub: open PRs, their heads and checks, branches named in the handover. Newer GitHub state wins over any document. Never assume an old agent or thread is still running.
-4. Re-attach the interactive checklist: call `watch` on the checklist page (slug in `docs/org/README.md`) so UPDATE STATUS wakes this session. If the page is lost or belongs to an unreachable account, publish `docs/org/checklist/programme-checklist.html` again, declare `db` and `comments`, load the rows from the JSON file, and record the new link in `docs/org/README.md`.
+4. Re-attach the interactive checklist: call `watch` on the checklist page (slug in `docs/org/README.md`) so UPDATE STATUS wakes this session. If the page is lost or belongs to an unreachable account, publish `docs/org/checklist/programme-checklist.html` again, declare `db` and `comments`, load the rows from the JSON file, and record the new link in `docs/org/README.md`. Loading is manual: build one `{"op":"set","path":"reqs/<id>","data":<row>}` per requirement (and `reconciliations/<REC-id>` per reconciliation) from the JSON file, send them with `db_write` in batches of at most 12, 2 seconds apart, then check `db_list reqs` returns every row. Done this way on 2026-12-11 (48 rows).
 5. Do not restart completed work. Continue from the "next ready work packages" of the handover.
 
 Before a session ends or its context nears the limit, the CEO writes the handover fields of owner instruction section 34 (programme, stage, repository state, active and completed assignments, pending reviews, open PRs, latest verified commits, checklist state, blockers, owner decisions, next ready work packages, required verification) into the programme's handover file and pushes it.

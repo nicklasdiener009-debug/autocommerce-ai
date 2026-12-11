@@ -12,13 +12,13 @@ Phase F of the owner's [permanent operating instruction](../../prompts/OPERATING
 Available and verified: clone, branches, pull requests, check runs, pushes including `.github/workflows`, merges through the REST API. Branch protection is unavailable on the Free plan, so D-019 stays procedural. Details: [capability-audit.md](capability-audit.md).
 
 ## 3. Recovered project knowledge (recovered)
-Everything in `docs/org/` survived on `main` at `8838100`: constitution, organisation and role catalogue, agent lifecycle, model routing, token policy (D-023), procedures (verification, git, security, failure recovery, UPDATE STATUS v3), registers (decisions, risks, tasks, agents, improvements, prompts, contracts, audit log), templates, prompt copies and every final report for PROMPT-000..004. CLAUDE.md, `.claude/agents/` (backend-worker, frontend-worker, test-reviewer) and the project skills survived. Nothing was replaced; additions are logged in each file's change log.
+Everything in `docs/org/` survived on `main` (checked at `8838100`, 15:41 UTC): constitution, organisation and role catalogue, agent lifecycle, model routing, token policy (D-023), procedures (verification, git, security, failure recovery, UPDATE STATUS v3), registers (decisions, risks, tasks, agents, improvements, prompts, contracts, audit log), templates, prompt copies and every final report for PROMPT-000..004. CLAUDE.md, `.claude/agents/` (backend-worker, frontend-worker, test-reviewer) and the project skills survived. Nothing was replaced; additions are logged in each file's change log.
 
 ## 4. Recovered owner decisions (recovered)
-D-001..D-028 on `main`; D-029..D-030 on `claude/validation-test-run`; D-031 (promotion rule) on `claude/prompt-006-finish`, all in PR 85. Key standing ones: D-010/D-013 stack, D-011 Free plan, D-014 €0 runtime AI budget, NL+DE in EUR, D-016 guest checkout, D-017 no Medusa Enterprise, D-019 merge permission, D-020 Stripe TEST only, D-023 efficiency policy, D-024 no Oracle VM. New: D-034 (permanent instruction adopted, approvals now from the owner in this project), D-035 (checklist format and UPDATE STATUS v4), D-036 (cloud concurrency). D-032 and D-033 are left for the PROMPT-007 and PROMPT-008 decisions still waiting for numbers.
+D-001..D-028, D-030 and D-031 (promotion rule) on `main` since PR 85 merged; D-029 is only reserved in a change-log line (Claude–Codex rules); D-032 is on PR 86 (PROMPT-007) and D-033 on PR 88 (PROMPT-008). Key standing ones: D-010/D-013 stack, D-011 Free plan, D-014 €0 runtime AI budget, NL+DE in EUR, D-016 guest checkout, D-017 no Medusa Enterprise, D-019 merge permission, D-020 Stripe TEST only, D-023 efficiency policy, D-024 no Oracle VM. New: D-034 (permanent instruction adopted, approvals now from the owner in this project), D-035 (checklist format and UPDATE STATUS v4), D-036 (cloud concurrency). D-034..D-036 do not collide with D-032/D-033.
 
 ## 5. Current architecture (recovered, unchanged)
-TypeScript monorepo (pnpm, Turborepo), Medusa v2 modular monolith in `apps/backend` (modules: catalogue-import, lifecycle, notifications, order-access, product-research, stripe-checkout, supplier, supplier-catalogue, supplier-offer, supplier-sync), one Next.js storefront in `apps/storefront`, Postgres and Redis, Stripe in TEST mode only. No change was made.
+TypeScript monorepo (pnpm, Turborepo), Medusa v2 modular monolith in `apps/backend` (modules: catalogue-import, lifecycle, notifications, order-access, product-research, product-validation, stripe-checkout, supplier, supplier-catalogue, supplier-offer, supplier-sync), one Next.js storefront in `apps/storefront`, Postgres and Redis, Stripe in TEST mode only. No change was made.
 
 ## 6. Roadmap and programme status (reconstructed)
 The owner reported PROMPT-004..008 complete. The repository shows otherwise:
@@ -26,11 +26,11 @@ The owner reported PROMPT-004..008 complete. The repository shows otherwise:
 |---|---|---|
 | PROMPT-004 supplier pipeline | FINAL-REPORT.md, READY WITH DISCLOSED EXCEPTIONS, PR 66 | VERIFIED (recovered record) |
 | PROMPT-005 research | Code merged (PRs 61, 62, 65); the promised `reports/PROMPT-005/FINAL-REPORT.md` exists on no branch | Code IMPLEMENTED; stage report NOT STARTED |
-| PROMPT-006 validation | PR 85, all 8 checks green on `4a4964a`, FINAL-REPORT on the branch; being merged by another thread | AWAITING VERIFICATION |
-| PROMPT-007 launch, several stores | Plan and wave briefs in draft PR 86; spike PR 84 (do not merge) | Plan AWAITING REVIEW; implementation BLOCKED on PR 85 |
-| PROMPT-008 growth, measurement | Plan approved by the owner on `claude/prompt-008-measurement-plan`; implementation work started in another thread today | Plan VERIFIED (owner-confirmed); implementation reconciled at the next UPDATE STATUS |
+| PROMPT-006 validation | PR 85 merged at 15:44 UTC as `d3b9de3` after all 8 checks passed on its head `4a4964a`; FINAL-REPORT.md with an independent review on `main`; owner items open (NL/DE message review, `supplier.recent_runs` tolerance) | VERIFIED (CEO checked CI and merge; review agent-reported) |
+| PROMPT-007 launch, several stores | Plan, contract 7.2 and launch types (wave 0) in draft PR 86; wave 1 worker branches `claude/prompt-007-w1-a/b/c` being integrated; spike PR 84 (do not merge) | Plan AWAITING REVIEW; implementation IN PROGRESS |
+| PROMPT-008 growth, measurement | Plan approved by the owner; plan and wave 0 (D-033, contract 8.1) in PR 88; wave 1 branches `task/AG-008-01`, `task/AG-008-02` being integrated | Plan VERIFIED (owner-confirmed); implementation IN PROGRESS |
 
-So PROMPT-004 is complete, PROMPT-005 is complete in code but not formally accepted, and PROMPT-006..008 are not complete. Carried risks stay in [risks.md](../../registers/risks.md): R-014 and R-027 blocked (no server, D-024), R-026 guest email retention (owner), R-030 remote product images, live supplier, live Stripe, publication and spend all behind owner gates.
+So PROMPT-004 and PROMPT-006 are complete, PROMPT-005 is complete in code but not formally accepted, and PROMPT-007 and 008 are in implementation, not complete. Carried risks stay in [risks.md](../../registers/risks.md): R-014 and R-027 blocked (no server, D-024), R-026 guest email retention (owner), R-030 remote product images, live supplier, live Stripe, publication and spend all behind owner gates.
 
 ## 7. Tools and models
 Available and verified: GitHub (REST), bash, Python 3.11–3.13, Node, project files, subagents with model choice (`sonnet`, `opus`, `haiku` aliases used and observed), concurrent project threads, Claude Artifacts with `db` and `comments`, project memory. The exact model versions behind the aliases are not reported back and are not claimed. Full table: [capability-audit.md](capability-audit.md).
@@ -63,14 +63,15 @@ Recorded by the CEO after the pull request ran; see checklist rows RST-E07 and R
 3. Claude Code CLI not signed in inside the container; Mac tools need Remote Control.
 4. Built-in worktree isolation refused in this permission mode.
 5. Branch protection unavailable; D-019 is procedural.
-6. The verbatim copy of the instruction was re-typed by a subagent and spot-checked, not byte-compared.
+6. The copy of the instruction was re-typed by a subagent and spot-checked, not byte-compared; the owner's original governs if they differ.
+7. Rebuilding the page database from the JSON file is a manual procedure (failure-recovery.md step 4), exercised once on 2026-12-11 by a subagent writing 48 rows in four `db_write` calls; no one-click import exists yet (C-003).
 
 ## 15. Owner setup actions
-None are required to continue. Optional: allow Remote Control when a task needs the Mac (CLI, Orca, Herdr, Arm checks); press UPDATE STATUS once to confirm it from your side.
+None are required to continue. Optional: compare the copy of your instruction in `docs/org/prompts/` with your original; allow Remote Control when a task needs the Mac (CLI, Orca, Herdr, Arm checks); press UPDATE STATUS once to confirm it from your side.
 
 ## 16. Continuation point
 1. Owner: supply the PROMPT-009..015 master development prompt (the only missing instruction).
-2. Already running elsewhere: PR 85 merge (PROMPT-006), PROMPT-007 plan PR 86, PROMPT-008 work, dependency updates.
+2. Already running elsewhere: PROMPT-007 (PR 86 and wave 1), PROMPT-008 (PR 88 and wave 1), dependency updates.
 3. Ready now: PROMPT-005 stage report and acceptance (P005-REPORT); improvements A-009, A-010.
 4. Phase Zero for PROMPT-009..015 starts with: reading the master prompt, splitting it into atomic rows in the checklist file, interface contracts per stage, a dependency graph, and one thread per independent workstream.
 

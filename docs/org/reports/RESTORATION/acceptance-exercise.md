@@ -21,7 +21,7 @@ Each brief named the assignment ID, programme, stage, role, objective, context f
 ## What actually ran
 - **Concurrency (independently reproduced):** AG-RST-01 and AG-RST-02 were started in one call at about 15:45:35 UTC and overlapped: commits at 15:46:22 and 15:46:46 UTC in separate worktrees. Their revisions also ran together (about 15:54 UTC).
 - **Worktrees:** the built-in `isolation: worktree` option was refused by this session's permission mode. The CEO created the two worktrees with `git worktree add` from `9c02673` and confined each agent to its own. Disclosed as a limitation.
-- **Tests (independently reproduced by the CEO):** on the integrated head, `python3 -m unittest discover -s scripts/tests` ran 130 tests, all OK, on Python 3.13 and on Python 3.11 (the CI version). `python3 scripts/org/checklist_validate.py` → ok (48 requirements).
+- **Tests (independently reproduced by the CEO):** on the integrated head `1b7dd6b` (and again on `2cce2d7` after the CI step), `python3 -m unittest discover -s scripts/tests` ran 130 tests, all OK, on Python 3.13 and on Python 3.11 (the CI version). `python3 scripts/org/checklist_validate.py` → ok (48 requirements).
 
 ## Independent review (AG-RST-03, opus)
 First review of `fe2573a` and `79a0f89`: verdict ACCEPT WITH FIXES for both. Genuine defects found, none planted:
