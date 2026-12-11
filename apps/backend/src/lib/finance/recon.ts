@@ -1,0 +1,161 @@
+import { sumMinor } from "../ops/money"
+import { netOf } from "./entries"
+import type {
+  AcceptedSupplierOrder,
+  Discrepancy,
+  LedgerEntry,
+  MedusaPaymentFacts,
+} from "./types"
+
+/**
+ * Reconciliation rules `recon-v1` (commerce-operations.md 4.7), pure.
+ * Medusa is the truth for customer money (1.1): a difference is reported as
+ * a discrepancy, never corrected here. Only confirmed entries that still
+ * count (net not zero after corrections) take part; estimated and pending
+ * references are ignored by design.
+ */
+export type ReconOrderInput = {
+  order_id: string
+  /** Every ledger entry of this order (all periods), corrections included. */
+  entries: readonly LedgerEntry[]
+  /** Medusa payment facts, or null when Medusa has no readable payment data. */
+  facts: MedusaPaymentFacts | null
+  /** Why facts are null; payments Medusa has but cannot be read are always reported. */
+  facts_reason?: "no_payments" | "mixed_currency" | "unconvertible_amount" | null
+  /** Accepted supplier orders, or null when no source is wired (check not run). */
+  supplier_orders: readonly AcceptedSupplierOrder[] | null
+}
+
+type Root = { entry: LedgerEntry; net: number }
+
+function confirmedRoots(entries: readonly LedgerEntry[], kind: LedgerEntry["kind"]): Root[] {
+  return entries
+    .filter((e) => e.kind === kind && e.status === "confirmed")
+    .map((entry) => ({ entry, net: netOf(entry, entries) }))
+    .filter((r) => r.net !== 0)
+}
+
+const d = (
+  order_id: string,
+  code: Discrepancy["code"],
+  ref: string,
+  expected_minor: number | null,
+  actual_minor: number | null,
+  currency: string | null,
+  details: Discrepancy["details"] = {}
+): Discrepancy => ({ order_id, code, ref, expected_minor, actual_minor, currency, details })
+
+export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
+  const { order_id, entries, facts } = input
+  const out: Discrepancy[] = []
+  const captures = confirmedRoots(entries, "customer_capture_ref")
+  const refunds = confirmedRoots(entries, "customer_refund_ref")
+
+  if (!facts) {
+    const reason = input.facts_reason ?? "no_payments"
+    if (captures.length + refunds.length > 0 || reason !== "no_payments") {
+      out.push(
+        d(order_id, "medusa_facts_missing", "facts", null, null, null, {
+          references: captures.length + refunds.length,
+          reason,
+        })
+      )
+    }
+  } else {
+    const cur = facts.currency
+    for (const r of [...captures, ...refunds]) {
+      if (r.entry.currency !== cur) {
+        out.push(
+          d(order_id, "customer_currency_mismatch", r.entry.id, null, r.net, r.entry.currency, {
+            medusa_currency: cur,
+            entry_id: r.entry.id,
+          })
+        )
+      }
+    }
+    const caps = captures.filter((r) => r.entry.currency === cur)
+    const refs = refunds.filter((r) => r.entry.currency === cur)
+    const ledgerCaptured = sumMinor(caps.map((r) => r.net))
+    if (ledgerCaptured !== facts.captured_minor) {
+      out.push(d(order_id, "capture_ref_mismatch", "capture", facts.captured_minor, ledgerCaptured, cur))
+    }
+    const medusaRefunded = sumMinor(facts.refunds.map((r) => r.amount_minor))
+    // Refund references are money out (negative); compare magnitudes.
+    const ledgerRefunded = -sumMinor(refs.map((r) => r.net))
+    const worst = Math.max(medusaRefunded, ledgerRefunded)
+    if (worst > facts.captured_minor) {
+      out.push(
+        d(order_id, "refunds_exceed_captures", "refunds", facts.captured_minor, worst, cur, {
+          medusa_refunded_minor: medusaRefunded,
+          ledger_refunded_minor: ledgerRefunded,
+        })
+      )
+    }
+    const medusaIds = new Set<string>()
+    for (const mr of facts.refunds) {
+      medusaIds.add(mr.refund_id)
+      const matched = refs.filter((r) => r.entry.source_ref === mr.refund_id)
+      if (matched.length === 0) {
+        out.push(d(order_id, "refund_ref_missing", mr.refund_id, mr.amount_minor, 0, cur, { refund_id: mr.refund_id }))
+        continue
+      }
+      const got = -sumMinor(matched.map((r) => r.net))
+      if (got !== mr.amount_minor) {
+        out.push(d(order_id, "refund_ref_mismatch", mr.refund_id, mr.amount_minor, got, cur, { refund_id: mr.refund_id }))
+      }
+    }
+    const unmatched = new Map<string, number[]>()
+    for (const r of refs) {
+      if (medusaIds.has(r.entry.source_ref)) continue
+      const list = unmatched.get(r.entry.source_ref) ?? []
+      list.push(r.net)
+      unmatched.set(r.entry.source_ref, list)
+    }
+    for (const [source_ref, nets] of [...unmatched].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      out.push(d(order_id, "refund_ref_unmatched", source_ref, 0, -sumMinor(nets), cur, { source_ref }))
+    }
+  }
+
+  if (input.supplier_orders) {
+    const costs = confirmedRoots(entries, "supplier_cost")
+    for (const so of input.supplier_orders) {
+      const mine = costs.filter((r) => r.entry.supplier_order_id === so.supplier_order_id)
+      const wrong = mine.filter((r) => r.entry.currency !== so.currency)
+      for (const r of wrong) {
+        out.push(
+          d(order_id, "supplier_cost_currency_mismatch", r.entry.id, null, r.net, r.entry.currency, {
+            supplier_order_id: so.supplier_order_id,
+            supplier_order_currency: so.currency,
+            entry_id: r.entry.id,
+          })
+        )
+      }
+      if (mine.length === 0) {
+        out.push(
+          d(order_id, "supplier_cost_missing", so.supplier_order_id, null, 0, so.currency, {
+            supplier_order_id: so.supplier_order_id,
+          })
+        )
+      }
+    }
+  }
+  return out
+}
+
+/** Stable key: one open exception per discrepancy across runs. */
+export function discrepancyDedupeKey(store_id: string, x: Discrepancy): string {
+  return `recon-v1:${store_id}:${x.order_id ?? "-"}:${x.code}:${x.ref}`
+}
+
+const SEVERITY: Record<Discrepancy["code"], "medium" | "high" | "critical"> = {
+  medusa_facts_missing: "high",
+  customer_currency_mismatch: "high",
+  capture_ref_mismatch: "high",
+  refunds_exceed_captures: "critical",
+  refund_ref_missing: "medium",
+  refund_ref_mismatch: "high",
+  refund_ref_unmatched: "high",
+  supplier_cost_missing: "medium",
+  supplier_cost_currency_mismatch: "medium",
+}
+export const discrepancySeverity = (code: Discrepancy["code"]) => SEVERITY[code]
