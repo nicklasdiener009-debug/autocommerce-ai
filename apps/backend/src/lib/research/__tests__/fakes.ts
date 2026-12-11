@@ -4,6 +4,8 @@ import type {
   CandidateFacts,
   CandidateRow,
   LifecyclePort,
+  MatchRow,
+  MatchStatus,
   ReportRowStored,
   ResearchSource,
   ResearchStore,
@@ -166,7 +168,7 @@ export const quality = (n: number, score: number | null = 80): RawQuality => ({
 export class FakeSource implements ResearchSource {
   links: RawLink[] = []
   quality = new Map<string, RawQuality>()
-  partners = new Map<string, string[]>()
+  matchRows: MatchRow[] = []
   facts = new Map<string, Partial<CandidateFacts>>()
   async listLinksWithProduct(page: { skip: number; take: number }) {
     return this.links
@@ -176,8 +178,18 @@ export class FakeSource implements ResearchSource {
   async qualityRows(ids: string[]) {
     return new Map([...this.quality].filter(([k]) => ids.includes(k)))
   }
-  async matchPartners(ids: string[]) {
-    return new Map([...this.partners].filter(([k]) => ids.includes(k)))
+  /** Adds a match between `splink_<a>` and `splink_<b>`. */
+  match(a: number, b: number, status: MatchStatus = "proposed") {
+    this.matchRows.push({
+      link_a_id: `splink_${a}`,
+      link_b_id: `splink_${b}`,
+      status,
+    })
+  }
+  async matches(ids: string[]) {
+    return this.matchRows.filter(
+      (m) => ids.includes(m.link_a_id) || ids.includes(m.link_b_id)
+    )
   }
   async loadFacts(cs: CandidateRow[]) {
     const out = new Map<string, CandidateFacts>()
