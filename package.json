@@ -27,7 +27,10 @@
       "@types/react-dom": "^19.3.0",
       "tsconfig-paths": "^4.2.0",
       "@rushstack/node-core-library>ajv": "8.20.0",
-      "glob@>=13.0.5 <14.0.6": "14.0.6"
+      "glob@>=13.0.5 <14.0.6": "14.0.6",
+      "cross-spawn@7": "7.1.1",
+      "dompurify@3": "3.5.0",
+      "minimatch@11": "11.0.10"
     }
   },
   "prettier": {
