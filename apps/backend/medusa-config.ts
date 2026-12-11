@@ -165,5 +165,29 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 8.1)
       resolve: "./src/modules/commerce-analytics",
     },
+    {
+      // Operational exception queue, ExceptionPort (commerce-operations.md 4.6)
+      resolve: "./src/modules/ops-exception",
+    },
+    {
+      // Finance ledger and reconciliation runs (commerce-operations.md 4.7, D-041)
+      resolve: "./src/modules/finance-ledger",
+    },
+    {
+      // Runtime governance: policy, autonomy, approvals, budgets, pauses;
+      // implements GovernancePort under the key "governance"
+      // (docs/architecture/commerce-operations.md section 6)
+      resolve: "./src/modules/governance",
+    },
+    {
+      // Support cases, messages, case history, versioned knowledge
+      // (docs/architecture/commerce-operations.md sections 5.1-5.3)
+      resolve: "./src/modules/support",
+    },
+    {
+      // Supplier orders, submissions, shipments and tracking
+      // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
+      resolve: "./src/modules/supplier-order",
+    },
   ],
 })

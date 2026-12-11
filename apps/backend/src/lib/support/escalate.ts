@@ -1,0 +1,69 @@
+import type {
+  EscalationReason,
+  IdentityState,
+  SupportCategory,
+  SupportSignal,
+} from "./types"
+
+/**
+ * Escalation rules (commerce-operations.md 5.4, frozen v1). Pure: the caller
+ * gathers the case snapshot, this returns every reason that applies, in the
+ * fixed order of ESCALATION_REASONS. An empty list means no escalation.
+ */
+
+/** Failed identity verifications that escalate a case (5.2). */
+export const MAX_IDENTITY_FAILURES = 3
+
+/** Rejected drafts that escalate a case (5.4 "repeated failure"). */
+export const MAX_REJECTED_DRAFTS = 2
+
+/**
+ * Refund amount a store lets support handle without a person, in minor
+ * units. No store setting exists yet (wave 1), so the default is 0: every
+ * refund request escalates. A store limit is passed in when one exists.
+ */
+export const DEFAULT_REFUND_LIMIT_MINOR = 0
+
+export type EscalationInput = {
+  category: SupportCategory | null
+  signals: readonly SupportSignal[]
+  identity_state: IdentityState
+  identity_failures: number
+  /** Amount the customer asks back, when known; null = unknown. */
+  refund_requested_minor?: number | null
+  refund_limit_minor?: number
+  /** Knowledge keys with more than one equally specific approved item. */
+  knowledge_conflicts?: readonly string[]
+  rejected_drafts?: number
+  /** True when the draft about to be written reuses a template of this case. */
+  repeated_template?: boolean
+}
+
+export function escalate(input: EscalationInput): EscalationReason[] {
+  const reasons: EscalationReason[] = []
+  const has = (s: SupportSignal) => input.signals.includes(s)
+  if (input.identity_failures >= MAX_IDENTITY_FAILURES)
+    reasons.push("identity_uncertain")
+  if (input.category === "complaint" || has("complaint"))
+    reasons.push("complaint")
+  if (has("safety")) reasons.push("safety")
+  if (input.category === "fraud_concern" || has("fraud")) reasons.push("fraud")
+  if (has("legal_threat")) reasons.push("legal_threat")
+  if (has("chargeback")) reasons.push("chargeback")
+  if (input.category === "privacy_request" || has("privacy"))
+    reasons.push("privacy_request")
+  if (input.category === "refund" || has("refund_request")) {
+    const limit = input.refund_limit_minor ?? DEFAULT_REFUND_LIMIT_MINOR
+    const amount = input.refund_requested_minor ?? null
+    // Unknown amount counts as above the limit.
+    if (amount === null || amount > limit) reasons.push("refund_above_limit")
+  }
+  if ((input.knowledge_conflicts ?? []).length > 0)
+    reasons.push("conflicting_knowledge")
+  if (
+    (input.rejected_drafts ?? 0) >= MAX_REJECTED_DRAFTS ||
+    input.repeated_template === true
+  )
+    reasons.push("repeated_failure")
+  return reasons
+}

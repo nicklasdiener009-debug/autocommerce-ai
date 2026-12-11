@@ -48,6 +48,20 @@ import {
   requireKeyChannelOnCartCreate,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
+import { FINANCE_PATH, financeAdminRateLimit } from "./admin/ac/finance/shared"
+import {
+  EXCEPTIONS_PATH,
+  exceptionsAdminRateLimit,
+} from "./admin/ac/exceptions/shared"
+import {
+  GOVERNANCE_PATH,
+  governanceAdminRateLimit,
+} from "./admin/ac/governance/shared"
+import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
+import {
+  SUPPLIER_ORDERS_PATH,
+  supplierOrdersAdminRateLimit,
+} from "./admin/ac/supplier-orders/shared"
 
 const monitoringAdminRateLimit = rateLimit({
   name: "monitoring_admin_ip",
@@ -74,6 +88,50 @@ export default defineMiddlewares({
       method: ["GET"],
       matcher: `${IMPORT_PATH}/*`,
       middlewares: [catalogueImportRateLimit],
+    },
+    // Finance ledger and reconciliation API (commerce-operations.md 4.7):
+    // admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${FINANCE_PATH}/*`,
+      middlewares: [financeAdminRateLimit],
+    },
+    // Exception queue API (commerce-operations.md 4.6): admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: EXCEPTIONS_PATH,
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${EXCEPTIONS_PATH}/*`,
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
+    // shared limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${GOVERNANCE_PATH}/*`,
+      middlewares: [governanceAdminRateLimit],
+    },
+    // Support admin API (commerce-operations.md 5.1-5.4): admin-only, shared
+    // limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPORT_PATH}/*`,
+      middlewares: [supportAdminRateLimit],
+    },
+    // Supplier orders API (commerce-operations.md 4.4, 4.5): admin-only,
+    // shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: SUPPLIER_ORDERS_PATH,
+      middlewares: [supplierOrdersAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPLIER_ORDERS_PATH}/*`,
+      middlewares: [supplierOrdersAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
