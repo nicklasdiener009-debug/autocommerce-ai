@@ -1,5 +1,11 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { governance, parse, pausesQuery, requireUser, sendError } from "../shared"
+import {
+  governance,
+  parse,
+  pausesQuery,
+  requireUser,
+  sendError,
+} from "../shared"
 
 /** GET /admin/ac/governance/pauses[?active_only&history&limit&offset]. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -27,7 +33,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
   try {
-    res.status(201).json({ pause: await governance(req).setPause(req.body as never, user) })
+    res
+      .status(201)
+      .json({ pause: await governance(req).setPause(req.body as never, user) })
   } catch (e) {
     sendError(res, e)
   }

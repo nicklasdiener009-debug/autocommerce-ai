@@ -12,7 +12,13 @@ const BudgetReservation = model
     idempotency_key: model.text(),
     amount_minor: model.bigNumber(),
     currency: model.text(),
-    state: model.enum(["reserved", "committed", "confirmed", "released", "uncertain"]),
+    state: model.enum([
+      "reserved",
+      "committed",
+      "confirmed",
+      "released",
+      "uncertain",
+    ]),
     action: model.text(),
     store_id: model.text().nullable(),
   })

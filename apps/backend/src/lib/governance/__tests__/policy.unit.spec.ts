@@ -28,7 +28,9 @@ const req = (over: Partial<AuthorizeRequest> = {}): AuthorizeRequest => ({
   ...over,
 })
 
-const setting = (over: Partial<AutonomySettingView> = {}): AutonomySettingView => ({
+const setting = (
+  over: Partial<AutonomySettingView> = {}
+): AutonomySettingView => ({
   id: "gaut_1",
   action: "price.propose",
   agent_id: null,
@@ -72,11 +74,21 @@ const approval = (over: Partial<ApprovalView> = {}): ApprovalView => ({
 const liveCancel = (over: Partial<AuthorizeRequest> = {}) =>
   req({ action: "supplier_order.cancel", ...over })
 const cancelSetting = (over: Partial<AutonomySettingView> = {}) =>
-  setting({ action: "supplier_order.cancel", level: 3, decision_ref: "D-050", ...over })
+  setting({
+    action: "supplier_order.cancel",
+    level: 3,
+    decision_ref: "D-050",
+    ...over,
+  })
 
 describe("evaluate: order of checks", () => {
   it("allows an internal level 4 action", () => {
-    expect(evaluate(input())).toMatchObject({ decision: "allow", level: 4, approval: null, budget: null })
+    expect(evaluate(input())).toMatchObject({
+      decision: "allow",
+      level: 4,
+      approval: null,
+      budget: null,
+    })
   })
 
   it.each([
@@ -101,7 +113,9 @@ describe("evaluate: order of checks", () => {
   })
 
   it("1 denies an unknown action", () => {
-    expect(evaluate(input({ request: req({ action: "money.print" }) }))).toMatchObject({
+    expect(
+      evaluate(input({ request: req({ action: "money.print" }) }))
+    ).toMatchObject({
       reasons: ["unknown_action"],
     })
   })
@@ -114,15 +128,23 @@ describe("evaluate: order of checks", () => {
 
   it("3 denies an agent outside its catalogue entry, allows inside", () => {
     const agent = req({ actor: { type: "agent", id: "pricing_agent" } })
-    expect(evaluate(input({ request: agent }))).toMatchObject({ reasons: ["agent_action_not_allowed"] })
-    expect(evaluate(input({ request: agent, agent_actions: ["price.propose"] })).decision).toBe("allow")
+    expect(evaluate(input({ request: agent }))).toMatchObject({
+      reasons: ["agent_action_not_allowed"],
+    })
+    expect(
+      evaluate(input({ request: agent, agent_actions: ["price.propose"] }))
+        .decision
+    ).toBe("allow")
   })
 
   it("4 lets only admins through governance.*", () => {
     const g = (type: "admin" | "system" | "agent") =>
       evaluate(
         input({
-          request: req({ action: "governance.pause.set", actor: { type, id: "u1" } }),
+          request: req({
+            action: "governance.pause.set",
+            actor: { type, id: "u1" },
+          }),
           agent_actions: ["governance.pause.set"],
         })
       )
@@ -153,31 +175,57 @@ describe("evaluate: order of checks", () => {
       expect(sim(at)).toMatchObject({ reasons: ["stale_data"] })
     })
     it("allows fresh data", () => {
-      expect(sim(new Date(NOW.getTime() - 899_000).toISOString())).toMatchObject({
+      expect(
+        sim(new Date(NOW.getTime() - 899_000).toISOString())
+      ).toMatchObject({
         decision: "allow",
         level: 4,
-        budget: { category: "supplier_purchase", mode: "simulation", amount_minor: 100, currency: "eur" },
+        budget: {
+          category: "supplier_purchase",
+          mode: "simulation",
+          amount_minor: 100,
+          currency: "eur",
+        },
       })
     })
   })
 
   describe("6 environment", () => {
     it("denies live external without a decision_ref on the setting", () => {
-      expect(evaluate(input({ request: liveCancel() }))).toMatchObject({ reasons: ["live_not_enabled"] })
+      expect(evaluate(input({ request: liveCancel() }))).toMatchObject({
+        reasons: ["live_not_enabled"],
+      })
       expect(
-        evaluate(input({ request: liveCancel(), settings: [cancelSetting({ decision_ref: null })] }))
+        evaluate(
+          input({
+            request: liveCancel(),
+            settings: [cancelSetting({ decision_ref: null })],
+          })
+        )
       ).toMatchObject({ reasons: ["live_not_enabled"] })
     })
     it("denies live external outside production even with a decision_ref", () => {
       for (const environment of ["development", "test", "staging"] as const) {
         expect(
-          evaluate(input({ request: liveCancel(), settings: [cancelSetting()], environment }))
+          evaluate(
+            input({
+              request: liveCancel(),
+              settings: [cancelSetting()],
+              environment,
+            })
+          )
         ).toMatchObject({ reasons: ["live_not_enabled"] })
       }
     })
     it("passes live external in production with a decision_ref, then applies its level", () => {
       expect(
-        evaluate(input({ request: liveCancel(), settings: [cancelSetting()], environment: "production" }))
+        evaluate(
+          input({
+            request: liveCancel(),
+            settings: [cancelSetting()],
+            environment: "production",
+          })
+        )
       ).toMatchObject({
         decision: "require_approval",
         reasons: ["approval_required"],
@@ -191,49 +239,94 @@ describe("evaluate: order of checks", () => {
         amount_minor: 5,
         currency: "eur",
       })
-      expect(evaluate(input({ request: r, environment: "production" }))).toMatchObject({
+      expect(
+        evaluate(input({ request: r, environment: "production" }))
+      ).toMatchObject({
         reasons: ["simulation_in_production"],
       })
-      expect(evaluate(input({ request: r, environment: "staging" }))).toMatchObject({
+      expect(
+        evaluate(input({ request: r, environment: "staging" }))
+      ).toMatchObject({
         decision: "require_approval",
         level: 3,
       })
     })
     it("lets a setting override simulation_level", () => {
-      const r = req({ action: "campaign.activate", effect_mode: "simulation", amount_minor: 5, currency: "eur" })
+      const r = req({
+        action: "campaign.activate",
+        effect_mode: "simulation",
+        amount_minor: 5,
+        currency: "eur",
+      })
       expect(
-        evaluate(input({ request: r, settings: [setting({ action: "campaign.activate", level: 0 })] }))
+        evaluate(
+          input({
+            request: r,
+            settings: [setting({ action: "campaign.activate", level: 0 })],
+          })
+        )
       ).toMatchObject({ reasons: ["disabled"] })
     })
     it("uses default_level for a simulated action without simulation_level", () => {
-      const r = req({ action: "customer_message.send", effect_mode: "simulation" })
-      expect(evaluate(input({ request: r }))).toMatchObject({ reasons: ["disabled"], level: 0 })
+      const r = req({
+        action: "customer_message.send",
+        effect_mode: "simulation",
+      })
+      expect(evaluate(input({ request: r }))).toMatchObject({
+        reasons: ["disabled"],
+        level: 0,
+      })
     })
     it("lets a live financial action reach the budget step in production", () => {
-      const r = req({ action: "refund.execute", amount_minor: 10, currency: "eur" })
+      const r = req({
+        action: "refund.execute",
+        amount_minor: 10,
+        currency: "eur",
+      })
       expect(
         evaluate(
           input({
             request: r,
             environment: "production",
-            settings: [setting({ action: "refund.execute", level: 4, decision_ref: "D-051" })],
+            settings: [
+              setting({
+                action: "refund.execute",
+                level: 4,
+                decision_ref: "D-051",
+              }),
+            ],
           })
         )
-      ).toMatchObject({ decision: "allow", budget: { category: "refund", mode: "real", amount_minor: 10 } })
+      ).toMatchObject({
+        decision: "allow",
+        budget: { category: "refund", mode: "real", amount_minor: 10 },
+      })
     })
     it("does not gate live internal actions on a decision_ref", () => {
-      expect(evaluate(input({ request: req({ action: "refund.request" }) })).decision).toBe("allow")
+      expect(
+        evaluate(input({ request: req({ action: "refund.request" }) })).decision
+      ).toBe("allow")
     })
   })
 
   describe("6a amount", () => {
     it("denies financial actions without amount and currency", () => {
-      const r = req({ action: "supplier_order.submit", effect_mode: "simulation", data_observed_at: NOW.toISOString() })
-      expect(evaluate(input({ request: r }))).toMatchObject({ reasons: ["amount_required"] })
-      expect(evaluate(input({ request: { ...r, amount_minor: 1 } }))).toMatchObject({ reasons: ["amount_required"] })
+      const r = req({
+        action: "supplier_order.submit",
+        effect_mode: "simulation",
+        data_observed_at: NOW.toISOString(),
+      })
+      expect(evaluate(input({ request: r }))).toMatchObject({
+        reasons: ["amount_required"],
+      })
+      expect(
+        evaluate(input({ request: { ...r, amount_minor: 1 } }))
+      ).toMatchObject({ reasons: ["amount_required"] })
     })
     it("denies an amount without a currency on other actions", () => {
-      expect(evaluate(input({ request: req({ amount_minor: 1 }) }))).toMatchObject({ reasons: ["invalid_request"] })
+      expect(
+        evaluate(input({ request: req({ amount_minor: 1 }) }))
+      ).toMatchObject({ reasons: ["invalid_request"] })
     })
   })
 
@@ -243,24 +336,33 @@ describe("evaluate: order of checks", () => {
       [1, "observe_only"],
       [2, "recommend_only"],
     ] as const)("level %i denies %s", (level, reason) => {
-      expect(evaluate(input({ settings: [setting({ level })] }))).toMatchObject({
-        decision: "deny",
-        reasons: [reason],
-        level,
-        setting_id: "gaut_1",
-      })
+      expect(evaluate(input({ settings: [setting({ level })] }))).toMatchObject(
+        {
+          decision: "deny",
+          reasons: [reason],
+          level,
+          setting_id: "gaut_1",
+        }
+      )
     })
     it("level 4 above the limit requires approval; within allows", () => {
       const s = setting({ max_amount_minor: 100, currency: "eur" })
       const r = (amount_minor?: number, currency?: string) =>
-        evaluate(input({ settings: [s], request: req({ amount_minor, currency }) }))
+        evaluate(
+          input({ settings: [s], request: req({ amount_minor, currency }) })
+        )
       expect(r(100, "eur").decision).toBe("allow")
-      expect(r(101, "eur")).toMatchObject({ decision: "require_approval", reasons: ["above_autonomy_limit"] })
+      expect(r(101, "eur")).toMatchObject({
+        decision: "require_approval",
+        reasons: ["above_autonomy_limit"],
+      })
       expect(r(50, "usd")).toMatchObject({ decision: "require_approval" })
       expect(r()).toMatchObject({ decision: "require_approval" })
     })
     it("level 5 behaves like 4", () => {
-      expect(evaluate(input({ settings: [setting({ level: 5 })] }))).toMatchObject({ decision: "allow", level: 5 })
+      expect(
+        evaluate(input({ settings: [setting({ level: 5 })] }))
+      ).toMatchObject({ decision: "allow", level: 5 })
     })
     it("level 3 with a valid approval allows and asks to consume it", () => {
       expect(
@@ -295,7 +397,12 @@ describe("evaluate: order of checks", () => {
 })
 
 describe("checkApproval", () => {
-  const r = { action: "supplier_order.cancel", store_id: "store_a", effect_mode: "live", idempotency_key: "k1" }
+  const r = {
+    action: "supplier_order.cancel",
+    store_id: "store_a",
+    effect_mode: "live",
+    idempotency_key: "k1",
+  }
   it.each([
     [null, "approval_not_found"],
     [approval({ action: "price.apply" }), "approval_params_mismatch"],
@@ -303,19 +410,35 @@ describe("checkApproval", () => {
     [approval({ store_id: null }), "approval_params_mismatch"],
     [approval({ effect_mode: "simulation" }), "approval_params_mismatch"],
     [approval({ params_hash: "h2" }), "approval_params_mismatch"],
-    [approval({ consumed_at: NOW, consumed_by_key: "k2" }), "approval_consumed"],
+    [
+      approval({ consumed_at: NOW, consumed_by_key: "k2" }),
+      "approval_consumed",
+    ],
     [approval({ expires_at: NOW }), "approval_expired"],
     [approval({ decision: "expired" }), "approval_expired"],
     [approval({ decision: "pending" }), "approval_pending"],
     [approval({ decision: "rejected" }), "approval_rejected"],
-    [approval({ decision: "revision_requested" }), "approval_revision_requested"],
+    [
+      approval({ decision: "revision_requested" }),
+      "approval_revision_requested",
+    ],
     [approval({ decision: "cancelled" }), "approval_cancelled"],
   ])("refuses %j", (a, reason) => {
     expect(checkApproval(a, r, "h1", NOW)).toEqual({ ok: false, reason })
   })
   it("accepts a valid one and recognises its own consumption", () => {
-    expect(checkApproval(approval(), r, "h1", NOW)).toEqual({ ok: true, already_consumed_by_this_key: false })
-    expect(checkApproval(approval({ consumed_at: NOW, consumed_by_key: "k1" }), r, "h1", NOW)).toEqual({
+    expect(checkApproval(approval(), r, "h1", NOW)).toEqual({
+      ok: true,
+      already_consumed_by_this_key: false,
+    })
+    expect(
+      checkApproval(
+        approval({ consumed_at: NOW, consumed_by_key: "k1" }),
+        r,
+        "h1",
+        NOW
+      )
+    ).toEqual({
       ok: true,
       already_consumed_by_this_key: true,
     })
@@ -323,27 +446,47 @@ describe("checkApproval", () => {
 })
 
 describe("effectiveSetting", () => {
-  const r = req({ actor: { type: "agent", id: "ag1" }, supplier_id: "sup1", risk: "low" })
+  const r = req({
+    actor: { type: "agent", id: "ag1" },
+    supplier_id: "sup1",
+    risk: "low",
+  })
   it("picks the most specific match, then the latest, then the larger id", () => {
     const general = setting({ id: "a" })
     const store = setting({ id: "b", store_id: "store_a", level: 2 })
     const agent = setting({ id: "c", agent_id: "ag1", level: 1 })
-    const other = setting({ id: "d", store_id: "store_b", agent_id: "ag1", level: 0 })
+    const other = setting({
+      id: "d",
+      store_id: "store_b",
+      agent_id: "ag1",
+      level: 0,
+    })
     expect(effectiveSetting([general, store, agent, other], r)?.id).toBe("c")
     expect(effectiveSetting([general, store], r)?.id).toBe("b")
     const later = setting({ id: "e", set_at: new Date("2026-12-02T00:00:00Z") })
     expect(effectiveSetting([general, later], r)?.id).toBe("e")
-    expect(effectiveSetting([setting({ id: "z" }), setting({ id: "y" })], r)?.id).toBe("z")
+    expect(
+      effectiveSetting([setting({ id: "z" }), setting({ id: "y" })], r)?.id
+    ).toBe("z")
     expect(
       effectiveSetting(
-        [setting({ id: "m", market: "nl" }), setting({ id: "s", supplier_id: "sup1" }), setting({ id: "k", risk: "low" })],
+        [
+          setting({ id: "m", market: "nl" }),
+          setting({ id: "s", supplier_id: "sup1" }),
+          setting({ id: "k", risk: "low" }),
+        ],
         r
       )?.id
     ).toBe("s")
   })
   it("ignores other actions and an agent setting for non-agents", () => {
     expect(effectiveSetting([setting({ action: "price.apply" })], r)).toBeNull()
-    expect(effectiveSetting([setting({ agent_id: "system_job" })], req({ actor: { type: "system", id: "system_job" } }))).toBeNull()
+    expect(
+      effectiveSetting(
+        [setting({ agent_id: "system_job" })],
+        req({ actor: { type: "system", id: "system_job" } })
+      )
+    ).toBeNull()
   })
 })
 
@@ -357,7 +500,12 @@ describe("pauses", () => {
     expect(domainScope("customer_message.send")).toBe("customer_messages")
     expect(domainScope("refund.execute")).toBeNull()
     expect(
-      pauseKeysFor({ action: "supplier_order.submit", store_id: "s", agent_id: "a", supplier_id: "sup" })
+      pauseKeysFor({
+        action: "supplier_order.submit",
+        store_id: "s",
+        agent_id: "a",
+        supplier_id: "sup",
+      })
     ).toEqual([
       { scope: "global", target: null },
       { scope: "store", target: "s" },
@@ -368,24 +516,45 @@ describe("pauses", () => {
     ])
   })
   it("matches only its own targets, and treats unknown actions as paused", () => {
-    const q = { action: "supplier_order.submit", store_id: "s1", supplier_id: "sup1" }
+    const q = {
+      action: "supplier_order.submit",
+      store_id: "s1",
+      supplier_id: "sup1",
+    }
     expect(isPausedBy([{ scope: "store", target: "s2" }], q)).toBe(false)
     expect(isPausedBy([{ scope: "store", target: "s1" }], q)).toBe(true)
-    expect(isPausedBy([{ scope: "supplier_orders", target: "sup2" }], q)).toBe(false)
-    expect(isPausedBy([{ scope: "supplier_orders", target: "sup1" }], q)).toBe(true)
-    expect(isPausedBy([{ scope: "price_changes", target: null }], q)).toBe(false)
-    expect(isPausedBy([{ scope: "action_category", target: "read" }], q)).toBe(false)
+    expect(isPausedBy([{ scope: "supplier_orders", target: "sup2" }], q)).toBe(
+      false
+    )
+    expect(isPausedBy([{ scope: "supplier_orders", target: "sup1" }], q)).toBe(
+      true
+    )
+    expect(isPausedBy([{ scope: "price_changes", target: null }], q)).toBe(
+      false
+    )
+    expect(isPausedBy([{ scope: "action_category", target: "read" }], q)).toBe(
+      false
+    )
     expect(isPausedBy([], { action: "nope" })).toBe(true)
   })
 })
 
 describe("evaluate: properties", () => {
   const actor = fc.record({
-    type: fc.constantFrom("admin" as const, "system" as const, "agent" as const),
+    type: fc.constantFrom(
+      "admin" as const,
+      "system" as const,
+      "agent" as const
+    ),
     id: fc.constantFrom("u1", "ag1", "job1"),
   })
-  const action = fc.oneof(fc.constantFrom(...CATALOGUE_ACTIONS), fc.constantFrom("governance.x", "nope.x"))
-  const amount = fc.option(fc.integer({ min: 0, max: 1_000_000 }), { nil: undefined })
+  const action = fc.oneof(
+    fc.constantFrom(...CATALOGUE_ACTIONS),
+    fc.constantFrom("governance.x", "nope.x")
+  )
+  const amount = fc.option(fc.integer({ min: 0, max: 1_000_000 }), {
+    nil: undefined,
+  })
   const request = fc.record({
     actor,
     action,
@@ -410,15 +579,27 @@ describe("evaluate: properties", () => {
     market: fc.constantFrom("nl", null),
     supplier_id: fc.constantFrom("sup1", null),
     risk: fc.constantFrom("low" as const, null),
-    level: fc.constantFrom(0, 1, 2, 3, 4, 5) as fc.Arbitrary<0 | 1 | 2 | 3 | 4 | 5>,
-    max_amount_minor: fc.option(fc.integer({ min: 0, max: 1_000_000 }), { nil: null }),
+    level: fc.constantFrom(0, 1, 2, 3, 4, 5) as fc.Arbitrary<
+      0 | 1 | 2 | 3 | 4 | 5
+    >,
+    max_amount_minor: fc.option(fc.integer({ min: 0, max: 1_000_000 }), {
+      nil: null,
+    }),
     currency: fc.constantFrom("eur", "usd", null),
     decision_ref: fc.constantFrom("D-050", null),
     set_at: fc.constant(new Date("2026-12-01T00:00:00Z")),
   })
   const pause = fc.record({
     scope: fc.constantFrom(...PAUSE_SCOPES),
-    target: fc.constantFrom(null, "store_a", "ag1", "sup1", "restricted", "controlled", "read"),
+    target: fc.constantFrom(
+      null,
+      "store_a",
+      "ag1",
+      "sup1",
+      "restricted",
+      "controlled",
+      "read"
+    ),
   })
   const approvalArb = fc.option(
     fc.record({
@@ -442,8 +623,9 @@ describe("evaluate: properties", () => {
     agent_actions: fc.subarray([...CATALOGUE_ACTIONS, "governance.x"]),
     environment: fc.constantFrom("development" as const, "production" as const),
   })
-  const run = (v: fc.Arbitrary<any> extends fc.Arbitrary<infer T> ? T : never) =>
-    evaluate(input({ ...(v as object), params_hash: "h1" }))
+  const run = (
+    v: fc.Arbitrary<any> extends fc.Arbitrary<infer T> ? T : never
+  ) => evaluate(input({ ...(v as object), params_hash: "h1" }))
 
   it("an unknown action always denies", () => {
     fc.assert(
@@ -475,7 +657,8 @@ describe("evaluate: properties", () => {
     fc.assert(
       fc.property(all, (v) => {
         const out = run(v)
-        if (out.level !== null && out.level <= 2) expect(out.decision).toBe("deny")
+        if (out.level !== null && out.level <= 2)
+          expect(out.decision).toBe("deny")
       })
     )
   })
@@ -485,7 +668,11 @@ describe("evaluate: properties", () => {
       fc.property(all, (v) => {
         const out = run({
           ...v,
-          request: { ...v.request, action: "governance.x", actor: { type: "agent", id: "ag1" } },
+          request: {
+            ...v.request,
+            action: "governance.x",
+            actor: { type: "agent", id: "ag1" },
+          },
           agent_actions: ["governance.x"],
         })
         expect(out.decision).toBe("deny")
@@ -501,7 +688,9 @@ describe("evaluate: properties", () => {
         const s = effectiveSetting(v.settings, v.request)
         if (s && s.max_amount_minor !== null) {
           expect(v.request.amount_minor).toBeDefined()
-          expect(v.request.amount_minor!).toBeLessThanOrEqual(s.max_amount_minor)
+          expect(v.request.amount_minor!).toBeLessThanOrEqual(
+            s.max_amount_minor
+          )
           expect(v.request.currency).toBe(s.currency)
         }
       })
@@ -514,14 +703,22 @@ describe("evaluate: properties", () => {
         const out = run(v)
         if (out.decision !== "allow") return
         const entry = lookupAction(v.request.action)!
-        if (v.request.effect_mode === "simulation") expect(v.environment).not.toBe("production")
-        if (v.request.effect_mode === "live" && (entry.effect === "external" || entry.effect === "financial")) {
+        if (v.request.effect_mode === "simulation")
+          expect(v.environment).not.toBe("production")
+        if (
+          v.request.effect_mode === "live" &&
+          (entry.effect === "external" || entry.effect === "financial")
+        ) {
           expect(v.environment).toBe("production")
-          expect(effectiveSetting(v.settings, v.request)?.decision_ref).toBeTruthy()
+          expect(
+            effectiveSetting(v.settings, v.request)?.decision_ref
+          ).toBeTruthy()
         }
         if (entry.effect === "financial") {
           expect(out.budget).not.toBeNull()
-          expect(out.budget!.mode).toBe(v.request.effect_mode === "simulation" ? "simulation" : "real")
+          expect(out.budget!.mode).toBe(
+            v.request.effect_mode === "simulation" ? "simulation" : "real"
+          )
         }
       })
     )

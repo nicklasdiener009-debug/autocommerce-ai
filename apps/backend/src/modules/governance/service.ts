@@ -6,8 +6,15 @@ import {
   MedusaService,
   generateEntityId,
 } from "@medusajs/framework/utils"
-import { lookupAction, type BudgetCategory } from "../../lib/governance/catalogue"
-import { canonicalJson, paramsHash, sha256Hex } from "../../lib/governance/canonical"
+import {
+  lookupAction,
+  type BudgetCategory,
+} from "../../lib/governance/catalogue"
+import {
+  canonicalJson,
+  paramsHash,
+  sha256Hex,
+} from "../../lib/governance/canonical"
 import { GovernanceError } from "../../lib/governance/errors"
 import {
   POLICY_VERSION,
@@ -158,23 +165,32 @@ export type DryRun = {
 const SPENT_STATES = ["reserved", "committed", "confirmed", "uncertain"]
 const REAL_MAX = 5000
 
-const notFound = (what: string) => new GovernanceError(`${what}_not_found`, 404, `${what} not found`)
-const conflict = (code: string, message: string) => new GovernanceError(code, 409, message)
+const notFound = (what: string) =>
+  new GovernanceError(`${what}_not_found`, 404, `${what} not found`)
+const conflict = (code: string, message: string) =>
+  new GovernanceError(code, 409, message)
 
 /** bigNumber columns need a raw_ twin. */
-const raw = (n: number | null) => (n === null ? null : JSON.stringify({ value: String(n), precision: 20 }))
+const raw = (n: number | null) =>
+  n === null ? null : JSON.stringify({ value: String(n), precision: 20 })
 const big = (v: unknown): bigint => BigInt(String(v ?? "0").split(".")[0])
-const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(big(v)))
+const num = (v: unknown): number | null =>
+  v === null || v === undefined ? null : Number(big(v))
 const json = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v)
 const date = (v: unknown) => new Date(v as string)
 const dateOrNull = (v: unknown) => (v ? new Date(v as string) : null)
 
 const refuse = async (..._a: unknown[]): Promise<never> => {
-  throw new GovernanceError("write_forbidden", 403, "governance rows are written only through the governance service")
+  throw new GovernanceError(
+    "write_forbidden",
+    403,
+    "governance rows are written only through the governance service"
+  )
 }
 
 const expiredGuard = (r: ApprovalRow | "expired"): ApprovalRow => {
-  if (r === "expired") throw conflict("approval_expired", "the approval has expired")
+  if (r === "expired")
+    throw conflict("approval_expired", "the approval has expired")
   return r
 }
 
@@ -270,7 +286,10 @@ class GovernanceModuleService
   protected readonly options_: GovernanceModuleOptions
   private pauseCache_: { at: number; pauses: ActivePause[] } | null = null
 
-  constructor(cradle: Record<string, unknown>, options: GovernanceModuleOptions = {}) {
+  constructor(
+    cradle: Record<string, unknown>,
+    options: GovernanceModuleOptions = {}
+  ) {
     super(...arguments)
     this.options_ = options ?? {}
   }
@@ -324,7 +343,9 @@ class GovernanceModuleService
   private agentActions(actor: GovernanceActor): readonly string[] {
     if (actor.type !== "agent") return []
     const map = this.options_.agent_actions ?? {}
-    return Object.prototype.hasOwnProperty.call(map, actor.id) ? map[actor.id] : []
+    return Object.prototype.hasOwnProperty.call(map, actor.id)
+      ? map[actor.id]
+      : []
   }
 
   // ----- GovernancePort --------------------------------------------------------
@@ -334,23 +355,45 @@ class GovernanceModuleService
    * propagate, and a caller that gets no `allow` does not act.
    */
   @InjectManager()
-  async authorize(req: AuthorizeRequest, @MedusaContext() sharedContext: Context = {}): Promise<Authorization> {
+  async authorize(
+    req: AuthorizeRequest,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<Authorization> {
     const prepared = this.prepare(req)
     if ("deny" in prepared) return prepared.deny
-    return this.authorize_(req, prepared.params_hash, prepared.request_hash, sharedContext)
+    return this.authorize_(
+      req,
+      prepared.params_hash,
+      prepared.request_hash,
+      sharedContext
+    )
   }
 
   private prepare(
     req: AuthorizeRequest
   ): { params_hash: string; request_hash: string } | { deny: Authorization } {
     const deny = (reason: string): { deny: Authorization } => ({
-      deny: { decision: "deny", policy_version: POLICY_VERSION, reasons: [reason] },
+      deny: {
+        decision: "deny",
+        policy_version: POLICY_VERSION,
+        reasons: [reason],
+      },
     })
-    if (!req || typeof req !== "object" || typeof req.idempotency_key !== "string") {
+    if (
+      !req ||
+      typeof req !== "object" ||
+      typeof req.idempotency_key !== "string"
+    ) {
       return deny("invalid_request")
     }
-    if (!/^[\x21-\x7e]{1,256}$/.test(req.idempotency_key)) return deny("invalid_request")
-    if (!req.resource || typeof req.resource !== "object" || !req.params || typeof req.params !== "object") {
+    if (!/^[\x21-\x7e]{1,256}$/.test(req.idempotency_key))
+      return deny("invalid_request")
+    if (
+      !req.resource ||
+      typeof req.resource !== "object" ||
+      !req.params ||
+      typeof req.params !== "object"
+    ) {
       return deny("invalid_request")
     }
     try {
@@ -388,28 +431,49 @@ class GovernanceModuleService
   ): Promise<Authorization> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const key = req.idempotency_key
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`gov_authz:${key}`])
-    const stored = await sql.execute(`select * from "authorization_decision" where "idempotency_key" = ? and "deleted_at" is null`, [key])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_authz:${key}`,
+    ])
+    const stored = await sql.execute(
+      `select * from "authorization_decision" where "idempotency_key" = ? and "deleted_at" is null`,
+      [key]
+    )
     if (stored[0]) {
       if (stored[0].request_hash !== request_hash) {
-        return { decision: "deny", policy_version: POLICY_VERSION, reasons: ["idempotency_conflict"] }
+        return {
+          decision: "deny",
+          policy_version: POLICY_VERSION,
+          reasons: ["idempotency_conflict"],
+        }
       }
       const ids = (json(stored[0].reservation_ids) ?? []) as string[]
       return {
         decision: "allow",
         policy_version: stored[0].policy_version,
         ...(ids[0] ? { reservation_id: ids[0] } : {}),
-        ...(stored[0].approval_id ? { approval_id: stored[0].approval_id } : {}),
+        ...(stored[0].approval_id
+          ? { approval_id: stored[0].approval_id }
+          : {}),
       }
     }
 
     const now = new Date()
     const evaluation = await this.evaluateWith(sql, req, params_hash, now, true)
     if (evaluation.decision === "deny") {
-      return { decision: "deny", policy_version: POLICY_VERSION, reasons: evaluation.reasons }
+      return {
+        decision: "deny",
+        policy_version: POLICY_VERSION,
+        reasons: evaluation.reasons,
+      }
     }
     if (evaluation.decision === "require_approval") {
-      const approval = await this.findOrCreatePending(sql, req, params_hash, evaluation.reasons, now)
+      const approval = await this.findOrCreatePending(
+        sql,
+        req,
+        params_hash,
+        evaluation.reasons,
+        now
+      )
       return {
         decision: "require_approval",
         policy_version: POLICY_VERSION,
@@ -423,12 +487,19 @@ class GovernanceModuleService
     if (evaluation.budget) {
       const reserved = await this.reserve(sql, evaluation.budget, req, now)
       if ("deny" in reserved) {
-        return { decision: "deny", policy_version: POLICY_VERSION, reasons: [reserved.deny] }
+        return {
+          decision: "deny",
+          policy_version: POLICY_VERSION,
+          reasons: [reserved.deny],
+        }
       }
       reservationIds = reserved.ids
     }
     // step 9: consume the approval in the same transaction
-    if (evaluation.approval && !evaluation.approval.already_consumed_by_this_key) {
+    if (
+      evaluation.approval &&
+      !evaluation.approval.already_consumed_by_this_key
+    ) {
       const consumed = await sql.execute(
         `update "action_approval" set "consumed_at" = ?, "consumed_by_key" = ?, "updated_at" = now()
          where "id" = ? and "consumed_at" is null and "consumed_by_key" is null and "decision" = 'approved'
@@ -437,7 +508,10 @@ class GovernanceModuleService
       )
       if (!consumed[0]) {
         // Unreachable while the row lock is held; never allow without it.
-        throw conflict("approval_consumed", "the approval was used concurrently")
+        throw conflict(
+          "approval_consumed",
+          "the approval was used concurrently"
+        )
       }
     }
     await sql.execute(
@@ -515,7 +589,9 @@ class GovernanceModuleService
     reasons: string[],
     now: Date
   ): Promise<string> {
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`gov_approval:${params_hash}`])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_approval:${params_hash}`,
+    ])
     const existing = await sql.execute(
       `select "id" from "action_approval"
        where "params_hash" = ? and "action" = ? and "effect_mode" = ? and "decision" = 'pending'
@@ -530,7 +606,10 @@ class GovernanceModuleService
         action: req.action,
         effect_mode: req.effect_mode,
         store_id: req.store_id ?? null,
-        resource: { type: String(req.resource.type), id: String(req.resource.id) },
+        resource: {
+          type: String(req.resource.type),
+          id: String(req.resource.id),
+        },
         amount_minor: req.amount_minor ?? null,
         currency: req.currency ?? null,
         params_hash,
@@ -567,9 +646,12 @@ class GovernanceModuleService
     for (const a of accounts) {
       const k = `${a.store_id ?? ""}|${a.period}`
       const prev = chosen.get(k)
-      if (!prev || date(a.period_start) > date(prev.period_start)) chosen.set(k, a)
+      if (!prev || date(a.period_start) > date(prev.period_start))
+        chosen.set(k, a)
     }
-    const applicable = [...chosen.values()].sort((x, y) => (x.id < y.id ? -1 : 1))
+    const applicable = [...chosen.values()].sort((x, y) =>
+      x.id < y.id ? -1 : 1
+    )
     if (!applicable.length) return { deny: "budget_missing" }
     for (const a of applicable) {
       const limit = await sql.execute(
@@ -578,7 +660,8 @@ class GovernanceModuleService
       )
       if (!limit[0]) return { deny: "budget_missing" }
       const spent = await this.spent(sql, a, now)
-      if (spent + BigInt(need.amount_minor) > big(limit[0].limit_minor)) return { deny: "budget_exceeded" }
+      if (spent + BigInt(need.amount_minor) > big(limit[0].limit_minor))
+        return { deny: "budget_exceeded" }
     }
     const ids: string[] = []
     for (const a of applicable) {
@@ -586,14 +669,29 @@ class GovernanceModuleService
       await sql.execute(
         `insert into "budget_reservation" ("id", "account_id", "idempotency_key", "amount_minor", "raw_amount_minor", "currency", "state", "action", "store_id", "created_at", "updated_at")
          values (?, ?, ?, ?, ?::jsonb, ?, 'reserved', ?, ?, ?, ?)`,
-        [id, a.id, req.idempotency_key, need.amount_minor, raw(need.amount_minor), need.currency, req.action, req.store_id ?? null, now, now]
+        [
+          id,
+          a.id,
+          req.idempotency_key,
+          need.amount_minor,
+          raw(need.amount_minor),
+          need.currency,
+          req.action,
+          req.store_id ?? null,
+          now,
+          now,
+        ]
       )
       ids.push(id)
     }
     return { ids }
   }
 
-  private async spent(sql: Sql, account: Record<string, any>, now: Date): Promise<bigint> {
+  private async spent(
+    sql: Sql,
+    account: Record<string, any>,
+    now: Date
+  ): Promise<bigint> {
     const from = windowStart(account.period, date(account.period_start), now)
     const rows = await sql.execute(
       `select coalesce(sum("amount_minor"), 0) as "total" from "budget_reservation"
@@ -605,7 +703,10 @@ class GovernanceModuleService
   }
 
   /** GovernancePort.confirm: the 6.1 outcome mapping (see confirmDetailed). */
-  async confirm(ref: { idempotency_key: string }, outcome: ActionOutcome): Promise<void> {
+  async confirm(
+    ref: { idempotency_key: string },
+    outcome: ActionOutcome
+  ): Promise<void> {
     await this.confirmDetailed(ref, outcome)
   }
 
@@ -621,7 +722,12 @@ class GovernanceModuleService
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ConfirmResult> {
     const key = ref?.idempotency_key
-    if (typeof key !== "string" || !key) throw new GovernanceError("invalid_request", 400, "idempotency_key is required")
+    if (typeof key !== "string" || !key)
+      throw new GovernanceError(
+        "invalid_request",
+        400,
+        "idempotency_key is required"
+      )
     const checked = parseInput(outcomeInput, outcome)
     return this.confirm_(key, checked, sharedContext)
   }
@@ -633,8 +739,13 @@ class GovernanceModuleService
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ConfirmResult> {
     const sql = sharedContext.transactionManager as unknown as Sql
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`gov_authz:${key}`])
-    const stored = await sql.execute(`select * from "authorization_decision" where "idempotency_key" = ? and "deleted_at" is null`, [key])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_authz:${key}`,
+    ])
+    const stored = await sql.execute(
+      `select * from "authorization_decision" where "idempotency_key" = ? and "deleted_at" is null`,
+      [key]
+    )
     if (!stored[0]) throw notFound("authorization")
     const ids = (json(stored[0].reservation_ids) ?? []) as string[]
     const overrun: ConfirmResult["budget_overrun"] = []
@@ -652,7 +763,10 @@ class GovernanceModuleService
     for (const row of rows.map(toReservation)) {
       const next = nextReservation(row, outcome)
       if (next === "conflict") {
-        throw conflict("confirm_conflict", `reservation is ${row.state}; only an admin can resolve it`)
+        throw conflict(
+          "confirm_conflict",
+          `reservation is ${row.state}; only an admin can resolve it`
+        )
       }
       if (next === "noop") continue
       await sql.execute(
@@ -665,7 +779,11 @@ class GovernanceModuleService
           `select "limit_minor" from "budget_limit" where "account_id" = ? and "deleted_at" is null order by "version" desc limit 1`,
           [row.account_id]
         )
-        if (account && limit[0] && (await this.spent(sql, account, now)) > big(limit[0].limit_minor)) {
+        if (
+          account &&
+          limit[0] &&
+          (await this.spent(sql, account, now)) > big(limit[0].limit_minor)
+        ) {
           overrun.push({ account_id: row.account_id, reservation_id: row.id })
         }
       }
@@ -682,7 +800,9 @@ class GovernanceModuleService
   // ----- pauses ----------------------------------------------------------------
 
   @InjectTransactionManager()
-  protected async cachedPauses(@MedusaContext() sharedContext: Context = {}): Promise<ActivePause[]> {
+  protected async cachedPauses(
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ActivePause[]> {
     const ttl = this.pauseCacheMs()
     const hit = this.pauseCache_
     if (hit && ttl > 0 && Date.now() - hit.at < ttl) return hit.pauses
@@ -712,18 +832,40 @@ class GovernanceModuleService
 
   /** Any actor may pause (stopping is always allowed, 6.5). */
   @InjectManager()
-  async setPause(input: PauseInput, actor: GovernanceActor, @MedusaContext() sharedContext: Context = {}): Promise<PauseRow> {
+  async setPause(
+    input: PauseInput,
+    actor: GovernanceActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PauseRow> {
     const a = requireActor(actor)
     const p = parseInput(pauseInput, input)
-    return this.writePause_(p.scope, p.target ?? null, true, p.reason, a, sharedContext)
+    return this.writePause_(
+      p.scope,
+      p.target ?? null,
+      true,
+      p.reason,
+      a,
+      sharedContext
+    )
   }
 
   /** Only an admin user lifts a pause (6.5). */
   @InjectManager()
-  async liftPause(input: PauseInput, actor: GovernanceActor, @MedusaContext() sharedContext: Context = {}): Promise<PauseRow> {
+  async liftPause(
+    input: PauseInput,
+    actor: GovernanceActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<PauseRow> {
     const a = requireAdmin(actor)
     const p = parseInput(pauseInput, input)
-    return this.writePause_(p.scope, p.target ?? null, false, p.reason, a, sharedContext)
+    return this.writePause_(
+      p.scope,
+      p.target ?? null,
+      false,
+      p.reason,
+      a,
+      sharedContext
+    )
   }
 
   @InjectTransactionManager()
@@ -737,12 +879,24 @@ class GovernanceModuleService
   ): Promise<PauseRow> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const scope_key = pauseScopeKey(scope, target)
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`gov_pause:${scope_key}`])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_pause:${scope_key}`,
+    ])
     const rows = await sql.execute(
       `insert into "pause_switch_event" ("id", "scope_key", "scope", "target", "active", "reason", "set_by_type", "set_by", "set_at")
        values (?, ?, ?, ?, ?, ?, ?, ?, greatest(clock_timestamp(), coalesce((select max("set_at") from "pause_switch_event" where "scope_key" = ?), '-infinity'::timestamptz) + interval '1 millisecond'))
        returning *`,
-      [generateEntityId(undefined, "gpse"), scope_key, scope, target, active, reason, actor.type, actor.id, scope_key]
+      [
+        generateEntityId(undefined, "gpse"),
+        scope_key,
+        scope,
+        target,
+        active,
+        reason,
+        actor.type,
+        actor.id,
+        scope_key,
+      ]
     )
     this.pauseCache_ = null
     return toPause(rows[0])
@@ -751,7 +905,12 @@ class GovernanceModuleService
   /** Current state per (scope, target), and optionally the full history. */
   @InjectManager()
   async listPauses(
-    filter: { active_only?: boolean; history?: boolean; limit?: number; offset?: number } = {},
+    filter: {
+      active_only?: boolean
+      history?: boolean
+      limit?: number
+      offset?: number
+    } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ current: PauseRow[]; history?: PauseRow[] }> {
     const sql = sharedContext.manager as unknown as Sql
@@ -777,19 +936,50 @@ class GovernanceModuleService
 
   /** POST /evaluate: the policy result without any write or lock (6.2). */
   @InjectManager()
-  async evaluateDryRun(req: AuthorizeRequest, @MedusaContext() sharedContext: Context = {}): Promise<DryRun> {
+  async evaluateDryRun(
+    req: AuthorizeRequest,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<DryRun> {
     const prepared = this.prepare(req)
-    const base = { policy_version: POLICY_VERSION, level: null, setting_id: null, budget: null }
+    const base = {
+      policy_version: POLICY_VERSION,
+      level: null,
+      setting_id: null,
+      budget: null,
+    }
     if ("deny" in prepared) {
-      return { ...base, decision: "deny", reasons: (prepared.deny as { reasons: string[] }).reasons }
+      return {
+        ...base,
+        decision: "deny",
+        reasons: (prepared.deny as { reasons: string[] }).reasons,
+      }
     }
     const sql = sharedContext.manager as unknown as Sql
     const now = new Date()
-    const e = await this.evaluateWith(sql, req, prepared.params_hash, now, false)
+    const e = await this.evaluateWith(
+      sql,
+      req,
+      prepared.params_hash,
+      now,
+      false
+    )
     if (e.decision !== "allow") {
-      return { ...base, decision: e.decision, reasons: e.reasons, level: e.level, setting_id: e.setting_id }
+      return {
+        ...base,
+        decision: e.decision,
+        reasons: e.reasons,
+        level: e.level,
+        setting_id: e.setting_id,
+      }
     }
-    return { ...base, decision: "allow", reasons: e.reasons, level: e.level, setting_id: e.setting_id, budget: e.budget }
+    return {
+      ...base,
+      decision: "allow",
+      reasons: e.reasons,
+      level: e.level,
+      setting_id: e.setting_id,
+      budget: e.budget,
+    }
   }
 
   // ----- approvals -------------------------------------------------------------
@@ -803,9 +993,21 @@ class GovernanceModuleService
   ): Promise<ApprovalRow> {
     const a = requireActor(actor)
     const v = parseInput(approvalRequestInput, input)
-    if (!lookupAction(v.action)) throw new GovernanceError("unknown_action", 400, "action is not in the catalogue")
-    if ((v.amount_minor ?? null) === null !== ((v.currency ?? null) === null)) {
-      throw new GovernanceError("invalid_request", 400, "amount_minor and currency go together")
+    if (!lookupAction(v.action))
+      throw new GovernanceError(
+        "unknown_action",
+        400,
+        "action is not in the catalogue"
+      )
+    if (
+      ((v.amount_minor ?? null) === null) !==
+      ((v.currency ?? null) === null)
+    ) {
+      throw new GovernanceError(
+        "invalid_request",
+        400,
+        "amount_minor and currency go together"
+      )
     }
     let params_hash: string
     try {
@@ -813,10 +1015,19 @@ class GovernanceModuleService
       canonicalJson(v.evidence)
     } catch (e) {
       if (e instanceof GovernanceError) throw e
-      throw new GovernanceError("invalid_params", 400, "params are not canonical JSON")
+      throw new GovernanceError(
+        "invalid_params",
+        400,
+        "params are not canonical JSON"
+      )
     }
     const sql = sharedContext.manager as unknown as Sql
-    return this.insertApproval(sql, { ...v, store_id: v.store_id ?? null, params_hash }, a, new Date())
+    return this.insertApproval(
+      sql,
+      { ...v, store_id: v.store_id ?? null, params_hash },
+      a,
+      new Date()
+    )
   }
 
   private async insertApproval(
@@ -864,7 +1075,13 @@ class GovernanceModuleService
 
   @InjectManager()
   async listApprovals(
-    filter: { store_id?: string | null; decision?: ApprovalView["decision"]; action?: string; limit?: number; offset?: number } = {},
+    filter: {
+      store_id?: string | null
+      decision?: ApprovalView["decision"]
+      action?: string
+      limit?: number
+      offset?: number
+    } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ApprovalRow[]> {
     const sql = sharedContext.manager as unknown as Sql
@@ -872,7 +1089,9 @@ class GovernanceModuleService
     const params: unknown[] = []
     const now = new Date()
     if (filter.store_id !== undefined) {
-      where.push(filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`)
+      where.push(
+        filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`
+      )
       if (filter.store_id !== null) params.push(filter.store_id)
     }
     if (filter.action) {
@@ -880,7 +1099,9 @@ class GovernanceModuleService
       params.push(filter.action)
     }
     if (filter.decision === "expired") {
-      where.push(`("decision" = 'expired' or ("decision" = 'pending' and "expires_at" <= ?))`)
+      where.push(
+        `("decision" = 'expired' or ("decision" = 'pending' and "expires_at" <= ?))`
+      )
       params.push(now)
     } else if (filter.decision === "pending") {
       where.push(`"decision" = 'pending' and "expires_at" > ?`)
@@ -904,8 +1125,15 @@ class GovernanceModuleService
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ApprovalRow> {
     const sql = sharedContext.manager as unknown as Sql
-    const rows = await sql.execute(`select * from "action_approval" where "id" = ? and "deleted_at" is null`, [id])
-    if (!rows[0] || (scope.store_id !== undefined && (rows[0].store_id ?? null) !== scope.store_id)) {
+    const rows = await sql.execute(
+      `select * from "action_approval" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
+    if (
+      !rows[0] ||
+      (scope.store_id !== undefined &&
+        (rows[0].store_id ?? null) !== scope.store_id)
+    ) {
       throw notFound("approval")
     }
     return toApproval(rows[0], new Date())
@@ -913,7 +1141,7 @@ class GovernanceModuleService
 
   /** Admin user decides a pending, unexpired approval (6.3). */
   @InjectManager()
-  async decideApproval(
+  async decideActionApproval(
     id: string,
     input: { decision: string; reason_code: string },
     actor: GovernanceActor,
@@ -922,7 +1150,9 @@ class GovernanceModuleService
   ): Promise<ApprovalRow> {
     const a = requireAdmin(actor)
     const v = parseInput(decideInput, input)
-    return expiredGuard(await this.decide_(id, v.decision, v.reason_code, a, scope, sharedContext))
+    return expiredGuard(
+      await this.decide_(id, v.decision, v.reason_code, a, scope, sharedContext)
+    )
   }
 
   /** The requester (same actor) or an admin cancels a pending approval. */
@@ -934,7 +1164,16 @@ class GovernanceModuleService
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ApprovalRow> {
     const a = requireActor(actor)
-    return expiredGuard(await this.decide_(id, "cancelled", "cancelled_by_requester", a, scope, sharedContext))
+    return expiredGuard(
+      await this.decide_(
+        id,
+        "cancelled",
+        "cancelled_by_requester",
+        a,
+        scope,
+        sharedContext
+      )
+    )
   }
 
   @InjectTransactionManager()
@@ -948,23 +1187,38 @@ class GovernanceModuleService
   ): Promise<ApprovalRow | "expired"> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const now = new Date()
-    const found = await sql.execute(`select * from "action_approval" where "id" = ? and "deleted_at" is null for update`, [id])
+    const found = await sql.execute(
+      `select * from "action_approval" where "id" = ? and "deleted_at" is null for update`,
+      [id]
+    )
     const row = found[0]
-    if (!row || (scope.store_id !== undefined && (row.store_id ?? null) !== scope.store_id)) {
+    if (
+      !row ||
+      (scope.store_id !== undefined &&
+        (row.store_id ?? null) !== scope.store_id)
+    ) {
       throw notFound("approval")
     }
-    if (decision === "cancelled" && actor.type !== "admin" && !(row.actor_type === actor.type && row.actor_id === actor.id)) {
+    if (
+      decision === "cancelled" &&
+      actor.type !== "admin" &&
+      !(row.actor_type === actor.type && row.actor_id === actor.id)
+    ) {
       throw forbidden("only the requester or an admin user may cancel")
     }
     const current = effectiveDecision(row.decision, date(row.expires_at), now)
     if (current === "expired") {
       if (row.decision === "pending") {
-        await sql.execute(`update "action_approval" set "decision" = 'expired', "updated_at" = now() where "id" = ?`, [id])
+        await sql.execute(
+          `update "action_approval" set "decision" = 'expired', "updated_at" = now() where "id" = ?`,
+          [id]
+        )
       }
       // Thrown by the caller after commit, so the expiry is kept.
       return "expired"
     }
-    if (current !== "pending") throw conflict("approval_already_decided", `the approval is ${current}`)
+    if (current !== "pending")
+      throw conflict("approval_already_decided", `the approval is ${current}`)
     const rows = await sql.execute(
       `update "action_approval" set "decision" = ?, "decided_by" = ?, "decided_at" = ?, "decision_reason_code" = ?, "updated_at" = ?
        where "id" = ? and "decision" = 'pending' returning *`,
@@ -975,7 +1229,9 @@ class GovernanceModuleService
 
   /** Marks pending approvals past expiry as expired; returns how many. */
   @InjectManager()
-  async expireApprovals(@MedusaContext() sharedContext: Context = {}): Promise<number> {
+  async expireApprovals(
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
       `update "action_approval" set "decision" = 'expired', "updated_at" = now()
@@ -1014,9 +1270,23 @@ class GovernanceModuleService
     await sql.execute(
       `insert into "budget_account" ("id", "account_key", "category", "mode", "store_id", "period", "period_start", "currency")
        values (?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing`,
-      [generateEntityId(undefined, "gbac"), key, v.category, v.mode, v.store_id ?? null, v.period, period_start, v.currency]
+      [
+        generateEntityId(undefined, "gbac"),
+        key,
+        v.category,
+        v.mode,
+        v.store_id ?? null,
+        v.period,
+        period_start,
+        v.currency,
+      ]
     )
-    const account = (await sql.execute(`select * from "budget_account" where "account_key" = ? and "deleted_at" is null for update`, [key]))[0]
+    const account = (
+      await sql.execute(
+        `select * from "budget_account" where "account_key" = ? and "deleted_at" is null for update`,
+        [key]
+      )
+    )[0]
     const next = await sql.execute(
       `select coalesce(max("version"), 0) + 1 as "v" from "budget_limit" where "account_id" = ?`,
       [account.id]
@@ -1024,12 +1294,25 @@ class GovernanceModuleService
     await sql.execute(
       `insert into "budget_limit" ("id", "account_id", "limit_minor", "raw_limit_minor", "version", "set_by", "set_at", "decision_ref")
        values (?, ?, ?, ?::jsonb, ?, ?, ?, ?)`,
-      [generateEntityId(undefined, "gbli"), account.id, v.limit_minor, raw(v.limit_minor), Number(next[0].v), actor.id, new Date(), v.decision_ref ?? null]
+      [
+        generateEntityId(undefined, "gbli"),
+        account.id,
+        v.limit_minor,
+        raw(v.limit_minor),
+        Number(next[0].v),
+        actor.id,
+        new Date(),
+        v.decision_ref ?? null,
+      ]
     )
     return this.budgetRow(sql, account, new Date())
   }
 
-  private async budgetRow(sql: Sql, a: Record<string, any>, now: Date): Promise<BudgetRow> {
+  private async budgetRow(
+    sql: Sql,
+    a: Record<string, any>,
+    now: Date
+  ): Promise<BudgetRow> {
     const limit = await sql.execute(
       `select "limit_minor", "version" from "budget_limit" where "account_id" = ? and "deleted_at" is null order by "version" desc limit 1`,
       [a.id]
@@ -1051,7 +1334,13 @@ class GovernanceModuleService
 
   @InjectManager()
   async listBudgets(
-    filter: { category?: string; mode?: string; store_id?: string | null; limit?: number; offset?: number } = {},
+    filter: {
+      category?: string
+      mode?: string
+      store_id?: string | null
+      limit?: number
+      offset?: number
+    } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<BudgetRow[]> {
     const sql = sharedContext.manager as unknown as Sql
@@ -1064,7 +1353,9 @@ class GovernanceModuleService
       }
     }
     if (filter.store_id !== undefined) {
-      where.push(filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`)
+      where.push(
+        filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`
+      )
       if (filter.store_id !== null) params.push(filter.store_id)
     }
     const rows = await sql.execute(
@@ -1082,10 +1373,27 @@ class GovernanceModuleService
     id: string,
     scope: { store_id?: string | null } = {},
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<BudgetRow & { limits: { version: number; limit_minor: number; set_by: string; set_at: Date; decision_ref: string | null }[] }> {
+  ): Promise<
+    BudgetRow & {
+      limits: {
+        version: number
+        limit_minor: number
+        set_by: string
+        set_at: Date
+        decision_ref: string | null
+      }[]
+    }
+  > {
     const sql = sharedContext.manager as unknown as Sql
-    const rows = await sql.execute(`select * from "budget_account" where "id" = ? and "deleted_at" is null`, [id])
-    if (!rows[0] || (scope.store_id !== undefined && (rows[0].store_id ?? null) !== scope.store_id)) {
+    const rows = await sql.execute(
+      `select * from "budget_account" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
+    if (
+      !rows[0] ||
+      (scope.store_id !== undefined &&
+        (rows[0].store_id ?? null) !== scope.store_id)
+    ) {
       throw notFound("budget")
     }
     const limits = await sql.execute(
@@ -1106,7 +1414,14 @@ class GovernanceModuleService
 
   @InjectManager()
   async listReservations(
-    filter: { account_id?: string; state?: ReservationState; store_id?: string | null; idempotency_key?: string; limit?: number; offset?: number } = {},
+    filter: {
+      account_id?: string
+      state?: ReservationState
+      store_id?: string | null
+      idempotency_key?: string
+      limit?: number
+      offset?: number
+    } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ReservationRow[]> {
     const sql = sharedContext.manager as unknown as Sql
@@ -1119,7 +1434,9 @@ class GovernanceModuleService
       }
     }
     if (filter.store_id !== undefined) {
-      where.push(filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`)
+      where.push(
+        filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`
+      )
       if (filter.store_id !== null) params.push(filter.store_id)
     }
     const rows = await sql.execute(
@@ -1139,10 +1456,21 @@ class GovernanceModuleService
   ): Promise<ReservationRow> {
     requireAdmin(actor)
     if (input?.state !== "confirmed" && input?.state !== "released") {
-      throw new GovernanceError("invalid_request", 400, "state must be confirmed or released")
+      throw new GovernanceError(
+        "invalid_request",
+        400,
+        "state must be confirmed or released"
+      )
     }
-    if (input.amount_minor !== undefined && (!Number.isSafeInteger(input.amount_minor) || input.amount_minor < 0)) {
-      throw new GovernanceError("invalid_request", 400, "amount_minor must be a non-negative safe integer")
+    if (
+      input.amount_minor !== undefined &&
+      (!Number.isSafeInteger(input.amount_minor) || input.amount_minor < 0)
+    ) {
+      throw new GovernanceError(
+        "invalid_request",
+        400,
+        "amount_minor must be a non-negative safe integer"
+      )
     }
     return this.resolveReservation_(id, input, sharedContext)
   }
@@ -1154,11 +1482,22 @@ class GovernanceModuleService
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ReservationRow> {
     const sql = sharedContext.transactionManager as unknown as Sql
-    const found = await sql.execute(`select * from "budget_reservation" where "id" = ? and "deleted_at" is null`, [id])
+    const found = await sql.execute(
+      `select * from "budget_reservation" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
     if (!found[0]) throw notFound("reservation")
-    await sql.execute(`select 1 from "budget_account" where "id" = ? for update`, [found[0].account_id])
+    await sql.execute(
+      `select 1 from "budget_account" where "id" = ? for update`,
+      [found[0].account_id]
+    )
     const row = toReservation(
-      (await sql.execute(`select * from "budget_reservation" where "id" = ? for update`, [id]))[0]
+      (
+        await sql.execute(
+          `select * from "budget_reservation" where "id" = ? for update`,
+          [id]
+        )
+      )[0]
     )
     if (row.state !== "uncertain" && row.state !== "committed") {
       throw conflict("reservation_not_open", `reservation is ${row.state}`)
@@ -1192,7 +1531,9 @@ class GovernanceModuleService
   ): Promise<AutonomyRow> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const scope_key = autonomyScopeKey(v)
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`gov_autonomy:${scope_key}`])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `gov_autonomy:${scope_key}`,
+    ])
     const max = v.max_amount_minor ?? null
     const rows = await sql.execute(
       `insert into "autonomy_setting" ("id", "scope_key", "action", "agent_id", "store_id", "market", "supplier_id", "risk", "level", "max_amount_minor", "raw_max_amount_minor", "currency", "set_by", "set_at", "decision_ref")
@@ -1222,7 +1563,13 @@ class GovernanceModuleService
   /** Current settings (latest per scope), or the full history. */
   @InjectManager()
   async listAutonomy(
-    filter: { action?: string; store_id?: string | null; history?: boolean; limit?: number; offset?: number } = {},
+    filter: {
+      action?: string
+      store_id?: string | null
+      history?: boolean
+      limit?: number
+      offset?: number
+    } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<AutonomyRow[]> {
     const sql = sharedContext.manager as unknown as Sql
@@ -1233,14 +1580,20 @@ class GovernanceModuleService
       params.push(filter.action)
     }
     if (filter.store_id !== undefined) {
-      where.push(filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`)
+      where.push(
+        filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`
+      )
       if (filter.store_id !== null) params.push(filter.store_id)
     }
     const q = filter.history
       ? `select * from "autonomy_setting" where ${where.join(" and ")} order by "set_at" desc, "id" desc`
       : `select * from (select distinct on ("scope_key") * from "autonomy_setting" where ${where.join(" and ")}
            order by "scope_key", "set_at" desc, "id" desc) s order by "action", "scope_key"`
-    const rows = await sql.execute(`${q} limit ? offset ?`, [...params, filter.limit ?? 100, filter.offset ?? 0])
+    const rows = await sql.execute(`${q} limit ? offset ?`, [
+      ...params,
+      filter.limit ?? 100,
+      filter.offset ?? 0,
+    ])
     return rows.map(toSetting)
   }
 }

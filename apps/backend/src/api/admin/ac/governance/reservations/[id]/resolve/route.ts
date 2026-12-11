@@ -1,5 +1,13 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ROUTE_ID, governance, notFound, parse, requireUser, resolveBody, sendError } from "../../../shared"
+import {
+  ROUTE_ID,
+  governance,
+  notFound,
+  parse,
+  requireUser,
+  resolveBody,
+  sendError,
+} from "../../../shared"
 
 /**
  * POST /admin/ac/governance/reservations/:id/resolve {state: confirmed|released,
@@ -13,7 +21,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const b = parse(resolveBody, req.body, res)
   if (!b) return
   try {
-    res.json({ reservation: await governance(req).resolveReservation(id, b, user) })
+    res.json({
+      reservation: await governance(req).resolveReservation(id, b, user),
+    })
   } catch (e) {
     sendError(res, e)
   }

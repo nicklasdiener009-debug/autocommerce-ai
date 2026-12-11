@@ -1,5 +1,13 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ROUTE_ID, decideBody, governance, notFound, parse, requireUser, sendError } from "../../../shared"
+import {
+  ROUTE_ID,
+  decideBody,
+  governance,
+  notFound,
+  parse,
+  requireUser,
+  sendError,
+} from "../../../shared"
 
 /**
  * POST /admin/ac/governance/approvals/:id/decide
@@ -15,7 +23,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!b) return
   const { store_id, ...decision } = b
   try {
-    const approval = await governance(req).decideApproval(
+    const approval = await governance(req).decideActionApproval(
       id,
       decision,
       user,

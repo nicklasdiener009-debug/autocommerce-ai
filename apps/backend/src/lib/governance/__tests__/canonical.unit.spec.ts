@@ -10,9 +10,9 @@ import {
 
 describe("canonicalJson", () => {
   it("sorts keys and drops whitespace", () => {
-    expect(canonicalJson({ b: 1, a: [true, null, "x"], c: { z: 0, y: -0 } })).toBe(
-      '{"a":[true,null,"x"],"b":1,"c":{"y":0,"z":0}}'
-    )
+    expect(
+      canonicalJson({ b: 1, a: [true, null, "x"], c: { z: 0, y: -0 } })
+    ).toBe('{"a":[true,null,"x"],"b":1,"c":{"y":0,"z":0}}')
     expect(canonicalJson(Object.create(null))).toBe("{}")
     expect(canonicalJson("é\n")).toBe('"é\\n"')
   })
@@ -43,7 +43,9 @@ describe("canonicalJson", () => {
     for (let i = 0; i < 40; i++) deep = [deep]
     expect(() => canonicalJson(deep)).toThrow("deeply")
     const shared = { x: 1 }
-    expect(canonicalJson({ a: shared, b: shared })).toBe('{"a":{"x":1},"b":{"x":1}}')
+    expect(canonicalJson({ a: shared, b: shared })).toBe(
+      '{"a":{"x":1},"b":{"x":1}}'
+    )
   })
 
   it("round-trips through JSON.parse and ignores key order (property)", () => {
@@ -91,7 +93,9 @@ describe("paramsHash", () => {
   })
   it("treats absent amount and currency as null", () => {
     const { amount_minor: _a, currency: _c, ...rest } = base
-    expect(paramsHash(rest)).toBe(paramsHash({ ...rest, amount_minor: null, currency: null }))
+    expect(paramsHash(rest)).toBe(
+      paramsHash({ ...rest, amount_minor: null, currency: null })
+    )
   })
   it.each([
     { amount_minor: 1001 },
@@ -144,8 +148,14 @@ describe("catalogue", () => {
       budget_category: "supplier_purchase",
       max_data_age_s: 900,
     })
-    expect(CATALOGUE["campaign.activate"]).toMatchObject({ simulation_level: 3, budget_category: "advertising" })
-    expect(CATALOGUE["ai.invoke"]).toMatchObject({ default_level: 0, budget_category: "ai" })
+    expect(CATALOGUE["campaign.activate"]).toMatchObject({
+      simulation_level: 3,
+      budget_category: "advertising",
+    })
+    expect(CATALOGUE["ai.invoke"]).toMatchObject({
+      default_level: 0,
+      budget_category: "ai",
+    })
   })
   it("gives every financial entry a budget category", () => {
     for (const e of Object.values(CATALOGUE)) {
@@ -153,8 +163,20 @@ describe("catalogue", () => {
     }
   })
   it("resolves the governance family and nothing else", () => {
-    expect(lookupAction("governance.pause.set")).toMatchObject({ admin_only: true, effect: "internal" })
-    for (const bad of ["governance.", "governance", "Governance.x", "governance.x-y", "toString", "__proto__", 1, null]) {
+    expect(lookupAction("governance.pause.set")).toMatchObject({
+      admin_only: true,
+      effect: "internal",
+    })
+    for (const bad of [
+      "governance.",
+      "governance",
+      "Governance.x",
+      "governance.x-y",
+      "toString",
+      "__proto__",
+      1,
+      null,
+    ]) {
       expect(lookupAction(bad)).toBeNull()
     }
     expect(lookupAction(`governance.${"a".repeat(200)}`)).toBeNull()

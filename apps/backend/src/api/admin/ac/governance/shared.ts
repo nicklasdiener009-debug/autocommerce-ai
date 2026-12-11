@@ -44,7 +44,14 @@ const storeScope = z
 export const approvalsQuery = z.strictObject({
   store_id: storeScope,
   decision: z
-    .enum(["pending", "approved", "rejected", "revision_requested", "cancelled", "expired"])
+    .enum([
+      "pending",
+      "approved",
+      "rejected",
+      "revision_requested",
+      "cancelled",
+      "expired",
+    ])
     .optional(),
   action: z.string().max(128).optional(),
   ...page,
@@ -64,7 +71,9 @@ export const budgetsQuery = z.strictObject({
 })
 export const reservationsQuery = z.strictObject({
   account_id: id.optional(),
-  state: z.enum(["reserved", "committed", "confirmed", "released", "uncertain"]).optional(),
+  state: z
+    .enum(["reserved", "committed", "confirmed", "released", "uncertain"])
+    .optional(),
   store_id: storeScope,
   ...page,
 })
@@ -84,32 +93,56 @@ export const pausesQuery = z.strictObject({
   ...page,
 })
 
-export function parse<T>(schema: z.ZodType<T>, value: unknown, res: MedusaResponse): T | undefined {
+export function parse<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  res: MedusaResponse
+): T | undefined {
   const r = schema.safeParse(value ?? {})
   if (r.success) return r.data
   const issue = r.error.issues[0]
   res.status(400).json({
     code: "invalid_request",
-    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(0, 300),
+    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(
+      0,
+      300
+    ),
   })
   return undefined
 }
 
 export function notFound(res: MedusaResponse, what: string) {
-  res.status(404).json({ code: `${what}_not_found`, message: `${what} not found` })
+  res
+    .status(404)
+    .json({ code: `${what}_not_found`, message: `${what} not found` })
 }
 
 /**
  * A signed-in admin user that still exists (a token outlives a deleted
  * user). Anything else, including a secret API key, gets 403.
  */
-export async function requireUser(req: MedusaRequest, res: MedusaResponse): Promise<GovernanceActor | undefined> {
-  const auth = (req as MedusaRequest & { auth_context?: { actor_id?: string; actor_type?: string } }).auth_context
-  if (auth?.actor_type === "user" && typeof auth.actor_id === "string" && ROUTE_ID.test(auth.actor_id)) {
-    const [user] = await req.scope.resolve(Modules.USER).listUsers({ id: auth.actor_id }, { take: 1 })
+export async function requireUser(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<GovernanceActor | undefined> {
+  const auth = (
+    req as MedusaRequest & {
+      auth_context?: { actor_id?: string; actor_type?: string }
+    }
+  ).auth_context
+  if (
+    auth?.actor_type === "user" &&
+    typeof auth.actor_id === "string" &&
+    ROUTE_ID.test(auth.actor_id)
+  ) {
+    const [user] = await req.scope
+      .resolve(Modules.USER)
+      .listUsers({ id: auth.actor_id }, { take: 1 })
     if (user) return { type: "admin", id: user.id }
   }
-  res.status(403).json({ code: "forbidden", message: "this needs a signed-in admin user" })
+  res
+    .status(403)
+    .json({ code: "forbidden", message: "this needs a signed-in admin user" })
   return undefined
 }
 

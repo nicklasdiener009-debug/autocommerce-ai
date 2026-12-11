@@ -6,7 +6,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
   try {
-    res.status(201).json({ pause: await governance(req).liftPause(req.body as never, user) })
+    res
+      .status(201)
+      .json({ pause: await governance(req).liftPause(req.body as never, user) })
   } catch (e) {
     sendError(res, e)
   }

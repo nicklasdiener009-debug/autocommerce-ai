@@ -13,12 +13,18 @@ const body = z.strictObject({
   resource: z.strictObject({ type: id, id }),
   effect_mode: z.enum(["live", "simulation"]),
   amount_minor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-  currency: z.string().regex(/^[a-z]{3}$/).optional(),
+  currency: z
+    .string()
+    .regex(/^[a-z]{3}$/)
+    .optional(),
   params: z.record(z.string(), z.unknown()),
   risk: z.enum(["low", "medium", "high"]).optional(),
   data_observed_at: z.iso.datetime().optional(),
   approval_id: id.optional(),
-  idempotency_key: z.string().regex(/^[\x21-\x7e]{1,256}$/).default("dry-run"),
+  idempotency_key: z
+    .string()
+    .regex(/^[\x21-\x7e]{1,256}$/)
+    .default("dry-run"),
 })
 
 /**
@@ -30,7 +36,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const b = parse(body, req.body, res)
   if (!b) return
   try {
-    res.json({ evaluation: await governance(req).evaluateDryRun(b as AuthorizeRequest) })
+    res.json({
+      evaluation: await governance(req).evaluateDryRun(b as AuthorizeRequest),
+    })
   } catch (e) {
     sendError(res, e)
   }

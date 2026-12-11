@@ -6,7 +6,12 @@
 export const ACTION_CATEGORIES = ["read", "controlled", "restricted"] as const
 export type ActionCategory = (typeof ACTION_CATEGORIES)[number]
 
-export const ACTION_EFFECTS = ["none", "internal", "external", "financial"] as const
+export const ACTION_EFFECTS = [
+  "none",
+  "internal",
+  "external",
+  "financial",
+] as const
 export type ActionEffect = (typeof ACTION_EFFECTS)[number]
 
 export const BUDGET_CATEGORIES = [
@@ -44,7 +49,12 @@ const entries: CatalogueEntry[] = [
     budget_category: "supplier_purchase",
     max_data_age_s: 900,
   },
-  { action: "supplier_order.cancel", category: "restricted", effect: "external", default_level: 3 },
+  {
+    action: "supplier_order.cancel",
+    category: "restricted",
+    effect: "external",
+    default_level: 3,
+  },
   {
     action: "refund.execute",
     category: "restricted",
@@ -52,12 +62,42 @@ const entries: CatalogueEntry[] = [
     default_level: 0,
     budget_category: "refund",
   },
-  { action: "refund.request", category: "controlled", effect: "internal", default_level: 4 },
-  { action: "return.authorise", category: "controlled", effect: "internal", default_level: 3 },
-  { action: "customer_message.send", category: "restricted", effect: "external", default_level: 0 },
-  { action: "support.draft", category: "read", effect: "none", default_level: 4 },
-  { action: "price.apply", category: "restricted", effect: "external", default_level: 0 },
-  { action: "price.propose", category: "controlled", effect: "internal", default_level: 4 },
+  {
+    action: "refund.request",
+    category: "controlled",
+    effect: "internal",
+    default_level: 4,
+  },
+  {
+    action: "return.authorise",
+    category: "controlled",
+    effect: "internal",
+    default_level: 3,
+  },
+  {
+    action: "customer_message.send",
+    category: "restricted",
+    effect: "external",
+    default_level: 0,
+  },
+  {
+    action: "support.draft",
+    category: "read",
+    effect: "none",
+    default_level: 4,
+  },
+  {
+    action: "price.apply",
+    category: "restricted",
+    effect: "external",
+    default_level: 0,
+  },
+  {
+    action: "price.propose",
+    category: "controlled",
+    effect: "internal",
+    default_level: 4,
+  },
   {
     action: "campaign.activate",
     category: "restricted",
@@ -66,7 +106,12 @@ const entries: CatalogueEntry[] = [
     simulation_level: 3,
     budget_category: "advertising",
   },
-  { action: "campaign.draft", category: "controlled", effect: "internal", default_level: 4 },
+  {
+    action: "campaign.draft",
+    category: "controlled",
+    effect: "internal",
+    default_level: 4,
+  },
   {
     action: "ai.invoke",
     category: "restricted",
@@ -74,9 +119,24 @@ const entries: CatalogueEntry[] = [
     default_level: 0,
     budget_category: "ai",
   },
-  { action: "publication.publish", category: "restricted", effect: "external", default_level: 3 },
-  { action: "store.activate", category: "restricted", effect: "external", default_level: 0 },
-  { action: "market.activate", category: "restricted", effect: "external", default_level: 0 },
+  {
+    action: "publication.publish",
+    category: "restricted",
+    effect: "external",
+    default_level: 3,
+  },
+  {
+    action: "store.activate",
+    category: "restricted",
+    effect: "external",
+    default_level: 0,
+  },
+  {
+    action: "market.activate",
+    category: "restricted",
+    effect: "external",
+    default_level: 0,
+  },
 ]
 
 /**
@@ -112,7 +172,9 @@ export function lookupAction(action: unknown): Readonly<CatalogueEntry> | null {
 }
 
 /** External or financial effect: level >= 3 needs a decision_ref (6.5). */
-export function hasOutsideEffect(entry: Pick<CatalogueEntry, "effect">): boolean {
+export function hasOutsideEffect(
+  entry: Pick<CatalogueEntry, "effect">
+): boolean {
   return entry.effect === "external" || entry.effect === "financial"
 }
 

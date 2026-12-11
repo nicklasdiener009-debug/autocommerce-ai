@@ -1,12 +1,22 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { budgetsQuery, governance, parse, requireUser, sendError } from "../shared"
+import {
+  budgetsQuery,
+  governance,
+  parse,
+  requireUser,
+  sendError,
+} from "../shared"
 
 /** GET /admin/ac/governance/budgets[?category&mode&store_id&limit&offset]. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(budgetsQuery, req.query, res)
   if (!q) return
   try {
-    res.json({ budgets: await governance(req).listBudgets(q), limit: q.limit, offset: q.offset })
+    res.json({
+      budgets: await governance(req).listBudgets(q),
+      limit: q.limit,
+      offset: q.offset,
+    })
   } catch (e) {
     sendError(res, e)
   }
@@ -21,7 +31,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
   try {
-    res.status(201).json({ budget: await governance(req).setBudgetLimit(req.body as never, user) })
+    res.status(201).json({
+      budget: await governance(req).setBudgetLimit(req.body as never, user),
+    })
   } catch (e) {
     sendError(res, e)
   }

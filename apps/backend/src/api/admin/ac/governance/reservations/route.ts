@@ -6,7 +6,11 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(reservationsQuery, req.query, res)
   if (!q) return
   try {
-    res.json({ reservations: await governance(req).listReservations(q), limit: q.limit, offset: q.offset })
+    res.json({
+      reservations: await governance(req).listReservations(q),
+      limit: q.limit,
+      offset: q.offset,
+    })
   } catch (e) {
     sendError(res, e)
   }

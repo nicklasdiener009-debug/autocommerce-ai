@@ -66,7 +66,10 @@ const simOrder = (amount_minor: number, over: Partial<AuthorizeRequest> = {}) =>
 moduleIntegrationTestRunner<GovernanceModuleService>({
   moduleName: "governance",
   resolve: "./src/modules/governance",
-  moduleOptions: { pause_cache_ms: 1000, agent_actions: { pricing_agent: ["price.propose"] } },
+  moduleOptions: {
+    pause_cache_ms: 1000,
+    agent_actions: { pricing_agent: ["price.propose"] },
+  },
   moduleModels: [
     ActionApproval,
     AuthorizationDecision,
@@ -77,14 +80,19 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
     PauseSwitchEvent,
   ],
   testSuite: ({ service, MikroOrmWrapper }) => {
-    const sql = (q: string, params: unknown[] = []) => MikroOrmWrapper.forkManager().execute(q, params)
+    const sql = (q: string, params: unknown[] = []) =>
+      MikroOrmWrapper.forkManager().execute(q, params)
 
     /** Runs the migration's seed statements (tables come from the models). */
     async function seed() {
       const m = new Migration20261211164745({} as never, {} as never)
       await m.up()
       for (const q of m.getQueries() as unknown as string[]) {
-        if (q.startsWith("insert") || q.includes("IDX_budget_account_tuple_unique")) await sql(q)
+        if (
+          q.startsWith("insert") ||
+          q.includes("IDX_budget_account_tuple_unique")
+        )
+          await sql(q)
       }
     }
 
@@ -99,11 +107,23 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
     })
     afterAll(() => env(undefined))
 
-    const liveRefundSetup = async (limit = 1000, over: Record<string, unknown> = {}) => {
+    const liveRefundSetup = async (
+      limit = 1000,
+      over: Record<string, unknown> = {}
+    ) => {
       env("production")
-      await service.setAutonomy({ action: "refund.execute", level: 4, decision_ref: "D-051", ...over }, ADMIN)
+      await service.setAutonomy(
+        { action: "refund.execute", level: 4, decision_ref: "D-051", ...over },
+        ADMIN
+      )
       return service.setBudgetLimit(
-        { category: "refund", period: "total", period_start: "2026-01-01T00:00:00.000Z", currency: "eur", limit_minor: limit },
+        {
+          category: "refund",
+          period: "total",
+          period_start: "2026-01-01T00:00:00.000Z",
+          currency: "eur",
+          limit_minor: limit,
+        },
         ADMIN
       )
     }
@@ -123,21 +143,43 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         "createAuthorizationDecisions",
         "restoreAuthorizationDecisions",
       ])("%s throws write_forbidden", async (name) => {
-        expect(await failure((service as any)[name]({}))).toMatchObject({ code: "write_forbidden" })
+        expect(await failure((service as any)[name]({}))).toMatchObject({
+          code: "write_forbidden",
+        })
       })
 
       describe("seed migration", () => {
         it("seeds the real ai budget at 0 EUR and the simulation budgets", async () => {
           const budgets = await service.listBudgets({ limit: 100 })
-          const ai = budgets.find((b) => b.category === "ai" && b.mode === "real")
-          expect(ai).toMatchObject({ currency: "eur", limit_minor: 0, store_id: null, period: "total" })
-          const sim = budgets.filter((b) => b.mode === "simulation")
-          expect(sim.map((b) => b.category).sort()).toEqual(
-            ["advertising", "ai", "infrastructure", "other", "refund", "supplier_purchase"]
+          const ai = budgets.find(
+            (b) => b.category === "ai" && b.mode === "real"
           )
-          expect(sim.every((b) => b.limit_minor === 1_000_000 && b.currency === "eur")).toBe(true)
+          expect(ai).toMatchObject({
+            currency: "eur",
+            limit_minor: 0,
+            store_id: null,
+            period: "total",
+          })
+          const sim = budgets.filter((b) => b.mode === "simulation")
+          expect(sim.map((b) => b.category).sort()).toEqual([
+            "advertising",
+            "ai",
+            "infrastructure",
+            "other",
+            "refund",
+            "supplier_purchase",
+          ])
+          expect(
+            sim.every(
+              (b) => b.limit_minor === 1_000_000 && b.currency === "eur"
+            )
+          ).toBe(true)
           const detail = await service.getBudget(ai!.id)
-          expect(detail.limits[0]).toMatchObject({ version: 1, decision_ref: "D-014", set_by: "system:seed" })
+          expect(detail.limits[0]).toMatchObject({
+            version: 1,
+            decision_ref: "D-014",
+            set_by: "system:seed",
+          })
         })
         it("is idempotent and enforces the account tuple with NULLS NOT DISTINCT", async () => {
           await seed()
@@ -151,12 +193,31 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         })
         it("denies a live ai call even in production with a setting, because the budget is 0", async () => {
           env("production")
-          await service.setAutonomy({ action: "ai.invoke", level: 4, decision_ref: "D-099" }, ADMIN)
-          const out = await service.authorize(req({ action: "ai.invoke", amount_minor: 1, currency: "eur" }))
-          expect(out).toMatchObject({ decision: "deny", reasons: ["budget_exceeded"] })
-          expect(await failure(
-            service.setBudgetLimit({ category: "ai", period: "total", period_start: "1970-01-01T00:00:00.000Z", currency: "eur", limit_minor: 5 }, ADMIN)
-          )).toMatchObject({ code: "invalid_request", status: 400 })
+          await service.setAutonomy(
+            { action: "ai.invoke", level: 4, decision_ref: "D-099" },
+            ADMIN
+          )
+          const out = await service.authorize(
+            req({ action: "ai.invoke", amount_minor: 1, currency: "eur" })
+          )
+          expect(out).toMatchObject({
+            decision: "deny",
+            reasons: ["budget_exceeded"],
+          })
+          expect(
+            await failure(
+              service.setBudgetLimit(
+                {
+                  category: "ai",
+                  period: "total",
+                  period_start: "1970-01-01T00:00:00.000Z",
+                  currency: "eur",
+                  limit_minor: 5,
+                },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ code: "invalid_request", status: 400 })
         })
       })
 
@@ -164,9 +225,15 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         it("allows an internal level 4 action, stores it, and repeats it without change", async () => {
           const r = req()
           const first = await service.authorize(r)
-          expect(first).toEqual({ decision: "allow", policy_version: "governance-policy-v1" })
+          expect(first).toEqual({
+            decision: "allow",
+            policy_version: "governance-policy-v1",
+          })
           expect(await service.authorize(r)).toEqual(first)
-          const rows = await sql(`select * from "authorization_decision" where "idempotency_key" = ?`, [r.idempotency_key])
+          const rows = await sql(
+            `select * from "authorization_decision" where "idempotency_key" = ?`,
+            [r.idempotency_key]
+          )
           expect(rows).toHaveLength(1)
           expect(JSON.stringify(rows[0])).not.toContain("note")
         })
@@ -174,7 +241,9 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         it("denies a different request under a used key", async () => {
           const r = req()
           await service.authorize(r)
-          expect(await service.authorize({ ...r, params: { note: "y" } })).toMatchObject({
+          expect(
+            await service.authorize({ ...r, params: { note: "y" } })
+          ).toMatchObject({
             decision: "deny",
             reasons: ["idempotency_conflict"],
           })
@@ -190,84 +259,167 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
             { ...req(), resource: null },
             { ...req(), actor: { type: "robot", id: "x" } },
           ]) {
-            expect(await service.authorize(bad as never)).toMatchObject({ decision: "deny", reasons: ["invalid_request"] })
+            expect(await service.authorize(bad as never)).toMatchObject({
+              decision: "deny",
+              reasons: ["invalid_request"],
+            })
           }
-          expect(await sql(`select * from "authorization_decision"`)).toHaveLength(0)
+          expect(
+            await sql(`select * from "authorization_decision"`)
+          ).toHaveLength(0)
         })
 
         it("does not store a deny: the same key is evaluated again", async () => {
           const r = req()
-          await service.setPause({ scope: "price_changes", reason: "incident" }, AGENT)
-          expect(await service.authorize(r)).toMatchObject({ decision: "deny", reasons: ["paused"] })
-          await service.liftPause({ scope: "price_changes", reason: "resolved" }, ADMIN)
+          await service.setPause(
+            { scope: "price_changes", reason: "incident" },
+            AGENT
+          )
+          expect(await service.authorize(r)).toMatchObject({
+            decision: "deny",
+            reasons: ["paused"],
+          })
+          await service.liftPause(
+            { scope: "price_changes", reason: "resolved" },
+            ADMIN
+          )
           expect((await service.authorize(r)).decision).toBe("allow")
         })
 
         it("lets an agent act only inside its catalogue entry", async () => {
-          expect((await service.authorize(req({ actor: AGENT }))).decision).toBe("allow")
-          expect(await service.authorize(req({ actor: AGENT, action: "refund.request" }))).toMatchObject({
+          expect(
+            (await service.authorize(req({ actor: AGENT }))).decision
+          ).toBe("allow")
+          expect(
+            await service.authorize(
+              req({ actor: AGENT, action: "refund.request" })
+            )
+          ).toMatchObject({
             reasons: ["agent_action_not_allowed"],
           })
-          expect(await service.authorize(req({ actor: { type: "agent", id: "unknown_agent" } }))).toMatchObject({
+          expect(
+            await service.authorize(
+              req({ actor: { type: "agent", id: "unknown_agent" } })
+            )
+          ).toMatchObject({
             reasons: ["agent_action_not_allowed"],
           })
         })
 
         it("denies live external effects outside production even with a decision_ref", async () => {
-          await service.setAutonomy({ action: "price.apply", level: 4, decision_ref: "D-052" }, ADMIN)
-          expect(await service.authorize(req({ action: "price.apply" }))).toMatchObject({ reasons: ["live_not_enabled"] })
+          await service.setAutonomy(
+            { action: "price.apply", level: 4, decision_ref: "D-052" },
+            ADMIN
+          )
+          expect(
+            await service.authorize(req({ action: "price.apply" }))
+          ).toMatchObject({ reasons: ["live_not_enabled"] })
           env("production")
-          expect((await service.authorize(req({ action: "price.apply" }))).decision).toBe("allow")
+          expect(
+            (await service.authorize(req({ action: "price.apply" }))).decision
+          ).toBe("allow")
           env("prod") // unknown = production
-          expect((await service.authorize(req({ action: "price.apply" }))).decision).toBe("allow")
+          expect(
+            (await service.authorize(req({ action: "price.apply" }))).decision
+          ).toBe("allow")
         })
 
         it("allows a simulated supplier order against the simulation budget only", async () => {
           const out = await service.authorize(simOrder(500))
-          expect(out).toMatchObject({ decision: "allow", reservation_id: expect.stringMatching(/^gbre_/) })
+          expect(out).toMatchObject({
+            decision: "allow",
+            reservation_id: expect.stringMatching(/^gbre_/),
+          })
           const [res] = await service.listReservations({ limit: 10 })
-          expect(res).toMatchObject({ account_id: "gbac_seed_supplier_purchase_simulation_eur", amount_minor: 500, state: "reserved" })
+          expect(res).toMatchObject({
+            account_id: "gbac_seed_supplier_purchase_simulation_eur",
+            amount_minor: 500,
+            state: "reserved",
+          })
           env("production")
-          expect(await service.authorize(simOrder(500))).toMatchObject({ reasons: ["simulation_in_production"] })
+          expect(await service.authorize(simOrder(500))).toMatchObject({
+            reasons: ["simulation_in_production"],
+          })
         })
 
         it("denies stale data and financial actions without an amount", async () => {
           expect(
-            await service.authorize(simOrder(1, { data_observed_at: new Date(Date.now() - 1_000_000).toISOString() }))
+            await service.authorize(
+              simOrder(1, {
+                data_observed_at: new Date(
+                  Date.now() - 1_000_000
+                ).toISOString(),
+              })
+            )
           ).toMatchObject({ reasons: ["stale_data"] })
-          expect(await service.authorize(simOrder(1, { amount_minor: undefined }))).toMatchObject({
+          expect(
+            await service.authorize(simOrder(1, { amount_minor: undefined }))
+          ).toMatchObject({
             reasons: ["amount_required"],
           })
         })
 
         it("gives budget_missing for an unknown currency and when no account exists", async () => {
-          expect(await service.authorize(simOrder(1, { currency: "usd" }))).toMatchObject({ reasons: ["budget_missing"] })
+          expect(
+            await service.authorize(simOrder(1, { currency: "usd" }))
+          ).toMatchObject({ reasons: ["budget_missing"] })
           env("production")
-          await service.setAutonomy({ action: "refund.execute", level: 4, decision_ref: "D-051" }, ADMIN)
-          expect(await service.authorize(refund(1))).toMatchObject({ reasons: ["budget_missing"] })
+          await service.setAutonomy(
+            { action: "refund.execute", level: 4, decision_ref: "D-051" },
+            ADMIN
+          )
+          expect(await service.authorize(refund(1))).toMatchObject({
+            reasons: ["budget_missing"],
+          })
         })
       })
 
       describe("approvals", () => {
         const cancelSetup = async () => {
           env("production")
-          await service.setAutonomy({ action: "supplier_order.cancel", level: 3, decision_ref: "D-053" }, ADMIN)
+          await service.setAutonomy(
+            {
+              action: "supplier_order.cancel",
+              level: 3,
+              decision_ref: "D-053",
+            },
+            ADMIN
+          )
         }
         const cancelReq = (over: Partial<AuthorizeRequest> = {}) =>
-          req({ action: "supplier_order.cancel", resource: { type: "supplier_order", id: "so_9" }, params: { reason: "late" }, ...over })
+          req({
+            action: "supplier_order.cancel",
+            resource: { type: "supplier_order", id: "so_9" },
+            params: { reason: "late" },
+            ...over,
+          })
 
         it("asks for approval once per request, then allows exactly one consumer", async () => {
           await cancelSetup()
           const first = await service.authorize(cancelReq())
-          expect(first).toMatchObject({ decision: "require_approval", reasons: ["approval_required"] })
+          expect(first).toMatchObject({
+            decision: "require_approval",
+            reasons: ["approval_required"],
+          })
           const approval_id = (first as any).approval_request_id
           const again = await service.authorize(cancelReq())
           expect((again as any).approval_request_id).toBe(approval_id)
           const pending = await service.getApproval(approval_id)
-          expect(pending).toMatchObject({ decision: "pending", actor_type: "system", actor_id: SYSTEM.id, store_id: "store_a" })
+          expect(pending).toMatchObject({
+            decision: "pending",
+            actor_type: "system",
+            actor_id: SYSTEM.id,
+            store_id: "store_a",
+          })
 
-          expect(await service.authorize(cancelReq({ approval_id }))).toMatchObject({ reasons: ["approval_pending"] })
-          await service.decideApproval(approval_id, { decision: "approved", reason_code: "evidence_reviewed" }, ADMIN)
+          expect(
+            await service.authorize(cancelReq({ approval_id }))
+          ).toMatchObject({ reasons: ["approval_pending"] })
+          await service.decideActionApproval(
+            approval_id,
+            { decision: "approved", reason_code: "evidence_reviewed" },
+            ADMIN
+          )
 
           const use = cancelReq({ approval_id })
           expect(await service.authorize(use)).toEqual({
@@ -276,57 +428,124 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
             approval_id,
           })
           // same key: the stored allow; another key: consumed
-          expect(await service.authorize(use)).toMatchObject({ decision: "allow", approval_id })
-          expect(await service.authorize(cancelReq({ approval_id }))).toMatchObject({ reasons: ["approval_consumed"] })
-          expect(await service.getApproval(approval_id)).toMatchObject({ consumed_by_key: use.idempotency_key })
+          expect(await service.authorize(use)).toMatchObject({
+            decision: "allow",
+            approval_id,
+          })
+          expect(
+            await service.authorize(cancelReq({ approval_id }))
+          ).toMatchObject({ reasons: ["approval_consumed"] })
+          expect(await service.getApproval(approval_id)).toMatchObject({
+            consumed_by_key: use.idempotency_key,
+          })
         })
 
         it("refuses an approval for a changed amount, store, parameter or mode", async () => {
           await cancelSetup()
           const first = await service.authorize(cancelReq())
           const approval_id = (first as any).approval_request_id
-          await service.decideApproval(approval_id, { decision: "approved", reason_code: "within_policy" }, ADMIN)
+          await service.decideActionApproval(
+            approval_id,
+            { decision: "approved", reason_code: "within_policy" },
+            ADMIN
+          )
           for (const changed of [
             cancelReq({ approval_id, params: { reason: "other" } }),
             cancelReq({ approval_id, store_id: "store_b" }),
-            cancelReq({ approval_id, resource: { type: "supplier_order", id: "so_10" } }),
+            cancelReq({
+              approval_id,
+              resource: { type: "supplier_order", id: "so_10" },
+            }),
           ]) {
-            expect(await service.authorize(changed)).toMatchObject({ reasons: ["approval_params_mismatch"] })
+            expect(await service.authorize(changed)).toMatchObject({
+              reasons: ["approval_params_mismatch"],
+            })
           }
-          expect(await service.authorize(cancelReq({ approval_id: "gapr_missing" }))).toMatchObject({
+          expect(
+            await service.authorize(cancelReq({ approval_id: "gapr_missing" }))
+          ).toMatchObject({
             reasons: ["approval_not_found"],
           })
-          expect((await service.authorize(cancelReq({ approval_id }))).decision).toBe("allow")
+          expect(
+            (await service.authorize(cancelReq({ approval_id }))).decision
+          ).toBe("allow")
         })
 
         it("lets exactly one of 20 concurrent consumers win", async () => {
           await cancelSetup()
-          const approval_id = ((await service.authorize(cancelReq())) as any).approval_request_id
-          await service.decideApproval(approval_id, { decision: "approved", reason_code: "evidence_reviewed" }, ADMIN)
+          const approval_id = ((await service.authorize(cancelReq())) as any)
+            .approval_request_id
+          await service.decideActionApproval(
+            approval_id,
+            { decision: "approved", reason_code: "evidence_reviewed" },
+            ADMIN
+          )
           const outcomes = await Promise.all(
-            Array.from({ length: 20 }, () => service.authorize(cancelReq({ approval_id })))
+            Array.from({ length: 20 }, () =>
+              service.authorize(cancelReq({ approval_id }))
+            )
           )
           expect(outcomes.filter((o) => o.decision === "allow")).toHaveLength(1)
-          expect(outcomes.filter((o) => o.decision === "deny" && o.reasons[0] === "approval_consumed")).toHaveLength(19)
+          expect(
+            outcomes.filter(
+              (o) =>
+                o.decision === "deny" && o.reasons[0] === "approval_consumed"
+            )
+          ).toHaveLength(19)
         })
 
         it("lets a level 4 request above the limit continue with an approval, but never past the budget", async () => {
-          await liveRefundSetup(1000, { max_amount_minor: 100, currency: "eur" })
-          const big = refund(500, { resource: { type: "refund_request", id: "rr_big" } })
+          await liveRefundSetup(1000, {
+            max_amount_minor: 100,
+            currency: "eur",
+          })
+          const big = refund(500, {
+            resource: { type: "refund_request", id: "rr_big" },
+          })
           const asked = await service.authorize(big)
-          expect(asked).toMatchObject({ decision: "require_approval", reasons: ["above_autonomy_limit"] })
+          expect(asked).toMatchObject({
+            decision: "require_approval",
+            reasons: ["above_autonomy_limit"],
+          })
           const approval_id = (asked as any).approval_request_id
-          await service.decideApproval(approval_id, { decision: "approved", reason_code: "evidence_reviewed" }, ADMIN)
-          const ok = await service.authorize({ ...big, idempotency_key: key(), approval_id })
-          expect(ok).toMatchObject({ decision: "allow", approval_id, reservation_id: expect.any(String) })
+          await service.decideActionApproval(
+            approval_id,
+            { decision: "approved", reason_code: "evidence_reviewed" },
+            ADMIN
+          )
+          const ok = await service.authorize({
+            ...big,
+            idempotency_key: key(),
+            approval_id,
+          })
+          expect(ok).toMatchObject({
+            decision: "allow",
+            approval_id,
+            reservation_id: expect.any(String),
+          })
 
-          const huge = refund(2000, { resource: { type: "refund_request", id: "rr_huge" } })
+          const huge = refund(2000, {
+            resource: { type: "refund_request", id: "rr_huge" },
+          })
           const asked2 = (await service.authorize(huge)) as any
-          await service.decideApproval(asked2.approval_request_id, { decision: "approved", reason_code: "evidence_reviewed" }, ADMIN)
-          const denied = await service.authorize({ ...huge, idempotency_key: key(), approval_id: asked2.approval_request_id })
-          expect(denied).toMatchObject({ decision: "deny", reasons: ["budget_exceeded"] })
+          await service.decideActionApproval(
+            asked2.approval_request_id,
+            { decision: "approved", reason_code: "evidence_reviewed" },
+            ADMIN
+          )
+          const denied = await service.authorize({
+            ...huge,
+            idempotency_key: key(),
+            approval_id: asked2.approval_request_id,
+          })
+          expect(denied).toMatchObject({
+            decision: "deny",
+            reasons: ["budget_exceeded"],
+          })
           // the approval was not consumed by the failed attempt
-          expect(await service.getApproval(asked2.approval_request_id)).toMatchObject({ consumed_at: null })
+          expect(
+            await service.getApproval(asked2.approval_request_id)
+          ).toMatchObject({ consumed_at: null })
         })
 
         it("decides only as admin, once, while pending and unexpired; cancel by requester or admin", async () => {
@@ -344,66 +563,173 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
               SYSTEM
             )
           const a = await make()
-          expect(a.expires_at.getTime() - a.created_at.getTime()).toBe(24 * 3600 * 1000)
+          expect(a.expires_at.getTime() - a.created_at.getTime()).toBe(
+            24 * 3600 * 1000
+          )
           for (const actor of [SYSTEM, AGENT]) {
-            expect(await failure(service.decideApproval(a.id, { decision: "approved", reason_code: "within_policy" }, actor))).toMatchObject({
+            expect(
+              await failure(
+                service.decideActionApproval(
+                  a.id,
+                  { decision: "approved", reason_code: "within_policy" },
+                  actor
+                )
+              )
+            ).toMatchObject({
               code: "forbidden",
               status: 403,
             })
           }
-          expect(await failure(service.decideApproval(a.id, { decision: "approved", reason_code: "made_up" }, ADMIN))).toMatchObject({ status: 400 })
-          await service.decideApproval(a.id, { decision: "revision_requested", reason_code: "parameters_wrong" }, ADMIN)
-          expect(await failure(service.decideApproval(a.id, { decision: "approved", reason_code: "within_policy" }, ADMIN))).toMatchObject({
+          expect(
+            await failure(
+              service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "made_up" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          await service.decideActionApproval(
+            a.id,
+            { decision: "revision_requested", reason_code: "parameters_wrong" },
+            ADMIN
+          )
+          expect(
+            await failure(
+              service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "within_policy" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({
             code: "approval_already_decided",
             status: 409,
           })
 
           const b = await make()
-          expect(await failure(service.cancelApproval(b.id, { type: "system", id: "someone_else" }))).toMatchObject({ status: 403 })
-          expect(await service.cancelApproval(b.id, SYSTEM)).toMatchObject({ decision: "cancelled" })
+          expect(
+            await failure(
+              service.cancelApproval(b.id, {
+                type: "system",
+                id: "someone_else",
+              })
+            )
+          ).toMatchObject({ status: 403 })
+          expect(await service.cancelApproval(b.id, SYSTEM)).toMatchObject({
+            decision: "cancelled",
+          })
 
           const c = await make({ expires_in_s: 60 })
-          await sql(`update "action_approval" set "expires_at" = now() - interval '1 second' where "id" = ?`, [c.id])
+          await sql(
+            `update "action_approval" set "expires_at" = now() - interval '1 second' where "id" = ?`,
+            [c.id]
+          )
           expect((await service.getApproval(c.id)).decision).toBe("expired")
-          expect(await failure(service.decideApproval(c.id, { decision: "approved", reason_code: "within_policy" }, ADMIN))).toMatchObject({
+          expect(
+            await failure(
+              service.decideActionApproval(
+                c.id,
+                { decision: "approved", reason_code: "within_policy" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({
             code: "approval_expired",
           })
-          expect((await sql(`select "decision" from "action_approval" where "id" = ?`, [c.id]))[0].decision).toBe("expired")
+          expect(
+            (
+              await sql(
+                `select "decision" from "action_approval" where "id" = ?`,
+                [c.id]
+              )
+            )[0].decision
+          ).toBe("expired")
 
           const d = await make()
-          await sql(`update "action_approval" set "expires_at" = now() - interval '1 second' where "id" = ?`, [d.id])
+          await sql(
+            `update "action_approval" set "expires_at" = now() - interval '1 second' where "id" = ?`,
+            [d.id]
+          )
           expect(await service.expireApprovals()).toBe(1)
-          expect(await service.listApprovals({ decision: "expired" })).toHaveLength(2)
-          expect(await failure(make({ expires_in_s: 8 * 24 * 3600 }))).toMatchObject({ status: 400 })
-          expect(await failure(make({ action: "nope.x" }))).toMatchObject({ code: "unknown_action" })
-          expect(await failure(make({ amount_minor: 5 }))).toMatchObject({ code: "invalid_request" })
-          expect(await failure(make({ params: { f: 0.5 } }))).toMatchObject({ code: "invalid_params" })
+          expect(
+            await service.listApprovals({ decision: "expired" })
+          ).toHaveLength(2)
+          expect(
+            await failure(make({ expires_in_s: 8 * 24 * 3600 }))
+          ).toMatchObject({ status: 400 })
+          expect(await failure(make({ action: "nope.x" }))).toMatchObject({
+            code: "unknown_action",
+          })
+          expect(await failure(make({ amount_minor: 5 }))).toMatchObject({
+            code: "invalid_request",
+          })
+          expect(await failure(make({ params: { f: 0.5 } }))).toMatchObject({
+            code: "invalid_params",
+          })
         })
 
         it("isolates stores: another store's approval is 404 and cannot be decided", async () => {
           const a = await service.requestApproval(
-            { action: "return.authorise", effect_mode: "live", store_id: "store_a", resource: { type: "r", id: "1" }, params: {}, reason_code: "approval_required" },
+            {
+              action: "return.authorise",
+              effect_mode: "live",
+              store_id: "store_a",
+              resource: { type: "r", id: "1" },
+              params: {},
+              reason_code: "approval_required",
+            },
             SYSTEM
           )
-          expect(await failure(service.getApproval(a.id, { store_id: "store_b" }))).toMatchObject({ status: 404 })
           expect(
-            await failure(service.decideApproval(a.id, { decision: "approved", reason_code: "within_policy" }, ADMIN, { store_id: "store_b" }))
+            await failure(service.getApproval(a.id, { store_id: "store_b" }))
           ).toMatchObject({ status: 404 })
-          expect(await service.listApprovals({ store_id: "store_b" })).toHaveLength(0)
-          expect(await service.listApprovals({ store_id: "store_a" })).toHaveLength(1)
-          expect((await service.getApproval(a.id, { store_id: "store_a" })).decision).toBe("pending")
-          expect(await failure(service.getApproval("gapr_nope"))).toMatchObject({ status: 404 })
+          expect(
+            await failure(
+              service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "within_policy" },
+                ADMIN,
+                { store_id: "store_b" }
+              )
+            )
+          ).toMatchObject({ status: 404 })
+          expect(
+            await service.listApprovals({ store_id: "store_b" })
+          ).toHaveLength(0)
+          expect(
+            await service.listApprovals({ store_id: "store_a" })
+          ).toHaveLength(1)
+          expect(
+            (await service.getApproval(a.id, { store_id: "store_a" })).decision
+          ).toBe("pending")
+          expect(await failure(service.getApproval("gapr_nope"))).toMatchObject(
+            { status: 404 }
+          )
         })
       })
 
       describe("budgets", () => {
         it("holds the limit under 50 parallel reservations", async () => {
           await liveRefundSetup(1000)
-          const outcomes = await Promise.all(Array.from({ length: 50 }, (_, i) => service.authorize(refund(30, { resource: { type: "rr", id: `p${i}` } }))))
+          const outcomes = await Promise.all(
+            Array.from({ length: 50 }, (_, i) =>
+              service.authorize(
+                refund(30, { resource: { type: "rr", id: `p${i}` } })
+              )
+            )
+          )
           const allowed = outcomes.filter((o) => o.decision === "allow")
           expect(allowed).toHaveLength(33)
-          expect(outcomes.filter((o) => o.decision === "deny" && o.reasons[0] === "budget_exceeded")).toHaveLength(17)
-          const [budget] = await service.listBudgets({ category: "refund", mode: "real" })
+          expect(
+            outcomes.filter(
+              (o) => o.decision === "deny" && o.reasons[0] === "budget_exceeded"
+            )
+          ).toHaveLength(17)
+          const [budget] = await service.listBudgets({
+            category: "refund",
+            mode: "real",
+          })
           expect(budget.spent_minor).toBe(990)
           expect(budget.spent_minor).toBeLessThanOrEqual(budget.limit_minor!)
         })
@@ -411,36 +737,100 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         it("reserves store and global accounts together, and the tighter one decides", async () => {
           await liveRefundSetup(1000)
           await service.setBudgetLimit(
-            { category: "refund", store_id: "store_a", period: "month", period_start: "2026-01-01T00:00:00.000Z", currency: "eur", limit_minor: 100 },
+            {
+              category: "refund",
+              store_id: "store_a",
+              period: "month",
+              period_start: "2026-01-01T00:00:00.000Z",
+              currency: "eur",
+              limit_minor: 100,
+            },
             ADMIN
           )
           const ok = await service.authorize(refund(60))
           expect(ok.decision).toBe("allow")
-          const reservations = await service.listReservations({ store_id: "store_a" })
+          const reservations = await service.listReservations({
+            store_id: "store_a",
+          })
           expect(reservations).toHaveLength(2)
-          expect(await service.authorize(refund(60))).toMatchObject({ reasons: ["budget_exceeded"] })
+          expect(await service.authorize(refund(60))).toMatchObject({
+            reasons: ["budget_exceeded"],
+          })
           // store_b only sees the global account
-          expect((await service.authorize(refund(60, { store_id: "store_b" }))).decision).toBe("allow")
+          expect(
+            (await service.authorize(refund(60, { store_id: "store_b" })))
+              .decision
+          ).toBe("allow")
         })
 
         it("versions limits, admin only, and counts uncertain but not released", async () => {
           const b = await liveRefundSetup(100)
-          expect(await failure(service.setBudgetLimit({ category: "refund", period: "total", period_start: "2026-01-01T00:00:00.000Z", currency: "eur", limit_minor: 1 }, SYSTEM))).toMatchObject({ status: 403 })
+          expect(
+            await failure(
+              service.setBudgetLimit(
+                {
+                  category: "refund",
+                  period: "total",
+                  period_start: "2026-01-01T00:00:00.000Z",
+                  currency: "eur",
+                  limit_minor: 1,
+                },
+                SYSTEM
+              )
+            )
+          ).toMatchObject({ status: 403 })
           const r1 = refund(60)
           await service.authorize(r1)
-          await service.confirm({ idempotency_key: r1.idempotency_key }, { status: "uncertain" })
-          expect(await service.authorize(refund(60))).toMatchObject({ reasons: ["budget_exceeded"] })
-          const raised = await service.setBudgetLimit({ category: "refund", period: "total", period_start: "2026-01-01T00:00:00.000Z", currency: "eur", limit_minor: 200 }, ADMIN)
-          expect(raised).toMatchObject({ id: b.id, limit_minor: 200, limit_version: 2, spent_minor: 60 })
+          await service.confirm(
+            { idempotency_key: r1.idempotency_key },
+            { status: "uncertain" }
+          )
+          expect(await service.authorize(refund(60))).toMatchObject({
+            reasons: ["budget_exceeded"],
+          })
+          const raised = await service.setBudgetLimit(
+            {
+              category: "refund",
+              period: "total",
+              period_start: "2026-01-01T00:00:00.000Z",
+              currency: "eur",
+              limit_minor: 200,
+            },
+            ADMIN
+          )
+          expect(raised).toMatchObject({
+            id: b.id,
+            limit_minor: 200,
+            limit_version: 2,
+            spent_minor: 60,
+          })
           const r2 = refund(60)
           expect((await service.authorize(r2)).decision).toBe("allow")
-          await service.confirm({ idempotency_key: r2.idempotency_key }, { status: "failed" })
+          await service.confirm(
+            { idempotency_key: r2.idempotency_key },
+            { status: "failed" }
+          )
           expect((await service.getBudget(b.id)).spent_minor).toBe(60)
-          expect((await service.getBudget(b.id)).limits.map((l) => l.version)).toEqual([2, 1])
-          expect(await failure(service.getBudget(b.id, { store_id: "store_x" }))).toMatchObject({ status: 404 })
-          expect(await failure(
-            service.setBudgetLimit({ category: "refund", period: "total", period_start: "2026-01-01T00:00:00.000Z", currency: "eur", limit_minor: 1.5 } as never, ADMIN)
-          )).toMatchObject({ status: 400 })
+          expect(
+            (await service.getBudget(b.id)).limits.map((l) => l.version)
+          ).toEqual([2, 1])
+          expect(
+            await failure(service.getBudget(b.id, { store_id: "store_x" }))
+          ).toMatchObject({ status: 404 })
+          expect(
+            await failure(
+              service.setBudgetLimit(
+                {
+                  category: "refund",
+                  period: "total",
+                  period_start: "2026-01-01T00:00:00.000Z",
+                  currency: "eur",
+                  limit_minor: 1.5,
+                } as never,
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
         })
 
         it("maps confirm outcomes and reports overruns", async () => {
@@ -449,69 +839,217 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           await service.authorize(r)
           const ref = { idempotency_key: r.idempotency_key }
           await service.confirm(ref, { status: "succeeded" })
-          expect((await service.listReservations({ idempotency_key: r.idempotency_key }))[0].state).toBe("committed")
+          expect(
+            (
+              await service.listReservations({
+                idempotency_key: r.idempotency_key,
+              })
+            )[0].state
+          ).toBe("committed")
           await service.confirm(ref, { status: "succeeded" })
-          expect(await service.confirmDetailed(ref, { status: "succeeded", amount_minor: 120 })).toEqual({
-            budget_overrun: [{ account_id: expect.any(String), reservation_id: expect.any(String) }],
+          expect(
+            await service.confirmDetailed(ref, {
+              status: "succeeded",
+              amount_minor: 120,
+            })
+          ).toEqual({
+            budget_overrun: [
+              {
+                account_id: expect.any(String),
+                reservation_id: expect.any(String),
+              },
+            ],
           })
-          const [row] = await service.listReservations({ idempotency_key: r.idempotency_key })
+          const [row] = await service.listReservations({
+            idempotency_key: r.idempotency_key,
+          })
           expect(row).toMatchObject({ state: "confirmed", amount_minor: 120 })
-          expect(await failure(service.confirm(ref, { status: "failed" }))).toMatchObject({ code: "confirm_conflict", status: 409 })
-          expect(await failure(service.confirm({ idempotency_key: "nope" }, { status: "failed" }))).toMatchObject({ status: 404 })
-          expect(await failure(service.confirm({ idempotency_key: "" }, { status: "failed" }))).toMatchObject({ status: 400 })
-          expect(await failure(service.confirm(ref, { status: "done" } as never))).toMatchObject({ status: 400 })
+          expect(
+            await failure(service.confirm(ref, { status: "failed" }))
+          ).toMatchObject({ code: "confirm_conflict", status: 409 })
+          expect(
+            await failure(
+              service.confirm({ idempotency_key: "nope" }, { status: "failed" })
+            )
+          ).toMatchObject({ status: 404 })
+          expect(
+            await failure(
+              service.confirm({ idempotency_key: "" }, { status: "failed" })
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(service.confirm(ref, { status: "done" } as never))
+          ).toMatchObject({ status: 400 })
 
           const r2 = refund(10)
           env("production")
           // over the limit already: no room
-          expect(await service.authorize(r2)).toMatchObject({ reasons: ["budget_exceeded"] })
+          expect(await service.authorize(r2)).toMatchObject({
+            reasons: ["budget_exceeded"],
+          })
 
           // confirm of a non-financial allow changes nothing
           const p = req()
           await service.authorize(p)
-          expect(await service.confirmDetailed({ idempotency_key: p.idempotency_key }, { status: "failed" })).toEqual({ budget_overrun: [] })
+          expect(
+            await service.confirmDetailed(
+              { idempotency_key: p.idempotency_key },
+              { status: "failed" }
+            )
+          ).toEqual({ budget_overrun: [] })
         })
 
         it("lets an admin resolve an uncertain reservation", async () => {
           await liveRefundSetup(100)
           const r = refund(40)
           await service.authorize(r)
-          await service.confirm({ idempotency_key: r.idempotency_key }, { status: "uncertain" })
-          const [row] = await service.listReservations({ idempotency_key: r.idempotency_key })
-          expect(await failure(service.resolveReservation(row.id, { state: "released" }, SYSTEM))).toMatchObject({ status: 403 })
-          expect(await failure(service.resolveReservation(row.id, { state: "reserved" } as never, ADMIN))).toMatchObject({ status: 400 })
-          expect(await failure(service.resolveReservation(row.id, { state: "confirmed", amount_minor: -1 }, ADMIN))).toMatchObject({ status: 400 })
-          expect(await service.resolveReservation(row.id, { state: "confirmed", amount_minor: 35 }, ADMIN)).toMatchObject({ state: "confirmed", amount_minor: 35 })
-          expect(await failure(service.resolveReservation(row.id, { state: "released" }, ADMIN))).toMatchObject({ code: "reservation_not_open" })
-          expect(await failure(service.resolveReservation("gbre_nope", { state: "released" }, ADMIN))).toMatchObject({ status: 404 })
+          await service.confirm(
+            { idempotency_key: r.idempotency_key },
+            { status: "uncertain" }
+          )
+          const [row] = await service.listReservations({
+            idempotency_key: r.idempotency_key,
+          })
+          expect(
+            await failure(
+              service.resolveReservation(row.id, { state: "released" }, SYSTEM)
+            )
+          ).toMatchObject({ status: 403 })
+          expect(
+            await failure(
+              service.resolveReservation(
+                row.id,
+                { state: "reserved" } as never,
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(
+              service.resolveReservation(
+                row.id,
+                { state: "confirmed", amount_minor: -1 },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await service.resolveReservation(
+              row.id,
+              { state: "confirmed", amount_minor: 35 },
+              ADMIN
+            )
+          ).toMatchObject({ state: "confirmed", amount_minor: 35 })
+          expect(
+            await failure(
+              service.resolveReservation(row.id, { state: "released" }, ADMIN)
+            )
+          ).toMatchObject({ code: "reservation_not_open" })
+          expect(
+            await failure(
+              service.resolveReservation(
+                "gbre_nope",
+                { state: "released" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 404 })
         })
       })
 
       describe("autonomy", () => {
         it("needs an owner decision for level 3+ on outside effects, admin only", async () => {
-          expect(await failure(service.setAutonomy({ action: "price.apply", level: 3 }, ADMIN))).toMatchObject({ status: 400 })
-          expect(await failure(service.setAutonomy({ action: "price.apply", level: 1 }, SYSTEM))).toMatchObject({ status: 403 })
-          expect(await failure(service.setAutonomy({ action: "price.apply", level: 1 }, AGENT))).toMatchObject({ status: 403 })
-          expect(await failure(service.setAutonomy({ action: "nope.x", level: 1 }, ADMIN))).toMatchObject({ status: 400 })
-          expect(await failure(service.setAutonomy({ action: "price.propose", level: 4, max_amount_minor: 5 }, ADMIN))).toMatchObject({ status: 400 })
-          expect(await failure(service.setAutonomy({ action: "price.propose", level: 4, currency: "eur" }, ADMIN))).toMatchObject({ status: 400 })
-          expect(await failure(service.setAutonomy({ action: "price.propose", level: 6 }, ADMIN))).toMatchObject({ status: 400 })
-          expect(await service.setAutonomy({ action: "price.propose", level: 3 }, ADMIN)).toMatchObject({ level: 3, decision_ref: null })
+          expect(
+            await failure(
+              service.setAutonomy({ action: "price.apply", level: 3 }, ADMIN)
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(
+              service.setAutonomy({ action: "price.apply", level: 1 }, SYSTEM)
+            )
+          ).toMatchObject({ status: 403 })
+          expect(
+            await failure(
+              service.setAutonomy({ action: "price.apply", level: 1 }, AGENT)
+            )
+          ).toMatchObject({ status: 403 })
+          expect(
+            await failure(
+              service.setAutonomy({ action: "nope.x", level: 1 }, ADMIN)
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(
+              service.setAutonomy(
+                { action: "price.propose", level: 4, max_amount_minor: 5 },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(
+              service.setAutonomy(
+                { action: "price.propose", level: 4, currency: "eur" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await failure(
+              service.setAutonomy({ action: "price.propose", level: 6 }, ADMIN)
+            )
+          ).toMatchObject({ status: 400 })
+          expect(
+            await service.setAutonomy(
+              { action: "price.propose", level: 3 },
+              ADMIN
+            )
+          ).toMatchObject({ level: 3, decision_ref: null })
         })
 
         it("lets the latest setting per scope win, and the most specific scope apply", async () => {
-          await service.setAutonomy({ action: "price.propose", level: 2 }, ADMIN)
-          expect(await service.authorize(req())).toMatchObject({ reasons: ["recommend_only"] })
-          await service.setAutonomy({ action: "price.propose", level: 4 }, ADMIN)
+          await service.setAutonomy(
+            { action: "price.propose", level: 2 },
+            ADMIN
+          )
+          expect(await service.authorize(req())).toMatchObject({
+            reasons: ["recommend_only"],
+          })
+          await service.setAutonomy(
+            { action: "price.propose", level: 4 },
+            ADMIN
+          )
           expect((await service.authorize(req())).decision).toBe("allow")
-          await service.setAutonomy({ action: "price.propose", store_id: "store_a", level: 0 }, ADMIN)
-          expect(await service.authorize(req())).toMatchObject({ reasons: ["disabled"] })
-          expect((await service.authorize(req({ store_id: "store_b" }))).decision).toBe("allow")
-          const current = await service.listAutonomy({ action: "price.propose" })
-          expect(current.map((s) => [s.store_id, s.level])).toEqual(expect.arrayContaining([[null, 4], ["store_a", 0]]))
+          await service.setAutonomy(
+            { action: "price.propose", store_id: "store_a", level: 0 },
+            ADMIN
+          )
+          expect(await service.authorize(req())).toMatchObject({
+            reasons: ["disabled"],
+          })
+          expect(
+            (await service.authorize(req({ store_id: "store_b" }))).decision
+          ).toBe("allow")
+          const current = await service.listAutonomy({
+            action: "price.propose",
+          })
+          expect(current.map((s) => [s.store_id, s.level])).toEqual(
+            expect.arrayContaining([
+              [null, 4],
+              ["store_a", 0],
+            ])
+          )
           expect(current).toHaveLength(2)
-          expect(await service.listAutonomy({ action: "price.propose", history: true })).toHaveLength(3)
-          expect(await service.listAutonomy({ store_id: "store_a" })).toHaveLength(1)
+          expect(
+            await service.listAutonomy({
+              action: "price.propose",
+              history: true,
+            })
+          ).toHaveLength(3)
+          expect(
+            await service.listAutonomy({ store_id: "store_a" })
+          ).toHaveLength(1)
           expect(await service.listAutonomy({ store_id: null })).toHaveLength(1)
         })
       })
@@ -519,30 +1057,66 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
       describe("pauses", () => {
         it("lets any actor pause, only an admin lift, and blocks the next authorize at once", async () => {
           expect((await service.authorize(req())).decision).toBe("allow")
-          await service.setPause({ scope: "global", reason: "incident" }, SYSTEM)
-          expect(await service.authorize(req())).toMatchObject({ reasons: ["paused"] })
+          await service.setPause(
+            { scope: "global", reason: "incident" },
+            SYSTEM
+          )
+          expect(await service.authorize(req())).toMatchObject({
+            reasons: ["paused"],
+          })
           expect(await service.isPaused({ action: "price.propose" })).toBe(true)
-          expect(await failure(service.liftPause({ scope: "global", reason: "resolved" }, SYSTEM))).toMatchObject({ status: 403 })
-          expect(await failure(service.liftPause({ scope: "global", reason: "resolved" }, AGENT))).toMatchObject({ status: 403 })
-          await service.liftPause({ scope: "global", reason: "resolved" }, ADMIN)
-          expect(await service.isPaused({ action: "price.propose" })).toBe(false)
-          const { current, history } = await service.listPauses({ history: true })
+          expect(
+            await failure(
+              service.liftPause({ scope: "global", reason: "resolved" }, SYSTEM)
+            )
+          ).toMatchObject({ status: 403 })
+          expect(
+            await failure(
+              service.liftPause({ scope: "global", reason: "resolved" }, AGENT)
+            )
+          ).toMatchObject({ status: 403 })
+          await service.liftPause(
+            { scope: "global", reason: "resolved" },
+            ADMIN
+          )
+          expect(await service.isPaused({ action: "price.propose" })).toBe(
+            false
+          )
+          const { current, history } = await service.listPauses({
+            history: true,
+          })
           expect(current).toHaveLength(1)
           expect(current[0]).toMatchObject({ active: false, set_by: ADMIN.id })
           expect(history!.map((h) => h.active)).toEqual([false, true])
-          expect((await service.listPauses({ active_only: true })).current).toHaveLength(0)
+          expect(
+            (await service.listPauses({ active_only: true })).current
+          ).toHaveLength(0)
         })
 
         it("sees a pause written elsewhere within the cache window (at most 5 s)", async () => {
-          expect(await service.isPaused({ action: "price.propose", store_id: "store_a" })).toBe(false)
+          expect(
+            await service.isPaused({
+              action: "price.propose",
+              store_id: "store_a",
+            })
+          ).toBe(false)
           await sql(
             `insert into "pause_switch_event" ("id", "scope_key", "scope", "target", "active", "reason", "set_by_type", "set_by", "set_at")
              values ('gpse_ext', '["store","store_a"]', 'store', 'store_a', true, 'incident', 'admin', 'u', now())`
           )
           await new Promise((r) => setTimeout(r, 1100))
-          expect(await service.isPaused({ action: "price.propose", store_id: "store_a" })).toBe(true)
-          expect(await service.authorize(req())).toMatchObject({ reasons: ["paused"] })
-          expect((await service.authorize(req({ store_id: "store_b" }))).decision).toBe("allow")
+          expect(
+            await service.isPaused({
+              action: "price.propose",
+              store_id: "store_a",
+            })
+          ).toBe(true)
+          expect(await service.authorize(req())).toMatchObject({
+            reasons: ["paused"],
+          })
+          expect(
+            (await service.authorize(req({ store_id: "store_b" }))).decision
+          ).toBe("allow")
         })
 
         it("validates targets and maps supplier pauses", async () => {
@@ -553,14 +1127,41 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
             { scope: "global", target: "x", reason: "x" },
             { scope: "global", reason: "Free text!" },
           ]) {
-            expect(await failure(service.setPause(bad as never, ADMIN))).toMatchObject({ status: 400 })
+            expect(
+              await failure(service.setPause(bad as never, ADMIN))
+            ).toMatchObject({ status: 400 })
           }
-          expect(await failure(service.setPause({ scope: "global", reason: "x" }, { type: "robot", id: "x" } as never))).toMatchObject({ status: 400 })
-          await service.setPause({ scope: "supplier_orders", target: "sup_2", reason: "supplier_down" }, AGENT)
+          expect(
+            await failure(
+              service.setPause({ scope: "global", reason: "x" }, {
+                type: "robot",
+                id: "x",
+              } as never)
+            )
+          ).toMatchObject({ status: 400 })
+          await service.setPause(
+            {
+              scope: "supplier_orders",
+              target: "sup_2",
+              reason: "supplier_down",
+            },
+            AGENT
+          )
           expect((await service.authorize(simOrder(1))).decision).toBe("allow")
-          expect(await service.authorize(simOrder(1, { supplier_id: "sup_2" }))).toMatchObject({ reasons: ["paused"] })
-          await service.setPause({ scope: "action_category", target: "restricted", reason: "incident" }, ADMIN)
-          expect(await service.authorize(simOrder(1))).toMatchObject({ reasons: ["paused"] })
+          expect(
+            await service.authorize(simOrder(1, { supplier_id: "sup_2" }))
+          ).toMatchObject({ reasons: ["paused"] })
+          await service.setPause(
+            {
+              scope: "action_category",
+              target: "restricted",
+              reason: "incident",
+            },
+            ADMIN
+          )
+          expect(await service.authorize(simOrder(1))).toMatchObject({
+            reasons: ["paused"],
+          })
           expect(await service.isPaused({ action: "nope" })).toBe(true)
           expect(await service.isPaused(null as never)).toBe(true)
         })
@@ -569,19 +1170,41 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
       describe("dry run", () => {
         it("evaluates without writing anything", async () => {
           env("production")
-          await service.setAutonomy({ action: "supplier_order.cancel", level: 3, decision_ref: "D-053" }, ADMIN)
-          const before = await sql(`select count(*)::int as n from "action_approval"`)
-          const out = await service.evaluateDryRun(req({ action: "supplier_order.cancel" }))
+          await service.setAutonomy(
+            {
+              action: "supplier_order.cancel",
+              level: 3,
+              decision_ref: "D-053",
+            },
+            ADMIN
+          )
+          const before = await sql(
+            `select count(*)::int as n from "action_approval"`
+          )
+          const out = await service.evaluateDryRun(
+            req({ action: "supplier_order.cancel" })
+          )
           expect(out).toMatchObject({ decision: "require_approval", level: 3 })
-          expect(await sql(`select count(*)::int as n from "action_approval"`)).toEqual(before)
+          expect(
+            await sql(`select count(*)::int as n from "action_approval"`)
+          ).toEqual(before)
           env("development")
           expect(await service.evaluateDryRun(simOrder(5))).toMatchObject({
             decision: "allow",
-            budget: { category: "supplier_purchase", mode: "simulation", amount_minor: 5 },
+            budget: {
+              category: "supplier_purchase",
+              mode: "simulation",
+              amount_minor: 5,
+            },
           })
           expect(await service.listReservations()).toHaveLength(0)
-          expect(await service.evaluateDryRun(null as never)).toMatchObject({ decision: "deny", reasons: ["invalid_request"] })
-          expect(await service.evaluateDryRun(req({ action: "nope.x" }))).toMatchObject({ decision: "deny" })
+          expect(await service.evaluateDryRun(null as never)).toMatchObject({
+            decision: "deny",
+            reasons: ["invalid_request"],
+          })
+          expect(
+            await service.evaluateDryRun(req({ action: "nope.x" }))
+          ).toMatchObject({ decision: "deny" })
         })
       })
     })

@@ -92,11 +92,16 @@ export function pauseKeysFor(q: PauseQuery): ActivePause[] {
 }
 
 /** True when an active pause matches; an unknown action counts as paused. */
-export function isPausedBy(pauses: readonly ActivePause[], q: PauseQuery): boolean {
+export function isPausedBy(
+  pauses: readonly ActivePause[],
+  q: PauseQuery
+): boolean {
   if (!lookupAction(q.action)) return true
   const keys = pauseKeysFor(q)
   return pauses.some((p) =>
-    keys.some((k) => k.scope === p.scope && (k.target ?? null) === (p.target ?? null))
+    keys.some(
+      (k) => k.scope === p.scope && (k.target ?? null) === (p.target ?? null)
+    )
   )
 }
 
@@ -115,7 +120,13 @@ export type AutonomySettingView = {
   set_at: Date
 }
 
-const WEIGHT = { agent_id: 16, store_id: 8, supplier_id: 4, market: 2, risk: 1 } as const
+const WEIGHT = {
+  agent_id: 16,
+  store_id: 8,
+  supplier_id: 4,
+  market: 2,
+  risk: 1,
+} as const
 
 /**
  * The most specific matching setting (6.5: latest per scope already chosen by
@@ -125,7 +136,10 @@ const WEIGHT = { agent_id: 16, store_id: 8, supplier_id: 4, market: 2, risk: 1 }
  */
 export function effectiveSetting(
   settings: readonly AutonomySettingView[],
-  req: Pick<AuthorizeRequest, "action" | "actor" | "store_id" | "market" | "supplier_id" | "risk">
+  req: Pick<
+    AuthorizeRequest,
+    "action" | "actor" | "store_id" | "market" | "supplier_id" | "risk"
+  >
 ): AutonomySettingView | null {
   const agentId = req.actor.type === "agent" ? req.actor.id : null
   const value = {
@@ -169,7 +183,13 @@ export type ApprovalView = {
   effect_mode: "live" | "simulation"
   store_id: string | null
   params_hash: string
-  decision: "pending" | "approved" | "rejected" | "revision_requested" | "cancelled" | "expired"
+  decision:
+    | "pending"
+    | "approved"
+    | "rejected"
+    | "revision_requested"
+    | "cancelled"
+    | "expired"
   expires_at: Date
   consumed_at: Date | null
   consumed_by_key: string | null
@@ -182,28 +202,39 @@ export type ApprovalCheck =
 /** Is this approval usable for exactly this request now (6.3)? */
 export function checkApproval(
   approval: ApprovalView | null,
-  req: { action: string; store_id: string | null; effect_mode: string; idempotency_key: string },
+  req: {
+    action: string
+    store_id: string | null
+    effect_mode: string
+    idempotency_key: string
+  },
   params_hash: string,
   now: Date
 ): ApprovalCheck {
   if (!approval) return { ok: false, reason: "approval_not_found" }
-  if (approval.action !== req.action) return { ok: false, reason: "approval_params_mismatch" }
+  if (approval.action !== req.action)
+    return { ok: false, reason: "approval_params_mismatch" }
   if ((approval.store_id ?? null) !== (req.store_id ?? null)) {
     return { ok: false, reason: "approval_params_mismatch" }
   }
   if (approval.effect_mode !== req.effect_mode) {
     return { ok: false, reason: "approval_params_mismatch" }
   }
-  if (approval.params_hash !== params_hash) return { ok: false, reason: "approval_params_mismatch" }
+  if (approval.params_hash !== params_hash)
+    return { ok: false, reason: "approval_params_mismatch" }
   if (approval.consumed_at || approval.consumed_by_key) {
     return approval.consumed_by_key === req.idempotency_key
       ? { ok: true, already_consumed_by_this_key: true }
       : { ok: false, reason: "approval_consumed" }
   }
-  if (approval.decision === "expired" || approval.expires_at.getTime() <= now.getTime()) {
+  if (
+    approval.decision === "expired" ||
+    approval.expires_at.getTime() <= now.getTime()
+  ) {
     return { ok: false, reason: "approval_expired" }
   }
-  if (approval.decision !== "approved") return { ok: false, reason: `approval_${approval.decision}` }
+  if (approval.decision !== "approved")
+    return { ok: false, reason: `approval_${approval.decision}` }
   return { ok: true, already_consumed_by_this_key: false }
 }
 
@@ -231,7 +262,12 @@ export type BudgetNeed = {
 }
 
 export type Evaluation =
-  | { decision: "deny"; reasons: string[]; level: AutonomyLevel | null; setting_id: string | null }
+  | {
+      decision: "deny"
+      reasons: string[]
+      level: AutonomyLevel | null
+      setting_id: string | null
+    }
   | {
       decision: "require_approval"
       reasons: string[]
@@ -259,14 +295,27 @@ function malformed(r: AuthorizeRequest): boolean {
   if (typeof a.id !== "string" || !a.id) return true
   if (r.effect_mode !== "live" && r.effect_mode !== "simulation") return true
   if (typeof r.idempotency_key !== "string" || !r.idempotency_key) return true
-  if (!r.resource || typeof r.resource.type !== "string" || typeof r.resource.id !== "string") {
+  if (
+    !r.resource ||
+    typeof r.resource.type !== "string" ||
+    typeof r.resource.id !== "string"
+  ) {
     return true
   }
   if (r.amount_minor !== undefined && r.amount_minor !== null) {
     if (!Number.isSafeInteger(r.amount_minor) || r.amount_minor < 0) return true
   }
-  if (r.currency !== undefined && r.currency !== null && !CURRENCY.test(r.currency)) return true
-  if (r.risk !== undefined && r.risk !== null && !["low", "medium", "high"].includes(r.risk)) {
+  if (
+    r.currency !== undefined &&
+    r.currency !== null &&
+    !CURRENCY.test(r.currency)
+  )
+    return true
+  if (
+    r.risk !== undefined &&
+    r.risk !== null &&
+    !["low", "medium", "high"].includes(r.risk)
+  ) {
     return true
   }
   return false
@@ -319,10 +368,16 @@ export function evaluate(input: EvaluationInput): Evaluation {
   const settingId = setting?.id ?? null
   let level: AutonomyLevel
   if (r.effect_mode === "simulation") {
-    if (input.environment === "production") return deny(["simulation_in_production"], null, settingId)
-    level = setting ? setting.level : (entry.simulation_level ?? entry.default_level)
+    if (input.environment === "production")
+      return deny(["simulation_in_production"], null, settingId)
+    level = setting
+      ? setting.level
+      : (entry.simulation_level ?? entry.default_level)
   } else {
-    if (hasOutsideEffect(entry) && (input.environment !== "production" || !setting?.decision_ref)) {
+    if (
+      hasOutsideEffect(entry) &&
+      (input.environment !== "production" || !setting?.decision_ref)
+    ) {
       return deny(["live_not_enabled"], null, settingId)
     }
     level = setting ? setting.level : entry.default_level
@@ -333,7 +388,8 @@ export function evaluate(input: EvaluationInput): Evaluation {
   if (entry.effect === "financial" && !(hasAmount && hasCurrency)) {
     return deny(["amount_required"], level, settingId)
   }
-  if (hasAmount !== hasCurrency) return deny(["invalid_request"], level, settingId)
+  if (hasAmount !== hasCurrency)
+    return deny(["invalid_request"], level, settingId)
   // 7
   if (level === 0) return deny(["disabled"], level, settingId)
   if (level === 1) return deny(["observe_only"], level, settingId)
@@ -351,14 +407,23 @@ export function evaluate(input: EvaluationInput): Evaluation {
       reasons.push("above_autonomy_limit")
     }
   }
-  let approval: { id: string; already_consumed_by_this_key: boolean } | null = null
+  let approval: { id: string; already_consumed_by_this_key: boolean } | null =
+    null
   if (needsApproval) {
     if (!r.approval_id) {
-      return { decision: "require_approval", reasons, level, setting_id: settingId }
+      return {
+        decision: "require_approval",
+        reasons,
+        level,
+        setting_id: settingId,
+      }
     }
     const check = checkApproval(input.approval, r, input.params_hash, input.now)
     if (!check.ok) return deny([check.reason], level, settingId)
-    approval = { id: r.approval_id, already_consumed_by_this_key: check.already_consumed_by_this_key }
+    approval = {
+      id: r.approval_id,
+      already_consumed_by_this_key: check.already_consumed_by_this_key,
+    }
   }
   // 8 (performed by the service)
   const budget: BudgetNeed | null =

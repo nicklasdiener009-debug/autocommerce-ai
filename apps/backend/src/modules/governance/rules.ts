@@ -24,14 +24,20 @@ export const MARKET = /^[a-z]{2}(-[a-z]{2})?$/
 export const APPROVAL_DEFAULT_TTL_S = 24 * 3600
 export const APPROVAL_MAX_TTL_S = 7 * 24 * 3600
 
-const bad = (code: string, message: string) => new GovernanceError(code, 400, message)
+const bad = (code: string, message: string) =>
+  new GovernanceError(code, 400, message)
 
 export const forbidden = (message = "this needs a signed-in admin user") =>
   new GovernanceError("forbidden", 403, message)
 
 export function requireActor(actor: unknown): GovernanceActor {
   const a = actor as GovernanceActor | null
-  if (!a || !["admin", "system", "agent"].includes(a.type) || typeof a.id !== "string" || !ID.test(a.id)) {
+  if (
+    !a ||
+    !["admin", "system", "agent"].includes(a.type) ||
+    typeof a.id !== "string" ||
+    !ID.test(a.id)
+  ) {
     throw bad("invalid_actor", "actor must be {type: admin|system|agent, id}")
   }
   return { type: a.type, id: a.id }
@@ -58,19 +64,39 @@ export const approvalRequestInput = z.strictObject({
   params: z.record(z.string(), z.unknown()),
   reason_code: z.string().regex(CODE),
   evidence: z.record(z.string(), z.unknown()).default({}),
-  expires_in_s: z.number().int().min(60).max(APPROVAL_MAX_TTL_S).default(APPROVAL_DEFAULT_TTL_S),
+  expires_in_s: z
+    .number()
+    .int()
+    .min(60)
+    .max(APPROVAL_MAX_TTL_S)
+    .default(APPROVAL_DEFAULT_TTL_S),
 })
 export type ApprovalRequestInput = z.input<typeof approvalRequestInput>
 
 export const DECIDE_REASONS = {
   approved: ["evidence_reviewed", "within_policy"],
-  rejected: ["evidence_reviewed", "outside_policy", "insufficient_evidence", "risk_too_high"],
-  revision_requested: ["insufficient_evidence", "parameters_wrong", "requires_follow_up"],
+  rejected: [
+    "evidence_reviewed",
+    "outside_policy",
+    "insufficient_evidence",
+    "risk_too_high",
+  ],
+  revision_requested: [
+    "insufficient_evidence",
+    "parameters_wrong",
+    "requires_follow_up",
+  ],
 } as const
 
 export const decideInput = z.discriminatedUnion("decision", [
-  z.strictObject({ decision: z.literal("approved"), reason_code: z.enum(DECIDE_REASONS.approved) }),
-  z.strictObject({ decision: z.literal("rejected"), reason_code: z.enum(DECIDE_REASONS.rejected) }),
+  z.strictObject({
+    decision: z.literal("approved"),
+    reason_code: z.enum(DECIDE_REASONS.approved),
+  }),
+  z.strictObject({
+    decision: z.literal("rejected"),
+    reason_code: z.enum(DECIDE_REASONS.rejected),
+  }),
   z.strictObject({
     decision: z.literal("revision_requested"),
     reason_code: z.enum(DECIDE_REASONS.revision_requested),
@@ -91,8 +117,17 @@ export const budgetLimitInput = z
   })
   .superRefine((v, ctx) => {
     // D-014: the AI budget is 0; raising it is an owner decision.
-    if (v.category === "ai" && v.mode !== "simulation" && v.limit_minor > 0 && !v.decision_ref) {
-      ctx.addIssue({ code: "custom", path: ["decision_ref"], message: "an ai limit above 0 needs an owner decision_ref" })
+    if (
+      v.category === "ai" &&
+      v.mode !== "simulation" &&
+      v.limit_minor > 0 &&
+      !v.decision_ref
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decision_ref"],
+        message: "an ai limit above 0 needs an owner decision_ref",
+      })
     }
   })
 export type BudgetLimitInput = z.input<typeof budgetLimitInput>
@@ -113,21 +148,34 @@ export const autonomyInput = z
   .superRefine((v, ctx) => {
     const entry = lookupAction(v.action)
     if (!entry) {
-      ctx.addIssue({ code: "custom", path: ["action"], message: "unknown action" })
+      ctx.addIssue({
+        code: "custom",
+        path: ["action"],
+        message: "unknown action",
+      })
       return
     }
     if (v.level >= 3 && hasOutsideEffect(entry) && !v.decision_ref) {
       ctx.addIssue({
         code: "custom",
         path: ["decision_ref"],
-        message: "level 3 or higher for an external or financial action needs an owner decision_ref",
+        message:
+          "level 3 or higher for an external or financial action needs an owner decision_ref",
       })
     }
     if ((v.max_amount_minor ?? null) !== null && !v.currency) {
-      ctx.addIssue({ code: "custom", path: ["currency"], message: "max_amount_minor needs a currency" })
+      ctx.addIssue({
+        code: "custom",
+        path: ["currency"],
+        message: "max_amount_minor needs a currency",
+      })
     }
     if ((v.max_amount_minor ?? null) === null && v.currency) {
-      ctx.addIssue({ code: "custom", path: ["currency"], message: "currency only goes with max_amount_minor" })
+      ctx.addIssue({
+        code: "custom",
+        path: ["currency"],
+        message: "currency only goes with max_amount_minor",
+      })
     }
   })
 export type AutonomyInput = z.input<typeof autonomyInput>
@@ -140,7 +188,8 @@ export const pauseInput = z
   })
   .superRefine((v, ctx) => {
     const t = v.target ?? null
-    const issue = (message: string) => ctx.addIssue({ code: "custom", path: ["target"], message })
+    const issue = (message: string) =>
+      ctx.addIssue({ code: "custom", path: ["target"], message })
     switch (v.scope) {
       case "store":
       case "agent":
@@ -163,7 +212,10 @@ export function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value ?? {})
   if (r.success) return r.data
   const issue = r.error.issues[0]
-  throw bad("invalid_request", `${issue.path.join(".") || "input"}: ${issue.message}`.slice(0, 300))
+  throw bad(
+    "invalid_request",
+    `${issue.path.join(".") || "input"}: ${issue.message}`.slice(0, 300)
+  )
 }
 
 export function autonomyScopeKey(v: {
@@ -184,7 +236,10 @@ export function autonomyScopeKey(v: {
   ])
 }
 
-export function pauseScopeKey(scope: PauseScopeKind, target: string | null | undefined): string {
+export function pauseScopeKey(
+  scope: PauseScopeKind,
+  target: string | null | undefined
+): string {
   return canonicalJson([scope, target ?? null])
 }
 
@@ -206,8 +261,12 @@ export function accountKey(v: {
   ])
 }
 
-export type ReservationState = "reserved" | "committed" | "confirmed" | "released" | "uncertain"
-export type Outcome = { status: "succeeded" | "failed" | "uncertain"; amount_minor?: number }
+export type ReservationState =
+  "reserved" | "committed" | "confirmed" | "released" | "uncertain"
+export type Outcome = {
+  status: "succeeded" | "failed" | "uncertain"
+  amount_minor?: number
+}
 
 /**
  * confirm's mapping (6.1): succeeded with amount → confirmed at that amount;
@@ -235,7 +294,11 @@ export function nextReservation(
       target = { state: "uncertain", amount_minor: current.amount_minor }
       break
   }
-  if (target.state === current.state && target.amount_minor === current.amount_minor) return "noop"
+  if (
+    target.state === current.state &&
+    target.amount_minor === current.amount_minor
+  )
+    return "noop"
   if (current.state === "reserved") return target
   if (current.state === "committed") {
     if (target.state === "committed") return "noop"
@@ -250,7 +313,11 @@ export const outcomeInput = z.strictObject({
 })
 
 /** Start of the spending window of an account at `now` (UTC). */
-export function windowStart(period: "day" | "month" | "total", periodStart: Date, now: Date): Date {
+export function windowStart(
+  period: "day" | "month" | "total",
+  periodStart: Date,
+  now: Date
+): Date {
   if (period === "total") return periodStart
   const start =
     period === "day"
@@ -260,6 +327,12 @@ export function windowStart(period: "day" | "month" | "total", periodStart: Date
 }
 
 /** Effective approval decision: a pending approval past its expiry reads as expired. */
-export function effectiveDecision<D extends string>(decision: D, expires_at: Date, now: Date): D | "expired" {
-  return decision === "pending" && expires_at.getTime() <= now.getTime() ? "expired" : decision
+export function effectiveDecision<D extends string>(
+  decision: D,
+  expires_at: Date,
+  now: Date
+): D | "expired" {
+  return decision === "pending" && expires_at.getTime() <= now.getTime()
+    ? "expired"
+    : decision
 }
