@@ -160,5 +160,10 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 8.1)
       resolve: "./src/modules/commerce-analytics",
     },
+    {
+      // Supplier orders, submissions, shipments and tracking
+      // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
+      resolve: "./src/modules/supplier-order",
+    },
   ],
 })
