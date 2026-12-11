@@ -1,6 +1,6 @@
 import { evaluate } from "../run"
 import { buildInputs, imageUrls } from "../inputs"
-import type { RawPrice, RawValidation } from "../ports"
+import type { RawPrice, RawPromotion, RawValidation } from "../ports"
 import {
   attested,
   fakeImageChecker,
@@ -93,6 +93,7 @@ describe("buildInputs", () => {
           "a list whose group rule is not counted",
           list({ rules_count: 0, rules: [group] }),
         ],
+        ["a list for groups", list({ rules_count: 1, rules: [group] })],
         ["an unreadable list", { price_list_id: "plist_1" }],
         ["a tier within the line limit", { min_quantity: 10 }],
         ["a price up to a quantity", { max_quantity: 1 }],
@@ -106,7 +107,6 @@ describe("buildInputs", () => {
       it.each<[string, Partial<RawPrice>]>([
         ["a draft list", list({ status: "draft" })],
         ["an ended list", list({ ends_at: "2026-12-11T11:59:59.000Z" })],
-        ["a list for groups", list({ rules_count: 1, rules: [group] })],
         ["a tier above the line limit", { min_quantity: 11 }],
         ["another currency", { currency_code: "usd", ...list() }],
         ["a region that is no market", ruled("region_id", "reg_fr")],
@@ -163,6 +163,75 @@ describe("buildInputs", () => {
         "1000",
         true,
       ])
+    })
+  })
+
+  describe("automatic promotions", () => {
+    const promo = (p: Partial<RawPromotion> = {}): RawPromotion => ({
+      id: "promo_1",
+      status: "active",
+      target_type: "items",
+      campaign_ends_at: null,
+      target_rules: [],
+      ...p,
+    })
+    const ids = (p: Partial<RawPromotion>) =>
+      build({ promotions: [promo(p)] }).automatic_promotion_ids
+    const productId = validRaw().link.product_id!
+    const onProducts = (values: string[], operator = "in") => ({
+      target_rules: [{ attribute: "items.product.id", operator, values }],
+    })
+
+    it.each<[string, Partial<RawPromotion>]>([
+      ["an active item promotion", {}],
+      ["an order promotion", { target_type: "order" }],
+      ["an unreadable target", { target_type: null }],
+      ["a campaign that ends later", { campaign_ends_at: "2099-01-01" }],
+      ["a promotion for this product", onProducts([productId, "prod_x"])],
+      [
+        "a rule on something else",
+        {
+          target_rules: [
+            {
+              attribute: "items.product.categories.id",
+              operator: "in",
+              values: ["pcat_x"],
+            },
+          ],
+        },
+      ],
+      ["a product rule with another operator", onProducts(["prod_x"], "ne")],
+    ])("%s could apply", (_, p) => {
+      expect(ids(p)).toEqual(["promo_1"])
+    })
+
+    it.each<[string, Partial<RawPromotion>]>([
+      ["a draft", { status: "draft" }],
+      ["an inactive promotion", { status: "inactive" }],
+      ["an ended campaign", { campaign_ends_at: "2000-01-01" }],
+      ["a shipping promotion", { target_type: "shipping_methods" }],
+      ["a promotion for other products", onProducts(["prod_x"])],
+      ["one for another single product", onProducts(["prod_x"], "eq")],
+    ])("%s does not", (_, p) => {
+      expect(ids(p)).toEqual([])
+    })
+
+    it("blocks readiness and changes the price hash", () => {
+      const without = build()
+      const withPromo = build({ promotions: [promo()] })
+      expect(withPromo.price_hash).not.toBe(without.price_hash)
+      const result = evaluate(withPromo)
+      expect(result.status).toBe("blocked")
+      expect(
+        result.results.find((r) => r.check_id === "commercial.no_promotion")!
+          .status
+      ).toBe("blocked")
+    })
+
+    it("does not change the price hash for a promotion that cannot apply", () => {
+      expect(
+        build({ promotions: [promo({ status: "draft" })] }).price_hash
+      ).toBe(build().price_hash)
     })
   })
 

@@ -42,11 +42,12 @@ const withSupplier = (
 }
 
 describe("evaluateCommercial", () => {
-  it("returns the two results in order", () => {
+  it("returns the three results in order", () => {
     const r = evaluateCommercial(validInputs())
     expect(r.map((x) => x.check_id)).toEqual([
       "commercial.no_pending_alert",
       "commercial.margin",
+      "commercial.no_promotion",
     ])
     expect(r.every((x) => x.stage === 6 && x.mandatory)).toBe(true)
   })
@@ -64,6 +65,25 @@ describe("evaluateCommercial", () => {
       )[0]
       expect(r.status).toBe("blocked")
       expect(r.details).toEqual({ pending_cost_alert_ids: ["a", "b"] })
+    })
+  })
+
+  describe("commercial.no_promotion", () => {
+    it("passes without an automatic promotion", () => {
+      const r = evaluateCommercial(validInputs())[2]
+      expect(r.status).toBe("passed")
+      expect(r.details).toEqual({ automatic_promotion_ids: [] })
+    })
+
+    it("blocks and lists the promotion IDs; the margin itself is unchanged", () => {
+      const r = evaluateCommercial(
+        validInputs({ automatic_promotion_ids: ["promo_b", "promo_a"] })
+      )
+      expect(r[2].status).toBe("blocked")
+      expect(r[2].details).toEqual({
+        automatic_promotion_ids: ["promo_a", "promo_b"],
+      })
+      expect(r[1].status).toBe(evaluateCommercial(validInputs())[1].status)
     })
   })
 

@@ -174,6 +174,7 @@ export function inputHash(i: ValidationInputs): string {
     supplier: { ...i.supplier, runs: supplierRecentRuns(i).status },
     open_match_ids: unordered(i.open_match_ids),
     pending_cost_alert_ids: unordered(i.pending_cost_alert_ids),
+    automatic_promotion_ids: unordered(i.automatic_promotion_ids),
     category_ids: unordered(i.category_ids),
     storefront_image_hosts: unordered(i.storefront_image_hosts),
     supplier_variants: unordered(

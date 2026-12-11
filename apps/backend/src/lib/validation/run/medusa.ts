@@ -23,6 +23,7 @@ import { LOCALES } from "../types"
 import type {
   RawPrice,
   RawProduct,
+  RawPromotion,
   RawShippingOption,
   RawValidation,
   ValidationDeps,
@@ -231,6 +232,35 @@ export function containerValidationSource(
     return out
   }
 
+  /** Automatic promotions, which Medusa applies to a cart unasked. */
+  async function automaticPromotions(): Promise<RawPromotion[]> {
+    const rows = await r(Modules.PROMOTION).listPromotions(
+      { is_automatic: true },
+      {
+        relations: [
+          "campaign",
+          "application_method",
+          "application_method.target_rules",
+          "application_method.target_rules.values",
+        ],
+        take: null,
+      }
+    )
+    return rows.map((p: any) => ({
+      id: p.id,
+      status: p.status ?? null,
+      target_type: p.application_method?.target_type ?? null,
+      campaign_ends_at: p.campaign?.ends_at ?? null,
+      target_rules: (p.application_method?.target_rules ?? []).map(
+        (t: any) => ({
+          attribute: t.attribute,
+          operator: t.operator,
+          values: (t.values ?? []).map((v: any) => String(v.value)),
+        })
+      ),
+    }))
+  }
+
   /**
    * Fulfilment sets a storefront cart can use, found as Medusa does: sales
    * channel, its stock locations, their sets. Products are sold through the
@@ -337,6 +367,7 @@ export function containerValidationSource(
         score,
         open_match_ids,
         pending_cost_alert_ids,
+        promotions,
         translations,
         regions,
         price_preferences,
@@ -351,6 +382,7 @@ export function containerValidationSource(
           link.supplier_id,
           variants.map((v) => v.external_variant_id)
         ),
+        automaticPromotions(),
         product
           ? r(Modules.TRANSLATION).listTranslations(
               {
@@ -386,6 +418,7 @@ export function containerValidationSource(
         score,
         open_match_ids,
         pending_cost_alert_ids,
+        promotions,
         product,
         translations: translations.map((t: any) => ({
           reference_id: t.reference_id,

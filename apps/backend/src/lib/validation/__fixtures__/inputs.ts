@@ -76,6 +76,7 @@ export function validInputs(
       },
     ],
     pending_cost_alert_ids: [],
+    automatic_promotion_ids: [],
     catalogue_hash: HASH,
     price_hash: "b".repeat(64),
     category_ids: ["pcat_1"],

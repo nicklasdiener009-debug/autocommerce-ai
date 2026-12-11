@@ -287,17 +287,21 @@ describe("removing evidence", () => {
 
 describe("readiness", () => {
   const manual = (status: CheckStatus): CheckResult[] =>
-    (["commercial.no_pending_alert", "commercial.margin"] as const).map(
-      (id) => ({
-        check_id: id,
-        stage: 6,
-        mandatory: true,
-        status,
-        evidence: "estimated",
-        details: {},
-        message: "hand-made",
-      })
-    )
+    (
+      [
+        "commercial.no_pending_alert",
+        "commercial.margin",
+        "commercial.no_promotion",
+      ] as const
+    ).map((id) => ({
+      check_id: id,
+      stage: 6,
+      mandatory: true,
+      status,
+      evidence: "estimated",
+      details: {},
+      message: "hand-made",
+    }))
 
   it("is never a pass when a mandatory check is not passed", () => {
     const commercialArb = fc.constantFrom<CheckStatus>(

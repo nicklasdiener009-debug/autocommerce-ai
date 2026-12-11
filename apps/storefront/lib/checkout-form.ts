@@ -15,6 +15,9 @@ export const checkoutFields = [
 ] as const
 export type CheckoutField = (typeof checkoutFields)[number]
 
+/** Hidden field: the total the page showed, in cents. */
+export const SHOWN_TOTAL_FIELD = "shown_total_cents"
+
 export const optionalFields: readonly CheckoutField[] = ["address_2"]
 
 export type CheckoutValues = Record<CheckoutField, string>
@@ -102,6 +105,7 @@ const KNOWN_CODES: readonly CheckoutErrorCode[] = [
   "item_unavailable",
   "no_shipping_method",
   "payment_pending",
+  "price_changed",
   "rate_limited",
 ]
 

@@ -40,6 +40,7 @@ export const CHECKS = {
   "market.category": { stage: 5, mandatory: true },
   "commercial.no_pending_alert": { stage: 6, mandatory: true },
   "commercial.margin": { stage: 6, mandatory: true },
+  "commercial.no_promotion": { stage: 6, mandatory: true },
   "inventory.managed": { stage: 7, mandatory: true },
   "inventory.available": { stage: 7, mandatory: true },
   "inventory.all_variants": { stage: 7, mandatory: false },

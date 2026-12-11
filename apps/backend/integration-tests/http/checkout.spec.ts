@@ -757,6 +757,211 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe("checkout start refuses an outdated line price", () => {
+      type Price = { amount: number; min_quantity?: number }
+
+      /** An ordinary price edit, as the admin does it (replaces all prices). */
+      async function setPrices(sku: string, prices: Price[]) {
+        const { updateProductVariantsWorkflow } =
+          await import("@medusajs/medusa/core-flows")
+        await updateProductVariantsWorkflow(container).run({
+          input: {
+            product_variants: [
+              {
+                id: await variantId(sku),
+                prices: prices.map((p) => ({ currency_code: "eur", ...p })),
+              },
+            ],
+          },
+        })
+      }
+
+      async function cartLines(cartId: string) {
+        const { items } = (await get(`/store/carts/${cartId}`)).data.cart
+        return Object.fromEntries(
+          items.map((i: any) => [i.variant_sku, i.unit_price])
+        )
+      }
+
+      const sessionCreates = () =>
+        stripe.calls.filter((c) => c.path === "/v1/checkout/sessions")
+
+      it("409 price_changed, no Stripe session; the repriced cart then starts", async () => {
+        const cartId = await readyCart()
+        await setPrices("DEMO-MUG-STD", [{ amount: 14.95 }])
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 12.95 })
+
+        const refused = await start(cartId)
+        expect(refused.status).toBe(409)
+        expect(Object.keys(refused.data).sort()).toEqual(["code", "message"])
+        expect(refused.data.code).toBe("price_changed")
+        expect(refused.data.message).not.toMatch(/\d/)
+        expect(sessionCreates()).toHaveLength(0)
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 14.95 })
+
+        expect((await start(cartId)).status).toBe(200)
+        const ps = await currentSession(cartId)
+        expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
+          2990
+        )
+      })
+
+      it("expires the open Checkout Session at the old price", async () => {
+        const cartId = await readyCart()
+        expect((await start(cartId)).status).toBe(200)
+        const oldCs = (await currentSession(cartId)).data.checkout_session_id
+        await setPrices("DEMO-MUG-STD", [{ amount: 9.95 }])
+
+        expect((await start(cartId)).data.code).toBe("price_changed")
+        expect(stripe.mustGet(oldCs).status).toBe("expired")
+        expect(await currentSession(cartId)).toBeUndefined()
+        expect(sessionCreates()).toHaveLength(1)
+
+        expect((await start(cartId)).status).toBe(200)
+        const ps = await currentSession(cartId)
+        expect(ps.data.checkout_session_id).not.toBe(oldCs)
+        expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
+          1990
+        )
+      })
+
+      it("expires it too when two changes keep the total the same", async () => {
+        const cartId = await readyCart("DEMO-MUG-STD", 1)
+        await post(`/store/carts/${cartId}/line-items`, {
+          variant_id: await variantId("DEMO-CAP-STD"),
+          quantity: 1,
+        })
+        expect((await start(cartId)).status).toBe(200)
+        const oldCs = (await currentSession(cartId)).data.checkout_session_id
+        await setPrices("DEMO-MUG-STD", [{ amount: 13.95 }])
+        await setPrices("DEMO-CAP-STD", [{ amount: 16 }])
+
+        expect((await start(cartId)).data.code).toBe("price_changed")
+        expect(stripe.mustGet(oldCs).status).toBe("expired")
+        expect(await cartLines(cartId)).toEqual({
+          "DEMO-MUG-STD": 13.95,
+          "DEMO-CAP-STD": 16,
+        })
+        expect((await start(cartId)).status).toBe(200)
+      })
+
+      it("a paid session stays: 409 payment_pending, cart not repriced", async () => {
+        const cartId = await readyCart()
+        await start(cartId)
+        const ps = await currentSession(cartId)
+        stripe.markPaid(ps.data.checkout_session_id)
+        await setPrices("DEMO-MUG-STD", [{ amount: 14.95 }])
+
+        const res = await start(cartId)
+        expect(res.status).toBe(409)
+        expect(res.data.code).toBe("payment_pending")
+        expect((await currentSession(cartId)).id).toBe(ps.id)
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 12.95 })
+      })
+
+      it("accepts a quantity tier price", async () => {
+        await setPrices("DEMO-MUG-STD", [
+          { amount: 12.95 },
+          { amount: 11.95, min_quantity: 2 },
+        ])
+        const cartId = await readyCart("DEMO-MUG-STD", 2)
+        // Pins the precondition: the line really has the tier price.
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 11.95 })
+        expect((await start(cartId)).status).toBe(200)
+      })
+
+      it("accepts the price of the customer's group", async () => {
+        const customers = container.resolve(Modules.CUSTOMER)
+        // The guest customer Medusa finds by email when the cart gets it.
+        const customer = await customers.createCustomers({ email: TEST_EMAIL })
+        const group = await customers.createCustomerGroups({ name: "Test" })
+        await customers.addCustomerToGroup({
+          customer_id: customer.id,
+          customer_group_id: group.id,
+        })
+        const { createPriceListsWorkflow } =
+          await import("@medusajs/medusa/core-flows")
+        await createPriceListsWorkflow(container).run({
+          input: {
+            price_lists_data: [
+              {
+                title: "Group price",
+                description: "Test",
+                status: "active",
+                type: "override",
+                rules: { "customer.groups.id": [group.id] },
+                prices: [
+                  {
+                    variant_id: await variantId("DEMO-MUG-STD"),
+                    currency_code: "eur",
+                    amount: 10,
+                  },
+                ],
+              },
+            ],
+          } as never,
+        })
+        const cartId = await readyCart()
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 10 })
+        expect((await start(cartId)).status).toBe(200)
+      })
+
+      async function changeLine(cartId: string, data: object) {
+        const { items } = (await get(`/store/carts/${cartId}`)).data.cart
+        await container
+          .resolve(Modules.CART)
+          .updateLineItems(items[0].id, data as never)
+      }
+
+      it("refuses a custom-price line as item_unavailable", async () => {
+        const cartId = await readyCart()
+        await changeLine(cartId, { unit_price: 1, is_custom_price: true })
+        const res = await start(cartId)
+        expect(res.status).toBe(400)
+        expect(res.data.code).toBe("item_unavailable")
+        expect(sessionCreates()).toHaveLength(0)
+      })
+
+      it("refuses an outdated VAT basis once, then starts", async () => {
+        const cartId = await readyCart()
+        await changeLine(cartId, { is_tax_inclusive: false })
+        expect((await start(cartId)).data.code).toBe("price_changed")
+        expect((await start(cartId)).status).toBe(200)
+        const ps = await currentSession(cartId)
+        expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
+          2590
+        )
+      })
+
+      it("accepts a price list price that only this sales channel has", async () => {
+        const { createPriceListsWorkflow } =
+          await import("@medusajs/medusa/core-flows")
+        await createPriceListsWorkflow(container).run({
+          input: {
+            price_lists_data: [
+              {
+                title: "Store price",
+                description: "Test",
+                status: "active",
+                type: "override",
+                rules: { sales_channel_id: [seed.sales_channel_id] },
+                prices: [
+                  {
+                    variant_id: await variantId("DEMO-MUG-STD"),
+                    currency_code: "eur",
+                    amount: 25,
+                  },
+                ],
+              },
+            ],
+          } as never,
+        })
+        const cartId = await readyCart()
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 25 })
+        expect((await start(cartId)).status).toBe(200)
+      })
+    })
+
     async function startedCart() {
       const cartId = await readyCart()
       const res = await start(cartId)
