@@ -22,7 +22,9 @@ import type {
   RecordShipmentInput,
   RecordShipmentStatusInput,
   SubmissionOutcome,
+  SupplierOrderRow,
 } from "../../modules/supplier-order/service"
+import { DEFAULT_RECONCILE_SETTLE_MS } from "../../modules/supplier-order/service"
 import {
   resolveOrderFacts,
   resolveRoutingOffers,
@@ -209,6 +211,45 @@ async function send(
 }
 
 /**
+ * When the supplier's cost and stock data behind this order was observed:
+ * the oldest `stock_observed_at` of the current offers that match the
+ * order's items (same supplier and supplier variant reference). Governance
+ * denies a submission on data older than the catalogue's max_data_age_s.
+ * An item without a matching offer or observation time gives `undefined`,
+ * which governance treats as stale (fail closed).
+ */
+export async function offerDataObservedAt(
+  container: Container,
+  order: {
+    supplier_id: string
+    items: { variant_id: string; supplier_variant_ref: string }[]
+  }
+): Promise<string | undefined> {
+  if (!order.items?.length) return undefined
+  const offers = await resolveRoutingOffers(container).offersFor([
+    ...new Set(order.items.map((i) => i.variant_id)),
+  ])
+  let oldest: number | undefined
+  for (const item of order.items) {
+    const times = offers
+      .filter(
+        (o) =>
+          o.supplier_id === order.supplier_id &&
+          o.variant_id === item.variant_id &&
+          o.supplier_variant_ref === item.supplier_variant_ref &&
+          typeof o.stock_observed_at === "string"
+      )
+      .map((o) => Date.parse(o.stock_observed_at as string))
+      .filter((t) => !Number.isNaN(t))
+    if (times.length === 0) return undefined
+    // Several matching offers: the freshest one is what the supplier shows now.
+    const t = Math.max(...times)
+    oldest = oldest === undefined ? t : Math.min(oldest, t)
+  }
+  return oldest === undefined ? undefined : new Date(oldest).toISOString()
+}
+
+/**
  * One submission attempt (contract 4.4), in this order: payment
  * precondition → connector → claim (fixes the attempt number) → governance
  * authorize with key so:<id>:attempt:<n> → on deny/require-approval close
@@ -260,11 +301,13 @@ export async function submitSupplierOrder(
   const governance = resolveGovernance(container)
   let authorization: Authorization
   try {
+    const data_observed_at = await offerDataObservedAt(container, order)
     authorization = await governance.authorize({
       actor: input.actor,
       action: "supplier_order.submit",
       store_id: input.store_id,
-      market: order.destination_country,
+      // Governance markets are lowercase ISO codes ("nl", "de").
+      market: order.destination_country.toLowerCase(),
       supplier_id: order.supplier_id,
       resource: { type: "supplier_order", id: order.id },
       effect_mode: connector.kind === "simulation" ? "simulation" : "live",
@@ -280,6 +323,7 @@ export async function submitSupplierOrder(
       risk: "high",
       approval_id: input.approval_id,
       idempotency_key: submission.governance_key,
+      data_observed_at,
     })
   } catch {
     authorization = {
@@ -337,29 +381,22 @@ export async function submitSupplierOrder(
     claim.order.idempotency_key,
     timeout_ms
   )
-  const recorded = await service.recordSubmissionOutcome({
-    submission_id: submission.id,
-    store_id: input.store_id,
-    outcome,
-  })
-  await settle(container, recorded)
-  // Confirm what was recorded, not the raw connector answer: an ack in the
-  // wrong currency is recorded as uncertain, and an answer that arrived after
-  // the lease expired is not applied at all.
-  const status = recorded.order.status
-  await governance
-    .confirm(
-      ref,
-      status === "accepted" && recorded.applied
-        ? {
-            status: "succeeded",
-            amount_minor: recorded.order.confirmed_cost_minor ?? undefined,
-          }
-        : status === "submission_uncertain" || !recorded.applied
-          ? { status: "uncertain" }
-          : { status: "failed" }
-    )
-    .catch(() => undefined)
+  let recorded:
+    Awaited<ReturnType<typeof service.recordSubmissionOutcome>> | undefined
+  try {
+    recorded = await service.recordSubmissionOutcome({
+      submission_id: submission.id,
+      store_id: input.store_id,
+      outcome,
+    })
+    await settle(container, recorded)
+  } finally {
+    // Something was sent, so governance always hears back. Confirm what was
+    // recorded, not the raw connector answer: an ack in the wrong currency is
+    // recorded as uncertain, an answer after the lease expired is not
+    // applied, and a failed record leaves the attempt uncertain.
+    await governance.confirm(ref, confirmation(recorded)).catch(() => undefined)
+  }
   return {
     supplier_order: recorded.order,
     outcome: outcome.kind,
@@ -367,19 +404,50 @@ export async function submitSupplierOrder(
   }
 }
 
+/** The governance confirmation for a recorded send outcome (undefined: recording failed). */
+export function confirmation(
+  recorded: { applied: boolean; order: SupplierOrderRow } | undefined
+):
+  | { status: "succeeded"; amount_minor?: number }
+  | { status: "uncertain" }
+  | { status: "failed" } {
+  if (!recorded || !recorded.applied) return { status: "uncertain" }
+  const { status, confirmed_cost_minor } = recorded.order
+  if (status === "accepted")
+    return {
+      status: "succeeded",
+      amount_minor: confirmed_cost_minor ?? undefined,
+    }
+  if (status === "submission_uncertain") return { status: "uncertain" }
+  return { status: "failed" }
+}
+
+/** Contract 4.4 settle window for an "absent" reconciliation (env SUPPLIER_RECONCILE_SETTLE_MS). */
+export function reconcileSettleMs(env: NodeJS.ProcessEnv = process.env) {
+  const raw = env.SUPPLIER_RECONCILE_SETTLE_MS
+  const n = raw === undefined || raw === "" ? NaN : Number(raw)
+  return Number.isSafeInteger(n) && n >= 0 ? n : DEFAULT_RECONCILE_SETTLE_MS
+}
+
 // ----- reconcile -----------------------------------------------------------------------
 
 /**
  * Resolves an uncertain supplier order by asking the connector (contract
- * 4.4). Expired attempts are swept first, so a crashed worker's order can
- * be reconciled in the same call.
+ * 4.4). Expired attempts of this order are swept first under its lock, so
+ * a crashed worker's order can be reconciled in the same call.
  */
 export async function reconcileSupplierOrder(
   container: Container,
   input: { supplier_order_id: string; store_id: string; actor: Actor }
 ) {
   const service = supplierOrders(container)
-  await settle(container, await service.sweepExpiredSubmissions({ limit: 50 }))
+  await settle(
+    container,
+    await service.sweepSupplierOrder({
+      supplier_order_id: input.supplier_order_id,
+      store_id: input.store_id,
+    })
+  )
   const order = await service.getSupplierOrder(
     input.supplier_order_id,
     input.store_id
@@ -424,6 +492,7 @@ export async function reconcileSupplierOrder(
     store_id: input.store_id,
     actor: input.actor,
     result,
+    settle_ms: reconcileSettleMs(),
   })
   await settle(container, r)
   if (r.governance) {
