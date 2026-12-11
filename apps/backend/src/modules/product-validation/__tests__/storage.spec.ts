@@ -1,3 +1,4 @@
+import type { Context } from "@medusajs/framework/types"
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { CHECKS, type CheckId } from "../../../lib/validation/checks"
 import type { CheckResult } from "../../../lib/validation/types"
@@ -22,7 +23,6 @@ const result = (check_id: CheckId, over: Partial<CheckResult> = {}) =>
     ...over,
   }) as CheckResult
 
-/** Every check of the catalogue, in catalogue order; a passing run needs all. */
 /** A complete ValidationDependencies; a passing run must store all of it. */
 const deps = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   rule_version: "validation-v1",
@@ -38,6 +38,7 @@ const deps = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...over,
 })
 
+/** Every check of the catalogue, in catalogue order; a passing run needs all. */
 const full = (over: Partial<Record<CheckId, Partial<CheckResult>>> = {}) =>
   (Object.keys(CHECKS) as CheckId[]).map((id) =>
     // Stage 9 passes only on an admin attestation, which is `assumed`.
@@ -77,13 +78,16 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
     ValidationCostInput,
   ],
   testSuite: ({ service, MikroOrmWrapper }) => {
-    const start = (link_id = "link_1") =>
-      service.startRun({
-        link_id,
-        product_id: "prod_1",
-        store_id: "store_1",
-        rule_version: "validation-v1",
-      })
+    const startInput = (link_id = "link_1") => ({
+      link_id,
+      product_id: "prod_1",
+      store_id: "store_1",
+      rule_version: "validation-v1",
+    })
+    const start = (link_id?: string) => service.startRun(startInput(link_id))
+    /** Starts a run of link_1 inside the caller's transaction. */
+    const startIn = (context: Context) =>
+      service.startRun(startInput(), context)
     const sql = (q: string, params: unknown[] = []) =>
       MikroOrmWrapper.forkManager().execute(q, params)
 
@@ -342,19 +346,97 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           await service.finishRun(a.id, finishInput(full()))
         })
 
+        // `held` runs in an open transaction that has done its writes and still
+        // holds the link lock. `rival` starts meanwhile; the transaction commits
+        // only once the rival waits for a lock or has (wrongly) finished.
+        const race = async <H, R>(
+          held: (context: Context) => Promise<H>,
+          rival: () => Promise<R>
+        ) => {
+          let rivalDone = false
+          let outcome!: Promise<PromiseSettledResult<R>>
+          const first = await MikroOrmWrapper.forkManager().transactional(
+            async (em) => {
+              const value = await held({ transactionManager: em } as Context)
+              outcome = Promise.allSettled([rival()]).then(([o]) => {
+                rivalDone = true
+                return o
+              })
+              const deadline = Date.now() + 10_000
+              while (!rivalDone) {
+                const waiting = await sql(
+                  `select 1 from pg_locks where locktype = 'advisory' and not granted
+                     and database = (select oid from pg_database where datname = current_database())`
+                )
+                if (waiting.length) break
+                if (Date.now() > deadline)
+                  throw new Error("the rival neither waited nor finished")
+                await new Promise((r) => setTimeout(r, 10))
+              }
+              return value
+            }
+          )
+          return { first, rival: await outcome }
+        }
+
         it("lets only the latest of concurrent finishes win", async () => {
           const a = await start()
-          const b = await start()
-          const outcomes = await Promise.allSettled([
-            service.finishRun(a.id, finishInput(full())),
-            service.finishRun(b.id, finishInput(full(), "failed")),
-          ])
-          expect(outcomes[0].status).toBe("rejected")
-          expect((outcomes[0] as PromiseRejectedResult).reason).toMatchObject({
-            code: "run_superseded",
+          const { first: b, rival } = await race(
+            async (context) => {
+              const later = await startIn(context)
+              return service.finishRun(
+                later.id,
+                finishInput(full(), "failed"),
+                context
+              )
+            },
+            () => service.finishRun(a.id, finishInput(full()))
+          )
+          expect(rival).toMatchObject({
+            status: "rejected",
+            reason: { code: "run_superseded", status: 409 },
           })
-          expect(outcomes[1].status).toBe("fulfilled")
+          expect(await service.getRun(a.id)).toMatchObject({
+            status: "pending",
+            results: [],
+          })
           expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+        })
+
+        it("makes a finish wait for a start in progress, which supersedes it", async () => {
+          const a = await start()
+          const { first: b, rival } = await race(startIn, () =>
+            service.finishRun(a.id, finishInput(full()))
+          )
+          expect(rival).toMatchObject({
+            status: "rejected",
+            reason: { code: "run_superseded", status: 409 },
+          })
+          expect(await service.getRun(a.id)).toMatchObject({
+            status: "pending",
+            results: [],
+          })
+          expect(await service.getRun(b.id)).toMatchObject({
+            status: "pending",
+          })
+          expect(await service.latestFinishedRun("link_1")).toBeNull()
+        })
+
+        it("makes a start wait for a finish in progress", async () => {
+          const a = await start()
+          const { first: done, rival } = await race(
+            (context) => service.finishRun(a.id, finishInput(full()), context),
+            async () => {
+              const run = await start()
+              // Read at once: the finish must be committed by now.
+              return { run, latest: await service.latestFinishedRun("link_1") }
+            }
+          )
+          expect(done.status).toBe("passed")
+          expect(rival).toMatchObject({
+            status: "fulfilled",
+            value: { run: { status: "pending" }, latest: { id: a.id } },
+          })
         })
 
         it("gives concurrent starts distinct, rising started_at values", async () => {
@@ -413,6 +495,23 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           const got = await service.getRun(run.id)
           expect(got).toMatchObject({ status: "pending", finished_at: null })
           expect(got.results).toHaveLength(0)
+        })
+
+        it("refuses a passing run of another rule version and writes nothing", async () => {
+          const run = await start()
+          const other = (status: string) =>
+            ({
+              ...(finishInput(full(), status) as object),
+              dependencies: deps({ rule_version: "validation-v2" }),
+            }) as never
+          for (const status of ["passed", "passed_with_warnings"])
+            expect(
+              await failure(service.finishRun(run.id, other(status)))
+            ).toMatchObject({ code: "invalid_dependencies", status: 400 })
+          const got = await service.getRun(run.id)
+          expect(got).toMatchObject({ status: "pending", finished_at: null })
+          expect(got.results).toHaveLength(0)
+          await service.finishRun(run.id, other("failed"))
         })
       })
 
@@ -539,7 +638,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           ...over,
         })
 
-        it("returns the newest attestation per kind", async () => {
+        it("returns the newest attestation per kind and catalogue hash", async () => {
           await service.addAttestation(att())
           await service.addAttestation(att({ decision: "rejected" }))
           await service.addAttestation(att({ kind: "legal" }))
@@ -551,21 +650,48 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           ])
         })
 
+        it("never lets a decision on another catalogue hash hide one", async () => {
+          const on = async (hash: string) =>
+            (await service.latestAttestations("link_1"))
+              .filter((a) => a.catalogue_hash === hash)
+              .map((a) => a.decision)
+          // A later confirmation of the old text H1 keeps the H2 rejection.
+          await service.addAttestation(
+            att({ decision: "rejected", catalogue_hash: "H2" })
+          )
+          await service.addAttestation(att({ catalogue_hash: "H1" }))
+          expect(await service.latestAttestations("link_1")).toHaveLength(2)
+          expect(await on("H2")).toEqual(["rejected"])
+          expect(await on("H1")).toEqual(["confirmed"])
+          // A newer decision on the same hash still replaces the older one.
+          await service.addAttestation(att({ catalogue_hash: "H2" }))
+          expect(await on("H2")).toEqual(["confirmed"])
+        })
+
+        it("returns the rejection again when the text goes back", async () => {
+          await service.addAttestation(
+            att({ decision: "rejected", catalogue_hash: "H1" })
+          )
+          await service.addAttestation(att({ catalogue_hash: "H2" }))
+          const latest = await service.latestAttestations("link_1")
+          expect(latest.map((a) => [a.catalogue_hash, a.decision])).toEqual([
+            ["H1", "rejected"],
+            ["H2", "confirmed"],
+          ])
+        })
+
         it("keeps the latest row distinct even in a tight loop", async () => {
           let last: { id: string; decided_at: Date } | undefined
           for (let i = 0; i < 5; i++) {
-            const row = await service.addAttestation(
-              att({ catalogue_hash: `cat-${i}` })
-            )
+            const row = await service.addAttestation(att())
             if (last)
               expect(row.decided_at.getTime()).toBeGreaterThan(
                 last.decided_at.getTime()
               )
             last = row
           }
-          expect((await service.latestAttestations("link_1"))[0].id).toBe(
-            last!.id
-          )
+          const latest = await service.latestAttestations("link_1")
+          expect(latest.map((a) => a.id)).toEqual([last!.id])
         })
 
         it("breaks a timestamp tie by id", async () => {
