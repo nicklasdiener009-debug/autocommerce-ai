@@ -44,6 +44,7 @@ const toProfile = (r: Record<string, any>): StoreProfileView => ({
   storefront_url: r.storefront_url,
   publication_enabled: Boolean(r.publication_enabled),
   restart_required: Boolean(r.restart_required),
+  measurement_cart_counts_enabled: Boolean(r.measurement_cart_counts_enabled),
   created_at: new Date(r.created_at).toISOString(),
 })
 
@@ -210,6 +211,34 @@ class StoreLaunchModuleService extends MedusaService({
     )
   }
 
+  /**
+   * The measurement switch (product-lifecycle.md 8.1, D-033 item 2): counting
+   * carts and checkout starts in this store. Off by default; only a signed-in
+   * admin user changes it, like the publication switch.
+   */
+  @InjectManager()
+  async setMeasurementCartCountsEnabled(
+    store_id: string,
+    enabled: boolean,
+    auth_context: AuthContextLike,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<StoreProfileView> {
+    if (auth_context?.actor_type !== "user" || !isId(auth_context.actor_id))
+      throw new StoreLaunchError(
+        "measurement_switch_forbidden",
+        403,
+        "only a signed-in admin user can change the measurement switch"
+      )
+    if (typeof enabled !== "boolean")
+      throw invalidRequest("enabled must be a boolean")
+    return this.updateFlag(
+      sharedContext.manager as unknown as Sql,
+      store_id,
+      "measurement_cart_counts_enabled",
+      enabled
+    )
+  }
+
   /** Clears `restart_required` (wave 3 decides how both processes confirm). */
   @InjectManager()
   async markRestarted(
@@ -241,7 +270,10 @@ class StoreLaunchModuleService extends MedusaService({
   private async updateFlag(
     sql: Sql,
     store_id: string,
-    column: "publication_enabled" | "restart_required",
+    column:
+      | "publication_enabled"
+      | "restart_required"
+      | "measurement_cart_counts_enabled",
     value: boolean
   ): Promise<StoreProfileView> {
     if (!isId(store_id)) throw storeNotFound()

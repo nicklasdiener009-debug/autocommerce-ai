@@ -22,6 +22,8 @@ export type StoreProfile = {
   storefront_url: string
   publication_enabled: boolean
   restart_required: boolean
+  /** PROMPT-008 section 8.1 per-store switch (D-033); default false. */
+  measurement_cart_counts_enabled: boolean
   created_at: string
 }
 

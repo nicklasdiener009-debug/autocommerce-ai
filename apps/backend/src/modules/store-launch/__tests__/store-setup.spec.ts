@@ -507,6 +507,34 @@ medusaIntegrationTestRunner({
         const restarted = await setup.markRestarted(store.id)
         expect(restarted.restart_required).toBe(false)
       })
+
+      it("only a signed-in admin user changes the measurement switch", async () => {
+        const { store } = await setup.createStore({ name: "Store M", ...NL })
+        expect(store.measurement_cart_counts_enabled).toBe(false)
+        for (const auth of [
+          { actor_type: "api-key", actor_id: "apk_test" },
+          { actor_type: "user" },
+          null,
+        ])
+          await expectError(
+            setup.setMeasurementCartCountsEnabled(store.id, true, auth as any),
+            "measurement_switch_forbidden",
+            403
+          )
+        const on = await setup.setMeasurementCartCountsEnabled(
+          store.id,
+          true,
+          USER
+        )
+        expect(on.measurement_cart_counts_enabled).toBe(true)
+        expect(on.publication_enabled).toBe(false)
+        const off = await setup.setMeasurementCartCountsEnabled(
+          store.id,
+          false,
+          USER
+        )
+        expect(off.measurement_cart_counts_enabled).toBe(false)
+      })
     })
 
     describe("module service", () => {

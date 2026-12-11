@@ -18,6 +18,9 @@ const StoreProfile = model.define("store_profile", {
   storefront_url: model.text(),
   publication_enabled: model.boolean().default(false),
   restart_required: model.boolean().default(true),
+  // PROMPT-008 contract 8.1 (D-033 item 2): counting carts and checkout
+  // starts in this store; off by default, only a signed-in admin turns it on.
+  measurement_cart_counts_enabled: model.boolean().default(false),
 })
 
 export default StoreProfile
