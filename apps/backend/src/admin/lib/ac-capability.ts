@@ -23,12 +23,14 @@ export type Wave2Area = {
   source: "worker_branch" | "guess"
   /** How the store scope is sent: wave 2 rule (contract 12) is the query. */
   storeScope: "query" | "none"
+  /** The route rejects unknown query keys, so the probe sends no `limit`. */
+  noPaging?: boolean
 }
 
 export const WAVE2_AREAS: readonly Wave2Area[] = [
   { key: "post-purchase", probe: "/admin/ac/post-purchase/refunds", source: "worker_branch", storeScope: "query" },
-  // GUESS: AG-009-04 (head 8008d8b) has no admin read route; adjust when one exists.
-  { key: "order-ops", probe: "/admin/ac/order-ops/orders", source: "guess", storeScope: "query" },
+  // AG-009-04c (head 76d8b45): GET /admin/ac/order-ops/status?store_id, strict query (no limit).
+  { key: "order-ops", probe: "/admin/ac/order-ops/status", source: "worker_branch", storeScope: "query", noPaging: true },
   { key: "pricing", probe: "/admin/ac/pricing/proposals", source: "worker_branch", storeScope: "query" },
   { key: "marketing", probe: "/admin/ac/marketing/campaigns", source: "worker_branch", storeScope: "query" },
   // AG-014-01 (head 86a6f77): GET /admin/ac/stores?status&limit&offset, no store scope.
@@ -45,7 +47,7 @@ export function probeRequest(area: Wave2Area, storeId?: string): AcRequest {
     method: "GET",
     path: area.probe,
     query: {
-      limit: 20,
+      ...(area.noPaging ? {} : { limit: 20 }),
       ...(area.storeScope === "query" && storeId ? { store_id: storeId } : {}),
     },
   }

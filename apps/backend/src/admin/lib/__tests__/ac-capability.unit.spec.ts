@@ -30,6 +30,11 @@ describe("capability check", () => {
     expect(probeRequest(wave2Area("stores")!, "sc_1").query).toEqual({ limit: 20 })
   })
 
+  it("order-ops probes the real status route with only store_id", () => {
+    expect(probeRequest(wave2Area("order-ops")!, "sc_1")).toEqual({ method: "GET", path: "/admin/ac/order-ops/status", query: { store_id: "sc_1" } })
+    expect(wave2Area("order-ops")?.source).toBe("worker_branch")
+  })
+
   it("before merge: HTML 404 gives unavailable", async () => {
     const r = await checkCapability(probeRequest(wave2Area("order-ops")!, "sc_1"), { fetch: fetchWith(404, "Cannot GET", "text/html"), base: "", now })
     expect(r).toEqual({ capability: "unavailable", status: 404, code: "http_404", checked_at: "2026-12-11T12:00:00.000Z" })
