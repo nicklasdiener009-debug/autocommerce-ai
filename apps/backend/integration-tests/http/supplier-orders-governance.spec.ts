@@ -26,7 +26,8 @@ import {
  * Supplier order submit against the REAL governance module (AG-011-01), no
  * fake governance port: the simulated submit must pass the catalogue's
  * max_data_age_s with the offer observation time, use a lowercase market,
- * and end in allow within the simulation budget. Order facts, routing offers
+ * and end in allow within the simulation budget (seeded by the governance
+ * migration: supplier_purchase, simulation, EUR 10 000 total). Order facts, routing offers
  * and the connector are synthetic (simulation, no network, no payment).
  *
  * The governance module is a separate package of the same wave; this spec
@@ -150,36 +151,44 @@ suite("supplier order submit with the real governance module", () => {
         expect(typeof g.setBudgetLimit).toBe("function")
       })
 
-      it("fresh offer data: no stale_data; without a budget → budget_missing, with one → allow", async () => {
-        const first = await created("order_gov_1")
-        const denied = await post(`/${first.id}/submit`, { store_id: STORE })
-        expect(denied.status).toBe(403)
-        expect(denied.data.code).toBe("governance_denied")
-        expect(denied.data.reasons).not.toContain("stale_data")
-        expect(denied.data.reasons).not.toContain("invalid_request")
-        expect(denied.data.reasons).toEqual(["budget_missing"])
-        expect(connector.orderCount()).toBe(0)
+      it("fresh offer data: allow within the seeded simulation budget, one send, confirmed", async () => {
+        const so = await created("order_gov_1")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE })
+        expect([r.status, r.data.code, r.data.reasons]).toEqual([
+          200,
+          undefined,
+          undefined,
+        ])
+        expect(r.data).toMatchObject({
+          outcome: "accepted",
+          supplier_order: { status: "accepted" },
+        })
+        expect(connector.sendCount(so.idempotency_key)).toBe(1)
+        const trace = await api.get(
+          `${BASE}/orders/order_gov_1/trace?store_id=${STORE}`,
+          { ...ok, ...admin }
+        )
+        expect(JSON.stringify(trace.data)).toContain('"decision":"allow"')
+      })
 
+      it("over the simulation budget: budget_exceeded, never stale_data, nothing sent", async () => {
         await governance().setBudgetLimit(
           {
             category: "supplier_purchase",
             mode: "simulation",
-            store_id: null,
+            store_id: STORE,
             period: "total",
             period_start: "2026-01-01T00:00:00.000Z",
             currency: "eur",
-            limit_minor: 100_000,
+            limit_minor: 100,
           },
           { type: "admin", id: adminId }
         )
-        const second = await created("order_gov_2")
-        const allowed = await post(`/${second.id}/submit`, { store_id: STORE })
-        expect([allowed.status, allowed.data.code]).toEqual([200, undefined])
-        expect(allowed.data).toMatchObject({
-          outcome: "accepted",
-          supplier_order: { status: "accepted" },
-        })
-        expect(connector.sendCount(second.idempotency_key)).toBe(1)
+        const so = await created("order_gov_2")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE })
+        expect([r.status, r.data.code]).toEqual([403, "governance_denied"])
+        expect(r.data.reasons).toEqual(["budget_exceeded"])
+        expect(connector.sendCount(so.idempotency_key)).toBe(0)
       })
 
       it("offer data older than 15 minutes is denied as stale_data before any send", async () => {
