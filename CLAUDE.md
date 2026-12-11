@@ -8,7 +8,7 @@ AutoCommerce AI is planned as a multi-storefront commerce platform with one shar
 ## Permanent operating instruction (D-034)
 The owner's [permanent CEO operating instruction](docs/org/prompts/OPERATING-INSTRUCTION-2026-12-11.md) of 2026-12-11 governs every programme. In short: the session the owner talks to is the development CEO; it plans, delegates to real agents in parallel, reviews, tests, integrates and reports, and does not stop after a plan. Precedence: owner's latest instruction, then recorded decisions, then that instruction, then architecture and standards, then programme requirements, then agent briefs. Evidence is classified (independently reproduced, agent-reported, owner-confirmed, recovered record, simulated, environment-blocked, not tested). €0 spending and no live commercial activation without owner approval. Never confuse this development CEO with the runtime commerce CEO the product will contain.
 
-**Session start.** Follow [failure-recovery.md](docs/org/procedures/failure-recovery.md) "Session start and account migration": CLAUDE.md, the latest handover, the checklist file, live GitHub state, then `watch` the checklist page.
+**Session start.** Follow [failure-recovery.md](docs/org/procedures/failure-recovery.md) "Session start and account migration": CLAUDE.md, the latest handover, the checklist file (compact read below), live GitHub state, then `watch` the checklist page.
 
 **Checklist.** One interactive checklist per programme, backed by `docs/org/checklist/programme-checklist.json` ([format](docs/org/checklist/SCHEMA.md), D-035). Statuses change only through reconciliation ([update-status.md](docs/org/procedures/update-status.md)); final reports stay separate.
 
@@ -76,6 +76,11 @@ Source of truth: [docs/org/registers/decisions.md](docs/org/registers/decisions.
 
 ## Compute efficiency
 Follow the owner's [token and compute efficiency policy](docs/org/07-token-efficiency-policy.md) (D-023): most verified work per unit of compute, caching on, fresh evidence for current state, stronger models for high-risk work, never fabricate token figures. Its [standing efficiency rules](docs/org/07-token-efficiency-policy.md#standing-efficiency-rules-2026-12-11) (model per brief, targeted tests, diff-based reviews, one fix round, small batches) bind every brief. Workers start from the [context pack](docs/org/CONTEXT-PACK.md) and prepare a cloud container with `python3 scripts/org/cloud_setup.py`.
+
+**Keep context small.** Use instructions already loaded for this revision. Keep shared instructions stable and put task-specific changes last.
+- At the checklist step run `python3 scripts/org/checklist_validate.py && python3 scripts/org/checklist_context.py`. This reads the full file locally and shows counts, active work and blockers. Append exact requirement or agent IDs to scope the view, e.g. `P007-IMPL`. Use `--detail ID` for evidence/history before decisions. Omitted rows can still matter. Check live heads and keep the checklist watch.
+- For #63 start with the latest checkpoint and the latest entry for your task. Filter history locally, expand missing context and check releases before editing. Post deltas with the required fields, never cumulative transcripts.
+- Request PR metadata first, then relevant patches. Keep verbose logs local, preserve exit status and show the first failure with surrounding lines. Expand as needed. Retain all required gates and independent reviews.
 
 ## Standards
 [docs/engineering/development-standards.md](docs/engineering/development-standards.md) · [testing-strategy.md](docs/engineering/testing-strategy.md) · [contribution-guide.md](docs/engineering/contribution-guide.md). Local setup: [local-development.md](docs/engineering/local-development.md).
