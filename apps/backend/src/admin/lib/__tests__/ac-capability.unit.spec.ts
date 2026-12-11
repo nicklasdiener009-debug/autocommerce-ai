@@ -20,6 +20,7 @@ describe("capability check", () => {
     expect(WAVE2_AREAS.map((a) => a.key).sort()).toEqual(["commerce-ceo", "marketing", "order-ops", "post-purchase", "pricing", "stores"])
     for (const a of WAVE2_AREAS) expect(a.probe.startsWith(`/admin/ac/${a.key}`)).toBe(true)
     expect(wave2Area("pricing")?.probe).toBe("/admin/ac/pricing/proposals")
+    expect(wave2Area("order-ops")).toMatchObject({ probe: "/admin/ac/order-ops/status", source: "worker_branch", storeScope: "query" })
     expect(wave2Area("nope")).toBeUndefined()
   })
 

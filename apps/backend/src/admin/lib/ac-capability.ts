@@ -27,8 +27,8 @@ export type Wave2Area = {
 
 export const WAVE2_AREAS: readonly Wave2Area[] = [
   { key: "post-purchase", probe: "/admin/ac/post-purchase/refunds", source: "worker_branch", storeScope: "query" },
-  // GUESS: AG-009-04 (head 8008d8b) has no admin read route; adjust when one exists.
-  { key: "order-ops", probe: "/admin/ac/order-ops/orders", source: "guess", storeScope: "query" },
+  // AG-009-04c: GET /admin/ac/order-ops/status?store_id (per-status counts, `statuses` row list).
+  { key: "order-ops", probe: "/admin/ac/order-ops/status", source: "worker_branch", storeScope: "query" },
   { key: "pricing", probe: "/admin/ac/pricing/proposals", source: "worker_branch", storeScope: "query" },
   { key: "marketing", probe: "/admin/ac/marketing/campaigns", source: "worker_branch", storeScope: "query" },
   // AG-014-01 (head 86a6f77): GET /admin/ac/stores?status&limit&offset, no store scope.
