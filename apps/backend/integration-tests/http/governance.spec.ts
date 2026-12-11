@@ -1,0 +1,417 @@
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { applyTestEnv, TEST_ENV } from "../helpers"
+import {
+  DenyAllGovernance,
+  GOVERNANCE_PORT_KEY,
+  resolveGovernance,
+  type AuthorizeRequest,
+} from "../../src/lib/ops/governance-port"
+import type GovernanceModuleService from "../../src/modules/governance/service"
+
+/**
+ * Governance admin API and container binding (commerce-operations.md 2.1, 6):
+ * the module registered under "governance" is what resolveGovernance finds;
+ * every decision route needs a signed-in admin user (API keys 403); store
+ * scopes isolate approvals.
+ */
+
+applyTestEnv()
+process.env.GOVERNANCE_ADMIN_RATE_LIMIT = "1000"
+process.env.AC_ENVIRONMENT = "test"
+jest.setTimeout(240 * 1000)
+
+const BASE = "/admin/ac/governance"
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let admin: { headers: Record<string, string> }
+    let basic: { headers: Record<string, string> }
+    let ghost: { headers: Record<string, string> }
+    let userId = ""
+    const ok = { validateStatus: () => true }
+    const get = (p: string, h = admin) =>
+      api.get(`${BASE}${p}`, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) =>
+      api.post(`${BASE}${p}`, b, { ...ok, ...h })
+    const svc = () =>
+      container.resolve<GovernanceModuleService>(GOVERNANCE_PORT_KEY)
+    let n = 0
+    const request = (
+      over: Partial<AuthorizeRequest> = {}
+    ): AuthorizeRequest => ({
+      actor: { type: "system", id: "http_spec" },
+      action: "price.propose",
+      store_id: "store_a",
+      market: "nl",
+      resource: { type: "product", id: "prod_1" },
+      effect_mode: "live",
+      params: {},
+      idempotency_key: `http-${Date.now()}-${++n}`,
+      ...over,
+    })
+
+    async function token(email: string) {
+      const user = await container.resolve(Modules.USER).createUsers({ email })
+      const identity = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
+          provider_identities: [{ provider: "emailpass", entity_id: email }],
+          app_metadata: { user_id: user.id },
+        })
+      const jwt = generateJwtToken(
+        {
+          actor_id: user.id,
+          actor_type: "user",
+          auth_identity_id: identity.id,
+          app_metadata: { user_id: user.id },
+        },
+        { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+      )
+      return { user, headers: { authorization: `Bearer ${jwt}` } }
+    }
+
+    beforeAll(async () => {
+      container = getContainer()
+      const a = await token("governance-routes@example.test")
+      userId = a.user.id
+      admin = { headers: a.headers }
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "governance-routes-test",
+        type: "secret",
+        created_by: userId,
+      })
+      basic = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
+      const g = await token("governance-ghost@example.test")
+      await container.resolve(Modules.USER).deleteUsers([g.user.id])
+      ghost = { headers: g.headers }
+    })
+
+    describe("container binding", () => {
+      it("resolveGovernance finds the governance module, not the deny-all default", async () => {
+        const port = resolveGovernance(container)
+        expect(port).not.toBe(DenyAllGovernance)
+        expect(port).toBe(svc())
+        expect(await port.authorize(request())).toMatchObject({
+          decision: "allow",
+        })
+        expect(await port.isPaused({ action: "price.propose" })).toBe(false)
+        // simulated supplier order against the seeded simulation budget
+        const sim = await port.authorize(
+          request({
+            action: "supplier_order.submit",
+            effect_mode: "simulation",
+            amount_minor: 1200,
+            currency: "eur",
+            data_observed_at: new Date().toISOString(),
+            resource: { type: "supplier_order", id: "so_http" },
+          })
+        )
+        expect(sim).toMatchObject({
+          decision: "allow",
+          reservation_id: expect.stringMatching(/^gbre_/),
+        })
+        // live external effects are off outside production
+        expect(
+          await port.authorize(request({ action: "price.apply" }))
+        ).toMatchObject({ reasons: ["live_not_enabled"] })
+      })
+    })
+
+    describe("decision routes refuse API keys and deleted users", () => {
+      const routes: [string, unknown][] = [
+        ["/evaluate", {}],
+        [
+          "/approvals/gapr_x/decide",
+          { decision: "approved", reason_code: "within_policy" },
+        ],
+        ["/approvals/gapr_x/cancel", {}],
+        ["/budgets", {}],
+        ["/autonomy", {}],
+        ["/pauses", { scope: "global", reason: "incident" }],
+        ["/pauses/lift", { scope: "global", reason: "resolved" }],
+        ["/reservations/gbre_x/resolve", { state: "released" }],
+      ]
+      it.each(routes)(
+        "POST %s: 403 for an API key and a deleted user",
+        async (path, body) => {
+          expect((await post(path, body, basic)).status).toBe(403)
+          expect((await post(path, body, ghost)).status).toBe(403)
+        }
+      )
+      it("needs authentication at all", async () => {
+        expect((await api.get(`${BASE}/catalogue`, ok)).status).toBe(401)
+      })
+      it("lets an API key read", async () => {
+        for (const p of [
+          "/catalogue",
+          "/approvals",
+          "/budgets",
+          "/reservations",
+          "/autonomy",
+          "/pauses",
+        ]) {
+          expect([p, (await get(p, basic)).status]).toEqual([p, 200])
+        }
+      })
+    })
+
+    describe("routes", () => {
+      it("serves the catalogue and a write-free dry run", async () => {
+        const cat = await get("/catalogue")
+        expect(cat.data.actions).toHaveLength(15)
+        expect(cat.data.policy_version).toBe("governance-policy-v1")
+        const dry = await post("/evaluate", {
+          actor: { type: "system", id: "job" },
+          action: "supplier_order.cancel",
+          store_id: "store_a",
+          market: null,
+          resource: { type: "supplier_order", id: "so_1" },
+          effect_mode: "simulation",
+          params: {},
+        })
+        expect(dry.status).toBe(200)
+        expect(dry.data.evaluation).toMatchObject({
+          decision: "require_approval",
+          level: 3,
+        })
+        expect((await get("/approvals")).data.approvals).toHaveLength(0)
+        expect((await post("/evaluate", { action: "x" })).status).toBe(400)
+      })
+
+      it("decides approvals as an admin user, isolated per store", async () => {
+        const a = await svc().requestApproval(
+          {
+            action: "return.authorise",
+            effect_mode: "live",
+            store_id: "store_a",
+            resource: { type: "return_request", id: "ret_1" },
+            params: { lines: 1 },
+            reason_code: "approval_required",
+          },
+          { type: "system", id: "returns_job" }
+        )
+        expect((await get(`/approvals/${a.id}?store_id=store_b`)).status).toBe(
+          404
+        )
+        expect(
+          (await get(`/approvals?store_id=store_b`)).data.approvals
+        ).toHaveLength(0)
+        expect(
+          (await get(`/approvals?store_id=store_a&decision=pending`)).data
+            .approvals
+        ).toHaveLength(1)
+        // the admin sees the bound params (redacted copy)
+        expect((await get(`/approvals/${a.id}`)).data.approval.params).toEqual({
+          lines: 1,
+        })
+        expect(
+          (
+            await post(`/approvals/${a.id}/decide`, {
+              decision: "approved",
+              reason_code: "within_policy",
+              store_id: "store_b",
+            })
+          ).status
+        ).toBe(404)
+        expect(
+          (
+            await post(`/approvals/${a.id}/decide`, {
+              decision: "approved",
+              reason_code: "nope",
+            })
+          ).status
+        ).toBe(400)
+        expect(
+          (
+            await post(`/approvals/${a.id}/decide`, {
+              decision: "maybe",
+              reason_code: "within_policy",
+            })
+          ).status
+        ).toBe(400)
+        const decided = await post(`/approvals/${a.id}/decide`, {
+          decision: "approved",
+          reason_code: "within_policy",
+          store_id: "store_a",
+        })
+        expect(decided.status).toBe(200)
+        expect(decided.data.approval).toMatchObject({
+          decision: "approved",
+          decided_by: userId,
+        })
+        const again = await post(`/approvals/${a.id}/decide`, {
+          decision: "rejected",
+          reason_code: "outside_policy",
+        })
+        expect([again.status, again.data.code]).toEqual([
+          409,
+          "approval_already_decided",
+        ])
+        expect((await get(`/approvals/${a.id}`)).data.approval.decision).toBe(
+          "approved"
+        )
+        expect((await get(`/approvals/bad%20id`)).status).toBe(404)
+        expect(
+          (
+            await post(`/approvals/gapr_none/decide`, {
+              decision: "approved",
+              reason_code: "within_policy",
+            })
+          ).status
+        ).toBe(404)
+
+        const b = await svc().requestApproval(
+          {
+            action: "return.authorise",
+            effect_mode: "live",
+            store_id: null,
+            resource: { type: "r", id: "2" },
+            params: {},
+            reason_code: "approval_required",
+          },
+          { type: "system", id: "returns_job" }
+        )
+        expect((await get(`/approvals/${b.id}?store_id=global`)).status).toBe(
+          200
+        )
+        expect(
+          (await post(`/approvals/${b.id}/cancel`, {})).data.approval.decision
+        ).toBe("cancelled")
+      })
+
+      it("sets budget limits as versions; the ai limit needs an owner decision", async () => {
+        const created = await post("/budgets", {
+          category: "refund",
+          period: "month",
+          period_start: "2026-01-01T00:00:00.000Z",
+          currency: "eur",
+          limit_minor: 5000,
+          decision_ref: "D-051",
+          store_id: "store_a",
+        })
+        expect(created.status).toBe(201)
+        expect(created.data.budget).toMatchObject({
+          limit_minor: 5000,
+          limit_version: 1,
+          store_id: "store_a",
+          mode: "real",
+        })
+        const id = created.data.budget.id
+        expect((await get(`/budgets/${id}?store_id=store_b`)).status).toBe(404)
+        expect((await get(`/budgets/${id}`)).data.budget.limits).toHaveLength(1)
+        expect(
+          (await get(`/budgets?store_id=store_a`)).data.budgets
+        ).toHaveLength(1)
+        const ai = await post("/budgets", {
+          category: "ai",
+          period: "total",
+          period_start: "1970-01-01T00:00:00.000Z",
+          currency: "eur",
+          limit_minor: 1,
+        })
+        expect([ai.status, ai.data.code]).toEqual([400, "invalid_request"])
+        const seeded = (await get("/budgets?category=ai&mode=real")).data
+          .budgets
+        expect(seeded).toEqual([
+          expect.objectContaining({ limit_minor: 0, currency: "eur" }),
+        ])
+        expect((await get("/reservations?store_id=store_a")).status).toBe(200)
+        expect((await get("/budgets?category=nope")).status).toBe(400)
+      })
+
+      it("writes autonomy settings with the owner-decision rule", async () => {
+        const noRef = await post("/autonomy", {
+          action: "price.apply",
+          level: 3,
+        })
+        expect(noRef.status).toBe(400)
+        const set = await post("/autonomy", {
+          action: "price.propose",
+          store_id: "store_a",
+          level: 2,
+        })
+        expect(set.status).toBe(201)
+        expect(set.data.setting).toMatchObject({ level: 2, set_by: userId })
+        expect(await svc().authorize(request())).toMatchObject({
+          reasons: ["recommend_only"],
+        })
+        expect(
+          (await get("/autonomy?action=price.propose")).data.settings
+        ).toHaveLength(1)
+        await post("/autonomy", {
+          action: "price.propose",
+          store_id: "store_a",
+          level: 4,
+        })
+        expect(
+          (await get("/autonomy?action=price.propose&history=true")).data
+            .settings
+        ).toHaveLength(2)
+      })
+
+      it("pauses at once and lifts only as an admin user", async () => {
+        const paused = await post("/pauses", {
+          scope: "store",
+          target: "store_a",
+          reason: "incident",
+        })
+        expect(paused.status).toBe(201)
+        expect(
+          await resolveGovernance(container).authorize(request())
+        ).toMatchObject({ reasons: ["paused"] })
+        expect(
+          (await get("/pauses?active_only=true")).data.current
+        ).toHaveLength(1)
+        expect(
+          (await post("/pauses", { scope: "store", reason: "incident" })).status
+        ).toBe(400)
+        const lifted = await post("/pauses/lift", {
+          scope: "store",
+          target: "store_a",
+          reason: "resolved",
+        })
+        expect(lifted.status).toBe(201)
+        expect(
+          (await resolveGovernance(container).authorize(request())).decision
+        ).toBe("allow")
+        expect((await get("/pauses?history=true")).data.history).toHaveLength(2)
+      })
+
+      it("resolves an uncertain reservation as an admin user", async () => {
+        const r = request({
+          action: "supplier_order.submit",
+          effect_mode: "simulation",
+          amount_minor: 10,
+          currency: "eur",
+          data_observed_at: new Date().toISOString(),
+          resource: { type: "supplier_order", id: "so_r" },
+        })
+        await svc().authorize(r)
+        await svc().confirm(
+          { idempotency_key: r.idempotency_key },
+          { status: "uncertain" }
+        )
+        const [row] = (await get("/reservations?state=uncertain")).data
+          .reservations
+        const res = await post(`/reservations/${row.id}/resolve`, {
+          state: "released",
+        })
+        expect([res.status, res.data.reservations[0].state]).toEqual([
+          200,
+          "released",
+        ])
+        expect(
+          (await post(`/reservations/${row.id}/resolve`, { state: "released" }))
+            .status
+        ).toBe(409)
+      })
+    })
+  },
+})
