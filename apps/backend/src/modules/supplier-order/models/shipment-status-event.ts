@@ -15,6 +15,9 @@ const ShipmentStatusEvent = model
     observed_at: model.dateTime(),
     raw_code: model.text().nullable(),
     applied: model.boolean(),
+    /** Who recorded the status (audit); null on rows from before AG-009-01b = system. */
+    actor_type: model.enum(["admin", "system", "agent"]).nullable(),
+    actor_id: model.text().nullable(),
   })
   .indexes([
     { on: ["shipment_id", "status", "source", "observed_at"], unique: true },
