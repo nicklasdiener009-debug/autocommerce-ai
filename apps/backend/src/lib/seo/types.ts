@@ -10,7 +10,10 @@ export type SeoLocale = (typeof SEO_LOCALES)[number]
 export const SEVERITIES = ["error", "warning", "info"] as const
 export type Severity = (typeof SEVERITIES)[number]
 
-export type FindingSubject = { type: "product" | "page" | "sitemap" | "jsonld"; id: string }
+export type FindingSubject = {
+  type: "product" | "page" | "sitemap" | "jsonld"
+  id: string
+}
 
 export type Finding = {
   code: string
@@ -30,10 +33,16 @@ export function finding(
   locale: SeoLocale | null = null,
   details?: Finding["details"]
 ): Finding {
-  return details ? { code, severity, subject, locale, message, details } : { code, severity, subject, locale, message }
+  return details
+    ? { code, severity, subject, locale, message, details }
+    : { code, severity, subject, locale, message }
 }
 
-const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2 }
+const SEVERITY_ORDER: Record<Severity, number> = {
+  error: 0,
+  warning: 1,
+  info: 2,
+}
 
 /** Deterministic order: severity, subject, locale, code. */
 export function sortFindings(findings: readonly Finding[]): Finding[] {
@@ -103,6 +112,7 @@ export const SEO_FINDING_CODES = [
   "description_too_long",
   "description_too_short",
   "hreflang_not_reciprocal",
+  "jsonld_brand_mismatch",
   "jsonld_currency_mismatch",
   "jsonld_gtin_unverified",
   "jsonld_image_missing",
@@ -113,6 +123,7 @@ export const SEO_FINDING_CODES = [
   "jsonld_offer_missing",
   "jsonld_price_mismatch",
   "jsonld_price_unverified",
+  "jsonld_sku_mismatch",
   "jsonld_unverified_availability",
   "jsonld_unverified_rating",
   "jsonld_url_mismatch",

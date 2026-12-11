@@ -56,6 +56,9 @@ export function isChannelError(err: unknown): err is ChannelError {
 }
 
 /** Errors raised before anything left this process: the provider never saw the call. */
-export function notSent(code: ChannelErrorCode, message?: string): ChannelError {
+export function notSent(
+  code: ChannelErrorCode,
+  message?: string
+): ChannelError {
   return new ChannelError(code, "definitely_not_sent", false, message)
 }

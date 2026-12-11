@@ -28,5 +28,15 @@ Owner: CEO
 13. **Recommended next steps:** independent review; confirm the interpretations in item 5; register coverage thresholds.
 14. **Git branch and commit reference:** `task/AG-013-01-channels-seo`, head named in the lead message (based on `c3d34a9`, merged phase zero `25caec4`).
 
+## Review fixes (lead review of 29ef5f8: accept with fixes)
+- M1: `stateAfterSubmission` takes the error code; governance blocks (`governance_denied`, `approval_required`, `authorization_mismatch`) go `submission_pending → scheduled` (new transition), are recorded as `blocked_by_governance` (`attemptResultFor`), do not use up a retry, and the next attempt gets a new number and governance key.
+- M2: `adminResolveReconciliation`: only an admin user, only with an evidence ref, `active` only with the provider ref, exits `reconciliation_required` when lookup failed or is unsupported.
+- L3: `detectDrift` flags provider `active` while local is `draft`..`submission_pending` as critical `provider_running_before_activation`.
+- L4: `updateBudget` and `resume` check governance before the campaign lookup, then check the store and amount against the found campaign.
+- L5/L6: JSON-LD prices compared as exact minor units (`parsePriceToMinor`, "19.9" equals "19.90"); currency case normalised; new codes `jsonld_sku_mismatch`, `jsonld_brand_mismatch` (59 codes).
+- L7 (optional): not taken; budget decreases stay governed, which is the safer default.
+- Prettier applied to both folders. Gates after the fixes: typecheck clean; lint 0 errors; unit 87/87 suites, 3,240/3,240 tests; coverage marketing-channels 100 % lines, 98.69 % branches; seo 99.37 % lines, 97.81 % branches. `pnpm format:check` still fails on 5 CEO-owned files in `src/lib/ops/`, which this package may not edit.
+
 ## Change log
 - 2026-12-11 AG-013-01 worker: created.
+- 2026-12-11 AG-013-01 worker: review fixes M1, M2, L3-L6.

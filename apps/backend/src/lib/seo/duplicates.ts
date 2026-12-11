@@ -1,5 +1,10 @@
 import { MedusaError } from "@medusajs/framework/utils"
-import { finding, type Finding, type FindingSubject, type SeoLocale } from "./types"
+import {
+  finding,
+  type Finding,
+  type FindingSubject,
+  type SeoLocale,
+} from "./types"
 
 /**
  * Duplicate content detection by word shingles (section 8.2).
@@ -37,7 +42,10 @@ export function tokenize(text: string): string[] {
     .filter(Boolean)
 }
 
-export function shingles(words: readonly string[], size = SHINGLE_SIZE): Set<string> {
+export function shingles(
+  words: readonly string[],
+  size = SHINGLE_SIZE
+): Set<string> {
   const out = new Set<string>()
   for (let i = 0; i + size <= words.length; i++) {
     out.add(words.slice(i, i + size).join(" "))
@@ -46,7 +54,10 @@ export function shingles(words: readonly string[], size = SHINGLE_SIZE): Set<str
 }
 
 /** Jaccard similarity of two sets, in integer basis points (floor). Two empty sets are 0. */
-export function similarityBp(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+export function similarityBp(
+  a: ReadonlySet<string>,
+  b: ReadonlySet<string>
+): number {
   if (a.size === 0 && b.size === 0) {
     return 0
   }
@@ -63,11 +74,23 @@ export function similarityBp(a: ReadonlySet<string>, b: ReadonlySet<string>): nu
 
 export function checkDuplicates(texts: readonly ContentText[]): Finding[] {
   const out: Finding[] = []
-  const byLocale = new Map<SeoLocale, { t: ContentText; words: string[]; set: Set<string> }[]>()
+  const byLocale = new Map<
+    SeoLocale,
+    { t: ContentText; words: string[]; set: Set<string> }[]
+  >()
   for (const t of texts) {
     const words = tokenize(t.text)
     if (words.length < MIN_WORDS) {
-      out.push(finding("content_thin", "warning", t.subject, `Text has ${words.length} words.`, t.locale, { words: words.length, min: MIN_WORDS }))
+      out.push(
+        finding(
+          "content_thin",
+          "warning",
+          t.subject,
+          `Text has ${words.length} words.`,
+          t.locale,
+          { words: words.length, min: MIN_WORDS }
+        )
+      )
       continue
     }
     const list = byLocale.get(t.locale) ?? []
@@ -76,7 +99,10 @@ export function checkDuplicates(texts: readonly ContentText[]): Finding[] {
   }
   for (const [locale, list] of byLocale) {
     if (list.length > MAX_TEXTS_PER_LOCALE) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, `too_many_texts: ${list.length} > ${MAX_TEXTS_PER_LOCALE} for ${locale}`)
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `too_many_texts: ${list.length} > ${MAX_TEXTS_PER_LOCALE} for ${locale}`
+      )
     }
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
@@ -85,14 +111,32 @@ export function checkDuplicates(texts: readonly ContentText[]): Finding[] {
         const exact = a.words.join(" ") === b.words.join(" ")
         const bp = exact ? 10000 : similarityBp(a.set, b.set)
         const code =
-          bp >= DUPLICATE_THRESHOLD_BP ? "content_duplicate" : bp >= NEAR_DUPLICATE_THRESHOLD_BP ? "content_near_duplicate" : null
+          bp >= DUPLICATE_THRESHOLD_BP
+            ? "content_duplicate"
+            : bp >= NEAR_DUPLICATE_THRESHOLD_BP
+              ? "content_near_duplicate"
+              : null
         if (!code) {
           continue
         }
         const severity = code === "content_duplicate" ? "warning" : "info"
         out.push(
-          finding(code, severity, a.t.subject, `Text is ${bp / 100} % similar to ${b.t.subject.id}.`, locale, { other: b.t.subject.id, similarity_bp: bp }),
-          finding(code, severity, b.t.subject, `Text is ${bp / 100} % similar to ${a.t.subject.id}.`, locale, { other: a.t.subject.id, similarity_bp: bp })
+          finding(
+            code,
+            severity,
+            a.t.subject,
+            `Text is ${bp / 100} % similar to ${b.t.subject.id}.`,
+            locale,
+            { other: b.t.subject.id, similarity_bp: bp }
+          ),
+          finding(
+            code,
+            severity,
+            b.t.subject,
+            `Text is ${bp / 100} % similar to ${a.t.subject.id}.`,
+            locale,
+            { other: a.t.subject.id, similarity_bp: bp }
+          )
         )
       }
     }

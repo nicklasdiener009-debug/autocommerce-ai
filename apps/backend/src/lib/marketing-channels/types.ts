@@ -182,7 +182,9 @@ export interface MarketingChannelAdapter {
   ): Promise<CampaignSnapshot>
   getStatus(ref: CampaignRef): Promise<CampaignSnapshot>
   /** Reconciliation lookup; part of `get_status`. Null = the provider has no such key. */
-  findCampaign(ref: { idempotency_key: string }): Promise<CampaignSnapshot | null>
+  findCampaign(ref: {
+    idempotency_key: string
+  }): Promise<CampaignSnapshot | null>
   getSpend(ref: CampaignRef, range: DateRange): Promise<SpendReport>
   getConversions(ref: CampaignRef, range: DateRange): Promise<ConversionReport>
   uploadFeed(feed: FeedUpload, gov: GovernedCall): Promise<FeedAck>
@@ -196,7 +198,11 @@ const minor = z.number().int().refine(Number.isSafeInteger)
 const nonNegMinor = minor.refine((n) => n >= 0)
 const currency = z.string().regex(/^[a-z]{3}$/)
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
-const ref = z.string().min(1).max(128).regex(/^[A-Za-z0-9_:.-]+$/)
+const ref = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9_:.-]+$/)
 
 export const providerCampaignSchema = z.strictObject({
   external_campaign_ref: ref,
@@ -308,7 +314,10 @@ export type GovernanceBinding = {
  * Refuses anything but an `allow` given for exactly this call. Throws a
  * `definitely_not_sent` error, so a refusal can never be mistaken for a send.
  */
-export function assertGoverned(gov: GovernedCall, binding: GovernanceBinding): void {
+export function assertGoverned(
+  gov: GovernedCall,
+  binding: GovernanceBinding
+): void {
   const { authorization, request } = gov
   if (authorization.decision === "require_approval") {
     throw notSent("approval_required", "governance requires approval")
@@ -322,9 +331,13 @@ export function assertGoverned(gov: GovernedCall, binding: GovernanceBinding): v
     !governanceKeyMatches(request.idempotency_key, binding.idempotency_key) ||
     request.resource.id !== binding.resource_id ||
     request.store_id !== binding.store_id ||
-    request.effect_mode !== (binding.adapter_kind === "mock" ? "simulation" : "live")
+    request.effect_mode !==
+      (binding.adapter_kind === "mock" ? "simulation" : "live")
   if (mismatch) {
-    throw notSent("authorization_mismatch", "authorisation was given for a different call")
+    throw notSent(
+      "authorization_mismatch",
+      "authorisation was given for a different call"
+    )
   }
   if (binding.amount_minor !== undefined) {
     if (
@@ -332,22 +345,37 @@ export function assertGoverned(gov: GovernedCall, binding: GovernanceBinding): v
       request.currency !== binding.currency ||
       request.amount_minor < binding.amount_minor
     ) {
-      throw notSent("authorization_mismatch", "authorised amount does not cover this call")
+      throw notSent(
+        "authorization_mismatch",
+        "authorised amount does not cover this call"
+      )
     }
   }
 }
 
 /** The governance key is the provider key itself or one attempt of it (`<key>:attempt:<n>`). */
-export function governanceKeyMatches(governanceKey: string, providerKey: string): boolean {
+export function governanceKeyMatches(
+  governanceKey: string,
+  providerKey: string
+): boolean {
   if (governanceKey === providerKey) {
     return true
   }
   const prefix = `${providerKey}:attempt:`
-  return governanceKey.startsWith(prefix) && /^[1-9]\d*$/.test(governanceKey.slice(prefix.length))
+  return (
+    governanceKey.startsWith(prefix) &&
+    /^[1-9]\d*$/.test(governanceKey.slice(prefix.length))
+  )
 }
 
-export function assertCapability(adapter: { capabilities: Capabilities }, cap: Capability): void {
+export function assertCapability(
+  adapter: { capabilities: Capabilities },
+  cap: Capability
+): void {
   if (!adapter.capabilities[cap]) {
-    throw notSent("capability_unsupported", `capability ${cap} is not supported`)
+    throw notSent(
+      "capability_unsupported",
+      `capability ${cap} is not supported`
+    )
   }
 }

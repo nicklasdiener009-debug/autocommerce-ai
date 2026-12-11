@@ -46,7 +46,11 @@ function resolveHref(href: string, base: URL): URL | null {
   }
 }
 
-export function checkLinks(pages: readonly PageNode[], site: SiteConfig, options: LinkCheckOptions): Finding[] {
+export function checkLinks(
+  pages: readonly PageNode[],
+  site: SiteConfig,
+  options: LinkCheckOptions
+): Finding[] {
   const byUrl = new Map<string, PageNode>()
   for (const p of pages) {
     const n = normaliseUrl(p.url)
@@ -63,7 +67,16 @@ export function checkLinks(pages: readonly PageNode[], site: SiteConfig, options
     for (const link of page.links) {
       const u = base ? resolveHref(link.href, base) : null
       if (!u || !/^(https?|mailto|tel):$/.test(u.protocol)) {
-        out.push(finding("link_malformed", "warning", subject, "Link is malformed or uses an unsupported scheme.", null, { href: link.href.slice(0, 200) }))
+        out.push(
+          finding(
+            "link_malformed",
+            "warning",
+            subject,
+            "Link is malformed or uses an unsupported scheme.",
+            null,
+            { href: link.href.slice(0, 200) }
+          )
+        )
         continue
       }
       if (u.protocol !== "http:" && u.protocol !== "https:") {
@@ -74,45 +87,118 @@ export function checkLinks(pages: readonly PageNode[], site: SiteConfig, options
         continue // external: never fetched
       }
       if (u.protocol === "http:") {
-        out.push(finding("link_insecure", "warning", subject, "Internal link uses http.", null, { href: u.toString() }))
+        out.push(
+          finding(
+            "link_insecure",
+            "warning",
+            subject,
+            "Internal link uses http.",
+            null,
+            { href: u.toString() }
+          )
+        )
       }
-      const target = byUrl.get(normaliseUrl(u.toString())!) ?? byUrl.get(normaliseUrl(u.toString().replace(/^http:/, "https:"))!)
+      const target =
+        byUrl.get(normaliseUrl(u.toString())!) ??
+        byUrl.get(normaliseUrl(u.toString().replace(/^http:/, "https:"))!)
       if (!target) {
         out.push(
           options.graph_complete
-            ? finding("link_broken", "error", subject, "Internal link points to a page that does not exist.", null, { href: u.toString() })
-            : finding("link_target_unverified", "info", subject, "Internal link target is not in the supplied graph.", null, { href: u.toString() })
+            ? finding(
+                "link_broken",
+                "error",
+                subject,
+                "Internal link points to a page that does not exist.",
+                null,
+                { href: u.toString() }
+              )
+            : finding(
+                "link_target_unverified",
+                "info",
+                subject,
+                "Internal link target is not in the supplied graph.",
+                null,
+                { href: u.toString() }
+              )
         )
         continue
       }
       const r = resolve(target, byUrl)
       if (r.kind === "loop") {
-        out.push(finding("redirect_loop", "error", subject, "Internal link ends in a redirect loop.", null, { target: target.id }))
+        out.push(
+          finding(
+            "redirect_loop",
+            "error",
+            subject,
+            "Internal link ends in a redirect loop.",
+            null,
+            { target: target.id }
+          )
+        )
         continue
       }
       if (r.kind === "missing") {
         out.push(
           options.graph_complete
-            ? finding("link_broken", "error", subject, "Internal link redirects to a page that does not exist.", null, { target: target.id })
-            : finding("link_target_unverified", "info", subject, "Redirect target is not in the supplied graph.", null, { target: target.id })
+            ? finding(
+                "link_broken",
+                "error",
+                subject,
+                "Internal link redirects to a page that does not exist.",
+                null,
+                { target: target.id }
+              )
+            : finding(
+                "link_target_unverified",
+                "info",
+                subject,
+                "Redirect target is not in the supplied graph.",
+                null,
+                { target: target.id }
+              )
         )
         continue
       }
       if (r.hops > 0) {
         out.push(
-          finding(r.hops > MAX_REDIRECT_HOPS ? "redirect_chain" : "link_to_redirect", "warning", subject, "Internal link goes through a redirect.", null, {
-            target: target.id,
-            hops: r.hops,
-          })
+          finding(
+            r.hops > MAX_REDIRECT_HOPS ? "redirect_chain" : "link_to_redirect",
+            "warning",
+            subject,
+            "Internal link goes through a redirect.",
+            null,
+            {
+              target: target.id,
+              hops: r.hops,
+            }
+          )
         )
       }
       const final = r.page
       if (final.status >= 400 || final.status < 200) {
-        out.push(finding("link_broken", "error", subject, "Internal link points to an error page.", null, { target: final.id, status: final.status }))
+        out.push(
+          finding(
+            "link_broken",
+            "error",
+            subject,
+            "Internal link points to an error page.",
+            null,
+            { target: final.id, status: final.status }
+          )
+        )
         continue
       }
       if (!final.indexable && page.indexable) {
-        out.push(finding("link_to_noindex", "info", subject, "Indexable page links to a page that is not indexable.", null, { target: final.id }))
+        out.push(
+          finding(
+            "link_to_noindex",
+            "info",
+            subject,
+            "Indexable page links to a page that is not indexable.",
+            null,
+            { target: final.id }
+          )
+        )
       }
       if (final !== page && !link.nofollow) {
         inbound.set(final, (inbound.get(final) ?? 0) + 1)
@@ -121,8 +207,20 @@ export function checkLinks(pages: readonly PageNode[], site: SiteConfig, options
   }
 
   for (const page of pages) {
-    if (page.indexable && page.status === 200 && !page.is_root && !inbound.get(page)) {
-      out.push(finding("orphan_page", "warning", { type: "page", id: page.id }, "No internal link points to this page."))
+    if (
+      page.indexable &&
+      page.status === 200 &&
+      !page.is_root &&
+      !inbound.get(page)
+    ) {
+      out.push(
+        finding(
+          "orphan_page",
+          "warning",
+          { type: "page", id: page.id },
+          "No internal link points to this page."
+        )
+      )
     }
   }
   return out

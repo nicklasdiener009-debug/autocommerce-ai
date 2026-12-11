@@ -1,10 +1,22 @@
 import { checkCanonicals } from "./canonical"
 import { checkDuplicates, type ContentText } from "./duplicates"
 import { checkLinks } from "./links"
-import { checkMetadata, completeness, type CompletenessReport, type MetadataSubject } from "./metadata"
+import {
+  checkMetadata,
+  completeness,
+  type CompletenessReport,
+  type MetadataSubject,
+} from "./metadata"
 import { buildSitemap, type SitemapEntry } from "./sitemap"
 import { validateProductJsonLd, type ProductFacts } from "./structured-data"
-import { SEVERITIES, sortFindings, type Finding, type PageNode, type Severity, type SiteConfig } from "./types"
+import {
+  SEVERITIES,
+  sortFindings,
+  type Finding,
+  type PageNode,
+  type Severity,
+  type SiteConfig,
+} from "./types"
 
 /**
  * SEO checks (commerce-operations.md section 8.2). Pure: every input is
@@ -45,7 +57,12 @@ export function runSeoChecks(input: SeoInput): SeoReport {
   const findings: Finding[] = [...checkMetadata(input.metadata ?? [])]
   let sitemap: SitemapEntry[] = []
   if (pages.length) {
-    findings.push(...checkCanonicals(pages, site), ...checkLinks(pages, site, { graph_complete: input.graph_complete ?? false }))
+    findings.push(
+      ...checkCanonicals(pages, site),
+      ...checkLinks(pages, site, {
+        graph_complete: input.graph_complete ?? false,
+      })
+    )
     const built = buildSitemap(pages, site)
     findings.push(...built.findings)
     sitemap = built.entries
@@ -55,7 +72,9 @@ export function runSeoChecks(input: SeoInput): SeoReport {
     findings.push(...validateProductJsonLd(p.jsonld, p.facts))
   }
   const sorted = sortFindings(findings)
-  const counts = Object.fromEntries(SEVERITIES.map((s) => [s, sorted.filter((f) => f.severity === s).length])) as Record<Severity, number>
+  const counts = Object.fromEntries(
+    SEVERITIES.map((s) => [s, sorted.filter((f) => f.severity === s).length])
+  ) as Record<Severity, number>
   return {
     rules_version: SEO_RULES_VERSION,
     findings: sorted,

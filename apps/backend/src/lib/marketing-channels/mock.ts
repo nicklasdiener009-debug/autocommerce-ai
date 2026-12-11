@@ -73,7 +73,14 @@ export const MOCK_CAPABILITIES: Readonly<Record<MockChannel, Capabilities>> = {
   meta_ads: ADS,
   tiktok_ads: ADS,
   // An e-mail campaign has no media spend and no budget to change.
-  email: { ...NONE, create_campaign: true, pause: true, resume: true, get_status: true, get_conversions: true },
+  email: {
+    ...NONE,
+    create_campaign: true,
+    pause: true,
+    resume: true,
+    get_status: true,
+    get_conversions: true,
+  },
   product_feed: { ...NONE, upload_feed: true },
 }
 
@@ -158,7 +165,10 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
   private readonly campaigns = new Map<string, StoredCampaign>() // by key
   private readonly byRef = new Map<string, StoredCampaign>()
   private readonly createAttempts = new Map<string, number>()
-  private readonly feeds = new Map<string, { feed_id: string; accepted: number; rejected: number }>()
+  private readonly feeds = new Map<
+    string,
+    { feed_id: string; accepted: number; rejected: number }
+  >()
   private seq = 0
 
   /** Test visibility: how many campaigns the provider holds. */
@@ -166,7 +176,10 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     return this.campaigns.size
   }
 
-  constructor(readonly channel: MockChannel, options: MockAdapterOptions = {}) {
+  constructor(
+    readonly channel: MockChannel,
+    options: MockAdapterOptions = {}
+  ) {
     this.id = `mock_${channel}`
     this.capabilities = { ...MOCK_CAPABILITIES[channel] }
     this.now = options.now ?? (() => new Date())
@@ -220,7 +233,12 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
   private find(ref: CampaignRef): StoredCampaign {
     const c = this.byRef.get(ref.external_campaign_ref)
     if (!c) {
-      throw new ChannelError("not_found", "rejected", false, "campaign not found")
+      throw new ChannelError(
+        "not_found",
+        "rejected",
+        false,
+        "campaign not found"
+      )
     }
     return c
   }
@@ -229,9 +247,29 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     c.history.push({ at: this.now().getTime(), status })
   }
 
+  /** The ref must be the campaign the key and the authorised store name. */
+  private assertSameCampaign(
+    c: StoredCampaign,
+    key: string,
+    gov: GovernedCall
+  ): void {
+    if (c.key !== key) {
+      throw notSent("invalid_request", "campaign key does not match")
+    }
+    if (c.store_id !== gov.request.store_id) {
+      throw notSent(
+        "authorization_mismatch",
+        "authorisation was given for a different store"
+      )
+    }
+  }
+
   // -- adapter API -----------------------------------------------------------
 
-  async createCampaign(spec: CampaignSpec, gov: GovernedCall): Promise<CampaignAck> {
+  async createCampaign(
+    spec: CampaignSpec,
+    gov: GovernedCall
+  ): Promise<CampaignAck> {
     assertCapability(this, "create_campaign")
     const s = validateRequest(campaignSpecSchema, spec)
     assertGoverned(gov, {
@@ -283,7 +321,11 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
       raw =
         behaviour === "invalid_response"
           ? { id: c.ref, state: "RUNNING" }
-          : { external_campaign_ref: c.ref, status: "active", deduplicated: false }
+          : {
+              external_campaign_ref: c.ref,
+              status: "active",
+              deduplicated: false,
+            }
     }
     const ack = parseProvider(providerCreateSchema, raw)
     return { ...ack, kind: this.kind }
@@ -296,19 +338,21 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
   ): Promise<CampaignSnapshot> {
     assertCapability(this, "update_budget")
     const b = validateRequest(budgetSchema, budget)
-    const c = this.find(ref)
-    if (c.key !== ref.idempotency_key || b.currency !== c.budget.currency) {
-      throw notSent("invalid_request", "campaign key or currency does not match")
-    }
+    // Governance first (review L4): an unauthorised caller learns nothing about the campaign.
     assertGoverned(gov, {
       capability: "update_budget",
       resource_id: ref.campaign_id,
       idempotency_key: ref.idempotency_key,
-      store_id: c.store_id,
+      store_id: gov.request.store_id ?? "",
       adapter_kind: this.kind,
       amount_minor: b.daily_minor,
       currency: b.currency,
     })
+    const c = this.find(ref)
+    this.assertSameCampaign(c, ref.idempotency_key, gov)
+    if (b.currency !== c.budget.currency) {
+      throw notSent("invalid_request", "currency does not match the campaign")
+    }
     c.budget = { ...b }
     return this.snapshot(c)
   }
@@ -329,22 +373,34 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     gov: GovernedCall
   ): Promise<CampaignSnapshot> {
     assertCapability(this, "resume")
-    const c = this.find(ref)
-    if (c.key !== ref.idempotency_key) {
-      throw notSent("invalid_request", "campaign key does not match")
-    }
+    // Governance first (review L4); the amount check runs once the budget is known.
     assertGoverned(gov, {
       capability: "resume",
       resource_id: ref.campaign_id,
       idempotency_key: ref.idempotency_key,
-      store_id: c.store_id,
+      store_id: gov.request.store_id ?? "",
       adapter_kind: this.kind,
-      amount_minor: c.budget.daily_minor,
-      currency: c.budget.currency,
     })
+    const c = this.find(ref)
+    this.assertSameCampaign(c, ref.idempotency_key, gov)
+    if (
+      gov.request.amount_minor === undefined ||
+      gov.request.currency !== c.budget.currency ||
+      gov.request.amount_minor < c.budget.daily_minor
+    ) {
+      throw notSent(
+        "authorization_mismatch",
+        "authorised amount does not cover this call"
+      )
+    }
     const status = this.statusAt(c, this.now().getTime())
     if (status === "ended" || status === "rejected_by_policy") {
-      throw new ChannelError("provider_rejected", "rejected", false, `campaign is ${status}`)
+      throw new ChannelError(
+        "provider_rejected",
+        "rejected",
+        false,
+        `campaign is ${status}`
+      )
     }
     if (status === "paused") {
       this.setStatus(c, "active")
@@ -357,14 +413,19 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     return this.snapshot(this.find(ref))
   }
 
-  async findCampaign(ref: { idempotency_key: string }): Promise<CampaignSnapshot | null> {
+  async findCampaign(ref: {
+    idempotency_key: string
+  }): Promise<CampaignSnapshot | null> {
     assertCapability(this, "get_status")
     const c = this.campaigns.get(ref.idempotency_key)
     return c ? this.snapshot(c) : null
   }
 
   /** Days on which the campaign was active at any moment, that have ended by `now`. */
-  private activeDays(c: StoredCampaign, range: DateRange): { day: string; end: number }[] {
+  private activeDays(
+    c: StoredCampaign,
+    range: DateRange
+  ): { day: string; end: number }[] {
     const { from, to } = validRange(range)
     const now = this.now().getTime()
     const out: { day: string; end: number }[] = []
@@ -390,7 +451,10 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     assertCapability(this, "get_spend")
     const c = this.find(ref)
     const script = this.scripts[c.key] ?? {}
-    const perDay = Math.min(script.spend_per_day_minor ?? c.budget.daily_minor, c.budget.daily_minor)
+    const perDay = Math.min(
+      script.spend_per_day_minor ?? c.budget.daily_minor,
+      c.budget.daily_minor
+    )
     const now = this.now().getTime()
     const days = this.activeDays(c, range)
     const raw = {
@@ -420,7 +484,10 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     }
   }
 
-  async getConversions(ref: CampaignRef, range: DateRange): Promise<ConversionReport> {
+  async getConversions(
+    ref: CampaignRef,
+    range: DateRange
+  ): Promise<ConversionReport> {
     assertCapability(this, "get_conversions")
     const c = this.find(ref)
     const script = this.scripts[c.key] ?? {}
@@ -449,18 +516,37 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     const prior = this.feeds.get(f.idempotency_key)
     let raw: unknown
     if (prior) {
-      raw = { feed_id: prior.feed_id, accepted_items: prior.accepted, rejected_items: prior.rejected, deduplicated: true }
+      raw = {
+        feed_id: prior.feed_id,
+        accepted_items: prior.accepted,
+        rejected_items: prior.rejected,
+        deduplicated: true,
+      }
     } else {
-      const rejected = f.items.filter((i) => this.feedRejects.has(i.variant_id)).length
-      const stored = { feed_id: f.feed_id, accepted: f.items.length - rejected, rejected }
+      const rejected = f.items.filter((i) =>
+        this.feedRejects.has(i.variant_id)
+      ).length
+      const stored = {
+        feed_id: f.feed_id,
+        accepted: f.items.length - rejected,
+        rejected,
+      }
       this.feeds.set(f.idempotency_key, stored)
-      raw = { feed_id: stored.feed_id, accepted_items: stored.accepted, rejected_items: stored.rejected, deduplicated: false }
+      raw = {
+        feed_id: stored.feed_id,
+        accepted_items: stored.accepted,
+        rejected_items: stored.rejected,
+        deduplicated: false,
+      }
     }
     const p = parseProvider(providerFeedSchema, raw)
     return { ...p, kind: this.kind }
   }
 }
 
-export function createMockAdapter(channel: MockChannel, options?: MockAdapterOptions): MockChannelAdapter {
+export function createMockAdapter(
+  channel: MockChannel,
+  options?: MockAdapterOptions
+): MockChannelAdapter {
   return new MockChannelAdapter(channel, options)
 }

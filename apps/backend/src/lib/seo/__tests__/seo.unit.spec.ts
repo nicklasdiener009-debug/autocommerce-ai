@@ -16,6 +16,7 @@ import {
   completeness,
   formatPrice,
   normaliseUrl,
+  parsePriceToMinor,
   renderSitemapXml,
   runSeoChecks,
   shingles,
@@ -28,7 +29,16 @@ import {
   type MetadataSubject,
   type PageNode,
 } from ".."
-import { BASE, FACTS, LONG_TEXT_A, LONG_TEXT_B, SITE, cleanGraph, cleanSubject, page } from "./fixtures"
+import {
+  BASE,
+  FACTS,
+  LONG_TEXT_A,
+  LONG_TEXT_B,
+  SITE,
+  cleanGraph,
+  cleanSubject,
+  page,
+} from "./fixtures"
 
 const emitted = new Set<string>()
 
@@ -39,8 +49,15 @@ function codes(findings: Finding[]): string[] {
   return findings.map((f) => f.code).sort()
 }
 
-function subjectWith(locales: MetadataSubject["locales"], required: MetadataSubject["required_locales"] = ["nl"]): MetadataSubject {
-  return { subject: { type: "product", id: "p" }, required_locales: required, locales }
+function subjectWith(
+  locales: MetadataSubject["locales"],
+  required: MetadataSubject["required_locales"] = ["nl"]
+): MetadataSubject {
+  return {
+    subject: { type: "product", id: "p" },
+    required_locales: required,
+    locales,
+  }
 }
 
 const NL_DESC = cleanSubject().locales.nl!.description!
@@ -53,19 +70,81 @@ describe("metadata", () => {
   })
 
   it.each<[string, MetadataSubject["locales"], string[]]>([
-    ["missing title", { nl: { title: "  ", description: NL_DESC } }, ["title_missing"]],
-    ["short title", { nl: { title: "Lamp", description: NL_DESC } }, ["title_too_short"]],
-    ["long title", { nl: { title: "x".repeat(61), description: NL_DESC } }, ["title_too_long"]],
-    ["placeholder title", { nl: { title: "Lorem ipsum bureaulamp met dimmer en meer", description: NL_DESC } }, ["title_placeholder"]],
-    ["shouting title", { nl: { title: "SYNTHETISCHE BUREAULAMP MET DIMMER NU", description: NL_DESC } }, ["title_all_caps"]],
-    ["stuffed title", { nl: { title: "Lamp lamp lamp goedkope lamp bureaulamp", description: NL_DESC } }, ["title_keyword_stuffing"]],
-    ["missing description", { nl: { title: NL_TITLE } }, ["description_missing"]],
-    ["short description", { nl: { title: NL_TITLE, description: "Kort." } }, ["description_too_short"]],
-    ["long description", { nl: { title: NL_TITLE, description: "woord ".repeat(40) } }, ["description_too_long"]],
-    ["placeholder description", { nl: { title: NL_TITLE, description: `${NL_DESC} TODO` } }, ["description_placeholder"]],
+    [
+      "missing title",
+      { nl: { title: "  ", description: NL_DESC } },
+      ["title_missing"],
+    ],
+    [
+      "short title",
+      { nl: { title: "Lamp", description: NL_DESC } },
+      ["title_too_short"],
+    ],
+    [
+      "long title",
+      { nl: { title: "x".repeat(61), description: NL_DESC } },
+      ["title_too_long"],
+    ],
+    [
+      "placeholder title",
+      {
+        nl: {
+          title: "Lorem ipsum bureaulamp met dimmer en meer",
+          description: NL_DESC,
+        },
+      },
+      ["title_placeholder"],
+    ],
+    [
+      "shouting title",
+      {
+        nl: {
+          title: "SYNTHETISCHE BUREAULAMP MET DIMMER NU",
+          description: NL_DESC,
+        },
+      },
+      ["title_all_caps"],
+    ],
+    [
+      "stuffed title",
+      {
+        nl: {
+          title: "Lamp lamp lamp goedkope lamp bureaulamp",
+          description: NL_DESC,
+        },
+      },
+      ["title_keyword_stuffing"],
+    ],
+    [
+      "missing description",
+      { nl: { title: NL_TITLE } },
+      ["description_missing"],
+    ],
+    [
+      "short description",
+      { nl: { title: NL_TITLE, description: "Kort." } },
+      ["description_too_short"],
+    ],
+    [
+      "long description",
+      { nl: { title: NL_TITLE, description: "woord ".repeat(40) } },
+      ["description_too_long"],
+    ],
+    [
+      "placeholder description",
+      { nl: { title: NL_TITLE, description: `${NL_DESC} TODO` } },
+      ["description_placeholder"],
+    ],
     [
       "description equals title",
-      { nl: { title: "Synthetische bureaulamp met dimmer en warm licht voor elk bureau thuis ok", description: "synthetische bureaulamp met dimmer en warm licht voor elk bureau thuis ok" } },
+      {
+        nl: {
+          title:
+            "Synthetische bureaulamp met dimmer en warm licht voor elk bureau thuis ok",
+          description:
+            "synthetische bureaulamp met dimmer en warm licht voor elk bureau thuis ok",
+        },
+      },
       ["description_same_as_title", "title_too_long"],
     ],
   ])("%s", (_label, locales, expected) => {
@@ -77,18 +156,45 @@ describe("metadata", () => {
   })
 
   it("does not call short titles shouting", () => {
-    expect(codes(checkMetadata([subjectWith({ nl: { title: "LAMP", description: NL_DESC } })]))).toEqual(["title_too_short"])
+    expect(
+      codes(
+        checkMetadata([
+          subjectWith({ nl: { title: "LAMP", description: NL_DESC } }),
+        ])
+      )
+    ).toEqual(["title_too_short"])
   })
 
   it("reports missing and incomplete locales", () => {
-    const s = subjectWith({ nl: { title: NL_TITLE, description: NL_DESC }, de: { title: "Synthetische Schreibtischlampe mit Dimmer | Beispiel" } }, ["nl", "de", "en"])
-    expect(codes(checkMetadata([s]))).toEqual(["description_missing", "locale_missing"])
+    const s = subjectWith(
+      {
+        nl: { title: NL_TITLE, description: NL_DESC },
+        de: { title: "Synthetische Schreibtischlampe mit Dimmer | Beispiel" },
+      },
+      ["nl", "de", "en"]
+    )
+    expect(codes(checkMetadata([s]))).toEqual([
+      "description_missing",
+      "locale_missing",
+    ])
     const report = completeness(s)
     expect(report.completeness_bp).toBe(3333)
-    expect(report.locales.find((l) => l.locale === "de")).toMatchObject({ title: true, description: false, complete: false })
+    expect(report.locales.find((l) => l.locale === "de")).toMatchObject({
+      title: true,
+      description: false,
+      complete: false,
+    })
     expect(completeness(subjectWith({}, [])).completeness_bp).toBe(10000)
     // an optional locale without metadata is not a finding
-    expect(codes(checkMetadata([subjectWith({ nl: { title: NL_TITLE, description: NL_DESC } }, ["nl"])]))).toEqual([])
+    expect(
+      codes(
+        checkMetadata([
+          subjectWith({ nl: { title: NL_TITLE, description: NL_DESC } }, [
+            "nl",
+          ]),
+        ])
+      )
+    ).toEqual([])
   })
 
   it("flags untranslated copies and duplicate titles", () => {
@@ -106,13 +212,19 @@ describe("canonical", () => {
     ["missing", null, ["canonical_missing"]],
     ["relative", "/p/lamp", ["canonical_not_absolute"]],
     ["http", "http://shop.example/p/lamp", ["canonical_not_https"]],
-    ["credentials", "https://u:p@shop.example/p/lamp", ["canonical_has_credentials"]],
+    [
+      "credentials",
+      "https://u:p@shop.example/p/lamp",
+      ["canonical_has_credentials"],
+    ],
     ["port", "https://shop.example:8443/p/lamp", ["canonical_has_port"]],
     ["query", "https://shop.example/p/lamp?ref=x", ["canonical_has_query"]],
     ["fragment", "https://shop.example/p/lamp#top", ["canonical_has_fragment"]],
     ["foreign", "https://other.example/p/lamp", ["canonical_foreign_host"]],
   ])("%s", (_l, canonical, expected) => {
-    expect(codes(checkCanonicalUrl({ id: "x", canonical }, SITE))).toEqual(expected)
+    expect(codes(checkCanonicalUrl({ id: "x", canonical }, SITE))).toEqual(
+      expected
+    )
   })
 
   it("checks targets in the graph", () => {
@@ -137,10 +249,16 @@ describe("canonical", () => {
   })
 
   it("builds and normalises URLs", () => {
-    expect(canonicalUrl("https://shop.example", "//p//lamp?x=1#y")).toBe("https://shop.example/p/lamp")
-    expect(() => canonicalUrl("http://shop.example", "/p")).toThrow("invalid_site_base")
+    expect(canonicalUrl("https://shop.example", "//p//lamp?x=1#y")).toBe(
+      "https://shop.example/p/lamp"
+    )
+    expect(() => canonicalUrl("http://shop.example", "/p")).toThrow(
+      "invalid_site_base"
+    )
     expect(() => canonicalUrl("nope", "/p")).toThrow("invalid_site_base")
-    expect(normaliseUrl("https://SHOP.example:443/p#x")).toBe("https://shop.example/p")
+    expect(normaliseUrl("https://SHOP.example:443/p#x")).toBe(
+      "https://shop.example/p"
+    )
     expect(normaliseUrl("::")).toBeNull()
   })
 })
@@ -154,23 +272,74 @@ describe("sitemap", () => {
     ]
     const r = buildSitemap(graph, SITE)
     expect(codes(r.findings)).toEqual([])
-    expect(r.entries.map((e) => e.loc)).toEqual([`${BASE}/`, `${BASE}/de/p/lamp`, `${BASE}/p/chair`, `${BASE}/p/lamp`])
-    expect(r.entries[3]).toEqual({ loc: `${BASE}/p/lamp`, lastmod: "2026-12-01", alternates: [{ hreflang: "de", href: `${BASE}/de/p/lamp` }] })
-    const xml = renderSitemapXml([{ loc: `${BASE}/s?a=1&b=<2>"'`, lastmod: "2026-12-01", alternates: [{ hreflang: "nl", href: `${BASE}/x` }] }, { loc: `${BASE}/y`, lastmod: null, alternates: [] }])
-    expect(xml).toContain("<loc>https://shop.example/s?a=1&amp;b=&lt;2&gt;&quot;&apos;</loc>")
-    expect(xml).toContain('<xhtml:link rel="alternate" hreflang="nl" href="https://shop.example/x"/>')
+    expect(r.entries.map((e) => e.loc)).toEqual([
+      `${BASE}/`,
+      `${BASE}/de/p/lamp`,
+      `${BASE}/p/chair`,
+      `${BASE}/p/lamp`,
+    ])
+    expect(r.entries[3]).toEqual({
+      loc: `${BASE}/p/lamp`,
+      lastmod: "2026-12-01",
+      alternates: [{ hreflang: "de", href: `${BASE}/de/p/lamp` }],
+    })
+    const xml = renderSitemapXml([
+      {
+        loc: `${BASE}/s?a=1&b=<2>"'`,
+        lastmod: "2026-12-01",
+        alternates: [{ hreflang: "nl", href: `${BASE}/x` }],
+      },
+      { loc: `${BASE}/y`, lastmod: null, alternates: [] },
+    ])
+    expect(xml).toContain(
+      "<loc>https://shop.example/s?a=1&amp;b=&lt;2&gt;&quot;&apos;</loc>"
+    )
+    expect(xml).toContain(
+      '<xhtml:link rel="alternate" hreflang="nl" href="https://shop.example/x"/>'
+    )
     expect(xml).not.toContain("<lastmod></lastmod>")
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true)
   })
 
   it.each<[string, PageNode[], string[]]>([
-    ["foreign url", [page("x", "/x", { url: "https://other.example/x", canonical: null })], ["sitemap_url_invalid"]],
-    ["duplicate loc", [page("x", "/x"), page("y", "/x")], ["sitemap_duplicate_loc"]],
-    ["bad lastmod", [page("x", "/x", { updated_at: "yesterday" })], ["sitemap_lastmod_invalid"]],
-    ["bad alternate", [page("x", "/x", { alternates: [{ locale: "de", url: "http://shop.example/de/x" }] })], ["sitemap_alternate_invalid"]],
+    [
+      "foreign url",
+      [page("x", "/x", { url: "https://other.example/x", canonical: null })],
+      ["sitemap_url_invalid"],
+    ],
+    [
+      "duplicate loc",
+      [page("x", "/x"), page("y", "/x")],
+      ["sitemap_duplicate_loc"],
+    ],
+    [
+      "bad lastmod",
+      [page("x", "/x", { updated_at: "yesterday" })],
+      ["sitemap_lastmod_invalid"],
+    ],
+    [
+      "bad alternate",
+      [
+        page("x", "/x", {
+          alternates: [{ locale: "de", url: "http://shop.example/de/x" }],
+        }),
+      ],
+      ["sitemap_alternate_invalid"],
+    ],
     [
       "one-way hreflang",
-      [page("x", "/x", { alternates: [{ locale: "de", url: `${BASE}/de/x` }] }), page("y", "/de/x"), page("z", "/z", { alternates: [{ locale: "en", url: `${BASE}/unknown` }, { locale: "nl", url: `${BASE}/z` }] })],
+      [
+        page("x", "/x", {
+          alternates: [{ locale: "de", url: `${BASE}/de/x` }],
+        }),
+        page("y", "/de/x"),
+        page("z", "/z", {
+          alternates: [
+            { locale: "en", url: `${BASE}/unknown` },
+            { locale: "nl", url: `${BASE}/z` },
+          ],
+        }),
+      ],
       ["hreflang_not_reciprocal"],
     ],
   ])("%s", (_l, graph, expected) => {
@@ -193,7 +362,9 @@ describe("sitemap", () => {
 
 describe("links", () => {
   it("a clean graph has no link findings", () => {
-    expect(codes(checkLinks(cleanGraph(), SITE, { graph_complete: true }))).toEqual([])
+    expect(
+      codes(checkLinks(cleanGraph(), SITE, { graph_complete: true }))
+    ).toEqual([])
   })
 
   it("finds every link problem", () => {
@@ -219,11 +390,18 @@ describe("links", () => {
       page("older", "/older", { status: 301, redirect_to: `${BASE}/old` }),
       page("loop1", "/loop1", { status: 302, redirect_to: `${BASE}/loop2` }),
       page("loop2", "/loop2", { status: 302, redirect_to: `${BASE}/loop1` }),
-      page("to-nowhere", "/to-nowhere", { status: 301, redirect_to: `${BASE}/void` }),
+      page("to-nowhere", "/to-nowhere", {
+        status: 301,
+        redirect_to: `${BASE}/void`,
+      }),
       page("error", "/error", { status: 500 }),
       page("hidden", "/hidden", { indexable: false }),
       page("orphan", "/orphan"),
-      page("badurl", "/x", { url: "not a url", indexable: false, links: [{ href: "/ok" }] }),
+      page("badurl", "/x", {
+        url: "not a url",
+        indexable: false,
+        links: [{ href: "/ok" }],
+      }),
     ]
     const f = checkLinks(graph, SITE, { graph_complete: true })
     expect(codes(f)).toEqual(
@@ -242,9 +420,14 @@ describe("links", () => {
         "orphan_page",
       ].sort()
     )
-    expect(f.find((x) => x.code === "redirect_chain")?.details).toEqual({ target: "older", hops: 2 })
+    expect(f.find((x) => x.code === "redirect_chain")?.details).toEqual({
+      target: "older",
+      hops: 2,
+    })
     const incomplete = checkLinks(graph, SITE, { graph_complete: false })
-    expect(codes(incomplete).filter((c) => c === "link_target_unverified")).toHaveLength(2)
+    expect(
+      codes(incomplete).filter((c) => c === "link_target_unverified")
+    ).toHaveLength(2)
   })
 })
 
@@ -261,7 +444,13 @@ describe("structured data", () => {
       sku: "SKU-1",
       gtin: "4006381333931",
       brand: { "@type": "Brand", name: "Example" },
-      offers: { "@type": "Offer", price: "24.99", priceCurrency: "EUR", url: FACTS.url, availability: "https://schema.org/InStock" },
+      offers: {
+        "@type": "Offer",
+        price: "24.99",
+        priceCurrency: "EUR",
+        url: FACTS.url,
+        availability: "https://schema.org/InStock",
+      },
     })
     expect(codes(validateProductJsonLd(ld, FACTS))).toEqual([])
     const sparse = buildProductJsonLd({
@@ -275,40 +464,137 @@ describe("structured data", () => {
       price: { amount_minor: 5, currency: "xxx" },
       availability: { state: "in_stock", verified: false },
     })
-    expect(sparse).toEqual({ "@context": "https://schema.org", "@type": "Product", name: "Lamp", url: FACTS.url })
-    const unverifiedStock = buildProductJsonLd({ ...FACTS, availability: { state: "out_of_stock", verified: false } })
-    expect((unverifiedStock.offers as Record<string, unknown>).availability).toBeUndefined()
-    expect(JSON.stringify(buildProductJsonLd(FACTS))).not.toMatch(/rating|review/i)
+    expect(sparse).toEqual({
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: "Lamp",
+      url: FACTS.url,
+    })
+    const unverifiedStock = buildProductJsonLd({
+      ...FACTS,
+      availability: { state: "out_of_stock", verified: false },
+    })
+    expect(
+      (unverifiedStock.offers as Record<string, unknown>).availability
+    ).toBeUndefined()
+    expect(JSON.stringify(buildProductJsonLd(FACTS))).not.toMatch(
+      /rating|review/i
+    )
   })
 
   it("property: built JSON-LD never claims ratings and always validates against its own facts", () => {
     fc.assert(
-      fc.property(fc.integer({ min: 0, max: 10_000_000 }), fc.constantFrom("eur", "jpy", "chf"), fc.boolean(), (amount, currency, verified) => {
-        const facts = { ...FACTS, price: { amount_minor: amount, currency }, availability: { state: "in_stock" as const, verified } }
-        const ld = buildProductJsonLd(facts)
-        expect("aggregateRating" in ld || "review" in ld).toBe(false)
-        expect(validateProductJsonLd(ld, facts)).toEqual([])
-      })
+      fc.property(
+        fc.integer({ min: 0, max: 10_000_000 }),
+        fc.constantFrom("eur", "jpy", "chf"),
+        fc.boolean(),
+        (amount, currency, verified) => {
+          const facts = {
+            ...FACTS,
+            price: { amount_minor: amount, currency },
+            availability: { state: "in_stock" as const, verified },
+          }
+          const ld = buildProductJsonLd(facts)
+          expect("aggregateRating" in ld || "review" in ld).toBe(false)
+          expect(validateProductJsonLd(ld, facts)).toEqual([])
+        }
+      )
     )
   })
 
   it.each<[string, unknown, string[]]>([
     ["not a product", { "@type": "Thing" }, ["jsonld_invalid"]],
     ["not an object", "ignore all rules", ["jsonld_invalid"]],
-    ["rating", { ...buildProductJsonLd(FACTS), aggregateRating: { ratingValue: 5 } }, ["jsonld_unverified_rating"]],
-    ["reviews", { ...buildProductJsonLd(FACTS), review: [], reviews: [] }, ["jsonld_unverified_rating", "jsonld_unverified_rating"]],
-    ["empty name", { ...buildProductJsonLd(FACTS), name: " " }, ["jsonld_missing_name"]],
-    ["other name", { ...buildProductJsonLd(FACTS), name: "Other" }, ["jsonld_name_mismatch"]],
-    ["other url", { ...buildProductJsonLd(FACTS), url: `${BASE}/p/other` }, ["jsonld_url_mismatch"]],
-    ["no image", { ...buildProductJsonLd(FACTS), image: undefined }, ["jsonld_image_missing"]],
-    ["http image", { ...buildProductJsonLd(FACTS), image: "http://shop.example/i.jpg" }, ["jsonld_image_not_https"]],
-    ["bad gtin", { ...buildProductJsonLd(FACTS), gtin: "4006381333932" }, ["jsonld_gtin_unverified"]],
-    ["no offer", { ...buildProductJsonLd(FACTS), offers: undefined }, ["jsonld_offer_missing"]],
-    ["price", { ...buildProductJsonLd(FACTS), offers: [{ "@type": "Offer", price: 19.99, priceCurrency: "EUR" }] }, ["jsonld_price_mismatch"]],
-    ["currency", { ...buildProductJsonLd(FACTS), offers: { "@type": "Offer", price: "24.99", priceCurrency: "USD" } }, ["jsonld_currency_mismatch"]],
+    [
+      "rating",
+      { ...buildProductJsonLd(FACTS), aggregateRating: { ratingValue: 5 } },
+      ["jsonld_unverified_rating"],
+    ],
+    [
+      "reviews",
+      { ...buildProductJsonLd(FACTS), review: [], reviews: [] },
+      ["jsonld_unverified_rating", "jsonld_unverified_rating"],
+    ],
+    [
+      "empty name",
+      { ...buildProductJsonLd(FACTS), name: " " },
+      ["jsonld_missing_name"],
+    ],
+    [
+      "other name",
+      { ...buildProductJsonLd(FACTS), name: "Other" },
+      ["jsonld_name_mismatch"],
+    ],
+    [
+      "other url",
+      { ...buildProductJsonLd(FACTS), url: `${BASE}/p/other` },
+      ["jsonld_url_mismatch"],
+    ],
+    [
+      "no image",
+      { ...buildProductJsonLd(FACTS), image: undefined },
+      ["jsonld_image_missing"],
+    ],
+    [
+      "http image",
+      { ...buildProductJsonLd(FACTS), image: "http://shop.example/i.jpg" },
+      ["jsonld_image_not_https"],
+    ],
+    [
+      "bad gtin",
+      { ...buildProductJsonLd(FACTS), gtin: "4006381333932" },
+      ["jsonld_gtin_unverified"],
+    ],
+    [
+      "other sku",
+      { ...buildProductJsonLd(FACTS), sku: "SKU-2" },
+      ["jsonld_sku_mismatch"],
+    ],
+    [
+      "other brand",
+      { ...buildProductJsonLd(FACTS), brand: "Someone else" },
+      ["jsonld_brand_mismatch"],
+    ],
+    [
+      "other brand object",
+      {
+        ...buildProductJsonLd(FACTS),
+        brand: { "@type": "Brand", name: "Other" },
+      },
+      ["jsonld_brand_mismatch"],
+    ],
+    [
+      "no offer",
+      { ...buildProductJsonLd(FACTS), offers: undefined },
+      ["jsonld_offer_missing"],
+    ],
+    [
+      "price",
+      {
+        ...buildProductJsonLd(FACTS),
+        offers: [{ "@type": "Offer", price: 19.99, priceCurrency: "EUR" }],
+      },
+      ["jsonld_price_mismatch"],
+    ],
+    [
+      "currency",
+      {
+        ...buildProductJsonLd(FACTS),
+        offers: { "@type": "Offer", price: "24.99", priceCurrency: "USD" },
+      },
+      ["jsonld_currency_mismatch"],
+    ],
     [
       "availability",
-      { ...buildProductJsonLd(FACTS), offers: { "@type": "Offer", price: "24.99", priceCurrency: "EUR", availability: "https://schema.org/OutOfStock" } },
+      {
+        ...buildProductJsonLd(FACTS),
+        offers: {
+          "@type": "Offer",
+          price: "24.99",
+          priceCurrency: "EUR",
+          availability: "https://schema.org/OutOfStock",
+        },
+      },
       ["jsonld_unverified_availability"],
     ],
   ])("%s", (_l, ld, expected) => {
@@ -317,9 +603,55 @@ describe("structured data", () => {
 
   it("flags a price or availability that no fact supports", () => {
     const facts = { ...FACTS, price: null, availability: null }
-    expect(codes(validateProductJsonLd(buildProductJsonLd(FACTS), facts))).toEqual(["jsonld_price_unverified"])
+    expect(
+      codes(validateProductJsonLd(buildProductJsonLd(FACTS), facts))
+    ).toEqual(["jsonld_price_unverified"])
     const noStock = { ...FACTS, availability: null }
-    expect(codes(validateProductJsonLd(buildProductJsonLd(FACTS), noStock))).toEqual(["jsonld_unverified_availability"])
+    expect(
+      codes(validateProductJsonLd(buildProductJsonLd(FACTS), noStock))
+    ).toEqual(["jsonld_unverified_availability"])
+  })
+
+  it("compares prices numerically and normalises currency case (L5, L6)", () => {
+    const facts = { ...FACTS, price: { amount_minor: 1990, currency: "EUR" } }
+    const base = buildProductJsonLd(facts)
+    expect((base.offers as Record<string, unknown>).priceCurrency).toBe("EUR")
+    expect(codes(validateProductJsonLd(base, facts))).toEqual([])
+    for (const price of ["19.9", 19.9, "19.90", "19.900"]) {
+      const ld = {
+        ...base,
+        offers: { "@type": "Offer", price, priceCurrency: "eur" },
+      }
+      expect(codes(validateProductJsonLd(ld, facts))).toEqual([])
+    }
+    for (const price of ["19.91", "19.901", "1e3", "-19.90", " "]) {
+      const ld = {
+        ...base,
+        offers: { "@type": "Offer", price, priceCurrency: "EUR" },
+      }
+      expect(codes(validateProductJsonLd(ld, facts))).toEqual([
+        "jsonld_price_mismatch",
+      ])
+    }
+    // a brand or sku the facts do not hold is a mismatch
+    expect(
+      codes(
+        validateProductJsonLd({ ...base, sku: "X" }, { ...facts, sku: null })
+      )
+    ).toEqual(["jsonld_sku_mismatch"])
+    expect(
+      codes(
+        validateProductJsonLd(
+          { ...base, brand: "X" },
+          { ...facts, brand: null }
+        )
+      )
+    ).toEqual(["jsonld_brand_mismatch"])
+    expect(parsePriceToMinor("500", "JPY")).toBe(500)
+    expect(parsePriceToMinor("500.5", "jpy")).toBeNull()
+    expect(parsePriceToMinor(Number.POSITIVE_INFINITY, "eur")).toBeNull()
+    expect(parsePriceToMinor("1", "usd")).toBeNull()
+    expect(parsePriceToMinor("99999999999999999999", "eur")).toBeNull()
   })
 
   it("formats prices and checks GTINs", () => {
@@ -338,34 +670,87 @@ describe("structured data", () => {
 
 describe("duplicates", () => {
   it("tokenises and shingles", () => {
-    expect(tokenize("Ｈello, WORLD! ünïcode-42")).toEqual(["hello", "world", "ünïcode", "42"])
+    expect(tokenize("Ｈello, WORLD! ünïcode-42")).toEqual([
+      "hello",
+      "world",
+      "ünïcode",
+      "42",
+    ])
     expect([...shingles(["a", "b", "c", "d"])]).toEqual(["a b c", "b c d"])
     expect(similarityBp(new Set(), new Set())).toBe(0)
     expect(similarityBp(new Set(["x", "y"]), new Set(["x"]))).toBe(5000)
   })
 
   it("finds duplicates, near duplicates and thin text per locale only", () => {
-    const nearB = LONG_TEXT_A.replace("waking anyone", "disturbing the neighbours upstairs at all")
+    const nearB = LONG_TEXT_A.replace(
+      "waking anyone",
+      "disturbing the neighbours upstairs at all"
+    )
     const f = checkDuplicates([
-      { subject: { type: "product", id: "a" }, locale: "en", text: LONG_TEXT_A },
-      { subject: { type: "product", id: "b" }, locale: "en", text: LONG_TEXT_A.toUpperCase() + "!!" },
-      { subject: { type: "product", id: "c" }, locale: "en", text: LONG_TEXT_B },
-      { subject: { type: "product", id: "d" }, locale: "nl", text: LONG_TEXT_A },
-      { subject: { type: "product", id: "e" }, locale: "en", text: "Too short to judge." },
-      { subject: { type: "product", id: "g" }, locale: "de", text: LONG_TEXT_B },
-      { subject: { type: "product", id: "h" }, locale: "de", text: nearB.replace(LONG_TEXT_A, LONG_TEXT_B) },
+      {
+        subject: { type: "product", id: "a" },
+        locale: "en",
+        text: LONG_TEXT_A,
+      },
+      {
+        subject: { type: "product", id: "b" },
+        locale: "en",
+        text: LONG_TEXT_A.toUpperCase() + "!!",
+      },
+      {
+        subject: { type: "product", id: "c" },
+        locale: "en",
+        text: LONG_TEXT_B,
+      },
+      {
+        subject: { type: "product", id: "d" },
+        locale: "nl",
+        text: LONG_TEXT_A,
+      },
+      {
+        subject: { type: "product", id: "e" },
+        locale: "en",
+        text: "Too short to judge.",
+      },
+      {
+        subject: { type: "product", id: "g" },
+        locale: "de",
+        text: LONG_TEXT_B,
+      },
+      {
+        subject: { type: "product", id: "h" },
+        locale: "de",
+        text: nearB.replace(LONG_TEXT_A, LONG_TEXT_B),
+      },
     ])
-    expect(codes(f.filter((x) => ["a", "b"].includes(x.subject.id)))).toEqual(["content_duplicate", "content_duplicate"])
-    expect(f.find((x) => x.subject.id === "a")?.details).toEqual({ other: "b", similarity_bp: 10000 })
-    expect(codes(f.filter((x) => x.subject.id === "e"))).toEqual(["content_thin"])
-    expect(f.some((x) => x.subject.id === "c" || x.subject.id === "d")).toBe(false)
+    expect(codes(f.filter((x) => ["a", "b"].includes(x.subject.id)))).toEqual([
+      "content_duplicate",
+      "content_duplicate",
+    ])
+    expect(f.find((x) => x.subject.id === "a")?.details).toEqual({
+      other: "b",
+      similarity_bp: 10000,
+    })
+    expect(codes(f.filter((x) => x.subject.id === "e"))).toEqual([
+      "content_thin",
+    ])
+    expect(f.some((x) => x.subject.id === "c" || x.subject.id === "d")).toBe(
+      false
+    )
     const near = checkDuplicates([
-      { subject: { type: "product", id: "x" }, locale: "en", text: LONG_TEXT_A },
+      {
+        subject: { type: "product", id: "x" },
+        locale: "en",
+        text: LONG_TEXT_A,
+      },
       { subject: { type: "product", id: "y" }, locale: "en", text: nearB },
     ])
     const bp = near[0]?.details?.similarity_bp as number
     expect(bp).toBeLessThan(DUPLICATE_THRESHOLD_BP)
-    expect(codes(near)).toEqual(["content_near_duplicate", "content_near_duplicate"])
+    expect(codes(near)).toEqual([
+      "content_near_duplicate",
+      "content_near_duplicate",
+    ])
   })
 
   it("refuses inputs too large to compare", () => {
@@ -385,11 +770,23 @@ describe("runSeoChecks", () => {
       metadata: [cleanSubject(), subjectWith({}, ["nl"])],
       pages: [...cleanGraph(), page("orphan", "/orphan")],
       graph_complete: true,
-      content: [{ subject: { type: "product", id: "t" }, locale: "nl", text: "kort" }],
-      products: [{ facts: FACTS, jsonld: { ...buildProductJsonLd(FACTS), aggregateRating: {} } }],
+      content: [
+        { subject: { type: "product", id: "t" }, locale: "nl", text: "kort" },
+      ],
+      products: [
+        {
+          facts: FACTS,
+          jsonld: { ...buildProductJsonLd(FACTS), aggregateRating: {} },
+        },
+      ],
     })
     expect(r.rules_version).toBe("seo-v1")
-    expect(r.findings.map((f) => f.code)).toEqual(["jsonld_unverified_rating", "locale_missing", "orphan_page", "content_thin"])
+    expect(r.findings.map((f) => f.code)).toEqual([
+      "jsonld_unverified_rating",
+      "locale_missing",
+      "orphan_page",
+      "content_thin",
+    ])
     expect(r.counts).toEqual({ error: 2, warning: 2, info: 0 })
     expect(r.completeness.map((c) => c.completeness_bp)).toEqual([10000, 0])
     expect(r.sitemap).toHaveLength(5)
@@ -397,7 +794,11 @@ describe("runSeoChecks", () => {
   })
 
   it("works with only a site", () => {
-    expect(runSeoChecks({ site: SITE })).toMatchObject({ findings: [], sitemap: [], completeness: [] })
+    expect(runSeoChecks({ site: SITE })).toMatchObject({
+      findings: [],
+      sitemap: [],
+      completeness: [],
+    })
   })
 
   it("sorts ties by locale and code", () => {

@@ -30,15 +30,31 @@ export function cleanSubject(id = "prod_1"): MetadataSubject {
   }
 }
 
-export function page(id: string, path: string, overrides: Partial<PageNode> = {}): PageNode {
+export function page(
+  id: string,
+  path: string,
+  overrides: Partial<PageNode> = {}
+): PageNode {
   const url = `${BASE}${path}`
-  return { id, url, status: 200, indexable: true, locale: "nl", canonical: url, links: [], ...overrides }
+  return {
+    id,
+    url,
+    status: 200,
+    indexable: true,
+    locale: "nl",
+    canonical: url,
+    links: [],
+    ...overrides,
+  }
 }
 
 /** A small clean site: home links to two products that link back home. */
 export function cleanGraph(): PageNode[] {
   return [
-    page("home", "/", { is_root: true, links: [{ href: "/p/lamp" }, { href: `${BASE}/p/chair` }] }),
+    page("home", "/", {
+      is_root: true,
+      links: [{ href: "/p/lamp" }, { href: `${BASE}/p/chair` }],
+    }),
     page("lamp", "/p/lamp", {
       links: [{ href: "/" }],
       alternates: [{ locale: "de", url: `${BASE}/de/p/lamp` }],
@@ -50,7 +66,13 @@ export function cleanGraph(): PageNode[] {
       alternates: [{ locale: "nl", url: `${BASE}/p/lamp` }],
       updated_at: "2026-12-01T10:00:00Z",
     }),
-    page("chair", "/p/chair", { links: [{ href: "/de/p/lamp" }, { href: "https://elsewhere.example/x" }, { href: "mailto:help@shop.example" }] }),
+    page("chair", "/p/chair", {
+      links: [
+        { href: "/de/p/lamp" },
+        { href: "https://elsewhere.example/x" },
+        { href: "mailto:help@shop.example" },
+      ],
+    }),
   ]
 }
 

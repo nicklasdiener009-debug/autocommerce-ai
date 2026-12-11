@@ -1,5 +1,11 @@
 import { normaliseUrl, parseUrl } from "./canonical"
-import { finding, type Finding, type PageNode, type SeoLocale, type SiteConfig } from "./types"
+import {
+  finding,
+  type Finding,
+  type PageNode,
+  type SeoLocale,
+  type SiteConfig,
+} from "./types"
 
 /**
  * Sitemap entry generation (section 8.2). Only pages that answer 200, are
@@ -21,17 +27,31 @@ export type SitemapResult = { entries: SitemapEntry[]; findings: Finding[] }
 
 function isOwnHttps(url: string, site: SiteConfig): boolean {
   const u = parseUrl(url)
-  return !!u && u.protocol === "https:" && !u.username && !u.password && !u.port && site.hosts.includes(u.hostname)
+  return (
+    !!u &&
+    u.protocol === "https:" &&
+    !u.username &&
+    !u.password &&
+    !u.port &&
+    site.hosts.includes(u.hostname)
+  )
 }
 
 function validDate(value: string | null | undefined): string | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(value) || Number.isNaN(Date.parse(value))) {
+  if (
+    !value ||
+    !/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
     return null
   }
   return value
 }
 
-export function buildSitemap(pages: readonly PageNode[], site: SiteConfig): SitemapResult {
+export function buildSitemap(
+  pages: readonly PageNode[],
+  site: SiteConfig
+): SitemapResult {
   const findings: Finding[] = []
   const entries: SitemapEntry[] = []
   const seen = new Set<string>()
@@ -41,7 +61,14 @@ export function buildSitemap(pages: readonly PageNode[], site: SiteConfig): Site
       continue
     }
     if (!isOwnHttps(page.url, site)) {
-      findings.push(finding("sitemap_url_invalid", "error", subject, "Page URL is not an https URL on the site."))
+      findings.push(
+        finding(
+          "sitemap_url_invalid",
+          "error",
+          subject,
+          "Page URL is not an https URL on the site."
+        )
+      )
       continue
     }
     const loc = normaliseUrl(page.url)!
@@ -49,36 +76,66 @@ export function buildSitemap(pages: readonly PageNode[], site: SiteConfig): Site
       continue // the canonical target carries the entry
     }
     if (seen.has(loc)) {
-      findings.push(finding("sitemap_duplicate_loc", "warning", subject, "Two pages share one URL."))
+      findings.push(
+        finding(
+          "sitemap_duplicate_loc",
+          "warning",
+          subject,
+          "Two pages share one URL."
+        )
+      )
       continue
     }
     seen.add(loc)
     if (page.updated_at && !validDate(page.updated_at)) {
-      findings.push(finding("sitemap_lastmod_invalid", "info", subject, "updated_at is not a valid date; lastmod left out."))
+      findings.push(
+        finding(
+          "sitemap_lastmod_invalid",
+          "info",
+          subject,
+          "updated_at is not a valid date; lastmod left out."
+        )
+      )
     }
     const alternates = (page.alternates ?? [])
       .filter((a) => isOwnHttps(a.url, site))
       .map((a) => ({ hreflang: a.locale, href: normaliseUrl(a.url)! }))
       .sort((a, b) => a.hreflang.localeCompare(b.hreflang))
     if (alternates.length !== (page.alternates ?? []).length) {
-      findings.push(finding("sitemap_alternate_invalid", "warning", subject, "An alternate URL is not an https URL on the site; left out."))
+      findings.push(
+        finding(
+          "sitemap_alternate_invalid",
+          "warning",
+          subject,
+          "An alternate URL is not an https URL on the site; left out."
+        )
+      )
     }
     entries.push({ loc, lastmod: validDate(page.updated_at), alternates })
   }
   findings.push(...checkReciprocalAlternates(pages))
   if (entries.length > SITEMAP_MAX_URLS) {
     findings.push(
-      finding("sitemap_too_many_urls", "error", { type: "sitemap", id: "sitemap" }, "More URLs than one sitemap file may hold.", null, {
-        count: entries.length,
-        max: SITEMAP_MAX_URLS,
-      })
+      finding(
+        "sitemap_too_many_urls",
+        "error",
+        { type: "sitemap", id: "sitemap" },
+        "More URLs than one sitemap file may hold.",
+        null,
+        {
+          count: entries.length,
+          max: SITEMAP_MAX_URLS,
+        }
+      )
     )
   }
   return { entries, findings }
 }
 
 /** hreflang must be reciprocal: if A names B as an alternate, B must name A. */
-export function checkReciprocalAlternates(pages: readonly PageNode[]): Finding[] {
+export function checkReciprocalAlternates(
+  pages: readonly PageNode[]
+): Finding[] {
   const byUrl = new Map<string, PageNode>()
   for (const p of pages) {
     const n = normaliseUrl(p.url)
@@ -94,9 +151,20 @@ export function checkReciprocalAlternates(pages: readonly PageNode[]): Finding[]
       if (!target || target === p) {
         continue
       }
-      const back = (target.alternates ?? []).some((b) => normaliseUrl(b.url) === self)
+      const back = (target.alternates ?? []).some(
+        (b) => normaliseUrl(b.url) === self
+      )
       if (!back) {
-        out.push(finding("hreflang_not_reciprocal", "warning", { type: "page", id: p.id }, "Alternate page does not link back.", a.locale, { target: target.id }))
+        out.push(
+          finding(
+            "hreflang_not_reciprocal",
+            "warning",
+            { type: "page", id: p.id },
+            "Alternate page does not link back.",
+            a.locale,
+            { target: target.id }
+          )
+        )
       }
     }
   }
@@ -124,7 +192,9 @@ export function renderSitemapXml(entries: readonly SitemapEntry[]): string {
       lines.push(`    <lastmod>${xmlEscape(e.lastmod)}</lastmod>`)
     }
     for (const a of e.alternates) {
-      lines.push(`    <xhtml:link rel="alternate" hreflang="${xmlEscape(a.hreflang)}" href="${xmlEscape(a.href)}"/>`)
+      lines.push(
+        `    <xhtml:link rel="alternate" hreflang="${xmlEscape(a.hreflang)}" href="${xmlEscape(a.href)}"/>`
+      )
     }
     lines.push("  </url>")
   }

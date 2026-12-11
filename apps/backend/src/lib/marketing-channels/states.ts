@@ -1,5 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
-import type { ChannelErrorOutcome } from "./errors"
+import type { ChannelErrorCode, ChannelErrorOutcome } from "./errors"
 import type { CampaignSnapshot, ProviderCampaignStatus } from "./types"
 
 /**
@@ -17,6 +17,12 @@ import type { CampaignSnapshot, ProviderCampaignStatus } from "./types"
  *   or `failed` (the provider guarantees it has no campaign under the key).
  * - `paused → cancelled` is allowed; `paused → completed` is not (8.1 names
  *   only `active → completed`).
+ * - `submission_pending → scheduled`: governance answered deny or
+ *   require_approval before anything was sent. The campaign waits for a new
+ *   attempt, which gets a new governance key (review M1).
+ * - When reconciliation cannot decide (`lookup_failed`, `lookup_unsupported`),
+ *   an admin user records `active` or `failed` with evidence through
+ *   `adminResolveReconciliation` (review M2).
  */
 export const CAMPAIGN_STATES = [
   "draft",
@@ -34,13 +40,20 @@ export const CAMPAIGN_STATES = [
 ] as const
 export type CampaignState = (typeof CAMPAIGN_STATES)[number]
 
-export const CAMPAIGN_TRANSITIONS: Readonly<Record<CampaignState, readonly CampaignState[]>> = {
+export const CAMPAIGN_TRANSITIONS: Readonly<
+  Record<CampaignState, readonly CampaignState[]>
+> = {
   draft: ["awaiting_review", "cancelled"],
   awaiting_review: ["awaiting_approval", "cancelled"],
   awaiting_approval: ["approved", "cancelled"],
   approved: ["scheduled", "cancelled"],
   scheduled: ["submission_pending", "cancelled"],
-  submission_pending: ["active", "failed", "reconciliation_required"],
+  submission_pending: [
+    "active",
+    "failed",
+    "reconciliation_required",
+    "scheduled",
+  ],
   reconciliation_required: ["active", "failed"],
   active: ["paused", "completed", "cancelled"],
   paused: ["active", "cancelled"],
@@ -49,13 +62,15 @@ export const CAMPAIGN_TRANSITIONS: Readonly<Record<CampaignState, readonly Campa
   cancelled: [],
 }
 
-export const TERMINAL_CAMPAIGN_STATES: readonly CampaignState[] = CAMPAIGN_STATES.filter(
-  (s) => CAMPAIGN_TRANSITIONS[s].length === 0
-)
+export const TERMINAL_CAMPAIGN_STATES: readonly CampaignState[] =
+  CAMPAIGN_STATES.filter((s) => CAMPAIGN_TRANSITIONS[s].length === 0)
 
 export class CampaignTransitionError extends Error {
   readonly code = "invalid_transition"
-  constructor(readonly from: CampaignState, readonly to: CampaignState) {
+  constructor(
+    readonly from: CampaignState,
+    readonly to: CampaignState
+  ) {
     super(`invalid_transition: ${from} -> ${to}`)
     this.name = "CampaignTransitionError"
   }
@@ -83,9 +98,15 @@ export function isTerminal(state: CampaignState): boolean {
  * submission attempt of the same campaign version, so a retry can never
  * create a second campaign at the provider.
  */
-export function campaignIdempotencyKey(campaign_id: string, version = 1): string {
+export function campaignIdempotencyKey(
+  campaign_id: string,
+  version = 1
+): string {
   if (!campaign_id || !Number.isSafeInteger(version) || version < 1) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_campaign_key")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_campaign_key"
+    )
   }
   return `camp:${campaign_id}:v${version}`
 }
@@ -95,7 +116,10 @@ export function campaignIdempotencyKey(campaign_id: string, version = 1): string
  * each attempt needs its own decision and reservation, while the provider
  * key stays the same.
  */
-export function governanceKeyForAttempt(campaignKey: string, attempt: number): string {
+export function governanceKeyForAttempt(
+  campaignKey: string,
+  attempt: number
+): string {
   if (!Number.isSafeInteger(attempt) || attempt < 1) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_attempt")
   }
@@ -107,11 +131,27 @@ export const MAX_SUBMISSION_ATTEMPTS = 3
 export type SubmissionAttempt = {
   attempt: number
   idempotency_key: string
-  result: "in_flight" | "accepted" | "rejected" | "not_sent" | "uncertain"
+  /**
+   * `blocked_by_governance`: governance denied or required approval before
+   * sending. It does not count against the retry limit, but the next attempt
+   * still gets a new number and governance key.
+   */
+  result:
+    | "in_flight"
+    | "accepted"
+    | "rejected"
+    | "not_sent"
+    | "uncertain"
+    | "blocked_by_governance"
 }
 
 export type SubmissionPlan =
-  | { action: "send"; attempt: number; idempotency_key: string; governance_key: string }
+  | {
+      action: "send"
+      attempt: number
+      idempotency_key: string
+      governance_key: string
+    }
   | { action: "already_accepted" }
   | { action: "wait_in_flight" }
   | { action: "reconcile" }
@@ -146,7 +186,7 @@ export function planSubmission(
   if (notSent >= maxAttempts) {
     return { action: "stop", reason: "max_attempts" }
   }
-  const attempt = notSent + 1
+  const attempt = attempts.length + 1
   return {
     action: "send",
     attempt,
@@ -160,17 +200,34 @@ export function planSubmission(
 
 export type SubmissionResult =
   | { ok: true }
-  | { ok: false; outcome: ChannelErrorOutcome; retryable: boolean }
+  | {
+      ok: false
+      code: ChannelErrorCode
+      outcome: ChannelErrorOutcome
+      retryable: boolean
+    }
+
+/** Governance answers that leave the campaign retryable after a new decision. */
+export const GOVERNANCE_BLOCK_CODES: readonly ChannelErrorCode[] = [
+  "governance_denied",
+  "approval_required",
+  "authorization_mismatch",
+]
 
 /**
  * The state after a submission from `submission_pending`.
- * `maybe_sent` and `invalid_response` always lead to `reconciliation_required`.
- * `definitely_not_sent` stays in `submission_pending` while a bounded retry is
- * left, else `failed`.
+ * - `maybe_sent` and `invalid_response` always lead to `reconciliation_required`.
+ * - A governance block (deny, require_approval, an allow for another call) goes
+ *   back to `scheduled`: nothing was sent, and the next attempt needs a new
+ *   governance key and decision. It does not use up a retry.
+ * - Other `definitely_not_sent` errors stay in `submission_pending` while a
+ *   bounded retry is left and the error is retryable, else `failed`.
+ * - `rejected` is `failed`.
+ * `notSentAttempts` counts the `not_sent` attempts including this one.
  */
 export function stateAfterSubmission(
   result: SubmissionResult,
-  attemptsUsed: number,
+  notSentAttempts: number,
   maxAttempts = MAX_SUBMISSION_ATTEMPTS
 ): CampaignState {
   if (result.ok) {
@@ -183,14 +240,42 @@ export function stateAfterSubmission(
     case "rejected":
       return "failed"
     case "definitely_not_sent":
-      return result.retryable && attemptsUsed < maxAttempts ? "submission_pending" : "failed"
+      if (GOVERNANCE_BLOCK_CODES.includes(result.code)) {
+        return "scheduled"
+      }
+      return result.retryable && notSentAttempts < maxAttempts
+        ? "submission_pending"
+        : "failed"
+  }
+}
+
+/** How a submission result is recorded in the attempt history for `planSubmission`. */
+export function attemptResultFor(
+  result: SubmissionResult
+): SubmissionAttempt["result"] {
+  if (result.ok) {
+    return "accepted"
+  }
+  switch (result.outcome) {
+    case "maybe_sent":
+    case "invalid_response":
+      return "uncertain"
+    case "rejected":
+      return "rejected"
+    case "definitely_not_sent":
+      return GOVERNANCE_BLOCK_CODES.includes(result.code)
+        ? "blocked_by_governance"
+        : "not_sent"
   }
 }
 
 export type ReconciliationResult =
   | { state: "active"; external_campaign_ref: string }
   | { state: "failed"; reason: "not_received" }
-  | { state: "reconciliation_required"; reason: "lookup_failed" | "lookup_unsupported" }
+  | {
+      state: "reconciliation_required"
+      reason: "lookup_failed" | "lookup_unsupported"
+    }
 
 /**
  * Reconciliation of an uncertain submission by idempotency key.
@@ -207,7 +292,10 @@ export function reconcile(
     return { state: "reconciliation_required", reason: "lookup_failed" }
   }
   if (lookup) {
-    return { state: "active", external_campaign_ref: lookup.external_campaign_ref }
+    return {
+      state: "active",
+      external_campaign_ref: lookup.external_campaign_ref,
+    }
   }
   if (!keyLookupGuaranteed) {
     return { state: "reconciliation_required", reason: "lookup_unsupported" }
@@ -215,12 +303,69 @@ export function reconcile(
   return { state: "failed", reason: "not_received" }
 }
 
+export type AdminReconciliation = {
+  actor: { type: "admin" | "system" | "agent"; id: string }
+  state: "active" | "failed"
+  /** Reference to the evidence the admin checked (provider console export, ticket). */
+  evidence_ref: string
+  external_campaign_ref?: string
+}
+
+export type AdminReconciliationResult =
+  | {
+      ok: true
+      state: "active" | "failed"
+      evidence_ref: string
+      decided_by: string
+      external_campaign_ref: string | null
+    }
+  | {
+      ok: false
+      code: "admin_required" | "evidence_required" | "external_ref_required"
+    }
+
+/**
+ * The human exit from `reconciliation_required` when automatic reconciliation
+ * could not decide: only an admin user, only with evidence, and `active` only
+ * with the provider's campaign ref.
+ */
+export function adminResolveReconciliation(
+  input: AdminReconciliation
+): AdminReconciliationResult {
+  if (input.actor.type !== "admin" || !input.actor.id) {
+    return { ok: false, code: "admin_required" }
+  }
+  if (!input.evidence_ref.trim()) {
+    return { ok: false, code: "evidence_required" }
+  }
+  if (input.state === "active" && !input.external_campaign_ref?.trim()) {
+    return { ok: false, code: "external_ref_required" }
+  }
+  return {
+    ok: true,
+    state: input.state,
+    evidence_ref: input.evidence_ref.trim(),
+    decided_by: input.actor.id,
+    external_campaign_ref: input.external_campaign_ref?.trim() || null,
+  }
+}
+
+const PRE_ACTIVATION: readonly CampaignState[] = [
+  "draft",
+  "awaiting_review",
+  "awaiting_approval",
+  "approved",
+  "scheduled",
+  "submission_pending",
+]
+
 export type DriftCode =
   | "provider_paused"
   | "provider_running_while_paused"
   | "provider_ended"
   | "provider_rejected_by_policy"
   | "provider_running_while_closed"
+  | "provider_running_before_activation"
 
 export type DriftFinding = {
   code: DriftCode
@@ -237,13 +382,29 @@ export function detectDrift(
   local: CampaignState,
   provider: ProviderCampaignStatus
 ): DriftFinding | null {
-  const closed = local === "completed" || local === "cancelled" || local === "failed"
+  const closed =
+    local === "completed" || local === "cancelled" || local === "failed"
   if (provider === "active") {
     if (local === "paused") {
-      return { code: "provider_running_while_paused", severity: "critical", suggested_state: null }
+      return {
+        code: "provider_running_while_paused",
+        severity: "critical",
+        suggested_state: null,
+      }
     }
     if (closed) {
-      return { code: "provider_running_while_closed", severity: "critical", suggested_state: null }
+      return {
+        code: "provider_running_while_closed",
+        severity: "critical",
+        suggested_state: null,
+      }
+    }
+    if (PRE_ACTIVATION.includes(local)) {
+      return {
+        code: "provider_running_before_activation",
+        severity: "critical",
+        suggested_state: null,
+      }
     }
     return null
   }
@@ -251,10 +412,22 @@ export function detectDrift(
     return null
   }
   if (provider === "paused") {
-    return { code: "provider_paused", severity: "warning", suggested_state: "paused" }
+    return {
+      code: "provider_paused",
+      severity: "warning",
+      suggested_state: "paused",
+    }
   }
   if (provider === "ended") {
-    return { code: "provider_ended", severity: "warning", suggested_state: "completed" }
+    return {
+      code: "provider_ended",
+      severity: "warning",
+      suggested_state: "completed",
+    }
   }
-  return { code: "provider_rejected_by_policy", severity: "critical", suggested_state: "paused" }
+  return {
+    code: "provider_rejected_by_policy",
+    severity: "critical",
+    suggested_state: "paused",
+  }
 }
