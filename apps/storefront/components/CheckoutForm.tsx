@@ -5,6 +5,7 @@ import type { Dictionary } from "@/i18n/types"
 import { startCheckoutAction } from "@/lib/actions"
 import {
   MAX_LENGTH,
+  SHOWN_TOTAL_FIELD,
   emptyCheckoutState,
   postalCodeHtmlPattern,
   type CheckoutField,
@@ -58,12 +59,14 @@ const addressFields: FieldSpec[] = [
 export function CheckoutFormView({
   locale,
   text,
+  shownTotalCents,
   state,
   pending,
   action,
 }: {
   locale: Locale
   text: Text
+  shownTotalCents: number | null
   state: CheckoutFormState
   pending: boolean
   action: (formData: FormData) => void
@@ -130,6 +133,11 @@ export function CheckoutFormView({
       data-testid="checkout-form"
     >
       <input type="hidden" name="locale" value={locale} />
+      <input
+        type="hidden"
+        name={SHOWN_TOTAL_FIELD}
+        value={shownTotalCents ?? ""}
+      />
       {state.formError ? (
         <StatusMessage tone="error" testId="checkout-error">
           <p data-code={state.formError}>{text.errors[state.formError]}</p>
@@ -178,7 +186,15 @@ export function CheckoutFormView({
 }
 
 /** Guest checkout details; on success the server action redirects to Stripe. */
-export function CheckoutForm({ locale, text }: { locale: Locale; text: Text }) {
+export function CheckoutForm({
+  locale,
+  text,
+  shownTotalCents,
+}: {
+  locale: Locale
+  text: Text
+  shownTotalCents: number | null
+}) {
   const [state, action, pending] = useActionState(
     startCheckoutAction,
     emptyCheckoutState
@@ -187,6 +203,7 @@ export function CheckoutForm({ locale, text }: { locale: Locale; text: Text }) {
     <CheckoutFormView
       locale={locale}
       text={text}
+      shownTotalCents={shownTotalCents}
       state={state}
       pending={pending}
       action={action}

@@ -1,4 +1,9 @@
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  flattenObjectToKeyValuePairs,
+  isPresent,
+  Modules,
+} from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
 import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
@@ -13,6 +18,8 @@ import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 
 const mockFlows = {
   createCollection: jest.fn(),
+  deleteSessions: jest.fn(),
+  refreshItems: jest.fn(),
   refresh: jest.fn(),
   createSessions: jest.fn(),
 }
@@ -22,6 +29,12 @@ jest.mock("@medusajs/medusa/core-flows", () => ({
   }),
   refreshPaymentCollectionForCartWorkflow: () => ({
     run: (a: unknown) => mockFlows.refresh(a),
+  }),
+  deletePaymentSessionsWorkflow: () => ({
+    run: (a: unknown) => mockFlows.deleteSessions(a),
+  }),
+  refreshCartItemsWorkflow: () => ({
+    run: (a: unknown) => mockFlows.refreshItems(a),
   }),
   createPaymentSessionsWorkflow: () => ({
     run: (a: unknown) => mockFlows.createSessions(a),
@@ -233,6 +246,8 @@ beforeEach(() => {
     .mockResolvedValue({ variant_1: { availability: 5 } })
   mockFlows.createCollection.mockReset().mockResolvedValue({})
   mockFlows.refresh.mockReset().mockResolvedValue({})
+  mockFlows.deleteSessions.mockReset().mockResolvedValue({})
+  mockFlows.refreshItems.mockReset().mockResolvedValue({})
   mockFlows.createSessions.mockReset().mockResolvedValue({
     result: {
       id: "payses_new",
@@ -591,6 +606,445 @@ describe("start: validation codes", () => {
     ])
     const r = await start()
     expect(r.body).toEqual({ code: "invalid_cart", message: "Nothing to pay" })
+  })
+})
+
+describe("start: the line price must still be the current price", () => {
+  const priced = (calculated_amount: unknown, currency_code = "eur") => [
+    variant({ calculated_price: { calculated_amount, currency_code } }),
+  ]
+  const withSession = (over: Record<string, any> = {}) =>
+    validCart({
+      payment_collection: {
+        id: "paycol_1",
+        amount: 12.95,
+        payment_sessions: [storedSession()],
+      },
+      ...over,
+    })
+  const expectNothingHandedOut = () => {
+    expect(mockFlows.createCollection).not.toHaveBeenCalled()
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.setBinding).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  }
+
+  it.each([
+    ["went up", 14.95],
+    ["went down", 9.95],
+    ["differs by one cent", 12.96],
+  ])("the price %s: 409 price_changed, cart repriced", async (_n, amount) => {
+    setup([validCart()], priced(amount))
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body).toEqual({
+      code: "price_changed",
+      message: expect.not.stringMatching(/\d/),
+    })
+    expect(mockFlows.refreshItems).toHaveBeenCalledWith({
+      input: { cart_id: CART, force_refresh: true },
+    })
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+    expect(logs()).toContain(`start.price_changed cart_id=${CART}`)
+    expectNothingHandedOut()
+  })
+
+  it("a first start without a payment collection is repriced too", async () => {
+    setup([validCart({ payment_collection: null })], priced(14.95))
+    expect((await start()).body.code).toBe("price_changed")
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+    expect(mockFlows.refreshItems).toHaveBeenCalledTimes(1)
+    expectNothingHandedOut()
+  })
+
+  it("an open session is deleted before the cart is repriced", async () => {
+    const cart = withSession()
+    setup([cart], priced(14.95))
+    world.record = {
+      binding_hash: bindingHash(cart),
+      bound_session_id: "payses_old",
+    }
+    const r = await start()
+    expect(r.body.code).toBe("price_changed")
+    expect(mockFlows.deleteSessions).toHaveBeenCalledWith({
+      input: { ids: ["payses_old"] },
+    })
+    expect(mockFlows.deleteSessions.mock.invocationCallOrder[0]).toBeLessThan(
+      mockFlows.refreshItems.mock.invocationCallOrder[0]
+    )
+    expectNothingHandedOut()
+  })
+
+  it("a paid session wins: 409 payment_pending, nothing deleted or repriced", async () => {
+    setup([withSession()], priced(14.95))
+    mockStripe.retrieve.mockResolvedValue(
+      openCheckoutSession({ status: "complete", payment_status: "paid" })
+    )
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("payment_pending")
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+    expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+    expectNothingHandedOut()
+  })
+
+  it.each(["deleteSessions", "refreshItems"] as const)(
+    "%s fails: 500, nothing handed out",
+    async (flow) => {
+      setup([withSession()], priced(14.95))
+      mockFlows[flow].mockRejectedValue(new Error("down"))
+      const r = await start()
+      expect(r.code).toBe(500)
+      if (flow === "deleteSessions") {
+        expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+      }
+      expectNothingHandedOut()
+    }
+  )
+
+  it("the retry with the repriced cart starts checkout", async () => {
+    const repriced = validCart({
+      total: 14.95,
+      items: [
+        {
+          id: "item_1",
+          quantity: 1,
+          variant_id: "variant_1",
+          unit_price: 14.95,
+        },
+      ],
+      payment_collection: {
+        id: "paycol_1",
+        amount: 14.95,
+        payment_sessions: [],
+      },
+    })
+    setup([validCart(), repriced], priced(14.95))
+    expect((await start()).code).toBe(409)
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.refreshItems).toHaveBeenCalledTimes(1)
+  })
+
+  it("equal amounts in another number form are not a change", async () => {
+    setup([validCart()], priced("12.950"))
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+  })
+
+  it("prices every line with Medusa's cart pricing context and its own quantity", async () => {
+    const cart = validCart({
+      locale: "nl-NL",
+      item_total: 38.85,
+      customer_id: "cus_1",
+      customer: { id: "cus_1", groups: [{ id: "cusgroup_1" }] },
+      items: [
+        { id: "a", quantity: 1, variant_id: "variant_1", unit_price: 12.95 },
+        { id: "b", quantity: 2, variant_id: "variant_1", unit_price: 12.95 },
+      ],
+    })
+    setup([cart])
+    expect((await start()).code).toBe(200)
+    const contexts = query.graph.mock.calls
+      .map(([cfg]) => cfg.context?.calculated_price)
+      .filter((c) => c?.quantity !== undefined)
+    expect(contexts.map((c) => c.quantity)).toEqual([1, 2])
+    expect(contexts[0]).toMatchObject({
+      sales_channel_id: "sc_1",
+      currency_code: "eur",
+      region_id: "reg_1",
+      shipping_address: {
+        city: "Amsterdam",
+        country_code: "nl",
+        postal_code: "1012 AB",
+      },
+      item_total: 38.85,
+      total: 12.95,
+      locale: "nl-NL",
+      email: "buyer@example.com",
+      customer_id: "cus_1",
+      customer: { id: "cus_1", groups: [{ id: "cusgroup_1" }] },
+    })
+  })
+
+  /** Calculated price depends on the pricing context, as in Medusa. */
+  async function withPriceFor(
+    price: (context: any) => unknown,
+    run: () => Promise<void>
+  ) {
+    const plain = query.graph.getMockImplementation()!
+    query.graph.mockImplementation(async (cfg: any) => {
+      const context = cfg.context?.calculated_price
+      return context?.quantity === undefined
+        ? plain(cfg)
+        : { data: priced(price(context)) }
+    })
+    try {
+      await run()
+    } finally {
+      query.graph.mockImplementation(plain)
+    }
+  }
+
+  it("loads the region and customer fields of Medusa's forced refresh", async () => {
+    await start()
+    const cartQuery = query.graph.mock.calls.find(
+      ([cfg]) => cfg.entity === "cart"
+    )![0]
+    expect(cartQuery.fields).toEqual(
+      expect.arrayContaining(["region.*", "customer.*", "customer.groups.*"])
+    )
+  })
+
+  it("the context has the region, without countries, and more than 10 values", async () => {
+    setup([
+      validCart({
+        item_total: 12.95,
+        region: {
+          id: "reg_1",
+          name: "Nederland",
+          currency_code: "eur",
+          automatic_taxes: true,
+          countries: [{ iso_2: "nl" }],
+        },
+      }),
+    ])
+    expect((await start()).code).toBe(200)
+    const context = query.graph.mock.calls
+      .map(([cfg]) => cfg.context?.calculated_price)
+      .find((c) => c?.quantity !== undefined)
+    expect(context.region).toEqual({
+      id: "reg_1",
+      name: "Nederland",
+      currency_code: "eur",
+      automatic_taxes: true,
+    })
+    // Counted as Medusa's PricingRepository does.
+    const { quantity: _q, currency_code: _c, ...rules } = context
+    const present = Object.values(flattenObjectToKeyValuePairs(rules)).filter(
+      (v) => isPresent(v)
+    )
+    expect(present.length).toBeGreaterThan(10)
+  })
+
+  it.each([
+    ["a member keeps the group price", "cusgroup_vip", 9.95, 200],
+    ["a member with the old base price", "cusgroup_vip", 12.95, 409],
+    ["a non-member with the group price", "cusgroup_other", 9.95, 409],
+  ])("customer group: %s", async (_n, group, unit_price, code) => {
+    setup([
+      validCart({
+        customer: { id: "cus_1", groups: [{ id: group }] },
+        items: [
+          { id: "item_1", quantity: 1, variant_id: "variant_1", unit_price },
+        ],
+      }),
+    ])
+    await withPriceFor(
+      (c) =>
+        c.customer.groups.some((g: any) => g.id === "cusgroup_vip")
+          ? 9.95
+          : 12.95,
+      async () => {
+        expect((await start()).code).toBe(code)
+      }
+    )
+  })
+
+  it.each([
+    [true, true, 200],
+    [false, false, 200],
+    [true, false, 409],
+    [false, true, 409],
+  ])(
+    "line tax inclusive %s, current price tax inclusive %s: %i",
+    async (line, current, code) => {
+      setup(
+        [
+          validCart({
+            items: [
+              {
+                id: "item_1",
+                quantity: 1,
+                variant_id: "variant_1",
+                unit_price: 12.95,
+                is_tax_inclusive: line,
+              },
+            ],
+          }),
+        ],
+        [
+          variant({
+            calculated_price: {
+              calculated_amount: 12.95,
+              currency_code: "eur",
+              is_calculated_price_tax_inclusive: current,
+            },
+          }),
+        ]
+      )
+      const r = await start()
+      expect(r.code).toBe(code)
+      expect(r.body.code).toBe(code === 409 ? "price_changed" : undefined)
+    }
+  )
+
+  it.each([1, 12.95])(
+    "a custom-price line (%s) is refused and logged, not repriced",
+    async (unit_price) => {
+      setup([
+        validCart({
+          items: [
+            {
+              id: "item_1",
+              quantity: 1,
+              variant_id: "variant_1",
+              unit_price,
+              is_custom_price: true,
+            },
+          ],
+        }),
+      ])
+      const r = await start()
+      expect(r.code).toBe(400)
+      expect(r.body.code).toBe("item_unavailable")
+      expect(logs()).toContain(`start.custom_price_refused cart_id=${CART}`)
+      expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+      expectNothingHandedOut()
+    }
+  )
+
+  describe("Medusa could not delete the payment sessions", () => {
+    const refused = new Error("Could not delete all payment sessions")
+    beforeEach(() => {
+      setup([withSession()], priced(14.95))
+      mockFlows.deleteSessions.mockRejectedValue(refused)
+    })
+
+    it("paid in the meantime: 409 payment_pending, not repriced", async () => {
+      mockStripe.retrieve
+        .mockResolvedValueOnce(openCheckoutSession())
+        .mockResolvedValue(
+          openCheckoutSession({ status: "complete", payment_status: "paid" })
+        )
+      const r = await start()
+      expect(r.code).toBe(409)
+      expect(r.body.code).toBe("payment_pending")
+      expect(mockStripe.retrieve).toHaveBeenCalledTimes(2)
+      expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+      expectNothingHandedOut()
+    })
+
+    it.each([
+      ["still open", () => Promise.resolve(openCheckoutSession())],
+      [
+        "Stripe unreachable",
+        () =>
+          Promise.reject(
+            Object.assign(new Error("x"), { name: "StripeConnectionError" })
+          ),
+      ],
+    ])("%s: 500 with the original error", async (_n, second) => {
+      mockStripe.retrieve
+        .mockResolvedValueOnce(openCheckoutSession())
+        .mockImplementation(second)
+      const r = await start()
+      expect(r.code).toBe(500)
+      expect(r.body.code).toBe("unexpected")
+      expect(logs()).toContain("start.failed reason=Error")
+      expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+      expectNothingHandedOut()
+    })
+  })
+
+  it("logs a cart whose price changes again right after repricing", async () => {
+    const at = (unit_price: number) =>
+      validCart({
+        item_total: unit_price,
+        items: [
+          { id: "item_1", quantity: 1, variant_id: "variant_1", unit_price },
+        ],
+      })
+    // Rule on the total: from 10.00 the price is 8.00, below it 12.95.
+    setup([at(12.95), at(8)])
+    await withPriceFor(
+      (c) => (c.item_total >= 10 ? 8 : 12.95),
+      async () => {
+        expect((await start()).body.code).toBe("price_changed")
+      }
+    )
+    expect(logs()).toContain(`start.price_unstable cart_id=${CART}`)
+  })
+
+  it("does not log an ordinary price change as unstable", async () => {
+    const repriced = validCart({
+      items: [
+        {
+          id: "item_1",
+          quantity: 1,
+          variant_id: "variant_1",
+          unit_price: 14.95,
+        },
+      ],
+    })
+    setup([validCart(), repriced], priced(14.95))
+    expect((await start()).body.code).toBe("price_changed")
+    expect(logs()).not.toContain("start.price_unstable")
+  })
+
+  it("still answers price_changed when the read after repricing fails", async () => {
+    setup([validCart()], priced(14.95))
+    const plain = query.graph.getMockImplementation()!
+    let cartReads = 0
+    query.graph.mockImplementation(async (cfg: any) => {
+      if (cfg.entity === "cart" && ++cartReads > 1) throw new Error("db")
+      return plain(cfg)
+    })
+    try {
+      expect((await start()).body.code).toBe("price_changed")
+      expect(cartReads).toBe(2)
+    } finally {
+      query.graph.mockImplementation(plain)
+    }
+  })
+
+  it("only the line whose quantity tier changed is enough to refuse", async () => {
+    setup([
+      validCart({
+        items: [
+          { id: "a", quantity: 1, variant_id: "variant_1", unit_price: 12.95 },
+          { id: "b", quantity: 2, variant_id: "variant_1", unit_price: 12.95 },
+        ],
+      }),
+    ])
+    const plain = query.graph.getMockImplementation()!
+    query.graph.mockImplementation(async (cfg: any) =>
+      cfg.context?.calculated_price?.quantity === 2
+        ? { data: priced(11.95) }
+        : plain(cfg)
+    )
+    try {
+      expect((await start()).body.code).toBe("price_changed")
+    } finally {
+      query.graph.mockImplementation(plain)
+    }
+  })
+
+  it("no price in the cart's own context: item_unavailable, not repriced", async () => {
+    setup()
+    const plain = query.graph.getMockImplementation()!
+    query.graph.mockImplementation(async (cfg: any) =>
+      cfg.context?.calculated_price?.quantity === 1
+        ? { data: priced(null) }
+        : plain(cfg)
+    )
+    try {
+      const r = await start()
+      expect(r.code).toBe(400)
+      expect(r.body.code).toBe("item_unavailable")
+      expect(mockFlows.refreshItems).not.toHaveBeenCalled()
+    } finally {
+      query.graph.mockImplementation(plain)
+    }
   })
 })
 

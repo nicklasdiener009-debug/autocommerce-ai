@@ -146,6 +146,8 @@ export const de: Dictionary = {
         "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
       payment_pending:
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
+      price_changed:
+        "Die Summe deiner Bestellung hat sich geändert. Bitte prüfe die neue Summe und gehe dann erneut weiter zur Zahlung.",
       generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
       backend_unavailable:
         "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",
