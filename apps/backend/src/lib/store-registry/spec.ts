@@ -151,7 +151,11 @@ function canonical(value: unknown): string {
   return JSON.stringify(value)
 }
 
-/** Canonical JSON of the registry part of a spec (order of sets ignored). */
+/**
+ * Canonical JSON of the registry part of a spec (order of sets ignored),
+ * including the initial storefront config, so a repeat with other settings
+ * is a conflict instead of a silent no-op.
+ */
 export function registrySpecKey(spec: ProvisionSpec): string {
   return canonical({
     brand: spec.brand,
@@ -161,5 +165,6 @@ export function registrySpecKey(spec: ProvisionSpec): string {
     currencies: [...spec.currencies].sort(),
     policy_refs: spec.policy_refs,
     automation_policy_refs: [...spec.automation_policy_refs].sort(),
+    storefront: spec.storefront,
   })
 }

@@ -111,8 +111,11 @@ medusaIntegrationTestRunner({
       // the supplier-order trace of B's order under A's scope is empty (no B rows leak)
       const svc = container.resolve(SUPPLIER_ORDER_MODULE) as any
       await svc.createFromRouting(routed(B, b, "sup_iso_b"))
+      const own = await get(`/admin/ac/supplier-orders/orders/${b}/trace?store_id=${B.channel}`)
+      expect([own.status, JSON.stringify(own.data).includes("sup_iso_b")]).toEqual([200, true])
       const trace = await get(`/admin/ac/supplier-orders/orders/${b}/trace?store_id=${A.channel}`)
-      expect(trace.status === 404 || (trace.data.trace?.supplier_orders ?? []).length === 0).toBe(true)
+      expect([200, 404]).toContain(trace.status)
+      if (trace.status === 200) expect(trace.data.trace.supplier_orders).toEqual([])
       expect(JSON.stringify(trace.data)).not.toContain("sup_iso_b")
     })
 
@@ -317,7 +320,8 @@ medusaIntegrationTestRunner({
     it("store registry: localisation, config, rules and history stay per store", async () => {
       const [p] = await container.resolve(Modules.PRODUCT).listProducts({}, { take: 1 })
       const hash = "a".repeat(64)
-      await post(`/admin/ac/stores/${B.store_id}/localisation`, { product_id: p.id, locale: "de-DE", status: "machine_draft", content_hash: hash })
+      const wrote = await post(`/admin/ac/stores/${B.store_id}/localisation`, { product_id: p.id, locale: "de-DE", status: "machine_draft", content_hash: hash })
+      expect(wrote.status).toBe(200)
       const locA = (await get(`/admin/ac/stores/${A.store_id}/localisation`)).data.localisation
       expect(locA).toEqual([])
       // B's locale cannot be written through A's path
@@ -325,12 +329,16 @@ medusaIntegrationTestRunner({
       expect([wrong.status, wrong.data.code]).toEqual([409, "locale_not_in_store"])
       expect((await get(`/admin/ac/stores/${B.store_id}/localisation`)).data.localisation[0].status).toBe("machine_draft")
 
-      await post(`/admin/ac/stores/${B.store_id}/supplier-rules`, { de: { blocked_supplier_ids: ["sup_secret"] } })
+      expect((await post(`/admin/ac/stores/${B.store_id}/supplier-rules`, { de: { blocked_supplier_ids: ["sup_secret"] } })).status).toBe(200)
+      const theme = { primary_color: "#abcdef", accent_color: "#abcdef", background_color: "#ffffff", text_color: "#000000", font_family: "mono", radius_px: 3 }
+      const legal = { terms: "/b/terms", privacy: "/b/privacy", returns: "/b/returns", imprint: "/b/imprint" }
+      expect((await post(`/admin/ac/stores/${B.store_id}/storefront-config`, { theme, legal_pages: legal })).status).toBe(200)
       const rulesA = (await get(`/admin/ac/stores/${A.store_id}/supplier-rules`)).data
       expect(JSON.stringify(rulesA)).not.toContain("sup_secret")
       const cfgA = (await get(`/admin/ac/stores/${A.store_id}/storefront-config`)).data
-      expect(JSON.stringify(cfgA)).not.toContain(B.store_id)
+      for (const leak of [B.store_id, "#abcdef", "/b/terms", "Isolation B"]) expect(JSON.stringify(cfgA)).not.toContain(leak)
       const evA = (await get(`/admin/ac/stores/${A.store_id}/events`)).data.events
+      expect(evA.length).toBeGreaterThan(0)
       expect(evA.every((e: any) => e.store_id === A.store_id)).toBe(true)
     })
 

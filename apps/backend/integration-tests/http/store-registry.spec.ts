@@ -273,6 +273,16 @@ medusaIntegrationTestRunner({
           expect([recovered.status, recovered.data.store.status]).toEqual([200, "active"])
           const events = (await get(`${P}/${id}/events`)).data.events
           expect(events[0]).toMatchObject({ to_status: "active", from_status: "paused", policy_version: "fake-v1" })
+          // replaying an old key after a later pause is refused, not reported as success
+          await post(`${P}/${id}/status`, { to: "paused" })
+          const replay = await post(`${P}/${id}/activate`, { idempotency_key: "act-b" })
+          expect([replay.status, replay.data.code]).toEqual([409, "idempotency_key_reused"])
+          // a governance confirm failure after the change does not undo or misreport it
+          fake.confirm = async () => {
+            throw new Error("confirm unavailable")
+          }
+          const despite = await post(`${P}/${id}/activate`, { idempotency_key: "act-c" })
+          expect([despite.status, despite.data.store.status]).toEqual([200, "active"])
         } finally {
           container.register(GOVERNANCE_PORT_KEY, asValue(original))
         }
@@ -302,8 +312,9 @@ medusaIntegrationTestRunner({
       })
 
       it("the store route serves each publishable key only its own store's config", async () => {
-        const a = await provision("Front A")
-        const b = await provision("Front B", { markets: ["de"], languages: ["de-DE"] })
+        const a = await provision("Front A", { initial_status: "staging" })
+        const b = await provision("Front B", { markets: ["de"], languages: ["de-DE"], initial_status: "staging" })
+        const draft = await provision("Front draft")
         const keys = container.resolve(Modules.API_KEY)
         const token = async (id: string) => (await keys.retrieveApiKey(id)).token
         const front = (key: string, query = "") =>
@@ -311,8 +322,10 @@ medusaIntegrationTestRunner({
         const ra = await front(await token(a.profile.publishable_key_id))
         const rb = await front(await token(b.profile.publishable_key_id), `?store_id=${a.store.store_id}`)
         expect([ra.status, ra.data.storefront_config.store_id]).toEqual([200, a.store.store_id])
-        // a query parameter never picks the store: B's key gets B's config (or a refusal)
-        expect(rb.status === 200 ? rb.data.storefront_config.store_id : rb.status).not.toBe(a.store.store_id)
+        // a query parameter never picks the store: B's key gets B's config
+        expect([rb.status, rb.data.storefront_config.store_id]).toEqual([200, b.store.store_id])
+        // a draft store is not served
+        expect((await front(await token(draft.profile.publishable_key_id))).status).toBe(404)
         expect(JSON.stringify(ra.data)).not.toContain(b.store.store_id)
         expect(JSON.stringify(ra.data)).not.toContain("Front B")
         // the seeded demo key's channel has no registry entry; a two-channel key is refused

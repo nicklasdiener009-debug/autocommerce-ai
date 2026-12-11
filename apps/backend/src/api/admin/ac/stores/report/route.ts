@@ -24,7 +24,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(body, req.body, res)
   if (!q) return
   try {
-    const ids = q.store_ids ?? (await registry(req.scope).listEntries({ limit: 100 })).entries.map((e) => e.store_id)
+    let ids = q.store_ids
+    if (!ids) {
+      ids = []
+      for (let offset = 0; ; offset += 100) {
+        const { entries, count } = await registry(req.scope).listEntries({ limit: 100, offset })
+        ids.push(...entries.map((e) => e.store_id))
+        if (!entries.length || ids.length >= count) break
+      }
+    }
     const figures = []
     for (const id of ids) {
       const { entry, profile } = await storeView(req.scope, id)

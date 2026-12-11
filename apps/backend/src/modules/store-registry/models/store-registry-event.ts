@@ -9,7 +9,7 @@ const StoreRegistryEvent = model
   .define("store_registry_event", {
     id: model.id({ prefix: "acsrev" }).primaryKey(),
     store_id: model.text(),
-    kind: model.enum(["created", "status_changed", "config_changed", "supplier_rules_changed"]),
+    kind: model.enum(["created", "status_changed", "config_changed", "supplier_rules_changed", "activation_failed"]),
     from_status: model.text().nullable(),
     to_status: model.text().nullable(),
     actor_type: model.enum(["admin", "system", "agent"]),

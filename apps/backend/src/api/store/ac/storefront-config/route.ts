@@ -10,7 +10,8 @@ type KeyContext = { key?: string; sales_channel_ids?: unknown }
  * the key; the store comes only from that key's single sales channel (never
  * from a query or header), so one store's key can never read another
  * store's config. A key linked to zero or several channels is refused, an
- * unregistered or archived store is 404. Only allow-listed fields are sent.
+ * unregistered, draft or archived store is 404 (staging, active and paused
+ * stores are served, with their status, so a paused storefront can show it is closed). Only allow-listed fields are sent.
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const ctx = (req as MedusaRequest & { publishable_key_context?: KeyContext }).publishable_key_context
@@ -23,7 +24,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     return
   }
   const entry = await registry(req.scope).findEntryByChannel(channels[0])
-  if (!entry || entry.status === "archived") {
+  if (!entry || entry.status === "archived" || entry.status === "draft") {
     res.status(404).json({ code: "store_not_found", message: "store not found" })
     return
   }

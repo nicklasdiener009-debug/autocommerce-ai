@@ -138,9 +138,13 @@ export async function activateStore(
 ): Promise<ActivationResult> {
   const { entry } = await storeView(c, input.store_id)
   const authorizeKey = `store.activate:${input.store_id}:${input.idempotency_key}`
-  // A repeat of a finished activation returns it without asking governance again.
-  if (await registry(c).hasActivation(input.store_id, authorizeKey))
-    return { outcome: "activated", entry, changed: false }
+  // A repeat of a finished activation returns it without asking governance
+  // again, but only while the store is still active; a key whose attempt
+  // failed (reservation released) or that belongs to another store is never reused.
+  const attempt = await registry(c).activationAttempt(input.store_id, authorizeKey)
+  if (attempt === "succeeded" && entry.status === "active") return { outcome: "activated", entry, changed: false }
+  if (attempt !== null)
+    throw new StoreRegistryError("idempotency_key_reused", 409, "this idempotency key was already used; send a new one")
   assertActivatable(entry.status)
   const problems = await storeSetup(c).inspectStore(input.store_id)
   if (problems.length)
@@ -168,18 +172,28 @@ export async function activateStore(
       approval_request_id: auth.approval_request_id,
       policy_version: auth.policy_version,
     }
+  let r: { entry: RegistryEntry; changed: boolean }
   try {
-    const r = await registry(c).activate(input.store_id, {
+    r = await registry(c).activate(input.store_id, {
       actor: input.actor,
       authorization: auth,
       idempotency_key: authorizeKey,
     })
-    await governance.confirm({ idempotency_key: authorizeKey }, { status: "succeeded" })
-    return { outcome: "activated", entry: r.entry, changed: r.changed }
   } catch (e) {
+    // The change did not happen: burn the key, then release the reservation.
+    await registry(c).recordActivationFailure(input.store_id, authorizeKey, input.actor).catch(() => undefined)
     await governance.confirm({ idempotency_key: authorizeKey }, { status: "failed" }).catch(() => undefined)
     throw e
   }
+  // The store is active now. A failing confirm must not report the change as
+  // failed; it is logged and the reservation stays as governance left it.
+  try {
+    await governance.confirm({ idempotency_key: authorizeKey }, { status: "succeeded" })
+  } catch {
+    const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as { warn(m: string): void }
+    logger.warn(`[store-registry] store.activate confirm failed store_id=${input.store_id}`)
+  }
+  return { outcome: "activated", entry: r.entry, changed: r.changed }
 }
 
 // ----- store-scoped Medusa reads ------------------------------------------------

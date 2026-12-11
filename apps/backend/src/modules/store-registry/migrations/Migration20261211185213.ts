@@ -1,6 +1,6 @@
 import { Migration } from "@medusajs/framework/mikro-orm/migrations";
 
-export class Migration20261211183355 extends Migration {
+export class Migration20261211185213 extends Migration {
 
   override async up(): Promise<void> {
     this.addSql(`alter table if exists "store_registry_entry" drop constraint if exists "store_registry_entry_sales_channel_id_unique";`);
@@ -16,7 +16,7 @@ export class Migration20261211183355 extends Migration {
     this.addSql(`CREATE INDEX IF NOT EXISTS "IDX_store_registry_entry_deleted_at" ON "store_registry_entry" ("deleted_at") WHERE deleted_at IS NULL;`);
     this.addSql(`CREATE INDEX IF NOT EXISTS "IDX_store_registry_entry_status" ON "store_registry_entry" ("status") WHERE deleted_at IS NULL;`);
 
-    this.addSql(`create table if not exists "store_registry_event" ("id" text not null, "store_id" text not null, "kind" text check ("kind" in ('created', 'status_changed', 'config_changed', 'supplier_rules_changed')) not null, "from_status" text null, "to_status" text null, "actor_type" text check ("actor_type" in ('admin', 'system', 'agent')) not null, "actor_id" text not null, "policy_version" text null, "approval_id" text null, "reservation_id" text null, "idempotency_key" text null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "store_registry_event_pkey" primary key ("id"));`);
+    this.addSql(`create table if not exists "store_registry_event" ("id" text not null, "store_id" text not null, "kind" text check ("kind" in ('created', 'status_changed', 'config_changed', 'supplier_rules_changed', 'activation_failed')) not null, "from_status" text null, "to_status" text null, "actor_type" text check ("actor_type" in ('admin', 'system', 'agent')) not null, "actor_id" text not null, "policy_version" text null, "approval_id" text null, "reservation_id" text null, "idempotency_key" text null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "store_registry_event_pkey" primary key ("id"));`);
     this.addSql(`CREATE INDEX IF NOT EXISTS "IDX_store_registry_event_deleted_at" ON "store_registry_event" ("deleted_at") WHERE deleted_at IS NULL;`);
     this.addSql(`CREATE INDEX IF NOT EXISTS "IDX_store_registry_event_store_id_created_at" ON "store_registry_event" ("store_id", "created_at") WHERE deleted_at IS NULL;`);
     this.addSql(`CREATE UNIQUE INDEX IF NOT EXISTS "IDX_store_registry_event_idempotency" ON "store_registry_event" ("idempotency_key") WHERE idempotency_key IS NOT NULL AND deleted_at IS NULL;`);

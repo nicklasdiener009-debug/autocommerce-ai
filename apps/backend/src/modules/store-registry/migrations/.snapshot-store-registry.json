@@ -654,7 +654,8 @@
             "created",
             "status_changed",
             "config_changed",
-            "supplier_rules_changed"
+            "supplier_rules_changed",
+            "activation_failed"
           ],
           "mappedType": "enum"
         },

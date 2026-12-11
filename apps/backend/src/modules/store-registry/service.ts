@@ -14,6 +14,7 @@ import {
   invalidRequest,
   isStoreStatus,
   localisationGate,
+  parseSupplierRules,
   registrySpecKey,
   storeNotFound,
   storefrontConfigSchema,
@@ -261,18 +262,43 @@ class StoreRegistryModuleService extends MedusaService({
     return rows[0] ? toEntry(rows[0]) : null
   }
 
-  /** Whether this store was already activated under this idempotency key. */
+  /**
+   * What an activation attempt under this key already did: `succeeded`,
+   * `failed` (governance allowed it, the change did not happen and the
+   * reservation was released), `other_store` (the key belongs to another
+   * store) or null (never used).
+   */
   @InjectManager()
-  async hasActivation(
+  async activationAttempt(
     store_id: string,
     idempotency_key: string,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<boolean> {
-    const rows = await (sharedContext.manager as unknown as Sql).execute(
-      `select 1 from "store_registry_event" where "store_id" = ? and "idempotency_key" = ? and "to_status" = 'active' and "deleted_at" is null`,
-      [store_id, idempotency_key]
+  ): Promise<"succeeded" | "failed" | "other_store" | null> {
+    const [row] = await (sharedContext.manager as unknown as Sql).execute(
+      `select "store_id", "kind" from "store_registry_event" where "idempotency_key" = ? and "deleted_at" is null`,
+      [idempotency_key]
     )
-    return rows.length > 0
+    if (!row) return null
+    if (row.store_id !== store_id) return "other_store"
+    return row.kind === "activation_failed" ? "failed" : "succeeded"
+  }
+
+  /** Burns an activation key whose allowed change did not happen, so it is never reused. */
+  @InjectManager()
+  async recordActivationFailure(
+    store_id: string,
+    idempotency_key: string,
+    actor: RegistryActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const who = requireActor(actor)
+    if (typeof idempotency_key !== "string" || !IDEMPOTENCY_KEY.test(idempotency_key))
+      throw invalidRequest("idempotency_key is invalid")
+    await (sharedContext.manager as unknown as Sql).execute(
+      `insert into "store_registry_event" ("id", "store_id", "kind", "actor_type", "actor_id", "idempotency_key")
+       values (?, ?, 'activation_failed', ?, ?, ?) on conflict do nothing`,
+      [generateEntityId(undefined, "acsrev"), store_id, who.type, who.id, idempotency_key]
+    )
   }
 
   @InjectManager()
@@ -359,11 +385,11 @@ class StoreRegistryModuleService extends MedusaService({
     const sql = sharedContext.transactionManager as unknown as Sql
     const current = await this.lock(sql, store_id)
     const [done] = await sql.execute(
-      `select "store_id" from "store_registry_event" where "idempotency_key" = ? and "deleted_at" is null`,
+      `select "store_id", "kind" from "store_registry_event" where "idempotency_key" = ? and "deleted_at" is null`,
       [key]
     )
     if (done) {
-      if (done.store_id !== store_id)
+      if (done.store_id !== store_id || done.kind === "activation_failed" || current.status !== "active")
         throw new StoreRegistryError("idempotency_key_reused", 409, "this idempotency key belongs to another change")
       return { entry: current, changed: false }
     }
@@ -583,7 +609,7 @@ class StoreRegistryModuleService extends MedusaService({
     sql: Sql,
     e: {
       store_id: string
-      kind: "created" | "status_changed" | "config_changed" | "supplier_rules_changed"
+      kind: "created" | "status_changed" | "config_changed" | "supplier_rules_changed" | "activation_failed"
       from_status?: string | null
       to_status?: string | null
       actor: RegistryActor
@@ -622,20 +648,9 @@ class StoreRegistryModuleService extends MedusaService({
   }
 
   private checkRules(value: unknown, markets: string[]): MarketSupplierRules {
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw invalidRequest("supplier rules must be an object")
-    const out: MarketSupplierRules = {}
-    for (const [market, rule] of Object.entries(value as Record<string, unknown>)) {
-      if (!markets.includes(market)) throw invalidRequest(`supplier rules: ${market.slice(0, 16)} is not a market of the store`)
-      const r = rule as { blocked_supplier_ids?: unknown } | null
-      if (!r || typeof r !== "object" || Object.keys(r).some((k) => k !== "blocked_supplier_ids"))
-        throw invalidRequest("supplier rules: each market takes only blocked_supplier_ids")
-      const ids = r.blocked_supplier_ids
-      if (!Array.isArray(ids) || ids.length > 200 || ids.some((i) => typeof i !== "string" || !ID.test(i)))
-        throw invalidRequest("supplier rules: blocked_supplier_ids must be ids")
-      out[market] = { blocked_supplier_ids: [...new Set(ids as string[])].sort() }
-    }
-    return out
+    return parseSupplierRules(value, markets)
   }
+
 }
 
 export { STORE_STATUSES }
