@@ -189,5 +189,9 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
       resolve: "./src/modules/supplier-order",
     },
+    // marketing plans, campaigns, consent, attribution (AG-013-02, simulation only)
+    {
+      resolve: "./src/modules/marketing-ops",
+    },
   ],
 })
