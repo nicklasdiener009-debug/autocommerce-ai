@@ -1,8 +1,8 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:30:01Z",
-  "last_reconciliation": "REC-0003",
+  "updated_at": "2026-12-11T16:44:15Z",
+  "last_reconciliation": "REC-0004",
   "requirements": [
     {
       "id": "P004-STAGE",
@@ -91,18 +91,20 @@
         "P005-CODE"
       ],
       "agent": "",
-      "status": "READY",
-      "evidence_class": "agent-reported",
-      "evidence": "",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 93 merged as b812240; all 8 checks success on exact head a583348 (CEO checked via GitHub API at REC-0004); unit and HTTP regressions added; independent review APPROVE at fd89bb4 (agent-reported by the fix thread)",
       "files": [
         "docs/org/reports/PROMPT-005/FINAL-REPORT.md"
       ],
-      "commits": [],
-      "prs": [
-        "65"
+      "commits": [
+        "b812240"
       ],
-      "tests": "",
-      "reviewer": "",
+      "prs": [
+        "93"
+      ],
+      "tests": "8 CI checks success on a583348",
+      "reviewer": "independent reviewer of the fix thread (agent-reported); CEO checked merge and CI",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -112,9 +114,16 @@
           "to": "READY",
           "by": "CEO",
           "note": "REC-0002: open Medium finding F-1 from the PROMPT-005 stage report"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "READY",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "F-1 fix merged with green CI and independent review"
         }
       ],
-      "last_reconciled": "2026-12-11T16:21:29Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P005-REPORT",
@@ -215,7 +224,7 @@
       "agent": "",
       "status": "IN PROGRESS",
       "evidence_class": "agent-reported",
-      "evidence": "Wave 1 worker branches claude/prompt-007-w1-a (3fcfbbf), -w1-b (b2b7cfe), -w1-c (c445a8a), integration branch claude/prompt-007-wave-1 (8cb44a8)",
+      "evidence": "Plan and wave 0 on main (PR 86, 218a661); wave 1 branches claude/prompt-007-w1-a/b/c and integration branch claude/prompt-007-wave-1 not merged yet",
       "files": [],
       "commits": [],
       "prs": [],
@@ -237,9 +246,16 @@
           "to": "IN PROGRESS",
           "by": "CEO",
           "note": "PR 85 merged; wave 1 under way"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "IN PROGRESS",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "evidence refreshed; status unchanged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P007-PLAN",
@@ -249,18 +265,20 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "thread: PROMPT-007",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "Draft PR 86 head 8fa5a32: all 8 checks green; plan, contract 7.2, launch types, D-032; owner accepted P7-01..07",
+      "status": "VERIFIED",
+      "evidence_class": "owner-confirmed",
+      "evidence": "PR 86 merged as 218a661; all 8 checks success on exact head b375547 (CEO checked at REC-0004); plan, contract 7.2 and D-032 on main; owner accepted P7-01..07",
       "files": [
         "docs/org/reports/PROMPT-007/implementation-plan.md"
       ],
-      "commits": [],
+      "commits": [
+        "218a661"
+      ],
       "prs": [
         "86"
       ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "owner (accepted P7-01..07); PROMPT-007 lead",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -284,9 +302,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO",
           "note": "REC-0001: CI green, still draft"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "plan and wave 0 merged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:16:20Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P008-IMPL",
@@ -301,10 +326,14 @@
       "agent": "",
       "status": "IN PROGRESS",
       "evidence_class": "agent-reported",
-      "evidence": "Wave 1 branches task/AG-008-01-analytics-module (cf53867), task/AG-008-02-analytics-rules (2f3c84c); integration by the PROMPT-008 lead",
+      "evidence": "Wave 1 (commerce_analytics module, measurement rules) merged in PR 94 as d256e23, 8 checks success on head 8dc750a (CEO checked at REC-0004); later waves outstanding",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d256e23"
+      ],
+      "prs": [
+        "94"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -330,9 +359,16 @@
           "to": "IN PROGRESS",
           "by": "CEO",
           "note": "REC-0001: AG-008-01 head moved"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "IN PROGRESS",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "wave 1 merged; later waves outstanding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:16:20Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P008-PLAN",
@@ -344,13 +380,16 @@
       "agent": "thread: PROMPT-008",
       "status": "VERIFIED",
       "evidence_class": "owner-confirmed",
-      "evidence": "PR 88 head ca7b245 (ready for review): all 8 checks green; plan, wave 0, D-033, contract 8.1; owner accepted P8-01..08",
+      "evidence": "Plan, wave 0, D-033 and contract 8.1 reached main through PR 94 (d256e23), 8 checks success on head 8dc750a; owner accepted P8-01..08",
       "files": [
         "docs/org/reports/PROMPT-008/implementation-plan.md"
       ],
-      "commits": [],
+      "commits": [
+        "d256e23"
+      ],
       "prs": [
-        "88"
+        "88",
+        "94"
       ],
       "tests": "",
       "reviewer": "Owner",
@@ -377,9 +416,16 @@
           "to": "VERIFIED",
           "by": "CEO",
           "note": "REC-0001: CI green"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "VERIFIED",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "plan on main via PR 94"
         }
       ],
-      "last_reconciled": "2026-12-11T16:16:20Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P009-01",
@@ -6201,6 +6247,27 @@
       "blockers": [
         "Wave 2 packages AG-012-02, AG-013-02, AG-014-01 wait for PROMPT-007/008 on main"
       ]
+    },
+    {
+      "id": "REC-0004",
+      "requested_at": "2026-12-11T16:44:15Z",
+      "started_at": "2026-12-11T16:44:15Z",
+      "finished_at": "2026-12-11T16:44:15Z",
+      "trigger": "ceo",
+      "summary": "Merges since REC-0003: PR 93 (F-1 fix) and PR 86 (PROMPT-007 plan) verified on GitHub; PR 94 (PROMPT-008 wave 1) recorded.",
+      "changed": [
+        {
+          "id": "P005-F1",
+          "from": "READY",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P007-PLAN",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        }
+      ],
+      "blockers": []
     }
   ]
 }
