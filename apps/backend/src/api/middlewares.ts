@@ -33,6 +33,10 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import {
+  GOVERNANCE_PATH,
+  governanceAdminRateLimit,
+} from "./admin/ac/governance/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -99,6 +103,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
+    },
+    // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
+    // shared limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${GOVERNANCE_PATH}/*`,
+      middlewares: [governanceAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {

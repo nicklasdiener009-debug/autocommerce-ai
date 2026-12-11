@@ -160,5 +160,11 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 8.1)
       resolve: "./src/modules/commerce-analytics",
     },
+    {
+      // Runtime governance: policy, autonomy, approvals, budgets, pauses;
+      // implements GovernancePort under the key "governance"
+      // (docs/architecture/commerce-operations.md section 6)
+      resolve: "./src/modules/governance",
+    },
   ],
 })
