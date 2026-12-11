@@ -4,6 +4,7 @@ import type { CatalogueState, ExistingProduct } from "./plan"
 import { externalKey, translationKey } from "./plan"
 import type { ValidatedFeed } from "./validate"
 import { BASE_LOCALE } from "./schema"
+import { STORE_LAUNCH_MODULE } from "../../store-launch/setup"
 
 /**
  * Loads fresh Medusa state for a validated feed (catalogue-import.md section
@@ -28,6 +29,29 @@ export class ImportSetupError extends Error {
     super(message)
     this.name = "ImportSetupError"
   }
+}
+
+/** The configured import channel belongs to a store profile (S-03): imports never publish into a store. */
+export class ImportTargetStoreChannelError extends Error {
+  readonly code = "import_target_is_store_channel"
+  constructor() {
+    super(
+      "the configured import sales channel belongs to a store; imports never link or publish into a store channel"
+    )
+    this.name = "ImportTargetStoreChannelError"
+  }
+}
+
+/** Throws when the channel is a store's channel. Read-only use of store_launch. */
+export async function assertNotStoreChannel(
+  container: MedusaContainer,
+  salesChannelId: string
+): Promise<void> {
+  const stores = container.resolve(STORE_LAUNCH_MODULE) as {
+    findStoreByChannel(id: string): Promise<unknown | null>
+  }
+  if (await stores.findStoreByChannel(salesChannelId))
+    throw new ImportTargetStoreChannelError()
 }
 
 export async function resolveTargets(
@@ -59,6 +83,7 @@ export async function resolveTargets(
       `import target missing: ${missing.join(", ")} (run the seed first or set CATALOGUE_IMPORT_* names)`
     )
   }
+  await assertNotStoreChannel(container, channel.id)
   return {
     sales_channel_id: channel.id,
     shipping_profile_id: profile.id,

@@ -11,6 +11,7 @@ import {
   createSalesChannelsWorkflow,
   linkProductsToSalesChannelWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { STORE_LAUNCH_MODULE } from "../../src/modules/store-launch"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { runImport } from "../../src/modules/catalogue-import/lib/run"
@@ -582,6 +583,46 @@ medusaIntegrationTestRunner({
           [seed.sales_channel_id, other.id].sort()
         )
         expect(channelsOf(products.find((p) => p.id === two.id))).toEqual([])
+      })
+
+      it("refuses to import into a store's channel (S-03)", async () => {
+        const {
+          result: [storeChannel],
+        } = await createSalesChannelsWorkflow(container).run({
+          input: { salesChannelsData: [{ name: "AG-007-14 store channel" }] },
+        })
+        await container
+          .resolve<any>(STORE_LAUNCH_MODULE)
+          .insertStoreProfile({
+            sales_channel_id: storeChannel.id,
+            publishable_key_id: "apk_ag00714",
+            price_list_id: "plist_ag00714",
+            market: "nl",
+            locales: ["nl"],
+            storefront_url: "https://store.example.test",
+          })
+        const env = {
+          ...process.env,
+          CATALOGUE_IMPORT_SALES_CHANNEL: "AG-007-14 store channel",
+        }
+        const content = JSON.stringify(feedFor("store-chan-src"))
+        for (const flags of [{}, { apply: true, publish: true }]) {
+          const r = await runImport(
+            container,
+            { content, format: "json", ...flags },
+            env
+          )
+          expect(r.status).toBe("failed")
+          expect(r.fatal?.code).toBe("import_target_is_store_channel")
+        }
+        expect(await productsOf("store-chan-src")).toHaveLength(0)
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "sales_channel",
+          fields: ["id", "products.id"],
+          filters: { id: storeChannel.id },
+        })
+        expect((data[0] as any).products ?? []).toHaveLength(0)
       })
 
       it("lets only one apply per source run at a time (no duplicates)", async () => {
