@@ -357,6 +357,88 @@ describe("status progression", () => {
   })
 })
 
+describe("overflow safety (SEC-0915-07)", () => {
+  const MAX = Number.MAX_SAFE_INTEGER
+  it("totals never fail: out-of-range sums are null with overflow", () => {
+    const [t] = orderTotals([
+      entry({ kind: "adjustment", amount_minor: MAX }),
+      entry({ kind: "adjustment", amount_minor: MAX }),
+      entry({ kind: "supplier_cost", amount_minor: -5 }),
+    ])
+    expect(t.overflow).toBe(true)
+    expect(t.confirmed.adjustment).toBeNull()
+    expect(t.confirmed.net).toBeNull()
+    expect(t.confirmed.supplier_cost).toBe(-5)
+    expect(orderTotals([entry()])[0].overflow).toBe(false)
+  })
+  it("a net that leaves the range cancels back into it", () => {
+    const [t] = orderTotals([
+      entry({ kind: "adjustment", amount_minor: MAX }),
+      entry({ kind: "adjustment", amount_minor: MAX }),
+      entry({ kind: "adjustment", amount_minor: -MAX }),
+    ])
+    expect([t.overflow, t.confirmed.adjustment]).toEqual([false, MAX])
+  })
+  it("reconciliation never fails on huge references and flags them", () => {
+    const facts = {
+      order_id: "order_1",
+      currency: "eur",
+      captured_minor: 100,
+      refunds: [],
+    }
+    const out = reconcileOrder({
+      order_id: "order_1",
+      entries: [
+        entry({ kind: "customer_capture_ref", amount_minor: MAX }),
+        entry({ kind: "customer_capture_ref", amount_minor: MAX }),
+        entry({
+          kind: "customer_refund_ref",
+          amount_minor: -MAX,
+          source_ref: "a",
+        }),
+        entry({
+          kind: "customer_refund_ref",
+          amount_minor: -MAX,
+          source_ref: "a",
+        }),
+      ],
+      facts,
+      supplier_orders: null,
+    })
+    expect(
+      out.map((d) => [d.code, d.actual_minor, d.details.overflow ?? null])
+    ).toEqual([
+      ["capture_ref_mismatch", null, "out_of_safe_range"],
+      ["refunds_exceed_captures", null, "out_of_safe_range"],
+      ["refund_ref_unmatched", null, "out_of_safe_range"],
+    ])
+  })
+  it("a write whose net would leave the range is refused, not crashed", () => {
+    const t = entry({ id: "fent_m", amount_minor: -MAX })
+    expect(
+      code(() =>
+        checkCorrection(t, [], {
+          store_id: "sc_a",
+          corrects_entry_id: "fent_m",
+          amount_minor: -1,
+          currency: "eur",
+          source: "admin",
+          source_ref: "x",
+          idempotency_key: "k",
+          occurred_at: T,
+          recorded_by: "user_1",
+        })
+      )
+    ).toBe("amount_out_of_range")
+    const prior = entry({
+      kind: "correction",
+      corrects_entry_id: "fent_m",
+      amount_minor: -MAX,
+    })
+    expect(code(() => netOf(t, [prior]))).toBe("amount_out_of_range")
+  })
+})
+
 describe("totals", () => {
   it("keeps statuses apart and nets corrections where the target counts", () => {
     const est = entry({
@@ -463,7 +545,7 @@ describe("totals", () => {
           }
           const t = orderTotals(es)
           const total = t.reduce(
-            (s, x) => s + x.estimated.net + x.pending.net + x.confirmed.net,
+            (s, x) => s + x.estimated.net! + x.pending.net! + x.confirmed.net!,
             0
           )
           return total === es.reduce((s, e) => s + e.amount_minor, 0)

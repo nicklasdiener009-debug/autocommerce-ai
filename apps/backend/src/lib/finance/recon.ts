@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { sumMinor } from "../ops/money"
-import { netOf } from "./entries"
+import { bigSum, toSafe } from "./bigsum"
+import { netOfBig } from "./entries"
 import type {
   AcceptedSupplierOrder,
   Discrepancy,
@@ -34,7 +34,7 @@ export type FactsReason =
   | "unconvertible_amount"
   | "order_store_mismatch"
 
-type Root = { entry: LedgerEntry; net: number }
+type Root = { entry: LedgerEntry; net: bigint }
 
 function confirmedRoots(
   entries: readonly LedgerEntry[],
@@ -42,27 +42,37 @@ function confirmedRoots(
 ): Root[] {
   return entries
     .filter((e) => e.kind === kind && e.status === "confirmed")
-    .map((entry) => ({ entry, net: netOf(entry, entries) }))
-    .filter((r) => r.net !== 0)
+    .map((entry) => ({ entry, net: netOfBig(entry, entries) }))
+    .filter((r) => r.net !== 0n)
 }
 
+/** One finding; BigInt values outside the safe range are stored as null with `overflow` in details. */
 const d = (
   order_id: string,
   code: Discrepancy["code"],
   ref: string,
-  expected_minor: number | null,
-  actual_minor: number | null,
+  expected: number | bigint | null,
+  actual: number | bigint | null,
   currency: string | null,
   details: Discrepancy["details"] = {}
-): Discrepancy => ({
-  order_id,
-  code,
-  ref,
-  expected_minor,
-  actual_minor,
-  currency,
-  details,
-})
+): Discrepancy => {
+  const conv = (v: number | bigint | null) =>
+    v === null ? null : typeof v === "bigint" ? toSafe(v) : v
+  const expected_minor = conv(expected)
+  const actual_minor = conv(actual)
+  const overflow =
+    (expected !== null && expected_minor === null) ||
+    (actual !== null && actual_minor === null)
+  return {
+    order_id,
+    code,
+    ref,
+    expected_minor,
+    actual_minor,
+    currency,
+    details: overflow ? { ...details, overflow: "out_of_safe_range" } : details,
+  }
+}
 
 export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
   const { order_id, entries, facts } = input
@@ -102,8 +112,8 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
     }
     const caps = captures.filter((r) => r.entry.currency === cur)
     const refs = refunds.filter((r) => r.entry.currency === cur)
-    const ledgerCaptured = sumMinor(caps.map((r) => r.net))
-    if (ledgerCaptured !== facts.captured_minor) {
+    const ledgerCaptured = bigSum(caps.map((r) => r.net))
+    if (ledgerCaptured !== BigInt(facts.captured_minor)) {
       out.push(
         d(
           order_id,
@@ -115,11 +125,12 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
         )
       )
     }
-    const medusaRefunded = sumMinor(facts.refunds.map((r) => r.amount_minor))
+    const medusaRefunded = bigSum(facts.refunds.map((r) => r.amount_minor))
     // Refund references are money out (negative); compare magnitudes.
-    const ledgerRefunded = -sumMinor(refs.map((r) => r.net))
-    const worst = Math.max(medusaRefunded, ledgerRefunded)
-    if (worst > facts.captured_minor) {
+    const ledgerRefunded = -bigSum(refs.map((r) => r.net))
+    const worst =
+      medusaRefunded > ledgerRefunded ? medusaRefunded : ledgerRefunded
+    if (worst > BigInt(facts.captured_minor)) {
       out.push(
         d(
           order_id,
@@ -129,8 +140,8 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
           worst,
           cur,
           {
-            medusa_refunded_minor: medusaRefunded,
-            ledger_refunded_minor: ledgerRefunded,
+            medusa_refunded_minor: toSafe(medusaRefunded),
+            ledger_refunded_minor: toSafe(ledgerRefunded),
           }
         )
       )
@@ -153,8 +164,8 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
         )
         continue
       }
-      const got = -sumMinor(matched.map((r) => r.net))
-      if (got !== mr.amount_minor) {
+      const got = -bigSum(matched.map((r) => r.net))
+      if (got !== BigInt(mr.amount_minor)) {
         out.push(
           d(
             order_id,
@@ -168,7 +179,7 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
         )
       }
     }
-    const unmatched = new Map<string, number[]>()
+    const unmatched = new Map<string, bigint[]>()
     for (const r of refs) {
       if (medusaIds.has(r.entry.source_ref)) continue
       const list = unmatched.get(r.entry.source_ref) ?? []
@@ -179,15 +190,9 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
       a < b ? -1 : 1
     )) {
       out.push(
-        d(
-          order_id,
-          "refund_ref_unmatched",
+        d(order_id, "refund_ref_unmatched", source_ref, 0, -bigSum(nets), cur, {
           source_ref,
-          0,
-          -sumMinor(nets),
-          cur,
-          { source_ref }
-        )
+        })
       )
     }
   }

@@ -6,6 +6,7 @@ import {
   ledger,
   requireUser,
   sendError,
+  adminKey,
 } from "../shared"
 
 /**
@@ -47,10 +48,23 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   try {
     const service = ledger(req)
+    // SEC-0915-15: admin keys live in their own namespace, so an admin can
+    // never take a key a system writer will use.
+    const idempotency_key = adminKey(body.store_id, body.idempotency_key)
     const result =
       body.kind === "adjustment"
-        ? await service.record({ ...body, source: "admin", recorded_by: user })
-        : await service.correct({ ...body, source: "admin", recorded_by: user })
+        ? await service.record({
+            ...body,
+            idempotency_key,
+            source: "admin",
+            recorded_by: user,
+          })
+        : await service.correct({
+            ...body,
+            idempotency_key,
+            source: "admin",
+            recorded_by: user,
+          })
     res.status(result.created ? 201 : 200).json(result)
   } catch (e) {
     sendError(res, e)
