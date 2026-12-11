@@ -1,6 +1,6 @@
 /**
  * State machines of the commerce operations contract
- * (docs/architecture/commerce-operations.md section 4.1, frozen v1, as amended in contract v1.2).
+ * (docs/architecture/commerce-operations.md section 4.1, frozen v1, as amended in contract v1.2.1).
  * Pure: no I/O. Every machine is a const transition table.
  */
 
@@ -257,6 +257,7 @@ export const SUPPLIER_ORDER: Machine<SupplierOrderStatus> =
         "submission_pending",
         "blocked_by_policy",
         "awaiting_approval",
+        "manual_intervention",
       ],
       blocked_by_policy: ["draft", "cancellation_requested"],
       submission_uncertain: [

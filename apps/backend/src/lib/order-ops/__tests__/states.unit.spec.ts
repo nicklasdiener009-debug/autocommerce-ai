@@ -100,7 +100,8 @@ describe("listed transitions", () => {
         "submission_uncertain",
         "submission_pending",
         "blocked_by_policy",
-        "awaiting_approval"
+        "awaiting_approval",
+        "manual_intervention"
       ),
       ...fan(
         "submission_uncertain",
