@@ -1,7 +1,11 @@
 import fc from "fast-check"
 import { assertEventSafe, type AcEvent } from "../events"
 import { RecordingExceptionPort } from "../exception-port"
-import { DenyAllGovernance, acEnvironment, resolveGovernance } from "../governance-port"
+import {
+  DenyAllGovernance,
+  acEnvironment,
+  resolveGovernance,
+} from "../governance-port"
 import {
   applyBp,
   assertCurrency,
@@ -56,7 +60,9 @@ describe("ops events", () => {
     [{ payload: { note: "write to a@b.nl" } }, "email_value"],
     [{ payload: { list: ["+31 6 1234 5678"] } }, "phone_value"],
   ])("rejects %j", (patch, code) => {
-    expect(() => assertEventSafe({ ...base, ...patch } as AcEvent)).toThrow(code)
+    expect(() => assertEventSafe({ ...base, ...patch } as AcEvent)).toThrow(
+      code
+    )
   })
 })
 
@@ -67,10 +73,20 @@ describe("event keys that are safe", () => {
         ...base,
         entity: { shipment_id: "s1", supplier_id: "sup1" },
         payload: {
-          carrier_name: "dhl", supplier_name: "s", quantity: 2, big_number: "123456789012", amount: "1999", nested: { flag: true, n: null },
-          observed_at: "2026-12-11T10:00:00Z", delivered_at: "2026-12-11T10:00:00.123+01:00",
-          tracking_number: "1Z999AA10123456784", numeric_ref: "123456789012",
-          order_id: "order_01JTEST1234567890123456", capacity: 3, product_name: "x", token_count: 12,
+          carrier_name: "dhl",
+          supplier_name: "s",
+          quantity: 2,
+          big_number: "123456789012",
+          amount: "1999",
+          nested: { flag: true, n: null },
+          observed_at: "2026-12-11T10:00:00Z",
+          delivered_at: "2026-12-11T10:00:00.123+01:00",
+          tracking_number: "1Z999AA10123456784",
+          numeric_ref: "123456789012",
+          order_id: "order_01JTEST1234567890123456",
+          capacity: 3,
+          product_name: "x",
+          token_count: 12,
         },
       })
     ).not.toThrow()
@@ -79,11 +95,21 @@ describe("event keys that are safe", () => {
 
 describe("resolveGovernance and environment", () => {
   it("falls back to deny-all when nothing or a non-port is registered", () => {
-    expect(resolveGovernance({ resolve: () => { throw new Error("missing") } })).toBe(DenyAllGovernance)
+    expect(
+      resolveGovernance({
+        resolve: () => {
+          throw new Error("missing")
+        },
+      })
+    ).toBe(DenyAllGovernance)
     expect(resolveGovernance({ resolve: () => ({}) })).toBe(DenyAllGovernance)
   })
   it("returns a registered port", () => {
-    const port = { authorize: jest.fn(), confirm: jest.fn(), isPaused: jest.fn() }
+    const port = {
+      authorize: jest.fn(),
+      confirm: jest.fn(),
+      isPaused: jest.fn(),
+    }
     expect(resolveGovernance({ resolve: () => port })).toBe(port)
   })
   it("reads AC_ENVIRONMENT, unknown values are production", () => {
@@ -99,9 +125,18 @@ describe("RecordingExceptionPort", () => {
   it("dedupes on dedupe_key", async () => {
     const port = new RecordingExceptionPort()
     const input = {
-      kind: "no_eligible_supplier" as const, severity: "high" as const, store_id: "s", subject_type: "order",
-      subject_id: "o", dedupe_key: "k", reason_code: "no_offer", evidence: {}, responsible_role: "ops",
-      recommended_action: "review", retry_eligible: false, approval_required: false,
+      kind: "no_eligible_supplier" as const,
+      severity: "high" as const,
+      store_id: "s",
+      subject_type: "order",
+      subject_id: "o",
+      dedupe_key: "k",
+      reason_code: "no_offer",
+      evidence: {},
+      responsible_role: "ops",
+      recommended_action: "review",
+      retry_eligible: false,
+      approval_required: false,
     }
     expect(await port.open(input)).toEqual({ id: "exc_1", created: true })
     expect(await port.open(input)).toEqual({ id: "exc_1", created: false })

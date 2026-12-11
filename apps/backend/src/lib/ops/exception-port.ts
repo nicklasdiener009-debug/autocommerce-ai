@@ -51,7 +51,9 @@ export const EXCEPTION_PORT_KEY = "ops_exception"
 export class RecordingExceptionPort implements ExceptionPort {
   readonly opened: OpenExceptionInput[] = []
   async open(input: OpenExceptionInput) {
-    const index = this.opened.findIndex((e) => e.dedupe_key === input.dedupe_key)
+    const index = this.opened.findIndex(
+      (e) => e.dedupe_key === input.dedupe_key
+    )
     if (index >= 0) {
       return { id: `exc_${index + 1}`, created: false }
     }

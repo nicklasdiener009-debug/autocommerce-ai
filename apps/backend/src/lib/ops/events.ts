@@ -114,10 +114,15 @@ function keyIsForbidden(key: string): boolean {
     return true
   }
   const parts = normalised.split("_")
-  if (parts[parts.length - 1] === "name" && !NON_PERSON_NAME_PREFIXES.has(parts[parts.length - 2] ?? "")) {
+  if (
+    parts[parts.length - 1] === "name" &&
+    !NON_PERSON_NAME_PREFIXES.has(parts[parts.length - 2] ?? "")
+  ) {
     return true
   }
-  if ((FORBIDDEN_KEY_WORDS as readonly string[]).some((w) => parts.includes(w))) {
+  if (
+    (FORBIDDEN_KEY_WORDS as readonly string[]).some((w) => parts.includes(w))
+  ) {
     return true
   }
   // "user_agent" and "access_token"-style suffixes
@@ -132,7 +137,9 @@ function findPersonalData(value: unknown, depth = 0): string | null {
     if (EMAIL_VALUE.test(value)) {
       return "email_value"
     }
-    return PHONE_PATTERNS.some((pattern) => pattern.test(value)) ? "phone_value" : null
+    return PHONE_PATTERNS.some((pattern) => pattern.test(value))
+      ? "phone_value"
+      : null
   }
   if (typeof value !== "object") {
     return null
@@ -152,21 +159,42 @@ function findPersonalData(value: unknown, depth = 0): string | null {
 /** Throws when the envelope is malformed or the payload carries personal-data keys. */
 export function assertEventSafe(event: AcEvent): void {
   if (!AC_EVENT_TYPE.test(event.type)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, `invalid_event_type: ${event.type}`)
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `invalid_event_type: ${event.type}`
+    )
   }
   if (event.version !== 1) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_event_version")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_event_version"
+    )
   }
-  for (const field of ["event_id", "source", "correlation_id", "idempotency_key", "occurred_at"] as const) {
+  for (const field of [
+    "event_id",
+    "source",
+    "correlation_id",
+    "idempotency_key",
+    "occurred_at",
+  ] as const) {
     if (typeof event[field] !== "string" || event[field].length === 0) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, `invalid_event_${field}`)
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `invalid_event_${field}`
+      )
     }
   }
   if (Number.isNaN(Date.parse(event.occurred_at))) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_event_occurred_at")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_event_occurred_at"
+    )
   }
   const key = findPersonalData(event.payload) ?? findPersonalData(event.entity)
   if (key) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, `event_personal_data: ${key}`)
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `event_personal_data: ${key}`
+    )
   }
 }

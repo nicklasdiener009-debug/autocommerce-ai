@@ -6,14 +6,20 @@ import { MedusaError } from "@medusajs/framework/utils"
  */
 export function assertMinor(value: number, label = "amount_minor"): number {
   if (!Number.isSafeInteger(value)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, `invalid_money: ${label} must be a safe integer`)
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `invalid_money: ${label} must be a safe integer`
+    )
   }
   return value
 }
 
 export function assertCurrency(value: string): string {
   if (!/^[a-z]{3}$/.test(value)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_currency: expected ISO 4217 lowercase")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_currency: expected ISO 4217 lowercase"
+    )
   }
   return value
 }
@@ -25,7 +31,10 @@ function toBig(n: number, label: string): bigint {
 function fromBig(n: bigint): number {
   const out = Number(n)
   if (!Number.isSafeInteger(out)) {
-    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_money: result exceeds safe integer range")
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "invalid_money: result exceeds safe integer range"
+    )
   }
   return out
 }
@@ -62,7 +71,7 @@ export function divCeil(numerator: number, denominator: number): number {
   }
   const q = n / d
   const r = n % d
-  return fromBig(r !== 0n && (r > 0n) === (d > 0n) ? q + 1n : q)
+  return fromBig(r !== 0n && r > 0n === d > 0n ? q + 1n : q)
 }
 
 /** Floor integer division. */
@@ -74,10 +83,14 @@ export function divFloor(numerator: number, denominator: number): number {
   }
   const q = n / d
   const r = n % d
-  return fromBig(r !== 0n && (r > 0n) !== (d > 0n) ? q - 1n : q)
+  return fromBig(r !== 0n && r > 0n !== d > 0n ? q - 1n : q)
 }
 
-function bigDiv(n: bigint, d: bigint, rounding: "half_up" | "trunc" | "ceil" | "floor"): bigint {
+function bigDiv(
+  n: bigint,
+  d: bigint,
+  rounding: "half_up" | "trunc" | "ceil" | "floor"
+): bigint {
   const q = n / d
   const r = n % d
   if (r === 0n) {
@@ -105,7 +118,9 @@ export function applyBp(
   bp: number,
   rounding: "half_up" | "trunc" | "ceil" | "floor"
 ): number {
-  return fromBig(bigDiv(toBig(amount, "amount") * toBig(bp, "bp"), 10000n, rounding))
+  return fromBig(
+    bigDiv(toBig(amount, "amount") * toBig(bp, "bp"), 10000n, rounding)
+  )
 }
 
 export function sumMinor(values: readonly number[]): number {
