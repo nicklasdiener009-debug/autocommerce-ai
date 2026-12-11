@@ -1,5 +1,7 @@
 import { CHECKS, type CheckId } from "../checks"
 import type {
+  Attestation,
+  AttestationKind,
   CheckResult,
   CheckStatus,
   EvidenceClass,
@@ -67,8 +69,22 @@ export function toResult(id: CheckId, o: Outcome): CheckResult {
   }
 }
 
+/**
+ * Characters that show nothing: format characters (Cf: soft hyphen, zero-width
+ * and bidi controls, BOM, tags), Unicode's default ignorables (variation
+ * selectors, Hangul fillers, combining grapheme joiner) and control characters
+ * other than white space.
+ */
+const INVISIBLE =
+  /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![\s\u0085])\p{Cc}/gu
+
+/** Text without invisible characters; the blank braille cell is a space. */
+export const stripInvisible = (s: string): string =>
+  s.replace(INVISIBLE, "").replace(/\u2800/g, " ")
+
+/** Text that shows nothing is missing text (section 7.1). */
 export const isBlank = (s: string | null | undefined): boolean =>
-  s == null || s.trim() === ""
+  s == null || stripInvisible(s).trim() === ""
 
 /** A decimal integer string (optionally negative) as a bigint, else null. */
 export function parseMinor(s: string | null | undefined): bigint | null {
@@ -104,10 +120,6 @@ export function isFresh(
 /** Longest text field the text rules screen; longer is `blocked`, not scanned. */
 export const TEXT_MAX_CHARS = 10_000
 
-/** Soft hyphens, zero-width and bidi control characters hide words. */
-const INVISIBLE =
-  /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/gu
-
 /**
  * Text ready for the text rules: invisible characters removed, NFC. Null when
  * the raw text is over `TEXT_MAX_CHARS` (checked first, so a huge field costs
@@ -115,7 +127,33 @@ const INVISIBLE =
  */
 export function prepareText(text: string): string | null {
   if (text.length > TEXT_MAX_CHARS) return null
-  return text.replace(INVISIBLE, "").normalize("NFC")
+  return stripInvisible(text).normalize("NFC")
+}
+
+/**
+ * The admin decision that counts for `kind`: the latest one made on the
+ * current catalogue hash; decisions on other hashes are ignored. At the same
+ * instant a rejection wins.
+ */
+export function currentDecision(
+  i: ValidationInputs,
+  kind: AttestationKind
+): Attestation | null {
+  const time = (a: Attestation) =>
+    parseTime(a.decided_at) ?? Number.NEGATIVE_INFINITY
+  let best: Attestation | null = null
+  for (const a of i.attestations) {
+    if (a.kind !== kind || a.catalogue_hash !== i.catalogue_hash) continue
+    if (
+      best === null ||
+      time(a) > time(best) ||
+      (time(a) === time(best) &&
+        a.decision === "rejected" &&
+        best.decision !== "rejected")
+    )
+      best = a
+  }
+  return best
 }
 
 /** The only local image form: a bundled demo SVG (section 7.1, "Images"). */

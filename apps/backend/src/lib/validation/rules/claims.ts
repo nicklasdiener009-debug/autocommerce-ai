@@ -9,7 +9,9 @@ import { prepareText } from "./helpers"
  * Matching: whole words, case-insensitive, Unicode-aware (NFC text). A term
  * may contain spaces (any whitespace matches) and may end in `*`, which
  * accepts further letters ("zertifizier*" matches "zertifizierte"). Use `*`
- * only on stems that cannot start an unrelated word.
+ * only on stems that cannot start an unrelated word. A `*` before a word
+ * accepts letters in front ("*pijn" matches "rugpijn") and " … " accepts up to
+ * three words in between ("verlicht … *pijn" matches "verlicht de pijn").
  */
 
 export const CLAIM_GROUPS = [
@@ -38,11 +40,21 @@ export const CLAIM_TERMS: Record<
       "klinisch bewezen",
       "klinisch getest*",
       // Bare "verlicht" and "voorkomt" are everyday words: phrases only.
-      "verlicht pijn",
-      "verlicht klachten",
-      "verlicht symptomen",
-      "voorkomt ziekte*",
-      "voorkomt kanker",
+      "verlicht … *pijn",
+      "verlicht … *klacht*",
+      "verlicht … symptom*",
+      "verlicht … *kramp*",
+      "verlicht … *ontsteking*",
+      "verlicht … jeuk",
+      "voorkomt … *ziekte*",
+      "voorkomt … *kanker",
+      "voorkomt … *pijn",
+      "voorkomt … *klacht*",
+      "voorkomt … *griep*",
+      "voorkomt … *infectie*",
+      "voorkomt … *ontsteking*",
+      "voorkomt … verkoudheid*",
+      "voorkomt … allergie*",
       "ontgift*",
       "pijnstillend*",
       "pijnverlichtend*",
@@ -196,23 +208,41 @@ export type ClaimMatch = {
 const NOT_WORD = "[\\p{L}\\p{N}]"
 
 function compile(term: string): RegExp {
-  const wildcard = term.endsWith("*")
-  const body = (wildcard ? term.slice(0, -1) : term)
+  const body = term
     .normalize("NFC")
-    .replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")
+    .replace(/[.+?^${}()|[\]\\/]/g, "\\$&")
+    .replace(/\*/g, "\\p{L}*")
+    .replace(/ … /g, "\\s+(?:[\\p{L}\\p{N}'’-]+\\s+){0,3}")
     .replace(/ /g, "\\s+")
-  return new RegExp(
-    `(?<!${NOT_WORD})${body}${wildcard ? "\\p{L}*" : ""}(?!${NOT_WORD})`,
-    "iu"
-  )
+  return new RegExp(`(?<!${NOT_WORD})${body}(?!${NOT_WORD})`, "iu")
 }
 
 /**
- * Everyday phrases that contain a flagged word but make no claim: "am
- * besten" (best to, as in "am besten von Hand waschen") and "het best"
- * ("het best te combineren"). They are blanked before matching.
+ * "Am besten" and "het best" are superlatives ("am besten bewertet") except
+ * before ordinary care or use words ("am besten von Hand waschen"). Only then
+ * they are blanked before matching: up to six filler words, then a care or use
+ * word. "Best.nr" is an abbreviation.
  */
-const BENIGN = /(?<![\p{L}\p{N}])(?:am besten|het best)(?![\p{L}\p{N}])/giu
+const DE_FILLER =
+  "von|per|mit|in|im|bei|ohne|nur|bis|zu|vor|nach|auf|der|dem|den|die|das|einem|einer|einen|eine|ein|sie|es|und|oder|ersten|jedem|jeder|milder|mildem|weichen|weichem|feuchten|feuchtem|trockenen|trockenem|warmem|kaltem|lauwarmem|heißem|klarem|etwas|erst|immer|gleich|\\d+(?:-\\d+)?"
+const DE_CARE =
+  "hand|handwäsche|wasser|seife|spülmittel|tuch|schwamm|bürste|spülmaschine|geschirrspüler|waschmaschine|mikrowelle|backofen|kühlschrank|schrank|schongang|gebrauch|benutzung|verwendung|grad|°c|kalt|warm|lauwarm|heiß|kühl|gekühlt|trocken|feucht|dunkel|sofort|direkt|täglich|separat|getrennt|aufrecht|stehend|liegend|waschen|abwaschen|spülen|ausspülen|vorspülen|reinigen|säubern|trocknen|abtrocknen|aufbewahren|lagern|kombinieren|verwenden|benutzen|nutzen|servieren|genießen|abwischen|wischen|polieren|pflegen|einweichen|entkalken|aufstellen|aufhängen|gewaschen|gereinigt|gelagert|aufbewahrt|kombiniert|serviert|verwendet"
+const NL_FILLER =
+  "te|met|de|het|een|in|op|bij|zonder|alleen|na|voor|elk|elke|warm|lauw|koud|zachte|vochtige|droge|milde|schone|beetje|wat|en|of|eerst|\\d+(?:-\\d+)?"
+const NL_CARE =
+  "hand|handwas|water|zeep|afwasmiddel|doek|spons|borstel|vaatwasser|vaatwasmachine|wasmachine|magnetron|oven|koelkast|kast|gebruik|graden|°c|droog|koel|koud|gekoeld|warm|lauwwarm|donker|meteen|direct|dagelijks|rechtop|apart|wassen|afwassen|reinigen|schoonmaken|drogen|afdrogen|bewaren|opbergen|combineren|gebruiken|serveren|afnemen|poetsen|onderhouden|weken|ontkalken|ophangen|neerzetten|gewassen|gereinigd|bewaard|gecombineerd|geserveerd"
+const BENIGN = new RegExp(
+  `(?<!${NOT_WORD})(?:` +
+    [
+      `am\\s+besten(?=\\s+(?:(?:${DE_FILLER})\\s+){0,6}(?:${DE_CARE})(?!${NOT_WORD}))`,
+      "pass(?:t|en)\\s+am\\s+besten(?=\\s+zu\\s)",
+      `het\\s+best(?=\\s+(?:(?:${NL_FILLER})\\s+){0,6}(?:${NL_CARE})(?!${NOT_WORD}))`,
+      "past\\s+het\\s+best(?=\\s+bij\\s)",
+      "best\\.\\s?-?(?=nr)",
+    ].join("|") +
+    ")",
+  "giu"
+)
 
 const COMPILED = CLAIM_LANGUAGES.flatMap((language) =>
   CLAIM_GROUPS.flatMap((group) =>

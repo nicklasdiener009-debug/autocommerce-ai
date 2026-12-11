@@ -4,6 +4,7 @@ import {
   cmp,
   isDemoPath,
   outcome,
+  parseTime,
   sorted,
   worstOf,
   type Rule,
@@ -44,11 +45,16 @@ function judge(img: ImageFact): Verdict {
     return { status: "blocked", reason: "format_unknown" }
   if (!FORMATS.includes(img.format))
     return { status: "failed", reason: "bad_format" }
-  if (img.bytes !== null && img.bytes > MAX_IMAGE_BYTES)
-    return { status: "failed", reason: "too_large" }
-  const { width: w, height: h } = img
-  if (img.bytes === null || img.checked_at === null)
+  const { bytes, width: w, height: h } = img
+  if (
+    bytes === null ||
+    !Number.isInteger(bytes) ||
+    bytes <= 0 ||
+    parseTime(img.checked_at) === null
+  )
     return { status: "blocked", reason: "facts_incomplete" }
+  if (bytes > MAX_IMAGE_BYTES)
+    return { status: "failed", reason: "too_large" }
   if (w === null || h === null || !(w > 0) || !(h > 0))
     return { status: "blocked", reason: "dimensions_unknown" }
   if (Math.min(w, h) < MIN_SIDE_FAIL)

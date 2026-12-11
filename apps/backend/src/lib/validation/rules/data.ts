@@ -6,6 +6,8 @@ const QUALITY_MIN = 40
 
 /** Import results that are a defect of the link itself. */
 const BAD_RESULTS = ["failed", "blocked", "quarantined"]
+/** The only import results that pass; anything else is unknown evidence. */
+const GOOD_RESULTS = ["applied", "no_change"]
 
 export const dataNotQuarantined: Rule = (i) => {
   const q = i.link.quarantine ?? []
@@ -21,6 +23,11 @@ export const dataNotQuarantined: Rule = (i) => {
   if (result === null)
     return blocked("The last import result is unknown.", {
       reason: "last_result_missing",
+    })
+  if (!GOOD_RESULTS.includes(result))
+    return blocked("The last import is not finished.", {
+      reason: "last_result_not_final",
+      last_result: result,
     })
   return outcome("passed", "verified", "Link is not quarantined.", {
     last_result: result,
