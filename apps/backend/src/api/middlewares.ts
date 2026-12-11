@@ -42,6 +42,10 @@ import {
 } from "./admin/ac/launch/shared"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
+  MEASUREMENT_PATH,
+  measurementAdminRateLimit,
+} from "./admin/ac/measurement/shared"
+import {
   addStoreToPricingContext,
   rejectAdminPriceListWrites,
   rejectSalesChannelChange,
@@ -204,6 +208,12 @@ export default defineMiddlewares({
       method: ["GET"],
       matcher: MONITORING_PATH,
       middlewares: [monitoringAdminRateLimit],
+    },
+    {
+      // Measurement reads, entries and reports (product-lifecycle.md 8.1)
+      method: ["GET", "POST"],
+      matcher: `${MEASUREMENT_PATH}/*`,
+      middlewares: [measurementAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
