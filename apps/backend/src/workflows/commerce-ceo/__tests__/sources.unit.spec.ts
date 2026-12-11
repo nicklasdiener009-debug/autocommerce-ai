@@ -1,0 +1,84 @@
+import { Modules } from "@medusajs/framework/utils"
+import { READERS, readBusinessState } from "../sources"
+
+const STORE = "acstore_src"
+const NOW = new Date("2026-12-11T12:00:00.000Z")
+const counted = (n: number) => jest.fn(async () => ({ count: n }))
+
+function container(map: Record<string, unknown>) {
+  return {
+    resolve: (key: string) => {
+      if (key in map) return map[key]
+      throw new Error(`not registered: ${key}`)
+    },
+  }
+}
+
+describe("business state readers", () => {
+  it("reads counts from every installed module, store-scoped", async () => {
+    const orders = { listAndCountOrders: jest.fn(async () => [[], 4]) }
+    const so = { listScoped: counted(1) }
+    const ex = { list: counted(2) }
+    const ledger = { listEntries: counted(3) }
+    const support = { listCases: counted(1) }
+    const c = container({
+      store_launch: { getStore: async () => ({ sales_channel_id: "sc_1" }) },
+      [Modules.ORDER]: orders,
+      supplier_order: so,
+      ops_exception: ex,
+      finance_ledger: ledger,
+      support,
+    })
+    const s = await readBusinessState(c, STORE, NOW)
+    const m = Object.fromEntries(s.sources.map((x) => [x.source, x.status === "available" ? x.metrics : x.reason]))
+    expect(m.orders).toEqual({ "orders.count_24h": { value: 4, label: "actual" }, "orders.count_7d": { value: 4, label: "actual" } })
+    expect(m.supplier_orders).toEqual({
+      "supplier_orders.attention_count": { value: 4, label: "actual" },
+      "supplier_orders.awaiting_approval_count": { value: 1, label: "actual" },
+    })
+    expect(m.exceptions).toEqual({
+      "exceptions.open_count": { value: 6, label: "actual" },
+      "exceptions.high_open_count": { value: 12, label: "actual" },
+    })
+    expect(m.ledger).toEqual({
+      "ledger.estimated_entries_7d": { value: 3, label: "actual" },
+      "ledger.pending_entries_7d": { value: 3, label: "actual" },
+    })
+    expect(m.support).toEqual({
+      "support.open_cases": { value: 5, label: "actual" },
+      "support.escalated_cases": { value: 1, label: "actual" },
+    })
+    expect(m.campaigns).toBe("source_not_installed")
+    expect(orders.listAndCountOrders.mock.calls[0][0]).toMatchObject({ sales_channel_id: "sc_1" })
+    for (const call of so.listScoped.mock.calls as any[]) expect(call[0].store_id).toBe(STORE)
+    for (const call of ex.list.mock.calls as any[]) expect(call[0].store_id).toBe(STORE)
+    for (const call of ledger.listEntries.mock.calls as any[]) expect(call[0].store_id).toBe(STORE)
+    for (const call of support.listCases.mock.calls as any[]) expect(call[0]).toBe(STORE)
+  })
+
+  it("shows uninstalled, failing, unresolved and slow sources as unavailable", async () => {
+    const c = container({
+      [Modules.ORDER]: { listAndCountOrders: async () => [[], 1] },
+      supplier_order: null,
+      ops_exception: { list: async () => ({ count: -1 }) },
+      finance_ledger: { listEntries: () => new Promise(() => undefined) },
+    })
+    const s = await readBusinessState(c, "acstore_x", NOW, READERS, 50)
+    const reasons = Object.fromEntries(s.sources.map((x) => [x.source, x.reason]))
+    expect(reasons).toEqual({
+      orders: "store_not_resolved",
+      supplier_orders: "source_not_installed",
+      exceptions: "source_error",
+      ledger: "source_timeout",
+      support: "source_not_installed",
+      campaigns: "source_not_installed",
+    })
+  })
+
+  it("uses a sales channel id as the store key until store_profile exists (2.3)", async () => {
+    const orders = { listAndCountOrders: jest.fn(async () => [[], 2]) }
+    const s = await readBusinessState(container({ [Modules.ORDER]: orders }), "sc_standin", NOW)
+    expect(s.sources[0].status).toBe("available")
+    expect((orders.listAndCountOrders.mock.calls[0] as any)[0].sales_channel_id).toBe("sc_standin")
+  })
+})
