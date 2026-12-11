@@ -1,0 +1,23 @@
+import { model } from "@medusajs/framework/utils"
+
+/**
+ * One storefront (product-lifecycle.md section 7.2): its sales channel, the
+ * publishable key linked to that channel only, and its `override` price list
+ * whose single rule is `sales_channel_id = [the channel]`. Written only
+ * through the store_launch service; `publication_enabled` starts false and
+ * only a signed-in admin user changes it. String IDs, no foreign keys.
+ */
+const StoreProfile = model.define("store_profile", {
+  id: model.id({ prefix: "acstore" }).primaryKey(),
+  sales_channel_id: model.text().unique(),
+  publishable_key_id: model.text().unique(),
+  price_list_id: model.text().unique(),
+  market: model.enum(["nl", "de"]),
+  currency: model.enum(["eur"]).default("eur"),
+  locales: model.json(),
+  storefront_url: model.text(),
+  publication_enabled: model.boolean().default(false),
+  restart_required: model.boolean().default(true),
+})
+
+export default StoreProfile
