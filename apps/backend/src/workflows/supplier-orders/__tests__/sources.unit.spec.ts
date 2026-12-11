@@ -51,6 +51,19 @@ const container = (map: Record<string, unknown>) => ({
 })
 
 describe("payment precondition", () => {
+  it("refuses a cancelled order even when it is paid", () => {
+    expect(paymentVerdict({ ...paid(), status: "canceled" })).toEqual({
+      verified: false,
+      reason: "order_cancelled",
+    })
+    expect(
+      paymentVerdict({ ...paid(), canceled_at: "2026-12-11T00:00:00Z" })
+    ).toEqual({ verified: false, reason: "order_cancelled" })
+    expect(paymentVerdict({ ...paid(), status: "pending" })).toMatchObject({
+      verified: true,
+    })
+  })
+
   it("accepts captured Stripe payments covering the total", () => {
     expect(paymentVerdict(paid())).toEqual({
       verified: true,
@@ -140,6 +153,9 @@ describe("order facts", () => {
       entity: "order",
       filters: { id: "order_1" },
     })
+    expect((q.graph.mock.calls[0] as any)[0].fields).toEqual(
+      expect.arrayContaining(["status", "canceled_at"])
+    )
   })
 
   it("returns null for an unknown order and tolerates missing parts", async () => {

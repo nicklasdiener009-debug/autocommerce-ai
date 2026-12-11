@@ -217,6 +217,7 @@ medusaIntegrationTestRunner({
             `/${so.id}/shipments`,
             {
               store_id: STORE_A,
+              idempotency_key: "auth-1",
               items: [{ supplier_order_item_id: "x", quantity: 1 }],
             },
           ],
@@ -566,13 +567,15 @@ medusaIntegrationTestRunner({
         await post(`/${so.id}/submit`, { store_id: STORE_A })
         const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data
           .supplier_order.items
-        const r = await post(`/${so.id}/shipments`, {
+        const body = {
           store_id: STORE_A,
+          idempotency_key: "parcel-1",
           carrier_code: "postnl",
           tracking_number: "3SABC12345",
           tracking_url: "https://jouw.postnl.nl.evil.example/track",
           items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
-        })
+        }
+        const r = await post(`/${so.id}/shipments`, body)
         expect(r.status).toBe(201)
         expect(r.data.shipment).toMatchObject({
           source: "admin",
@@ -580,8 +583,15 @@ medusaIntegrationTestRunner({
           tracking_url_rejected: "host_not_allowed",
         })
         expect(r.data.supplier_order.status).toBe("partially_shipped")
+        // A repeated entry with the same key returns the first parcel.
+        const again = await post(`/${so.id}/shipments`, body)
+        expect(again.status).toBe(200)
+        expect(again.data.shipment.id).toBe(r.data.shipment.id)
+        const { idempotency_key: _k, ...withoutKey } = body
+        expect((await post(`/${so.id}/shipments`, withoutKey)).status).toBe(400)
         const over = await post(`/${so.id}/shipments`, {
           store_id: STORE_A,
+          idempotency_key: "parcel-2",
           items: [{ supplier_order_item_id: items[0].id, quantity: 5 }],
         })
         expect([over.status, over.data.code]).toEqual([
@@ -611,6 +621,7 @@ medusaIntegrationTestRunner({
             `/${so.id}/shipments`,
             {
               store_id: STORE_B,
+              idempotency_key: "iso-1",
               items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
             },
           ],
@@ -620,6 +631,7 @@ medusaIntegrationTestRunner({
         }
         const shipped = await post(`/${so.id}/shipments`, {
           store_id: STORE_A,
+          idempotency_key: "iso-2",
           items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
         })
         expect(shipped.status).toBe(201)

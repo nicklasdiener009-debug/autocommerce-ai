@@ -134,6 +134,43 @@ describe("classify", () => {
     expect(detectSignals("dringend", "nl")).toEqual(["urgent_wording"])
   })
 
+  it("F2: English 'in brand new condition' is no safety signal in any rule set", () => {
+    for (const lang of ["en", "nl", "de"] as const)
+      expect(
+        detectSignals("Selling it in brand new condition, never used.", lang)
+      ).not.toContain("safety")
+    expect(detectSignals("De lamp is in brand gevlogen!", "en")).toContain(
+      "safety"
+    )
+    expect(detectSignals("Das Netzteil ist in Brand geraten.", "en")).toContain(
+      "safety"
+    )
+  })
+
+  it("F1: indirect refund, fraud and chargeback phrasings (own list, not from held-out sets)", () => {
+    const cases: [string, "nl" | "de" | "en", string][] = [
+      ["Just pay me back please.", "en", "refund_request"],
+      ["Send me my money back.", "en", "refund_request"],
+      ["Ik wil het bedrag terug op mijn rekening.", "nl", "refund_request"],
+      ["Kunt u het terugstorten?", "nl", "refund_request"],
+      ["Ich will mein Geld wieder haben.", "de", "refund_request"],
+      ["Bitte zurück überweisen.", "de", "refund_request"],
+      ["I never ordered this, my account was hacked.", "en", "fraud"],
+      ["Ik heb nooit besteld, mijn account is gehackt.", "nl", "fraud"],
+      ["Ich habe nie bestellt, mein Konto wurde gehackt.", "de", "fraud"],
+      ["I'm asking my bank to dispute the charge.", "en", "chargeback"],
+      ["I opened a PayPal claim.", "en", "chargeback"],
+      ["Ik ga mijn bank vragen het terug te halen.", "nl", "chargeback"],
+      ["Dann lasse ich die Lastschrift zurückgehen.", "de", "chargeback"],
+      ["Ich nutze den PayPal-Käuferschutz.", "de", "chargeback"],
+    ]
+    for (const [text, lang, signal] of cases)
+      expect([text, detectSignals(text, lang)]).toEqual([
+        text,
+        expect.arrayContaining([signal]),
+      ])
+  })
+
   it("returns a score for every category", () => {
     expect(Object.keys(scores("x", "de")).sort()).toEqual(
       [...SUPPORT_CATEGORIES].sort()

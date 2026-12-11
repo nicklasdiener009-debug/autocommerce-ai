@@ -93,12 +93,10 @@ export async function storeScope(
 ): Promise<string | undefined> {
   const raw = req.get(STORE_HEADER)
   if (typeof raw !== "string" || !ROUTE_ID.test(raw)) {
-    res
-      .status(400)
-      .json({
-        code: "store_scope_required",
-        message: `${STORE_HEADER} header is required`,
-      })
+    res.status(400).json({
+      code: "store_scope_required",
+      message: `${STORE_HEADER} header is required`,
+    })
     return undefined
   }
   const [channel] = await req.scope

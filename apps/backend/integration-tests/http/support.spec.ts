@@ -105,13 +105,11 @@ medusaIntegrationTestRunner({
       })
       admin = bearer(user.id)
       ghost = bearer("user_deleted")
-      const key = await container
-        .resolve(Modules.API_KEY)
-        .createApiKeys({
-          title: "support test key",
-          type: "secret",
-          created_by: user.id,
-        })
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "support test key",
+        type: "secret",
+        created_by: user.id,
+      })
       apiKey = {
         headers: {
           authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
@@ -323,6 +321,13 @@ medusaIntegrationTestRunner({
         "repeated_failure"
       )
       expect(informed.data.case.status).not.toBe("escalated")
+      // F3: a wrong token on the now verified case answers false for this attempt.
+      const again = await post(`/cases/${id}/identity`, {
+        order_ref: order.ref,
+        token: "y".repeat(43),
+      })
+      expect(again.data.verified).toBe(false)
+      expect(again.data.case.identity_state).toBe("verified_order_token")
     })
 
     it("a valid token for another store's order never verifies; the third failure escalates", async () => {
