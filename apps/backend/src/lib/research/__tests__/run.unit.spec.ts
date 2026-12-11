@@ -133,6 +133,46 @@ describe("candidate generation", () => {
     const again = await generateCandidates(deps, ACTOR)
     expect(again.duplicates_marked).toEqual([])
   })
+
+  it("clears the mark when the match is gone, and the candidate ranks again", async () => {
+    const { deps, store, source, lifecycle } = setup(2)
+    source.partners.set("splink_1", ["splink_2"])
+    source.partners.set("splink_2", ["splink_1"])
+    await generateCandidates(deps, ACTOR)
+    const [a, b] = store.candidates
+    const before = await scoreCandidates(deps, { actor: ACTOR })
+    expect(before.disqualified.map((d) => d.candidate_id)).toEqual([b.id])
+
+    source.partners.clear() // the operator decided "different"
+    const r = await generateCandidates(deps, ACTOR)
+    expect(r.duplicates_marked).toEqual([])
+    expect(r.duplicates_cleared).toEqual([b.id])
+    expect(b.duplicate_of).toBeNull()
+    const after = await scoreCandidates(deps, { actor: ACTOR })
+    expect(after.disqualified).toEqual([])
+    expect(after.scored.map((s) => s.candidate_id)).toEqual([a.id, b.id])
+    expect(lifecycle.state.get("splink_2")).toBe(4)
+    expect((await generateCandidates(deps, ACTOR)).duplicates_cleared).toEqual(
+      []
+    )
+  })
+
+  it("marks a whole chain of matches in one run", async () => {
+    const { deps, store, source } = setup(3)
+    source.partners.set("splink_1", ["splink_3"])
+    source.partners.set("splink_2", ["splink_3"])
+    source.partners.set("splink_3", ["splink_1", "splink_2"])
+    await generateCandidates(deps, ACTOR)
+    const root = store.candidates[0].id
+    expect(store.candidates.map((c) => c.duplicate_of)).toEqual([
+      null,
+      root,
+      root,
+    ])
+    const again = await generateCandidates(deps, ACTOR)
+    expect(again.duplicates_marked).toEqual([])
+    expect(again.duplicates_cleared).toEqual([])
+  })
 })
 
 describe("scoring", () => {

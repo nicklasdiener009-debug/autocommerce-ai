@@ -58,13 +58,16 @@ export type GenerateResult = {
   repaired: string[]
   skipped: Record<string, number>
   duplicates_marked: { candidate_id: string; duplicate_of: string }[]
+  /** Candidates whose match no longer holds; score them again to rank them. */
+  duplicates_cleared: string[]
 }
 
 /**
  * Every link in state 2 with a Medusa product and a stored quality score and
  * no candidate yet becomes a candidate (2 → 3). Idempotent: a second run
  * creates nothing. Match candidates mark the newer candidate `duplicate_of`
- * the older one; nothing is merged.
+ * the older one, and a mark is cleared when its match is gone; nothing is
+ * merged.
  */
 export async function generateCandidates(
   deps: ResearchDeps,
@@ -75,6 +78,7 @@ export async function generateCandidates(
     repaired: [],
     skipped: {},
     duplicates_marked: [],
+    duplicates_cleared: [],
   }
   const skip = (reason: string) => {
     result.skipped[reason] = (result.skipped[reason] ?? 0) + 1
@@ -167,39 +171,65 @@ export async function generateCandidates(
     }
     if (links.length < PAGE) break
   }
-  result.duplicates_marked = await markDuplicates(deps)
+  const duplicates = await syncDuplicates(deps)
+  result.duplicates_marked = duplicates.marked
+  result.duplicates_cleared = duplicates.cleared
   return result
 }
 
-async function markDuplicates(deps: ResearchDeps) {
-  const all = await allCandidates(deps, {})
-  const byLink = new Map(all.map((c) => [c.link_id, c]))
-  const byId = new Map(all.map((c) => [c.id, c]))
-  const open = all.filter((c) => !c.duplicate_of && c.status !== "archived")
-  const marked: { candidate_id: string; duplicate_of: string }[] = []
+/**
+ * Recomputes every duplicate mark from the current matches. Candidates
+ * connected by a match form a group; all but the oldest point at the oldest.
+ * A mark whose match is gone (an operator decided `different` or `ignored`)
+ * is cleared, so the candidate can be scored on its own again.
+ */
+async function syncDuplicates(deps: ResearchDeps) {
+  const marked: GenerateResult["duplicates_marked"] = []
+  const cleared: string[] = []
+  const open = (await allCandidates(deps, {}))
+    .filter((c) => c.status !== "archived")
+    .sort((a, b) => (older(a, b) ? -1 : 1))
+  const byLink = new Map(open.map((c) => [c.link_id, c]))
+  // A match counts for both links, whichever side it was read from.
+  const partners = new Map<string, string[]>()
+  const connect = (a: string, b: string) => {
+    const known = partners.get(a)
+    if (known) known.push(b)
+    else partners.set(a, [b])
+  }
   for (let i = 0; i < open.length; i += PAGE) {
-    const batch = open.slice(i, i + PAGE)
-    const partners = await deps.source.matchPartners(
-      batch.map((c) => c.link_id)
-    )
-    for (const c of batch) {
-      const others = (partners.get(c.link_id) ?? [])
-        .map((l) => byLink.get(l))
-        .filter(
-          (o): o is CandidateRow =>
-            !!o && o.id !== c.id && o.status !== "archived"
-        )
-        // Point at the root of a group, never at another duplicate.
-        .map((o) => (o.duplicate_of ? (byId.get(o.duplicate_of) ?? o) : o))
-        .filter((o) => o.id !== c.id && older(o, c))
-      if (!others.length) continue
-      const root = others.reduce((a, b) => (older(a, b) ? a : b))
-      await deps.store.updateCandidate(c.id, { duplicate_of: root.id })
-      c.duplicate_of = root.id
-      marked.push({ candidate_id: c.id, duplicate_of: root.id })
+    const batch = open.slice(i, i + PAGE).map((c) => c.link_id)
+    for (const [a, others] of await deps.source.matchPartners(batch)) {
+      for (const b of others) {
+        connect(a, b)
+        connect(b, a)
+      }
     }
   }
-  return marked
+  const rootOf = new Map<string, string>()
+  for (const root of open) {
+    if (rootOf.has(root.id)) continue
+    // Oldest first, so the first unseen member of a group is its root.
+    rootOf.set(root.id, root.id)
+    const queue = [root]
+    for (let c = queue.pop(); c; c = queue.pop()) {
+      for (const linkId of partners.get(c.link_id) ?? []) {
+        const peer = byLink.get(linkId)
+        if (!peer || rootOf.has(peer.id)) continue
+        rootOf.set(peer.id, root.id)
+        queue.push(peer)
+      }
+    }
+  }
+  for (const c of open) {
+    const root = rootOf.get(c.id)!
+    const next = root === c.id ? null : root
+    if (next === c.duplicate_of) continue
+    await deps.store.updateCandidate(c.id, { duplicate_of: next })
+    if (next) marked.push({ candidate_id: c.id, duplicate_of: next })
+    else cleared.push(c.id)
+  }
+  return { marked, cleared }
 }
 
 function codeOf(e: unknown): string | null {

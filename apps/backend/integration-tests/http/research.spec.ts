@@ -653,6 +653,28 @@ medusaIntegrationTestRunner({
 
       // Research never publishes or changes a price, title or sales channel.
       expect(await catalogueSnapshot()).toBe(before)
+
+      // The operator decides the two are different products: the next
+      // generation clears the mark and the former duplicate is ranked.
+      const catalogue = container.resolve(SUPPLIER_CATALOGUE_MODULE) as any
+      const [match] = await catalogue.listSupplierMatchCandidates({})
+      const decided = await api.post(
+        `/admin/ac/suppliers/match-candidates/${match.id}`,
+        { decision: "different" },
+        { ...ok, ...admin }
+      )
+      expect(decided.status).toBe(200)
+      const regenerated = await post("/candidates/generate", {})
+      expect(regenerated.data.duplicates_cleared).toEqual([dup.id])
+      expect(
+        (await get(`/candidates/${dup.id}`)).data.candidate.duplicate_of
+      ).toBeNull()
+      const ranked = await post("/candidates/score", {
+        candidate_ids: [dup.id],
+      })
+      expect(ranked.data.disqualified).toEqual([])
+      expect(ranked.data.scored[0].candidate_id).toBe(dup.id)
+      expect(await lifecycle.state(dup.link_id)).toBe(4)
     })
   },
 })
