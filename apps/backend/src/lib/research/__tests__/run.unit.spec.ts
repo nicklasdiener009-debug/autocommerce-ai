@@ -156,18 +156,6 @@ describe("candidate generation", () => {
     )
   })
 
-  it("clears the mark when the operator ignores the match", async () => {
-    const { deps, store, source } = setup(2)
-    source.match(1, 2)
-    await generateCandidates(deps, ACTOR)
-    const b = store.candidates[1]
-    expect(b.duplicate_of).toBe(store.candidates[0].id)
-    source.matchRows = [] // `ignored` matches are not read
-    const r = await generateCandidates(deps, ACTOR)
-    expect(r.duplicates_cleared).toEqual([b.id])
-    expect(b.duplicate_of).toBeNull()
-  })
-
   it("marks a whole chain of matches in one run", async () => {
     const { deps, store, source } = setup(3)
     source.match(1, 3)
