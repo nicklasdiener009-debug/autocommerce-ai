@@ -49,11 +49,6 @@ export const LIMITS = {
   step_failure: { max: 10, base_ms: 60_000, cap_ms: 3_600_000 },
 } as const
 
-const FULFILMENT_STATUSES = new Set<OrderOpsStatus>([
-  "in_fulfilment",
-  "partially_fulfilled",
-  "fulfilled",
-])
 const SO_ACCEPTED = new Set([
   "accepted",
   "processing",
@@ -637,7 +632,3 @@ export async function runOrderOpsSweep(
   const notices_sent = await sendDueNotices(deps, { limit })
   return { discovered, advanced, busy, notices_sent, notices_recovered }
 }
-
-/** Fulfilment statuses, for routes that report whether an order is being tracked. */
-export const isFulfilmentStatus = (s: OrderOpsStatus) =>
-  FULFILMENT_STATUSES.has(s)

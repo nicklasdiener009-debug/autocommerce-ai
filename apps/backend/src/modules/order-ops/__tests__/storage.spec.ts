@@ -55,6 +55,88 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
         )
     })
 
+    it("validates input and refuses a reused event id for another order", async () => {
+      const bad: (() => Promise<unknown>)[] = [
+        () =>
+          service.ensure({
+            order_id: "order_v1",
+            store_id: "sc_a",
+            actor: { type: "robot", id: "x" } as never,
+          }),
+        () =>
+          service.ensure({
+            order_id: "order_v1",
+            store_id: "sc_a",
+            actor: undefined as never,
+          }),
+        () =>
+          service.ensure({
+            order_id: 7 as never,
+            store_id: "sc_a",
+            actor: system,
+          }),
+        () =>
+          service.acquire({ order_id: "order_v1", owner: "w", lease_ms: 0 }),
+        () =>
+          service.acquire({ order_id: "order_v1", owner: "w", lease_ms: 1.5 }),
+        () => service.ensureNotices("x" as never),
+        () =>
+          service.ensureNotices(
+            Array.from({ length: 201 }, () => ({}) as never)
+          ),
+        () =>
+          service.transition({
+            order_id: "order_v1",
+            expected_from: "received",
+            path: "x" as never,
+            actor: system,
+            reason_code: "x",
+          }),
+        () =>
+          service.transition({
+            order_id: "order_v1",
+            expected_from: "received",
+            path: ["payment_pending"],
+            actor: system,
+            reason_code: "x",
+            evidence_ref: "bad ref!",
+          }),
+      ]
+      for (const call of bad)
+        expect((await failure(Promise.resolve().then(call))).code).toBe(
+          "invalid_request"
+        )
+      await ensure("order_v2", "sc_a", {
+        event_id: "evt_shared",
+        consumer: "order_ops",
+      })
+      expect(
+        (
+          await failure(
+            ensure("order_v3", "sc_a", {
+              event_id: "evt_shared",
+              consumer: "order_ops",
+            })
+          )
+        ).code
+      ).toBe("not_found")
+      // Bounded paging and reads tolerate odd numbers.
+      expect(
+        (
+          await service.list(
+            { store_id: "sc_a" },
+            { limit: Number.NaN, offset: -5 }
+          )
+        ).order_ops.length
+      ).toBeGreaterThan(0)
+      expect(Array.isArray(await service.listDue({ limit: Number.NaN }))).toBe(
+        true
+      )
+      expect(Array.isArray(await service.listDue())).toBe(true)
+      expect(Array.isArray(await service.listDueNotices())).toBe(true)
+      expect(Array.isArray(await service.listExpiredNotices())).toBe(true)
+    })
+
     describe("creation and event dedupe", () => {
       it("creates one row per order, idempotently, also under concurrent calls", async () => {
         const results = await Promise.all(

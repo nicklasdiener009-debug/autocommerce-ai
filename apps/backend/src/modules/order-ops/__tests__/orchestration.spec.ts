@@ -649,6 +649,98 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       expect(new Set(sends.map((s) => s.idempotency_key)).size).toBe(ids.length)
     })
 
+    it("waits for a supplier backoff, logs failed syncs and exception ports, and handles a missing supplier order", async () => {
+      const logs: unknown[][] = []
+      const logged = build({
+        log: (...a: unknown[]) => logs.push(a),
+        openException: async () => false,
+      })
+      // Supplier backoff: the submission is refused with retry_backoff until next_attempt_at.
+      facts.set("order_b1", fact("order_b1"))
+      const later = new Date(now.getTime() + 90_000)
+      logged.supplier.submit = async (i) => {
+        const so = supplier.orders.find((o) => o.id === i.supplier_order_id)!
+        so.status = "submission_pending"
+        so.next_attempt_at = later
+        throw Object.assign(new Error("backoff"), { code: "retry_backoff" })
+      }
+      expect(await ingestOrder(logged, { order_id: "order_b1" })).toEqual({
+        status: "routed",
+        reason: "supplier_order_backoff",
+      })
+      expect(
+        (await service.get("order_b1", STORE)).next_attempt_at!.getTime()
+      ).toBe(later.getTime())
+      // Not due yet: no second submission attempt.
+      await dueNow("order_b1")
+      expect(
+        await advanceOrder(logged, { order_id: "order_b1" })
+      ).toMatchObject({ reason: "supplier_order_backoff" })
+      // Any other refusal is a bounded, counted wait.
+      logged.supplier.submit = async () => {
+        throw Object.assign(new Error("x"), { code: "claim_conflict" })
+      }
+      supplier.orders.find((o) => o.order_id === "order_b1")!.next_attempt_at =
+        null
+      await dueNow("order_b1")
+      expect(
+        await advanceOrder(logged, { order_id: "order_b1" })
+      ).toMatchObject({
+        reason: "submission_refused:claim_conflict",
+      })
+      // A failing sync is logged and the order keeps polling; a failed exception port is logged.
+      facts.set("order_b2", fact("order_b2"))
+      await ingestOrder(deps, { order_id: "order_b2" })
+      logged.supplier.sync = async () => {
+        throw Object.assign(new Error("x"), { code: "connector_unavailable" })
+      }
+      now = new Date(Date.now() + 6 * 86_400_000)
+      await dueNow("order_b2")
+      expect(await advanceOrder(logged, { order_id: "order_b2" })).toEqual({
+        status: "in_fulfilment",
+        reason: "awaiting_shipment_updates",
+      })
+      expect(logs.map((l) => l[1])).toEqual(
+        expect.arrayContaining([
+          "shipment.sync_failed",
+          "exception.open_failed",
+        ])
+      )
+      // routed without any supplier order (data repaired by hand): counted wait.
+      await service.ensure({
+        order_id: "order_b3",
+        store_id: STORE,
+        actor: { type: "system", id: "t" },
+      })
+      await service.transition({
+        order_id: "order_b3",
+        expected_from: "received",
+        path: [
+          "payment_pending",
+          "payment_verified",
+          "eligibility_pending",
+          "ready_for_routing",
+        ],
+        actor: { type: "system", id: "t" },
+        reason_code: "test",
+      })
+      await service.transition({
+        order_id: "order_b3",
+        expected_from: "ready_for_routing",
+        path: ["routed"],
+        actor: { type: "system", id: "t" },
+        reason_code: "test",
+      })
+      expect(await advanceOrder(deps, { order_id: "order_b3" })).toMatchObject({
+        status: "routed",
+        reason: "no_supplier_orders",
+      })
+      expect(await advanceOrder(deps, { order_id: "order_nope" })).toEqual({
+        status: "busy",
+        reason: null,
+      })
+    })
+
     it("discovers paid orders whose event was lost", async () => {
       facts.set("order_lost", fact("order_lost"))
       const r = await runOrderOpsSweep(
