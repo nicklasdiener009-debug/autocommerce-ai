@@ -10,6 +10,7 @@ import {
   SEVERITIES,
 } from "../../../../lib/monitoring/types"
 import { ROUTE_ID, parse } from "../lifecycle/shared"
+import { sendError } from "../launch/shared"
 
 /**
  * GET /admin/ac/monitoring[?store_id][&severity]: findings per published
@@ -33,21 +34,25 @@ export const portsOf = (req: MedusaRequest): MonitoringPorts =>
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const query = parse(monitoringQuery, req.query, res)
   if (!query) return
-  const ports = portsOf(req)
-  if (
-    query.store_id &&
-    !(await ports.listStores()).some((s) => s.id === query.store_id)
-  ) {
-    res
-      .status(404)
-      .json({ code: "store_not_found", message: "store not found" })
-    return
+  try {
+    const ports = portsOf(req)
+    if (
+      query.store_id &&
+      !(await ports.listStores()).some((s) => s.id === query.store_id)
+    ) {
+      res
+        .status(404)
+        .json({ code: "store_not_found", message: "store not found" })
+      return
+    }
+    const report = await monitoringReport(ports, query)
+    res.json({
+      rules_version: MONITORING_RULES_VERSION,
+      generated_at: report.generated_at,
+      count: report.findings.length,
+      findings: report.findings,
+    })
+  } catch (e) {
+    sendError(res, e)
   }
-  const report = await monitoringReport(ports, query)
-  res.json({
-    rules_version: MONITORING_RULES_VERSION,
-    generated_at: report.generated_at,
-    count: report.findings.length,
-    findings: report.findings,
-  })
 }
