@@ -56,7 +56,7 @@ See [acceptance-exercise.md](acceptance-exercise.md): briefs, concurrent agents 
 
 ## 13. Integration and live evidence
 - PR 89 merged as `0a1e6cb` (merge commit) at head `6bb7b0f`, with CI run 48822287764 green on that exact head, after code review AG-RST-03 and docs review AG-RST-06 (ACCEPT WITH FIXES, fixes applied). Reported to the owner.
-- **UPDATE STATUS end to end (owner-confirmed):** the owner pressed the button at 16:15:38 UTC. The page saved `reconcile_requests/REQ-20261211T161538Z` (state `sent`, no wake error) and posted comment thread `cefb456b…` through `sendToClaude`; this CEO session was woken at 16:15:41 UTC, checked PRs, check runs and branches live, and recorded reconciliation REC-0001 (28 rows to VERIFIED, 40 of 48 verified) in the page database and in `programme-checklist.json`, marked the request processed and answered in the comment thread.
+- **UPDATE STATUS end to end (owner-confirmed):** the owner pressed the button at 16:15:38 UTC. The page saved `reconcile_requests/REQ-20261211T161538Z` (state `sent`, no wake error) and posted comment thread `cefb456b…` through `sendToClaude`; this CEO session was woken at 16:15:41 UTC, checked PRs, check runs and branches live, and recorded reconciliation REC-0001 (32 of 48 rows verified; the environment-audit rows stay IMPLEMENTED because only the CEO reproduced them, per review AG-RST-07) in the page database and in `programme-checklist.json`, marked the request processed and answered in the comment thread.
 
 ## 14. Outstanding limitations and missing account-specific capabilities
 1. Old checklist databases lost; PROMPT-000..008 atomic statuses cannot be recovered.
