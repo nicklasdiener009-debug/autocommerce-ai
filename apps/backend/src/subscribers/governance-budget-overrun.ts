@@ -5,7 +5,9 @@ import {
   type ExceptionPort,
 } from "../lib/ops/exception-port"
 
-export const BUDGET_OVERRUN_EVENT = "ac.governance.budget_overrun"
+import { BUDGET_OVERRUN_EVENT } from "../modules/governance/service"
+
+export { BUDGET_OVERRUN_EVENT }
 
 /** Exceptions of global (store-less) budget accounts are filed under this store key. */
 export const GLOBAL_STORE_KEY = "global"

@@ -49,6 +49,27 @@ describe("governance budget overrun subscriber", () => {
     expect(port.opened[0].store_id).toBe(GLOBAL_STORE_KEY)
   })
 
+  it("records missing payload fields as null", async () => {
+    const port = await run({
+      ...base,
+      store_id: "sc_a",
+      entity: { reservation_id: "res_2" },
+      payload: undefined,
+    })
+    expect(port.opened[0].evidence).toEqual({
+      account_id: null,
+      currency: null,
+      limit_minor: null,
+      spent_minor: null,
+      correlation_id: base.correlation_id,
+    })
+  })
+
+  it("ignores events without data", async () => {
+    const port = await run(undefined)
+    expect(port.opened).toHaveLength(0)
+  })
+
   it("ignores events without a reservation id", async () => {
     const port = await run({ ...base, entity: {}, store_id: "sc_a" })
     expect(port.opened).toHaveLength(0)
