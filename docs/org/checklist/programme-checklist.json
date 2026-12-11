@@ -1,8 +1,8 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:44:15Z",
-  "last_reconciliation": "REC-0004",
+  "updated_at": "2026-12-11T17:02:26Z",
+  "last_reconciliation": "REC-0005",
   "requirements": [
     {
       "id": "P004-STAGE",
@@ -438,7 +438,7 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -455,9 +455,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-02",
@@ -501,7 +508,7 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -518,9 +525,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-04",
@@ -532,7 +546,7 @@
         "P009-03"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -549,9 +563,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-05",
@@ -564,7 +585,7 @@
         "P009-11"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -581,9 +602,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-06",
@@ -596,7 +624,7 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -613,9 +641,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-07",
@@ -627,7 +662,7 @@
         "P009-06"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -644,9 +679,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-08",
@@ -658,7 +700,7 @@
         "P009-06"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -675,9 +717,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-09",
@@ -689,7 +738,7 @@
         "P009-08"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -706,9 +755,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-10",
@@ -720,7 +776,7 @@
         "P009-01"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -737,9 +793,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-11",
@@ -752,9 +815,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-02",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -769,9 +832,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-12",
@@ -784,9 +854,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-02",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -801,9 +871,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-13",
@@ -816,9 +893,9 @@
         "P009-11"
       ],
       "agent": "AG-009-02",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -833,9 +910,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-14",
@@ -847,9 +931,9 @@
         "P009-12"
       ],
       "agent": "AG-009-02",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -864,9 +948,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-15",
@@ -1065,7 +1156,7 @@
         "P009-11"
       ],
       "agent": "AG-009-01",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -1082,9 +1173,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P009-22",
@@ -1191,9 +1289,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1208,9 +1306,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-02",
@@ -1223,9 +1328,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1240,9 +1345,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-03",
@@ -1255,9 +1367,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1272,9 +1384,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-04",
@@ -1287,9 +1406,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1304,9 +1423,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-05",
@@ -1318,9 +1444,9 @@
         "P010-04"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1335,9 +1461,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-06",
@@ -1350,9 +1483,9 @@
         "P010-02"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1367,9 +1500,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-07",
@@ -1382,9 +1522,9 @@
         "P011-01"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1399,9 +1539,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-08",
@@ -1413,9 +1560,9 @@
         "P010-03"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1430,9 +1577,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-09",
@@ -1444,9 +1598,9 @@
         "P010-06"
       ],
       "agent": "AG-010-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1461,9 +1615,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P010-10",
@@ -1539,9 +1700,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-011-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1556,9 +1717,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P011-02",
@@ -1570,9 +1738,9 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1587,9 +1755,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P011-03",
@@ -1601,9 +1776,9 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1618,9 +1793,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P011-04",
@@ -1632,9 +1814,9 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1649,9 +1831,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P011-05",
@@ -1663,9 +1852,9 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1680,9 +1869,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P011-06",
@@ -1695,9 +1891,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-011-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1712,9 +1908,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P011-07",
@@ -1944,9 +2147,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1961,9 +2164,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P012-02",
@@ -1976,9 +2186,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1993,9 +2203,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P012-03",
@@ -2007,9 +2224,9 @@
         "P012-01"
       ],
       "agent": "AG-012-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2024,9 +2241,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P012-04",
@@ -2194,9 +2418,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-013-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2211,9 +2435,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P013-02",
@@ -2226,9 +2457,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-013-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2243,9 +2474,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P013-03",
@@ -2258,9 +2496,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-013-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2275,9 +2513,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P013-04",
@@ -2507,9 +2752,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2524,9 +2769,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P014-02",
@@ -2539,9 +2791,9 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "READY",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2556,9 +2808,16 @@
           "to": "READY",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P014-03",
@@ -2849,14 +3108,18 @@
         "P0915-Z08"
       ],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "src/lib/ops/events.ts with assertEventSafe and unit tests",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -2866,9 +3129,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P015-02",
@@ -3376,16 +3646,20 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "phase-zero-baseline.md written from main 134b2e5; awaiting independent review",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/org/reports/PROMPT-009-015/phase-zero-baseline.md"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3395,9 +3669,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z02",
@@ -3407,16 +3688,20 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "baseline section 4 and risks.md R-040..R-044",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/org/registers/risks.md"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3426,9 +3711,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z03",
@@ -3438,16 +3730,20 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "commerce-operations.md v1.0",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/architecture/commerce-operations.md"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3457,9 +3753,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z04",
@@ -3469,16 +3772,20 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "programme-plan.md sections 2-3",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/org/reports/PROMPT-009-015/programme-plan.md"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3488,9 +3795,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z05",
@@ -3500,16 +3814,20 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "programme-plan.md section 5",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/org/reports/PROMPT-009-015/programme-plan.md"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3519,9 +3837,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z06",
@@ -3531,16 +3856,20 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "this file, programme PROMPT-009..015",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/org/checklist/programme-checklist.json"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3550,9 +3879,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z07",
@@ -3562,16 +3898,20 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "baseline section 5",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "docs/org/reports/PROMPT-009-015/phase-zero-baseline.md"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3581,9 +3921,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z08",
@@ -3593,16 +3940,20 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "AG-0915-00",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "11 unit tests pass locally (Node 26.15.0), lines 100 % branches 100 %",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
       "files": [
         "apps/backend/src/lib/ops/"
       ],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3612,9 +3963,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "P0915-Z09",
@@ -3626,7 +3984,7 @@
       "agent": "AG-0915-00",
       "status": "IMPLEMENTED",
       "evidence_class": "agent-reported",
-      "evidence": "watch on slug 3e5499f4 returned armed 2026-12-11 16:24 UTC; first button press not yet received",
+      "evidence": "watch armed by this lead 16:24 and 16:57 UTC; first owner press after handover went to the restoration session, handled here; restoration session unwatched at 16:55 UTC",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3641,9 +3999,16 @@
           "to": "IMPLEMENTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "IMPLEMENTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: owner press REQ-20261211T165404Z reached the old restoration session (it still watched); it unwatched at 16:55 UTC and this lead re-armed watch; next press should reach this lead"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "RST-A01",
@@ -6268,6 +6633,249 @@
         }
       ],
       "blockers": []
+    },
+    {
+      "id": "REC-0005",
+      "requested_at": "2026-12-11T16:54:04Z",
+      "started_at": "2026-12-11T16:57:00Z",
+      "finished_at": "2026-12-11T17:02:26Z",
+      "trigger": "button",
+      "summary": "Owner UPDATE STATUS REQ-20261211T165404Z: Phase Zero merged (PR 95) and verified; wave 1 status: marketing/SEO and pricing reviewed, finance and governance awaiting review, customer service awaiting review, supplier orders in progress. Page rows for PROMPT-009..015 written from main.",
+      "changed": [
+        {
+          "id": "P0915-Z01",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z02",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z03",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z04",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z05",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z06",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z07",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z08",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P015-01",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P013-01",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-02",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-03",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P012-01",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P012-02",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P012-03",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P014-01",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P014-02",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P009-11",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-12",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-13",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-14",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-01",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-02",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-03",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-04",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-05",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-06",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-01",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-03",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-04",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-05",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-06",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-07",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-08",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-09",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-10",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-21",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P010-01",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-02",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-03",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-04",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-05",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-06",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-07",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-08",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-09",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        }
+      ],
+      "blockers": [
+        "Wave 2 packages AG-012-02, AG-013-02, AG-014-01 wait for PROMPT-007 wave 1 on main"
+      ]
     }
   ]
 }
