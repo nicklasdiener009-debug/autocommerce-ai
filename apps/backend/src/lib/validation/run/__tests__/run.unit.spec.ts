@@ -1,0 +1,298 @@
+import { parseValidationArgs } from "../../../../scripts/validation-run"
+import { LockUnavailableError } from "../../../supplier/orchestrator/lock"
+import { buildInputs } from "../inputs"
+import {
+  addAttestation,
+  addCostInput,
+  readEligibility,
+  runValidation,
+  validationLockKey,
+} from "../run"
+import { FakeWorld, attested } from "./fakes"
+
+const LINK = "splink_1"
+const ACTOR = { actor_type: "admin" as const, actor_id: "user_1" }
+
+describe("runValidation", () => {
+  let w: FakeWorld
+  beforeEach(() => {
+    w = new FakeWorld()
+  })
+  const run = () => runValidation(w.deps, LINK, ACTOR)
+  const read = () => readEligibility(w.deps, LINK)
+  const breakProduct = () => {
+    w.raw!.supplier!.status = "paused"
+  }
+
+  it("moves an eligible link from 4 to 5 with the run as evidence", async () => {
+    const r = await run()
+    expect(r).toMatchObject({
+      eligible: true,
+      reason: null,
+      transition: { from: 4, to: 5 },
+      lifecycle_state: 5,
+      rerun_required: false,
+    })
+    expect(r.run.status).toBe("passed_with_warnings")
+    expect(w.transitions).toEqual([
+      {
+        link_id: LINK,
+        product_id: "prod_1",
+        from: 4,
+        to: 5,
+        actor: ACTOR,
+        evidence_ref: r.run.id,
+        rule_version: "validation-v1",
+      },
+    ])
+    expect(await read()).toMatchObject({
+      eligible: true,
+      reasons: [],
+      rerun_required: false,
+    })
+    expect(w.locks.size).toBe(0)
+  })
+
+  it("keeps state 4 when a check fails", async () => {
+    breakProduct()
+    expect(await run()).toMatchObject({ eligible: false, transition: null })
+    expect(w.state).toBe(4)
+  })
+
+  it("keeps state 5 when still eligible, and moves to 3 when not", async () => {
+    await run()
+    expect((await run()).transition).toBeNull()
+    expect(w.state).toBe(5)
+    breakProduct()
+    const r = await run()
+    expect(r.transition).toEqual({ from: 5, to: 3 })
+    expect(w.transitions[1].evidence_ref).toBe(r.run.id)
+  })
+
+  it.each([null, 1, 2, 3, 6, 7, 8])(
+    "refuses a link in state %s and writes nothing",
+    async (state) => {
+      w.state = state
+      await expect(run()).rejects.toMatchObject({
+        code: "gate_not_met",
+        status: 409,
+      })
+      expect(w.runs).toEqual([])
+      expect(w.locks.size).toBe(0)
+    }
+  )
+
+  it("answers 404 for an unknown link", async () => {
+    w.raw = null
+    await expect(run()).rejects.toMatchObject({ status: 404 })
+  })
+
+  it("is one at a time per link", async () => {
+    w.locks.set(validationLockKey(LINK), "somebody")
+    await expect(run()).rejects.toMatchObject({
+      code: "validation_in_progress",
+      status: 423,
+    })
+    expect(w.runs).toEqual([])
+    expect(w.locks.size).toBe(1)
+    w.lockError = new LockUnavailableError()
+    await expect(run()).rejects.toMatchObject({ status: 503 })
+  })
+
+  it("does not finish when the lock was lost during the image checks", async () => {
+    w.deps.checkImages = async () => {
+      w.locks.set(validationLockKey(LINK), "somebody")
+      return []
+    }
+    await expect(run()).rejects.toMatchObject({ status: 423 })
+    expect(w.runs[0].finished_at).toBeNull()
+    expect(w.transitions).toEqual([])
+  })
+
+  it("treats an image without an answer as not checked", async () => {
+    w.deps.checkImages = async () => []
+    const r = await run()
+    expect(r.eligible).toBe(false)
+    expect(
+      w.runs[0].results.find((x) => x.check_id === "images.valid")!.status
+    ).toBe("blocked")
+  })
+
+  describe("data that changes during the run", () => {
+    const changeOnSecondLoad = (change: () => void) => {
+      w.onLoad = (n) => {
+        if (n === 2) change()
+      }
+    }
+    it("ends blocked without a transition and says why", async () => {
+      changeOnSecondLoad(() => (w.raw!.product!.title = "Neue Tasse"))
+      const r = await run()
+      expect(r).toMatchObject({
+        eligible: false,
+        reason: "inputs_changed",
+        transition: null,
+        lifecycle_state: 4,
+        rerun_required: true,
+      })
+      expect(w.runs[0].status).toBe("blocked")
+      expect(w.runs[0].results).toEqual([
+        expect.objectContaining({
+          check_id: "readiness.all_mandatory",
+          details: { reason: "inputs_changed" },
+        }),
+      ])
+      expect(w.transitions).toEqual([])
+    })
+    it("ends blocked when the link disappears", async () => {
+      changeOnSecondLoad(() => (w.raw = null))
+      expect((await run()).reason).toBe("inputs_changed")
+    })
+    it("leaves state 5 visibly not eligible, and the next run repairs it", async () => {
+      await run()
+      w.loads = 0
+      changeOnSecondLoad(breakProduct)
+      expect(await run()).toMatchObject({
+        transition: null,
+        lifecycle_state: 5,
+        rerun_required: true,
+      })
+      expect(await read()).toMatchObject({
+        eligible: false,
+        reasons: expect.arrayContaining(["run_blocked"]),
+        rerun_required: true,
+      })
+      expect((await run()).transition).toEqual({ from: 5, to: 3 })
+    })
+  })
+
+  describe("a crash between finishing and the transition", () => {
+    it("is repaired from state 4", async () => {
+      w.failTransitions = 1
+      await expect(run()).rejects.toThrow("process stopped")
+      expect(w.state).toBe(4)
+      expect(await read()).toMatchObject({
+        eligible: true,
+        rerun_required: true,
+      })
+      expect((await run()).transition).toEqual({ from: 4, to: 5 })
+      expect((await read()).rerun_required).toBe(false)
+    })
+    it("is repaired from state 5", async () => {
+      await run()
+      breakProduct()
+      w.failTransitions = 1
+      await expect(run()).rejects.toThrow("process stopped")
+      expect(w.state).toBe(5)
+      expect(await read()).toMatchObject({
+        eligible: false,
+        reasons: ["run_failed"],
+        rerun_required: true,
+      })
+      expect((await run()).transition).toEqual({ from: 5, to: 3 })
+    })
+  })
+
+  describe("readEligibility", () => {
+    it("has no run at first", async () => {
+      expect(await read()).toMatchObject({
+        latest_run: null,
+        effective_status: null,
+        eligible: false,
+        reasons: ["no_finished_run"],
+        rerun_required: false,
+      })
+    })
+    it("names what changed, and an expired run", async () => {
+      await run()
+      w.raw!.product!.title = "Neue Tasse"
+      expect(await read()).toMatchObject({
+        eligible: false,
+        reasons: ["catalogue_changed"],
+        rerun_required: true,
+      })
+      w.runs[0].effective_status = "expired"
+      expect((await read()).reasons).toEqual(["run_expired"])
+    })
+    it("shows a pending cost alert as a warning only", async () => {
+      await run()
+      w.raw!.pending_cost_alert_ids = ["spalert_1"]
+      expect(await read()).toMatchObject({
+        eligible: true,
+        warnings: ["pending_cost_alert"],
+      })
+    })
+    it("marks attestations for older content", async () => {
+      w.raw!.attestations = attested(w.raw!, ["safety"])
+      expect((await read()).attestations[0].current).toBe(true)
+      w.raw!.nl!.title = "Andere mok"
+      expect((await read()).attestations[0].current).toBe(false)
+    })
+    it("answers 404 for an unknown link", async () => {
+      w.raw = null
+      await expect(read()).rejects.toMatchObject({ status: 404 })
+    })
+  })
+
+  describe("admin entries", () => {
+    const attest = (catalogue_hash: string) =>
+      addAttestation(
+        w.deps,
+        {
+          link_id: LINK,
+          kind: "safety",
+          decision: "confirmed",
+          reason_code: "evidence_reviewed",
+          catalogue_hash,
+        },
+        "user_1"
+      )
+    it("stores an attestation for the content the admin saw", async () => {
+      const { catalogue_hash } = buildInputs(w.raw!, [])
+      await attest(catalogue_hash)
+      expect(w.attestations).toEqual([
+        expect.objectContaining({ catalogue_hash, decided_by: "user_1" }),
+      ])
+    })
+    it("refuses an outdated hash and an unknown link", async () => {
+      const { catalogue_hash } = buildInputs(w.raw!, [])
+      w.raw!.product!.title = "Neue Tasse"
+      await expect(attest(catalogue_hash)).rejects.toMatchObject({
+        code: "catalogue_hash_outdated",
+        status: 409,
+      })
+      w.raw = null
+      await expect(attest(catalogue_hash)).rejects.toMatchObject({
+        status: 404,
+      })
+      expect(w.attestations).toEqual([])
+    })
+    it("stores a cost input only for a known link", async () => {
+      const cost = {
+        link_id: LINK,
+        market: "nl" as const,
+        kind: "shipping_cost_minor" as const,
+        value: "495",
+      }
+      await addCostInput(w.deps, cost, "user_1")
+      expect(w.costInputs).toEqual([{ ...cost, entered_by: "user_1" }])
+      w.raw = null
+      await expect(addCostInput(w.deps, cost, "u")).rejects.toMatchObject({
+        status: 404,
+      })
+      await addCostInput(
+        w.deps,
+        { link_id: null, market: "nl", kind: "payment_fee_bp", value: "150" },
+        "user_1"
+      )
+      expect(w.costInputs).toHaveLength(2)
+    })
+  })
+})
+
+describe("validation:run arguments", () => {
+  it("takes exactly one link ID", () => {
+    expect(parseValidationArgs(["splink_1"])).toBe("splink_1")
+    for (const a of [[], ["a", "b"], ["bad id"], ["attest=safety"]])
+      expect(() => parseValidationArgs(a)).toThrow(/usage/)
+  })
+})

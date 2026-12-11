@@ -1,0 +1,279 @@
+import type { ValidationInputs } from "../../types"
+import { buildDependencies, dependencyChanges } from "../dependencies"
+import { canonicalJson, inputHash } from "../hash"
+import { buildInputs } from "../inputs"
+import type { RawValidation } from "../ports"
+import { attested, price, validRaw } from "./fakes"
+
+const FIXED = attested(validRaw())
+/** Attestations stay the same rows while the content around them changes. */
+const build = (change: (r: RawValidation) => void = () => undefined) => {
+  const raw = validRaw({ attestations: FIXED })
+  change(raw)
+  return buildInputs(raw, [])
+}
+const base = build()
+const hashes = (i: ValidationInputs) => ({
+  catalogue: i.catalogue_hash !== base.catalogue_hash,
+  price: i.price_hash !== base.price_hash,
+  input: inputHash(i) !== inputHash(base),
+})
+const later = (d: string | Date) => new Date(new Date(d).getTime() + 60_000)
+
+describe("canonicalJson", () => {
+  it("sorts keys at every level and keeps list order", () => {
+    expect(canonicalJson({ b: [{ d: 1, c: null }], a: undefined })).toBe(
+      '{"b":[{"c":null,"d":1}]}'
+    )
+    expect(canonicalJson([2, 1])).toBe("[2,1]")
+  })
+})
+
+describe("hashes", () => {
+  it("do not depend on row order", () => {
+    const i = build((r) => {
+      const p = r.product!
+      p.variants.reverse()
+      p.image_urls.reverse()
+      p.category_ids.reverse()
+      p.options[0].values.reverse()
+      for (const k of [
+        "supplier_variants",
+        "offers",
+        "runs",
+        "regions",
+        "price_preferences",
+        "shipping_options",
+        "cost_inputs",
+        "attestations",
+      ] as const)
+        r[k] = [...r[k]].reverse() as never
+    })
+    expect(hashes(i)).toEqual({ catalogue: false, price: false, input: false })
+  })
+
+  it.each<[string, (r: RawValidation) => void]>([
+    ["German title", (r) => (r.product!.title = "Andere Tasse")],
+    ["German description", (r) => (r.product!.description = "Neu.")],
+    ["Dutch title", (r) => (r.nl!.title = "Andere mok")],
+    ["Dutch description", (r) => (r.nl!.description = "Nieuw.")],
+    ["missing translation", (r) => (r.nl = null)],
+    ["image", (r) => r.product!.image_urls.push("/demo/socks.svg")],
+    ["thumbnail", (r) => (r.product!.thumbnail = "/demo/poster.svg")],
+    ["option title", (r) => (r.product!.options[0].title = "Color")],
+    ["option value", (r) => r.product!.options[0].values.push("Rot")],
+    [
+      "variant option value",
+      (r) => (r.product!.variants[0].options.Farbe = "Rot"),
+    ],
+    ["sku", (r) => (r.product!.variants[0].sku = "SYN-NEW")],
+    ["category", (r) => r.product!.category_ids.pop()],
+  ])("%s changes the catalogue hash, not the price hash", (_n, change) => {
+    expect(hashes(build(change))).toEqual({
+      catalogue: true,
+      price: false,
+      input: true,
+    })
+  })
+
+  it.each<[string, (r: RawValidation) => void]>([
+    ["amount", (r) => (r.product!.variants[0].prices = [price(50)])],
+    ["missing price", (r) => (r.product!.variants[0].prices = [])],
+    ["VAT basis", (r) => (r.price_preferences = [])],
+  ])("%s changes the price hash, not the catalogue hash", (_n, change) => {
+    expect(hashes(build(change))).toEqual({
+      catalogue: false,
+      price: true,
+      input: true,
+    })
+  })
+
+  it.each<[string, (r: RawValidation) => void]>([
+    ["stock state", (r) => (r.offers[0].stock_state = "out_of_stock")],
+    ["cost", (r) => (r.offers[0].cost_amount_minor = "1501")],
+    ["cost status", (r) => (r.offers[0].cost_status = "stale")],
+    ["lost observation", (r) => (r.offers[0].stock_observed_at = null)],
+    ["run ID", (r) => (r.offers[0].cost_run_id = null)],
+    ["quarantine", (r) => (r.link.quarantine = ["schema_invalid"])],
+    ["last result", (r) => (r.link.last_result = "failed")],
+    ["quality score", (r) => (r.quality!.score = 10)],
+    ["supplier status", (r) => (r.supplier!.status = "paused")],
+    ["research", (r) => (r.score!.disqualifiers = [{ code: "no_cost" }])],
+    ["open match", (r) => r.open_match_ids.push("smatch_1")],
+    ["pending alert", (r) => r.pending_cost_alert_ids.push("spalert_1")],
+    ["entered cost", (r) => (r.cost_inputs[0].value = "501")],
+    ["attestation", (r) => r.attestations.pop()],
+    ["shipping option", (r) => r.shipping_options.pop()],
+    ["image host", (r) => r.image_hosts.push("img.example.test")],
+    ["GTIN", (r) => (r.supplier_variants[0].gtin = null)],
+    [
+      "inventory flag",
+      (r) => (r.product!.variants[0].manage_inventory = false),
+    ],
+  ])("%s changes only the input hash", (_n, change) => {
+    const fresh = structuredClone
+    expect(
+      hashes(
+        build((r) => {
+          r.cost_inputs = fresh(r.cost_inputs)
+          r.attestations = fresh(r.attestations)
+          change(r)
+        })
+      )
+    ).toEqual({ catalogue: false, price: false, input: true })
+  })
+
+  it("ignores the clock, observation times and image check times", () => {
+    const image = {
+      url: "/demo/mug.svg",
+      kind: "local_demo" as const,
+      outcome: "ok" as const,
+      format: "svg" as const,
+      width: null,
+      height: null,
+      bytes: null,
+    }
+    const at = (checked_at: string, move: boolean) => {
+      const raw = validRaw({ attestations: FIXED })
+      if (move) {
+        raw.now = later(raw.now)
+        for (const o of raw.offers) {
+          o.stock_observed_at = later(o.stock_observed_at!)
+          o.cost_observed_at = later(o.cost_observed_at!)
+        }
+      }
+      return inputHash(buildInputs(raw, [{ ...image, checked_at }]))
+    }
+    expect(at("2026-12-11T11:00:00.000Z", false)).toBe(
+      at("2026-12-11T11:30:00.000Z", true)
+    )
+  })
+})
+
+describe("dependencies", () => {
+  const changes = (change: (r: RawValidation) => void) =>
+    dependencyChanges(
+      buildDependencies(base),
+      buildDependencies(
+        build((r) => {
+          r.cost_inputs = structuredClone(r.cost_inputs)
+          r.attestations = structuredClone(r.attestations)
+          change(r)
+        })
+      )
+    )
+
+  it("describe the inputs", () => {
+    expect(buildDependencies(base)).toMatchObject({
+      rule_version: "validation-v1",
+      link_content_hash: "c1",
+      research_disqualified: false,
+      cost_threshold_bp: 1000,
+      sellable: { ext_1: true, ext_2: true },
+      costs: {
+        ext_1: { currency: "EUR", amount_minor: "1500", includes_vat: false },
+      },
+    })
+  })
+
+  it.each<[string, (r: RawValidation) => void, string[]]>([
+    ["nothing", () => undefined, []],
+    ["title", (r) => (r.product!.title = "Neu"), ["catalogue_changed"]],
+    [
+      "price",
+      (r) => (r.product!.variants[0].prices = [price(50)]),
+      ["prices_changed"],
+    ],
+    [
+      "supplier content",
+      (r) => (r.link.content_hash = "c2"),
+      ["supplier_content_changed"],
+    ],
+    [
+      "entered cost",
+      (r) => (r.cost_inputs[0].value = "1"),
+      ["entered_costs_changed"],
+    ],
+    ["same cost entered again", (r) => (r.cost_inputs[0].id = "vcost_new"), []],
+    [
+      "rejection",
+      (r) => (r.attestations[0].decision = "rejected"),
+      ["attestations_changed"],
+    ],
+    [
+      "disqualifier",
+      (r) => (r.score!.disqualifiers = [{ code: "no_cost" }]),
+      ["research_changed"],
+    ],
+    ["lost score", (r) => (r.score = null), ["research_changed"]],
+    [
+      "threshold",
+      (r) => (r.supplier!.price_alert_threshold_bp = 500),
+      ["cost_threshold_changed"],
+    ],
+    [
+      "sold out",
+      (r) => (r.offers[0].stock_state = "out_of_stock"),
+      ["sellability_changed"],
+    ],
+    [
+      "new supplier variant",
+      (r) =>
+        r.supplier_variants.push({
+          ...r.supplier_variants[0],
+          external_variant_id: "ext_3",
+        }),
+      ["sellability_changed"],
+    ],
+    // Threshold 1000 bp of 1500 is 150.
+    ["cost at +10 %", (r) => (r.offers[0].cost_amount_minor = "1650"), []],
+    ["cost at -10 %", (r) => (r.offers[0].cost_amount_minor = "1350"), []],
+    [
+      "cost above +10 %",
+      (r) => (r.offers[0].cost_amount_minor = "1651"),
+      ["supplier_cost_changed"],
+    ],
+    [
+      "cost below -10 %",
+      (r) => (r.offers[0].cost_amount_minor = "1349"),
+      ["supplier_cost_changed"],
+    ],
+    [
+      "cost gone",
+      (r) => (r.offers[0].cost_amount_minor = null),
+      ["supplier_cost_changed"],
+    ],
+    [
+      "currency",
+      (r) => (r.offers[0].cost_currency = "USD"),
+      ["supplier_cost_changed"],
+    ],
+    [
+      "cost VAT basis",
+      (r) => (r.offers[0].cost_includes_vat = true),
+      ["supplier_cost_changed"],
+    ],
+    [
+      "pending alert, age and stale mark",
+      (r) => {
+        r.pending_cost_alert_ids = ["spalert_1"]
+        r.now = later(r.now)
+        r.offers[0].stock_stale = true
+      },
+      [],
+    ],
+  ])("%s", (_n, change, expected) => {
+    expect(changes(change)).toEqual(expected)
+  })
+
+  it("notices another rule version and any move away from a zero cost", () => {
+    const d = buildDependencies(base)
+    const zero = { currency: "EUR", amount_minor: "0", includes_vat: false }
+    expect(dependencyChanges({ ...d, rule_version: "v0" }, d)).toEqual([
+      "rule_version_changed",
+    ])
+    expect(
+      dependencyChanges({ ...d, costs: { ...d.costs, ext_1: zero } }, d)
+    ).toEqual(["supplier_cost_changed"])
+  })
+})
