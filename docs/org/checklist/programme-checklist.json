@@ -1,0 +1,1521 @@
+{
+  "schema": "ac-checklist/2",
+  "title": "AutoCommerce AI programme checklist",
+  "updated_at": "2026-12-11T15:44:37Z",
+  "last_reconciliation": null,
+  "requirements": [
+    {
+      "id": "P004-STAGE",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-004 supplier pipeline",
+      "title": "PROMPT-004 stage accepted",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "previous organisation",
+      "status": "VERIFIED",
+      "evidence_class": "recovered-record",
+      "evidence": "FINAL-REPORT.md verdict READY WITH DISCLOSED EXCEPTIONS, merged in PR 66",
+      "files": [
+        "docs/org/reports/PROMPT-004/FINAL-REPORT.md"
+      ],
+      "commits": [],
+      "prs": [
+        "66"
+      ],
+      "tests": "",
+      "reviewer": "previous organisation (code-review.md, security-review.md)",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P005-CODE",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-005 product research",
+      "title": "PROMPT-005 research and lifecycle code merged",
+      "priority": "P0",
+      "depends_on": [
+        "P004-STAGE"
+      ],
+      "agent": "previous organisation",
+      "status": "IMPLEMENTED",
+      "evidence_class": "recovered-record",
+      "evidence": "PRs 61, 62, 65 merged; modules lifecycle and product-research on main",
+      "files": [
+        "apps/backend/src/modules/product-research/"
+      ],
+      "commits": [],
+      "prs": [
+        "61",
+        "62",
+        "65"
+      ],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P005-REPORT",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-005 product research",
+      "title": "PROMPT-005 stage report and acceptance",
+      "priority": "P0",
+      "depends_on": [
+        "P005-CODE"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/reports/PROMPT-005/FINAL-REPORT.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P006-STAGE",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-006 validation",
+      "title": "PROMPT-006 validation merged with stage report",
+      "priority": "P0",
+      "depends_on": [
+        "P005-CODE"
+      ],
+      "agent": "thread: PROMPT-006",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "agent-reported",
+      "evidence": "PR 85 head 4a4964a: all 8 checks green; FINAL-REPORT.md on branch; merge pending",
+      "files": [],
+      "commits": [],
+      "prs": [
+        "85"
+      ],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P007-IMPL",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-007 launch and store operations",
+      "title": "PROMPT-007 implementation",
+      "priority": "P0",
+      "depends_on": [
+        "P006-STAGE",
+        "P007-PLAN"
+      ],
+      "agent": "",
+      "status": "BLOCKED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "Waits for PR 85 merge and plan approval",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "BLOCKED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P007-PLAN",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-007 launch and store operations",
+      "title": "PROMPT-007 plan and wave briefs",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "thread: PROMPT-007",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Draft PR 86; owner accepted P7-01..07",
+      "files": [
+        "docs/org/reports/PROMPT-007/implementation-plan.md"
+      ],
+      "commits": [],
+      "prs": [
+        "86"
+      ],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P008-IMPL",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-008 growth and measurement",
+      "title": "PROMPT-008 implementation",
+      "priority": "P0",
+      "depends_on": [
+        "P006-STAGE",
+        "P008-PLAN"
+      ],
+      "agent": "",
+      "status": "BLOCKED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "Waits for PR 85 merge",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "BLOCKED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "P008-PLAN",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-008 growth and measurement",
+      "title": "PROMPT-008 measurement plan",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "thread: PROMPT-008",
+      "status": "VERIFIED",
+      "evidence_class": "owner-confirmed",
+      "evidence": "Owner accepted P8-01..08 on 2026-12-11; branch claude/prompt-008-measurement-plan",
+      "files": [
+        "docs/org/reports/PROMPT-008/implementation-plan.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "Owner",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A01",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Audit GitHub access: repository, main, commits, pull requests, Actions",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "gh api reads PRs/check-runs; clone of main 8838100; push to claude/* branches",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A02",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Audit filesystem, terminal and project files",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "bash in cloud container; /mnt/project-files mounted; owner device folder tools linked",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A03",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Audit Claude Code CLI: installed, runnable, authentication, models, worktrees",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A04",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Audit agent execution, concurrency and model selection",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A05",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Audit artifacts: persistent storage and a button that reaches a Claude session",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "describe_capabilities: db, comments.sendToClaude, watch; old artifacts return not found from this account",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A06",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Audit other connected tools (owner device, built-in browser, memory, docs)",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-A07",
+      "programme": "RESTORATION",
+      "stage": "A capability audit",
+      "title": "Classify every capability in the six classes and persist the audit in the repo",
+      "priority": "P0",
+      "depends_on": [
+        "RST-A01",
+        "RST-A02",
+        "RST-A03",
+        "RST-A04",
+        "RST-A05",
+        "RST-A06"
+      ],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/reports/RESTORATION/capability-audit.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-B01",
+      "programme": "RESTORATION",
+      "stage": "B project recovery",
+      "title": "Recover organisation structure and agent responsibilities",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "recovered-record",
+      "evidence": "docs/org/03-organisation.md, 04-agent-lifecycle.md, registers/agents.md, .claude/agents/ present on main 8838100",
+      "files": [
+        "docs/org/03-organisation.md",
+        "docs/org/registers/agents.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "recovered",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-B02",
+      "programme": "RESTORATION",
+      "stage": "B project recovery",
+      "title": "Recover engineering procedures (verification, git, security, failure recovery, UPDATE STATUS)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "recovered-record",
+      "evidence": "docs/org/procedures/*.md on main 8838100",
+      "files": [
+        "docs/org/procedures/"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "recovered",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-B03",
+      "programme": "RESTORATION",
+      "stage": "B project recovery",
+      "title": "Recover owner decisions D-001..D-031",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "recovered-record",
+      "evidence": "decisions.md: D-001..D-028 on main; D-029..D-030 on claude/validation-test-run; D-031 on claude/prompt-006-finish (PR 85)",
+      "files": [
+        "docs/org/registers/decisions.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "recovered",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-B04",
+      "programme": "RESTORATION",
+      "stage": "B project recovery",
+      "title": "Recover outstanding risks",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "recovered-record",
+      "evidence": "docs/org/registers/risks.md on main",
+      "files": [
+        "docs/org/registers/risks.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "recovered",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-B05",
+      "programme": "RESTORATION",
+      "stage": "B project recovery",
+      "title": "Reconcile the reported completion of PROMPT-004..008 against the repository",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IMPLEMENTED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "See rows P004..P008; 004 accepted, 005 merged without stage report, 006 in PR 85, 007/008 planned only",
+      "files": [],
+      "commits": [],
+      "prs": [
+        "85",
+        "86"
+      ],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-B06",
+      "programme": "RESTORATION",
+      "stage": "B project recovery",
+      "title": "Mark recovered versus reconstructed information everywhere",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C01",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "Persist the owner's permanent operating instruction verbatim in the repo",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/prompts/OPERATING-INSTRUCTION-2026-12-11.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C02",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "Update CLAUDE.md: current phase, session start, authority map",
+      "priority": "P0",
+      "depends_on": [
+        "RST-C01"
+      ],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "CLAUDE.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C03",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "One authoritative location per knowledge category",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/README.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C04",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "Session recovery and account migration procedure",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/procedures/failure-recovery.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C05",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "Record material changes in the decision register",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/registers/decisions.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C06",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "Document the actual parallel execution model (threads, subagents, worktrees) and its limits",
+      "priority": "P0",
+      "depends_on": [
+        "RST-A04"
+      ],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/05-model-routing.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-C07",
+      "programme": "RESTORATION",
+      "stage": "C organisation restoration",
+      "title": "Agent brief template covers every section 11 field",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/templates/agent-brief.md"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D01",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "Repository-backed checklist file with a written schema",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "docs/org/checklist/SCHEMA.md",
+        "docs/org/checklist/programme-checklist.json"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D02",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "Interactive checklist page with filters and views",
+      "priority": "P0",
+      "depends_on": [
+        "RST-D01"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D03",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "Section 22 status values; progress derived from statuses",
+      "priority": "P0",
+      "depends_on": [
+        "RST-D01"
+      ],
+      "agent": "AG-RST-01",
+      "status": "READY",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "scripts/org/checklist_progress.py"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D04",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "UPDATE STATUS sends a real request to the CEO session",
+      "priority": "P0",
+      "depends_on": [
+        "RST-D02"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D05",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "UPDATE STATUS tested end to end from the owner's view",
+      "priority": "P0",
+      "depends_on": [
+        "RST-D04"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D06",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "Clearly labelled manual reconciliation fallback",
+      "priority": "P1",
+      "depends_on": [
+        "RST-D02"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D07",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "No scheduled polling for checklist reconciliation",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-D08",
+      "programme": "RESTORATION",
+      "stage": "D checklist restoration",
+      "title": "Repository checklist file validated automatically",
+      "priority": "P1",
+      "depends_on": [
+        "RST-D01"
+      ],
+      "agent": "AG-RST-02",
+      "status": "READY",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [
+        "scripts/org/checklist_validate.py"
+      ],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E01",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Precise briefs for at least two concurrent assignments",
+      "priority": "P0",
+      "depends_on": [
+        "RST-D01"
+      ],
+      "agent": "CEO",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "IN PROGRESS",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E02",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Concurrent agents actually run in isolated worktrees",
+      "priority": "P0",
+      "depends_on": [
+        "RST-E01"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E03",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Tests run for the exercise changes",
+      "priority": "P0",
+      "depends_on": [
+        "RST-E02"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E04",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Independent review by an agent that did not implement",
+      "priority": "P0",
+      "depends_on": [
+        "RST-E02"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E05",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Revision and retest for genuine defects",
+      "priority": "P1",
+      "depends_on": [
+        "RST-E04"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E06",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "CEO acceptance of the exact code",
+      "priority": "P0",
+      "depends_on": [
+        "RST-E04"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E07",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Pull request with green CI on the exact head, merged under D-019 and reported",
+      "priority": "P0",
+      "depends_on": [
+        "RST-E06"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-E08",
+      "programme": "RESTORATION",
+      "stage": "E acceptance exercise",
+      "title": "Checklist evidence updated from the exercise",
+      "priority": "P1",
+      "depends_on": [
+        "RST-E07"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-F01",
+      "programme": "RESTORATION",
+      "stage": "F restoration report",
+      "title": "Restoration report persisted in docs/org/reports/RESTORATION/",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-F02",
+      "programme": "RESTORATION",
+      "stage": "F restoration report",
+      "title": "Required owner setup actions listed",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-G01",
+      "programme": "RESTORATION",
+      "stage": "G programme continuation",
+      "title": "Organisation prepared for PROMPT-009..015 Phase Zero",
+      "priority": "P1",
+      "depends_on": [
+        "RST-F01"
+      ],
+      "agent": "CEO",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    },
+    {
+      "id": "RST-G02",
+      "programme": "RESTORATION",
+      "stage": "G programme continuation",
+      "title": "PROMPT-009..015 master development prompt supplied",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "Owner",
+      "status": "BLOCKED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "Owner has not supplied the detailed master prompt yet",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T15:44:37Z",
+          "from": null,
+          "to": "BLOCKED",
+          "by": "CEO",
+          "note": "row created in organisation restoration"
+        }
+      ],
+      "last_reconciled": "2026-12-11T15:44:37Z"
+    }
+  ],
+  "reconciliations": []
+}
