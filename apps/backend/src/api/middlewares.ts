@@ -34,6 +34,10 @@ import {
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
 import {
+  MEASUREMENT_PATH,
+  measurementAdminRateLimit,
+} from "./admin/ac/measurement/shared"
+import {
   addStoreToPricingContext,
   rejectAdminPriceListWrites,
   rejectSalesChannelChange,
@@ -175,6 +179,12 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
+    },
+    {
+      // Measurement reads, entries and reports (product-lifecycle.md 8.1)
+      method: ["GET", "POST"],
+      matcher: `${MEASUREMENT_PATH}/*`,
+      middlewares: [measurementAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
