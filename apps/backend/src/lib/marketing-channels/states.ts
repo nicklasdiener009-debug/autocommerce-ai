@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import type { ChannelErrorOutcome } from "./errors"
 import type { CampaignSnapshot, ProviderCampaignStatus } from "./types"
 
@@ -84,7 +85,7 @@ export function isTerminal(state: CampaignState): boolean {
  */
 export function campaignIdempotencyKey(campaign_id: string, version = 1): string {
   if (!campaign_id || !Number.isSafeInteger(version) || version < 1) {
-    throw new Error("invalid_campaign_key")
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_campaign_key")
   }
   return `camp:${campaign_id}:v${version}`
 }
@@ -96,7 +97,7 @@ export function campaignIdempotencyKey(campaign_id: string, version = 1): string
  */
 export function governanceKeyForAttempt(campaignKey: string, attempt: number): string {
   if (!Number.isSafeInteger(attempt) || attempt < 1) {
-    throw new Error("invalid_attempt")
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_attempt")
   }
   return `${campaignKey}:attempt:${attempt}`
 }
