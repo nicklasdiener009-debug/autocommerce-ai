@@ -436,9 +436,18 @@ describe("runValidation", () => {
 })
 
 describe("validation:run arguments", () => {
-  it("takes exactly one link ID", () => {
-    expect(parseValidationArgs(["splink_1"])).toBe("splink_1")
-    for (const a of [[], ["a", "b"], ["bad id"], ["attest=safety"]])
+  it("takes exactly one link ID and one store ID", () => {
+    expect(parseValidationArgs(["splink_1", "acstore_1"])).toEqual({
+      link_id: "splink_1",
+      store_id: "acstore_1",
+    })
+    for (const a of [
+      [],
+      ["splink_1"],
+      ["a", "b", "c"],
+      ["bad id", "acstore_1"],
+      ["splink_1", "attest=safety"],
+    ])
       expect(() => parseValidationArgs(a)).toThrow(/usage/)
   })
 })

@@ -616,14 +616,12 @@ medusaIntegrationTestRunner({
       await reachState5()
       const r = await validationRun({
         container,
-        args: [good.link_id],
+        args: [good.link_id, storeA.id],
       } as any)
-      // The CLI passes no store: its run is eligible for no store and never
-      // moves the state. The PROMPT-006 inputs see the store lists as other
-      // prices, so it does not pass either.
+      // Same link and store: a new eligible run, no new transition.
       expect(r).toMatchObject({
-        run: { store_id: null },
-        eligible: false,
+        run: { store_id: storeA.id },
+        eligible: true,
         transition: null,
       })
       expect((await link()).eligible).toBe(true)
@@ -634,6 +632,9 @@ medusaIntegrationTestRunner({
         events.some((e: any) => e.actor_id === VALIDATION_CLI_ACTOR_ID)
       ).toBe(false)
       expect(await state()).toBe(5)
+      await expect(
+        validationRun({ container, args: [good.link_id] } as any)
+      ).rejects.toThrow(/usage/)
     })
 
     it("answers 423 while another run holds the link", async () => {
