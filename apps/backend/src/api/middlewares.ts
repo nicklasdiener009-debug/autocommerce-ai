@@ -40,6 +40,11 @@ import {
   requireKeyChannelOnCartCreate,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
+import { FINANCE_PATH, financeAdminRateLimit } from "./admin/ac/finance/shared"
+import {
+  EXCEPTIONS_PATH,
+  exceptionsAdminRateLimit,
+} from "./admin/ac/exceptions/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -106,6 +111,24 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
+    },
+    // Finance ledger and reconciliation API (commerce-operations.md 4.7):
+    // admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${FINANCE_PATH}/*`,
+      middlewares: [financeAdminRateLimit],
+    },
+    // Exception queue API (commerce-operations.md 4.6): admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: EXCEPTIONS_PATH,
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${EXCEPTIONS_PATH}/*`,
+      middlewares: [exceptionsAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {

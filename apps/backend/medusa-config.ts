@@ -165,5 +165,13 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 8.1)
       resolve: "./src/modules/commerce-analytics",
     },
+    {
+      // Operational exception queue, ExceptionPort (commerce-operations.md 4.6)
+      resolve: "./src/modules/ops-exception",
+    },
+    {
+      // Finance ledger and reconciliation runs (commerce-operations.md 4.7, D-041)
+      resolve: "./src/modules/finance-ledger",
+    },
   ],
 })
