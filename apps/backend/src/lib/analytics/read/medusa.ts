@@ -21,6 +21,9 @@ export const ORDER_FIELDS = [
   "sales_channel_id",
   "region_id",
   "currency_code",
+  // An order-level total must be asked for, or query.graph returns no
+  // `items.total` (seen on a real database by AG-008-04).
+  "total",
   "shipping_total",
   "items.id",
   "items.product_id",

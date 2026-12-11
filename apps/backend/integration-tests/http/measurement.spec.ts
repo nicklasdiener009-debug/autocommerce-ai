@@ -376,6 +376,7 @@ medusaIntegrationTestRunner({
     it("a paid order counts once after a repeated webhook; an unpaid one never (test 1)", async () => {
       const [p, ...rest] = await products(seed.sales_channel_id, "nl")
       expect(rest).toEqual([])
+      expect(p.reasons).not.toContain("invalid_line")
       expect(p).toMatchObject({
         product_id,
         store_id: seed.sales_channel_id,
@@ -389,6 +390,8 @@ medusaIntegrationTestRunner({
         settled_orders_range: null,
         test_data: true,
         not_included: ["returns", "advertising", "overhead"],
+        // The real line total (2 x 12.95), so not an invalid_line.
+        complete_lines: 0,
         // Refunds not checked yet: never 0, never a total.
         contribution_total: null,
         label: "incomplete",
