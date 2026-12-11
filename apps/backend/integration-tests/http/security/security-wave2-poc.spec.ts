@@ -158,7 +158,8 @@ medusaIntegrationTestRunner({
 
     // ------------------------------------------------------------ AG-010-02
 
-    failingIntake(
+    // Fixed on AG-010-02 7d60798 (IR-W2-01): now a regression guard.
+    itIntake(
       "SEC-0915-18 a privacy request is verified only for the address of the order whose token proves it; the victim's contact data survives",
       async () => {
         const victim = "victim-w2@example.test"

@@ -20,3 +20,4 @@ Owner: CEO
 
 ## Change log
 - 2026-12-11: first version.
+- 2026-12-11: SEC-0915-18 fixed at AG-010-02 `7d60798` (PoC re-run, now a regression guard); AG-014-01 `86a6f77` and AG-009-03 `237fb94` reviewed (SEC-0915-45 to -63: 1 medium, 7 low, 11 info). All nine packages are now covered.

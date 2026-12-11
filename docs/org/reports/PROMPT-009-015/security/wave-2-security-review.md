@@ -18,18 +18,19 @@ No product code was changed. Every test ran against a local Medusa test server, 
 | AG-013-02 marketing ops | `3342b6b` | `d60a524` | yes |
 | AG-009-04 order orchestration | `8008d8b` | `d60a524` | yes |
 | Lead fixes PR 101 (SEC-0915-02, HTTP `testMatch`) | `2ff9281` | `4076b02` | yes |
-| AG-009-03 risk, returns, refunds | not landed | | pending |
-| AG-014-01 store registry | not landed | | pending |
+| AG-010-02 fix round (IR-W2-01) | `7d60798` | `4076b02` | SEC-0915-18 re-tested |
+| AG-014-01 store registry | `86a6f77` | `d60a524` | yes |
+| AG-009-03 risk, returns, refunds | `237fb94` | `4076b02` | yes (its diff also shows AG-008-03 measurement code from PR 99, reviewed lightly) |
 
 ## Summary
 
 | Severity | Count | IDs |
 |---|---|---|
 | Critical | 0 | |
-| High | 1 | SEC-0915-18 |
-| Medium | 4 | SEC-0915-19, -20, -21, -22 |
-| Low | 12 | SEC-0915-23 to -34 |
-| Info | 10 | SEC-0915-35 to -44 |
+| High | 1 (fixed at `7d60798`) | SEC-0915-18 |
+| Medium | 5 | SEC-0915-19, -20, -21, -22, -55 |
+| Low | 19 | SEC-0915-23 to -34, -45 to -48, -56 to -58 |
+| Info | 21 | SEC-0915-35 to -44, -49 to -54, -59 to -63 |
 
 The wave 2 code keeps the wave 1 controls: every new decision route checks for a signed-in admin user, SQL is parameterised, money is safe-integer, new history tables are append-only, and nothing reaches a live provider (mock ad adapters and mailer, no ack transport, live `price.apply` denied outside production). The one High is a privacy-request identity check that proves ownership of *an* order but not of the e-mail address the request acts on, so a stranger can have another person's support contacts erased, exported or re-pointed. The Mediums are pricing guard rails that trust the caller's own cost model, a governance `allow` that survives a failed write, an admin/API-key path that mints "confirmed" double opt-in consent, and a marketing sweep that stops watching older campaigns.
 
@@ -43,7 +44,7 @@ Paths are under `apps/backend/src/` on the package branch.
 
 | ID | Sev | Title | Where | Evidence | Owner package |
 |---|---|---|---|---|---|
-| SEC-0915-18 | High | Privacy request is "verified" by any order token, not by the order of the address it acts on; another person's contacts can be erased, exported or re-pointed | `lib/support-intake/intake.ts:121-147`, `modules/privacy-request/service.ts:435-458,595-631,780-793`, `api/admin/ac/privacy-requests/[id]/verify/route.ts` | PoC | AG-010-02 |
+| SEC-0915-18 | High (fixed `7d60798`) | Privacy request is "verified" by any order token, not by the order of the address it acts on; another person's contacts can be erased, exported or re-pointed | `lib/support-intake/intake.ts:121-147`, `modules/privacy-request/service.ts:435-458,595-631,780-793`, `api/admin/ac/privacy-requests/[id]/verify/route.ts` | PoC | AG-010-02 |
 | SEC-0915-19 | Medium | Margin floor, step limit, cooldown and min/max price are checked against the caller's own cost model, rule set and fee schedule | `workflows/pricing/propose.ts:30-104`, `modules/pricing/rules.ts:259-321` | PoC (demonstration) | AG-012-02 |
 | SEC-0915-20 | Medium | A stored governance `allow` is replayed after a failed price write, skipping later pauses, autonomy changes and approval expiry | `workflows/pricing/apply.ts:63-76,139-156`; `modules/governance/service.ts:483-505` | Code | AG-012-02 (and AG-011-01 governance) |
 | SEC-0915-21 | Medium | Any admin or secret API key can create a "confirmed" double opt-in consent for any address | `workflows/marketing-ops/flows.ts` (`signupFlow`, `confirmFlow`), `api/admin/ac/marketing/consent/{signups,confirm}/route.ts` | PoC | AG-013-02 |
@@ -74,6 +75,8 @@ Paths are under `apps/backend/src/` on the package branch.
 ### Details, exploit paths and fixes
 
 **SEC-0915-18 privacy request identity (High).** AV:N/AC:L/PR:N (a guest order costs one checkout; in simulation none), confidentiality and integrity high for the victim's support data. `handleContact` verifies `order_ref` + `token` through `verifyOrderAccess` and `recordVerification` stores `verified_order_token` with that order id. Nothing compares the order's e-mail with the request's address. `complete` then acts on `requesterContacts`, which selects every contact of the store with the request contact's `email_hash`. Path: the victim once wrote to support from `victim@x`. The attacker places their own guest order, then posts `POST /store/ac/support/contact {topic:"privacy_request", privacy_kind:"deletion", email:"victim@x", order_ref, token}` with their own order's token: 202, and the admin list shows the request as `verified_order_token`. `start` + `complete {resolution:"contact_data_erased"}` erases the victim's earlier contact. With `access`, `export` returns the victim's addresses and message bodies to whoever handles the reply; with `correction`, the victim's contacts get the attacker's address. The admin `verify` route has the same gap. The package's own HTTP spec verifies a request whose address differs from the order's (`support-intake.spec.ts`, "deletion" test), so this was not caught. PoC: `security-wave2-poc.spec.ts` "SEC-0915-18" fails at the `identity_state` assertion; run once as plain `it` without that assertion, the victim's first contact had `erased_at` set. Fix: at verification read the order's e-mail (`query.graph` `order.email`), HMAC it with `emailHash` and accept only when it equals the request contact's `email_hash`; otherwise record a failed check (`order_email_mismatch`). Add the regression to the package spec.
+
+*Re-test 2026-12-11 on AG-010-02 `7d60798` (fix round IR-W2-01, commit `1b28626`):* fixed. `checkOrderToken` returns the HMAC of the order's e-mail and `recordVerification_` verifies only when it equals the request contact's `email_hash` (mismatch counts as an ordinary failure); the admin `verify` route uses the same check. The PoC's `it.failing` reported "failing test passed" and passes as a plain `it`, so it is now a plain `it` regression guard. SEC-0915-23 (API key on `verify`) is still open at `7d60798` (PoC still fails at 200 vs 403).
 
 **SEC-0915-19 caller-supplied pricing limits (Medium).** `POST /admin/ac/pricing/proposals` takes `inputs.cost_model`, `inputs.rule_set` and `evidence.fee_schedule` from the body; `proposePrice` only checks they name the same store, variant, currency and market. `checkProposal` then judges margin floor, step, cooldown and min/max price against those values. An admin can send zero costs, `max_change_bp: 10000` and no `min_price_minor`, and a 90 % cut passes with a healthy-looking preview. Governance binds the prices but not the cost basis, so an approver (or autonomy level 4+) sees invented margins. Rollback reuses the origin proposal's inputs. PoC: `security-wave2-pure.spec.ts` "SEC-0915-19" shows the same cut refused with the fixture costs and accepted with zero costs (a demonstration; it does not flip by itself because the fix is in `proposePrice`). Fix: load cost model and rule set server-side per store and variant, or at least enforce a stored store rule set, and add a hash of the cost and rule snapshot to `applyParams` so an approval binds to it.
 
@@ -108,6 +111,45 @@ Paths are under `apps/backend/src/` on the package branch.
 **SEC-0915-34 drill guard (Low, operator error).** `check_sandbox` checks the database name pattern (`ac_restore_*`) and `PGHOST` only. libpq also honours `PGHOSTADDR` and `PGSERVICE`, so with `PGHOST` unset and either of those pointing at a shared server, `dropdb ac_restore_x` runs there. The name pattern limits the blast radius to databases named `ac_restore_*`. Fix: refuse when `PGHOSTADDR`, `PGSERVICE` or `PGSERVICEFILE` is set (or pass `-h` explicitly from the checked value), and add a test.
 
 **SEC-0915-35 to -44 (Info).** -35: refuse the dev key unless `AC_ENVIRONMENT` is explicitly `development` or `test`, matching PR 101's rule for unset values. -36: add a captcha or proof of work and a per-store cap before any live ack transport. -37: one transaction or a compensating workflow. -38: owner decision on redacting message bodies on erasure. -39: cut `allowed_actions` to what the rules emit before wiring `agentActionsMap()`. -40: lease or heartbeat on the cycle and a unique open decision per (store, agent, trigger). -41: require `store_launch.getStore` to succeed. -42: request hash with idempotency keys (409 on mismatch), store-prefixed keys, skip closed proposals for the rollback key, no-op history when the price already matches, variant ownership check. -43: four-eyes as proposed for -01; click or time-window evidence for attribution; a revoke path for creatives; a real risk screen before supplier routing; environment-dependent banner. -44: switch to `clientIpKey`.
+
+## Delta: AG-014-01 store registry (`86a6f77`)
+
+No Critical, High or Medium. The public `/store/ac/storefront-config` route picks the store only from the publishable key's single sales channel, builds its answer field by field (no supplier rules, policy refs, key or price-list ids) and sends `no-store`; every admin state change needs an existing admin user; status moves are locked and `active` is reachable only through governed activation.
+
+| ID | Sev | Title | Where | Evidence | Owner package |
+|---|---|---|---|---|---|
+| SEC-0915-45 | Low | Public storefront-config limiter keys on `clientIp` (full IPv6), unlike the other store routes (R-028); admin stores limiter too | `api/store/ac/storefront-config/shared.ts:9`, `api/admin/ac/stores/shared.ts:21` | Code | AG-014-01 |
+| SEC-0915-46 | Low | Registry status is enforced nowhere on the selling path: pause and archive change only the registry row, carts and checkout keep working; activation needs no `publication_enabled` | `modules/store-registry/service.ts:342-410`, `workflows/store-registry/logic.ts:135-197`, `modules/store-launch/setup.ts:107-221` | Agent-reported | AG-014-01 / CEO contract |
+| SEC-0915-47 | Low | Provisioning by name adopts an existing sales channel that other publishable keys use (for example the default channel), so their storefronts get this store's config and its orders count in this store's report | `workflows/store-registry/logic.ts:43-57`, `lib/store-registry/plan.ts:76-89` | Agent-reported | AG-014-01 |
+| SEC-0915-48 | Low | `store_registry_event` is append-only by convention only: no UPDATE/DELETE trigger and a `deleted_at` column (soft delete also frees its idempotency key) | `modules/store-registry/migrations/Migration20261211185213.ts:19-22` | Code | AG-014-01 |
+| SEC-0915-49 | Info | Store activation can be completed by one admin (extends -01 and -09; level 0 by default) | `workflows/store-registry/logic.ts:152-174` | Agent-reported | AG-011-01 fix covers it |
+| SEC-0915-50 | Info | The public route serves `staging` stores (brand, markets, status) and the internal `store_id` | `api/store/ac/storefront-config/route.ts:27`, `lib/store-registry/storefront-config.ts:92-101` | Agent-reported | AG-014-01 |
+| SEC-0915-51 | Info | Secret API keys can read the cross-store revenue report and set reviewed locales back to `machine_draft`/`missing` (not to `reviewed`) | `api/admin/ac/stores/report/route.ts:23`, `[id]/localisation/route.ts` | Agent-reported | AG-014-01 |
+| SEC-0915-52 | Info | The localisation gate trusts a caller-supplied `content_hash`; no publish path calls the gate yet | `lib/store-registry/localisation.ts:46-55` | Agent-reported | AG-014-01 / publication |
+| SEC-0915-53 | Info | Report reads every store (up to 1001 orders each) and one broken store fails the whole report | `api/admin/ac/stores/report/route.ts:27-40`, `logic.ts:241-247` | Agent-reported | AG-014-01 |
+| SEC-0915-54 | Info | Public limiter fails closed: a Redis outage stops every storefront loading its config | `api/store/ac/storefront-config/shared.ts:14` | Code | AG-014-01 |
+
+Fixes: -45 `clientIpKey`. -46 pause and archive turn publication off (or disable the channel) and checkout start refuses a non-active registry entry; activation requires `publication_enabled`, or the contract states the two switches are independent. -47 refuse `channel_shared` unless the channel's only publishable key is the store's own. -48 the ledger's BEFORE UPDATE/DELETE/TRUNCATE triggers and no `deleted_at` on the event table. -50 404 for `staging` if pre-launch confidentiality matters. -51 `requireUser` on the report. -52 publisher computes the hash from stored text. -53 cap or page stores and list broken ones as excluded. -54 consider fail-open with a high ceiling, as `start_ip` does.
+
+## Delta: AG-009-03 risk, returns, refunds (`237fb94`)
+
+No Critical or High. The money path is careful: refunds use only an `sk_test_` key, the amount sent to Stripe comes from the stored row, capacity (captured minus provider-refunded minus committed) is checked under a per-order advisory lock on create and on retry, Stripe answers count as success only on exact amount, currency and PaymentIntent, attempts use per-attempt Stripe idempotency keys, unknown answers are reconciled by lookup, never re-sent, and every POST needs an admin user (`[action]` is allow-listed and dispatched by literal switch).
+
+| ID | Sev | Title | Where | Evidence | Owner package |
+|---|---|---|---|---|---|
+| SEC-0915-55 | Medium | Supplier gate and risk screening are not wired: a cancelled or refund-pending order can still be submitted to the supplier, and `risk_review` blocks nothing (extends -43) | `workflows/post-purchase/flows.ts:889-929,938-957` (no caller of `assertSupplierSubmissionAllowed`; `screenOrderRisk` only from the admin risk route), `lib/post-purchase/supplier-gate.ts` | Code | lead wiring (package report item 9) |
+| SEC-0915-56 | Low | A `failed` refund stops counting against capacity and can be cancelled without a provider lookup, so a new request can pay out while the failed attempt's Stripe refund may exist (bounded by Stripe's charge cap) | `lib/post-purchase/refunds.ts:21-27`, `modules/post-purchase/service.ts:491-500,914-933` | Code | AG-009-03 |
+| SEC-0915-57 | Low | Refund retry replays a stored governance `allow` after the reservation was released (key `refund:<id>:attempt:<n>` does not advance on a refused begin), skipping pauses, approval expiry and budget (extends -20) | `workflows/post-purchase/flows.ts:295-317,469-489`, `modules/governance/service.ts:484-505` | Agent-reported | AG-009-03 and governance |
+| SEC-0915-58 | Low | Refunds and return authorisations can be self-approved, and one admin can enable unapproved simulated refunds with an invented `decision_ref` (extends -01, -09) | `flows.ts:300-317,799-817`, `lib/governance/policy.ts:371-376,398-417` | Agent-reported | AG-011-01 fix covers it; also compare with `requested_by_id` |
+| SEC-0915-59 | Info | New post-purchase and measurement limiters key on `clientIp` (extends -44) | `api/admin/ac/post-purchase/shared.ts:29-34`, `api/admin/ac/measurement/shared.ts:35-40` | Code | AG-009-03, AG-008-03 |
+| SEC-0915-60 | Info | The package HTTP spec uses a fake governance; with the real module simulated `refund.execute` is `disabled` (level 0) until an admin sets autonomy, and no test covers the real path (same class as -03) | `integration-tests/http/post-purchase.spec.ts:124-136`, `lib/governance/catalogue.ts:59-64` | Agent-reported | AG-009-03 |
+| SEC-0915-61 | Info | Return and refund linkage is loose: return quantities are not cumulative per line, a `customer_return` refund needs no return, and a linked refund is not capped at the returned lines' value | `flows.ts:738-752`, `api/admin/ac/post-purchase/shared.ts:67` | Agent-reported | AG-009-03 |
+| SEC-0915-62 | Info | `amount_minor` is int4 while the API accepts any safe integer (500 above 2^31-1); a concurrent idempotency-key collision across orders gives 500, not 409 | `modules/post-purchase/migrations/Migration20261211182954.ts:16`, `service.ts:465-473` | Agent-reported | AG-009-03 |
+| SEC-0915-63 | Info | A Stripe refund that later fails after `succeeded` is not tracked (no refund webhook; `succeeded` is terminal) | `lib/order-ops/states.ts:404-405`, `flows.ts:419-454` | Agent-reported | AG-009-03 |
+
+Fixes: -55 call `assertSupplierSubmissionAllowed` inside the supplier submit step's lock before governance, call `screenOrderRisk` from the order flow and make `risk_review` hold routing, with an HTTP regression. -56 add `failed` to `COMMITTED_REFUND_STATUSES` (the retry path already excludes its own row) and run the earlier-attempt lookup before `failed -> cancelled`. -57 a nonce or begin counter in the governance key, or governance treats a decision whose reservation is released as spent (same fix as -20). -58 the -01 four-eyes fix, also against `refund_request.requested_by_id`. -60 one HTTP test with the real governance module. -61 cumulative quantities and a received return for `customer_return`. -62 `bigint` or a schema cap, and map 23505 to `idempotency_conflict`. -63 a later sweep or a `charge.refund.updated` handler.
+
+No PoCs were added for AG-014-01 and AG-009-03 in this round. Items marked Code were re-read by the author at the cited lines; Agent-reported items come from a read-only reviewer subagent and were not reproduced.
 
 ## Lead fixes PR 101 (`2ff9281`)
 
@@ -157,7 +199,8 @@ Results on 2026-12-11, Node 26.15.0, Postgres 16, each package branch with the t
 
 | Tree | Ran | Result |
 |---|---|---|
-| AG-010-02 + main | -18, -23 (`it.failing`), privacy control | 3 passed |
+| AG-010-02 + main (`08dfe1f`) | -18, -23 (`it.failing`), privacy control | 3 passed |
+| AG-010-02 `7d60798` (fix round) | -18 (now plain `it`), -23 (`it.failing`), control | 3 passed; -23 still open |
 | AG-013-02 | -21 (`it.failing`), -26 (5 cases plus control), -27 | pure 7 passed, HTTP 1 passed |
 | AG-011-02 | -33 (`it.failing`), control | 2 passed |
 | AG-012-02 | -19 demonstration | 1 passed |
@@ -167,3 +210,4 @@ Every `it.failing` was also run once as a plain `it` to check that it fails at t
 
 ## Change log
 - 2026-12-11: first version (seven packages; AG-009-03 and AG-014-01 pending).
+- 2026-12-11: SEC-0915-18 re-tested and fixed at AG-010-02 `7d60798` (PoC now a regression guard); delta sections for AG-014-01 `86a6f77` and AG-009-03 `237fb94` (SEC-0915-45 to -63).
