@@ -23,6 +23,9 @@ export function QuantitySelect({
           {i + 1}
         </option>
       ))}
+      {defaultValue > max ? (
+        <option value={defaultValue}>{defaultValue}</option>
+      ) : null}
     </select>
   )
 }

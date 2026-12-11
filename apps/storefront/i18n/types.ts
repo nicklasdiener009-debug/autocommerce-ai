@@ -63,6 +63,7 @@ export interface Dictionary {
     backToCatalogue: string
     imageAlt: string
     addError: string
+    quantityLimitReached: string
   }
   cart: {
     title: string

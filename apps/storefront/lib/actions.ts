@@ -5,6 +5,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { isLocale, marketCountry, type Locale } from "@/i18n/config"
 import { parseQuantity } from "./cart"
+import { isUnchangedOverLimitQuantity } from "./cart-quantity"
 import { readId } from "./ids"
 import {
   emptyCheckoutState,
@@ -46,7 +47,9 @@ async function currentCartId(): Promise<string | undefined> {
   return isValidCartId(value) ? value : undefined
 }
 
-export type AddToCartState = { status: "idle" | "added" | "error" }
+export type AddToCartState = {
+  status: "idle" | "added" | "error" | "limit"
+}
 
 export async function addToCartAction(
   _prev: AddToCartState,
@@ -69,7 +72,14 @@ export async function addToCartAction(
       store.set(CART_COOKIE, cartId, cartCookieOptions())
     }
     const res = await addLineItem(cartId, variantId, quantity)
-    if (!res.ok) return { status: "error" }
+    if (!res.ok) {
+      return {
+        status:
+          res.status === 400 && res.code === "invalid_quantity"
+            ? "limit"
+            : "error",
+      }
+    }
   } catch (error) {
     if (error instanceof BackendUnavailableError) return { status: "error" }
     throw error
@@ -81,12 +91,27 @@ export async function addToCartAction(
 export async function updateLineAction(formData: FormData): Promise<void> {
   const locale = readLocale(formData)
   const lineId = readId(formData, "line_id")
-  const quantity = parseQuantity(formData.get("quantity"))
+  const requested = formData.get("quantity")
+  const quantity = parseQuantity(requested)
   const cartId = await currentCartId()
   let ok = false
   if (cartId && lineId && quantity) {
     try {
       ok = (await updateLineItem(cartId, lineId, quantity)).ok
+    } catch (error) {
+      if (!(error instanceof BackendUnavailableError)) throw error
+    }
+  } else if (cartId && lineId && typeof requested === "string") {
+    try {
+      const lookup = await retrieveCart(cartId)
+      const current =
+        lookup.status === "ok"
+          ? (lookup.cart.items ?? []).find((item) => item.id === lineId)
+              ?.quantity
+          : undefined
+      ok =
+        typeof current === "number" &&
+        isUnchangedOverLimitQuantity(requested, current)
     } catch (error) {
       if (!(error instanceof BackendUnavailableError)) throw error
     }
