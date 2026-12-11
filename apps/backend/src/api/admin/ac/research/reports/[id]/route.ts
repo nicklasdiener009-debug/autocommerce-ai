@@ -28,6 +28,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     const text = renderReportText(r.body_json as unknown as ReportBody)
     if (format === "text") {
       res.setHeader("content-type", "text/plain; charset=utf-8")
+      res.setHeader("x-content-type-options", "nosniff")
       res.send(text)
       return
     }

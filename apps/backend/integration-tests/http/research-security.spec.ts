@@ -57,22 +57,19 @@ medusaIntegrationTestRunner({
       candidateId = c.id
     })
 
-    // RS-L1 (Low, open): a deleted admin user's still-valid token can record
+    // RS-L1 (fixed): a deleted admin user's still-valid token cannot record
     // an assumption; approvals re-check the user (lifecycle decideApproval).
-    // Flips to passing once requireUser checks that the user still exists.
-    it.failing(
-      "RS-L1: a deleted admin user cannot record an assumption",
-      async () => {
-        const gone = await userToken("sec-gone@example.test")
-        await container.resolve(Modules.USER).deleteUsers([gone.user.id])
-        const r = await api.post(
-          `${BASE}/candidates/${candidateId}/assumptions`,
-          { key: "cost_vat_basis", value: "net" },
-          { ...ok, ...gone }
-        )
-        expect(r.status).toBe(403)
-      }
-    )
+    // Also covers the other research writes (generate, score, report).
+    it("RS-L1: a deleted admin user cannot record an assumption", async () => {
+      const gone = await userToken("sec-gone@example.test")
+      await container.resolve(Modules.USER).deleteUsers([gone.user.id])
+      const r = await api.post(
+        `${BASE}/candidates/${candidateId}/assumptions`,
+        { key: "cost_vat_basis", value: "net" },
+        { ...ok, ...gone }
+      )
+      expect(r.status).toBe(403)
+    })
 
     // Runs last: it exhausts the shared per-IP research limiter.
     it("the research limiter covers every research route, nested ones included", async () => {

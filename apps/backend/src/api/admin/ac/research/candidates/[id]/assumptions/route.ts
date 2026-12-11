@@ -16,7 +16,7 @@ import {
  * contain personal data.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const user = requireUser(req, res)
+  const user = await requireUser(req, res)
   if (!user) return
   const id = req.params.id
   if (!validId(res, id, "candidate")) return

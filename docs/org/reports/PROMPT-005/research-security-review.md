@@ -43,3 +43,9 @@ Areas checked: authorisation, injection, SSRF, data exposure, rate limits and au
 
 - Medusa's own admin authentication and session handling, which is the platform's responsibility.
 - Load testing of RS-L4. RS-L5 was not exercised.
+
+## Follow-up (task/AG-005-F3b-research-lows)
+
+- RS-L1 fixed: `requireUser` (assumptions) and the new `requireActiveActor` (generate, score, report create) refuse a deleted admin user with 403. The pinned test is now a normal test and also covers the three write routes. Targeted run: `research-security.spec.ts` and `research.spec.ts`, 6 passed (agent-reported, cloud).
+- Informational nosniff: `?format=text` now sends `x-content-type-options: nosniff`.
+- Not done: RS-L2 (owner decision), RS-L3 (needs a migration), RS-L4 (changes score history semantics), RS-L5 (needs a lock design).

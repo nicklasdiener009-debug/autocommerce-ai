@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { containerResearchDeps } from "../../../../lib/research/medusa"
@@ -62,18 +63,52 @@ export function actorOf(req: MedusaRequest): LifecycleActor {
   }
 }
 
-/** Assumptions are operator-entered: only a signed-in admin user (403 otherwise). */
-export function requireUser(
+/** True when the signed-in user still exists (listUsers skips deleted users). */
+async function userExists(req: MedusaRequest, id: string): Promise<boolean> {
+  if (!ID.test(id)) return false
+  const [user] = await req.scope
+    .resolve(Modules.USER)
+    .listUsers({ id }, { take: 1 })
+  return !!user
+}
+
+/**
+ * Assumptions are operator-entered: only a signed-in admin user that still
+ * exists (403 otherwise, as approvals do; RS-L1).
+ */
+export async function requireUser(
   req: MedusaRequest,
   res: MedusaResponse
-): string | undefined {
+): Promise<string | undefined> {
   const a = authOf(req)
-  if (a?.actor_type === "user" && a.actor_id) return a.actor_id
+  if (
+    a?.actor_type === "user" &&
+    a.actor_id &&
+    (await userExists(req, a.actor_id))
+  )
+    return a.actor_id
   res.status(403).json({
     code: "forbidden",
     message: "an assumption needs a signed-in admin user",
   })
   return undefined
+}
+
+/**
+ * Every research write: a user actor must still exist (a deleted admin's token
+ * stays valid until it expires). A secret API key (agent) passes.
+ */
+export async function requireActiveActor(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<boolean> {
+  const a = authOf(req)
+  if (a?.actor_type !== "user") return true
+  if (a.actor_id && (await userExists(req, a.actor_id))) return true
+  res
+    .status(403)
+    .json({ code: "forbidden", message: "the admin user no longer exists" })
+  return false
 }
 
 export function parseBody<T>(
