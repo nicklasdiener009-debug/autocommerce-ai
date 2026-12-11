@@ -82,9 +82,13 @@ export type OrderLineCosts = {
   unit_cost_label: MeasurementLabel
   /** Entered shipping cost per unit. */
   unit_shipping: string | null
+  /** `actual` for an entered carrier invoice, `estimated` for an assumed cost. */
+  unit_shipping_label: MeasurementLabel
   /** Payment fee rule for the market; null when none is entered. */
   fee_bp: string | null
   fee_fixed: string | null
+  /** `actual` for an entered payment fee, `estimated` for an assumed rule. */
+  fee_label: MeasurementLabel
 }
 
 /** Refund state for one order line. */
@@ -120,6 +124,8 @@ export type ProductMeasurement = {
   total_lines: number
   /** Present only when every line is complete. */
   contribution_total: string | null
+  /** Exact 95 % Poisson range of settled orders; null below `min_settled_orders`. */
+  settled_orders_range: { low: number; high: number } | null
   /** Set only from `min_settled_orders`; otherwise "not enough data". */
   verdict: "not_enough_data" | "review" | "loss_per_sale"
   label: MeasurementLabel
