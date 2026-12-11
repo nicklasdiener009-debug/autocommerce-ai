@@ -61,6 +61,9 @@ export class ValidationError extends Error {
 const STATE_CANDIDATE = 3
 const STATE_EVALUATED = 4
 const STATE_VALIDATED = 5
+/** States 6 and 7 are store-launch states; a run there never moves the link. */
+const STATE_APPROVED = 6
+const STATE_PUBLISHED = 7
 
 export const validationLockKey = (link_id: string) =>
   `product-validation:${link_id}`
@@ -206,14 +209,18 @@ async function lockedRun(
     ? await deps.stores.forRun(store_id)
     : null
   const state = await deps.lifecycle.currentState(link_id)
+  // States 6 and 7 can be validated for a store added later (section 7.2);
+  // such a run needs a store and never moves the lifecycle state.
+  const launched = state === STATE_APPROVED || state === STATE_PUBLISHED
   if (
-    (state !== STATE_EVALUATED && state !== STATE_VALIDATED) ||
+    !(state === STATE_EVALUATED || state === STATE_VALIDATED || launched) ||
+    (launched && !store) ||
     !link.product_id
   )
     throw new ValidationError(
       "gate_not_met",
       409,
-      `only a link in state 4 or 5 can be validated; this one is in state ${state ?? "none"}`
+      `only a link in state 4 or 5, or in 6 or 7 with a store, can be validated; this one is in state ${state ?? "none"}`
     )
   const product_id = link.product_id
 
@@ -255,7 +262,7 @@ async function lockedRun(
   const passed = PASSING.includes(status)
   const eligible = store !== null && passed
   const to =
-    changed || !store
+    changed || !store || launched
       ? null
       : state === STATE_EVALUATED && eligible
         ? STATE_VALIDATED

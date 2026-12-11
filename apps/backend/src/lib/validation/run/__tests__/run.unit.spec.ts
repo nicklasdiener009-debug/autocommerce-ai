@@ -78,7 +78,27 @@ describe("runValidation", () => {
     expect(w.transitions[1].evidence_ref).toBe(r.run.id)
   })
 
-  it.each([null, 1, 2, 3, 6, 7, 8])(
+  it.each([6, 7])(
+    "validates a launched link in state %s for a store without moving it",
+    async (state) => {
+      w.state = state
+      const r = await run()
+      expect(r.transition).toBeNull()
+      expect(r.eligible).toBe(true)
+      expect(w.state).toBe(state)
+      expect(w.transitions).toEqual([])
+    }
+  )
+
+  it("refuses a launched link without a store", async () => {
+    w.state = 7
+    await expect(
+      runValidation(w.deps, LINK, ACTOR, null)
+    ).rejects.toMatchObject({ code: "gate_not_met", status: 409 })
+    expect(w.runs).toEqual([])
+  })
+
+  it.each([null, 1, 2, 3, 8])(
     "refuses a link in state %s and writes nothing",
     async (state) => {
       w.state = state

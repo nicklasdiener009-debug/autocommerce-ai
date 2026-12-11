@@ -34,6 +34,12 @@ import {
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import {
+  LAUNCH_PATH,
+  launchAdminRateLimit,
+  STORES_PATH,
+  storesAdminRateLimit,
+} from "./admin/ac/launch/shared"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   addStoreToPricingContext,
@@ -115,6 +121,24 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
+    },
+    // Stores and launch admin API (product-lifecycle.md section 7.2):
+    // admin-only, shared limiters; store price bodies stay small.
+    {
+      method: ["GET", "POST"],
+      matcher: STORES_PATH,
+      middlewares: [storesAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${STORES_PATH}/*`,
+      bodyParser: { sizeLimit: "256kb" },
+      middlewares: [storesAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${LAUNCH_PATH}/*`,
+      middlewares: [launchAdminRateLimit],
     },
     // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
     // read-only, one validation read per link and store, so limited.
