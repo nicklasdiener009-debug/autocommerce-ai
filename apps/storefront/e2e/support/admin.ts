@@ -1,7 +1,12 @@
 // Admin API calls for tests that need their own catalogue data. Uses the E2E
 // admin user that the workflow creates; never a secret API key.
+import { execFileSync } from "node:child_process"
+import { join } from "node:path"
 import { expect } from "@playwright/test"
 import { BACKEND_URL } from "./env"
+
+/** apps/backend, for the in-process store-link fixture. */
+const BACKEND_DIR = join(__dirname, "..", "..", "..", "backend")
 
 export type AdminSession = { token: string }
 
@@ -226,17 +231,29 @@ export async function productChannels(
   return { id: p.id, channels: p.sales_channels.map((c) => c.id) }
 }
 
-/** Adds a product to a sales channel (Medusa's own admin route). */
-export async function addProductToChannel(
-  session: AdminSession,
-  channelId: string,
-  productId: string
-) {
-  const r = await adminFetch(
-    session,
-    "POST",
-    `/admin/sales-channels/${channelId}/products`,
-    { add: [productId] }
+/**
+ * Links a product to a store's sales channel in-process, standing in for a
+ * governed publication: Medusa's admin route refuses store-channel links
+ * (403 `store_channels_managed`, AG-007-12). Runs the backend fixture
+ * `integration-tests/fixtures/e2e-store-link.ts` with `medusa exec`, so it
+ * needs the backend's database env, as the E2E workflow job has.
+ */
+export function addProductToChannel(channelId: string, productId: string) {
+  execFileSync(
+    "pnpm",
+    [
+      "exec",
+      "medusa",
+      "exec",
+      "./integration-tests/fixtures/e2e-store-link.ts",
+      channelId,
+      productId,
+    ],
+    {
+      cwd: BACKEND_DIR,
+      env: { ...process.env, AC_E2E_FIXTURES: "1" },
+      stdio: "pipe",
+      timeout: 120_000,
+    }
   )
-  expect(r.status, "link product to the store's sales channel").toBe(200)
 }

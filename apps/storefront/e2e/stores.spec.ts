@@ -13,8 +13,9 @@
 // and `restart_required` has no route; the seeded demo products have no link.
 // So the spec writes store B's price through the store_launch price route
 // (the only allowed price write) and then adds the product to store B's
-// channel with Medusa's admin route. The publication path itself is proven by
-// apps/backend/integration-tests/http/store-launch.spec.ts.
+// channel in-process with a backend E2E fixture, because Medusa's admin route
+// refuses store-channel links (AG-007-12). The publication path itself is
+// proven by apps/backend/integration-tests/http/store-launch.spec.ts.
 import { expect, test, type Browser, type Page } from "@playwright/test"
 import {
   addProductToChannel,
@@ -132,7 +133,7 @@ test.beforeAll(async () => {
       product.variantId,
       basePrice + STORE_B_EXTRA_MINOR
     )
-    await addProductToChannel(admin, channelB, linked.id)
+    addProductToChannel(channelB, linked.id)
   }
   // Backend truth before any page: store B's key gets store B's price, the
   // seeded key still the base price.

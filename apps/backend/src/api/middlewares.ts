@@ -52,6 +52,15 @@ import {
   requireKeyChannelOnCartCreate,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
+import {
+  guardChannelProducts,
+  guardKeyChannels,
+  guardProductBatch,
+  guardProductCreate,
+  guardProductUpdate,
+  guardVariantCreate,
+  rejectMedusaProductImport,
+} from "./guards/store-channels"
 import { FINANCE_PATH, financeAdminRateLimit } from "./admin/ac/finance/shared"
 import {
   EXCEPTIONS_PATH,
@@ -234,6 +243,51 @@ export default defineMiddlewares({
       method: ["POST" as const, "DELETE" as const],
       matcher,
       middlewares: [rejectAdminPriceListWrites],
+    })),
+    // Products enter, leave or change in a store's channel only through
+    // store publication (AG-007-12, review S-01/S-04). Users and API keys.
+    {
+      method: ["POST"],
+      matcher: "/admin/products",
+      middlewares: [guardProductCreate],
+    },
+    {
+      method: ["POST", "DELETE"],
+      matcher: "/admin/products/:id",
+      middlewares: [guardProductUpdate],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/products/batch",
+      middlewares: [guardProductBatch],
+    },
+    ...[
+      "/admin/products/:id/variants",
+      "/admin/products/:id/variants/batch",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [guardVariantCreate],
+    })),
+    {
+      method: ["POST"],
+      matcher: "/admin/sales-channels/:id/products",
+      middlewares: [guardChannelProducts],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/api-keys/:id/sales-channels",
+      middlewares: [guardKeyChannels],
+    },
+    ...[
+      "/admin/products/import",
+      "/admin/products/import/*",
+      "/admin/products/imports",
+      "/admin/products/imports/*",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [rejectMedusaProductImport],
     })),
     // Guests never read orders through the built-in route.
     {
