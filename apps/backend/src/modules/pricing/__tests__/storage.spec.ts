@@ -40,7 +40,7 @@ const proposal = (over: Partial<NewProposal> = {}): NewProposal => ({
 })
 
 moduleIntegrationTestRunner<PricingModuleService>({
-  moduleName: "pricing",
+  moduleName: "ac_pricing",
   resolve: "./src/modules/pricing",
   moduleModels: [
     PriceProposal,
