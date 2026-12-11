@@ -41,8 +41,10 @@ export const supplierProvenance: Rule = (i) => {
   if (isBlank(i.link.last_run_id)) missing.push("link.last_run_id")
   if (i.supplier_variants.length === 0) missing.push("supplier_variants")
   for (const v of i.supplier_variants) {
-    if (isBlank(v.stock_run_id)) missing.push(`${v.external_variant_id}.stock_run_id`)
-    if (isBlank(v.cost_run_id)) missing.push(`${v.external_variant_id}.cost_run_id`)
+    if (isBlank(v.stock_run_id))
+      missing.push(`${v.external_variant_id}.stock_run_id`)
+    if (isBlank(v.cost_run_id))
+      missing.push(`${v.external_variant_id}.cost_run_id`)
     if (isBlank(v.stock_observed_at))
       missing.push(`${v.external_variant_id}.stock_observed_at`)
     if (isBlank(v.cost_observed_at))

@@ -53,8 +53,7 @@ function judge(img: ImageFact): Verdict {
     parseTime(img.checked_at) === null
   )
     return { status: "blocked", reason: "facts_incomplete" }
-  if (bytes > MAX_IMAGE_BYTES)
-    return { status: "failed", reason: "too_large" }
+  if (bytes > MAX_IMAGE_BYTES) return { status: "failed", reason: "too_large" }
   if (w === null || h === null || !(w > 0) || !(h > 0))
     return { status: "blocked", reason: "dimensions_unknown" }
   if (Math.min(w, h) < MIN_SIDE_FAIL)

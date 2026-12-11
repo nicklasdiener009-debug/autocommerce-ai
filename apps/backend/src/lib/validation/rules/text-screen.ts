@@ -50,8 +50,8 @@ const URL_MARKER = /:\/\/|(?<![\p{L}\p{N}])(?:www\.|mailto:|javascript:)/iu
  * "Art.nr" and "Best.nr" are everyday abbreviations.
  */
 export const LINK_ENDINGS: ReadonlySet<string> = new Set(
+  // Countries and territories.
   (
-    // Countries and territories.
     "ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh " +
     "bi bj bm bn bo br bs bt bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr " +
     "cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fk fm fo " +
@@ -153,6 +153,8 @@ const ID_LABEL = new RegExp(
 /** Size and grit labels: a rising list of short numbers may follow. */
 const LIST_LABEL =
   /(?<!\p{L})(?:\p{L}{0,20}gr(?:ö|oe)(?:ß|ss)en?|gr\.|\p{L}{0,20}(?:maat|maten)|\p{L}{0,20}körnung(?:en)?|korrel(?:grootte)?)\s{0,3}:?\s{0,3}$/iu
+/** The text, or a part of a variant title ("Blau / 00 50 56"), starts here. */
+const PART_START = /(?:^|\p{L}\s{0,3}\/)\s{0,3}$/u
 const LABEL_WINDOW = 40
 
 const D = "(?:0?[1-9]|[12]\\d|3[01])"
@@ -174,6 +176,7 @@ const DATES = new RegExp(
       `${D}\\.(?:${M}\\.)?${TO}${FULL_DATE}`,
       `${D}\\.${M}\\.\\d{2}${TO}${D}\\.${M}\\.\\d{2}`,
       `${ISO_DATE}${TO}${ISO_DATE}`,
+      `${M}[./]${Y}${TO}${M}[./]${Y}`,
       FULL_DATE,
       ISO_DATE,
     ].join("|") +
@@ -214,6 +217,7 @@ function digitGroups(text: string): Group[] {
  */
 function listEnd(text: string, groups: readonly Group[], i: number): number {
   let j = i
+  if (groups[i].text.length > 3) return i
   while (j + 1 < groups.length) {
     const a = Number(groups[j].text)
     const b = Number(groups[j + 1].text)
@@ -227,10 +231,10 @@ function listEnd(text: string, groups: readonly Group[], i: number): number {
 
 /**
  * A phone number is a chain of digit groups that starts with `+` or `0` and
- * has 9 to 15 digits. After `+` or an area code of three digits, one-digit
+ * has 9 to 15 digits. After `+`, `(0)` or an area code of three digits, one-digit
  * groups are fine ("+31 6 12345678"); otherwise they need a long group next
  * to them, so size ranges ("0-3 3-6 6-9 9-12") pass. Dates, rising size lists
- * after a size label and one unbroken number after an identifier label pass.
+ * (after a size label or as the whole option value) and one unbroken number after an identifier label pass.
  */
 function hasPhone(text: string): boolean {
   const groups = digitGroups(text)
@@ -243,9 +247,13 @@ function hasPhone(text: string): boolean {
     const plus = PLUS.test(before)
     if (!plus) {
       if (first.date || first.text[0] !== "0") continue
-      if (LIST_LABEL.test(before)) {
+      const labelled = LIST_LABEL.test(before)
+      if (labelled || PART_START.test(before)) {
         const end = listEnd(text, groups, i)
-        if (end - i >= 2) {
+        // Without a label, ten digits after "06" stay a Dutch mobile number.
+        const mobile =
+          first.text === "06" && end - i === 4 && groups[end].text.length === 2
+        if (end - i >= 2 && (labelled || !mobile)) {
           i = end
           continue
         }
@@ -255,7 +263,7 @@ function hasPhone(text: string): boolean {
     }
     let digits = 0
     let single = false
-    let long = plus || first.text.length >= 3
+    let long = plus || first.text.length >= 3 || text[first.end] === ")"
     for (let j = i; j < groups.length; j++) {
       const g = groups[j]
       if (j > i) {

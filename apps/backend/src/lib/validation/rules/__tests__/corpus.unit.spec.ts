@@ -74,6 +74,10 @@ const mustFlag: Record<Kind, readonly string[]> = {
     "Größe 38, Tel. 06 12 34 56 78",
     "Größen 030 1234567",
     "Maat 06 12 34 56 78",
+    "06 12 34 56 78",
+    "Blau / 06 12 34 56 78",
+    "030 040 1234567",
+    "(0)6 12 34 56 78",
     "+31 06.12.2034",
     "06.12.2034.5678",
     "06.12.2034 5678",
@@ -327,6 +331,7 @@ const mustPass: Record<"text" | "claims" | "all", readonly string[]> = {
     "Geldig 01/03/2026 - 31/03/2026",
     "Leverbaar 2026-03-01 - 2026-03-31",
     "Stand: 01.03.2026 10.30 Uhr",
+    "Aktion 01/2026 - 12/2026",
     "Ab 01.03.2026 300 Stück auf Lager",
     "Bestellt vor 08:00 - 17:00 Uhr, heute versandt",
     // Own texts: numbers, sizes and identifiers.
@@ -356,6 +361,16 @@ const mustPass: Record<"text" | "claims" | "all", readonly string[]> = {
     "Für 1-2 Personen, Ø 8,5 cm, H 9,5 cm",
     "1 + 1 gratis",
     "Code 01234567 im Deckel",
+    // Option values and variant titles.
+    "S.xl",
+    "00 50 56 62 68",
+    "12/16",
+    "080 120 180 240",
+    "00 50 56 62 68 / Blau",
+    "Blau / 00 50 56 62 68",
+    "XL / Beige",
+    "0,5 l",
+    "0-3 / 3-6 / 6-9 / 9-12",
     // Own texts: abbreviations and missing spaces.
     "ca. 20 cm hoch, inkl. Deckel",
     "ca.20 cm hoch, inkl.Deckel",
@@ -435,10 +450,7 @@ describe("text screening corpus", () => {
     expect(kindsOf(text)).toEqual([])
   })
 
-  it.each([...mustPass.claims, ...mustPass.all])(
-    "no claim in: %j",
-    (text) => {
-      expect(screenClaims(text)).toEqual([])
-    }
-  )
+  it.each([...mustPass.claims, ...mustPass.all])("no claim in: %j", (text) => {
+    expect(screenClaims(text)).toEqual([])
+  })
 })

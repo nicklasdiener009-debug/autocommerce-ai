@@ -30,8 +30,7 @@ function attestation(kind: AttestationKind): Rule {
         ? `The ${kind} confirmation is for older content.`
         : `No admin ${kind} confirmation yet.`,
       {
-        reason:
-          outdated ? "attestation_outdated" : "attestation_missing",
+        reason: outdated ? "attestation_outdated" : "attestation_missing",
       }
     )
   }

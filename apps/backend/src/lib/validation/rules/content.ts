@@ -102,25 +102,27 @@ export const contentVariantOptions: Rule = (i) => {
   )
 }
 
+type Field = { locale: Locale; field: string; text: string }
 type Texts = {
-  /** `[locale.field, prepared text]` for rows that exist. */
-  fields: [string, string][]
-  /** Fields over `TEXT_MAX_CHARS`; their patterns were not run. */
+  /** Prepared text of every field a customer sees, for rows that exist. */
+  fields: Field[]
+  /** `locale.field` of texts over `TEXT_MAX_CHARS`; not screened. */
   tooLong: string[]
 }
 
 function texts(i: Parameters<Rule>[0]): Texts {
-  const out: Texts = { fields: [], tooLong: [] }
+  const all: Field[] = [...i.other_texts]
   for (const locale of LOCALES) {
-    const row = i.content[locale]
-    if (!row) continue
-    for (const f of FIELDS) {
-      const t = row[f]
-      if (!t) continue
-      const p = prepareText(t)
-      if (p === null) out.tooLong.push(`${locale}.${f}`)
-      else out.fields.push([`${locale}.${f}`, p])
+    for (const field of FIELDS) {
+      const text = i.content[locale]?.[field]
+      if (text) all.push({ locale, field, text })
     }
+  }
+  const out: Texts = { fields: [], tooLong: [] }
+  for (const { locale, field, text } of all) {
+    const p = prepareText(text)
+    if (p === null) out.tooLong.push(`${locale}.${field}`)
+    else out.fields.push({ locale, field, text: p })
   }
   return out
 }
@@ -131,8 +133,8 @@ const missingRows = (i: Parameters<Rule>[0]): Locale[] =>
 export const contentCleanText: Rule = (i) => {
   const { fields, tooLong } = texts(i)
   // Findings carry the kind only, never the matched text (contact details).
-  const findings = fields.flatMap(([field, text]) =>
-    textFindings(text).map((kind) => ({ field, kind }))
+  const findings = fields.flatMap(({ locale, field, text }) =>
+    textFindings(text).map((kind) => ({ field: `${locale}.${field}`, kind }))
   )
   findings.sort((a, b) => cmp(a.field + a.kind, b.field + b.kind))
   if (findings.length > 0)
@@ -159,10 +161,9 @@ export const contentCleanText: Rule = (i) => {
 
 export const contentClaims: Rule = (i) => {
   const { fields, tooLong } = texts(i)
-  const matches = fields.flatMap(([field, text]) => {
-    const [locale, name] = field.split(".")
-    return screenClaims(text).map((m) => ({ locale, field: name, ...m }))
-  })
+  const matches = fields.flatMap(({ locale, field, text }) =>
+    screenClaims(text).map((m) => ({ locale, field, ...m }))
+  )
   const key = (m: (typeof matches)[number]) =>
     `${m.locale}.${m.field}.${m.group}.${m.term}`
   matches.sort((a, b) => cmp(key(a), key(b)))
