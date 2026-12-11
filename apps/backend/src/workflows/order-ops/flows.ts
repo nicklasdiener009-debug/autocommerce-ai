@@ -490,6 +490,23 @@ export async function advanceOrder(
     for (let i = 0; i < MAX_STEPS; i++) {
       const step = STEPS[row.status]
       if (!step) break
+      if (i > 0) {
+        // Renew the lease before every further step, so a slow run never
+        // overlaps a second worker (review L2). Lost means stop here.
+        const renewed = await deps.store.acquire({
+          order_id: row.order_id,
+          owner,
+          lease_ms: deps.config.lease_ms,
+        })
+        if (!renewed) {
+          deps.log("warn", "lease.lost", {
+            order_id: row.order_id,
+            status: row.status,
+          })
+          return { status: "busy", reason: "lease_lost" }
+        }
+        row = renewed
+      }
       const r = await step(deps, row)
       if (r.kind === "wait") {
         pause = r

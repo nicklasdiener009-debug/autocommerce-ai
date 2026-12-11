@@ -76,6 +76,11 @@ suite("fulfilment notices with the real governance module", () => {
       })
 
       const notice = async (order_id: string) => {
+        await ops().ensure({
+          order_id,
+          store_id: STORE,
+          actor: { type: "system", id: "test" },
+        })
         const [id] = await ops().ensureNotices([
           { order_id, store_id: STORE, kind: "shipped", subject_ref: order_id },
         ])
@@ -105,11 +110,23 @@ suite("fulfilment notices with the real governance module", () => {
         expect(typeof governance().setBudgetLimit).toBe("function")
       })
 
-      it("customer_message.send at its default level 0 is denied; nothing is sent", async () => {
+      it("customer_message.send at its default level 0 is denied; nothing is sent; one store exception", async () => {
         const id = await notice("order_og_1")
         expect(await sendNotice(deps(), id)).toBe("denied")
         expect(sends).toHaveLength(0)
         expect((await ops().getNotice(id, STORE)).status).toBe("denied")
+        // Parked notices are visible: one open exception per store.
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "governance_denied",
+            reason_code: "customer_notices_denied",
+            subject_type: "store",
+            subject_id: STORE,
+          }),
+        ])
+        const second = await notice("order_og_1b")
+        expect(await sendNotice(deps(), second)).toBe("denied")
+        expect(exceptions.opened).toHaveLength(1)
       })
 
       it("an outage is retried with backoff, never sent, and opens an exception once it keeps failing", async () => {

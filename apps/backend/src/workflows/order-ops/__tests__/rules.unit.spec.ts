@@ -5,6 +5,7 @@ import {
   deriveNotices,
   fulfilmentPath,
   fulfilmentProgress,
+  noticeSuperseded,
   parcelDelayed,
   reasonCode,
   type TraceShipment,
@@ -268,5 +269,17 @@ describe("backoffMs and reasonCode", () => {
     expect(reasonCode("", "fallback")).toBe("fallback")
     expect(reasonCode(undefined, "fallback")).toBe("fallback")
     expect(reasonCode("a".repeat(200), "x")).toHaveLength(96)
+  })
+})
+
+describe("noticeSuperseded", () => {
+  it("drops partial and delay notices that later events made untrue", () => {
+    expect(noticeSuperseded("partially_shipped", ["shipped"])).toBe(true)
+    expect(noticeSuperseded("partially_shipped", ["delivered"])).toBe(true)
+    expect(noticeSuperseded("partially_shipped", ["delayed"])).toBe(false)
+    expect(noticeSuperseded("delayed", ["delivered"])).toBe(true)
+    expect(noticeSuperseded("delayed", ["shipped"])).toBe(false)
+    expect(noticeSuperseded("shipped", ["delivered"])).toBe(false)
+    expect(noticeSuperseded("delivered", [])).toBe(false)
   })
 })

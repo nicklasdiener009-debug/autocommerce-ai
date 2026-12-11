@@ -1,8 +1,11 @@
-import type { Authorization } from "../../lib/ops/governance-port"
+import type {
+  Authorization,
+  GovernanceActor,
+} from "../../lib/ops/governance-port"
 import type { NoticeRow } from "../../modules/order-ops/service"
 import { FULFILMENT_TEMPLATES } from "../../modules/notifications/templates/fulfilment"
 import type { OrderOpsDeps } from "./deps"
-import { backoffMs, reasonCode } from "./rules"
+import { backoffMs, noticeSuperseded, reasonCode } from "./rules"
 
 /**
  * Customer fulfilment notices (commerce-operations.md 4.8). One row per
@@ -48,7 +51,8 @@ function mailCode(e: unknown): string {
 export async function sendNotice(
   deps: OrderOpsDeps,
   notice_id: string,
-  opts: { approval_id?: string } = {}
+  /** `actor`: the admin who asked for this attempt (admin send route); else the system. */
+  opts: { approval_id?: string; actor?: GovernanceActor } = {}
 ): Promise<NoticeResult> {
   let n: NoticeRow | null
   try {
@@ -134,6 +138,19 @@ export async function sendNotice(
   try {
     let prepared: Awaited<ReturnType<OrderOpsDeps["mail"]["prepare"]>>
     try {
+      const { notices } = await deps.store.history(
+        notice.order_id,
+        notice.store_id
+      )
+      if (
+        noticeSuperseded(
+          notice.kind,
+          notices.filter((x) => x.id !== notice.id).map((x) => x.kind)
+        )
+      ) {
+        await finish("skipped", "superseded")
+        return "skipped"
+      }
       prepared = await deps.mail.prepare(notice)
     } catch {
       return await retryOrFail("prepare_failed")
@@ -147,7 +164,7 @@ export async function sendNotice(
     let auth: Authorization
     try {
       auth = await deps.governance.authorize({
-        actor: { type: "system", id: "order_ops_notices" },
+        actor: opts.actor ?? { type: "system", id: "order_ops_notices" },
         action: "customer_message.send",
         store_id: notice.store_id,
         market: prepared.market,
@@ -170,9 +187,33 @@ export async function sendNotice(
       return await retryOrFail("governance_unavailable")
     }
     if (auth.decision === "deny") {
-      await finish("denied", reasonCode(auth.reasons[0], "governance_denied"), {
-        effect_mode,
+      const why = reasonCode(auth.reasons[0], "governance_denied")
+      await finish("denied", why, { effect_mode })
+      // Parked notices are visible: a warning per notice and one open
+      // exception per store (deduped), not a silent stop (review M2).
+      deps.log("warn", "notice.parked", {
+        ...fields,
+        status: "denied",
+        reason: why,
       })
+      const opened = await deps.openException({
+        kind: "governance_denied",
+        severity: "low",
+        store_id: notice.store_id,
+        order_id: null,
+        subject_type: "store",
+        subject_id: notice.store_id,
+        dedupe_key: `governance_denied:${notice.store_id}:customer_message.send`,
+        reason_code: "customer_notices_denied",
+        evidence: { action: "customer_message.send", reason: why },
+        responsible_role: "operations",
+        recommended_action:
+          "Customer fulfilment notices are denied by governance (customer_message.send). Raise its level or approve, then requeue the notices.",
+        retry_eligible: false,
+        approval_required: false,
+      })
+      if (!opened)
+        deps.log("warn", "exception.open_failed", { ...fields, reason: why })
       return "denied"
     }
     if (auth.decision === "require_approval") {
@@ -182,6 +223,10 @@ export async function sendNotice(
           auth.approval_request_id,
           "approval_request"
         ),
+      })
+      deps.log("warn", "notice.parked", {
+        ...fields,
+        status: "awaiting_approval",
       })
       return "awaiting_approval"
     }
@@ -198,9 +243,13 @@ export async function sendNotice(
       // is ambiguous (the provider may have accepted the message before it):
       // settle it from Medusa's notification record before a retry, never
       // with a new key blindly.
+      // `not_confirmed`: the provider ran but its record was not marked
+      // success, so the mail may have gone out: uncertain, never retried.
       const outcome = PERMANENT.has(code)
         ? "failure"
-        : await deps.mail.lookup(noticeKey(notice)).catch(() => "pending")
+        : code === "not_confirmed"
+          ? "pending"
+          : await deps.mail.lookup(noticeKey(notice)).catch(() => "pending")
       if (outcome === "success") {
         await finish("sent", "sent_after_error", { effect_mode })
         await deps.governance

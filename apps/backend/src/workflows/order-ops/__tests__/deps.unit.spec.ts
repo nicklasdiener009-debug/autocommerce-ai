@@ -33,6 +33,20 @@ function container(over: Record<string, unknown> = {}) {
   const trace = {
     supplier_orders: [
       {
+        // A cancelled supplier order's parcel is never shown (review L1).
+        status: "cancelled",
+        shipments: [
+          {
+            id: "shpm_dead",
+            carrier_code: "ups",
+            tracking_number: "DEAD1",
+            tracking_url: "https://ups.example/dead",
+            estimated_delivery: null,
+          },
+        ],
+      },
+      {
+        status: "shipped",
         shipments: [
           {
             id: "shpm_1",

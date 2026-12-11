@@ -30,6 +30,7 @@ import {
   type OrderFactsSource,
 } from "../supplier-orders/sources"
 import { resolveExceptionPort, supplierOrders } from "../supplier-orders/steps"
+import { DEAD } from "./rules"
 
 /**
  * Everything the order operations flows reach, behind one object so unit
@@ -181,7 +182,9 @@ async function prepareNotice(
   if (typeof order.email !== "string" || !EMAIL.test(order.email))
     return { kind: "skip", reason: "invalid_recipient" }
   const trace = await supplier.getTrace(n.order_id, n.store_id)
+  // Parcels of rejected or cancelled supplier orders are never shown (review L1).
   const shipments = trace.supplier_orders
+    .filter((so) => !DEAD.has(so.status))
     .flatMap((so) => so.shipments)
     .filter(
       (s) =>

@@ -586,6 +586,51 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       expect(to.filter((s) => s === "routed")).toHaveLength(1)
     })
 
+    it("renews the lease before every further step and stops when it was lost", async () => {
+      facts.set("order_k2", fact("order_k2"))
+      await service.ensure({
+        order_id: "order_k2",
+        store_id: STORE,
+        actor: { type: "system", id: "t" },
+      })
+      const renewals: number[] = []
+      const logs: unknown[][] = []
+      let calls = 0
+      const slow = build({
+        log: (...a) => logs.push(a),
+        store: new Proxy(service, {
+          get(target, prop) {
+            const v = (target as any)[prop]
+            if (prop === "acquire")
+              return async (i: any) => {
+                calls++
+                // A second worker takes the order before the third step.
+                if (calls === 3)
+                  await sql(
+                    `update order_ops set lease_owner = 'other', lease_until = now() + interval '1 minute' where order_id = 'order_k2'`
+                  )
+                const r = await v.call(target, i)
+                if (calls > 1) renewals.push(r ? 1 : 0)
+                return r
+              }
+            return typeof v === "function" ? v.bind(target) : v
+          },
+        }) as OrderOpsModuleService,
+      })
+      expect(await advanceOrder(slow, { order_id: "order_k2" })).toEqual({
+        status: "busy",
+        reason: "lease_lost",
+      })
+      // One successful renewal (step 2), then the real acquire refuses.
+      expect(renewals).toEqual([1, 0])
+      expect(logs.map((l) => l[1])).toContain("lease.lost")
+      // The other worker's lease is untouched.
+      const [row] = await sql(
+        `select lease_owner from order_ops where order_id = 'order_k2'`
+      )
+      expect(row.lease_owner).toBe("other")
+    })
+
     it("counts an unexpected step failure, backs off and keeps the order", async () => {
       facts.set("order_f1", fact("order_f1"))
       const broken = build({

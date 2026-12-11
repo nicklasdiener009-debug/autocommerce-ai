@@ -349,6 +349,14 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
           "invalid_request"
         )
         expect((await failure(t({ store_id: "sc_b" }))).code).toBe("not_found")
+        // An invalid later step of a path writes nothing at all.
+        expect(
+          (await failure(t({ path: ["payment_pending", "routed"] }))).code
+        ).toBe("invalid_transition")
+        expect(
+          (await service.history("order_t1", "sc_a")).transitions
+        ).toHaveLength(1)
+        expect((await service.get("order_t1", "sc_a")).status).toBe("received")
         const row = await t({
           path: ["payment_pending", "payment_verified", "eligibility_pending"],
           evidence_ref: "pay_1",
