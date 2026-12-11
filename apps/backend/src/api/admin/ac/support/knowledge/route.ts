@@ -38,14 +38,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   const { all_stores, ...rest } = body
   try {
-    res
-      .status(201)
-      .json({
-        item: await support(req).createKnowledgeDraft({
-          ...rest,
-          store_id: all_stores ? null : store,
-        }),
-      })
+    res.status(201).json({
+      item: await support(req).createKnowledgeDraft({
+        ...rest,
+        store_id: all_stores ? null : store,
+      }),
+    })
   } catch (e) {
     sendError(res, e)
   }
