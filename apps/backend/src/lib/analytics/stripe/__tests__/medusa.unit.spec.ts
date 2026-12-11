@@ -43,6 +43,7 @@ describe("stripeFromEnv", () => {
     const port = stripeFromEnv({ STRIPE_TEST_SECRET_KEY: "sk_test_abc" })
     expect(Object.keys(port!).sort()).toEqual([
       "listRefunds",
+      "listRefundsSince",
       "retrieveCheckoutSession",
       "retrievePaymentIntent",
     ])
@@ -96,6 +97,52 @@ describe("containerOrderSource", () => {
     expect(graph.mock.calls[2][0].filters).toEqual({ sales_channel_id: "sc_1" })
     for (const f of ORDER_FIELDS)
       expect(f).not.toMatch(/email|address|customer|name|phone/)
+  })
+})
+
+describe("containerOrderSource.orderForPaymentSession", () => {
+  it("follows payment session, payment collection link and order", async () => {
+    const graph = jest
+      .fn()
+      .mockResolvedValueOnce({ data: [{ payment_collection_id: "pay_col_1" }] })
+      .mockResolvedValueOnce({ data: [{ order_id: "order_1" }] })
+      .mockResolvedValueOnce({ data: [{ id: "order_1" }] })
+    const { c } = container({ graph })
+    expect(
+      await containerOrderSource(c).orderForPaymentSession("payses_1")
+    ).toEqual({ id: "order_1" })
+    expect(graph.mock.calls.map((x) => x[0])).toEqual([
+      {
+        entity: "payment_session",
+        fields: ["payment_collection_id"],
+        filters: { id: "payses_1" },
+      },
+      {
+        entity: "order_payment_collection",
+        fields: ["order_id"],
+        filters: { payment_collection_id: "pay_col_1" },
+      },
+      { entity: "order", fields: ORDER_FIELDS, filters: { id: "order_1" } },
+    ])
+  })
+
+  it.each([
+    [[{ data: [] }]],
+    [[{ data: [{ payment_collection_id: "p" }] }, { data: [] }]],
+    [
+      [
+        { data: [{ payment_collection_id: "p" }] },
+        { data: [{ order_id: "o" }] },
+        { data: [] },
+      ],
+    ],
+  ])("is null when a step finds nothing (%#)", async (answers) => {
+    const graph = jest.fn()
+    for (const a of answers) graph.mockResolvedValueOnce(a)
+    const { c } = container({ graph })
+    expect(
+      await containerOrderSource(c).orderForPaymentSession("payses_1")
+    ).toBeNull()
   })
 })
 

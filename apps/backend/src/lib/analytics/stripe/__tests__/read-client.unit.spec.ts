@@ -41,6 +41,10 @@ describe("stripeReader", () => {
       "re_2",
     ])
     expect(await port.retrieveCheckoutSession("cs_1")).toEqual({ id: "cs_1" })
+    pages.push({ data: [], has_more: false })
+    expect(
+      await port.listRefundsSince(new Date("2026-12-01T00:00:01.900Z"))
+    ).toEqual([])
     expect(calls).toEqual([
       ["pi", "pi_1", { expand: ["latest_charge.balance_transaction"] }],
       ["re", { payment_intent: "pi_1", limit: REFUND_PAGE }],
@@ -53,6 +57,7 @@ describe("stripeReader", () => {
         { payment_intent: "pi_1", limit: REFUND_PAGE, starting_after: "re_2" },
       ],
       ["cs", "cs_1"],
+      ["re", { created: { gte: 1796083201 }, limit: REFUND_PAGE }],
     ])
   })
 })

@@ -22,6 +22,8 @@ export type ChargeView = {
 /** A PaymentIntent with `latest_charge.balance_transaction` expanded. */
 export type PaymentIntentView = {
   livemode: boolean
+  /** Our provider sets `session_id` (the Medusa payment session ID). */
+  metadata?: Record<string, string> | null
   currency: string
   status: string
   latest_charge: string | ChargeView | null
@@ -29,6 +31,7 @@ export type PaymentIntentView = {
 
 /** The fields of a Stripe refund the sync reads. */
 export type RefundView = {
+  payment_intent?: string | { id: string } | null
   amount: number
   currency: string
   status: string | null
@@ -45,6 +48,8 @@ export interface StripeReadPort {
   retrievePaymentIntent(id: string): Promise<PaymentIntentView>
   /** Every refund of the PaymentIntent, all pages. */
   listRefunds(payment_intent: string): Promise<RefundView[]>
+  /** Every refund of the account created at or after `created_gte`, all pages. */
+  listRefundsSince(created_gte: Date): Promise<RefundView[]>
   retrieveCheckoutSession(id: string): Promise<CheckoutSessionView>
 }
 
@@ -78,6 +83,8 @@ export interface OrderSource {
   storeIds(): Promise<string[]>
   /** Orders of the store created at or after `created_from` (all when null). */
   orders(store_id: string, created_from: Date | null): Promise<RawOrder[]>
+  /** The order paid through this Medusa payment session, or null. */
+  orderForPaymentSession(session_id: string): Promise<RawOrder | null>
 }
 
 /** A stored entry, as far as the sync compares it. */

@@ -31,6 +31,7 @@ export const SKIP_CODES = [
   "tax_rate_missing",
   "refund_pending",
   "refund_needs_split",
+  "refund_scan_failed",
   "stripe_error",
   "storage_error",
   "unknown",
@@ -39,6 +40,7 @@ export type SkipCode = (typeof SKIP_CODES)[number]
 
 const BP = 10000n
 const PI_ID = /^pi_[A-Za-z0-9]+$/
+const SESSION_ID = /^payses_[0-9A-Z]{26}$/
 const CS_ID = /^cs_(test_)?[A-Za-z0-9]+$/
 /** Refund statuses that may still turn into money paid back. */
 const OPEN_REFUND = new Set(["pending", "requires_action"])
@@ -77,6 +79,19 @@ export function paymentRef(
   const cs = data?.checkout_session_id
   if (typeof cs === "string" && CS_ID.test(cs)) return { checkout_session: cs }
   return null
+}
+
+/** The PaymentIntent ID a refund belongs to, or null. */
+export function refundPaymentIntent(r: RefundView): string | null {
+  const pi = r.payment_intent
+  const id = typeof pi === "string" ? pi : pi?.id
+  return typeof id === "string" && PI_ID.test(id) ? id : null
+}
+
+/** The Medusa payment session ID our provider put on the PaymentIntent. */
+export function paymentSessionOf(pi: PaymentIntentView): string | null {
+  const id = pi.metadata?.session_id
+  return typeof id === "string" && SESSION_ID.test(id) ? id : null
 }
 
 export type PaymentFacts =

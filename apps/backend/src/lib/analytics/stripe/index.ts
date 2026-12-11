@@ -15,7 +15,8 @@ export {
 } from "./map"
 export { stripeReader, type StripeReadClient } from "./read-client"
 export {
-  REFUND_LOOKBACK_DAYS,
+  CAPTURE_LAG_DAYS,
+  REFUND_SCAN_OVERLAP_DAYS,
   syncStripeMeasurement,
   type SyncDeps,
   type SyncResult,

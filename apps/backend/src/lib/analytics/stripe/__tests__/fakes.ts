@@ -15,6 +15,18 @@ import { stripeReader } from "../read-client"
 export const STORE = "sc_store1"
 export const NOW = new Date("2026-12-11T10:00:00.000Z")
 
+/** The Medusa payment session ID of a fixture order's payment. */
+export const sessionOf = (orderId: string) =>
+  "payses_" +
+  orderId
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "")
+    .padEnd(26, "0")
+    .slice(0, 26)
+
+export const piOf = (orderId: string) =>
+  `pi_${orderId.replace(/[^A-Za-z0-9]/g, "")}`
+
 export type Line = { id: string; total: string; vat?: number | null }
 
 export const order = (
@@ -38,8 +50,8 @@ export const order = (
           provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
           captured_at: over.captured_at ?? "2026-12-01T12:00:00.000Z",
           data: {
-            payment_intent_id:
-              over.pi ?? `pi_${id.replace(/[^A-Za-z0-9]/g, "")}`,
+            payment_intent_id: over.pi ?? piOf(id),
+            session_id: sessionOf(id),
           },
         },
       ],
@@ -63,31 +75,57 @@ export const intent = (
   ...over,
 })
 
+/** A refund; `created` (unix seconds) is only used by the fake list filter. */
+export type FakeRefund = RefundView & { created?: number }
+
 export const refund = (
   amount: number,
-  over: Partial<RefundView> = {}
-): RefundView => ({ amount, currency: "eur", status: "succeeded", ...over })
+  over: Partial<FakeRefund> = {}
+): FakeRefund => ({ amount, currency: "eur", status: "succeeded", ...over })
+
+/** Paths a read-only sync may touch on the `stripe` client. */
+export const ALLOWED_STRIPE_PATHS = new Set([
+  "paymentIntents",
+  "paymentIntents.retrieve",
+  "refunds",
+  "refunds.list",
+  "checkout",
+  "checkout.sessions",
+  "checkout.sessions.retrieve",
+])
 
 /**
- * A fake of the `stripe` client. Every property access below the root is
- * recorded, so a test can prove that only `retrieve` and `list` were called.
- * Unknown methods (create, update, capture, cancel, ...) exist and record a
- * call too, so a write would be caught rather than crash.
+ * A strict fake of the `stripe` client. Every property access is checked:
+ * anything other than `paymentIntents.retrieve`, `refunds.list` and
+ * `checkout.sessions.retrieve` (and the objects on the way) is recorded in
+ * `forbidden` and throws, so no write call can ever succeed.
  */
 export function fakeStripeClient(data: {
   intents?: Record<string, PaymentIntentView | Error>
-  refunds?: Record<string, RefundView[] | Error>
+  refunds?: Record<string, FakeRefund[] | Error>
+  /** Refunds the account-wide list returns, or an error. */
+  account?: FakeRefund[] | Error
   sessions?: Record<string, { livemode: boolean; payment_intent: unknown }>
 }) {
-  const calls: string[] = []
+  const calls: { name: string; args: unknown[] }[] = []
+  const forbidden: string[] = []
   const handlers: Record<string, (...a: any[]) => Promise<unknown>> = {
     "paymentIntents.retrieve": async (id: string) => {
       const v = data.intents?.[id]
       if (!v || v instanceof Error) throw v ?? new Error("no such intent")
       return v
     },
-    "refunds.list": async (p: { payment_intent: string }) => {
-      const v = data.refunds?.[p.payment_intent] ?? []
+    "refunds.list": async (p: {
+      payment_intent?: string
+      created?: { gte: number }
+    }) => {
+      let v: FakeRefund[] | Error
+      if (p.payment_intent) v = data.refunds?.[p.payment_intent] ?? []
+      else {
+        v = data.account ?? []
+        if (!(v instanceof Error))
+          v = v.filter((r) => (r.created ?? 0) >= (p.created?.gte ?? 0))
+      }
       if (v instanceof Error) throw v
       return {
         data: v.map((r, i) => ({ id: `re_${i}`, ...r })),
@@ -102,20 +140,36 @@ export function fakeStripeClient(data: {
   }
   const node = (path: string[]): any =>
     new Proxy(function () {}, {
-      get: (_t, key) => node([...path, String(key)]),
+      get: (_t, key) => {
+        const next = [...path, String(key)].join(".")
+        if (!ALLOWED_STRIPE_PATHS.has(next)) {
+          forbidden.push(next)
+          throw new Error(`forbidden Stripe access: ${next}`)
+        }
+        return node([...path, String(key)])
+      },
       apply: (_t, _this, args) => {
         const name = path.join(".")
-        calls.push(name)
+        calls.push({ name, args })
         const h = handlers[name]
-        return h ? h(...args) : Promise.resolve({})
+        if (!h) {
+          forbidden.push(`${name}()`)
+          throw new Error(`forbidden Stripe call: ${name}`)
+        }
+        return h(...args)
       },
     })
-  return { client: node([]), calls }
+  return { client: node([]), calls, forbidden }
 }
 
 export function fakeStripe(data: Parameters<typeof fakeStripeClient>[0]) {
   const f = fakeStripeClient(data)
-  return { port: stripeReader(f.client), calls: f.calls }
+  return {
+    port: stripeReader(f.client),
+    calls: f.calls,
+    names: () => f.calls.map((c) => c.name),
+    forbidden: f.forbidden,
+  }
 }
 
 /** In-memory `measurement_entry` rows with strictly rising `entered_at`. */
@@ -176,6 +230,15 @@ export function fakeOrders(
     async orders(store_id, from) {
       froms.push(from)
       return orders.filter((o) => o.sales_channel_id === store_id)
+    },
+    async orderForPaymentSession(session_id) {
+      return (
+        orders.find((o) =>
+          (o.payment_collections ?? []).some((pc) =>
+            (pc.payments ?? []).some((p) => p.data?.session_id === session_id)
+          )
+        ) ?? null
+      )
     },
   }
 }

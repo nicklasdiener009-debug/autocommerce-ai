@@ -86,6 +86,28 @@ export function containerOrderSource(container: MedusaContainer): OrderSource {
         if (data.length < ORDER_PAGE) return out
       }
     },
+    async orderForPaymentSession(session_id) {
+      const { data: sessions } = await query().graph({
+        entity: "payment_session",
+        fields: ["payment_collection_id"],
+        filters: { id: session_id },
+      })
+      const collection = sessions[0]?.payment_collection_id
+      if (!collection) return null
+      const { data: links } = await query().graph({
+        entity: "order_payment_collection",
+        fields: ["order_id"],
+        filters: { payment_collection_id: collection },
+      })
+      const order_id = links[0]?.order_id
+      if (!order_id) return null
+      const { data: orders } = await query().graph({
+        entity: "order",
+        fields: ORDER_FIELDS,
+        filters: { id: order_id },
+      })
+      return orders[0] ?? null
+    },
   }
 }
 

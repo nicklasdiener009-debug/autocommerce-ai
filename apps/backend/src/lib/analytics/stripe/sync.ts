@@ -8,7 +8,9 @@ import {
   newestValue,
   paymentFacts,
   paymentRef,
+  paymentSessionOf,
   planOrder,
+  refundPaymentIntent,
   type SkipCode,
 } from "./map"
 import type {
@@ -25,17 +27,31 @@ import type {
  * our captured payments from Stripe, read-only and in TEST mode, and appends
  * `measurement_entry` rows. Idempotent: a value equal to the newest entry is
  * not written again; a changed value is a new row (append-only correction).
- * Fails closed: an order that cannot be read writes nothing and holds
- * `refunds_checked_until` before its capture day. Logs carry codes and
- * counts only, never IDs or amounts.
+ *
+ * Per store with "refunds checked until" date D:
+ * - **New orders** (captured after D, or every order when there is no D):
+ *   fee and refunds are read per PaymentIntent.
+ * - **Older orders** (captured on or before D): their refunds are found by an
+ *   account-wide `refunds.list` of refunds created since the earliest D of
+ *   all stores minus `REFUND_SCAN_OVERLAP_DAYS`. D is written only after a
+ *   sync, so it is never later than the last successful sync: the scan
+ *   always covers every refund created since then. Refunds that do not map
+ *   to one of our captured orders are ignored.
+ *
+ * Fails closed: an order that cannot be read writes nothing and holds D
+ * before its capture day; a failed refund scan holds D of every store that
+ * has one. Logs carry codes and counts only, never IDs or amounts.
  */
 
+/** The account-wide refund scan starts this many days before the earliest D. */
+export const REFUND_SCAN_OVERLAP_DAYS = 2
+
 /**
- * GUESS: refunds on orders captured this many days before the store's
- * current `refunds_checked_until` are still looked for. Older orders are
- * not read again.
+ * GUESS: an order is created at most this long before its payment is
+ * captured. New orders are read from D minus this, then filtered by capture
+ * day.
  */
-export const REFUND_LOOKBACK_DAYS = 180
+export const CAPTURE_LAG_DAYS = 7
 
 export type SyncDeps = {
   /** null when no Stripe key is configured. */
@@ -83,26 +99,60 @@ async function paymentIntentIdOf(
   return id
 }
 
-/** Fee and refunded sum over the order's captured payments. */
+/** Fee and refunded sum over the order's distinct PaymentIntents. */
 async function orderFacts(stripe: StripeReadPort, payments: RawPayment[]) {
   let fee = 0n
   let refunded = 0n
-  for (const p of payments) {
-    let facts
-    try {
-      const id = await paymentIntentIdOf(stripe, p)
-      facts = paymentFacts(
+  try {
+    const ids = new Set<string>()
+    for (const p of payments) ids.add(await paymentIntentIdOf(stripe, p))
+    for (const id of ids) {
+      const facts = paymentFacts(
         await stripe.retrievePaymentIntent(id),
         await stripe.listRefunds(id)
       )
-    } catch (e) {
-      throw new SkipError(codeOf(e, "stripe_error"))
+      if (!facts.ok) throw new SkipError(facts.code)
+      fee += facts.fee
+      refunded += facts.refunded
     }
-    if (!facts.ok) throw new SkipError(facts.code)
-    fee += facts.fee
-    refunded += facts.refunded
+  } catch (e) {
+    throw new SkipError(codeOf(e, "stripe_error"))
   }
   return { fee, refunded }
+}
+
+/**
+ * Captured orders behind refunds created since `since`, by store. Only
+ * orders captured on or before their store's D are kept: newer ones are read
+ * as new orders anyway. Throws when Stripe or Medusa cannot be read.
+ */
+async function scanRefunds(
+  deps: SyncDeps & { stripe: StripeReadPort },
+  since: Date,
+  dates: Map<string, string | null>
+): Promise<Map<string, RawOrder[]>> {
+  const out = new Map<string, RawOrder[]>()
+  const intents = new Set<string>()
+  for (const r of await deps.stripe.listRefundsSince(since)) {
+    const pi = refundPaymentIntent(r)
+    if (pi) intents.add(pi)
+  }
+  const seen = new Set<string>()
+  for (const pi of intents) {
+    const session = paymentSessionOf(
+      await deps.stripe.retrievePaymentIntent(pi)
+    )
+    if (!session) continue
+    const order = await deps.orders.orderForPaymentSession(session)
+    if (!order || seen.has(order.id)) continue
+    const store = order.sales_channel_id ?? ""
+    const d = dates.get(store)
+    const day = captureDay(capturedPayments(order))
+    if (!d || day === null || day > d) continue
+    seen.add(order.id)
+    out.set(store, [...(out.get(store) ?? []), order])
+  }
+  return out
 }
 
 type StoreTally = { orders: number; written: number; skipped: number }
@@ -110,33 +160,42 @@ type StoreTally = { orders: number; written: number; skipped: number }
 async function syncStore(
   deps: SyncDeps & { stripe: StripeReadPort },
   store_id: string,
+  current: string | null,
+  older: RawOrder[] | null,
   now: Date
 ): Promise<StoreTally> {
   const { stripe, entries, logger } = deps
   const tally: StoreTally = { orders: 0, written: 0, skipped: 0 }
-  const current = await entries.refundsCheckedUntil(store_id)
   const from = current
     ? new Date(
-        Date.parse(`${current}T00:00:00Z`) - (REFUND_LOOKBACK_DAYS + 1) * DAY_MS
+        Date.parse(`${current}T00:00:00Z`) - (CAPTURE_LAG_DAYS + 1) * DAY_MS
       )
     : null
-  const orders = (await deps.orders.orders(store_id, from)).filter(
-    (o: RawOrder) => o?.sales_channel_id === store_id
-  )
+  const fresh = (await deps.orders.orders(store_id, from)).filter((o) => {
+    if (o?.sales_channel_id !== store_id) return false
+    const payments = capturedPayments(o)
+    if (payments.length === 0) return false
+    const day = captureDay(payments)
+    return current === null || day === null || day > current
+  })
 
   const blocked: string[] = []
+  const reasons: Partial<Record<SkipCode, number>> = {}
   let hold = false
   const skip = (code: SkipCode, day: string | null) => {
     tally.skipped += 1
+    reasons[code] = (reasons[code] ?? 0) + 1
     if (day === null) hold = true
     else blocked.push(day)
-    logger.warn(formatLog(SCOPE, "order.skipped", { code }))
   }
 
-  for (const order of orders) {
-    const payments = capturedPayments(order)
-    if (payments.length === 0) continue
+  const work = [
+    ...fresh.map((order) => ({ order, fees: true })),
+    ...(older ?? []).map((order) => ({ order, fees: false })),
+  ]
+  for (const { order, fees } of work) {
     tally.orders += 1
+    const payments = capturedPayments(order)
     const day = captureDay(payments)
     if (day === null) {
       skip("not_captured", null)
@@ -161,6 +220,7 @@ async function syncStore(
     const { plan } = planned
     try {
       for (const draft of plan.drafts) {
+        if (!fees && draft.kind !== "refund_minor") continue
         const rows = await entries.newestForLine(
           draft.kind,
           draft.order_line_id,
@@ -177,12 +237,12 @@ async function syncStore(
     if (plan.blocked) skip(plan.blocked, day)
   }
 
-  if (hold) {
-    logger.warn(
-      formatLog(SCOPE, "checked_until.held", { code: "not_captured" })
-    )
-    return tally
+  // The refund scan failed: older orders were not checked.
+  if (older === null && current !== null) skip("refund_scan_failed", null)
+  if (tally.skipped > 0) {
+    logger.warn(formatLog(SCOPE, "measurement.stripe_blocked", reasons))
   }
+  if (hold) return tally
   if (current === null && tally.orders === 0) return tally
   const until = checkedUntil(amsterdamDay(now), blocked)
   if (until !== current) {
@@ -215,11 +275,39 @@ export async function syncStripeMeasurement(
     skipped: 0,
     stores_failed: 0,
   }
-  const stripe = deps.stripe
-  for (const store_id of await deps.orders.storeIds()) {
+  const full = { ...deps, stripe: deps.stripe }
+  const stores = await deps.orders.storeIds()
+  const dates = new Map<string, string | null>()
+  for (const s of stores)
+    dates.set(s, await deps.entries.refundsCheckedUntil(s))
+
+  const dated = [...dates.values()].filter((d): d is string => d !== null)
+  let older: Map<string, RawOrder[]> | null = new Map()
+  if (dated.length > 0) {
+    const earliest = dated.reduce((a, b) => (b < a ? b : a))
+    const since = new Date(
+      Date.parse(`${earliest}T00:00:00Z`) - REFUND_SCAN_OVERLAP_DAYS * DAY_MS
+    )
+    try {
+      older = await scanRefunds(full, since, dates)
+    } catch {
+      older = null
+      deps.logger.warn(
+        formatLog(SCOPE, "refund_scan.failed", { code: "refund_scan_failed" })
+      )
+    }
+  }
+
+  for (const store_id of stores) {
     counts.stores += 1
     try {
-      const t = await syncStore({ ...deps, stripe }, store_id, now)
+      const t = await syncStore(
+        full,
+        store_id,
+        dates.get(store_id) ?? null,
+        older === null ? null : (older.get(store_id) ?? []),
+        now
+      )
       counts.orders += t.orders
       counts.written += t.written
       counts.skipped += t.skipped
