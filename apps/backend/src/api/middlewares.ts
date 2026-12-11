@@ -33,10 +33,7 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
-import {
-  SUPPORT_PATH,
-  supportAdminRateLimit,
-} from "./admin/ac/support/shared"
+import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
