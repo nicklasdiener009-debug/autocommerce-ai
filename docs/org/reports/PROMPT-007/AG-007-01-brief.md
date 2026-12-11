@@ -1,6 +1,6 @@
 # Agent brief: AG-007-01 (Backend: store prices on product pages and carts)
 
-Status: DRAFT (dispatch only after PR 85 and PR 83 are merged and section 7.2 is frozen in wave 0)
+Status: ready to dispatch (PR 83 and PR 85 merged, section 7.2 frozen in v1.5)
 Owner: CEO
 
 Prompt: PROMPT-007 · Task: wave 1 task A of the [implementation plan](implementation-plan.md) · Model: sonnet (`backend-worker`) · Permission level: C1
@@ -22,12 +22,12 @@ Write, on the current feature branch, the three additions of plan section 5: a m
 3. The existing `checkout.spec.ts` and PR 83's price check stay green.
 
 ## Context (read only these)
-- [implementation-plan.md](implementation-plan.md) sections 4 and 5
+- [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.2 and [implementation-plan.md](implementation-plan.md) section 5
 - [multi-store-pricing-spike.md](multi-store-pricing-spike.md) sections 1 and 3.1
 - `apps/backend/src/api/middlewares.ts`, `apps/backend/src/lib/checkout/current-price.ts`
 
 ## Interfaces / contracts to respect
-- [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.2 as frozen in wave 0; error convention in section 9.
+- [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.2 (v1.5); error convention in section 9.
 
 ## Allowed changes
 Only the deliverables above. The lead adds the matcher entries to `apps/backend/src/api/middlewares.ts`; send the exact entries in your report.

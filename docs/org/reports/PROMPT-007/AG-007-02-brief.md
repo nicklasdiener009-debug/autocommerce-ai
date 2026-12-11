@@ -1,6 +1,6 @@
 # Agent brief: AG-007-02 (Backend: store_launch module and store setup)
 
-Status: DRAFT (dispatch only after PR 85 is merged and section 7.2 is frozen in wave 0)
+Status: ready to dispatch (PR 85 merged, section 7.2 frozen in v1.5)
 Owner: CEO
 
 Prompt: PROMPT-007 · Task: wave 1 task B of the [implementation plan](implementation-plan.md) · Model: sonnet (`backend-worker`); the lead reads the migration personally · Permission level: C1
@@ -27,7 +27,7 @@ No routes in this task; wave 3 adds them.
 3. Down migration drops only this module's tables.
 
 ## Context (read only these)
-- [implementation-plan.md](implementation-plan.md) sections 4 and 5
+- [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.2 and [implementation-plan.md](implementation-plan.md) section 5
 - [multi-store-pricing-spike.md](multi-store-pricing-spike.md) sections 3 and 4.1
 - `apps/backend/src/modules/lifecycle/` (style of an existing module), `apps/backend/src/scripts/seed-demo.ts` (how the demo channel, key and stock location are made)
 

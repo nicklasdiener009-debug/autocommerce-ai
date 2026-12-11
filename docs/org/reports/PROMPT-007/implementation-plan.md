@@ -1,9 +1,9 @@
 # PROMPT-007 several stores and launch: implementation plan
 
-Status: DRAFT, owner questions answered (owner, 2026-12-11: all seven recommendations accepted); waiting for plan approval. Implementation starts only after PROMPT-006 (PR 85) is merged.
+Status: approved (owner, 2026-12-11: "do what you think is best", answers P7-01..07 as D-032); wave 0 done, wave 1 ready to dispatch.
 Owner: CEO (lead session)
 
-This plan covers lifecycle states 6 and 7 for several stores: store setup, a price per store, the launch package, approval, publication, unpublishing and rollback. The design comes from the [pricing spike](multi-store-pricing-spike.md), which this plan does not repeat. The contract is [product-lifecycle.md](../../../architecture/product-lifecycle.md): section 7.2 is still a draft, and wave 0 replaces it with section 4 of this plan. Where the two differ after the freeze, the contract wins.
+This plan covers lifecycle states 6 and 7 for several stores: store setup, a price per store, the launch package, approval, publication, unpublishing and rollback. The design comes from the [pricing spike](multi-store-pricing-spike.md), which this plan does not repeat. The contract is [product-lifecycle.md](../../../architecture/product-lifecycle.md): section 7.2 is still a draft, and wave 0 froze it (v1.5). Where the two differ, the contract wins.
 
 **Source limit.** The original PROMPT-007 text is not in the repository. This plan uses the contract (sections 2, 4, 5.1, 7.1, 7.2, 9), the spike, the [handoff](../PROMPT-006/HANDOFF.md) and the owner's answers below. If the owner still has the original text, compare it in wave 0.
 
@@ -13,7 +13,7 @@ An admin can create a store (a sales channel with its own publishable key, price
 Not in scope: real deployment (no server, D-024), live Stripe, campaigns and measurement (PROMPT-008), discounts and promotions, and a separate seller or Stripe account per store.
 
 ## 2. Owner decisions (all recommendations accepted, 2026-12-11)
-D-number assigned when this plan is merged, because other threads add decisions at the same time.
+Recorded as D-032.
 
 | ID | Question | Decision | Consequence for the build |
 |---|---|---|---|
@@ -30,18 +30,8 @@ D-number assigned when this plan is merged, because other threads add decisions 
 - **Still open from the spike:** case 4 (a second process writes the first store price), case 5 (the amount sent to Stripe and the order total per store), the second half of case 8 (publication refuses) and the VAT basis of price-list prices, which case 1 checks only through the displayed amount.
 - **PR 83 (checkout price guard, reviewed, not merged)** already makes checkout start compare every line price with the price Medusa calculates now, with `sales_channel_id` in the context (`src/lib/checkout/current-price.ts`). That closes the spike's "outdated price" gap and the "cheap store" gap at payment time. PROMPT-007 builds on it and does not write a second comparison.
 
-## 4. Section 7.2 to freeze in wave 0
-- **Stores.** One Medusa store, one sales channel per storefront. `store_profile {id, sales_channel_id (unique), publishable_key_id, price_list_id, market: nl|de, currency: eur, locales, storefront_url, publication_enabled (default false), restart_required (default true), created_at}`. Each publishable key has exactly one sales channel; a store with a second channel on its key is refused at setup and at every publication.
-- **Store prices.** One active price list per store, type `override`, with exactly one list rule `sales_channel_id = [the store's channel]`. A price row may add a `region_id` rule when NL and DE prices differ; no quantity tiers and no other rules. The list is created active with its rule when the store is created, never without the rule. Prices are written only through the store-launch service (`batchPriceListPricesWorkflow`), not the Medusa admin screens. After a store's first price is written, the API server and worker restart before that store publishes (`store_profile.restart_required` stays true until both have restarted).
-- **Price change on a published product** needs a new approval (`price` subject, store-bound, one-shot) before it is written; the old price stays until then.
-- **Validation per store** (extends 7.1, which today blocks any price list). A run has a `store_id`. Its price inputs are the prices Medusa calculates with that store's sales channel and each market's region. The store's own list, shaped as above, no longer blocks; any other live list, tier or rule still does. `price_hash` covers store, market, variant, amount, currency and VAT basis, so a change in store B does not expire store A. Eligibility is per link **and** store: the latest finished run for that pair. The margin rule applies to each store price.
-- **Launch package** (state 6), per link and store, append-only: `{id, link_id, product_id, store_id, validation_run_id, prices (per variant and market, with margin), catalogue_hash, readiness, evidence_hash, created_by, created_at}`. `readiness` re-checks what 7.1 leaves to PROMPT-007: stock and cost fresh, a shipping option per market, no open duplicate match, the store switch, a store price for every variant and market. A package with a failed readiness check cannot be submitted.
-- **Approval.** `launch` approval per package (state 5 → 6), `publication` approval per product and store, both bound to `store_id` and the package's `evidence_hash`, one-shot, 30 days at most (5.1).
-- **Publication** follows spike section 4.3: one transaction re-checks the approval and hash, consumes it and writes `publication_event` as `pending` with the before and intended states; then the Medusa steps in order (store prices, sales channel link, product status last); then the read-back marks it `applied`. Failures undo the steps and mark it `failed`; a job finishes or undoes `pending` events under a lock per product, re-checking validation and the switch. Links to stores without their own applied publication are removed first (the import links every draft to its configured channel). `updateProductsWorkflow` is never called with `sales_channels`.
-- **Unpublish** (P7-04) removes only that store's link, records the event, and sets `product.status` to `draft` only when no store still publishes the product. **Rollback** is a new event that restores that store's link and prices from the stored before state and recalculates the product status; it never touches other stores, stock or the base price.
-- **Lifecycle state** stays per link: state 7 means "published in at least one store". The first store's publication moves 6 → 7, the last store's unpublish moves 7 → 6, and `publication_event` holds the state per store. `checkTransition` stays unchanged.
-- **Checkout.** Cart update refuses any `sales_channel_id` in the body (400 `sales_channel_not_allowed`). The Stripe return URL comes from the cart's store profile on the server, never from the request.
-- **Monitoring** (`src/lib/monitoring/`) reports, for each published product and store: expired validation, missing store price, stale stock or cost, and unpublish candidates. It never unpublishes; an admin decides.
+## 4. Contract
+Frozen in wave 0 as [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.2 (v1.5, D-032): stores, store prices, validation per store, launch package, approvals, publication with recovery, unpublish, rollback, lifecycle state, monitoring and routes. That section is the only source; this plan does not repeat it.
 
 ## 5. Design notes
 - **Module `store_launch`** (`src/modules/store-launch/`): `store_profile`, `launch_package`, `publication_event`. Pure rules in `src/lib/launch/` (readiness, evidence hash, before and after states, rollback plan); no database or network.
@@ -91,3 +81,4 @@ One PR per wave. HTTP integration tests share a fixed port, so only one worktree
 ## Change log
 - 2026-12-11 CEO (lead session, thread 3): first draft from the spike, PR 84's CI result, PR 83 and the owner's answers to P7-01..07.
 - 2026-12-11 CEO (lead session, thread 3): cart guard answers 400 like PR 84; wave 1 briefs AG-007-01..03 added.
+- 2026-12-11 CEO (lead session, thread 3): wave 0 after PR 85 merged: contract section 7.2 frozen (v1.5), D-032 recorded, section 4 replaced by a link, shared launch types and fixtures added.

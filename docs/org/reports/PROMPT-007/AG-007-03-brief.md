@@ -1,6 +1,6 @@
 # Agent brief: AG-007-03 (Backend: pure launch rules)
 
-Status: DRAFT (dispatch only after PR 85 is merged and section 7.2 is frozen in wave 0)
+Status: ready to dispatch (PR 85 merged, section 7.2 frozen in v1.5)
 Owner: CEO
 
 Prompt: PROMPT-007 · Task: wave 1 task C of the [implementation plan](implementation-plan.md) · Model: sonnet (`backend-worker`) · Permission level: C1
@@ -24,7 +24,7 @@ In `src/lib/launch/`, against the shared types the lead writes in wave 0 (`types
 3. No import of a module, the database, the network or `src/lib/ai/`.
 
 ## Context (read only these)
-- [implementation-plan.md](implementation-plan.md) section 4
+- [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 7.2
 - [multi-store-pricing-spike.md](multi-store-pricing-spike.md) sections 4.1 and 4.2
 - `apps/backend/src/lib/validation/run/hash.ts` (existing hash style)
 
