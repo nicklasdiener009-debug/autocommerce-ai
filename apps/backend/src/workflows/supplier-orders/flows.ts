@@ -3,6 +3,7 @@ import {
   type RoutingInput,
   type RoutingResult,
 } from "../../lib/order-ops/routing"
+import { assertSupplierSubmissionAllowed } from "../post-purchase/flows"
 import {
   resolveGovernance,
   type Authorization,
@@ -275,6 +276,12 @@ export async function submitSupplierOrder(
   )
   const facts = await factsFor(container, order.order_id, input.store_id)
   requireVerifiedPayment(facts)
+  // Cancelled order or refund in progress: never buy from the supplier
+  // (AG-009-03 gate, 409 supplier_submission_blocked).
+  await assertSupplierSubmissionAllowed(container, {
+    order_id: order.order_id,
+    store_id: input.store_id,
+  })
   const connector = resolveConnectors(container).byId(order.connector_id)
   if (!connector || connector.kind !== order.connector_kind) {
     throw new SupplierOrderFlowError(

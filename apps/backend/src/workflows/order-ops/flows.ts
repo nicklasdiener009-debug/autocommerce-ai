@@ -191,9 +191,40 @@ async function stepEligibility(
   deps: OrderOpsDeps,
   row: OrderOpsRow
 ): Promise<StepResult> {
-  if (row.status === "payment_verified")
-    // Risk screening (contract 4.8) is not part of this package: no rules, no review.
-    return move(["eligibility_pending"], "risk_screening_not_configured")
+  if (row.status === "payment_verified") {
+    if (!deps.risk)
+      return move(["eligibility_pending"], "risk_screening_not_configured")
+    // Risk screening (contract 4.8): `risk_review` stops the order for an admin
+    // (the screening already opened the risk_review exception); a screening
+    // error waits and retries, it never lets an unscreened order through.
+    try {
+      const a = await deps.risk.screen({
+        order_id: row.order_id,
+        store_id: row.store_id,
+        actor: SYSTEM,
+      })
+      return a.decision === "risk_review"
+        ? move(["risk_review"], "risk_review")
+        : move(["eligibility_pending"], "risk_screened")
+    } catch (e) {
+      const code = codeOf(e)
+      const w = bounded(
+        row,
+        `risk_screening_failed${code ? `:${code}` : ""}`,
+        LIMITS.step_failure
+      )
+      if (w.next_in_ms === null)
+        await exception(
+          deps,
+          row,
+          "risk_review",
+          "risk_screening_failed",
+          "medium",
+          "review_order_risk"
+        )
+      return w
+    }
+  }
   const facts = await deps.facts.read(row.order_id)
   if (!facts) return bounded(row, "order_not_found", LIMITS.step_failure)
   if (facts.lines.length === 0) {

@@ -849,3 +849,42 @@ export async function assertSupplierSubmissionAllowed(
       { reasons }
     )
 }
+
+// ----- reconcile sweep ------------------------------------------------------------------
+
+/** The sweep runs only when `POST_PURCHASE_SCHEDULE=on` (default off). */
+export const postPurchaseScheduleOn = (
+  env: Record<string, string | undefined> = process.env
+) => env.POST_PURCHASE_SCHEDULE === "on"
+
+/**
+ * Reconciles refunds that need it (submitted, or final with a lost confirm or
+ * ledger entry). Bounded, one refund failing never stops the others, and it
+ * never re-sends a refund (reconcileRefund only looks up).
+ */
+export async function reconcileRefundsSweep(
+  container: Resolver,
+  limit = 25,
+  env: Record<string, string | undefined> = process.env
+) {
+  if (!postPurchaseScheduleOn(env))
+    return { ran: false as const, checked: 0, failed: 0 }
+  const rows = await postPurchase(container).listRefundsToReconcile(limit)
+  let failed = 0
+  for (const r of rows) {
+    try {
+      await reconcileRefund(container, {
+        refund_request_id: r.id,
+        store_id: r.store_id,
+        actor: { type: "system", id: "job_refund_reconcile" },
+      })
+    } catch (e) {
+      failed++
+      warn(container, "refund_reconcile_sweep.failed", {
+        refund_request_id: r.id,
+        error: e instanceof Error ? e.name : "unknown",
+      })
+    }
+  }
+  return { ran: true as const, checked: rows.length, failed }
+}

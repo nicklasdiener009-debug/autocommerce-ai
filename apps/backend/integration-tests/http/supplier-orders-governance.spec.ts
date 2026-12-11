@@ -16,6 +16,7 @@ import {
   singleConnectorRegistry,
 } from "../../src/lib/supplier-orders/registry"
 import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
+import { ORDER_PAYMENT_FACTS_KEY } from "../../src/workflows/post-purchase/sources"
 import {
   ORDER_FACTS_KEY,
   ROUTING_OFFERS_KEY,
@@ -132,6 +133,29 @@ suite("supplier order submit with the real governance module", () => {
         container.register(
           ORDER_FACTS_KEY,
           asValue({ read: async (id: string) => orders.get(id) ?? null })
+        )
+        // The AG-009-03 supplier gate reads the order; these orders are synthetic,
+        // so it gets a source that reports them as open orders without refunds.
+        container.register(
+          ORDER_PAYMENT_FACTS_KEY,
+          asValue({
+            read: async (id: string) => {
+              const o = orders.get(id)
+              return o
+                ? {
+                    order_id: id,
+                    store_id: o.store_id,
+                    currency: "eur",
+                    status: "pending",
+                    canceled_at: null,
+                    market: null,
+                    delivered_at: null,
+                    lines: [],
+                    payments: [],
+                  }
+                : null
+            },
+          })
         )
         container.register(
           ROUTING_OFFERS_KEY,
