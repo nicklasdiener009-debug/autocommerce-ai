@@ -33,6 +33,10 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import {
+  SUPPORT_PATH,
+  supportAdminRateLimit,
+} from "./admin/ac/support/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -170,6 +174,13 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/payment-collections/:id/payment-sessions",
       middlewares: [blockStorePaymentCreation],
+    },
+    // Support admin API (commerce-operations.md 5.1-5.4): admin-only, shared
+    // limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPORT_PATH}/*`,
+      middlewares: [supportAdminRateLimit],
     },
   ],
 })

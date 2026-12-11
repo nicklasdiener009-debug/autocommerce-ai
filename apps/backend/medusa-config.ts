@@ -160,5 +160,10 @@ module.exports = defineConfig({
       // (docs/architecture/product-lifecycle.md section 8.1)
       resolve: "./src/modules/commerce-analytics",
     },
+    {
+      // Support cases, messages, case history, versioned knowledge
+      // (docs/architecture/commerce-operations.md sections 5.1-5.3)
+      resolve: "./src/modules/support",
+    },
   ],
 })
