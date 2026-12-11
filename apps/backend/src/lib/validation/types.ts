@@ -35,7 +35,8 @@ export type ValidationStatus = (typeof VALIDATION_STATUSES)[number]
 /** The outcome of one check. `pending` and `expired` belong to runs only. */
 export type CheckStatus = Exclude<ValidationStatus, "pending" | "expired">
 
-export const ATTESTATION_KINDS = ["safety", "legal", "ip"] as const
+/** `claims` answers flagged text terms (stage 4); the others are stage 9. */
+export const ATTESTATION_KINDS = ["safety", "legal", "ip", "claims"] as const
 export type AttestationKind = (typeof ATTESTATION_KINDS)[number]
 export type AttestationDecision = "confirmed" | "rejected"
 

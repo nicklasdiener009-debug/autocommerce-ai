@@ -39,7 +39,7 @@ Every check is mandatory unless marked (W), which can only warn. Missing evidenc
 | 1 | Data | Link not quarantined; quality score present and at least 40; no research disqualifier |
 | 2 | Supplier | Supplier `active`; last 5 finished runs not all failed; every value traces to a run. (W) health `degraded` |
 | 3 | Identity | Every variant maps to one Medusa variant; SKUs valid and unique; a GTIN, when present, has a valid check digit; no open duplicate match. (W) no GTIN |
-| 4 | Image and content | NL and DE title and description present; option values complete and unique per variant; images reachable, allowed format, size within limits; no HTML, contact details or links in text. Flagged claims (health, "certified", "guaranteed") give `requires_owner_approval` |
+| 4 | Image and content | NL and DE title and description present; option values complete and unique per variant; images reachable, allowed format, size within limits; no HTML, contact details or links in text. Flagged claims (health, "certified", "guaranteed") give `requires_owner_approval` until an admin confirms them for the current text |
 | 5 | Market | EUR price for every variant in both NL and DE; product in the category tree |
 | 6 | Commercial | Formula in section 5 meets P6-01 for every variant and market; no pending cost alert |
 | 7 | Inventory | Stock `in_stock` and fresh for at least one variant; Medusa tracks stock for every variant. (W) some variants out of stock |
@@ -60,7 +60,7 @@ Integer minor units only, calculated per variant and market:
 A missing or stale input, a currency other than EUR or an unknown VAT basis gives `blocked` with the input named. Returns, advertising and overhead are listed as "not included" in every result, so the margin is not presented as profit. VAT on a cost that includes VAT depends on the supplier's country, so that case stays `blocked`.
 
 ## 6. Design
-- **Module `product_validation`**: `validation_run` and `validation_result` as drafted in section 7, plus `dependencies` (the values expiry compares) and `input_hash` on the run. Add append-only `validation_attestation {id, link_id, kind: safety|legal|ip, decision, reason_code, content_hash, decided_by, decided_at}`. Runs are append-only; expiry is stored once and never removed.
+- **Module `product_validation`**: `validation_run` and `validation_result` as drafted in section 7, plus `dependencies` (the values expiry compares) and `input_hash` on the run. Add append-only `validation_attestation {id, link_id, kind: safety|legal|ip|claims, decision, reason_code, content_hash, decided_by, decided_at}`. Runs are append-only; expiry is stored once and never removed.
 - **Pure rules in `src/lib/validation/`**: inputs in, results out, no database or network. Image facts are collected before the rules run.
 - **One run per link at a time**, under a lock. Inputs are read again before the 4 → 5 transition; if they changed, the run ends without a transition.
 - **Admin routes only**, under `/admin/ac/validation`: start runs, list and read runs, read eligibility, record an attestation. Attestations follow the approval rule: signed-in user only, API keys get 403.

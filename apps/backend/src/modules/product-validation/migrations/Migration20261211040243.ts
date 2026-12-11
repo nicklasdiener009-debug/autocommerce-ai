@@ -6,7 +6,7 @@ export class Migration20261211040243 extends Migration {
       `alter table if exists "validation_result" drop constraint if exists "validation_result_run_id_check_id_unique";`
     )
     this.addSql(
-      `create table if not exists "validation_attestation" ("id" text not null, "link_id" text not null, "kind" text check ("kind" in ('safety', 'legal', 'ip')) not null, "decision" text check ("decision" in ('confirmed', 'rejected')) not null, "reason_code" text not null, "catalogue_hash" text not null, "decided_by" text not null, "decided_at" timestamptz not null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "validation_attestation_pkey" primary key ("id"));`
+      `create table if not exists "validation_attestation" ("id" text not null, "link_id" text not null, "kind" text check ("kind" in ('safety', 'legal', 'ip', 'claims')) not null, "decision" text check ("decision" in ('confirmed', 'rejected')) not null, "reason_code" text not null, "catalogue_hash" text not null, "decided_by" text not null, "decided_at" timestamptz not null, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "validation_attestation_pkey" primary key ("id"));`
     )
     this.addSql(
       `CREATE INDEX IF NOT EXISTS "IDX_validation_attestation_deleted_at" ON "validation_attestation" ("deleted_at") WHERE deleted_at IS NULL;`

@@ -167,13 +167,33 @@ export const contentClaims: Rule = (i) => {
       missing_rows: missing,
       matches,
     })
-  if (matches.length > 0)
+  if (matches.length > 0) {
+    // An admin decision counts only for the exact content it was made on.
+    const current = i.attestations.filter(
+      (a) => a.kind === "claims" && a.catalogue_hash === i.catalogue_hash
+    )
+    const details = { screen: "keyword", matches }
+    if (current.some((a) => a.decision === "rejected"))
+      return outcome(
+        "failed",
+        "assumed",
+        "An admin rejected the flagged claims.",
+        details
+      )
+    if (current.some((a) => a.decision === "confirmed"))
+      return outcome(
+        "passed_with_warnings",
+        "assumed",
+        "An admin confirmed the flagged claims.",
+        details
+      )
     return outcome(
       "requires_owner_approval",
       "verified",
       "Text contains terms that may be flagged claims; owner review needed.",
-      { screen: "keyword", matches }
+      details
     )
+  }
   return outcome(
     "passed",
     "verified",

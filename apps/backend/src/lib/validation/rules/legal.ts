@@ -1,4 +1,4 @@
-import { ATTESTATION_KINDS, type AttestationKind } from "../types"
+import type { AttestationKind } from "../types"
 import { blocked, outcome, type Rule } from "./helpers"
 
 /**
@@ -47,6 +47,8 @@ function attestation(kind: AttestationKind): Rule {
   }
 }
 
-export const legalChecks = Object.fromEntries(
-  ATTESTATION_KINDS.map((k) => [k, attestation(k)])
-) as Record<AttestationKind, Rule>
+export const legalChecks = {
+  safety: attestation("safety"),
+  legal: attestation("legal"),
+  ip: attestation("ip"),
+}

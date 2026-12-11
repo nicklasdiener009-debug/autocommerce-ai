@@ -49,7 +49,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["safety", "legal", "ip"],
+          "enumItems": ["safety", "legal", "ip", "claims"],
           "mappedType": "enum"
         },
         "decision": {
