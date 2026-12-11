@@ -1,6 +1,6 @@
 # Agent brief: AG-008-03 (Backend: order reads, report builder, admin routes)
 
-Status: DRAFT (dispatch after AG-008-01 and AG-008-02 are verified and merged into the feature branch)
+Status: authoritative (A and B verified and merged into `claude/prompt-008-wave-1`, e25a8d3)
 Owner: CEO
 
 Prompt: PROMPT-008 · Task: wave 1 task C of the [implementation plan](implementation-plan.md) · Model: opus (`backend-worker`; order and payment reads, admin auth) · Permission level: C1
@@ -9,6 +9,7 @@ Prompt: PROMPT-008 · Task: wave 1 task C of the [implementation plan](implement
 This task connects the stored entries (AG-008-01) and the pure rules (AG-008-02) to real Medusa orders. It gives an admin numbers per product for one store, market and period, and lets them store a report that reads the same later.
 
 ## Task
+0. **Fee basis.** `order_total` for `splitOrderFee` is what the customer paid, shipping included (the Stripe charge); line totals are the lines after discounts.
 1. **Order reads** (`src/lib/analytics/read/orders.ts`): with `query.graph`, read orders of one sales channel and region, captured in the period (day boundaries in `Europe/Amsterdam`), with their lines, tax lines, adjustments and payments. Count only orders with a `captured_at` from our Stripe provider, using the same rule as `isCapturedOrder` (`src/modules/notifications/container.ts`). Output `OrderLineInput[]`.
 2. **Costs as of the order date** (`src/lib/analytics/read/costs.ts`): unit cost = the newest `supplier_cost_history` row before capture for the variant's current supplier offer (a cost with VAT or not in EUR gives its reason); shipping and fee = the newest `validation_cost_input` rows before capture (read through `product_validation`'s generated list reader, no change to that module); a `measurement_entry` from `entriesAsOf` overrides the estimate and is `actual`. Output `OrderLineCosts`.
 3. **Refunds**: `RefundState` from `refundsCheckedUntil` and `refundsForLines`.
@@ -30,7 +31,7 @@ This task connects the stored entries (AG-008-01) and the pure rules (AG-008-02)
 
 ## Context (read only these)
 - [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 8.1; [measurement-spike.md](measurement-spike.md) sections 1 and 3
-- `apps/backend/src/lib/analytics/types.ts`, `rules/index.ts`, `src/modules/commerce-analytics/index.ts`
+- `apps/backend/src/lib/analytics/types.ts`, `rules/index.ts` (`orderLineContribution` needs `settled` from `isSettled`; `splitOrderFee` and `productMeasurement` throw on malformed data, so validate Medusa input first), `src/modules/commerce-analytics/index.ts` and `service.ts` (reads `entriesAsOf`, `refundsCheckedUntil`, `refundsForLines`, `storeReport`, `getReport`, `listReports`; error codes `invalid_data` 400, `report_contains_identifier` 400, `write_forbidden` 403, `report_not_found` 404)
 - `apps/backend/src/lib/validation/run/medusa.ts` (how Medusa data is read), `src/api/admin/ac/validation/shared.ts`, `src/modules/notifications/container.ts`
 - `apps/backend/integration-tests/http/` for the HTTP test setup
 
@@ -44,7 +45,7 @@ Only the deliverables above. The lead adds the matcher entries to `middlewares.t
 C1. No customer data in responses, logs or reports beyond product, store and market. Secrets by name only; no production access, spending or external messages.
 
 ## Git instructions
-Branch `task/AG-008-03-analytics-reads` from the feature branch after A and B are merged. Conventional Commits with `PROMPT-008`. Push only the task branch; never merge.
+Branch `task/AG-008-03-analytics-reads` from `claude/prompt-008-wave-1` (e25a8d3, or `main` once PR 94 is merged). Conventional Commits with `PROMPT-008`. Push only the task branch; never merge.
 
 ## Dependencies
 AG-008-01 and AG-008-02 merged. HTTP integration tests use a fixed port: run them only when the lead says it is your turn.
