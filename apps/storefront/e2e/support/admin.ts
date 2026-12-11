@@ -146,3 +146,97 @@ export async function cloneProduct(
   expect(created.status, `create copy of ${handle}`).toBe(200)
   return { id: created.body.product.id, handle: copy.handle, title }
 }
+
+// Store B for the two-store journey (AG-007-10, product-lifecycle.md 7.2).
+// The same body as e2e/ci/store-b-key.mjs: POST /admin/ac/stores is keyed by
+// name, so both find the one store the CI step created before the build.
+export const STORE_B_NAME =
+  process.env.E2E_STORE_B_NAME ?? "AutoCommerce E2E Store B"
+
+export type StoreProfile = {
+  id: string
+  sales_channel_id: string
+  publishable_key_id: string
+  price_list_id: string
+  publication_enabled: boolean
+  restart_required: boolean
+}
+
+export async function ensureStoreB(
+  session: AdminSession,
+  storefrontUrl: string
+): Promise<{ store: StoreProfile; key: string }> {
+  const r = await adminFetch<{ store: StoreProfile; code?: string }>(
+    session,
+    "POST",
+    "/admin/ac/stores",
+    {
+      name: STORE_B_NAME,
+      market: "nl",
+      locales: ["nl-NL"],
+      storefront_url: storefrontUrl,
+    }
+  )
+  expect(
+    [200, 201],
+    `POST /admin/ac/stores (${r.body.code ?? "ok"})`
+  ).toContain(r.status)
+  const k = await adminFetch<{ api_key: { token: string } }>(
+    session,
+    "GET",
+    `/admin/api-keys/${r.body.store.publishable_key_id}?fields=id,token`
+  )
+  expect(k.status, "GET store B's publishable key").toBe(200)
+  return { store: r.body.store, key: k.body.api_key.token }
+}
+
+/** POST /admin/ac/stores/:id/prices: one store price (minor units, EUR) per variant. */
+export async function setStorePrice(
+  session: AdminSession,
+  storeId: string,
+  variantId: string,
+  amountMinor: number
+) {
+  const r = await adminFetch<{ code?: string }>(
+    session,
+    "POST",
+    `/admin/ac/stores/${storeId}/prices`,
+    {
+      prices: [{ variant_id: variantId, amount: amountMinor, currency: "eur" }],
+    }
+  )
+  expect(r.status, `store price (${r.body.code ?? "ok"})`).toBe(200)
+}
+
+/** The sales channel IDs a product is linked to. */
+export async function productChannels(
+  session: AdminSession,
+  handle: string
+): Promise<{ id: string; channels: string[] }> {
+  const r = await adminFetch<{
+    products: { id: string; sales_channels: { id: string }[] }[]
+  }>(
+    session,
+    "GET",
+    `/admin/products?handle=${encodeURIComponent(handle)}&fields=id,sales_channels.id`
+  )
+  expect(r.status, `GET product ${handle}`).toBe(200)
+  const p = r.body.products[0]
+  expect(p, `product ${handle}`).toBeTruthy()
+  return { id: p.id, channels: p.sales_channels.map((c) => c.id) }
+}
+
+/** Adds a product to a sales channel (Medusa's own admin route). */
+export async function addProductToChannel(
+  session: AdminSession,
+  channelId: string,
+  productId: string
+) {
+  const r = await adminFetch(
+    session,
+    "POST",
+    `/admin/sales-channels/${channelId}/products`,
+    { add: [productId] }
+  )
+  expect(r.status, "link product to the store's sales channel").toBe(200)
+}
