@@ -4,7 +4,11 @@ import { requireUser, sendError } from "../finance/shared"
 import { decisionBody, exceptions } from "./shared"
 
 /** Shared handler of POST /admin/ac/exceptions/:id/(resolve|dismiss|note); admin user only. */
-export async function decide(req: MedusaRequest, res: MedusaResponse, action: "resolve" | "dismiss" | "note") {
+export async function decide(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  action: "resolve" | "dismiss" | "note"
+) {
   const user = await requireUser(req, res)
   if (!user) return
   const id = req.params.id ?? ""
@@ -17,7 +21,10 @@ export async function decide(req: MedusaRequest, res: MedusaResponse, action: "r
     if (action === "note") {
       res.status(201).json({ event: await service.addNote(id, body, actor) })
     } else {
-      const exception = action === "resolve" ? await service.resolve(id, body, actor) : await service.dismiss(id, body, actor)
+      const exception =
+        action === "resolve"
+          ? await service.resolve(id, body, actor)
+          : await service.dismiss(id, body, actor)
       res.json({ exception })
     }
   } catch (e) {

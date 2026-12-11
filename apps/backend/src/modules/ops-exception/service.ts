@@ -6,7 +6,10 @@ import {
   MedusaService,
   generateEntityId,
 } from "@medusajs/framework/utils"
-import type { ExceptionPort, OpenExceptionInput } from "../../lib/ops/exception-port"
+import type {
+  ExceptionPort,
+  OpenExceptionInput,
+} from "../../lib/ops/exception-port"
 import OpsException from "./models/ops-exception"
 import OpsExceptionEvent from "./models/ops-exception-event"
 import {
@@ -82,7 +85,10 @@ const toRow = (r: Record<string, any>): ExceptionRow => ({
   dedupe_key: r.dedupe_key,
   status: r.status,
   reason_code: r.reason_code,
-  evidence: typeof r.evidence === "string" ? JSON.parse(r.evidence) : (r.evidence ?? {}),
+  evidence:
+    typeof r.evidence === "string"
+      ? JSON.parse(r.evidence)
+      : (r.evidence ?? {}),
   responsible_role: r.responsible_role,
   recommended_action: r.recommended_action,
   retry_eligible: r.retry_eligible,
@@ -103,14 +109,27 @@ const toEvent = (r: Record<string, any>): ExceptionEventRow => ({
   note_code: r.note_code ?? null,
 })
 
-const notFound = () => new OpsExceptionError("exception_not_found", 404, "exception not found")
-const closed = () => new OpsExceptionError("exception_closed", 409, "exception is already resolved or dismissed")
+const notFound = () =>
+  new OpsExceptionError("exception_not_found", 404, "exception not found")
+const closed = () =>
+  new OpsExceptionError(
+    "exception_closed",
+    409,
+    "exception is already resolved or dismissed"
+  )
 const refuse = async (..._a: unknown[]): Promise<never> => {
-  throw new OpsExceptionError("write_forbidden", 403, "exceptions are written only through the ops exception service")
+  throw new OpsExceptionError(
+    "write_forbidden",
+    403,
+    "exceptions are written only through the ops exception service"
+  )
 }
 
 /** Actor recorded when a caller opens through the port without naming one. */
 export const PORT_ACTOR: Actor = { type: "system", id: "exception_port" }
+
+/** How often `open` retries when the conflicting exception closes mid-call. */
+export const OPEN_RACE_RETRIES = 3
 
 const OPEN_PREDICATE = `"status" not in ('resolved', 'dismissed') and "deleted_at" is null`
 
@@ -156,6 +175,23 @@ class OpsExceptionModuleService
     actor: Actor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ id: string; created: boolean; exception: ExceptionRow }> {
+    for (let attempt = 0; attempt < OPEN_RACE_RETRIES; attempt++) {
+      const out = await this.tryOpen(input, actor, sharedContext)
+      if (out) return out
+    }
+    throw new OpsExceptionError(
+      "dedupe_retry_exhausted",
+      409,
+      "the exception kept changing while it was opened; try again"
+    )
+  }
+
+  /** One insert-or-read; null when the conflicting row closed in between. */
+  private async tryOpen(
+    input: OpenExceptionInput,
+    actor: Actor,
+    sharedContext: Context
+  ): Promise<{ id: string; created: boolean; exception: ExceptionRow } | null> {
     const x = checkOpenInput(input)
     const who = checkActor(actor)
     const sql = sharedContext.transactionManager as unknown as Sql
@@ -184,14 +220,25 @@ class OpsExceptionModuleService
     )
     if (inserted[0]) {
       await this.event(sql, inserted[0].id, who, "opened", null)
-      return { id: inserted[0].id, created: true, exception: toRow(inserted[0]) }
+      return {
+        id: inserted[0].id,
+        created: true,
+        exception: toRow(inserted[0]),
+      }
     }
     const existing = await sql.execute(
       `select * from "ops_exception" where "dedupe_key" = ? and ${OPEN_PREDICATE} limit 1`,
       [x.dedupe_key]
     )
-    // The conflicting row was closed between the insert and this read: open again.
-    if (!existing[0]) return this.open_(input, actor, sharedContext)
+    // The conflicting row was closed between the insert and this read: try again (bounded).
+    if (!existing[0]) return null
+    // dedupe_key is unique across stores: never hand one store another store's exception.
+    if (existing[0].store_id !== x.store_id)
+      throw new OpsExceptionError(
+        "dedupe_key_store_mismatch",
+        409,
+        "this dedupe_key is open for another store; include the store in the key"
+      )
     return { id: existing[0].id, created: false, exception: toRow(existing[0]) }
   }
 
@@ -223,7 +270,11 @@ class OpsExceptionModuleService
     const row = await this.lock(sql, id)
     if (row.status === "resolved" || row.status === "dismissed") throw closed()
     if (!row.retry_eligible)
-      throw new OpsExceptionError("retry_not_eligible", 409, "no automatic retry is allowed for this exception")
+      throw new OpsExceptionError(
+        "retry_not_eligible",
+        409,
+        "no automatic retry is allowed for this exception"
+      )
     const attempts = Number(row.attempts) + 1
     await this.event(sql, id, who, "retry", null)
     if (attempts >= Number(row.max_attempts)) {
@@ -235,9 +286,15 @@ class OpsExceptionModuleService
       await this.event(sql, id, PORT_ACTOR, "escalated", "max_attempts_reached")
       return toRow(rows[0])
     }
-    const next = input?.next_attempt_at ? new Date(input.next_attempt_at as string) : null
+    const next = input?.next_attempt_at
+      ? new Date(input.next_attempt_at as string)
+      : null
     if (next && Number.isNaN(next.getTime()))
-      throw new OpsExceptionError("invalid_request", 400, "next_attempt_at is invalid")
+      throw new OpsExceptionError(
+        "invalid_request",
+        400,
+        "next_attempt_at is invalid"
+      )
     const rows = await sql.execute(
       `update "ops_exception" set "attempts" = ?, "next_attempt_at" = ?, "updated_at" = now() where "id" = ? returning *`,
       [attempts, next, id]
@@ -321,12 +378,21 @@ class OpsExceptionModuleService
   ): Promise<{ exceptions: ExceptionRow[]; count: number }> {
     const store_id = filter?.store_id
     if (typeof store_id !== "string" || !store_id)
-      throw new OpsExceptionError("invalid_request", 400, "store_id is required")
+      throw new OpsExceptionError(
+        "invalid_request",
+        400,
+        "store_id is required"
+      )
     const where = [`"store_id" = ?`, `"deleted_at" is null`]
     const params: unknown[] = [store_id]
-    const add = (col: string, v: string | undefined, list?: readonly string[]) => {
+    const add = (
+      col: string,
+      v: string | undefined,
+      list?: readonly string[]
+    ) => {
       if (v === undefined) return
-      if (list && !list.includes(v)) throw new OpsExceptionError("invalid_request", 400, `${col} is invalid`)
+      if (list && !list.includes(v))
+        throw new OpsExceptionError("invalid_request", 400, `${col} is invalid`)
       where.push(`"${col}" = ?`)
       params.push(v)
     }
@@ -368,14 +434,19 @@ class OpsExceptionModuleService
     return { ...toRow(rows[0]), events: events.map(toEvent) }
   }
 
-  private async lock(sql: Sql, id: string, store_id?: string): Promise<Record<string, any>> {
+  private async lock(
+    sql: Sql,
+    id: string,
+    store_id?: string
+  ): Promise<Record<string, any>> {
     if (typeof id !== "string" || !id) throw notFound()
     const rows = await sql.execute(
       `select * from "ops_exception" where "id" = ? and "deleted_at" is null for update`,
       [id]
     )
     if (!rows[0]) throw notFound()
-    if (store_id !== undefined && rows[0].store_id !== store_id) throw notFound()
+    if (store_id !== undefined && rows[0].store_id !== store_id)
+      throw notFound()
     return rows[0]
   }
 
@@ -389,7 +460,14 @@ class OpsExceptionModuleService
     const rows = await sql.execute(
       `insert into "ops_exception_event" ("id", "exception_id", "at", "actor_type", "actor_id", "action", "note_code")
        values (?, ?, clock_timestamp(), ?, ?, ?, ?) returning *`,
-      [generateEntityId(undefined, "opsexev"), exception_id, actor.type, actor.id, action, note_code]
+      [
+        generateEntityId(undefined, "opsexev"),
+        exception_id,
+        actor.type,
+        actor.id,
+        action,
+        note_code,
+      ]
     )
     return toEvent(rows[0])
   }

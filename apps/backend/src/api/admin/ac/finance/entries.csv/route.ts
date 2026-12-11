@@ -14,7 +14,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   try {
     const entries = await ledger(req).exportEntries(q)
     res.setHeader("Content-Type", "text/csv; charset=utf-8")
-    res.setHeader("Content-Disposition", 'attachment; filename="ledger-entries.csv"')
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="ledger-entries.csv"'
+    )
     res.setHeader("Cache-Control", "no-store")
     res.status(200).send(entriesCsv(entries))
   } catch (e) {

@@ -2,7 +2,12 @@ import type { MedusaRequest } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { OPS_EXCEPTION_MODULE } from "../../../../modules/ops-exception"
-import { EXCEPTION_KINDS, EXCEPTION_SEVERITIES, EXCEPTION_STATUSES, NOTE_CODES } from "../../../../modules/ops-exception/rules"
+import {
+  EXCEPTION_KINDS,
+  EXCEPTION_SEVERITIES,
+  EXCEPTION_STATUSES,
+  NOTE_CODES,
+} from "../../../../modules/ops-exception/rules"
 import type OpsExceptionModuleService from "../../../../modules/ops-exception/service"
 import { id } from "../finance/shared"
 
@@ -33,4 +38,7 @@ export const listQuery = z.strictObject({
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 })
 
-export const decisionBody = z.strictObject({ store_id: id, note_code: z.enum(NOTE_CODES) })
+export const decisionBody = z.strictObject({
+  store_id: id,
+  note_code: z.enum(NOTE_CODES),
+})

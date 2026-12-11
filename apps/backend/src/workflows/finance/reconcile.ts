@@ -6,11 +6,25 @@ import {
   createWorkflow,
   transform,
 } from "@medusajs/framework/workflows-sdk"
-import { EXCEPTION_PORT_KEY, type ExceptionPort } from "../../lib/ops/exception-port"
-import { FINANCE_LEDGER_MODULE, RECON_MAX_ORDERS } from "../../modules/finance-ledger"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionPort,
+} from "../../lib/ops/exception-port"
+import {
+  FINANCE_LEDGER_MODULE,
+  RECON_MAX_ORDERS,
+} from "../../modules/finance-ledger"
 import type FinanceLedgerModuleService from "../../modules/finance-ledger/service"
-import type { DiscrepancyRow, ReconOrderFacts, RunRow } from "../../modules/finance-ledger/service"
-import { collectReconInput, openDiscrepancyExceptions, type ReconcileInput } from "./logic"
+import type {
+  DiscrepancyRow,
+  ReconOrderFacts,
+  RunRow,
+} from "../../modules/finance-ledger/service"
+import {
+  collectReconInput,
+  openDiscrepancyExceptions,
+  type ReconcileInput,
+} from "./logic"
 
 /**
  * Reconciliation workflow `recon-v1` (commerce-operations.md 4.7). Three
@@ -23,16 +37,32 @@ export const collectReconInputStep = createStep(
   "collect-recon-input",
   async (input: ReconcileInput, { container }) => {
     const query = container.resolve(ContainerRegistrationKeys.QUERY)
-    const ledger = container.resolve<FinanceLedgerModuleService>(FINANCE_LEDGER_MODULE)
-    const orders = await collectReconInput(query as never, ledger as never, input, RECON_MAX_ORDERS)
+    const ledger = container.resolve<FinanceLedgerModuleService>(
+      FINANCE_LEDGER_MODULE
+    )
+    const orders = await collectReconInput(
+      query as never,
+      ledger as never,
+      input,
+      RECON_MAX_ORDERS
+    )
     return new StepResponse(orders)
   }
 )
 
 export const storeReconciliationStep = createStep(
   "store-reconciliation",
-  async (input: { request: ReconcileInput; orders: ReconOrderFacts[]; started_at: string }, { container }) => {
-    const ledger = container.resolve<FinanceLedgerModuleService>(FINANCE_LEDGER_MODULE)
+  async (
+    input: {
+      request: ReconcileInput
+      orders: ReconOrderFacts[]
+      started_at: string
+    },
+    { container }
+  ) => {
+    const ledger = container.resolve<FinanceLedgerModuleService>(
+      FINANCE_LEDGER_MODULE
+    )
     const result = await ledger.runReconciliation({
       store_id: input.request.store_id,
       from: input.request.from,
@@ -47,9 +77,14 @@ export const storeReconciliationStep = createStep(
 
 export const openDiscrepancyExceptionsStep = createStep(
   "open-discrepancy-exceptions",
-  async (input: { run: RunRow; discrepancies: DiscrepancyRow[] }, { container }) => {
+  async (
+    input: { run: RunRow; discrepancies: DiscrepancyRow[] },
+    { container }
+  ) => {
     const port = container.resolve<ExceptionPort>(EXCEPTION_PORT_KEY)
-    return new StepResponse(await openDiscrepancyExceptions(port, input.run, input.discrepancies))
+    return new StepResponse(
+      await openDiscrepancyExceptions(port, input.run, input.discrepancies)
+    )
   }
 )
 

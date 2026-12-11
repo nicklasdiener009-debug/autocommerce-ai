@@ -19,7 +19,11 @@ const base = {
   subject_id: "recdis_1",
   dedupe_key: "recon-v1:sc_a:order_1:capture_ref_mismatch:capture",
   reason_code: "capture_ref_mismatch",
-  evidence: { run_id: "recrun_1", expected_minor: 100, occurred_at: "2026-12-01T00:00:00Z" },
+  evidence: {
+    run_id: "recrun_1",
+    expected_minor: 100,
+    occurred_at: "2026-12-01T00:00:00Z",
+  },
   responsible_role: "finance",
   recommended_action: "review_ledger_against_medusa",
   retry_eligible: false,
@@ -36,8 +40,13 @@ const code = (fn: () => unknown) => {
 
 describe("ops exception rules", () => {
   it("normalises a valid input with the default max_attempts", () => {
-    expect(checkOpenInput(base)).toMatchObject({ max_attempts: 3, order_id: "order_1" })
-    expect(checkOpenInput({ ...base, order_id: undefined, max_attempts: 5 })).toMatchObject({ order_id: null, max_attempts: 5 })
+    expect(checkOpenInput(base)).toMatchObject({
+      max_attempts: 3,
+      order_id: "order_1",
+    })
+    expect(
+      checkOpenInput({ ...base, order_id: undefined, max_attempts: 5 })
+    ).toMatchObject({ order_id: null, max_attempts: 5 })
   })
   it.each([
     [{ kind: "nope" }],
@@ -60,27 +69,47 @@ describe("ops exception rules", () => {
     [{ evidence: null }],
     [{ evidence: { blob: "x".repeat(9000) } }],
   ])("refuses %p", (over) => {
-    expect(code(() => checkOpenInput({ ...base, ...over } as never))).toBe("invalid_request")
+    expect(code(() => checkOpenInput({ ...base, ...over } as never))).toBe(
+      "invalid_request"
+    )
   })
   it("refuses a missing input", () => {
     expect(code(() => checkOpenInput(null as never))).toBe("invalid_request")
   })
   it("refuses personal data in evidence", () => {
-    expect(code(() => checkEvidence({ customer_email: "x" }))).toBe("evidence_personal_data")
-    expect(code(() => checkEvidence({ note: "write to a@b.example" }))).toBe("evidence_personal_data")
-    expect(checkEvidence({ tracking_number: "1Z999", ref: "re_1" })).toEqual({ tracking_number: "1Z999", ref: "re_1" })
+    expect(code(() => checkEvidence({ customer_email: "x" }))).toBe(
+      "evidence_personal_data"
+    )
+    expect(code(() => checkEvidence({ note: "write to a@b.example" }))).toBe(
+      "evidence_personal_data"
+    )
+    expect(checkEvidence({ tracking_number: "1Z999", ref: "re_1" })).toEqual({
+      tracking_number: "1Z999",
+      ref: "re_1",
+    })
   })
   it("actors and notes", () => {
-    expect(checkActor({ type: "system", id: "job_x" })).toEqual({ type: "system", id: "job_x" })
+    expect(checkActor({ type: "system", id: "job_x" })).toEqual({
+      type: "system",
+      id: "job_x",
+    })
     expect(code(() => checkActor(undefined))).toBe("invalid_request")
-    expect(code(() => checkActor({ type: "robot", id: "x" }))).toBe("invalid_request")
-    expect(code(() => requireAdmin({ type: "agent", id: "a" }))).toBe("forbidden")
+    expect(code(() => checkActor({ type: "robot", id: "x" }))).toBe(
+      "invalid_request"
+    )
+    expect(code(() => requireAdmin({ type: "agent", id: "a" }))).toBe(
+      "forbidden"
+    )
     expect(requireAdmin({ type: "admin", id: "user_1" }).id).toBe("user_1")
     expect(checkNoteCode("investigated")).toBe("investigated")
     expect(code(() => checkNoteCode("free text"))).toBe("invalid_request")
   })
   it("escalation raises one step and stops at critical", () => {
-    expect(["low", "medium", "high", "critical"].map((s) => escalatedSeverity(s as never))).toEqual(["medium", "high", "critical", "critical"])
+    expect(
+      ["low", "medium", "high", "critical"].map((s) =>
+        escalatedSeverity(s as never)
+      )
+    ).toEqual(["medium", "high", "critical", "critical"])
   })
   it("covers every kind of the port and the recording double dedupes", async () => {
     expect(EXCEPTION_KINDS).toContain("budget_overrun")

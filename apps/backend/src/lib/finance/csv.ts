@@ -38,7 +38,11 @@ export function csvText(value: string | null | undefined): string {
 }
 
 export function csvInteger(value: number): string {
-  if (!Number.isSafeInteger(value)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "csv: amount is not a safe integer")
+  if (!Number.isSafeInteger(value))
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "csv: amount is not a safe integer"
+    )
   return String(value)
 }
 

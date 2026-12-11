@@ -30,7 +30,10 @@ export const ledger = (req: MedusaRequest) =>
 export const id = z.string().regex(ROUTE_ID)
 const key = z.string().regex(/^[A-Za-z0-9_:.\/-]{1,180}$/)
 const isoDate = z.iso.datetime({ offset: true })
-const minor = z.number().int().refine(Number.isSafeInteger, "must be a safe integer")
+const minor = z
+  .number()
+  .int()
+  .refine(Number.isSafeInteger, "must be a safe integer")
 const currency = z.string().regex(/^[a-z]{3}$/)
 const page = {
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -89,19 +92,37 @@ export const reconciliationBody = z
     to: isoDate,
     order_ids: z.array(id).max(100).optional(),
   })
-  .refine((b) => Date.parse(b.from) < Date.parse(b.to), { message: "from must be before to", path: ["from"] })
+  .refine((b) => Date.parse(b.from) < Date.parse(b.to), {
+    message: "from must be before to",
+    path: ["from"],
+  })
 
 /**
  * Ledger writes and reconciliation runs are a person's act: only an existing,
  * signed-in admin user. A secret API key gets 403.
  */
-export async function requireUser(req: MedusaRequest, res: MedusaResponse): Promise<string | undefined> {
-  const auth = (req as MedusaRequest & { auth_context?: { actor_id?: string; actor_type?: string } }).auth_context
-  if (auth?.actor_type === "user" && typeof auth.actor_id === "string" && ROUTE_ID.test(auth.actor_id)) {
-    const [user] = await req.scope.resolve(Modules.USER).listUsers({ id: auth.actor_id }, { take: 1 })
+export async function requireUser(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<string | undefined> {
+  const auth = (
+    req as MedusaRequest & {
+      auth_context?: { actor_id?: string; actor_type?: string }
+    }
+  ).auth_context
+  if (
+    auth?.actor_type === "user" &&
+    typeof auth.actor_id === "string" &&
+    ROUTE_ID.test(auth.actor_id)
+  ) {
+    const [user] = await req.scope
+      .resolve(Modules.USER)
+      .listUsers({ id: auth.actor_id }, { take: 1 })
     if (user) return user.id
   }
-  res.status(403).json({ code: "forbidden", message: "this needs a signed-in admin user" })
+  res
+    .status(403)
+    .json({ code: "forbidden", message: "this needs a signed-in admin user" })
   return undefined
 }
 
@@ -117,9 +138,14 @@ export function sendError(res: MedusaResponse, e: unknown) {
   const x = e as { code?: unknown; status?: unknown; message?: unknown } | null
   if (
     e instanceof FinanceError ||
-    (x && typeof x.code === "string" && /^[a-z][a-z0-9_]{1,63}$/.test(x.code) && STATUSES.has(Number(x.status)))
+    (x &&
+      typeof x.code === "string" &&
+      /^[a-z][a-z0-9_]{1,63}$/.test(x.code) &&
+      STATUSES.has(Number(x.status)))
   ) {
-    res.status(Number(x!.status)).json({ code: x!.code, message: String(x!.message ?? "") })
+    res
+      .status(Number(x!.status))
+      .json({ code: x!.code, message: String(x!.message ?? "") })
     return
   }
   throw e

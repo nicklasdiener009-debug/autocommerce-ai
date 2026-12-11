@@ -1,6 +1,12 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { parse } from "../../lifecycle/shared"
-import { entriesQuery, entryBody, ledger, requireUser, sendError } from "../shared"
+import {
+  entriesQuery,
+  entryBody,
+  ledger,
+  requireUser,
+  sendError,
+} from "../shared"
 
 /**
  * GET /admin/ac/finance/entries?store_id&order_id&supplier_order_id&kind&status&from&to&limit&offset
@@ -13,8 +19,16 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   try {
     const service = ledger(req)
     const { entries, count } = await service.listEntries(q)
-    const totals = q.order_id ? await service.orderTotals(q.store_id, q.order_id) : undefined
-    res.json({ entries, count, limit: q.limit, offset: q.offset, ...(totals ? { totals } : {}) })
+    const totals = q.order_id
+      ? await service.orderTotals(q.store_id, q.order_id)
+      : undefined
+    res.json({
+      entries,
+      count,
+      limit: q.limit,
+      offset: q.offset,
+      ...(totals ? { totals } : {}),
+    })
   } catch (e) {
     sendError(res, e)
   }
@@ -42,4 +56,3 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     sendError(res, e)
   }
 }
-

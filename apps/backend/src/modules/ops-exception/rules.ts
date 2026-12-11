@@ -1,5 +1,8 @@
 import { assertEventSafe } from "../../lib/ops/events"
-import type { ExceptionKind, OpenExceptionInput } from "../../lib/ops/exception-port"
+import type {
+  ExceptionKind,
+  OpenExceptionInput,
+} from "../../lib/ops/exception-port"
 import { FinanceError as OpsExceptionErrorBase } from "../../lib/finance/errors"
 
 /** Vocabulary of commerce-operations.md 4.6; the kind list mirrors exception-port.ts. */
@@ -25,7 +28,12 @@ type Missing = Exclude<ExceptionKind, (typeof EXCEPTION_KINDS)[number]>
 const _complete: Missing extends never ? true : never = true
 void _complete
 
-export const EXCEPTION_SEVERITIES = ["low", "medium", "high", "critical"] as const
+export const EXCEPTION_SEVERITIES = [
+  "low",
+  "medium",
+  "high",
+  "critical",
+] as const
 export const EXCEPTION_STATUSES = [
   "open",
   "in_progress",
@@ -87,22 +95,34 @@ const code = (v: unknown, field: string) => {
   if (typeof v !== "string" || !CODE.test(v)) throw bad(field)
   return v
 }
-function oneOf<T extends string>(v: unknown, list: readonly T[], field: string): T {
-  if (typeof v !== "string" || !(list as readonly string[]).includes(v)) throw bad(field)
+function oneOf<T extends string>(
+  v: unknown,
+  list: readonly T[],
+  field: string
+): T {
+  if (typeof v !== "string" || !(list as readonly string[]).includes(v))
+    throw bad(field)
   return v as T
 }
 
 export function checkActor(actor: unknown): Actor {
   const a = actor as Actor | undefined
   if (!a || typeof a !== "object") throw bad("actor")
-  return { type: oneOf(a.type, ["admin", "system", "agent"] as const, "actor.type"), id: id(a.id, "actor.id") }
+  return {
+    type: oneOf(a.type, ["admin", "system", "agent"] as const, "actor.type"),
+    id: id(a.id, "actor.id"),
+  }
 }
 
 /** Only a signed-in admin user decides (contract 2.2). */
 export function requireAdmin(actor: unknown): Actor {
   const a = checkActor(actor)
   if (a.type !== "admin")
-    throw new OpsExceptionError("forbidden", 403, "only an admin user can do this")
+    throw new OpsExceptionError(
+      "forbidden",
+      403,
+      "only an admin user can do this"
+    )
   return a
 }
 
@@ -129,7 +149,11 @@ export function checkEvidence(v: unknown): Record<string, unknown> {
       payload: v as Record<string, unknown>,
     })
   } catch {
-    throw new OpsExceptionError("evidence_personal_data", 400, "evidence must not contain personal data")
+    throw new OpsExceptionError(
+      "evidence_personal_data",
+      400,
+      "evidence must not contain personal data"
+    )
   }
   return JSON.parse(text)
 }
@@ -137,15 +161,21 @@ export function checkEvidence(v: unknown): Record<string, unknown> {
 export function checkOpenInput(input: OpenExceptionInput) {
   if (!input || typeof input !== "object") throw bad("input")
   const max = input.max_attempts ?? DEFAULT_MAX_ATTEMPTS
-  if (!Number.isSafeInteger(max) || max < 1 || max > MAX_MAX_ATTEMPTS) throw bad("max_attempts")
+  if (!Number.isSafeInteger(max) || max < 1 || max > MAX_MAX_ATTEMPTS)
+    throw bad("max_attempts")
   if (typeof input.retry_eligible !== "boolean") throw bad("retry_eligible")
-  if (typeof input.approval_required !== "boolean") throw bad("approval_required")
-  if (typeof input.dedupe_key !== "string" || !KEY.test(input.dedupe_key)) throw bad("dedupe_key")
+  if (typeof input.approval_required !== "boolean")
+    throw bad("approval_required")
+  if (typeof input.dedupe_key !== "string" || !KEY.test(input.dedupe_key))
+    throw bad("dedupe_key")
   return {
     kind: oneOf(input.kind, EXCEPTION_KINDS, "kind"),
     severity: oneOf(input.severity, EXCEPTION_SEVERITIES, "severity"),
     store_id: id(input.store_id, "store_id"),
-    order_id: input.order_id === undefined || input.order_id === null ? null : id(input.order_id, "order_id"),
+    order_id:
+      input.order_id === undefined || input.order_id === null
+        ? null
+        : id(input.order_id, "order_id"),
     subject_type: code(input.subject_type, "subject_type"),
     subject_id: id(input.subject_id, "subject_id"),
     dedupe_key: input.dedupe_key,

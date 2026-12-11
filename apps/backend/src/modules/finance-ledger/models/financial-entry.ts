@@ -1,5 +1,9 @@
 import { model } from "@medusajs/framework/utils"
-import { ENTRY_KINDS, ENTRY_SOURCES, ENTRY_STATUSES } from "../../../lib/finance/types"
+import {
+  ENTRY_KINDS,
+  ENTRY_SOURCES,
+  ENTRY_STATUSES,
+} from "../../../lib/finance/types"
 
 /**
  * One ledger entry (commerce-operations.md 4.7). Insert only: no service

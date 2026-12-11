@@ -1,5 +1,9 @@
 import { model } from "@medusajs/framework/utils"
-import { EXCEPTION_KINDS, EXCEPTION_SEVERITIES, EXCEPTION_STATUSES } from "../rules"
+import {
+  EXCEPTION_KINDS,
+  EXCEPTION_SEVERITIES,
+  EXCEPTION_STATUSES,
+} from "../rules"
 
 /**
  * One operational problem (commerce-operations.md 4.6). At most one row per

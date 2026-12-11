@@ -28,6 +28,7 @@ import {
   type EntryInput,
   type EntryKind,
   type EntryStatus,
+  type FactsReason,
   type LedgerEntry,
   type MedusaPaymentFacts,
   type OrderTotals,
@@ -59,7 +60,7 @@ export type EntryFilter = {
 export type ReconOrderFacts = {
   order_id: string
   facts: MedusaPaymentFacts | null
-  facts_reason?: "no_payments" | "mixed_currency" | "unconvertible_amount" | null
+  facts_reason?: FactsReason | null
   supplier_orders: AcceptedSupplierOrder[] | null
 }
 
@@ -95,11 +96,16 @@ export type DiscrepancyRow = Omit<Discrepancy, "details"> & {
 const num = (v: unknown): number | null => {
   if (v === null || v === undefined) return null
   const n = Number(v)
-  if (!Number.isSafeInteger(n)) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "ledger: stored amount is not a safe integer")
+  if (!Number.isSafeInteger(n))
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      "ledger: stored amount is not a safe integer"
+    )
   return n
 }
 const json = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : (v ?? {}))
-const raw = (n: number | null) => (n === null ? null : JSON.stringify({ value: String(n), precision: 20 }))
+const raw = (n: number | null) =>
+  n === null ? null : JSON.stringify({ value: String(n), precision: 20 })
 
 const toEntry = (r: Record<string, any>): LedgerEntry => ({
   id: r.id,
@@ -152,8 +158,14 @@ const conflict = () =>
   )
 
 /** Every generated writer name; none of them exists on this service. */
-export const REMOVED_WRITERS = ["FinancialEntries", "ReconciliationRuns", "ReconciliationDiscrepancies"].flatMap(
-  (m) => ["create", "update", "upsert", "delete", "softDelete", "restore"].map((v) => `${v}${m}`)
+export const REMOVED_WRITERS = [
+  "FinancialEntries",
+  "ReconciliationRuns",
+  "ReconciliationDiscrepancies",
+].flatMap((m) =>
+  ["create", "update", "upsert", "delete", "softDelete", "restore"].map(
+    (v) => `${v}${m}`
+  )
 )
 
 /**
@@ -169,6 +181,8 @@ export const REMOVED_WRITERS = ["FinancialEntries", "ReconciliationRuns", "Recon
  *   the first row (`created: false`); different content is 409.
  * - A correction locks the corrected row first, so concurrent corrections of
  *   one entry are checked one after another.
+ * - Idempotency keys are global, not per store: callers put the store (and
+ *   the source object) in the key, e.g. `<store_id>:supplier_cost:<so_id>:v1`.
  * - The service does not check who calls; routes allow admin users only.
  */
 class FinanceLedgerModuleService extends MedusaService({
@@ -200,7 +214,11 @@ class FinanceLedgerModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ entry: LedgerEntry; created: boolean }> {
     if ((input as { kind?: string } | undefined)?.kind === "correction")
-      throw new FinanceError("invalid_request", 400, "use correct() for corrections")
+      throw new FinanceError(
+        "invalid_request",
+        400,
+        "use correct() for corrections"
+      )
     const wanted = checkEntryInput(input)
     const sql = sharedContext.transactionManager as unknown as Sql
     return this.insertIdempotent(sql, wanted)
@@ -221,13 +239,18 @@ class FinanceLedgerModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ entry: LedgerEntry; created: boolean }> {
     const sql = sharedContext.transactionManager as unknown as Sql
-    const target = await this.lockEntry(sql, input?.corrects_entry_id, input?.store_id)
+    const target = await this.lockEntry(
+      sql,
+      input?.corrects_entry_id,
+      input?.store_id
+    )
     const repeat = await this.byKey(sql, input?.idempotency_key)
     const existing = await this.correctionsOf(sql, target.id)
     if (repeat) {
       // Compare with the request as it was first checked (before this correction counted).
       const before = existing.filter((e) => e.id !== repeat.id)
-      if (!sameEntry(repeat, checkCorrection(target, before, input))) throw conflict()
+      if (!sameEntry(repeat, checkCorrection(target, before, input)))
+        throw conflict()
       return { entry: repeat, created: false }
     }
     const wanted = checkCorrection(target, existing, input)
@@ -243,7 +266,11 @@ class FinanceLedgerModuleService extends MedusaService({
   async progress(
     input: ProgressInput,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<{ entry: LedgerEntry; correction: LedgerEntry; created: boolean }> {
+  ): Promise<{
+    entry: LedgerEntry
+    correction: LedgerEntry
+    created: boolean
+  }> {
     return this.progress_(input, sharedContext)
   }
 
@@ -251,13 +278,26 @@ class FinanceLedgerModuleService extends MedusaService({
   protected async progress_(
     input: ProgressInput,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<{ entry: LedgerEntry; correction: LedgerEntry; created: boolean }> {
+  ): Promise<{
+    entry: LedgerEntry
+    correction: LedgerEntry
+    created: boolean
+  }> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const target = await this.lockEntry(sql, input?.entry_id, input?.store_id)
     const repeat = await this.byKey(sql, input?.idempotency_key)
     if (repeat) {
-      const correction = await this.byKey(sql, `${input.idempotency_key}:supersede`)
-      if (!correction || correction.corrects_entry_id !== target.id || repeat.kind !== target.kind || repeat.status !== input.status || repeat.amount_minor !== input.amount_minor)
+      const correction = await this.byKey(
+        sql,
+        `${input.idempotency_key}:supersede`
+      )
+      if (
+        !correction ||
+        correction.corrects_entry_id !== target.id ||
+        repeat.kind !== target.kind ||
+        repeat.status !== input.status ||
+        repeat.amount_minor !== input.amount_minor
+      )
         throw conflict()
       return { entry: repeat, correction, created: false }
     }
@@ -283,7 +323,10 @@ class FinanceLedgerModuleService extends MedusaService({
       `select * from "financial_entry" where ${where} order by "occurred_at" desc, "id" desc limit ? offset ?`,
       [...params, limit, offset]
     )
-    const count = await sql.execute(`select count(*)::int as n from "financial_entry" where ${where}`, params)
+    const count = await sql.execute(
+      `select count(*)::int as n from "financial_entry" where ${where}`,
+      params
+    )
     return { entries: rows.map(toEntry), count: Number(count[0].n) }
   }
 
@@ -300,7 +343,11 @@ class FinanceLedgerModuleService extends MedusaService({
       [...params, EXPORT_MAX_ROWS + 1]
     )
     if (rows.length > EXPORT_MAX_ROWS)
-      throw new FinanceError("range_too_large", 400, `more than ${EXPORT_MAX_ROWS} entries; narrow the period`)
+      throw new FinanceError(
+        "range_too_large",
+        400,
+        `more than ${EXPORT_MAX_ROWS} entries; narrow the period`
+      )
     return rows.map(toEntry)
   }
 
@@ -358,14 +405,22 @@ class FinanceLedgerModuleService extends MedusaService({
     const store_id = requireId(input?.store_id, "store_id")
     const from = toDate(input.from, "from")
     const to = toDate(input.to, "to")
-    if (from >= to) throw new FinanceError("invalid_request", 400, "from must be before to")
+    if (from >= to)
+      throw new FinanceError("invalid_request", 400, "from must be before to")
     const created_by = requireId(input.created_by, "created_by")
     const started_at = toDate(input.started_at, "started_at")
-    if (!Array.isArray(input.orders)) throw new FinanceError("invalid_request", 400, "orders are required")
+    if (!Array.isArray(input.orders))
+      throw new FinanceError("invalid_request", 400, "orders are required")
     if (input.orders.length > RECON_MAX_ORDERS)
-      throw new FinanceError("scope_too_large", 400, `more than ${RECON_MAX_ORDERS} orders; narrow the period`)
+      throw new FinanceError(
+        "scope_too_large",
+        400,
+        `more than ${RECON_MAX_ORDERS} orders; narrow the period`
+      )
     const sql = sharedContext.transactionManager as unknown as Sql
-    const ids = [...new Set(input.orders.map((o) => requireId(o.order_id, "order_id")))]
+    const ids = [
+      ...new Set(input.orders.map((o) => requireId(o.order_id, "order_id"))),
+    ]
     const rows = ids.length
       ? await sql.execute(
           `select * from "financial_entry" where "store_id" = ? and "order_id" in (?) and "deleted_at" is null`,
@@ -374,9 +429,15 @@ class FinanceLedgerModuleService extends MedusaService({
       : []
     const entries = rows.map(toEntry)
     const found: Discrepancy[] = []
-    for (const o of [...input.orders].sort((a, b) => (a.order_id < b.order_id ? -1 : 1))) {
+    for (const o of [...input.orders].sort((a, b) =>
+      a.order_id < b.order_id ? -1 : 1
+    )) {
       if (o.facts && o.facts.order_id !== o.order_id)
-        throw new FinanceError("invalid_request", 400, "facts belong to another order")
+        throw new FinanceError(
+          "invalid_request",
+          400,
+          "facts belong to another order"
+        )
       found.push(
         ...reconcileOrder({
           order_id: o.order_id,
@@ -404,7 +465,16 @@ class FinanceLedgerModuleService extends MedusaService({
     const runRows = await sql.execute(
       `insert into "reconciliation_run" ("id", "store_id", "period_from", "period_to", "started_at", "finished_at", "rule_version", "summary", "created_by")
        values (?, ?, ?, ?, ?, clock_timestamp(), ?, ?::jsonb, ?) returning *`,
-      [generateEntityId(undefined, "recrun"), store_id, from, to, started_at, RECON_RULE_VERSION, JSON.stringify(summary), created_by]
+      [
+        generateEntityId(undefined, "recrun"),
+        store_id,
+        from,
+        to,
+        started_at,
+        RECON_RULE_VERSION,
+        JSON.stringify(summary),
+        created_by,
+      ]
     )
     const run = toRun(runRows[0])
     const discrepancies: DiscrepancyRow[] = []
@@ -445,7 +515,12 @@ class FinanceLedgerModuleService extends MedusaService({
       `select * from "reconciliation_run" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
       [id, store_id]
     )
-    if (!rows[0]) throw new FinanceError("run_not_found", 404, "reconciliation run not found")
+    if (!rows[0])
+      throw new FinanceError(
+        "run_not_found",
+        404,
+        "reconciliation run not found"
+      )
     const d = await sql.execute(
       `select * from "reconciliation_discrepancy" where "run_id" = ? and "deleted_at" is null order by "order_id" asc nulls first, "code" asc, "ref" asc`,
       [id]
@@ -455,7 +530,10 @@ class FinanceLedgerModuleService extends MedusaService({
 
   // ----- helpers -------------------------------------------------------------
 
-  private async insertIdempotent(sql: Sql, w: CheckedEntry): Promise<{ entry: LedgerEntry; created: boolean }> {
+  private async insertIdempotent(
+    sql: Sql,
+    w: CheckedEntry
+  ): Promise<{ entry: LedgerEntry; created: boolean }> {
     const rows = await sql.execute(
       `insert into "financial_entry" ("id", "store_id", "order_id", "supplier_order_id", "refund_request_id", "kind", "amount_minor", "raw_amount_minor", "currency", "status", "source", "source_ref", "idempotency_key", "corrects_entry_id", "occurred_at", "recorded_at", "recorded_by")
        values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, clock_timestamp(), ?)
@@ -487,16 +565,24 @@ class FinanceLedgerModuleService extends MedusaService({
 
   private async byKey(sql: Sql, key: unknown): Promise<LedgerEntry | null> {
     if (typeof key !== "string") return null
-    const rows = await sql.execute(`select * from "financial_entry" where "idempotency_key" = ?`, [key])
+    const rows = await sql.execute(
+      `select * from "financial_entry" where "idempotency_key" = ?`,
+      [key]
+    )
     return rows[0] ? toEntry(rows[0]) : null
   }
 
-  private async lockEntry(sql: Sql, id: unknown, store_id: unknown): Promise<LedgerEntry> {
+  private async lockEntry(
+    sql: Sql,
+    id: unknown,
+    store_id: unknown
+  ): Promise<LedgerEntry> {
     const rows = await sql.execute(
       `select * from "financial_entry" where "id" = ? and "store_id" = ? and "deleted_at" is null for update`,
       [requireId(id, "entry_id"), requireId(store_id, "store_id")]
     )
-    if (!rows[0]) throw new FinanceError("entry_not_found", 404, "entry not found")
+    if (!rows[0])
+      throw new FinanceError("entry_not_found", 404, "entry not found")
     return toEntry(rows[0])
   }
 

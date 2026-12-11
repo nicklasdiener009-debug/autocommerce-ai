@@ -14,7 +14,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(reconciliationBody, req.body, res)
   if (!body) return
   const { result, errors } = await reconcileFinanceWorkflow(req.scope).run({
-    input: { ...body, requested_by: user, started_at: new Date().toISOString() },
+    input: {
+      ...body,
+      requested_by: user,
+      started_at: new Date().toISOString(),
+    },
     throwOnError: false,
   })
   if (errors?.length) return sendError(res, errors[0].error)

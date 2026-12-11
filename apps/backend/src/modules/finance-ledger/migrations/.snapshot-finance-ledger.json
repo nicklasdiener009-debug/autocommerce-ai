@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -157,11 +155,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "estimated",
-            "pending",
-            "confirmed"
-          ],
+          "enumItems": ["estimated", "pending", "confirmed"],
           "mappedType": "enum"
         },
         "source": {
@@ -177,13 +171,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "medusa",
-            "stripe",
-            "supplier",
-            "admin",
-            "simulation"
-          ],
+          "enumItems": ["medusa", "stripe", "supplier", "admin", "simulation"],
           "mappedType": "enum"
         },
         "source_ref": {
@@ -397,9 +385,7 @@
         },
         {
           "keyName": "financial_entry_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -702,9 +688,7 @@
         },
         {
           "keyName": "reconciliation_discrepancy_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -933,9 +917,7 @@
         },
         {
           "keyName": "reconciliation_run_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

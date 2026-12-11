@@ -23,7 +23,8 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
   resolve: "./src/modules/finance-ledger",
   moduleModels: [FinancialEntry, ReconciliationRun, ReconciliationDiscrepancy],
   testSuite: ({ service, MikroOrmWrapper }) => {
-    const sql = (q: string, params: unknown[] = []) => MikroOrmWrapper.forkManager().execute(q, params)
+    const sql = (q: string, params: unknown[] = []) =>
+      MikroOrmWrapper.forkManager().execute(q, params)
     const cost = (over: Record<string, unknown> = {}) => ({
       store_id: "sc_a",
       order_id: "order_1",
@@ -39,29 +40,37 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       recorded_by: "system_test",
       ...over,
     })
-    const corr = (over: Record<string, unknown>) => ({
-      store_id: "sc_a",
-      amount_minor: 100,
-      currency: "eur",
-      source: "admin" as const,
-      source_ref: "fix_1",
-      idempotency_key: "corr:1",
-      occurred_at: T,
-      recorded_by: "user_1",
-      ...over,
-    }) as any
+    const corr = (over: Record<string, unknown>) =>
+      ({
+        store_id: "sc_a",
+        amount_minor: 100,
+        currency: "eur",
+        source: "admin" as const,
+        source_ref: "fix_1",
+        idempotency_key: "corr:1",
+        occurred_at: T,
+        recorded_by: "user_1",
+        ...over,
+      }) as any
 
     describe("service surface", () => {
       it("has no create, update, upsert, delete, soft-delete or restore method", () => {
         const names = new Set<string>()
-        for (let o: any = service; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+        for (
+          let o: any = service;
+          o && o !== Object.prototype;
+          o = Object.getPrototypeOf(o)
+        ) {
           for (const n of Object.getOwnPropertyNames(o)) names.add(n)
         }
         const writers = [...names].filter(
-          (n) => /^(create|update|upsert|delete|softDelete|restore)/.test(n) && typeof (service as any)[n] === "function"
+          (n) =>
+            /^(create|update|upsert|delete|softDelete|restore)/.test(n) &&
+            typeof (service as any)[n] === "function"
         )
         expect(writers).toEqual([])
-        for (const n of REMOVED_WRITERS) expect((service as any)[n]).toBeUndefined()
+        for (const n of REMOVED_WRITERS)
+          expect((service as any)[n]).toBeUndefined()
         expect(typeof service.record).toBe("function")
         expect(typeof service.listFinancialEntries).toBe("function")
       })
@@ -71,24 +80,39 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       it("records once per idempotency key and refuses a different reuse", async () => {
         const a = await service.record(cost())
         expect(a.created).toBe(true)
-        expect(a.entry).toMatchObject({ amount_minor: -1000, kind: "supplier_cost", status: "estimated" })
+        expect(a.entry).toMatchObject({
+          amount_minor: -1000,
+          kind: "supplier_cost",
+          status: "estimated",
+        })
         const b = await service.record(cost())
         expect(b).toEqual({ entry: a.entry, created: false })
-        expect((await failure(service.record(cost({ amount_minor: -999 })))).code).toBe("idempotency_conflict")
-        expect((await failure(service.record(cost({ kind: "correction" } as never)))).code).toBe("invalid_request")
-        const [{ n }] = await sql(`select count(*)::int as n from financial_entry`)
+        expect(
+          (await failure(service.record(cost({ amount_minor: -999 })))).code
+        ).toBe("idempotency_conflict")
+        expect(
+          (await failure(service.record(cost({ kind: "correction" } as never))))
+            .code
+        ).toBe("invalid_request")
+        const [{ n }] = await sql(
+          `select count(*)::int as n from financial_entry`
+        )
         expect(n).toBe(1)
       })
 
       it("concurrent records with one key write one row", async () => {
-        const results = await Promise.all(Array.from({ length: 8 }, () => service.record(cost())))
+        const results = await Promise.all(
+          Array.from({ length: 8 }, () => service.record(cost()))
+        )
         expect(results.filter((r) => r.created)).toHaveLength(1)
         expect(new Set(results.map((r) => r.entry.id)).size).toBe(1)
       })
 
       it("stores amounts beyond 32-bit exactly", async () => {
         const big = -(2 ** 52)
-        const { entry } = await service.record(cost({ amount_minor: big, idempotency_key: "big" }))
+        const { entry } = await service.record(
+          cost({ amount_minor: big, idempotency_key: "big" })
+        )
         expect(entry.amount_minor).toBe(big)
       })
 
@@ -96,21 +120,99 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         const { entry: target } = await service.record(cost())
         const c = await service.correct(corr({ corrects_entry_id: target.id }))
         expect(c.created).toBe(true)
-        expect(c.entry).toMatchObject({ kind: "correction", corrects_entry_id: target.id, status: "estimated", order_id: "order_1" })
+        expect(c.entry).toMatchObject({
+          kind: "correction",
+          corrects_entry_id: target.id,
+          status: "estimated",
+          order_id: "order_1",
+        })
         // Replay after it already counted still returns the first row.
-        expect(await service.correct(corr({ corrects_entry_id: target.id }))).toEqual({ entry: c.entry, created: false })
-        expect((await failure(service.correct(corr({ corrects_entry_id: target.id, amount_minor: 50 })))).code).toBe("idempotency_conflict")
-        expect((await failure(service.correct(corr({ corrects_entry_id: target.id, store_id: "sc_b", idempotency_key: "x2" })))).status).toBe(404)
-        expect((await failure(service.correct(corr({ corrects_entry_id: target.id, currency: "usd", idempotency_key: "x3" })))).code).toBe("currency_mismatch")
-        expect((await failure(service.correct(corr({ corrects_entry_id: target.id, amount_minor: 1000, idempotency_key: "x4" })))).code).toBe("correction_flips_sign")
-        expect((await failure(service.correct(corr({ corrects_entry_id: c.entry.id, idempotency_key: "x5" })))).code).toBe("correction_of_correction")
-        expect((await failure(service.correct(corr({ corrects_entry_id: "fent_missing", idempotency_key: "x6" })))).status).toBe(404)
+        expect(
+          await service.correct(corr({ corrects_entry_id: target.id }))
+        ).toEqual({ entry: c.entry, created: false })
+        expect(
+          (
+            await failure(
+              service.correct(
+                corr({ corrects_entry_id: target.id, amount_minor: 50 })
+              )
+            )
+          ).code
+        ).toBe("idempotency_conflict")
+        expect(
+          (
+            await failure(
+              service.correct(
+                corr({
+                  corrects_entry_id: target.id,
+                  store_id: "sc_b",
+                  idempotency_key: "x2",
+                })
+              )
+            )
+          ).status
+        ).toBe(404)
+        expect(
+          (
+            await failure(
+              service.correct(
+                corr({
+                  corrects_entry_id: target.id,
+                  currency: "usd",
+                  idempotency_key: "x3",
+                })
+              )
+            )
+          ).code
+        ).toBe("currency_mismatch")
+        expect(
+          (
+            await failure(
+              service.correct(
+                corr({
+                  corrects_entry_id: target.id,
+                  amount_minor: 1000,
+                  idempotency_key: "x4",
+                })
+              )
+            )
+          ).code
+        ).toBe("correction_flips_sign")
+        expect(
+          (
+            await failure(
+              service.correct(
+                corr({ corrects_entry_id: c.entry.id, idempotency_key: "x5" })
+              )
+            )
+          ).code
+        ).toBe("correction_of_correction")
+        expect(
+          (
+            await failure(
+              service.correct(
+                corr({
+                  corrects_entry_id: "fent_missing",
+                  idempotency_key: "x6",
+                })
+              )
+            )
+          ).status
+        ).toBe(404)
       })
 
       it("serialises concurrent corrections so the net never flips", async () => {
         const { entry: target } = await service.record(cost())
         const results = await Promise.allSettled(
-          Array.from({ length: 6 }, (_, i) => service.correct(corr({ corrects_entry_id: target.id, amount_minor: 400, idempotency_key: `cc:${i}` })))
+          Array.from({ length: 6 }, (_, i) =>
+            service.correct(
+              corr({
+                corrects_entry_id: target.id,
+                amount_minor: 400,
+                idempotency_key: `cc:${i}`,
+              })
+            )
+          )
         )
         expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2)
         const totals = await service.orderTotals("sc_a", "order_1")
@@ -131,50 +233,166 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           recorded_by: "system_test",
         })
         expect(p.created).toBe(true)
-        expect(p.entry).toMatchObject({ status: "confirmed", amount_minor: -1100 })
-        expect(p.correction).toMatchObject({ corrects_entry_id: est.id, amount_minor: 1000, idempotency_key: "confirm:so_1:supersede" })
+        expect(p.entry).toMatchObject({
+          status: "confirmed",
+          amount_minor: -1100,
+        })
+        expect(p.correction).toMatchObject({
+          corrects_entry_id: est.id,
+          amount_minor: 1000,
+          idempotency_key: "confirm:so_1:supersede",
+        })
         const again = await service.progress({
-          store_id: "sc_a", entry_id: est.id, status: "confirmed", amount_minor: -1100, source: "supplier",
-          source_ref: "inv_1", idempotency_key: "confirm:so_1", occurred_at: T, recorded_by: "system_test",
+          store_id: "sc_a",
+          entry_id: est.id,
+          status: "confirmed",
+          amount_minor: -1100,
+          source: "supplier",
+          source_ref: "inv_1",
+          idempotency_key: "confirm:so_1",
+          occurred_at: T,
+          recorded_by: "system_test",
         })
         expect(again).toEqual({ ...p, created: false })
-        expect((await failure(service.progress({
-          store_id: "sc_a", entry_id: est.id, status: "confirmed", amount_minor: -1, source: "supplier",
-          source_ref: "inv_1", idempotency_key: "confirm:so_1", occurred_at: T, recorded_by: "system_test",
-        }))).code).toBe("idempotency_conflict")
-        expect((await failure(service.progress({
-          store_id: "sc_a", entry_id: est.id, status: "pending", amount_minor: -1, source: "supplier",
-          source_ref: "inv_2", idempotency_key: "p2", occurred_at: T, recorded_by: "system_test",
-        }))).code).toBe("already_superseded")
+        expect(
+          (
+            await failure(
+              service.progress({
+                store_id: "sc_a",
+                entry_id: est.id,
+                status: "confirmed",
+                amount_minor: -1,
+                source: "supplier",
+                source_ref: "inv_1",
+                idempotency_key: "confirm:so_1",
+                occurred_at: T,
+                recorded_by: "system_test",
+              })
+            )
+          ).code
+        ).toBe("idempotency_conflict")
+        expect(
+          (
+            await failure(
+              service.progress({
+                store_id: "sc_a",
+                entry_id: est.id,
+                status: "pending",
+                amount_minor: -1,
+                source: "supplier",
+                source_ref: "inv_2",
+                idempotency_key: "p2",
+                occurred_at: T,
+                recorded_by: "system_test",
+              })
+            )
+          ).code
+        ).toBe("already_superseded")
         const [t] = await service.orderTotals("sc_a", "order_1")
         expect(t.estimated.supplier_cost).toBe(0)
         expect(t.confirmed.supplier_cost).toBe(-1100)
-        const [{ n }] = await sql(`select count(*)::int as n from financial_entry`)
+        const [{ n }] = await sql(
+          `select count(*)::int as n from financial_entry`
+        )
         expect(n).toBe(3)
       })
 
       it("lists, filters and exports per store only", async () => {
         await service.record(cost())
-        await service.record(cost({ idempotency_key: "k2", occurred_at: "2026-12-03T00:00:00Z", kind: "payment_fee", amount_minor: -30 }))
+        await service.record(
+          cost({
+            idempotency_key: "k2",
+            occurred_at: "2026-12-03T00:00:00Z",
+            kind: "payment_fee",
+            amount_minor: -30,
+          })
+        )
         await service.record(cost({ idempotency_key: "k3", store_id: "sc_b" }))
         const all = await service.listEntries({ store_id: "sc_a" })
         expect(all.count).toBe(2)
         expect(all.entries[0].kind).toBe("payment_fee")
-        expect((await service.listEntries({ store_id: "sc_a", kind: "payment_fee" })).count).toBe(1)
-        expect((await service.listEntries({ store_id: "sc_a", status: "estimated", order_id: "order_1", supplier_order_id: "so_1" })).count).toBe(2)
-        expect((await service.listEntries({ store_id: "sc_a", from: "2026-12-02T00:00:00Z" })).count).toBe(1)
-        expect((await service.listEntries({ store_id: "sc_a", to: "2026-12-02T00:00:00Z", limit: 1, offset: 0 })).entries).toHaveLength(1)
-        expect((await failure(service.listEntries({ store_id: "sc_a", kind: "x" as never }))).code).toBe("invalid_request")
-        expect((await failure(service.listEntries({ store_id: "sc_a", status: "x" as never }))).code).toBe("invalid_request")
-        expect((await service.exportEntries({ store_id: "sc_b" })).map((e) => e.store_id)).toEqual(["sc_b"])
-        expect(await service.orderIdsInPeriod({ store_id: "sc_a", from: "2026-11-01T00:00:00Z", to: "2027-01-01T00:00:00Z" })).toEqual(["order_1"])
+        expect(
+          (await service.listEntries({ store_id: "sc_a", kind: "payment_fee" }))
+            .count
+        ).toBe(1)
+        expect(
+          (
+            await service.listEntries({
+              store_id: "sc_a",
+              status: "estimated",
+              order_id: "order_1",
+              supplier_order_id: "so_1",
+            })
+          ).count
+        ).toBe(2)
+        expect(
+          (
+            await service.listEntries({
+              store_id: "sc_a",
+              from: "2026-12-02T00:00:00Z",
+            })
+          ).count
+        ).toBe(1)
+        expect(
+          (
+            await service.listEntries({
+              store_id: "sc_a",
+              to: "2026-12-02T00:00:00Z",
+              limit: 1,
+              offset: 0,
+            })
+          ).entries
+        ).toHaveLength(1)
+        expect(
+          (
+            await failure(
+              service.listEntries({ store_id: "sc_a", kind: "x" as never })
+            )
+          ).code
+        ).toBe("invalid_request")
+        expect(
+          (
+            await failure(
+              service.listEntries({ store_id: "sc_a", status: "x" as never })
+            )
+          ).code
+        ).toBe("invalid_request")
+        expect(
+          (await service.exportEntries({ store_id: "sc_b" })).map(
+            (e) => e.store_id
+          )
+        ).toEqual(["sc_b"])
+        expect(
+          await service.orderIdsInPeriod({
+            store_id: "sc_a",
+            from: "2026-11-01T00:00:00Z",
+            to: "2027-01-01T00:00:00Z",
+          })
+        ).toEqual(["order_1"])
       })
     })
 
     describe("reconciliation storage", () => {
       it("stores the run and its discrepancies with dedupe keys", async () => {
-        await service.record(cost({ kind: "customer_capture_ref", amount_minor: 900, status: "confirmed", idempotency_key: "cap", supplier_order_id: null }))
-        await service.record(cost({ order_id: "order_2", kind: "customer_capture_ref", amount_minor: 500, status: "confirmed", idempotency_key: "cap2", store_id: "sc_b" }))
+        await service.record(
+          cost({
+            kind: "customer_capture_ref",
+            amount_minor: 900,
+            status: "confirmed",
+            idempotency_key: "cap",
+            supplier_order_id: null,
+          })
+        )
+        await service.record(
+          cost({
+            order_id: "order_2",
+            kind: "customer_capture_ref",
+            amount_minor: 500,
+            status: "confirmed",
+            idempotency_key: "cap2",
+            store_id: "sc_b",
+          })
+        )
         const { run, discrepancies } = await service.runReconciliation({
           store_id: "sc_a",
           from: "2026-12-01T00:00:00Z",
@@ -182,30 +400,113 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           started_at: T,
           created_by: "user_1",
           orders: [
-            { order_id: "order_1", facts: { order_id: "order_1", currency: "eur", captured_minor: 1000, refunds: [] }, supplier_orders: null },
+            {
+              order_id: "order_1",
+              facts: {
+                order_id: "order_1",
+                currency: "eur",
+                captured_minor: 1000,
+                refunds: [],
+              },
+              supplier_orders: null,
+            },
             // order_2's entry belongs to another store: it is not read.
-            { order_id: "order_2", facts: null, facts_reason: "no_payments", supplier_orders: [{ supplier_order_id: "so_9", currency: "eur" }] },
+            {
+              order_id: "order_2",
+              facts: null,
+              facts_reason: "no_payments",
+              supplier_orders: [{ supplier_order_id: "so_9", currency: "eur" }],
+            },
           ],
         })
-        expect(run).toMatchObject({ store_id: "sc_a", rule_version: "recon-v1", created_by: "user_1" })
-        expect(run.summary).toMatchObject({ orders: 2, entries: 1, discrepancies: 2, supplier_cost_check: "partial" })
-        expect(discrepancies.map((d) => [d.order_id, d.code, d.expected_minor, d.actual_minor])).toEqual([
+        expect(run).toMatchObject({
+          store_id: "sc_a",
+          rule_version: "recon-v1",
+          created_by: "user_1",
+        })
+        expect(run.summary).toMatchObject({
+          orders: 2,
+          entries: 1,
+          discrepancies: 2,
+          supplier_cost_check: "partial",
+        })
+        expect(
+          discrepancies.map((d) => [
+            d.order_id,
+            d.code,
+            d.expected_minor,
+            d.actual_minor,
+          ])
+        ).toEqual([
           ["order_1", "capture_ref_mismatch", 1000, 900],
           ["order_2", "supplier_cost_missing", null, 0],
         ])
-        expect(discrepancies[0].dedupe_key).toBe("recon-v1:sc_a:order_1:capture_ref_mismatch:capture")
+        expect(discrepancies[0].dedupe_key).toBe(
+          "recon-v1:sc_a:order_1:capture_ref_mismatch:capture"
+        )
         const got = await service.getRun(run.id, "sc_a")
         expect(got.discrepancies).toHaveLength(2)
         expect((await failure(service.getRun(run.id, "sc_b"))).status).toBe(404)
       })
 
       it("validates the run input", async () => {
-        const base = { store_id: "sc_a", from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z", started_at: T, created_by: "user_1", orders: [] }
-        expect((await service.runReconciliation(base)).run.summary).toMatchObject({ orders: 0, supplier_cost_check: "not_run_no_source" })
-        expect((await failure(service.runReconciliation({ ...base, to: base.from }))).code).toBe("invalid_request")
-        expect((await failure(service.runReconciliation({ ...base, orders: undefined as never }))).code).toBe("invalid_request")
-        expect((await failure(service.runReconciliation({ ...base, orders: Array.from({ length: 501 }, (_, i) => ({ order_id: `o${i}`, facts: null, supplier_orders: null })) }))).code).toBe("scope_too_large")
-        expect((await failure(service.runReconciliation({ ...base, orders: [{ order_id: "o1", facts: { order_id: "o2", currency: "eur", captured_minor: 0, refunds: [] }, supplier_orders: [] }] }))).code).toBe("invalid_request")
+        const base = {
+          store_id: "sc_a",
+          from: "2026-12-01T00:00:00Z",
+          to: "2026-12-02T00:00:00Z",
+          started_at: T,
+          created_by: "user_1",
+          orders: [],
+        }
+        expect(
+          (await service.runReconciliation(base)).run.summary
+        ).toMatchObject({ orders: 0, supplier_cost_check: "not_run_no_source" })
+        expect(
+          (await failure(service.runReconciliation({ ...base, to: base.from })))
+            .code
+        ).toBe("invalid_request")
+        expect(
+          (
+            await failure(
+              service.runReconciliation({ ...base, orders: undefined as never })
+            )
+          ).code
+        ).toBe("invalid_request")
+        expect(
+          (
+            await failure(
+              service.runReconciliation({
+                ...base,
+                orders: Array.from({ length: 501 }, (_, i) => ({
+                  order_id: `o${i}`,
+                  facts: null,
+                  supplier_orders: null,
+                })),
+              })
+            )
+          ).code
+        ).toBe("scope_too_large")
+        expect(
+          (
+            await failure(
+              service.runReconciliation({
+                ...base,
+                orders: [
+                  {
+                    order_id: "o1",
+                    facts: {
+                      order_id: "o2",
+                      currency: "eur",
+                      captured_minor: 0,
+                      refunds: [],
+                    },
+                    supplier_orders: [],
+                  },
+                ],
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
       })
     })
 
@@ -213,13 +514,35 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       it("blocks UPDATE and DELETE at the database level", async () => {
         const m = new Migration20261211164431({} as never, {} as never)
         await m.up()
-        for (const q of (m.getQueries() as unknown as string[]).filter((q) => /trigger|function/i.test(q))) await sql(q)
+        for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
+          /trigger|function/i.test(q)
+        ))
+          await sql(q)
         const { entry } = await service.record(cost())
-        await expect(sql(`update financial_entry set amount_minor = 0 where id = ?`, [entry.id])).rejects.toThrow(/finance_ledger_insert_only/)
-        await expect(sql(`delete from financial_entry where id = ?`, [entry.id])).rejects.toThrow(/finance_ledger_insert_only/)
-        const [{ amount_minor }] = await sql(`select amount_minor from financial_entry where id = ?`, [entry.id])
+        await expect(
+          sql(`update financial_entry set amount_minor = 0 where id = ?`, [
+            entry.id,
+          ])
+        ).rejects.toThrow(/finance_ledger_insert_only/)
+        await expect(
+          sql(`delete from financial_entry where id = ?`, [entry.id])
+        ).rejects.toThrow(/finance_ledger_insert_only/)
+        const [{ amount_minor }] = await sql(
+          `select amount_minor from financial_entry where id = ?`,
+          [entry.id]
+        )
         expect(Number(amount_minor)).toBe(-1000)
-        await sql(`drop trigger if exists financial_entry_insert_only on financial_entry`)
+        await expect(sql(`truncate financial_entry`)).rejects.toThrow(
+          /finance_ledger_insert_only/
+        )
+        for (const t of [
+          "financial_entry",
+          "reconciliation_run",
+          "reconciliation_discrepancy",
+        ]) {
+          await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
+          await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
+        }
       })
     })
   },

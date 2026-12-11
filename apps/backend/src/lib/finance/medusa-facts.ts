@@ -7,7 +7,22 @@ import type { MedusaPaymentFacts } from "./types"
  * `null` facts with a reason, which reconciliation reports as a discrepancy.
  */
 const ZERO_DECIMAL = new Set([
-  "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga", "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf",
+  "bif",
+  "clp",
+  "djf",
+  "gnf",
+  "jpy",
+  "kmf",
+  "krw",
+  "mga",
+  "pyg",
+  "rwf",
+  "ugx",
+  "vnd",
+  "vuv",
+  "xaf",
+  "xof",
+  "xpf",
 ])
 const THREE_DECIMAL = new Set(["bhd", "jod", "kwd", "omr", "tnd"])
 
@@ -24,7 +39,8 @@ function raw(amount: unknown): string | null {
     if (o.numeric !== undefined) return String(o.numeric)
     return null
   }
-  if (typeof amount === "number" && Number.isFinite(amount)) return String(amount)
+  if (typeof amount === "number" && Number.isFinite(amount))
+    return String(amount)
   if (typeof amount === "string") return amount
   return null
 }
@@ -38,7 +54,8 @@ export function majorToMinor(amount: unknown, currency: string): number | null {
   const exp = currencyExponent(currency)
   const frac = (m[2] ?? "").replace(/0+$/, "")
   if (frac.length > exp) return null
-  const minor = BigInt(m[1]) * 10n ** BigInt(exp) + BigInt(frac.padEnd(exp, "0") || "0")
+  const minor =
+    BigInt(m[1]) * 10n ** BigInt(exp) + BigInt(frac.padEnd(exp, "0") || "0")
   const n = Number(minor)
   return Number.isSafeInteger(n) ? n : null
 }
@@ -58,17 +75,25 @@ export type MedusaOrderPayments = {
 
 export type FactsResult =
   | { facts: MedusaPaymentFacts; reason: null }
-  | { facts: null; reason: "no_payments" | "mixed_currency" | "unconvertible_amount" }
+  | {
+      facts: null
+      reason: "no_payments" | "mixed_currency" | "unconvertible_amount"
+    }
 
 export function factsFromOrder(order: MedusaOrderPayments): FactsResult {
-  const payments = (order.payment_collections ?? []).flatMap((c) => c?.payments ?? []).filter(Boolean)
+  const payments = (order.payment_collections ?? [])
+    .flatMap((c) => c?.payments ?? [])
+    .filter(Boolean)
   if (payments.length === 0) return { facts: null, reason: "no_payments" }
   const currencies = new Set(
-    payments.map((p) => String(p!.currency_code ?? order.currency_code ?? "").toLowerCase())
+    payments.map((p) =>
+      String(p!.currency_code ?? order.currency_code ?? "").toLowerCase()
+    )
   )
   if (currencies.size !== 1) return { facts: null, reason: "mixed_currency" }
   const currency = [...currencies][0]
-  if (!/^[a-z]{3}$/.test(currency)) return { facts: null, reason: "mixed_currency" }
+  if (!/^[a-z]{3}$/.test(currency))
+    return { facts: null, reason: "mixed_currency" }
   let captured = 0n
   const refunds: MedusaPaymentFacts["refunds"] = []
   for (const p of payments) {
@@ -79,12 +104,19 @@ export function factsFromOrder(order: MedusaOrderPayments): FactsResult {
     }
     for (const r of p!.refunds ?? []) {
       const v = majorToMinor(r?.amount, currency)
-      if (v === null || !r?.id) return { facts: null, reason: "unconvertible_amount" }
+      if (v === null || !r?.id)
+        return { facts: null, reason: "unconvertible_amount" }
       refunds.push({ refund_id: r.id, amount_minor: v })
     }
   }
   const captured_minor = Number(captured)
-  if (!Number.isSafeInteger(captured_minor)) return { facts: null, reason: "unconvertible_amount" }
-  refunds.sort((a, b) => (a.refund_id < b.refund_id ? -1 : a.refund_id > b.refund_id ? 1 : 0))
-  return { facts: { order_id: order.id, currency, captured_minor, refunds }, reason: null }
+  if (!Number.isSafeInteger(captured_minor))
+    return { facts: null, reason: "unconvertible_amount" }
+  refunds.sort((a, b) =>
+    a.refund_id < b.refund_id ? -1 : a.refund_id > b.refund_id ? 1 : 0
+  )
+  return {
+    facts: { order_id: order.id, currency, captured_minor, refunds },
+    reason: null,
+  }
 }

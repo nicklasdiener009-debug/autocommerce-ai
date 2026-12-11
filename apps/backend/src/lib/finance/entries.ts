@@ -80,7 +80,8 @@ function oneOf<T extends string>(
   return value as T
 }
 function amount(value: unknown): number {
-  if (typeof value !== "number") throw bad("invalid_money", "amount_minor must be an integer")
+  if (typeof value !== "number")
+    throw bad("invalid_money", "amount_minor must be an integer")
   try {
     return assertMinor(value)
   } catch {
@@ -118,7 +119,8 @@ export const KIND_SIGN: Record<Exclude<EntryKind, "correction">, 1 | -1 | 0> = {
 
 /** Validated, normalised fields of a new non-correction entry. */
 export function checkEntryInput(input: EntryInput) {
-  if (!input || typeof input !== "object") throw bad("invalid_request", "entry is required")
+  if (!input || typeof input !== "object")
+    throw bad("invalid_request", "entry is required")
   const kind = oneOf(
     input.kind,
     ENTRY_KINDS.filter((k) => k !== "correction"),
@@ -126,7 +128,11 @@ export function checkEntryInput(input: EntryInput) {
   )
   const amount_minor = amount(input.amount_minor)
   const sign = KIND_SIGN[kind]
-  if (sign === 0 ? amount_minor === 0 : amount_minor !== 0 && Math.sign(amount_minor) !== sign)
+  if (
+    sign === 0
+      ? amount_minor === 0
+      : amount_minor !== 0 && Math.sign(amount_minor) !== sign
+  )
     throw bad(
       "invalid_direction",
       sign === 0
@@ -153,11 +159,16 @@ export function checkEntryInput(input: EntryInput) {
 export type CheckedEntry = ReturnType<typeof checkEntryInput>
 
 /** Net amount of an entry: its own amount plus every correction pointing at it. */
-export function netOf(target: LedgerEntry, entries: readonly LedgerEntry[]): number {
+export function netOf(
+  target: LedgerEntry,
+  entries: readonly LedgerEntry[]
+): number {
   return sumMinor([
     target.amount_minor,
     ...entries
-      .filter((e) => e.kind === "correction" && e.corrects_entry_id === target.id)
+      .filter(
+        (e) => e.kind === "correction" && e.corrects_entry_id === target.id
+      )
       .map((e) => e.amount_minor),
   ])
 }
@@ -168,14 +179,16 @@ export function netOf(target: LedgerEntry, entries: readonly LedgerEntry[]): num
  * correction of a correction is refused (point at the original); the delta is
  * not zero and the corrected net may reach zero but never change direction.
  * The correction inherits the target's scope and status, so totals count it
- * where the target counts.
+ * where the target counts. An entry whose net is already zero (superseded)
+ * cannot be revived.
  */
 export function checkCorrection(
   target: LedgerEntry,
   existing: readonly LedgerEntry[],
   input: CorrectionInput
 ): CheckedEntry {
-  if (!input || typeof input !== "object") throw bad("invalid_request", "correction is required")
+  if (!input || typeof input !== "object")
+    throw bad("invalid_request", "correction is required")
   const store_id = requireId(input.store_id, "store_id")
   requireId(input.corrects_entry_id, "corrects_entry_id")
   if (target.store_id !== store_id || target.id !== input.corrects_entry_id)
@@ -187,7 +200,8 @@ export function checkCorrection(
       "correct the original entry, not a correction"
     )
   const delta = amount(input.amount_minor)
-  if (delta === 0) throw bad("invalid_money", "a correction must change the amount")
+  if (delta === 0)
+    throw bad("invalid_money", "a correction must change the amount")
   if (currency(input.currency) !== target.currency)
     throw new FinanceError(
       "currency_mismatch",
@@ -195,9 +209,25 @@ export function checkCorrection(
       "a correction uses the corrected entry's currency"
     )
   if (target.amount_minor === 0)
-    throw new FinanceError("correction_flips_sign", 409, "a zero entry cannot be corrected")
-  const next = sumMinor([netOf(target, existing), delta])
-  if (Math.sign(next) !== 0 && Math.sign(next) !== Math.sign(target.amount_minor))
+    throw new FinanceError(
+      "correction_flips_sign",
+      409,
+      "a zero entry cannot be corrected"
+    )
+  const current = netOf(target, existing)
+  // A superseded entry (net already zero, e.g. an estimate replaced by a
+  // confirmed successor) stays at zero: record a new entry instead.
+  if (current === 0)
+    throw new FinanceError(
+      "entry_superseded",
+      409,
+      "this entry no longer counts; record a new entry instead of reviving it"
+    )
+  const next = sumMinor([current, delta])
+  if (
+    Math.sign(next) !== 0 &&
+    Math.sign(next) !== Math.sign(target.amount_minor)
+  )
     throw new FinanceError(
       "correction_flips_sign",
       409,
@@ -221,7 +251,11 @@ export function checkCorrection(
   }
 }
 
-const RANK: Record<EntryStatus, number> = { estimated: 0, pending: 1, confirmed: 2 }
+const RANK: Record<EntryStatus, number> = {
+  estimated: 0,
+  pending: 1,
+  confirmed: 2,
+}
 
 /**
  * Status progression by new entries only: a new entry of the same kind and
@@ -233,20 +267,34 @@ export function checkProgression(
   existing: readonly LedgerEntry[],
   input: ProgressInput
 ): { entry: CheckedEntry; correction: CheckedEntry } {
-  if (!input || typeof input !== "object") throw bad("invalid_request", "progression is required")
+  if (!input || typeof input !== "object")
+    throw bad("invalid_request", "progression is required")
   const store_id = requireId(input.store_id, "store_id")
   if (target.store_id !== store_id || target.id !== input.entry_id)
     throw new FinanceError("entry_not_found", 404, "entry not found")
   if (target.kind === "correction")
-    throw new FinanceError("correction_of_correction", 409, "a correction has no status of its own")
+    throw new FinanceError(
+      "correction_of_correction",
+      409,
+      "a correction has no status of its own"
+    )
   const status = oneOf(input.status, ENTRY_STATUSES, "status")
   if (RANK[status] <= RANK[target.status])
-    throw new FinanceError("status_not_later", 409, "status may only move forward")
+    throw new FinanceError(
+      "status_not_later",
+      409,
+      "status may only move forward"
+    )
   const net = netOf(target, existing)
   if (net === 0)
-    throw new FinanceError("already_superseded", 409, "this entry no longer counts")
+    throw new FinanceError(
+      "already_superseded",
+      409,
+      "this entry no longer counts"
+    )
   const key = requireKey(input.idempotency_key, "idempotency_key")
-  if (key.length > 180) throw bad("invalid_request", "idempotency_key is invalid")
+  if (key.length > 180)
+    throw bad("invalid_request", "idempotency_key is invalid")
   const entry = checkEntryInput({
     store_id,
     order_id: target.order_id,

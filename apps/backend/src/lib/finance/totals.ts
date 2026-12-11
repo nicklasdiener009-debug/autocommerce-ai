@@ -34,8 +34,11 @@ export function countedAs(
   entry: LedgerEntry,
   byId: ReadonlyMap<string, LedgerEntry>
 ): { kind: BaseKind; status: EntryStatus } | null {
-  if (entry.kind !== "correction") return { kind: entry.kind, status: entry.status }
-  const target = entry.corrects_entry_id ? byId.get(entry.corrects_entry_id) : undefined
+  if (entry.kind !== "correction")
+    return { kind: entry.kind, status: entry.status }
+  const target = entry.corrects_entry_id
+    ? byId.get(entry.corrects_entry_id)
+    : undefined
   if (!target || target.kind === "correction") return null
   return { kind: target.kind, status: target.status }
 }
@@ -47,7 +50,10 @@ export function countedAs(
  */
 export function orderTotals(entries: readonly LedgerEntry[]): OrderTotals[] {
   const byId = new Map(entries.map((e) => [e.id, e]))
-  const groups = new Map<string, { order_id: string | null; currency: string; parts: Map<string, number[]> }>()
+  const groups = new Map<
+    string,
+    { order_id: string | null; currency: string; parts: Map<string, number[]> }
+  >()
   for (const e of entries) {
     const key = `${e.order_id ?? ""}\u0000${e.currency}`
     let g = groups.get(key)
