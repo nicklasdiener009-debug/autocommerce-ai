@@ -189,5 +189,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
       resolve: "./src/modules/supplier-order",
     },
+    {
+      // Runtime commerce CEO: objectives, decisions, operating cycles,
+      // learning records, reports (commerce-operations.md 6.7, 6.8)
+      resolve: "./src/modules/commerce-ceo",
+    },
   ],
 })
