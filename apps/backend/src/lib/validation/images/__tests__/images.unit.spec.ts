@@ -119,6 +119,27 @@ describe("readImageHeader", () => {
     expect(readImageHeader(buf)).toEqual({ format, width, height })
   })
 
+  it("avif: only the major brand avif, and no guess between several sizes", () => {
+    const ispe = (w: number, h: number) =>
+      box("ispe", Buffer.alloc(4), be32(w), be32(h))
+    const file = (brand: string, ...sizes: Buffer[]) =>
+      Buffer.concat([
+        box("ftyp", Buffer.from(brand), be32(0), Buffer.from("mif1avif")),
+        box("meta", Buffer.alloc(4), box("iprp", box("ipco", ...sizes))),
+      ])
+    expect(readImageHeader(file("mif1", ispe(900, 900)))).toBeNull()
+    expect(readImageHeader(file("avis", ispe(900, 900)))).toBeNull()
+    expect(
+      readImageHeader(file("avif", ispe(900, 900), ispe(900, 900)))
+    ).toEqual({ format: "avif", width: 900, height: 900 })
+    for (const other of [ispe(8192, 8192), ispe(160, 120)])
+      expect(readImageHeader(file("avif", ispe(1024, 1024), other))).toEqual({
+        format: "avif",
+        width: null,
+        height: null,
+      })
+  })
+
   it("never throws on any prefix of a valid file", () => {
     for (const [, buf] of FORMATS) {
       for (let n = 0; n <= buf.length; n++) {
@@ -232,6 +253,48 @@ describe("checkImages", () => {
       bytes: buf.length,
       checked_at: NOW.toISOString(),
     })
+  })
+
+  it("does not wait for a long Retry-After", async () => {
+    let n = 0
+    routes["/busy"] = (_, res) => {
+      n++
+      res.statusCode = 429
+      res.setHeader("retry-after", "300")
+      res.end()
+    }
+    const sleeps: number[] = []
+    const out = await run([`${base}/busy`], testEnv, {
+      sleep: async (ms: number) => void sleeps.push(ms),
+    })
+    expect(out[0].outcome).toBe("unreachable")
+    expect(n).toBe(1)
+    expect(sleeps).toEqual([])
+  })
+
+  it("a redirect to a listed private address is unsafe", async () => {
+    routes["/meta"] = (_, res) => {
+      res.statusCode = 302
+      res.setHeader("location", "https://169.254.169.254/latest.png")
+      res.end()
+    }
+    const out = await run([`${base}/meta`], {
+      ...testEnv,
+      CATALOGUE_IMAGE_HOSTS: "169.254.169.254",
+    })
+    expect(out[0].outcome).toBe("unsafe")
+  })
+
+  it("keeps only the host of images after the tenth and refuses long URLs", async () => {
+    const env = { CATALOGUE_IMAGE_HOSTS: "img.example.test" }
+    const demo = Array.from({ length: 10 }, (_, i) => `/demo/${i}.svg`)
+    const out = await run([...demo, "https://evil.test/secret/x.png?k=v"], env)
+    expect(out[10]).toMatchObject({
+      url: "https://evil.test/",
+      outcome: "not_checked",
+    })
+    const long = `https://img.example.test/${"a".repeat(600)}.jpg`
+    expect((await run([long], env))[0].outcome).toBe("unsafe")
   })
 
   it("never fetches a URL form the storefront would drop", async () => {

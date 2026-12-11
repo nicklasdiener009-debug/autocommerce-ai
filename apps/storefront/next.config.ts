@@ -19,8 +19,10 @@ export const securityHeaders = [
 
 /**
  * Remote catalogue images (risk R-030): only https hosts listed in
- * CATALOGUE_IMAGE_HOSTS, read at build time. An invalid entry throws and fails
- * the build. Empty or unset allows nothing beyond the local /demo/*.svg files.
+ * CATALOGUE_IMAGE_HOSTS. An invalid entry throws and fails the build. Empty or
+ * unset allows nothing beyond the local /demo/*.svg files.
+ * This file runs twice: at build time (the list is inlined into the pages) and
+ * at `next start` (the image optimizer uses it). Both need the same value.
  */
 export function buildImageConfig(rawHosts: string | undefined) {
   const hosts = parseImageHosts(rawHosts)
