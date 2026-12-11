@@ -22,6 +22,13 @@ const result = (check_id: CheckId, over: Partial<CheckResult> = {}) =>
     ...over,
   }) as CheckResult
 
+/** Every check of the catalogue, in catalogue order; a passing run needs all. */
+const full = (over: Partial<Record<CheckId, Partial<CheckResult>>> = {}) =>
+  (Object.keys(CHECKS) as CheckId[]).map((id) => result(id, over[id]))
+const FULL_IDS = [...(Object.keys(CHECKS) as CheckId[])].sort(
+  (a, b) => CHECKS[a].stage - CHECKS[b].stage || (a < b ? -1 : a > b ? 1 : 0)
+)
+
 const finishInput = (results: CheckResult[], status = "passed") =>
   ({
     status,
@@ -125,10 +132,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           const run = await start()
           const done = await service.finishRun(
             run.id,
-            finishInput([
-              result("supplier.active"),
-              result("data.not_quarantined"),
-            ])
+            finishInput(full().reverse())
           )
           expect(done).toMatchObject({
             status: "passed",
@@ -138,10 +142,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           })
           expect(done.finished_at).toBeInstanceOf(Date)
           const got = await service.getRun(run.id)
-          expect(got.results.map((r) => r.check_id)).toEqual([
-            "data.not_quarantined",
-            "supplier.active",
-          ])
+          expect(got.results.map((r) => r.check_id)).toEqual(FULL_IDS)
           expect(got.results[0]).toMatchObject({
             stage: 1,
             mandatory: true,
@@ -155,10 +156,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
         it("refuses an unknown run with 404", async () => {
           expect(
             await failure(
-              service.finishRun(
-                "vrun_missing",
-                finishInput([result("data.not_quarantined")])
-              )
+              service.finishRun("vrun_missing", finishInput(full()))
             )
           ).toMatchObject({ code: "run_not_found", status: 404 })
           expect(await failure(service.getRun("vrun_missing"))).toMatchObject({
@@ -168,10 +166,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
 
         it("refuses a second finish with 409 and keeps the first", async () => {
           const run = await start()
-          await service.finishRun(
-            run.id,
-            finishInput([result("data.not_quarantined")])
-          )
+          await service.finishRun(run.id, finishInput(full()))
           const e = await failure(
             service.finishRun(
               run.id,
@@ -181,18 +176,13 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           expect(e).toMatchObject({ code: "run_already_finished", status: 409 })
           const got = await service.getRun(run.id)
           expect(got.status).toBe("passed")
-          expect(got.results.map((r) => r.check_id)).toEqual([
-            "data.not_quarantined",
-          ])
+          expect(got.results.map((r) => r.check_id)).toEqual(FULL_IDS)
         })
 
         it("lets exactly one of two concurrent finishes win", async () => {
           const run = await start()
           const outcomes = await Promise.allSettled([
-            service.finishRun(
-              run.id,
-              finishInput([result("data.not_quarantined")])
-            ),
+            service.finishRun(run.id, finishInput(full())),
             service.finishRun(
               run.id,
               finishInput([result("supplier.active")], "failed")
@@ -204,7 +194,12 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           const lost = outcomes.find((o) => o.status === "rejected") as
             PromiseRejectedResult | undefined
           expect(lost?.reason).toMatchObject({ status: 409 })
-          expect((await service.getRun(run.id)).results).toHaveLength(1)
+          const won = outcomes.find(
+            (o) => o.status === "fulfilled"
+          ) as PromiseFulfilledResult<{ status: string }>
+          expect((await service.getRun(run.id)).results).toHaveLength(
+            won.value.status === "passed" ? FULL_IDS.length : 1
+          )
         })
 
         it.each(["pending", "expired"])(
@@ -247,10 +242,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           const e = await failure(
             service.finishRun(
               run.id,
-              finishInput([
-                result("data.not_quarantined"),
-                result("supplier.active", { details: { x: "\u0000" } }),
-              ])
+              finishInput(
+                full({ "supplier.active": { details: { x: "\u0000" } } })
+              )
             )
           )
           expect(e).toBeDefined()
@@ -258,10 +252,32 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           expect(got).toMatchObject({ status: "pending", finished_at: null })
           expect(got.results).toHaveLength(0)
           // The run can still be finished afterwards.
-          await service.finishRun(
-            run.id,
-            finishInput([result("data.not_quarantined")])
-          )
+          await service.finishRun(run.id, finishInput(full()))
+        })
+
+        it("refuses a status the results cannot support and writes nothing", async () => {
+          const run = await start()
+          for (const input of [
+            finishInput([result("data.not_quarantined")]),
+            finishInput(full({ "supplier.active": { status: "blocked" } })),
+            finishInput(
+              full({ "supplier.health": { status: "passed_with_warnings" } })
+            ),
+            finishInput(
+              full({ "supplier.active": { evidence: "ai_suggested" } }),
+              "failed"
+            ),
+          ])
+            expect(
+              await failure(service.finishRun(run.id, input))
+            ).toMatchObject({
+              code: "status_not_supported_by_results",
+              status: 400,
+            })
+          const got = await service.getRun(run.id)
+          expect(got).toMatchObject({ status: "pending", finished_at: null })
+          expect(got.results).toHaveLength(0)
+          await service.finishRun(run.id, finishInput(full()))
         })
 
         it("enforces one result per check in the database too", async () => {
@@ -279,10 +295,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
       describe("expiry", () => {
         const finished = async (link_id = "link_1") => {
           const run = await start(link_id)
-          await service.finishRun(
-            run.id,
-            finishInput([result("data.not_quarantined")])
-          )
+          await service.finishRun(run.id, finishInput(full()))
           return run
         }
 
@@ -333,10 +346,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
         it("returns the newest finished run per link", async () => {
           expect(await service.latestFinishedRun("link_1")).toBeNull()
           const a = await start()
-          await service.finishRun(
-            a.id,
-            finishInput([result("data.not_quarantined")])
-          )
+          await service.finishRun(a.id, finishInput(full()))
           const pending = await start()
           expect((await service.latestFinishedRun("link_1"))?.id).toBe(a.id)
           await service.finishRun(
@@ -347,10 +357,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
             pending.id
           )
           const other = await start("link_2")
-          await service.finishRun(
-            other.id,
-            finishInput([result("data.not_quarantined")])
-          )
+          await service.finishRun(other.id, finishInput(full()))
           expect((await service.latestFinishedRun("link_1"))?.id).toBe(
             pending.id
           )
@@ -364,10 +371,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
           const a = await start()
           const b = await start()
           for (const r of [a, b])
-            await service.finishRun(
-              r.id,
-              finishInput([result("data.not_quarantined")])
-            )
+            await service.finishRun(r.id, finishInput(full()))
           await sql(`update "validation_run" set "finished_at" = ?`, [
             new Date("2026-12-01T00:00:00Z"),
           ])
@@ -378,10 +382,7 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
         it("lists runs newest first with filters and paging", async () => {
           const a = await start("link_1")
           const b = await start("link_2")
-          await service.finishRun(
-            a.id,
-            finishInput([result("data.not_quarantined")])
-          )
+          await service.finishRun(a.id, finishInput(full()))
           await service.expireRun(a.id, "x")
           const all = await service.listRuns()
           expect(all.count).toBe(2)

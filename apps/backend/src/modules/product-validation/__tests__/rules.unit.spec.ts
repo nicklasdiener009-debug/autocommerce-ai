@@ -25,12 +25,15 @@ const result = (check_id: CheckId, over: Partial<CheckResult> = {}) =>
     ...over,
   }) as CheckResult
 
+const full = (over: Partial<Record<CheckId, Partial<CheckResult>>> = {}) =>
+  (Object.keys(CHECKS) as CheckId[]).map((id) => result(id, over[id]))
+
 const finish = (over: Record<string, unknown> = {}) =>
   ({
     status: "passed",
     input_hash: "h1",
     dependencies: { rule_version: "validation-v1" },
-    results: [result("data.not_quarantined")],
+    results: full(),
     ...over,
   }) as never
 
@@ -170,6 +173,7 @@ describe("product validation input checks", () => {
     it("accepts a finished status with known, unique checks", () => {
       const v = checkFinishInput(
         finish({
+          status: "failed",
           results: [result("data.not_quarantined"), result("supplier.active")],
         })
       )
@@ -177,6 +181,94 @@ describe("product validation input checks", () => {
         "data.not_quarantined",
         "supplier.active",
       ])
+    })
+    it("accepts the full passing catalogue and a partial failed run", () => {
+      expect(checkFinishInput(finish()).results).toHaveLength(
+        Object.keys(CHECKS).length
+      )
+      for (const status of ["failed", "blocked", "requires_owner_approval"])
+        expect(
+          checkFinishInput(
+            finish({ status, results: [result("data.not_quarantined")] })
+          ).status
+        ).toBe(status)
+    })
+    it("accepts passed_with_warnings with an optional warning", () => {
+      const results = full({
+        "supplier.health": { status: "passed_with_warnings" },
+      })
+      expect(
+        checkFinishInput(finish({ status: "passed_with_warnings", results }))
+          .status
+      ).toBe("passed_with_warnings")
+    })
+    it("refuses passing statuses the results cannot support", () => {
+      const refused = (status: string, results: CheckResult[]) =>
+        codeOf(() => checkFinishInput(finish({ status, results })))
+      const code = ["status_not_supported_by_results", 400]
+      for (const status of ["passed", "passed_with_warnings"]) {
+        expect(refused(status, full().slice(1))).toEqual(code)
+        expect(refused(status, [result("data.not_quarantined")])).toEqual(code)
+        for (const bad of ["failed", "blocked", "requires_owner_approval"])
+          expect(
+            refused(
+              status,
+              full({ "supplier.active": { status: bad as never } })
+            )
+          ).toEqual(code)
+      }
+      expect(
+        refused(
+          "passed",
+          full({ "supplier.health": { status: "passed_with_warnings" } })
+        )
+      ).toEqual(code)
+    })
+    it("names the first offending check", () => {
+      expect(() =>
+        checkFinishInput(
+          finish({
+            results: full({ "supplier.active": { status: "blocked" } }),
+          })
+        )
+      ).toThrow("supplier.active is blocked")
+      expect(() =>
+        checkFinishInput(
+          finish({
+            results: full().filter((r) => r.check_id !== "identity.sku"),
+          })
+        )
+      ).toThrow("identity.sku has no result")
+    })
+    it("refuses ai_suggested evidence on a passing mandatory check, whatever the status", () => {
+      for (const status of ["passed", "failed", "blocked"])
+        expect(
+          codeOf(() =>
+            checkFinishInput(
+              finish({
+                status,
+                results: full({
+                  "supplier.active": { evidence: "ai_suggested" },
+                }),
+              })
+            )
+          )
+        ).toEqual(["status_not_supported_by_results", 400])
+      // A failing or optional ai_suggested result is allowed.
+      expect(
+        checkFinishInput(
+          finish({
+            status: "failed",
+            results: [
+              result("supplier.active", {
+                status: "failed",
+                evidence: "ai_suggested",
+              }),
+              result("supplier.health", { evidence: "ai_suggested" }),
+            ],
+          })
+        ).status
+      ).toBe("failed")
     })
     it("refuses pending, expired and unknown statuses", () => {
       for (const status of ["pending", "expired", "weird"])

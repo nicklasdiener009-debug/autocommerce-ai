@@ -195,5 +195,50 @@ export function checkFinishInput(input: FinishInput) {
       message: requireText(r.message, "message", 1000),
     }
   })
+  checkStatusSupported(status, results)
   return { status, input_hash, dependencies, results }
+}
+
+const PASSING = ["passed", "passed_with_warnings"]
+
+const unsupported = (message: string) =>
+  new ProductValidationError("status_not_supported_by_results", 400, message)
+
+/**
+ * Storage fails closed: a run that reads as eligible must carry a complete,
+ * passing, non-AI result set. The status itself is computed in
+ * lib/validation/rules; this only refuses a combination that cannot be true.
+ * Failed, blocked and owner-approval runs may carry partial results.
+ */
+function checkStatusSupported(
+  status: FinishStatus,
+  results: {
+    check_id: string
+    mandatory: boolean
+    status: string
+    evidence: string
+  }[]
+) {
+  for (const r of results)
+    if (
+      r.mandatory &&
+      PASSING.includes(r.status) &&
+      r.evidence === "ai_suggested"
+    )
+      throw unsupported(`${r.check_id} cannot pass on ai_suggested evidence`)
+  if (!PASSING.includes(status)) return
+  const byId = new Map(results.map((r) => [r.check_id, r]))
+  for (const [check_id, c] of Object.entries(CHECKS)) {
+    const r = byId.get(check_id)
+    if (!r) throw unsupported(`${check_id} has no result`)
+    if (c.mandatory && !PASSING.includes(r.status))
+      throw unsupported(`${check_id} is ${r.status}`)
+  }
+  if (status === "passed") {
+    const warned = results.find((r) => r.status === "passed_with_warnings")
+    if (warned)
+      throw unsupported(
+        `${warned.check_id} has warnings, so the run is not passed`
+      )
+  }
 }
