@@ -10,6 +10,14 @@ import {
 import { SUPPLIER_MODULE } from "../../../modules/supplier"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../../modules/supplier-catalogue"
 import { SUPPLIER_OFFER_MODULE } from "../../../modules/supplier-offer"
+import { StoreLaunchError } from "../../../modules/store-launch/errors"
+import { ruleValues } from "../../../modules/store-launch/rules"
+import {
+  STORE_LAUNCH_MODULE,
+  storeSetup,
+} from "../../../modules/store-launch/setup"
+import type StoreLaunchModuleService from "../../../modules/store-launch/service"
+import type { StoreProfile } from "../../launch/types"
 import {
   containerLifecycle,
   containerSource,
@@ -20,12 +28,16 @@ import { medusaLock } from "../../supplier/orchestrator/lock"
 import { linkView } from "../../supplier/orchestrator/wiring"
 import { createImageChecker } from "../images"
 import { LOCALES } from "../types"
+import { ValidationError } from "./run"
 import type {
+  CalculatedPrice,
   RawPrice,
   RawProduct,
   RawPromotion,
   RawShippingOption,
   RawValidation,
+  StoreContext,
+  StorePort,
   ValidationDeps,
   ValidationSource,
 } from "./ports"
@@ -46,12 +58,14 @@ const priceOf = (p: any): RawPrice => ({
   price_list_id: p.price_list_id ?? null,
   price_list: p.price_list
     ? {
+        type: p.price_list.type ?? null,
         status: p.price_list.status,
         starts_at: p.price_list.starts_at ?? null,
         ends_at: p.price_list.ends_at ?? null,
         rules_count: Number(p.price_list.rules_count ?? 0),
         rules: (p.price_list.price_list_rules ?? []).map((r: any) => ({
           attribute: r.attribute,
+          values: ruleValues(r.value),
         })),
       }
     : null,
@@ -266,12 +280,19 @@ export function containerValidationSource(
    * channel, its stock locations, their sets. Products are sold through the
    * import's target channel; an unknown or ambiguous name gives no set.
    */
-  async function storefrontSets(): Promise<Set<string>> {
-    const channels = await r(Modules.SALES_CHANNEL).listSalesChannels({
-      name:
-        process.env.CATALOGUE_IMPORT_SALES_CHANNEL ||
-        DEFAULT_TARGETS.salesChannel,
-    })
+  async function storefrontSets(
+    store: StoreContext | null
+  ): Promise<Set<string>> {
+    // A store sells through its own channel (section 7.2).
+    const channels = await r(Modules.SALES_CHANNEL).listSalesChannels(
+      store
+        ? { id: store.sales_channel_id }
+        : {
+            name:
+              process.env.CATALOGUE_IMPORT_SALES_CHANNEL ||
+              DEFAULT_TARGETS.salesChannel,
+          }
+    )
     if (channels.length !== 1 || channels[0].is_disabled) return new Set()
     const { data } = await r(ContainerRegistrationKeys.QUERY).graph({
       entity: "sales_channel",
@@ -286,11 +307,12 @@ export function containerValidationSource(
   }
 
   async function shippingOptions(
-    shipping_profile_id: string | undefined
+    shipping_profile_id: string | undefined,
+    store: StoreContext | null
   ): Promise<RawShippingOption[]> {
     if (!shipping_profile_id) return []
     const [sets, { data }] = await Promise.all([
-      storefrontSets(),
+      storefrontSets(store),
       r(ContainerRegistrationKeys.QUERY).graph({
         entity: "shipping_option",
         fields: SHIPPING_FIELDS,
@@ -316,6 +338,49 @@ export function containerValidationSource(
     }))
   }
 
+  /**
+   * What Medusa calculates per variant for the store's channel and its
+   * market's EUR region; a market without one EUR region gets no row.
+   */
+  async function calculatedPrices(
+    product: any,
+    store: StoreContext,
+    regions: { id: string; currency_code: string; countries: string[] }[]
+  ): Promise<CalculatedPrice[]> {
+    const region = regions.find(
+      (x) => x.currency_code === "eur" && x.countries.includes(store.market)
+    )
+    const variants: { id: string; set: string }[] = (product?.variants ?? [])
+      .filter((v: any) => v.price_set?.id)
+      .map((v: any) => ({ id: v.id, set: v.price_set.id }))
+    if (!region || !variants.length) return []
+    const rows = await r(Modules.PRICING).calculatePrices(
+      { id: variants.map((v) => v.set) },
+      {
+        context: {
+          currency_code: "eur",
+          region_id: region.id,
+          sales_channel_id: store.sales_channel_id,
+        },
+      }
+    )
+    const bySet = new Map<string, any>(rows.map((x: any) => [x.id, x]))
+    return variants.flatMap((v) => {
+      const c = bySet.get(v.set)
+      return c && c.calculated_amount != null
+        ? [
+            {
+              variant_id: v.id,
+              market: store.market,
+              amount: c.calculated_amount,
+              currency_code: String(c.currency_code ?? ""),
+              price_list_id: c.calculated_price?.price_list_id ?? null,
+            },
+          ]
+        : []
+    })
+  }
+
   return {
     async findLink(link_id) {
       const [l] = await r(SUPPLIER_CATALOGUE_MODULE).listSupplierProductLinks(
@@ -324,7 +389,7 @@ export function containerValidationSource(
       )
       return l ? { product_id: l.product_id ?? null } : null
     },
-    async load(link_id) {
+    async load(link_id, store = null) {
       const now = new Date()
       // The loader only reads the two IDs of a candidate.
       const facts = (
@@ -397,12 +462,19 @@ export function containerValidationSource(
           { attribute: ["currency_code", "region_id"] },
           ALL
         ),
-        shippingOptions((row as any)?.shipping_profile?.id),
+        shippingOptions((row as any)?.shipping_profile?.id, store),
         validation.latestCostInputs(link_id),
         validation.latestAttestations(link_id),
       ])
+      const regionRows = regions.map((x: any) => ({
+        id: x.id,
+        currency_code: String(x.currency_code).toLowerCase(),
+        countries: (x.countries ?? []).map((c: any) => c.iso_2),
+      }))
       return {
         now,
+        store,
+        calculated: store ? await calculatedPrices(row, store, regionRows) : [],
         link,
         supplier_variants: variants.map((v) => ({
           external_variant_id: v.external_variant_id,
@@ -425,11 +497,7 @@ export function containerValidationSource(
           locale_code: t.locale_code,
           translations: t.translations ?? null,
         })),
-        regions: regions.map((x: any) => ({
-          id: x.id,
-          currency_code: String(x.currency_code).toLowerCase(),
-          countries: (x.countries ?? []).map((c: any) => c.iso_2),
-        })),
+        regions: regionRows,
         price_preferences: price_preferences.map((p: any) => ({
           attribute: p.attribute,
           value: p.value ?? null,
@@ -444,11 +512,50 @@ export function containerValidationSource(
   }
 }
 
+const contextOf = (s: StoreProfile): StoreContext => ({
+  id: s.id,
+  sales_channel_id: s.sales_channel_id,
+  price_list_id: s.price_list_id,
+  market: s.market,
+})
+
+/** Store errors keep their code and status. */
+const asValidationError = (e: unknown): unknown =>
+  e instanceof StoreLaunchError && (e.status === 404 || e.status === 409)
+    ? new ValidationError(e.code, e.status, e.message)
+    : e
+
+/** Stores from `store_launch`; a run needs one that passes its setup check. */
+export function containerStorePort(container: MedusaContainer): StorePort {
+  return {
+    async forRun(store_id) {
+      try {
+        return contextOf(await storeSetup(container).checkStore(store_id))
+      } catch (e) {
+        throw asValidationError(e)
+      }
+    },
+    async find(store_id) {
+      try {
+        return contextOf(
+          await container
+            .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
+            .getStore(store_id)
+        )
+      } catch (e) {
+        if (e instanceof StoreLaunchError && e.status === 404) return null
+        throw e
+      }
+    },
+  }
+}
+
 export function containerValidationDeps(
   container: MedusaContainer
 ): ValidationDeps {
   return {
     source: containerValidationSource(container),
+    stores: containerStorePort(container),
     store: container.resolve<ProductValidationModuleService>(
       PRODUCT_VALIDATION_MODULE
     ),

@@ -10,7 +10,13 @@ import {
   runValidation,
   validationLockKey,
 } from "../run"
-import { FakeWorld, attested, translate } from "./fakes"
+import {
+  FakeWorld,
+  STORE_NL,
+  attested,
+  translate,
+  withStorePrice,
+} from "./fakes"
 
 const LINK = "splink_1"
 const ACTOR = { actor_type: "admin" as const, actor_id: "user_1" }
@@ -19,9 +25,10 @@ describe("runValidation", () => {
   let w: FakeWorld
   beforeEach(() => {
     w = new FakeWorld()
+    withStorePrice(w.raw!, STORE_NL, 48.4)
   })
-  const run = () => runValidation(w.deps, LINK, ACTOR)
-  const read = () => readEligibility(w.deps, LINK)
+  const run = () => runValidation(w.deps, LINK, ACTOR, STORE_NL.id)
+  const read = () => readEligibility(w.deps, LINK, STORE_NL.id)
   const breakProduct = () => {
     w.raw!.supplier!.status = "paused"
   }
@@ -429,9 +436,18 @@ describe("runValidation", () => {
 })
 
 describe("validation:run arguments", () => {
-  it("takes exactly one link ID", () => {
-    expect(parseValidationArgs(["splink_1"])).toBe("splink_1")
-    for (const a of [[], ["a", "b"], ["bad id"], ["attest=safety"]])
+  it("takes exactly one link ID and one store ID", () => {
+    expect(parseValidationArgs(["splink_1", "acstore_1"])).toEqual({
+      link_id: "splink_1",
+      store_id: "acstore_1",
+    })
+    for (const a of [
+      [],
+      ["splink_1"],
+      ["a", "b", "c"],
+      ["bad id", "acstore_1"],
+      ["splink_1", "attest=safety"],
+    ])
       expect(() => parseValidationArgs(a)).toThrow(/usage/)
   })
 })

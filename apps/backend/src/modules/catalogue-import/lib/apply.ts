@@ -9,6 +9,7 @@ import {
   createProductCategoriesWorkflow,
   createProductsWorkflow,
   createProductVariantsWorkflow,
+  linkProductsToSalesChannelWorkflow,
   updateInventoryLevelsWorkflow,
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
@@ -112,7 +113,8 @@ export async function applyCreate(
             ? [ctx.categoryIds.get(p.category)!]
             : undefined,
           shipping_profile_id: ctx.targets.shipping_profile_id,
-          sales_channels: [{ id: ctx.targets.sales_channel_id }],
+          // No sales channel link on a draft (AG-007-06, lifecycle 7.2): a
+          // channel is linked only when the import itself publishes.
           options: p.options.map((o) => ({
             title: o.title[BASE_LOCALE],
             values: o.values.map((v) => v[BASE_LOCALE]),
@@ -150,8 +152,32 @@ const importMeta = (
 })
 
 /**
+ * Adds the import's configured sales channel to a product unless it is
+ * already linked. Never removes or replaces other channels' links, so it
+ * never goes through updateProductsWorkflow's `sales_channels`, which
+ * replaces all links (AG-007-06).
+ */
+async function linkConfiguredChannel(ctx: ApplyContext, productId: string) {
+  const query = ctx.container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "product",
+    fields: ["id", "sales_channels.id"],
+    filters: { id: productId },
+  })
+  const linked = ((data[0] as any)?.sales_channels ?? []).some(
+    (sc: any) => sc?.id === ctx.targets.sales_channel_id
+  )
+  if (linked) return
+  await linkProductsToSalesChannelWorkflow(ctx.container).run({
+    input: { id: ctx.targets.sales_channel_id, add: [productId] },
+  })
+}
+
+/**
  * Publishes only after variants, prices, stock and translations were written,
- * so a failure earlier leaves the product draft (AG7-02).
+ * so a failure earlier leaves the product draft (AG7-02). The configured
+ * channel is linked right before the status change, so a failed link leaves
+ * a pending draft that a re-run repairs.
  */
 async function publishLast(
   ctx: ApplyContext,
@@ -159,6 +185,7 @@ async function publishLast(
   p: FeedProduct,
   metadata: Record<string, unknown>
 ) {
+  await linkConfiguredChannel(ctx, productId)
   await updateProductsWorkflow(ctx.container).run({
     input: {
       products: [

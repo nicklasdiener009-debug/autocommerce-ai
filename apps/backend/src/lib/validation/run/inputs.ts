@@ -20,11 +20,12 @@ import type {
   RawPromotion,
   RawShippingOption,
   RawValidation,
+  StoreContext,
 } from "./ports"
 
 /**
- * Stored rows to `ValidationInputs` (product-lifecycle.md section 7.1).
- * Pure. A gap stays null or absent and is never filled with a default.
+ * Stored rows to `ValidationInputs` (product-lifecycle.md sections 7.1 and
+ * 7.2). Pure. A gap stays null or absent and is never filled with a default.
  */
 
 /** Shipping option type code that only the demo seed creates (seed-demo.ts). */
@@ -273,6 +274,39 @@ const eurRegion = (raw: RawValidation, market: Market) =>
 
 const iso = (d: string | Date | null) => d && new Date(d).toISOString()
 
+/** The store's markets, else every market. */
+const marketsFor = (raw: RawValidation): readonly Market[] =>
+  raw.store ? [raw.store.market] : MARKETS
+
+type Basis = (regional: boolean, region_id: string) => boolean | null
+
+/** Medusa applies the region's preference to region prices only. */
+function basisOf(raw: RawValidation): Basis {
+  const preference = (attribute: string, value: string): boolean | null =>
+    raw.price_preferences.find(
+      (p) => p.attribute === attribute && p.value === value
+    )?.is_tax_inclusive ?? null
+  const eurBasis = preference("currency_code", "eur")
+  return (regional, region_id) =>
+    eurPriceBasis(
+      eurBasis,
+      regional ? [preference("region_id", region_id)] : []
+    )
+}
+
+/** A row as the price hash and the details store it. */
+const otherRow = (variant_id: string, market: Market, p: RawPrice) => ({
+  variant_id,
+  market,
+  ...p,
+  amount: String(p.amount),
+  price_list: p.price_list && {
+    ...p.price_list,
+    starts_at: iso(p.price_list.starts_at),
+    ends_at: iso(p.price_list.ends_at),
+  },
+})
+
 /**
  * The EUR price every customer of a market pays, and the rows that could
  * replace it. Medusa prefers a price list, then the price with the most
@@ -283,11 +317,8 @@ function marketPrices(raw: RawValidation): {
   prices: ValidationInputs["prices"]
   other: object[]
 } {
-  const preference = (attribute: string, value: string): boolean | null =>
-    raw.price_preferences.find(
-      (p) => p.attribute === attribute && p.value === value
-    )?.is_tax_inclusive ?? null
-  const eurBasis = preference("currency_code", "eur")
+  if (raw.store) return storePrices(raw, raw.store)
+  const basis = basisOf(raw)
   const prices: ValidationInputs["prices"] = []
   const other: object[] = []
   for (const market of MARKETS) {
@@ -296,31 +327,120 @@ function marketPrices(raw: RawValidation): {
     for (const v of raw.product?.variants ?? []) {
       const reach = reaching(v.prices, region.id)
       const others = reach.filter((p) => !isPlain(p))
-      for (const p of others)
-        other.push({
-          variant_id: v.id,
-          market,
-          ...p,
-          amount: String(p.amount),
-          price_list: p.price_list && {
-            ...p.price_list,
-            starts_at: iso(p.price_list.starts_at),
-            ends_at: iso(p.price_list.ends_at),
-          },
-        })
+      for (const p of others) other.push(otherRow(v.id, market, p))
       const plain = plainPrice(reach)
       if (!plain || others.some((p) => isLive(p, raw.now))) continue
       prices.push({
         variant_id: v.id,
         market,
         price: { currency: "EUR", amount_minor: plain.amount_minor },
-        // Medusa applies the region's preference to region prices only.
-        includes_vat: eurPriceBasis(
-          eurBasis,
-          plain.regional ? [preference("region_id", region.id)] : []
-        ),
+        includes_vat: basis(plain.regional, region.id),
       })
     }
+  }
+  return { prices, other }
+}
+
+const CHANNEL_RULE = "sales_channel_id"
+
+/**
+ * A list whose rules name only other sales channels: it never prices a cart
+ * of this store, because every cart carries its store's channel (section 7.2).
+ */
+const otherStoresOnly = (p: RawPrice, channel: string) =>
+  !!p.price_list?.rules.some(
+    (r) =>
+      r.attribute === CHANNEL_RULE &&
+      (r.values?.length ?? 0) > 0 &&
+      !r.values!.includes(channel)
+  )
+
+/**
+ * A row of the store's own list, shaped as section 7.2 allows: an active
+ * `override` list in force now with the single rule `sales_channel_id =
+ * [channel]`, and a row without quantities and at most a region rule.
+ * Anything else in that list is an other price, which blocks.
+ */
+function isOwn(p: RawPrice, store: StoreContext, now: Date): boolean {
+  const list = p.price_list
+  if (p.price_list_id !== store.price_list_id || !list) return false
+  const [rule] = list.rules
+  return (
+    list.type === "override" &&
+    list.status === "active" &&
+    (list.starts_at === null || !(new Date(list.starts_at) > now)) &&
+    (list.ends_at === null || new Date(list.ends_at) > now) &&
+    list.rules_count === 1 &&
+    list.rules.length === 1 &&
+    rule.attribute === CHANNEL_RULE &&
+    rule.values?.length === 1 &&
+    rule.values[0] === store.sales_channel_id &&
+    p.min_quantity === null &&
+    p.max_quantity === null &&
+    p.rules_count === p.rules.length &&
+    p.rules.length <= 1 &&
+    p.rules.every(isRegionRule)
+  )
+}
+
+/**
+ * Prices of one store (section 7.2): the store's own list decides, never the
+ * general price (D-032 item 2). Lists of other stores never reach its carts
+ * and are left out entirely, so their changes do not touch this store's
+ * hash. Every other live list, tier or rule blocks as in section 7.1, and so
+ * does a price that Medusa calculates differently for the store's channel
+ * and the market's region.
+ */
+function storePrices(
+  raw: RawValidation,
+  store: StoreContext
+): { prices: ValidationInputs["prices"]; other: object[] } {
+  const basis = basisOf(raw)
+  const prices: ValidationInputs["prices"] = []
+  const other: object[] = []
+  const market = store.market
+  const region = eurRegion(raw, market)
+  if (!region) return { prices, other }
+  for (const v of raw.product?.variants ?? []) {
+    const reach = reaching(v.prices, region.id).filter(
+      (p) => !otherStoresOnly(p, store.sales_channel_id)
+    )
+    const own = reach.filter((p) => isOwn(p, store, raw.now))
+    const others = reach.filter((p) => !isPlain(p) && !isOwn(p, store, raw.now))
+    for (const p of others) other.push(otherRow(v.id, market, p))
+    const regional = own.filter((p) => p.rules.length > 0)
+    const used = regional.length ? regional : own
+    const amount_minor = used.length ? lowest(used) : null
+    if (amount_minor === null || others.some((p) => isLive(p, raw.now)))
+      continue
+    const calc = (raw.calculated ?? []).find(
+      (c) => c.variant_id === v.id && c.market === market
+    )
+    if (
+      !calc ||
+      calc.price_list_id !== store.price_list_id ||
+      String(calc.currency_code).toLowerCase() !== "eur" ||
+      toMinor(calc.amount) !== amount_minor
+    ) {
+      other.push({
+        variant_id: v.id,
+        market,
+        calculated: calc
+          ? {
+              price_list_id: calc.price_list_id,
+              currency_code: String(calc.currency_code).toLowerCase(),
+              amount: String(calc.amount),
+            }
+          : null,
+      })
+      continue
+    }
+    prices.push({
+      variant_id: v.id,
+      market,
+      price: { currency: "EUR", amount_minor },
+      includes_vat: basis(regional.length > 0, region.id),
+    })
   }
   return { prices, other }
 }
@@ -378,8 +498,8 @@ const isOffered = (o: RawShippingOption): boolean =>
   )
 
 /** Markets it delivers to with an EUR price for that market's region. */
-const marketsOf = (raw: RawValidation, o: RawShippingOption): Market[] =>
-  MARKETS.filter((m) => {
+const shippingMarkets = (raw: RawValidation, o: RawShippingOption): Market[] =>
+  marketsFor(raw).filter((m) => {
     const region = eurRegion(raw, m)
     const price =
       region && o.countries.includes(m)
@@ -443,6 +563,10 @@ export function buildInputs(
   return {
     link_id: raw.link.id,
     product_id: raw.link.product_id ?? "",
+    ...(raw.store && {
+      store_id: raw.store.id,
+      markets: [raw.store.market],
+    }),
     now: rows.now,
     link: {
       content_hash: rows.link.content_hash,
@@ -492,10 +616,14 @@ export function buildInputs(
     automatic_promotion_ids,
     catalogue_hash: catalogueHash(view),
     // A promotion that starts to apply changes the hash, so the run expires.
-    price_hash: priceHash(prices, [
-      ...other,
-      ...automatic_promotion_ids.map((promotion_id) => ({ promotion_id })),
-    ]),
+    price_hash: priceHash(
+      prices,
+      [
+        ...other,
+        ...automatic_promotion_ids.map((promotion_id) => ({ promotion_id })),
+      ],
+      raw.store?.id ?? null
+    ),
     category_ids: view.category_ids,
     variants: (raw.product?.variants ?? []).map((v) => ({
       id: v.id,
@@ -517,16 +645,19 @@ export function buildInputs(
     storefront_image_hosts: raw.image_hosts,
     prices,
     shipping_options: raw.shipping_options.filter(isOffered).flatMap((o) =>
-      marketsOf(raw, o).map((market) => ({
+      shippingMarkets(raw, o).map((market) => ({
         market,
         id: o.id,
         is_demo: o.type_code === DEMO_SHIPPING_TYPE_CODE,
       }))
     ),
-    cost_inputs: raw.cost_inputs.map((c) => ({
-      ...c,
-      entered_at: c.entered_at.toISOString(),
-    })),
+    // A store's run reads its own market's costs only.
+    cost_inputs: raw.cost_inputs
+      .filter((c) => marketsFor(raw).includes(c.market))
+      .map((c) => ({
+        ...c,
+        entered_at: c.entered_at.toISOString(),
+      })),
     attestations: raw.attestations.map((a) => ({
       id: a.id,
       kind: a.kind,

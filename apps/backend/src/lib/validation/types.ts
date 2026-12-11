@@ -18,6 +18,11 @@ export const VALIDATION_RULES_VERSION = "validation-v1"
 export const MARKETS = ["nl", "de"] as const
 export type Market = (typeof MARKETS)[number]
 
+/** The markets a check covers: the store's, else every market. */
+export const marketsOf = (i: {
+  markets?: readonly Market[]
+}): readonly Market[] => i.markets ?? MARKETS
+
 export const LOCALES = ["de-DE", "nl-NL"] as const
 export type Locale = (typeof LOCALES)[number]
 
@@ -135,6 +140,13 @@ export type Attestation = {
 export type ValidationInputs = {
   link_id: string
   product_id: string
+  /**
+   * The store the run is for (section 7.2), absent for a run without a
+   * store. Prices, shipping and margins are then checked for its markets only.
+   */
+  store_id?: string
+  /** Markets the checks cover; absent means every market (`MARKETS`). */
+  markets?: Market[]
   /** ISO time the inputs were read; freshness is measured against it. */
   now: string
   link: {
