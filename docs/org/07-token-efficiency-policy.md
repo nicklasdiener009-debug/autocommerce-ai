@@ -14,6 +14,20 @@ Permanent instructions from the owner, given 2026-11-27 00:12 UTC in the PROMPT-
 - **Token figures:** record only figures a tool actually reports, for example a subagent's harness-reported tokens or the Claude Code CLI's reported cost. Project threads do not report tokens, so they are recorded as "n/a (not reported)", never estimated.
 - **Final reports:** section N reports measured usage. A short note says whether resources were used well and what workflow would save effort next time.
 
+## Standing efficiency rules (2026-12-11)
+The owner asked on 2026-12-11 (PROMPT-009..015 programme) to "find a way to optimize the token consumption, cache read, etc" and to "think of everything possible". These rules apply to every brief, worker, reviewer and lead from then on.
+1. **Model per brief.** Each brief names its model: opus for payments, refunds, security, concurrency and architecture; sonnet for pure code, tests and docs. Reviews follow the same split.
+2. **Targeted tests while developing.** Run only the affected tests during work, the full relevant suites once before reporting, and leave repeat full runs to CI. Do not rerun a suite when nothing changed since it passed.
+3. **Self-contained briefs.** Exact file paths, the contract sections to read (linked, not copied) and gate commands, so workers do not re-read the whole contract or explore the repository. Workers start from [CONTEXT-PACK.md](CONTEXT-PACK.md).
+4. **Diff-based reviews.** Reviewers read the diff against the base and open other files only to check a specific claim.
+5. **One fix round.** Reviews batch all findings; the worker fixes them in one round and reports once. The lead decides open questions in the same message.
+6. **Stable shared docs during a wave.** Common rules and the contract change only at integration points, so cached reads keep hitting. Contract text a worker proposes goes in its report until the next integration.
+7. **Context pack.** [CONTEXT-PACK.md](CONTEXT-PACK.md) summarises architecture, conventions and gotchas; keep it current instead of letting each worker rediscover them.
+8. **Cloud setup script.** `python3 scripts/org/cloud_setup.py` prepares Node, pnpm, Postgres and Redis once per container, with a shared pnpm store.
+9. **Subagents only for independent review.** Workers do not spawn subagents for routine exploration.
+10. **Free session slots.** Finished worker and review threads are resolved promptly; the cloud refuses new sessions above the account's concurrency limit.
+11. **Small batches.** Integrate and merge smaller batches more often, so merges of `main` into worker branches and conflict fixes stay cheap.
+
 ## Owner text (verbatim)
 
 MASTER TOKEN UTILISATION & COMPUTATIONAL EFFICIENCY POLICY
@@ -197,3 +211,4 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
+- 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC.
