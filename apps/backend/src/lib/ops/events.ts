@@ -45,7 +45,32 @@ export const FORBIDDEN_KEY_WORDS = [
   "password",
   "secret",
   "iban",
+  "surname",
+  "username",
+  "telephone",
+  "mobile",
+  "msisdn",
 ] as const
+
+/** A key ending in "name" is a person's name unless the word before is one of these. */
+const NON_PERSON_NAME_PREFIXES = new Set([
+  "carrier",
+  "template",
+  "product",
+  "supplier",
+  "store",
+  "variant",
+  "event",
+  "action",
+  "connector",
+  "campaign",
+  "channel",
+  "category",
+  "collection",
+  "file",
+  "module",
+  "market",
+])
 
 /** Multi-word keys that are forbidden as a whole (after normalising). */
 const FORBIDDEN_KEYS = new Set([
@@ -62,8 +87,18 @@ const FORBIDDEN_KEYS = new Set([
 ])
 
 const EMAIL_VALUE = /[^\s@]+@[^\s@]+\.[^\s@]+/
-/** Phone-like text: a leading + or a 0 followed by digits with typical separators (spaces, dashes, brackets). */
-const PHONE_VALUE = /(^|\s)(\+\d[\d\s().-]{7,}\d|0\d{1,4}[\s-]\d[\d\s-]{5,}\d)(?=$|\s|[.,;])/
+/**
+ * Phone-like text: international (+ or 00) or national (leading 0, or a
+ * bracketed area code, or 3-3-4 groups) numbers with or without separators,
+ * as whole tokens. ISO timestamps and IDs that do not start with 0 pass.
+ */
+const PHONE_PATTERNS = [
+  /(^|\s)(\+\d[\d\s().-]{7,}\d)(?=$|\s|[.,;])/,
+  /(^|\s)(00\d{9,13}|0[1-9]\d{8,9})(?=$|\s|[.,;])/,
+  /(^|\s)0\d{1,4}[\s-]\d[\d\s-]{5,}\d(?=$|\s|[.,;])/,
+  /(^|\s)\(0?\d{2,4}\)\s?\d{3,4}[\s-]?\d{3,4}(?=$|\s|[.,;])/,
+  /(^|\s)\d{3}-\d{3}-\d{4}(?=$|\s|[.,;])/,
+]
 
 function words(key: string): string[] {
   return key
@@ -79,6 +114,9 @@ function keyIsForbidden(key: string): boolean {
     return true
   }
   const parts = normalised.split("_")
+  if (parts[parts.length - 1] === "name" && !NON_PERSON_NAME_PREFIXES.has(parts[parts.length - 2] ?? "")) {
+    return true
+  }
   if ((FORBIDDEN_KEY_WORDS as readonly string[]).some((w) => parts.includes(w))) {
     return true
   }
@@ -91,7 +129,10 @@ function findPersonalData(value: unknown, depth = 0): string | null {
     return null
   }
   if (typeof value === "string") {
-    return EMAIL_VALUE.test(value) ? "email_value" : PHONE_VALUE.test(value) ? "phone_value" : null
+    if (EMAIL_VALUE.test(value)) {
+      return "email_value"
+    }
+    return PHONE_PATTERNS.some((pattern) => pattern.test(value)) ? "phone_value" : null
   }
   if (typeof value !== "object") {
     return null
