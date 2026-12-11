@@ -162,6 +162,31 @@ export const casesQuery = z.strictObject({
   priority: z.enum(SUPPORT_PRIORITIES).optional(),
   ...page,
 })
+/** Longest analytics window: 366 days. */
+export const MAX_ANALYTICS_WINDOW_MS = 366 * 24 * 60 * 60 * 1000
+/** Default analytics window when `from` is omitted: 30 days. */
+export const DEFAULT_ANALYTICS_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+export const analyticsQuery = z
+  .strictObject({
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+  })
+  .transform((q, ctx) => {
+    const to = q.to ? new Date(q.to) : new Date()
+    const from = q.from
+      ? new Date(q.from)
+      : new Date(to.getTime() - DEFAULT_ANALYTICS_WINDOW_MS)
+    const span = to.getTime() - from.getTime()
+    if (!(span > 0) || span > MAX_ANALYTICS_WINDOW_MS) {
+      ctx.addIssue({
+        code: "custom",
+        message: "from must be before to, at most 366 days apart",
+        path: ["from"],
+      })
+      return z.NEVER
+    }
+    return { from, to }
+  })
 export const noteBody = z.strictObject({ body })
 export const emptyBody = z.strictObject({})
 /** Guest order reference and token (order_access formats); never stored. */
