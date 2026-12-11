@@ -40,6 +40,7 @@ export type RegistryActor = { type: "admin" | "system" | "agent"; id: string }
 export type RegistryEntry = {
   id: string
   store_id: string
+  sales_channel_id: string
   brand: string
   niche: string
   status: StoreStatus
@@ -74,12 +75,14 @@ export type ActivationAllow = {
 }
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{1,300}$/
 const json = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v)
 const iso = (v: unknown) => new Date(v as string).toISOString()
 
 const toEntry = (r: Record<string, any>): RegistryEntry => ({
   id: r.id,
   store_id: r.store_id,
+  sales_channel_id: r.sales_channel_id,
   brand: r.brand,
   niche: r.niche,
   status: r.status,
@@ -178,7 +181,7 @@ class StoreRegistryModuleService extends MedusaService({
    */
   @InjectManager()
   async createEntry(
-    input: { store_id: string; spec: ProvisionSpec; actor: RegistryActor },
+    input: { store_id: string; sales_channel_id: string; spec: ProvisionSpec; actor: RegistryActor },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ entry: RegistryEntry; created: boolean }> {
     return this.createEntry_(input, sharedContext)
@@ -186,10 +189,11 @@ class StoreRegistryModuleService extends MedusaService({
 
   @InjectTransactionManager()
   protected async createEntry_(
-    input: { store_id: string; spec: ProvisionSpec; actor: RegistryActor },
+    input: { store_id: string; sales_channel_id: string; spec: ProvisionSpec; actor: RegistryActor },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ entry: RegistryEntry; created: boolean }> {
     const store_id = requireId(input?.store_id, "store_id")
+    const sales_channel_id = requireId(input.sales_channel_id, "sales_channel_id")
     const actor = requireActor(input.actor)
     const s = input.spec
     if (s.initial_status !== "draft" && s.initial_status !== "staging")
@@ -198,12 +202,13 @@ class StoreRegistryModuleService extends MedusaService({
     const key = registrySpecKey(s)
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows = await sql.execute(
-      `insert into "store_registry_entry" ("id", "store_id", "brand", "niche", "status", "markets", "languages", "currencies", "policy_refs", "automation_policy_refs", "storefront_config", "supplier_rules", "spec_key", "version", "status_changed_at")
-       values (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, '{}'::jsonb, ?, 1, now())
+      `insert into "store_registry_entry" ("id", "store_id", "sales_channel_id", "brand", "niche", "status", "markets", "languages", "currencies", "policy_refs", "automation_policy_refs", "storefront_config", "supplier_rules", "spec_key", "version", "status_changed_at")
+       values (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, '{}'::jsonb, ?, 1, now())
        on conflict do nothing returning *`,
       [
         generateEntityId(undefined, "acsreg"),
         store_id,
+        sales_channel_id,
         s.brand,
         s.niche,
         s.initial_status,
@@ -222,7 +227,7 @@ class StoreRegistryModuleService extends MedusaService({
       return { entry, created: true }
     }
     const existing = await this.find(sql, store_id)
-    if (!existing || existing.spec_key !== key)
+    if (!existing || existing.spec_key !== key || existing.sales_channel_id !== sales_channel_id)
       throw new StoreRegistryError("store_exists", 409, "this store is already registered with other settings")
     return { entry: existing, created: false }
   }
@@ -240,6 +245,34 @@ class StoreRegistryModuleService extends MedusaService({
   async findEntry(store_id: string, @MedusaContext() sharedContext: Context = {}): Promise<RegistryEntry | null> {
     if (typeof store_id !== "string" || !ID.test(store_id)) return null
     return this.find(sharedContext.manager as unknown as Sql, store_id)
+  }
+
+  /** The entry whose store uses this sales channel (storefront and wave 1 key → store). */
+  @InjectManager()
+  async findEntryByChannel(
+    sales_channel_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RegistryEntry | null> {
+    if (typeof sales_channel_id !== "string" || !ID.test(sales_channel_id)) return null
+    const rows = await (sharedContext.manager as unknown as Sql).execute(
+      `select * from "store_registry_entry" where "sales_channel_id" = ? and "deleted_at" is null`,
+      [sales_channel_id]
+    )
+    return rows[0] ? toEntry(rows[0]) : null
+  }
+
+  /** Whether this store was already activated under this idempotency key. */
+  @InjectManager()
+  async hasActivation(
+    store_id: string,
+    idempotency_key: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const rows = await (sharedContext.manager as unknown as Sql).execute(
+      `select 1 from "store_registry_event" where "store_id" = ? and "idempotency_key" = ? and "to_status" = 'active' and "deleted_at" is null`,
+      [store_id, idempotency_key]
+    )
+    return rows.length > 0
   }
 
   @InjectManager()
@@ -321,7 +354,8 @@ class StoreRegistryModuleService extends MedusaService({
     const auth = input.authorization
     if (!auth || auth.decision !== "allow" || typeof auth.policy_version !== "string" || !auth.policy_version)
       throw new StoreRegistryError("governance_denied", 403, "activation needs an allow decision of store.activate")
-    const key = requireId(input.idempotency_key, "idempotency_key")
+    const key = input.idempotency_key
+    if (typeof key !== "string" || !IDEMPOTENCY_KEY.test(key)) throw invalidRequest("idempotency_key is invalid")
     const sql = sharedContext.transactionManager as unknown as Sql
     const current = await this.lock(sql, store_id)
     const [done] = await sql.execute(

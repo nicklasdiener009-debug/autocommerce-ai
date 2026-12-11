@@ -137,12 +137,15 @@ export async function activateStore(
   input: { store_id: string; actor: RegistryActor; idempotency_key: string; approval_id?: string }
 ): Promise<ActivationResult> {
   const { entry } = await storeView(c, input.store_id)
+  const authorizeKey = `store.activate:${input.store_id}:${input.idempotency_key}`
+  // A repeat of a finished activation returns it without asking governance again.
+  if (await registry(c).hasActivation(input.store_id, authorizeKey))
+    return { outcome: "activated", entry, changed: false }
   assertActivatable(entry.status)
   const problems = await storeSetup(c).inspectStore(input.store_id)
   if (problems.length)
     throw new StoreRegistryError("store_misconfigured", 409, "the store breaks its setup rules", { problems })
   const governance = resolveGovernance(c)
-  const authorizeKey = `store.activate:${input.store_id}:${input.idempotency_key}`
   const actor: GovernanceActor = { type: input.actor.type, id: input.actor.id }
   const auth = await governance.authorize({
     actor,

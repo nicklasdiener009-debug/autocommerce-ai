@@ -39,7 +39,10 @@ export const ensureMedusaStoreStep = createStep(
 
 export const createRegistryEntryStep = createStep(
   "create-registry-entry",
-  async (input: { store_id: string; spec: ProvisionSpec; actor: RegistryActor }, { container }) => {
+  async (
+    input: { store_id: string; sales_channel_id: string; spec: ProvisionSpec; actor: RegistryActor },
+    { container }
+  ) => {
     const r = await registry(container).createEntry(input)
     return new StepResponse(r)
   }
@@ -52,6 +55,7 @@ export const provisionStoreWorkflow = createWorkflow(
     const profile = ensureMedusaStoreStep({ spec: planned.spec } as any)
     const entry = createRegistryEntryStep({
       store_id: (profile as any).id,
+      sales_channel_id: (profile as any).sales_channel_id,
       spec: planned.spec,
       actor: input.actor,
     } as any)

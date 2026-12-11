@@ -4,13 +4,15 @@ import { STORE_STATUSES } from "../../../lib/store-registry/status"
 /**
  * PROMPT-014 extension of PROMPT-007's `store_profile` (commerce-operations.md
  * 9.2): one row per store, keyed by `store_id` = `store_profile.id`. Not a
- * second store table: sales channel, key, price list, market and locales of
+ * second store table: key, price list, market and locales of
  * the Medusa side stay in `store_profile`. String id, no foreign key.
  */
 const StoreRegistryEntry = model
   .define("store_registry_entry", {
     id: model.id({ prefix: "acsreg" }).primaryKey(),
     store_id: model.text().unique(),
+    /** The store's sales channel (copied from store_profile once, never changed): the wave 1 store key (contract 2.3). */
+    sales_channel_id: model.text().unique(),
     brand: model.text(),
     niche: model.text(),
     status: model.enum([...STORE_STATUSES]).default("draft"),

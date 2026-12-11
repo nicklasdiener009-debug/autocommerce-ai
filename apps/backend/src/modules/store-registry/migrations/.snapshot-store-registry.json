@@ -270,6 +270,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "sales_channel_id": {
+          "name": "sales_channel_id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
         "brand": {
           "name": "brand",
           "type": "text",
@@ -544,6 +560,15 @@
           "primary": false,
           "unique": false,
           "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_store_registry_entry_store_id_unique\" ON \"store_registry_entry\" (\"store_id\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_store_registry_entry_sales_channel_id_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_store_registry_entry_sales_channel_id_unique\" ON \"store_registry_entry\" (\"sales_channel_id\") WHERE deleted_at IS NULL"
         },
         {
           "keyName": "IDX_store_registry_entry_deleted_at",
