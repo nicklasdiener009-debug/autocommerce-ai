@@ -104,7 +104,8 @@ export const PHASE_A_STEPS: Step[] = defineSteps([
   {
     id: "A-10",
     ref: "26.10",
-    title: "Delivery is recorded (admin carrier update, supplier order delivered)",
+    title:
+      "Delivery is recorded (admin carrier update, supplier order delivered)",
     stand_ins: [SD],
   },
   {

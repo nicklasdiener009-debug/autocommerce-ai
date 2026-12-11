@@ -60,10 +60,21 @@ describe("simulation labels", () => {
 
 describe("simulation recorder and report", () => {
   const steps = defineSteps([
-    { id: "A-01", ref: "26.1", title: "ok | pipe", stand_ins: ["synthetic-data"] },
+    {
+      id: "A-01",
+      ref: "26.1",
+      title: "ok | pipe",
+      stand_ins: ["synthetic-data"],
+    },
     { id: "A-02", ref: "26.2", title: "fails", stand_ins: ["stripe-fixture"] },
     { id: "A-03", ref: "26.3", title: "never", stand_ins: [] },
-    { id: "A-04", ref: "26.4", title: "later", stand_ins: [], blocked_by: "AG-X" },
+    {
+      id: "A-04",
+      ref: "26.4",
+      title: "later",
+      stand_ins: [],
+      blocked_by: "AG-X",
+    },
   ])
 
   it("records results, timings and evidence and renders every step with its label", async () => {
@@ -101,9 +112,15 @@ describe("simulation recorder and report", () => {
     expect(md).toContain(
       "| A-01 | 26.1 | ok \\| pipe | real-local | synthetic-data | PASSED | 5 |"
     )
-    expect(md).toContain("| A-02 | 26.2 | fails | simulated | stripe-fixture | FAILED |")
-    expect(md).toContain("| A-03 | 26.3 | never | real-local |  | NOT REACHED |  |")
-    expect(md).toContain("| A-04 | 26.4 | later | todo |  | TODO (not run) |  |")
+    expect(md).toContain(
+      "| A-02 | 26.2 | fails | simulated | stripe-fixture | FAILED |"
+    )
+    expect(md).toContain(
+      "| A-03 | 26.3 | never | real-local |  | NOT REACHED |  |"
+    )
+    expect(md).toContain(
+      "| A-04 | 26.4 | later | todo |  | TODO (not run) |  |"
+    )
     expect(md).toContain("  - blocked by: AG-X")
     expect(md).toContain("  - error: boom")
   })
