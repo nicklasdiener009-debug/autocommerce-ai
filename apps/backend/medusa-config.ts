@@ -194,5 +194,10 @@ module.exports = defineConfig({
       // docs/architecture/commerce-operations.md section 5, owner prompt 28/37)
       resolve: "./src/modules/privacy-request",
     },
+    {
+      // Runtime commerce CEO: objectives, decisions, operating cycles,
+      // learning records, reports (commerce-operations.md 6.7, 6.8)
+      resolve: "./src/modules/commerce-ceo",
+    },
   ],
 })
