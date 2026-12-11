@@ -1,8 +1,8 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:20:12Z",
-  "last_reconciliation": "REC-0001",
+  "updated_at": "2026-12-11T16:21:29Z",
+  "last_reconciliation": "REC-0002",
   "requirements": [
     {
       "id": "P004-STAGE",
@@ -47,9 +47,9 @@
         "P004-STAGE"
       ],
       "agent": "previous organisation",
-      "status": "IMPLEMENTED",
+      "status": "VERIFIED",
       "evidence_class": "recovered-record",
-      "evidence": "PRs 61, 62, 65 merged; modules lifecycle and product-research on main",
+      "evidence": "PRs 61, 62, 65 merged; stage report (PR 91) re-ran 131 unit and 15 HTTP tests at d3b9de3 (agent-reported); open: F-1 Medium (row P005-F1), F-2 Low, F-3 lost security-review file; #65 merged without a D-019 record",
       "files": [
         "apps/backend/src/modules/product-research/"
       ],
@@ -60,7 +60,7 @@
         "65"
       ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "PROMPT-005 report review (agent-reported)",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -70,9 +70,51 @@
           "to": "IMPLEMENTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:21:29Z",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0002: accepted with disclosed exceptions"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:21:29Z"
+    },
+    {
+      "id": "P005-F1",
+      "programme": "PROMPT-004..008",
+      "stage": "PROMPT-005 product research",
+      "title": "Fix F-1: duplicate grouping overrides an operator's 'different' decision through a third candidate",
+      "priority": "P1",
+      "depends_on": [
+        "P005-CODE"
+      ],
+      "agent": "",
+      "status": "READY",
+      "evidence_class": "agent-reported",
+      "evidence": "",
+      "files": [
+        "docs/org/reports/PROMPT-005/FINAL-REPORT.md"
+      ],
+      "commits": [],
+      "prs": [
+        "65"
+      ],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "reconstructed",
+      "history": [
+        {
+          "at": "2026-12-11T16:21:29Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO",
+          "note": "REC-0002: open Medium finding F-1 from the PROMPT-005 stage report"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:21:29Z"
     },
     {
       "id": "P005-REPORT",
@@ -84,16 +126,20 @@
         "P005-CODE"
       ],
       "agent": "CEO",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 91 merged as 7927cff at 16:20:40 UTC; 4 checks green on exact head 9d9afa7 (CEO checked); docs/org/reports/PROMPT-005/FINAL-REPORT.md verdict READY WITH DISCLOSED EXCEPTIONS; independent review with 14 findings applied (agent-reported)",
       "files": [
         "docs/org/reports/PROMPT-005/FINAL-REPORT.md"
       ],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "7927cff"
+      ],
+      "prs": [
+        "91"
+      ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "PROMPT-005 report thread's independent reviewer (agent-reported); CEO checked CI and merge",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -103,9 +149,16 @@
           "to": "NOT STARTED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:21:29Z",
+          "from": "NOT STARTED",
+          "to": "VERIFIED",
+          "by": "CEO",
+          "note": "REC-0002: stage report merged"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:21:29Z"
     },
     {
       "id": "P006-STAGE",
@@ -2359,6 +2412,34 @@
       "blockers": [
         "PROMPT-009..015 master prompt not supplied (RST-G02)",
         "PROMPT-005 stage report missing (P005-REPORT)"
+      ]
+    },
+    {
+      "id": "REC-0002",
+      "requested_at": "2026-12-11T16:20:51Z",
+      "started_at": "2026-12-11T16:21:14Z",
+      "finished_at": "2026-12-11T16:21:29Z",
+      "trigger": "ceo",
+      "summary": "PROMPT-005 stage report merged (PR 91, 7927cff): P005-REPORT and P005-CODE VERIFIED with disclosed exceptions; new row P005-F1 for the open Medium finding.",
+      "changed": [
+        {
+          "id": "P005-CODE",
+          "from": "IMPLEMENTED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P005-F1",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P005-REPORT",
+          "from": "NOT STARTED",
+          "to": "VERIFIED"
+        }
+      ],
+      "blockers": [
+        "PROMPT-009..015 master prompt not supplied (RST-G02)"
       ]
     }
   ]
