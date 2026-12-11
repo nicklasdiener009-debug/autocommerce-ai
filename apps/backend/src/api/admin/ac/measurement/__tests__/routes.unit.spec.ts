@@ -42,7 +42,12 @@ const row = {
 
 function call(
   handler: (req: any, res: any) => Promise<void>,
-  req: { query?: unknown; body?: unknown; params?: Record<string, string>; auth?: unknown },
+  req: {
+    query?: unknown
+    body?: unknown
+    params?: Record<string, string>
+    auth?: unknown
+  },
   analytics: Record<string, jest.Mock> = {}
 ) {
   const out: { status: number; body: any } = { status: 200, body: undefined }
@@ -58,7 +63,8 @@ function call(
   }
   const modules: Record<string, unknown> = {
     [Modules.USER]: {
-      listUsers: async ({ id }: { id: string }) => (id === "user_1" ? [{ id }] : []),
+      listUsers: async ({ id }: { id: string }) =>
+        id === "user_1" ? [{ id }] : [],
     },
     commerce_analytics: analytics,
   }
@@ -73,7 +79,12 @@ function call(
 }
 
 const KEY = { actor_type: "api-key", actor_id: "apk_1" }
-const PERIOD = { store_id: "sc_1", market: "nl", from: "2026-10-01", to: "2026-10-31" }
+const PERIOD = {
+  store_id: "sc_1",
+  market: "nl",
+  from: "2026-10-01",
+  to: "2026-10-31",
+}
 const ENTRY = {
   kind: "refund_minor",
   store_id: "sc_1",
@@ -87,7 +98,9 @@ beforeEach(() => build.mockClear())
 describe("measurement schemas", () => {
   it("accepts a period and refuses extra fields, bad days and long periods", () => {
     expect(productsQuery.safeParse(PERIOD).success).toBe(true)
-    expect(reportBody.safeParse({ ...PERIOD, to: "2027-10-01" }).success).toBe(true)
+    expect(reportBody.safeParse({ ...PERIOD, to: "2027-10-01" }).success).toBe(
+      true
+    )
     for (const bad of [
       { ...PERIOD, email: "a@b.c" },
       { ...PERIOD, cart_id: "cart_1" },
@@ -116,13 +129,24 @@ describe("GET products", () => {
   it("returns the measurement of the period", async () => {
     const r = await call(getProducts, { query: PERIOD, auth: KEY })
     expect(r).toEqual({ status: 200, body: { measurement } })
-    expect(build).toHaveBeenCalledWith(expect.anything(), PERIOD, expect.any(Date))
+    expect(build).toHaveBeenCalledWith(
+      expect.anything(),
+      PERIOD,
+      expect.any(Date)
+    )
   })
   it("answers 400 for a bad query and 404 for an unknown store", async () => {
-    expect((await call(getProducts, { query: { ...PERIOD, from: "x" } })).status).toBe(400)
+    expect(
+      (await call(getProducts, { query: { ...PERIOD, from: "x" } })).status
+    ).toBe(400)
     expect((await call(getProducts, { query: undefined })).status).toBe(400)
-    const r = await call(getProducts, { query: { ...PERIOD, store_id: "sc_9" } })
-    expect(r).toEqual({ status: 404, body: { code: "store_not_found", message: "store not found" } })
+    const r = await call(getProducts, {
+      query: { ...PERIOD, store_id: "sc_9" },
+    })
+    expect(r).toEqual({
+      status: 404,
+      body: { code: "store_not_found", message: "store not found" },
+    })
     expect(build).not.toHaveBeenCalled()
   })
 })
@@ -137,25 +161,51 @@ describe("POST entries", () => {
     const r = await call(postEntry, { body: ENTRY }, { addEntry })
     expect(r.status).toBe(201)
     expect(addEntry).toHaveBeenCalledWith({ ...ENTRY, entered_by: "user_1" })
-    expect(r.body.entry).toMatchObject({ id: "ment_1", entered_by: "user_1", entered_at: "2026-12-01T00:00:00.000Z" })
+    expect(r.body.entry).toMatchObject({
+      id: "ment_1",
+      entered_by: "user_1",
+      entered_at: "2026-12-01T00:00:00.000Z",
+    })
   })
   it("refuses an API key and a deleted user with 403 before reading the body", async () => {
     const addEntry = jest.fn()
-    for (const auth of [KEY, { actor_type: "user", actor_id: "user_gone" }, {}]) {
+    for (const auth of [
+      KEY,
+      { actor_type: "user", actor_id: "user_gone" },
+      {},
+    ]) {
       const r = await call(postEntry, { body: ENTRY, auth }, { addEntry })
-      expect(r).toEqual({ status: 403, body: { code: "forbidden", message: "this needs a signed-in admin user" } })
+      expect(r).toEqual({
+        status: 403,
+        body: {
+          code: "forbidden",
+          message: "this needs a signed-in admin user",
+        },
+      })
     }
     expect(addEntry).not.toHaveBeenCalled()
   })
   it("answers 400 for a bad body, 404 for an unknown store and maps storage errors", async () => {
-    expect((await call(postEntry, { body: { ...ENTRY, extra: 1 } })).status).toBe(400)
-    expect((await call(postEntry, { body: { ...ENTRY, store_id: "sc_9" } })).status).toBe(404)
+    expect(
+      (await call(postEntry, { body: { ...ENTRY, extra: 1 } })).status
+    ).toBe(400)
+    expect(
+      (await call(postEntry, { body: { ...ENTRY, store_id: "sc_9" } })).status
+    ).toBe(404)
     const addEntry = jest.fn(async () => {
-      throw new CommerceAnalyticsError("invalid_data", 400, "value must be a non-negative integer string of at most 12 digits")
+      throw new CommerceAnalyticsError(
+        "invalid_data",
+        400,
+        "value must be a non-negative integer string of at most 12 digits"
+      )
     })
     expect(await call(postEntry, { body: ENTRY }, { addEntry })).toEqual({
       status: 400,
-      body: { code: "invalid_data", message: "value must be a non-negative integer string of at most 12 digits" },
+      body: {
+        code: "invalid_data",
+        message:
+          "value must be a non-negative integer string of at most 12 digits",
+      },
     })
   })
 })
@@ -186,13 +236,24 @@ describe("POST reports", () => {
   })
   it("refuses an API key with 403 and maps report_contains_identifier", async () => {
     const storeReport = jest.fn(async () => {
-      throw new CommerceAnalyticsError("report_contains_identifier", 400, "report body must not contain the key orderid")
+      throw new CommerceAnalyticsError(
+        "report_contains_identifier",
+        400,
+        "report body must not contain the key orderid"
+      )
     })
-    expect((await call(postReport, { body: PERIOD, auth: KEY }, { storeReport })).status).toBe(403)
+    expect(
+      (await call(postReport, { body: PERIOD, auth: KEY }, { storeReport }))
+        .status
+    ).toBe(403)
     expect(storeReport).not.toHaveBeenCalled()
-    expect((await call(postReport, { body: PERIOD }, { storeReport })).body.code).toBe("report_contains_identifier")
+    expect(
+      (await call(postReport, { body: PERIOD }, { storeReport })).body.code
+    ).toBe("report_contains_identifier")
     expect((await call(postReport, { body: {} })).status).toBe(400)
-    expect((await call(postReport, { body: { ...PERIOD, store_id: "sc_9" } })).status).toBe(404)
+    expect(
+      (await call(postReport, { body: { ...PERIOD, store_id: "sc_9" } })).status
+    ).toBe(404)
   })
 })
 
@@ -200,14 +261,42 @@ describe("GET reports/:id", () => {
   it("returns a stored report and 404 for an unknown or malformed ID", async () => {
     const getReport_ = jest.fn(async (id: string) => {
       if (id === "mrep_1") return row
-      throw new CommerceAnalyticsError("report_not_found", 404, "measurement report not found")
+      throw new CommerceAnalyticsError(
+        "report_not_found",
+        404,
+        "measurement report not found"
+      )
     })
-    const ok = await call(getReport, { params: { id: "mrep_1" }, auth: KEY }, { getReport: getReport_ })
+    const ok = await call(
+      getReport,
+      { params: { id: "mrep_1" }, auth: KEY },
+      { getReport: getReport_ }
+    )
     expect(ok.body.report.id).toBe("mrep_1")
-    expect((await call(getReport, { params: { id: "mrep_2" } }, { getReport: getReport_ })).status).toBe(404)
-    const bad = await call(getReport, { params: { id: "../x" } }, { getReport: getReport_ })
-    expect(bad).toEqual({ status: 404, body: { code: "report_not_found", message: "measurement report not found" } })
-    expect((await call(getReport, {}, { getReport: getReport_ })).status).toBe(404)
+    expect(
+      (
+        await call(
+          getReport,
+          { params: { id: "mrep_2" } },
+          { getReport: getReport_ }
+        )
+      ).status
+    ).toBe(404)
+    const bad = await call(
+      getReport,
+      { params: { id: "../x" } },
+      { getReport: getReport_ }
+    )
+    expect(bad).toEqual({
+      status: 404,
+      body: {
+        code: "report_not_found",
+        message: "measurement report not found",
+      },
+    })
+    expect((await call(getReport, {}, { getReport: getReport_ })).status).toBe(
+      404
+    )
   })
 })
 

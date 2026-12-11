@@ -19,22 +19,32 @@ function container(pages: number[] = [0]) {
       ]),
     },
     [Modules.SALES_CHANNEL]: {
-      listSalesChannels: rec("listSalesChannels", ({ id }: any) => (id === "sc_1" ? [{ id }] : [])),
+      listSalesChannels: rec("listSalesChannels", ({ id }: any) =>
+        id === "sc_1" ? [{ id }] : []
+      ),
     },
     [ContainerRegistrationKeys.QUERY]: {
       graph: rec("graph", () => ({
-        data: Array.from({ length: pages[page++] ?? 0 }, (_, i) => ({ id: `o${page}_${i}` })),
+        data: Array.from({ length: pages[page++] ?? 0 }, (_, i) => ({
+          id: `o${page}_${i}`,
+        })),
       })),
     },
     supplier_offer: {
       listSupplierOffers: rec("listSupplierOffers", () => [{ id: "soffer_1" }]),
-      listSupplierCostHistories: rec("listSupplierCostHistories", () => [{ id: "scost_1" }]),
+      listSupplierCostHistories: rec("listSupplierCostHistories", () => [
+        { id: "scost_1" },
+      ]),
     },
     supplier_catalogue: {
-      listSupplierVariantLinks: rec("listSupplierVariantLinks", () => [{ link_id: "splink_1" }]),
+      listSupplierVariantLinks: rec("listSupplierVariantLinks", () => [
+        { link_id: "splink_1" },
+      ]),
     },
     product_validation: {
-      listValidationCostInputs: rec("listValidationCostInputs", (f: any) => [{ id: `vcost_${f.kind}` }]),
+      listValidationCostInputs: rec("listValidationCostInputs", (f: any) => [
+        { id: `vcost_${f.kind}` },
+      ]),
     },
     commerce_analytics: {
       entriesAsOf: rec("entriesAsOf", () => []),
@@ -80,7 +90,10 @@ describe("containerMeasurementSource", () => {
       filters: {
         sales_channel_id: "sc_1",
         region_id: ["reg_nl"],
-        created_at: { $gte: "2026-09-23T22:00:00.000Z", $lt: "2026-10-31T23:00:00.000Z" },
+        created_at: {
+          $gte: "2026-09-23T22:00:00.000Z",
+          $lt: "2026-10-31T23:00:00.000Z",
+        },
       },
       pagination: { skip: 100, take: 100, order: { id: "ASC" } },
     })
@@ -91,7 +104,9 @@ describe("containerMeasurementSource", () => {
     const s = containerMeasurementSource(c)
     const many = Array.from({ length: 501 }, (_, i) => `v${i}`)
     expect(await s.offers(many)).toHaveLength(2)
-    expect(await s.variantLinks(["variant_1"])).toEqual([{ link_id: "splink_1" }])
+    expect(await s.variantLinks(["variant_1"])).toEqual([
+      { link_id: "splink_1" },
+    ])
     expect(await s.costHistory(["soffer_1"])).toEqual([{ id: "scost_1" }])
     expect(await s.costInputs(["splink_1"])).toEqual([
       { id: "vcost_payment_fee_bp,payment_fee_fixed_minor" },
@@ -102,7 +117,10 @@ describe("containerMeasurementSource", () => {
     await s.entriesAsOf("refund_minor", at)
     expect(await s.refundsCheckedUntil("sc_1")).toBe("2026-10-31")
     await s.refundsForLines(["line_1"])
-    expect(calls.find((x) => x[0] === "entriesAsOf")).toEqual(["entriesAsOf", { kind: "refund_minor", at }])
+    expect(calls.find((x) => x[0] === "entriesAsOf")).toEqual([
+      "entriesAsOf",
+      { kind: "refund_minor", at },
+    ])
     expect(calls.filter((x) => x[0] === "listSupplierOffers")).toHaveLength(2)
   })
 })

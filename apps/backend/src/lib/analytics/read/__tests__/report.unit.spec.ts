@@ -6,7 +6,12 @@ import type { LineCosts } from "../costs"
 import type { OrderLineInput } from "../../types"
 import { entry, fakeSource, history, input, INPUTS, order } from "./fake"
 
-const OCT = { store_id: "sc_1", market: "nl" as const, from: "2026-10-01", to: "2026-10-31" }
+const OCT = {
+  store_id: "sc_1",
+  market: "nl" as const,
+  from: "2026-10-01",
+  to: "2026-10-31",
+}
 /** More than 30 days after every October capture: settled. */
 const NOW = new Date("2026-12-05T00:00:00Z")
 const CHECKED = { sc_1: "2026-11-30" }
@@ -62,7 +67,10 @@ describe("buildMeasurement", () => {
   })
 
   it("counts a paid order once, also when read twice (test 1)", async () => {
-    const { source } = fakeSource({ checked: CHECKED, orders: [order(), order()] })
+    const { source } = fakeSource({
+      checked: CHECKED,
+      orders: [order(), order()],
+    })
     const [p] = (await buildMeasurement(source, OCT, NOW)).products
     expect(p).toMatchObject({ paid_orders: 1, units: 1, total_lines: 1 })
   })
@@ -71,7 +79,16 @@ describe("buildMeasurement", () => {
     const unpaid = order({
       id: "order_unpaid",
       payment_collections: [
-        { status: "awaiting", payments: [{ provider_id: STRIPE_CHECKOUT_PROVIDER_ID, captured_at: null, amount: 24.99 }] },
+        {
+          status: "awaiting",
+          payments: [
+            {
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              captured_at: null,
+              amount: 24.99,
+            },
+          ],
+        },
       ],
     })
     const { source } = fakeSource({ orders: [unpaid] })
@@ -81,12 +98,43 @@ describe("buildMeasurement", () => {
   it("never mixes two stores or two markets (test 2)", async () => {
     const orders = [
       order(),
-      order({ id: "o_sc2", sales_channel_id: "sc_2", items: [{ id: "l_sc2", product_id: "prod_1", variant_id: "variant_1", quantity: 5, total: 100, tax_lines: [{ rate: 21 }] }] }),
-      order({ id: "o_de", region_id: "reg_de", items: [{ id: "l_de", product_id: "prod_1", variant_id: "variant_1", quantity: 7, total: 100, tax_lines: [{ rate: 19 }] }] }),
+      order({
+        id: "o_sc2",
+        sales_channel_id: "sc_2",
+        items: [
+          {
+            id: "l_sc2",
+            product_id: "prod_1",
+            variant_id: "variant_1",
+            quantity: 5,
+            total: 100,
+            tax_lines: [{ rate: 21 }],
+          },
+        ],
+      }),
+      order({
+        id: "o_de",
+        region_id: "reg_de",
+        items: [
+          {
+            id: "l_de",
+            product_id: "prod_1",
+            variant_id: "variant_1",
+            quantity: 7,
+            total: 100,
+            tax_lines: [{ rate: 19 }],
+          },
+        ],
+      }),
     ]
-    const { source } = fakeSource({ orders, inputs: [...INPUTS, input("payment_fee_bp", "150", { market: "de" })] })
+    const { source } = fakeSource({
+      orders,
+      inputs: [...INPUTS, input("payment_fee_bp", "150", { market: "de" })],
+    })
     const units = async (store_id: string, market: "nl" | "de") =>
-      (await buildMeasurement(source, { ...OCT, store_id, market }, NOW)).products.map((p) => [p.store_id, p.market, p.units])
+      (
+        await buildMeasurement(source, { ...OCT, store_id, market }, NOW)
+      ).products.map((p) => [p.store_id, p.market, p.units])
     expect(await units("sc_1", "nl")).toEqual([["sc_1", "nl", 1]])
     expect(await units("sc_2", "nl")).toEqual([["sc_2", "nl", 5]])
     expect(await units("sc_1", "de")).toEqual([["sc_1", "de", 7]])
@@ -94,11 +142,18 @@ describe("buildMeasurement", () => {
   })
 
   it("a later cost, shipping or VAT change does not change an older order (test 5)", async () => {
-    const before = await buildMeasurement(fakeSource({ checked: CHECKED }).source, OCT, NOW)
+    const before = await buildMeasurement(
+      fakeSource({ checked: CHECKED }).source,
+      OCT,
+      NOW
+    )
     const later = "2026-11-02T00:00:00Z"
     const { source } = fakeSource({
       checked: CHECKED,
-      history: [history(), history({ id: "scost_9", new_amount_minor: "1500", created_at: later })],
+      history: [
+        history(),
+        history({ id: "scost_9", new_amount_minor: "1500", created_at: later }),
+      ],
       inputs: [
         ...INPUTS,
         input("shipping_cost_minor", "990", { entered_at: later }),
@@ -119,10 +174,14 @@ describe("buildMeasurement", () => {
       label: "incomplete",
       reasons: ["refunds_not_checked"],
     })
-    expect((await product({ checked: CHECKED })).contribution_total).toBe(String(ONE_LINE))
+    expect((await product({ checked: CHECKED })).contribution_total).toBe(
+      String(ONE_LINE)
+    )
     const refunded = await product({
       checked: CHECKED,
-      entries: [entry({ value: "500", entered_at: new Date("2026-12-01T00:00:00Z") })],
+      entries: [
+        entry({ value: "500", entered_at: new Date("2026-12-01T00:00:00Z") }),
+      ],
     })
     expect(refunded.contribution_total).toBe(String(ONE_LINE - 500))
   })
@@ -133,7 +192,10 @@ describe("buildMeasurement", () => {
       OCT,
       new Date("2026-10-20T00:00:00Z")
     )
-    expect(recent.products[0]).toMatchObject({ settled_orders: 0, label: "delayed" })
+    expect(recent.products[0]).toMatchObject({
+      settled_orders: 0,
+      label: "delayed",
+    })
     const actual = await buildMeasurement(
       fakeSource({
         checked: CHECKED,
@@ -146,21 +208,51 @@ describe("buildMeasurement", () => {
       OCT,
       NOW
     )
-    expect(actual.products[0]).toMatchObject({ label: "actual", contribution_total: String(ONE_LINE) })
+    expect(actual.products[0]).toMatchObject({
+      label: "actual",
+      contribution_total: String(ONE_LINE),
+    })
   })
 
   it("splits the fee once per order over the lines; customer-paid shipping is incomplete", async () => {
     const two = order({
       shipping_total: 4.95,
       items: [
-        { id: "l_a", product_id: "prod_a", variant_id: "variant_1", quantity: 2, total: 20, tax_lines: [{ rate: 21 }] },
-        { id: "l_b", product_id: "prod_b", variant_id: "variant_1", quantity: 1, total: 9.99, tax_lines: [{ rate: 21 }] },
+        {
+          id: "l_a",
+          product_id: "prod_a",
+          variant_id: "variant_1",
+          quantity: 2,
+          total: 20,
+          tax_lines: [{ rate: 21 }],
+        },
+        {
+          id: "l_b",
+          product_id: "prod_b",
+          variant_id: "variant_1",
+          quantity: 1,
+          total: 9.99,
+          tax_lines: [{ rate: 21 }],
+        },
       ],
       payment_collections: [
-        { status: "completed", payments: [{ provider_id: STRIPE_CHECKOUT_PROVIDER_ID, captured_at: "2026-10-01T10:00:00Z", amount: 34.94 }] },
+        {
+          status: "completed",
+          payments: [
+            {
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              captured_at: "2026-10-01T10:00:00Z",
+              amount: 34.94,
+            },
+          ],
+        },
       ],
     })
-    const m = await buildMeasurement(fakeSource({ checked: CHECKED, orders: [two] }).source, OCT, NOW)
+    const m = await buildMeasurement(
+      fakeSource({ checked: CHECKED, orders: [two] }).source,
+      OCT,
+      NOW
+    )
     expect(m.products.map((p) => [p.product_id, p.reasons])).toEqual([
       ["prod_a", ["customer_paid_shipping"]],
       ["prod_b", ["customer_paid_shipping"]],
@@ -169,10 +261,27 @@ describe("buildMeasurement", () => {
 
   it("never throws on malformed Medusa data", async () => {
     const bad = order({
-      items: [{ id: "l_bad", product_id: "prod_1", variant_id: "variant_1", quantity: 1.5, total: "x", tax_lines: [{ rate: 21 }] }],
+      items: [
+        {
+          id: "l_bad",
+          product_id: "prod_1",
+          variant_id: "variant_1",
+          quantity: 1.5,
+          total: "x",
+          tax_lines: [{ rate: 21 }],
+        },
+      ],
     })
-    const m = await buildMeasurement(fakeSource({ checked: CHECKED, orders: [bad] }).source, OCT, NOW)
-    expect(m.products[0]).toMatchObject({ units: 0, revenue: "0", reasons: ["invalid_line"] })
+    const m = await buildMeasurement(
+      fakeSource({ checked: CHECKED, orders: [bad] }).source,
+      OCT,
+      NOW
+    )
+    expect(m.products[0]).toMatchObject({
+      units: 0,
+      revenue: "0",
+      reasons: ["invalid_line"],
+    })
   })
 })
 
@@ -190,7 +299,11 @@ describe("feeShares", () => {
     currency: "eur",
     vat_bp: "2100",
   })
-  const c = (fee_bp: string | null, fee_fixed: string | null, entered: string | null = null): LineCosts => ({
+  const c = (
+    fee_bp: string | null,
+    fee_fixed: string | null,
+    entered: string | null = null
+  ): LineCosts => ({
     costs: {
       unit_cost: "1",
       unit_cost_reason: null,
@@ -212,7 +325,9 @@ describe("feeShares", () => {
 
   it("shares always add up to the order fee", () => {
     for (let i = 0; i < 200; i++) {
-      const totals = Array.from({ length: 1 + (i % 5) }, (_, j) => String((i * 7919 + j * 104729) % 50000))
+      const totals = Array.from({ length: 1 + (i % 5) }, (_, j) =>
+        String((i * 7919 + j * 104729) % 50000)
+      )
       const sum = totals.reduce((a, b) => a + Number(b), 0)
       const lines = totals.map((t, j) => ln(`l${j}`, t))
       const costs = new Map(lines.map((l) => [l.line_id, c("150", "25")]))
@@ -223,14 +338,36 @@ describe("feeShares", () => {
   })
   it("uses an entered share and the rule for the rest", () => {
     const lines = [ln("a", "1000"), ln("b", "1000")]
-    const shares = feeShares(facts("2000"), lines, new Map([["a", c("0", "70", "70")], ["b", c("150", "25")]]))
-    expect([...shares.entries()]).toEqual([["a", "70"], ["b", "27"]])
+    const shares = feeShares(
+      facts("2000"),
+      lines,
+      new Map([
+        ["a", c("0", "70", "70")],
+        ["b", c("150", "25")],
+      ])
+    )
+    expect([...shares.entries()]).toEqual([
+      ["a", "70"],
+      ["b", "27"],
+    ])
   })
   it("is null without a rule and invalid when a total is unreadable", () => {
     const lines = [ln("a", "1000")]
-    expect(feeShares(facts("1000"), lines, new Map([["a", c(null, null)]])).get("a")).toBeNull()
-    expect(feeShares(facts(null), lines, new Map([["a", c("150", "25")]])).get("a")).toBe(INVALID)
-    expect(feeShares(undefined, lines, new Map([["a", c("150", "25")]])).get("a")).toBe(INVALID)
-    expect(feeShares(facts("1000"), [ln("a", INVALID)], new Map([["a", c("150", "25")]])).get("a")).toBe(INVALID)
+    expect(
+      feeShares(facts("1000"), lines, new Map([["a", c(null, null)]])).get("a")
+    ).toBeNull()
+    expect(
+      feeShares(facts(null), lines, new Map([["a", c("150", "25")]])).get("a")
+    ).toBe(INVALID)
+    expect(
+      feeShares(undefined, lines, new Map([["a", c("150", "25")]])).get("a")
+    ).toBe(INVALID)
+    expect(
+      feeShares(
+        facts("1000"),
+        [ln("a", INVALID)],
+        new Map([["a", c("150", "25")]])
+      ).get("a")
+    ).toBe(INVALID)
   })
 })

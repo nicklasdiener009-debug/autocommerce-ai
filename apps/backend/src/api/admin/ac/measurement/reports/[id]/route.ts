@@ -6,12 +6,10 @@ import { analytics, reportView, sendError } from "../../shared"
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const id = req.params.id ?? ""
   if (!ROUTE_ID.test(id)) {
-    res
-      .status(404)
-      .json({
-        code: "report_not_found",
-        message: "measurement report not found",
-      })
+    res.status(404).json({
+      code: "report_not_found",
+      message: "measurement report not found",
+    })
     return
   }
   try {
