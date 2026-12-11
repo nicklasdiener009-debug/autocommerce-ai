@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   defaultSelection,
   findVariant,
-  toLocalImagePath,
   toProductView,
   toProductViews,
 } from "@/lib/catalogue"
+import { toLocalImagePath } from "@/lib/catalogue-image"
 import type { StoreProduct } from "@/lib/medusa/types"
 import { mugProduct, shirtProduct } from "./fixtures"
 

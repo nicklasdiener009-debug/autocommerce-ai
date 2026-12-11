@@ -1,5 +1,6 @@
 // Product view model: turns Store API products into what the pages render.
 // Pure functions, no I/O, so they are testable with fixtures.
+import { toImageSrc } from "./catalogue-image"
 import { readMoney } from "./money"
 import type { StoreProduct, StoreVariant } from "./medusa/types"
 
@@ -31,26 +32,6 @@ export interface ProductView {
   available: boolean
 }
 
-/**
- * Images must be the storefront's own placeholders (`/demo/*.svg`). Absolute
- * URLs pointing at a `/demo/` path are reduced to that path; anything else is
- * dropped so no third-party image is ever rendered.
- */
-export function toLocalImagePath(
-  url: string | null | undefined
-): string | null {
-  if (!url) return null
-  let path = url
-  if (/^https?:\/\//i.test(url)) {
-    try {
-      path = new URL(url).pathname
-    } catch {
-      return null
-    }
-  }
-  return /^\/demo\/[A-Za-z0-9._-]+\.svg$/.test(path) ? path : null
-}
-
 export function variantPrice(variant: StoreVariant): Money | null {
   const price = variant.calculated_price
   if (!price || !price.currency_code) return null
@@ -78,7 +59,7 @@ export function toProductView(product: StoreProduct): ProductView | null {
     product.thumbnail,
     ...(product.images ?? []).map((i) => i.url),
   ]
-    .map(toLocalImagePath)
+    .map((url) => toImageSrc(url))
     .filter((path): path is string => path !== null)
   const uniqueImages = [...new Set(images)]
   if (uniqueImages.length === 0) return null

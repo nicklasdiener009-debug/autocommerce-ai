@@ -7,6 +7,8 @@ export {
   pinnedLookup,
   resolvePinned,
   supplierHostsOf,
+  type AllowList,
+  type ImageCapableHttpClient,
   type Resolver,
   type SafeHttpClientOptions,
 } from "./client"

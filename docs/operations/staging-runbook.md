@@ -126,6 +126,7 @@ sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_
 docker build -f apps/storefront/Dockerfile --build-arg NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://backend:9000 \
   --build-arg NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK -t autocommerce-storefront:$SHA .
 ```
+To show supplier images, add `--build-arg CATALOGUE_IMAGE_HOSTS=<same list as the backend>`. Without it only the demo images are shown. A changed list needs a new image.
 The seed is idempotent: a second run creates nothing and prints the same key.
 
 ### 4.8 Stripe webhook secret

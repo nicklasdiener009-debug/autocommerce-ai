@@ -29,6 +29,10 @@ import {
   RESEARCH_PATH,
   researchAdminRateLimit,
 } from "./admin/ac/research/shared"
+import {
+  VALIDATION_PATH,
+  validationAdminRateLimit,
+} from "./admin/ac/validation/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -88,6 +92,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${RESEARCH_PATH}/*`,
       middlewares: [researchAdminRateLimit],
+    },
+    // Product validation API (product-lifecycle.md section 7.1): admin-only,
+    // shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${VALIDATION_PATH}/*`,
+      middlewares: [validationAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {

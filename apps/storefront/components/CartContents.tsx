@@ -1,10 +1,10 @@
-import Image from "next/image"
 import Link from "next/link"
 import type { Locale } from "@/i18n/config"
 import { fill, type Dictionary } from "@/i18n/types"
 import { MAX_LINE_QUANTITY, type CartView } from "@/lib/cart"
 import type { Money } from "@/lib/catalogue"
 import { formatMoney } from "@/lib/money"
+import { CatalogueImage } from "./CatalogueImage"
 import { QuantitySelect } from "./QuantitySelect"
 import { StatusMessage } from "./StatusMessage"
 import styles from "./CartContents.module.css"
@@ -118,12 +118,11 @@ export function CartContents({
           {cart.lines.map((line) => (
             <li key={line.id} className={styles.line} data-testid="cart-line">
               {line.image ? (
-                <Image
+                <CatalogueImage
                   src={line.image}
                   alt=""
-                  width={96}
-                  height={96}
-                  unoptimized
+                  size={96}
+                  sizes="96px"
                   className={styles.thumb}
                 />
               ) : (

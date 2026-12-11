@@ -53,6 +53,7 @@ import {
   emptyCounts,
   healthFrom,
 } from "./status"
+import { checkAfterSync } from "../../validation/expiry/medusa"
 import { refreshQuality } from "../quality/refresh"
 import {
   serviceStore,
@@ -992,6 +993,7 @@ export function containerDeps(container: MedusaContainer): OrchestratorDeps {
     now: () => new Date(),
   }
   deps.after_run = async (run) => {
+    checkAfterSync(container, run.supplier_id)
     await refreshQuality(deps, run.supplier_id)
   }
   return deps
