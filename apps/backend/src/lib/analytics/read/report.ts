@@ -26,7 +26,11 @@ import { periodRange } from "./time"
  * product. Only reads; it never publishes, reprices or changes an order.
  */
 
-/** The store only runs in Stripe TEST mode (D-020), so every number is test data. */
+/**
+ * The store runs in Stripe TEST mode only (D-020): `assertNoLiveStripeKeys`
+ * (`modules/stripe-checkout/guard.ts`) refuses to start with a live key. So
+ * every number is test data until a live mode exists.
+ */
 export const STRIPE_TEST_MODE = true
 
 export type MeasurementQuery = {
@@ -59,11 +63,14 @@ export type MeasurementResult = {
 const AMOUNT = /^(0|[1-9]\d*)$/
 
 /**
- * Fee share per line of one order: the market's fee rule on the order total,
- * split over its lines by value (`splitOrderFee`); a line with an entered
- * fee uses that value. null when the rule is missing; `INVALID` (so the
- * line becomes `invalid_line`) when the order total or a line total is not
- * an amount, since the split cannot be made.
+ * Fee share per line of one order (accepted rule, review of c95d787):
+ * - every line has an entered fee: the entries (`actual`);
+ * - no line has one: the market's fee rule on the order total, split over
+ *   the lines by value (`splitOrderFee`, `estimated`); null when no rule;
+ * - only some lines have one: the others get null (`payment_fee_missing`),
+ *   since the rest of the real fee is unknown.
+ * When the order total or any line total is not an amount, every line gets
+ * `INVALID` (so `invalid_line`): the order cannot be measured.
  */
 export function feeShares(
   order: OrderFacts | undefined,
@@ -71,31 +78,34 @@ export function feeShares(
   costs: Map<string, LineCosts>
 ): Map<string, string | null> {
   const out = new Map<string, string | null>()
-  const rule = lines
-    .map((l) => costs.get(l.line_id))
-    .find((c) => c && c.fee_share_entered === null)?.costs
-  let split: string[] | null = null
-  let broken = false
-  if (rule && rule.fee_bp !== null && rule.fee_fixed !== null) {
-    const total = order?.order_total ?? null
-    if (
-      total === null ||
-      !AMOUNT.test(total) ||
-      lines.some((l) => !AMOUNT.test(l.total))
-    )
-      broken = true
-    else
-      split = splitOrderFee(
-        total,
-        rule.fee_bp,
-        rule.fee_fixed,
-        lines.map((l) => l.total)
-      )
+  const total = order?.order_total ?? null
+  if (
+    total === null ||
+    !AMOUNT.test(total) ||
+    lines.some((l) => !AMOUNT.test(l.total))
+  ) {
+    for (const l of lines) out.set(l.line_id, INVALID)
+    return out
   }
-  lines.forEach((l, i) => {
-    const entered = costs.get(l.line_id)?.fee_share_entered ?? null
-    out.set(l.line_id, entered ?? (broken ? INVALID : (split?.[i] ?? null)))
-  })
+  const entered = lines.map(
+    (l) => costs.get(l.line_id)?.fee_share_entered ?? null
+  )
+  // All entered: the entries. Some entered: the others stay null.
+  if (entered.some((e) => e !== null)) {
+    lines.forEach((l, i) => out.set(l.line_id, entered[i]))
+    return out
+  }
+  const rule = costs.get(lines[0].line_id)?.costs
+  const split =
+    rule && rule.fee_bp !== null && rule.fee_fixed !== null
+      ? splitOrderFee(
+          total,
+          rule.fee_bp,
+          rule.fee_fixed,
+          lines.map((l) => l.total)
+        )
+      : null
+  lines.forEach((l, i) => out.set(l.line_id, split?.[i] ?? null))
   return out
 }
 

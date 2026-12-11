@@ -5,6 +5,7 @@ import {
   containerMeasurementSource,
   daysBetween,
   isDay,
+  MeasurementReadError,
   type MeasurementSource,
 } from "../../../../lib/analytics/read"
 import { ENTRY_KINDS } from "../../../../lib/analytics/types"
@@ -102,9 +103,12 @@ export const reportView = (r: MeasurementReportRow) => ({
   body: r.body,
 })
 
-/** CommerceAnalyticsError to its status and `{code, message}`; anything else to Medusa's 500. */
+/** CommerceAnalyticsError and MeasurementReadError (`period_too_large`, 422) to its status and `{code, message}`; anything else to Medusa's 500. */
 export function sendError(res: MedusaResponse, e: unknown) {
-  if (e instanceof CommerceAnalyticsError) {
+  if (
+    e instanceof CommerceAnalyticsError ||
+    e instanceof MeasurementReadError
+  ) {
     res.status(e.status).json({ code: e.code, message: e.message })
     return
   }

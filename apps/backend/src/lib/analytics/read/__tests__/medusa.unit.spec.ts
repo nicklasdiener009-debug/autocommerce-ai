@@ -99,6 +99,34 @@ describe("containerMeasurementSource", () => {
     })
   })
 
+  it("stops with period_too_large above 10,000 order lines, without a result", async () => {
+    const calls: string[] = []
+    const many = (n: number) =>
+      Array.from({ length: 100 }, (_, i) => ({
+        id: `o${n}_${i}`,
+        items: [{ id: "a" }],
+      }))
+    let page = 0
+    const c = {
+      resolve: () => ({
+        graph: async () => {
+          calls.push("graph")
+          return { data: many(page++) }
+        },
+      }),
+    } as any
+    await expect(
+      containerMeasurementSource(c).orders({
+        store_id: "sc_1",
+        region_ids: ["reg_nl"],
+        created_from: new Date(0),
+        created_to: new Date(),
+      })
+    ).rejects.toMatchObject({ code: "period_too_large", status: 422 })
+    // 101 pages of 100 lines: the 101st crosses 10,000 and reading stops.
+    expect(calls).toHaveLength(101)
+  })
+
   it("reads offers, links, history, cost inputs and entries", async () => {
     const { container: c, calls } = container()
     const s = containerMeasurementSource(c)
@@ -114,12 +142,12 @@ describe("containerMeasurementSource", () => {
     ])
     expect(await s.costInputs([])).toHaveLength(1)
     const at = new Date("2026-12-01T00:00:00Z")
-    await s.entriesAsOf("refund_minor", at)
+    await s.entriesAsOf("refund_minor", "sc_1", at)
     expect(await s.refundsCheckedUntil("sc_1")).toBe("2026-10-31")
     await s.refundsForLines(["line_1"])
     expect(calls.find((x) => x[0] === "entriesAsOf")).toEqual([
       "entriesAsOf",
-      { kind: "refund_minor", at },
+      { kind: "refund_minor", store_id: "sc_1", at },
     ])
     expect(calls.filter((x) => x[0] === "listSupplierOffers")).toHaveLength(2)
   })

@@ -199,6 +199,8 @@ medusaIntegrationTestRunner({
           entity: "order",
           fields: [
             "id",
+            "customer_id",
+            "email",
             "items.id",
             "payment_collections.payments.captured_at",
           ],
@@ -208,7 +210,8 @@ medusaIntegrationTestRunner({
           ? o[0]
           : null
       })
-      secret.push(order_id, order.items[0].id)
+      secret.push(order_id, order.items[0].id, order.email)
+      if (order.customer_id) secret.push(order.customer_id)
       return { cart_id: cartId, order_id, line_id: order.items[0].id as string }
     }
 
@@ -521,9 +524,12 @@ medusaIntegrationTestRunner({
     })
 
     it("a secret API key can read but cannot add an entry or store a report; reports hold no order or customer ID (test 12)", async () => {
-      expect(await products(seed.sales_channel_id, "nl", apiKey)).toHaveLength(
-        1
-      )
+      const read = await products(seed.sales_channel_id, "nl", apiKey)
+      expect(read).toHaveLength(1)
+      // The real IDs of the seeded orders, not just their prefixes.
+      expect(secret.length).toBeGreaterThanOrEqual(10)
+      for (const s of [...secret, TEST_EMAIL])
+        expect(JSON.stringify(read)).not.toContain(s)
       const d = today()
       const period = {
         store_id: seed.sales_channel_id,
@@ -556,6 +562,7 @@ medusaIntegrationTestRunner({
       })
       expect(report.body.products).toHaveLength(1)
       const text = JSON.stringify(report)
+      expect(text).toContain(product_id)
       for (const s of [...secret, TEST_EMAIL, "Teststraat", "ordli_", "cus_"])
         expect(text).not.toContain(s)
       // The API key may read a stored report; it reads the same later.
@@ -569,6 +576,36 @@ medusaIntegrationTestRunner({
       })
       expect((await get(`/reports/${report.id}`)).data.report).toEqual(report)
       expect((await get("/reports/mrep_unknown")).status).toBe(404)
+    })
+
+    it("answers 401 without authentication", async () => {
+      const d = today()
+      const none = { ...ok, headers: {} }
+      const period = {
+        store_id: seed.sales_channel_id,
+        market: "nl",
+        from: d,
+        to: d,
+      }
+      const r = [
+        await api.get(
+          `${BASE}/products?store_id=${seed.sales_channel_id}&market=nl&from=${d}&to=${d}`,
+          none
+        ),
+        await api.post(
+          `${BASE}/entries`,
+          {
+            kind: "refunds_checked_until",
+            store_id: seed.sales_channel_id,
+            value: d,
+            source_note_code: "stripe_dashboard",
+          },
+          none
+        ),
+        await api.post(`${BASE}/reports`, period, none),
+        await api.get(`${BASE}/reports/mrep_1`, none),
+      ]
+      expect(r.map((x) => x.status)).toEqual([401, 401, 401, 401])
     })
 
     it("validates strictly and changes no price, product status or order", async () => {

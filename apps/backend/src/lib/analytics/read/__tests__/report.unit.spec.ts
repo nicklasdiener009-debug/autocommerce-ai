@@ -259,6 +259,98 @@ describe("buildMeasurement", () => {
     ])
   })
 
+  it("a partly entered order fee leaves the other lines incomplete", async () => {
+    const two = order({
+      items: [
+        {
+          id: "l_a",
+          product_id: "prod_a",
+          variant_id: "variant_1",
+          quantity: 1,
+          total: 20,
+          tax_lines: [{ rate: 21 }],
+        },
+        {
+          id: "l_b",
+          product_id: "prod_b",
+          variant_id: "variant_1",
+          quantity: 1,
+          total: 10,
+          tax_lines: [{ rate: 21 }],
+        },
+      ],
+      payment_collections: [
+        {
+          status: "completed",
+          payments: [
+            {
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              captured_at: "2026-10-01T10:00:00Z",
+              amount: 30,
+            },
+          ],
+        },
+      ],
+    })
+    const { source, calls } = fakeSource({
+      checked: CHECKED,
+      orders: [two],
+      entries: [
+        entry({
+          id: "m1",
+          kind: "payment_fee_minor",
+          order_line_id: "l_a",
+          value: "100",
+        }),
+      ],
+    })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(m.products.map((p) => [p.product_id, p.reasons, p.label])).toEqual([
+      ["prod_a", [], "estimated"],
+      ["prod_b", ["payment_fee_missing"], "incomplete"],
+    ])
+    // Entries are read for the report's store only.
+    expect(calls.filter((x) => x.startsWith("entriesAsOf"))).toEqual([
+      "entriesAsOf:supplier_cost_minor:sc_1",
+      "entriesAsOf:shipping_cost_minor:sc_1",
+      "entriesAsOf:payment_fee_minor:sc_1",
+    ])
+  })
+
+  it("a sub-cent amount makes every line of that order invalid, never rounded", async () => {
+    const two = order({
+      items: [
+        {
+          id: "l_a",
+          product_id: "prod_a",
+          variant_id: "variant_1",
+          quantity: 1,
+          total: "19.995",
+          tax_lines: [{ rate: 21 }],
+        },
+        {
+          id: "l_b",
+          product_id: "prod_b",
+          variant_id: "variant_1",
+          quantity: 1,
+          total: 10,
+          tax_lines: [{ rate: 21 }],
+        },
+      ],
+    })
+    const m = await buildMeasurement(
+      fakeSource({ checked: CHECKED, orders: [two] }).source,
+      OCT,
+      NOW
+    )
+    expect(m.products.map((p) => [p.product_id, p.revenue, p.reasons])).toEqual(
+      [
+        ["prod_a", "0", ["invalid_line"]],
+        ["prod_b", "1000", ["invalid_line"]],
+      ]
+    )
+  })
+
   it("never throws on malformed Medusa data", async () => {
     const bad = order({
       items: [
@@ -336,19 +428,40 @@ describe("feeShares", () => {
       expect([...shares.values()].reduce((a, b) => a + Number(b), 0)).toBe(fee)
     }
   })
-  it("uses an entered share and the rule for the rest", () => {
-    const lines = [ln("a", "1000"), ln("b", "1000")]
-    const shares = feeShares(
-      facts("2000"),
-      lines,
-      new Map([
-        ["a", c("0", "70", "70")],
-        ["b", c("150", "25")],
-      ])
-    )
-    expect([...shares.entries()]).toEqual([
-      ["a", "70"],
-      ["b", "27"],
+  it("uses the entries when every line has one", () => {
+    const lines = [ln("a", "1000"), ln("b", "1000"), ln("c", "500")]
+    const costs = new Map([
+      ["a", c("0", "100", "100")],
+      ["b", c("0", "20", "20")],
+      ["c", c("0", "5", "5")],
+    ])
+    expect([...feeShares(facts("2500"), lines, costs).entries()]).toEqual([
+      ["a", "100"],
+      ["b", "20"],
+      ["c", "5"],
+    ])
+  })
+  it("splits the estimated order fee when no line has an entry", () => {
+    const lines = [ln("a", "1000"), ln("b", "1000"), ln("c", "1000")]
+    const costs = new Map(lines.map((l) => [l.line_id, c("150", "25")]))
+    // ceil(3000 x 1.5 %) + 25 = 70, split 24/23/23.
+    expect([...feeShares(facts("3000"), lines, costs).entries()]).toEqual([
+      ["a", "24"],
+      ["b", "23"],
+      ["c", "23"],
+    ])
+  })
+  it("leaves the other lines without a fee when only some have an entry", () => {
+    const lines = [ln("a", "1000"), ln("b", "1000"), ln("c", "1000")]
+    const costs = new Map([
+      ["a", c("0", "100", "100")],
+      ["b", c("150", "25")],
+      ["c", c("150", "25")],
+    ])
+    expect([...feeShares(facts("3000"), lines, costs).entries()]).toEqual([
+      ["a", "100"],
+      ["b", null],
+      ["c", null],
     ])
   })
   it("is null without a rule and invalid when a total is unreadable", () => {

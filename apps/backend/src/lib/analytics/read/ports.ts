@@ -86,7 +86,10 @@ export type MeasurementSource = {
   regions(): Promise<RawRegion[]>
   /** The store exists (a sales channel until `store_profile` is on main). */
   storeExists(store_id: string): Promise<boolean>
-  /** Orders of one sales channel and these regions, with lines and payments. */
+  /**
+   * Orders of one sales channel and these regions, with lines and payments.
+   * Throws `period_too_large` once more than `MAX_ORDER_LINES` lines are read.
+   */
   orders(filter: OrderFilter): Promise<RawOrder[]>
   /** Supplier offers mapped to these variants. */
   offers(variant_ids: string[]): Promise<RawOffer[]>
@@ -96,8 +99,12 @@ export type MeasurementSource = {
   costHistory(offer_ids: string[]): Promise<RawCostHistory[]>
   /** Shipping inputs of these links and payment fee inputs (link null). */
   costInputs(link_ids: string[]): Promise<RawCostInput[]>
-  /** `commerce_analytics.entriesAsOf` for one kind, every key. */
-  entriesAsOf(kind: EntryKind, at: Date): Promise<MeasurementEntryRow[]>
+  /** `commerce_analytics.entriesAsOf` for one kind and store. */
+  entriesAsOf(
+    kind: EntryKind,
+    store_id: string,
+    at: Date
+  ): Promise<MeasurementEntryRow[]>
   refundsCheckedUntil(store_id: string): Promise<string | null>
   refundsForLines(order_line_ids: string[]): Promise<MeasurementEntryRow[]>
 }

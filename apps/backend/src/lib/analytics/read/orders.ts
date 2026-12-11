@@ -2,6 +2,7 @@ import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../checkout/constants"
 import { isCapturedOrder } from "../../../modules/notifications/container"
 import { MARKETS } from "../../validation/types"
 import type { Market, OrderLineInput } from "../types"
+import { MAX_ORDER_LINES, periodTooLarge } from "./errors"
 import type { MeasurementSource, RawOrder, RawRegion } from "./ports"
 import { periodRange } from "./time"
 
@@ -16,7 +17,9 @@ import { periodRange } from "./time"
 /**
  * An order is created when the webhook completes the cart, right before or
  * at capture. Orders created up to this long before the period are read so a
- * late capture still lands in the right period. GUESS: 7 days.
+ * late capture still lands in the right period. A Stripe Checkout Session
+ * lives at most 31 minutes, so 7 days is a wide margin (accepted by the
+ * PROMPT-008 lead).
  */
 export const CAPTURE_LAG_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -42,18 +45,17 @@ export const INVALID = "invalid"
 /**
  * A Medusa EUR amount (major units: number, decimal string or BigNumber) to
  * integer cents as a decimal string; null when it is not a non-negative
- * finite number.
+ * amount in whole cents. Nothing is rounded: "19.995" is null, so the order
+ * is `invalid_line` (a number is first cut to 6 decimals, which only drops
+ * binary float noise such as 25.900000000000002).
  */
 export function minorOf(v: unknown): string | null {
   const text = decimalText(v)
   const m = text === null ? null : DECIMAL.exec(text)
   if (!m) return null
-  const frac = (m[2] ?? "").padEnd(3, "0")
-  // Half up on the third decimal, in BigInt so 1.005 is 101 cents.
-  const cents =
-    BigInt(m[1]) * 100n +
-    BigInt(frac.slice(0, 2)) +
-    (Number(frac[2]) >= 5 ? 1n : 0n)
+  const frac = m[2] ?? ""
+  if (/[^0]/.test(frac.slice(2))) return null
+  const cents = BigInt(m[1]) * 100n + BigInt(frac.slice(0, 2).padEnd(2, "0"))
   return cents <= BigInt(Number.MAX_SAFE_INTEGER) ? String(cents) : null
 }
 
@@ -62,9 +64,7 @@ const DECIMAL = /^(\d+)(?:\.(\d+))?$/
 /** A Medusa amount as plain decimal text, or null. */
 function decimalText(v: unknown): string | null {
   if (typeof v === "number")
-    return Number.isFinite(v) && Math.abs(v) < 1e15
-      ? String(Number(v.toFixed(6)))
-      : null
+    return Number.isFinite(v) && Math.abs(v) < 1e15 ? v.toFixed(6) : null
   if (typeof v === "string") return v.trim()
   if (v !== null && typeof v === "object") {
     const o = v as { numeric?: unknown; value?: unknown }
@@ -130,7 +130,11 @@ function captures(order: RawOrder) {
 
 /**
  * Pure: the lines of captured orders of one store and market regions with a
- * capture time in `[start, end)`.
+ * capture time in `[start, end)`. A cancelled order with a captured payment
+ * still counts: the money was captured and our provider refuses every refund
+ * (spike 1.2), so a refund only shows through a `refund_minor` entry.
+ *
+ * @throws MeasurementReadError `period_too_large` above `MAX_ORDER_LINES`.
  */
 export function orderLinesFrom(
   orders: RawOrder[],
@@ -203,6 +207,8 @@ export function orderLinesFrom(
       })
     }
   }
+  if (out.lines.length + out.skipped_lines > MAX_ORDER_LINES)
+    throw periodTooLarge()
   out.lines.sort((a, b) =>
     a.captured_at === b.captured_at
       ? cmp(a.line_id, b.line_id)

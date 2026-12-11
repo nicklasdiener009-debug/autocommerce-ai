@@ -1,4 +1,5 @@
 /** Measurement reads (AG-008-03): Medusa records to `ProductMeasurement`. */
+export { MAX_ORDER_LINES, MeasurementReadError } from "./errors"
 export { readCosts, costsFrom, type LineCosts } from "./costs"
 export { containerMeasurementSource } from "./medusa"
 export {

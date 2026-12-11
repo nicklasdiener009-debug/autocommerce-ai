@@ -24,8 +24,13 @@ describe("minorOf", () => {
     expect(minorOf("12.95")).toBe("1295")
     expect(minorOf(0)).toBe("0")
     expect(minorOf({ numeric: 25.9 })).toBe("2590")
-    expect(minorOf({ value: "1.005" })).toBe("101")
+    expect(minorOf("12.950")).toBe("1295")
+    expect(minorOf("7")).toBe("700")
     expect(minorOf(25.900000000000002)).toBe("2590")
+  })
+  it("never rounds a sub-cent amount", () => {
+    for (const v of ["19.995", "1.005", 19.995, { value: "0.001" }, "1.0001"])
+      expect(minorOf(v)).toBeNull()
   })
   it("refuses what is not a non-negative amount", () => {
     for (const v of [
@@ -132,6 +137,35 @@ describe("orderLinesFrom", () => {
       order({ payment_collections: undefined }),
     ]
     expect(orderLinesFrom(orders, OCT).lines).toEqual([])
+  })
+
+  it("keeps counting a cancelled order with a captured payment", () => {
+    // Captured money stays captured: our provider refuses refunds (spike 1.2).
+    const cancelled = {
+      ...order(),
+      status: "canceled",
+      canceled_at: "2026-10-02T00:00:00Z",
+    }
+    expect(orderLinesFrom([cancelled], OCT).lines).toHaveLength(1)
+  })
+
+  it("refuses more than 10,000 order lines without a partial result", () => {
+    const items = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `l${i}`,
+        product_id: "prod_1",
+        variant_id: "variant_1",
+        quantity: 1,
+        total: 1,
+      }))
+    expect(
+      orderLinesFrom([order({ items: items(10_000) })], OCT).lines
+    ).toHaveLength(10_000)
+    expect(() =>
+      orderLinesFrom([order({ items: items(10_001) })], OCT)
+    ).toThrow(
+      expect.objectContaining({ code: "period_too_large", status: 422 })
+    )
   })
 
   it("keeps stores, markets and currencies apart (test 2)", () => {

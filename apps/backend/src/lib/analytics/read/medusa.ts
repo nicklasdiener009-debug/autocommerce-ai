@@ -7,6 +7,7 @@ import {
 import { PRODUCT_VALIDATION_MODULE } from "../../../modules/product-validation"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../../modules/supplier-catalogue"
 import { SUPPLIER_OFFER_MODULE } from "../../../modules/supplier-offer"
+import { MAX_ORDER_LINES, periodTooLarge } from "./errors"
 import type { MeasurementSource, RawOrder } from "./ports"
 
 /**
@@ -79,6 +80,7 @@ export function containerMeasurementSource(
     async orders(filter) {
       const query = r(ContainerRegistrationKeys.QUERY)
       const out: RawOrder[] = []
+      let lines = 0
       for (let skip = 0; ; skip += PAGE) {
         const { data } = await query.graph({
           entity: "order",
@@ -93,6 +95,9 @@ export function containerMeasurementSource(
           },
           pagination: { skip, take: PAGE, order: { id: "ASC" } },
         })
+        for (const o of data as RawOrder[]) lines += o.items?.length ?? 0
+        // Stop reading at once: no partial result is ever returned.
+        if (lines > MAX_ORDER_LINES) throw periodTooLarge()
         out.push(...data)
         if (data.length < PAGE) return out
       }
@@ -162,7 +167,8 @@ export function containerMeasurementSource(
       ])
       return [...fees, ...shipping]
     },
-    entriesAsOf: (kind, at) => analytics().entriesAsOf({ kind, at }),
+    entriesAsOf: (kind, store_id, at) =>
+      analytics().entriesAsOf({ kind, store_id, at }),
     refundsCheckedUntil: (store_id) =>
       analytics().refundsCheckedUntil(store_id),
     refundsForLines: (ids) => analytics().refundsForLines(ids),

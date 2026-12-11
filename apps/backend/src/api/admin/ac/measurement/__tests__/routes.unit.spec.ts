@@ -1,5 +1,6 @@
 import { Modules } from "@medusajs/framework/utils"
 import { CommerceAnalyticsError } from "../../../../../modules/commerce-analytics"
+import { MeasurementReadError } from "../../../../../lib/analytics/read/errors"
 import { GET as getProducts } from "../products/route"
 import { POST as postEntry } from "../entries/route"
 import { POST as postReport } from "../reports/route"
@@ -134,6 +135,15 @@ describe("GET products", () => {
       PERIOD,
       expect.any(Date)
     )
+  })
+  it("answers 422 period_too_large without a partial result", async () => {
+    build.mockImplementationOnce(async () => {
+      throw new MeasurementReadError("period_too_large", 422, "too many lines")
+    })
+    expect(await call(getProducts, { query: PERIOD })).toEqual({
+      status: 422,
+      body: { code: "period_too_large", message: "too many lines" },
+    })
   })
   it("answers 400 for a bad query and 404 for an unknown store", async () => {
     expect(

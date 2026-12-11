@@ -24,11 +24,14 @@ import type {
  * A later change therefore never alters an older order.
  *
  * An entered `measurement_entry` for the order line (newest as of the report
- * time) overrides the estimate and is `actual`. GUESS, to confirm with the
- * lead: `supplier_cost_minor` and `shipping_cost_minor` are per unit (as
- * `OrderLineCosts` and validation's shipping input); `payment_fee_minor` is
- * the line's share of the real fee. Entries without an order line, or of
- * another store, are not used.
+ * time) overrides the estimate and is `actual`. Accepted by the PROMPT-008
+ * lead (review of c95d787): `supplier_cost_minor` and `shipping_cost_minor`
+ * are per unit (as `OrderLineCosts` and validation's shipping input);
+ * `payment_fee_minor` is the line's share of the real fee (how a partly
+ * entered order is treated: `feeShares`). Entries are read for the report's
+ * store only (POST entries requires `store_id`); entries without an order
+ * line are not used. A variant with more than one supplier offer has no
+ * known cost (`supplier_cost_missing`).
  */
 
 export const LINE_ENTRY_KINDS = [
@@ -240,11 +243,13 @@ export async function readCosts(
   now: Date
 ): Promise<Map<string, LineCosts>> {
   if (lines.length === 0) return new Map()
+  // One measurement covers one store; entries are read for that store only.
+  const store_id = lines[0].store_id
   const variant_ids = [...new Set(lines.map((l) => l.variant_id))].sort()
   const [offers, links, ...entries] = await Promise.all([
     source.offers(variant_ids),
     source.variantLinks(variant_ids),
-    ...LINE_ENTRY_KINDS.map((k) => source.entriesAsOf(k, now)),
+    ...LINE_ENTRY_KINDS.map((k) => source.entriesAsOf(k, store_id, now)),
   ])
   const offer_ids = offers.map((o) => o.id)
   const link_ids = [...new Set(links.map((l) => l.link_id))].sort()

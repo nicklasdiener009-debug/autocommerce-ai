@@ -157,10 +157,16 @@ export function fakeSource(over: Partial<FakeData> = {}) {
       d.history.filter((h) => ids.includes(h.offer_id)),
     costInputs: async (ids) =>
       d.inputs.filter((i) => i.link_id === null || ids.includes(i.link_id)),
-    entriesAsOf: async (kind, at) => {
+    entriesAsOf: async (kind, store_id, at) => {
+      calls.push(`entriesAsOf:${kind}:${store_id}`)
       const newest = new Map<string, MeasurementEntryRow>()
       for (const e of d.entries) {
-        if (e.kind !== kind || e.entered_at.getTime() > at.getTime()) continue
+        if (
+          e.kind !== kind ||
+          e.store_id !== store_id ||
+          e.entered_at.getTime() > at.getTime()
+        )
+          continue
         const key = `${e.store_id}|${e.order_line_id}`
         const p = newest.get(key)
         if (!p || e.entered_at > p.entered_at) newest.set(key, e)
