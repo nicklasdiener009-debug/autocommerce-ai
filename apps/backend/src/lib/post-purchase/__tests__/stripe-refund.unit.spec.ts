@@ -128,7 +128,7 @@ describe("createStripeRefundExecutor.create", () => {
           ac_refund_key: "ac-refund:pprfd_1:a1",
         },
       },
-      options: { idempotencyKey: "ac-refund:pprfd_1:a1" },
+      options: { idempotencyKey: "ac-refund:pprfd_1:a1", timeout: 20_000 },
     })
   })
 

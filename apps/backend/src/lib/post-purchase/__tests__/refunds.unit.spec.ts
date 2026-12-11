@@ -11,6 +11,7 @@ import {
   refundProviderKey,
   settleMsFromEnv,
   DEFAULT_RECONCILE_SETTLE_MS,
+  MIN_RECONCILE_SETTLE_MS,
   type ProviderRefund,
 } from ".."
 
@@ -251,8 +252,13 @@ describe("settleMsFromEnv", () => {
       DEFAULT_RECONCILE_SETTLE_MS
     )
     expect(settleMsFromEnv({ REFUND_RECONCILE_SETTLE_MS: "120000" })).toBe(
-      120_000
+      DEFAULT_RECONCILE_SETTLE_MS
     )
+    expect(
+      settleMsFromEnv({
+        REFUND_RECONCILE_SETTLE_MS: String(MIN_RECONCILE_SETTLE_MS),
+      })
+    ).toBe(MIN_RECONCILE_SETTLE_MS)
     expect(settleMsFromEnv({ REFUND_RECONCILE_SETTLE_MS: "0" })).toBe(
       DEFAULT_RECONCILE_SETTLE_MS
     )
