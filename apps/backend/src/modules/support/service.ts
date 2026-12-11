@@ -1,0 +1,986 @@
+import type { Context } from "@medusajs/framework/types"
+import {
+  InjectManager,
+  InjectTransactionManager,
+  MedusaContext,
+  MedusaService,
+  generateEntityId,
+} from "@medusajs/framework/utils"
+import { MAX_IDENTITY_FAILURES, MAX_REJECTED_DRAFTS } from "../../lib/support/escalate"
+import {
+  CASE_STATUSES,
+  DRAFT_REJECT_REASONS,
+  ESCALATION_REASONS,
+  KNOWLEDGE_STATUSES,
+  MANUAL_ESCALATION_REASONS,
+  SUPPORT_CATEGORIES,
+  SUPPORT_CHANNELS,
+  SUPPORT_LANGUAGES,
+  SUPPORT_PRIORITIES,
+  SUPPORT_SIGNALS,
+  type CaseStatus,
+  type Classification,
+  type DraftRejectReason,
+  type EscalationReason,
+  type IdentityState,
+  type KnowledgeStatus,
+  type KnowledgeView,
+  type ManualEscalationReason,
+  type MessageDirection,
+  type SupportCategory,
+  type SupportChannel,
+  type SupportLanguage,
+  type SupportPriority,
+  type SupportSignal,
+} from "../../lib/support/types"
+import type { ToolCall } from "../../lib/support/tools"
+import { SupportError } from "./errors"
+import KnowledgeItem from "./models/knowledge-item"
+import SupportCase from "./models/support-case"
+import SupportCaseEvent from "./models/support-case-event"
+import SupportMessage from "./models/support-message"
+
+type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
+
+export type SupportActor = { type: "admin" | "system" | "agent"; id: string }
+
+export type CaseRow = {
+  id: string
+  store_id: string
+  market: string | null
+  language: SupportLanguage
+  channel: SupportChannel
+  category: SupportCategory | null
+  priority: SupportPriority
+  status: CaseStatus
+  order_id: string | null
+  identity_state: IdentityState
+  identity_failures: number
+  signals: SupportSignal[]
+  confidence: "high" | "low" | null
+  classifier_version: string | null
+  escalation_reasons: ManualEscalationReason[]
+  assigned_to: string | null
+  created_at: Date
+  updated_at: Date
+}
+
+export type MessageRow = {
+  id: string
+  case_id: string
+  store_id: string
+  direction: MessageDirection
+  body: string
+  language: SupportLanguage
+  created_by: string
+  template_id: string | null
+  evidence_refs: string[] | null
+  tools_used: ToolCall[] | null
+  approved_by: string | null
+  approved_at: Date | null
+  rejected_by: string | null
+  rejected_at: Date | null
+  reject_reason: DraftRejectReason | null
+  created_at: Date
+}
+
+export type CaseEventRow = {
+  id: string
+  case_id: string
+  type: string
+  actor_type: SupportActor["type"]
+  actor_id: string
+  data: Record<string, unknown> | null
+  created_at: Date
+}
+
+export type KnowledgeRow = KnowledgeView & {
+  source: string
+  owner: string
+  approved_by: string | null
+  approved_at: Date | null
+  retired_by: string | null
+  retired_at: Date | null
+  created_at: Date
+}
+
+export type DraftContext = {
+  case: CaseRow
+  rejected_drafts: number
+  template_ids: string[]
+}
+
+export const MAX_BODY_CHARS = 10_000
+
+// ----- validation -------------------------------------------------------------
+
+const ID = /^[A-Za-z0-9_-]{1,128}$/
+const KEY = /^[a-z][a-z0-9_]{1,63}$/
+const MARKET = /^[a-z]{2}$/
+
+const bad = (field: string, why = "is invalid") =>
+  new SupportError("invalid_request", 400, `${field} ${why}`)
+
+function requireId(v: unknown, field: string): string {
+  if (typeof v !== "string" || !ID.test(v)) throw bad(field)
+  return v
+}
+function requireOneOf<T extends string>(v: unknown, list: readonly T[], field: string): T {
+  if (typeof v !== "string" || !(list as readonly string[]).includes(v)) throw bad(field)
+  return v as T
+}
+function requireText(v: unknown, field: string, max: number): string {
+  if (typeof v !== "string" || v.trim() === "" || v.length > max) throw bad(field)
+  return v
+}
+function optionalMarket(v: unknown): string | null {
+  if (v === null || v === undefined) return null
+  if (typeof v !== "string" || !MARKET.test(v)) throw bad("market")
+  return v
+}
+function requireActor(a: SupportActor): SupportActor {
+  if (!a || !["admin", "system", "agent"].includes(a.type)) throw bad("actor")
+  return { type: a.type, id: requireText(a.id, "actor.id", 200) }
+}
+function requireDate(v: unknown, field: string): Date {
+  const d = v instanceof Date ? v : typeof v === "string" ? new Date(v) : null
+  if (!d || Number.isNaN(d.getTime())) throw bad(field)
+  return d
+}
+
+const caseNotFound = () => new SupportError("case_not_found", 404, "support case not found")
+const messageNotFound = () => new SupportError("message_not_found", 404, "message not found")
+const knowledgeNotFound = () => new SupportError("knowledge_not_found", 404, "knowledge item not found")
+const forbiddenWrite = () =>
+  new SupportError("write_forbidden", 403, "support rows are written only through the support service")
+
+// ----- row mapping -------------------------------------------------------------
+
+const json = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : v)
+const date = (v: unknown) => (v ? new Date(v as string) : null)
+
+const toCase = (r: Record<string, any>): CaseRow => ({
+  id: r.id,
+  store_id: r.store_id,
+  market: r.market ?? null,
+  language: r.language,
+  channel: r.channel,
+  category: r.category ?? null,
+  priority: r.priority,
+  status: r.status,
+  order_id: r.order_id ?? null,
+  identity_state: r.identity_state,
+  identity_failures: Number(r.identity_failures),
+  signals: json(r.signals) ?? [],
+  confidence: r.confidence ?? null,
+  classifier_version: r.classifier_version ?? null,
+  escalation_reasons: json(r.escalation_reasons) ?? [],
+  assigned_to: r.assigned_to ?? null,
+  created_at: new Date(r.created_at),
+  updated_at: new Date(r.updated_at),
+})
+const toMessage = (r: Record<string, any>): MessageRow => ({
+  id: r.id,
+  case_id: r.case_id,
+  store_id: r.store_id,
+  direction: r.direction,
+  body: r.body,
+  language: r.language,
+  created_by: r.created_by,
+  template_id: r.template_id ?? null,
+  evidence_refs: json(r.evidence_refs) ?? null,
+  tools_used: json(r.tools_used) ?? null,
+  approved_by: r.approved_by ?? null,
+  approved_at: date(r.approved_at),
+  rejected_by: r.rejected_by ?? null,
+  rejected_at: date(r.rejected_at),
+  reject_reason: r.reject_reason ?? null,
+  created_at: new Date(r.created_at),
+})
+const toEvent = (r: Record<string, any>): CaseEventRow => ({
+  id: r.id,
+  case_id: r.case_id,
+  type: r.type,
+  actor_type: r.actor_type,
+  actor_id: r.actor_id,
+  data: json(r.data) ?? null,
+  created_at: new Date(r.created_at),
+})
+const toKnowledge = (r: Record<string, any>): KnowledgeRow => ({
+  id: r.id,
+  key: r.key,
+  store_id: r.store_id ?? null,
+  market: r.market ?? null,
+  language: r.language,
+  version: Number(r.version),
+  status: r.status,
+  body: r.body,
+  source: r.source,
+  owner: r.owner,
+  effective_from: new Date(r.effective_from),
+  review_by: date(r.review_by),
+  approved_by: r.approved_by ?? null,
+  approved_at: date(r.approved_at),
+  retired_by: r.retired_by ?? null,
+  retired_at: date(r.retired_at),
+  created_at: new Date(r.created_at),
+})
+
+/** Replaces a generated writer: always throws `write_forbidden`. */
+const refuse = async (..._a: unknown[]): Promise<never> => {
+  throw forbiddenWrite()
+}
+
+const TERMINAL: readonly CaseStatus[] = ["closed"]
+
+/**
+ * Support storage (commerce-operations.md 5.1-5.3). Pure rules live in
+ * src/lib/support; this module stores cases, messages, the append-only case
+ * history and versioned knowledge. It does not check who is calling: routes
+ * require an admin user for decisions (draft approval, knowledge approval)
+ * and pass that user as the actor.
+ *
+ * - Every method takes the store scope first and filters by it in SQL; a
+ *   case or item of another store answers 404, exactly like an unknown id.
+ * - `order_id` and `identity_state: verified_order_token` are written only
+ *   by `recordIdentity` with an order id that the caller verified (5.2).
+ * - Case events are insert-only; message bodies never change after insert.
+ * - The generated CRUD writers are disabled (they throw `write_forbidden`).
+ */
+class SupportModuleService extends MedusaService({
+  SupportCase,
+  SupportMessage,
+  SupportCaseEvent,
+  KnowledgeItem,
+}) {
+  // ----- generated writers disabled -----------------------------------------
+  createSupportCases = refuse
+  updateSupportCases = refuse
+  deleteSupportCases = refuse
+  softDeleteSupportCases = refuse
+  restoreSupportCases = refuse
+  createSupportMessages = refuse
+  updateSupportMessages = refuse
+  deleteSupportMessages = refuse
+  softDeleteSupportMessages = refuse
+  restoreSupportMessages = refuse
+  createSupportCaseEvents = refuse
+  updateSupportCaseEvents = refuse
+  deleteSupportCaseEvents = refuse
+  softDeleteSupportCaseEvents = refuse
+  restoreSupportCaseEvents = refuse
+  createKnowledgeItems = refuse
+  updateKnowledgeItems = refuse
+  deleteKnowledgeItems = refuse
+  softDeleteKnowledgeItems = refuse
+  restoreKnowledgeItems = refuse
+
+  // ----- helpers ----------------------------------------------------------------
+
+  private async lockCase(sql: Sql, store_id: string, case_id: string): Promise<CaseRow> {
+    const rows = await sql.execute(
+      `select * from "support_case" where "id" = ? and "store_id" = ? and "deleted_at" is null for update`,
+      [case_id, store_id]
+    )
+    if (!rows[0]) throw caseNotFound()
+    return toCase(rows[0])
+  }
+
+  private async event(
+    sql: Sql,
+    c: { id: string; store_id: string },
+    type: string,
+    actor: SupportActor,
+    data: Record<string, unknown> | null = null
+  ) {
+    await sql.execute(
+      `insert into "support_case_event" ("id", "case_id", "store_id", "type", "actor_type", "actor_id", "data")
+       values (?, ?, ?, ?, ?, ?, ?::jsonb)`,
+      [generateEntityId(undefined, "sevt"), c.id, c.store_id, type, actor.type, actor.id, data === null ? null : JSON.stringify(data)]
+    )
+  }
+
+  private async insertMessage(
+    sql: Sql,
+    c: CaseRow,
+    m: {
+      direction: MessageDirection
+      body: string
+      created_by: string
+      template_id?: string | null
+      evidence_refs?: string[] | null
+      tools_used?: ToolCall[] | null
+    }
+  ): Promise<MessageRow> {
+    const rows = await sql.execute(
+      `insert into "support_message" ("id", "case_id", "store_id", "direction", "body", "language", "created_by", "template_id", "evidence_refs", "tools_used")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb) returning *`,
+      [
+        generateEntityId(undefined, "smsg"),
+        c.id,
+        c.store_id,
+        m.direction,
+        m.body,
+        c.language,
+        m.created_by,
+        m.template_id ?? null,
+        m.evidence_refs ? JSON.stringify(m.evidence_refs) : null,
+        m.tools_used ? JSON.stringify(m.tools_used) : null,
+      ]
+    )
+    return toMessage(rows[0])
+  }
+
+  /** Adds reasons and sets `escalated` (unless closed); one event when anything changed. */
+  private async escalateLocked(
+    sql: Sql,
+    c: CaseRow,
+    reasons: readonly ManualEscalationReason[],
+    actor: SupportActor
+  ): Promise<CaseRow> {
+    if (!reasons.length) return c
+    const merged = [...new Set([...c.escalation_reasons, ...reasons])]
+    const added = merged.filter((r) => !c.escalation_reasons.includes(r))
+    if (!added.length && c.status === "escalated") return c
+    const rows = await sql.execute(
+      `update "support_case" set "status" = 'escalated', "escalation_reasons" = ?::jsonb, "updated_at" = now()
+       where "id" = ? returning *`,
+      [JSON.stringify(merged), c.id]
+    )
+    await this.event(sql, c, "escalated", actor, { reasons: added.length ? added : [...reasons], from: c.status })
+    return toCase(rows[0])
+  }
+
+  // ----- cases --------------------------------------------------------------------
+
+  /** Opens a case with its first inbound message (manual admin intake). */
+  @InjectManager()
+  async createCase(
+    store_id: string,
+    input: { market?: string | null; language: SupportLanguage; channel: SupportChannel; body: string },
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.createCase_(store_id, input, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async createCase_(
+    store_id: string,
+    input: { market?: string | null; language: SupportLanguage; channel: SupportChannel; body: string },
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    requireId(store_id, "store_id")
+    const a = requireActor(actor)
+    const language = requireOneOf(input?.language, SUPPORT_LANGUAGES, "language")
+    const channel = requireOneOf(input?.channel, SUPPORT_CHANNELS, "channel")
+    const market = optionalMarket(input?.market)
+    const body = requireText(input?.body, "body", MAX_BODY_CHARS)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const rows = await sql.execute(
+      `insert into "support_case" ("id", "store_id", "market", "language", "channel") values (?, ?, ?, ?, ?) returning *`,
+      [generateEntityId(undefined, "scase"), store_id, market, language, channel]
+    )
+    const c = toCase(rows[0])
+    await this.event(sql, c, "created", a, { channel })
+    const m = await this.insertMessage(sql, c, { direction: "inbound", body, created_by: a.id })
+    await this.event(sql, c, "message_added", a, { message_id: m.id, direction: "inbound" })
+    return c
+  }
+
+  /** Adds a customer message to an open case (intake channels, AG-010-02). */
+  @InjectManager()
+  async addInboundMessage(
+    store_id: string,
+    case_id: string,
+    body: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MessageRow> {
+    return this.addMessage_(store_id, case_id, "inbound", body, actor, sharedContext)
+  }
+
+  /** Adds an internal note; never shown to the customer. */
+  @InjectManager()
+  async addInternalNote(
+    store_id: string,
+    case_id: string,
+    body: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MessageRow> {
+    return this.addMessage_(store_id, case_id, "internal_note", body, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async addMessage_(
+    store_id: string,
+    case_id: string,
+    direction: "inbound" | "internal_note",
+    body: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MessageRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    const text = requireText(body, "body", MAX_BODY_CHARS)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
+    const m = await this.insertMessage(sql, c, { direction, body: text, created_by: a.id })
+    await this.event(sql, c, direction === "inbound" ? "message_added" : "note_added", a, { message_id: m.id, direction })
+    if (direction === "inbound" && c.status === "waiting_customer")
+      await sql.execute(`update "support_case" set "status" = 'open', "updated_at" = now() where "id" = ?`, [c.id])
+    return m
+  }
+
+  /** A case with its messages and history, oldest first; 404 outside the store. */
+  @InjectManager()
+  async getCase(
+    store_id: string,
+    case_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow & { messages: MessageRow[]; events: CaseEventRow[] }> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "support_case" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [case_id, store_id]
+    )
+    if (!rows[0]) throw caseNotFound()
+    const messages = await sql.execute(
+      `select * from "support_message" where "case_id" = ? and "store_id" = ? and "deleted_at" is null order by "created_at" asc, "id" asc`,
+      [case_id, store_id]
+    )
+    const events = await sql.execute(
+      `select * from "support_case_event" where "case_id" = ? and "store_id" = ? and "deleted_at" is null order by "created_at" asc, "id" asc`,
+      [case_id, store_id]
+    )
+    return { ...toCase(rows[0]), messages: messages.map(toMessage), events: events.map(toEvent) }
+  }
+
+  /** Cases of the store, newest first. */
+  @InjectManager()
+  async listCases(
+    store_id: string,
+    filter: { status?: CaseStatus; category?: SupportCategory; priority?: SupportPriority } = {},
+    page: { limit?: number; offset?: number } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ cases: CaseRow[]; count: number }> {
+    requireId(store_id, "store_id")
+    const where = [`"store_id" = ?`, `"deleted_at" is null`]
+    const params: unknown[] = [store_id]
+    if (filter.status !== undefined) {
+      where.push(`"status" = ?`)
+      params.push(requireOneOf(filter.status, CASE_STATUSES, "status"))
+    }
+    if (filter.category !== undefined) {
+      where.push(`"category" = ?`)
+      params.push(requireOneOf(filter.category, SUPPORT_CATEGORIES, "category"))
+    }
+    if (filter.priority !== undefined) {
+      where.push(`"priority" = ?`)
+      params.push(requireOneOf(filter.priority, SUPPORT_PRIORITIES, "priority"))
+    }
+    const limit = Math.min(Math.max(Math.trunc(page.limit ?? 50), 1), 100)
+    const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
+    const sql = sharedContext.manager as unknown as Sql
+    const cond = where.join(" and ")
+    const [{ count }] = await sql.execute(`select count(*)::int as count from "support_case" where ${cond}`, params)
+    const rows = await sql.execute(
+      `select * from "support_case" where ${cond} order by "created_at" desc, "id" desc limit ? offset ?`,
+      [...params, limit, offset]
+    )
+    return { cases: rows.map(toCase), count: Number(count) }
+  }
+
+  /** Concatenated inbound text of a case, for the classifier (never logged). */
+  @InjectManager()
+  async inboundText(
+    store_id: string,
+    case_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ case: CaseRow; text: string }> {
+    const c = await this.getCase(store_id, case_id, sharedContext)
+    const { messages, events: _e, ...row } = c
+    return {
+      case: row,
+      text: messages.filter((m) => m.direction === "inbound").map((m) => m.body).join("\n"),
+    }
+  }
+
+  /**
+   * Stores a classification and escalates for the given reasons, in one
+   * transaction. A `new` case becomes `open`.
+   */
+  @InjectManager()
+  async recordClassification(
+    store_id: string,
+    case_id: string,
+    result: Classification & { classifier_version: string },
+    reasons: readonly EscalationReason[],
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.recordClassification_(store_id, case_id, result, reasons, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async recordClassification_(
+    store_id: string,
+    case_id: string,
+    result: Classification & { classifier_version: string },
+    reasons: readonly EscalationReason[],
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    const category = requireOneOf(result?.category, SUPPORT_CATEGORIES, "category")
+    const priority = requireOneOf(result?.urgency, SUPPORT_PRIORITIES, "urgency")
+    const confidence = requireOneOf(result?.confidence, ["high", "low"] as const, "confidence")
+    const signals = (Array.isArray(result?.signals) ? result.signals : [null]).map((s) =>
+      requireOneOf(s, SUPPORT_SIGNALS, "signals")
+    )
+    const version = requireText(result?.classifier_version, "classifier_version", 64)
+    const checked = (reasons ?? []).map((r) => requireOneOf(r, ESCALATION_REASONS, "reasons"))
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    const rows = await sql.execute(
+      `update "support_case" set "category" = ?, "priority" = ?, "confidence" = ?, "signals" = ?::jsonb, "classifier_version" = ?,
+         "status" = case when "status" = 'new' then 'open' else "status" end, "updated_at" = now()
+       where "id" = ? returning *`,
+      [category, priority, confidence, JSON.stringify(signals), version, c.id]
+    )
+    await this.event(sql, c, "classified", a, { category, priority, confidence, signals, classifier_version: version })
+    return this.escalateLocked(sql, toCase(rows[0]), checked, a)
+  }
+
+  /**
+   * Records the outcome of an identity check the caller ran through
+   * `order_access` (5.2). Only a verified result sets `order_id`. The
+   * MAX_IDENTITY_FAILURES-th failure escalates with `identity_uncertain`.
+   */
+  @InjectManager()
+  async recordIdentity(
+    store_id: string,
+    case_id: string,
+    result: { verified: true; order_id: string } | { verified: false },
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.recordIdentity_(store_id, case_id, result, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async recordIdentity_(
+    store_id: string,
+    case_id: string,
+    result: { verified: true; order_id: string } | { verified: false },
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    if (result?.verified === true) {
+      const order_id = requireId(result.order_id, "order_id")
+      const rows = await sql.execute(
+        `update "support_case" set "identity_state" = 'verified_order_token', "order_id" = ?, "updated_at" = now() where "id" = ? returning *`,
+        [order_id, c.id]
+      )
+      await this.event(sql, c, "identity_verified", a, { order_id })
+      return toCase(rows[0])
+    }
+    const rows = await sql.execute(
+      `update "support_case" set "identity_failures" = "identity_failures" + 1,
+         "identity_state" = case when "identity_state" = 'verified_order_token' then "identity_state" else 'failed' end,
+         "updated_at" = now()
+       where "id" = ? returning *`,
+      [c.id]
+    )
+    const updated = toCase(rows[0])
+    await this.event(sql, c, "identity_failed", a, { failures: updated.identity_failures })
+    return updated.identity_failures >= MAX_IDENTITY_FAILURES
+      ? this.escalateLocked(sql, updated, ["identity_uncertain"], a)
+      : updated
+  }
+
+  /** Manual or rule escalation with codes from a fixed list. */
+  @InjectManager()
+  async escalateCase(
+    store_id: string,
+    case_id: string,
+    reasons: readonly ManualEscalationReason[],
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.escalateCase_(store_id, case_id, reasons, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async escalateCase_(
+    store_id: string,
+    case_id: string,
+    reasons: readonly ManualEscalationReason[],
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    if (!Array.isArray(reasons) || reasons.length === 0) throw bad("reasons")
+    const checked = reasons.map((r) => requireOneOf(r, MANUAL_ESCALATION_REASONS, "reasons"))
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    return this.escalateLocked(sql, c, checked, a)
+  }
+
+  // ----- drafts -----------------------------------------------------------------
+
+  /** What the draft route needs: the case, rejected drafts, templates used. */
+  @InjectManager()
+  async draftContext(
+    store_id: string,
+    case_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<DraftContext> {
+    const c = await this.getCase(store_id, case_id, sharedContext)
+    const { messages, events: _e, ...row } = c
+    const drafts = messages.filter((m) => m.direction === "outbound_draft" || m.direction === "outbound_approved")
+    return {
+      case: row,
+      rejected_drafts: drafts.filter((m) => m.rejected_at).length,
+      template_ids: drafts.map((m) => m.template_id).filter((t): t is string => !!t),
+    }
+  }
+
+  /**
+   * Stores a composed draft (`outbound_draft`) and escalates for the given
+   * reasons in one transaction. The caller has already refused drafts with
+   * prohibited content (lib/support/draft.ts).
+   */
+  @InjectManager()
+  async addDraft(
+    store_id: string,
+    case_id: string,
+    draft: { body: string; template_id: string; evidence_refs: string[]; tools_used: ToolCall[] },
+    reasons: readonly EscalationReason[],
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ message: MessageRow; case: CaseRow }> {
+    return this.addDraft_(store_id, case_id, draft, reasons, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async addDraft_(
+    store_id: string,
+    case_id: string,
+    draft: { body: string; template_id: string; evidence_refs: string[]; tools_used: ToolCall[] },
+    reasons: readonly EscalationReason[],
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ message: MessageRow; case: CaseRow }> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    const body = requireText(draft?.body, "body", MAX_BODY_CHARS)
+    const template_id = requireText(draft?.template_id, "template_id", 128)
+    if (!Array.isArray(draft.evidence_refs) || !Array.isArray(draft.tools_used)) throw bad("draft")
+    const checked = (reasons ?? []).map((r) => requireOneOf(r, ESCALATION_REASONS, "reasons"))
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status)) throw new SupportError("case_closed", 409, "support case is closed")
+    const message = await this.insertMessage(sql, c, {
+      direction: "outbound_draft",
+      body,
+      created_by: a.id,
+      template_id,
+      evidence_refs: draft.evidence_refs,
+      tools_used: draft.tools_used,
+    })
+    await this.event(sql, c, "draft_created", a, { message_id: message.id, template_id, evidence_refs: draft.evidence_refs })
+    return { message, case: await this.escalateLocked(sql, c, checked, a) }
+  }
+
+  /**
+   * Marks a draft `outbound_approved` (route: admin user only). One
+   * conditional update: a rejected, approved or unknown draft is refused.
+   * Nothing is sent: `customer_message.send` is level 0 and not built.
+   */
+  @InjectManager()
+  async approveDraft(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    user_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MessageRow> {
+    return this.approveDraft_(store_id, case_id, message_id, user_id, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async approveDraft_(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    user_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MessageRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    requireId(message_id, "message_id")
+    const user = requireId(user_id, "user_id")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    const rows = await sql.execute(
+      `update "support_message" set "direction" = 'outbound_approved', "approved_by" = ?, "approved_at" = now(), "updated_at" = now()
+       where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null
+       returning *`,
+      [user, message_id, c.id, store_id]
+    )
+    if (!rows[0]) throw await this.draftStateError(sql, c, message_id)
+    await this.event(sql, c, "draft_approved", { type: "admin", id: user }, { message_id })
+    return toMessage(rows[0])
+  }
+
+  /** Rejects a draft (admin user) with a fixed reason; the second rejection escalates. */
+  @InjectManager()
+  async rejectDraft(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    reason: DraftRejectReason,
+    user_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ message: MessageRow; case: CaseRow }> {
+    return this.rejectDraft_(store_id, case_id, message_id, reason, user_id, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async rejectDraft_(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    reason: DraftRejectReason,
+    user_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ message: MessageRow; case: CaseRow }> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    requireId(message_id, "message_id")
+    const user = requireId(user_id, "user_id")
+    const code = requireOneOf(reason, DRAFT_REJECT_REASONS, "reason")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    const rows = await sql.execute(
+      `update "support_message" set "rejected_by" = ?, "rejected_at" = now(), "reject_reason" = ?, "updated_at" = now()
+       where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null
+       returning *`,
+      [user, code, message_id, c.id, store_id]
+    )
+    if (!rows[0]) throw await this.draftStateError(sql, c, message_id)
+    const actor: SupportActor = { type: "admin", id: user }
+    await this.event(sql, c, "draft_rejected", actor, { message_id, reason: code })
+    const [{ n }] = await sql.execute(
+      `select count(*)::int as n from "support_message" where "case_id" = ? and "rejected_at" is not null and "deleted_at" is null`,
+      [c.id]
+    )
+    const updated =
+      Number(n) >= MAX_REJECTED_DRAFTS && !TERMINAL.includes(c.status)
+        ? await this.escalateLocked(sql, c, ["repeated_failure"], actor)
+        : c
+    return { message: toMessage(rows[0]), case: updated }
+  }
+
+  private async draftStateError(sql: Sql, c: CaseRow, message_id: string): Promise<SupportError> {
+    const found = await sql.execute(
+      `select "direction", "rejected_at" from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [message_id, c.id, c.store_id]
+    )
+    if (!found[0] || !["outbound_draft", "outbound_approved"].includes(found[0].direction)) return messageNotFound()
+    return new SupportError(
+      "draft_already_decided",
+      409,
+      found[0].rejected_at ? "draft was rejected" : "draft was already approved"
+    )
+  }
+
+  // ----- knowledge ----------------------------------------------------------------
+
+  /**
+   * Creates the next version (max + 1) of a knowledge key for its scope, as
+   * `draft`. A per-scope advisory lock keeps versions unique; the migration's
+   * unique index is the last line of defence.
+   */
+  @InjectManager()
+  async createKnowledgeDraft(
+    input: {
+      key: string
+      store_id: string | null
+      market?: string | null
+      language: SupportLanguage
+      body: string
+      source: string
+      owner: string
+      effective_from: Date | string
+      review_by?: Date | string | null
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<KnowledgeRow> {
+    return this.createKnowledgeDraft_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async createKnowledgeDraft_(
+    input: Parameters<SupportModuleService["createKnowledgeDraft"]>[0],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<KnowledgeRow> {
+    if (typeof input?.key !== "string" || !KEY.test(input.key)) throw bad("key")
+    const store_id = input.store_id === null ? null : requireId(input.store_id, "store_id")
+    const market = optionalMarket(input.market)
+    const language = requireOneOf(input.language, SUPPORT_LANGUAGES, "language")
+    const body = requireText(input.body, "body", MAX_BODY_CHARS)
+    const source = requireText(input.source, "source", 200)
+    const owner = requireText(input.owner, "owner", 200)
+    const effective_from = requireDate(input.effective_from, "effective_from")
+    const review_by = input.review_by == null ? null : requireDate(input.review_by, "review_by")
+    if (review_by && review_by.getTime() <= effective_from.getTime())
+      throw bad("review_by", "must be after effective_from")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `knowledge_item:${input.key}:${store_id ?? ""}:${market ?? ""}:${language}`,
+    ])
+    const [{ v }] = await sql.execute(
+      `select coalesce(max("version"), 0)::int as v from "knowledge_item"
+       where "key" = ? and coalesce("store_id", '') = ? and coalesce("market", '') = ? and "language" = ?`,
+      [input.key, store_id ?? "", market ?? "", language]
+    )
+    const rows = await sql.execute(
+      `insert into "knowledge_item" ("id", "key", "store_id", "market", "language", "version", "status", "body", "source", "owner", "effective_from", "review_by")
+       values (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?) returning *`,
+      [generateEntityId(undefined, "kitem"), input.key, store_id, market, language, Number(v) + 1, body, source, owner, effective_from, review_by]
+    )
+    return toKnowledge(rows[0])
+  }
+
+  /** Items of the store and of all stores, newest version first. */
+  @InjectManager()
+  async listKnowledge(
+    store_id: string,
+    filter: { key?: string; status?: KnowledgeStatus; language?: SupportLanguage } = {},
+    page: { limit?: number; offset?: number } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ items: KnowledgeRow[]; count: number }> {
+    requireId(store_id, "store_id")
+    const where = [`("store_id" = ? or "store_id" is null)`, `"deleted_at" is null`]
+    const params: unknown[] = [store_id]
+    if (filter.key !== undefined) {
+      if (!KEY.test(filter.key)) throw bad("key")
+      where.push(`"key" = ?`)
+      params.push(filter.key)
+    }
+    if (filter.status !== undefined) {
+      where.push(`"status" = ?`)
+      params.push(requireOneOf(filter.status, KNOWLEDGE_STATUSES, "status"))
+    }
+    if (filter.language !== undefined) {
+      where.push(`"language" = ?`)
+      params.push(requireOneOf(filter.language, SUPPORT_LANGUAGES, "language"))
+    }
+    const limit = Math.min(Math.max(Math.trunc(page.limit ?? 50), 1), 100)
+    const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
+    const sql = sharedContext.manager as unknown as Sql
+    const cond = where.join(" and ")
+    const [{ count }] = await sql.execute(`select count(*)::int as count from "knowledge_item" where ${cond}`, params)
+    const rows = await sql.execute(
+      `select * from "knowledge_item" where ${cond} order by "key" asc, "version" desc, "id" asc limit ? offset ?`,
+      [...params, limit, offset]
+    )
+    return { items: rows.map(toKnowledge), count: Number(count) }
+  }
+
+  /**
+   * Approved items of one language that could apply to the store (store or
+   * all stores). Time and market filtering is pure (lib/support/tools.ts).
+   */
+  @InjectManager()
+  async approvedKnowledge(
+    store_id: string,
+    language: SupportLanguage,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<KnowledgeRow[]> {
+    requireId(store_id, "store_id")
+    requireOneOf(language, SUPPORT_LANGUAGES, "language")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "knowledge_item" where ("store_id" = ? or "store_id" is null) and "language" = ? and "status" = 'approved' and "deleted_at" is null`,
+      [store_id, language]
+    )
+    return rows.map(toKnowledge)
+  }
+
+  /** Approves a draft item (route: admin user only). Items of other stores are 404. */
+  @InjectManager()
+  async approveKnowledge(
+    store_id: string,
+    item_id: string,
+    user_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<KnowledgeRow> {
+    return this.decideKnowledge(store_id, item_id, user_id, "approved", sharedContext)
+  }
+
+  /** Retires a draft or approved item (route: admin user only). */
+  @InjectManager()
+  async retireKnowledge(
+    store_id: string,
+    item_id: string,
+    user_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<KnowledgeRow> {
+    return this.decideKnowledge(store_id, item_id, user_id, "retired", sharedContext)
+  }
+
+  private async decideKnowledge(
+    store_id: string,
+    item_id: string,
+    user_id: string,
+    to: "approved" | "retired",
+    sharedContext: Context
+  ): Promise<KnowledgeRow> {
+    requireId(store_id, "store_id")
+    requireId(item_id, "item_id")
+    const user = requireId(user_id, "user_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const set =
+      to === "approved"
+        ? `"status" = 'approved', "approved_by" = ?, "approved_at" = now()`
+        : `"status" = 'retired', "retired_by" = ?, "retired_at" = now()`
+    const from = to === "approved" ? `('draft')` : `('draft', 'approved')`
+    const rows = await sql.execute(
+      `update "knowledge_item" set ${set}, "updated_at" = now()
+       where "id" = ? and ("store_id" = ? or "store_id" is null) and "status" in ${from} and "deleted_at" is null returning *`,
+      [user, item_id, store_id]
+    )
+    if (rows[0]) return toKnowledge(rows[0])
+    const found = await sql.execute(
+      `select "status" from "knowledge_item" where "id" = ? and ("store_id" = ? or "store_id" is null) and "deleted_at" is null`,
+      [item_id, store_id]
+    )
+    if (!found[0]) throw knowledgeNotFound()
+    throw new SupportError("knowledge_state_conflict", 409, `knowledge item is ${found[0].status}`)
+  }
+}
+
+export default SupportModuleService
