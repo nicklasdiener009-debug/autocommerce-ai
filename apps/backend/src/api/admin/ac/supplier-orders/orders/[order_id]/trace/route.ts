@@ -13,7 +13,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(storeQuery, req.query, res)
   if (!q) return
   try {
-    res.json({ trace: await supplierOrders(req.scope).getTrace(order_id, q.store_id) })
+    res.json({
+      trace: await supplierOrders(req.scope).getTrace(order_id, q.store_id),
+    })
   } catch (e) {
     sendError(res, e)
   }

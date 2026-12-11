@@ -8,10 +8,7 @@
  *   treated as maybe_sent.
  */
 export type SupplierOrderErrorOutcome =
-  | "definitely_not_sent"
-  | "maybe_sent"
-  | "rejected"
-  | "invalid_response"
+  "definitely_not_sent" | "maybe_sent" | "rejected" | "invalid_response"
 
 export class SupplierOrderError extends Error {
   constructor(

@@ -20,8 +20,7 @@ export type CarrierCode = keyof typeof CARRIERS
 export const CARRIER_CODES = Object.keys(CARRIERS) as CarrierCode[]
 
 export type TrackingUrlCheck =
-  | { ok: true; url: string }
-  | { ok: false; reason: TrackingUrlRejection }
+  { ok: true; url: string } | { ok: false; reason: TrackingUrlRejection }
 
 export type TrackingUrlRejection =
   | "unknown_carrier"
@@ -33,7 +32,10 @@ export type TrackingUrlRejection =
   | "too_long"
 
 export function isCarrierCode(code: unknown): code is CarrierCode {
-  return typeof code === "string" && Object.prototype.hasOwnProperty.call(CARRIERS, code)
+  return (
+    typeof code === "string" &&
+    Object.prototype.hasOwnProperty.call(CARRIERS, code)
+  )
 }
 
 /** Checks one tracking URL for a carrier; returns the normalised URL or the reason. */
@@ -41,7 +43,8 @@ export function checkTrackingUrl(
   carrier_code: string | null | undefined,
   raw: string
 ): TrackingUrlCheck {
-  if (!isCarrierCode(carrier_code)) return { ok: false, reason: "unknown_carrier" }
+  if (!isCarrierCode(carrier_code))
+    return { ok: false, reason: "unknown_carrier" }
   if (raw.length > 2048) return { ok: false, reason: "too_long" }
   let url: URL
   try {
@@ -53,7 +56,8 @@ export function checkTrackingUrl(
   if (url.username !== "" || url.password !== "")
     return { ok: false, reason: "credentials" }
   // URL drops the default port, so "" means 443 here.
-  if (url.port !== "" && url.port !== "443") return { ok: false, reason: "port" }
+  if (url.port !== "" && url.port !== "443")
+    return { ok: false, reason: "port" }
   const hosts: readonly string[] = CARRIERS[carrier_code]
   if (!hosts.includes(url.hostname.toLowerCase()))
     return { ok: false, reason: "host_not_allowed" }

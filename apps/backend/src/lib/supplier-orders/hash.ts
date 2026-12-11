@@ -8,8 +8,15 @@ import type { SupplierOrderRequest } from "./types"
  */
 export function requestHash(req: SupplierOrderRequest): string {
   const lines = [...req.lines]
-    .sort((a, b) => (a.line_ref < b.line_ref ? -1 : a.line_ref > b.line_ref ? 1 : 0))
-    .map((l) => [l.line_ref, l.supplier_variant_ref, l.quantity, l.expected_cost_minor])
+    .sort((a, b) =>
+      a.line_ref < b.line_ref ? -1 : a.line_ref > b.line_ref ? 1 : 0
+    )
+    .map((l) => [
+      l.line_ref,
+      l.supplier_variant_ref,
+      l.quantity,
+      l.expected_cost_minor,
+    ])
   const canonical = JSON.stringify([
     "v1",
     req.supplier_order_id,

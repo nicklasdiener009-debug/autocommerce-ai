@@ -13,6 +13,9 @@ const SupplierOrderAuthorization = model
     approval_request_id: model.text().nullable(),
     at: model.dateTime(),
   })
-  .indexes([{ on: ["supplier_order_id"] }, { on: ["submission_id"], unique: true }])
+  .indexes([
+    { on: ["supplier_order_id"] },
+    { on: ["submission_id"], unique: true },
+  ])
 
 export default SupplierOrderAuthorization

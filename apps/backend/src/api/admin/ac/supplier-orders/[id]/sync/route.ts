@@ -11,7 +11,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(storeBody, req.body, res)
   if (!body) return
   try {
-    res.json(await syncShipmentsFromSupplier(req.scope, { supplier_order_id: id, store_id: body.store_id }))
+    res.json(
+      await syncShipmentsFromSupplier(req.scope, {
+        supplier_order_id: id,
+        store_id: body.store_id,
+      })
+    )
   } catch (e) {
     sendError(res, e)
   }

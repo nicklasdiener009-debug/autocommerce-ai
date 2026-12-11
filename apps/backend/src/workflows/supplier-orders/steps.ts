@@ -35,7 +35,10 @@ const logger = (container: Resolver): Logger | null => {
  * are notifications, state is the truth (contract 2.4): a failed emit is
  * logged by type and id only, never retried here.
  */
-export async function emitEvents(container: Resolver, events: readonly AcEvent[]): Promise<void> {
+export async function emitEvents(
+  container: Resolver,
+  events: readonly AcEvent[]
+): Promise<void> {
   if (events.length === 0) return
   type Bus = { emit(m: { name: string; data: unknown }): Promise<unknown> }
   let bus: Bus | null
@@ -46,11 +49,14 @@ export async function emitEvents(container: Resolver, events: readonly AcEvent[]
   }
   for (const e of events) {
     try {
-      if (!bus) throw new Error("no_event_bus")
+      if (!bus) throw Object.assign(new Error(), { reason: "no_event_bus" })
       await bus.emit({ name: e.type, data: e })
     } catch {
       logger(container)?.warn(
-        formatLog("supplier_order", "event.emit_failed", { event_type: e.type, event_id: e.event_id })
+        formatLog("supplier_order", "event.emit_failed", {
+          event_type: e.type,
+          event_id: e.event_id,
+        })
       )
     }
   }
@@ -60,7 +66,9 @@ function isExceptionPort(v: unknown): v is ExceptionPort {
   return !!v && typeof (v as ExceptionPort).open === "function"
 }
 
-export function resolveExceptionPort(container: Resolver): ExceptionPort | null {
+export function resolveExceptionPort(
+  container: Resolver
+): ExceptionPort | null {
   try {
     const v = container.resolve(EXCEPTION_PORT_KEY)
     return isExceptionPort(v) ? v : null
@@ -98,7 +106,10 @@ export async function openExceptions(
   const port = resolveExceptionPort(container)
   for (const r of requests) {
     try {
-      if (!port) throw Object.assign(new Error("no_exception_port"), { reason: "no_exception_port" })
+      if (!port)
+        throw Object.assign(new Error("no_exception_port"), {
+          reason: "no_exception_port",
+        })
       await port.open({
         kind: r.kind,
         severity: SEVERITY[r.kind] ?? "medium",
@@ -108,16 +119,23 @@ export async function openExceptions(
         subject_id: r.supplier_order_id || r.order_id,
         dedupe_key: `${r.kind}:${r.supplier_order_id || r.order_id}:${r.reason_code}`,
         reason_code: r.reason_code,
-        evidence: { supplier_order_id: r.supplier_order_id || null, reason_code: r.reason_code },
+        evidence: {
+          supplier_order_id: r.supplier_order_id || null,
+          reason_code: r.reason_code,
+        },
         responsible_role: "operations",
         recommended_action: ACTION[r.kind] ?? "review",
         retry_eligible: false,
         approval_required: false,
       })
     } catch (e) {
-      const reason = (e as { reason?: string })?.reason ?? "exception_port_failed"
+      const reason =
+        (e as { reason?: string })?.reason ?? "exception_port_failed"
       logger(container)?.warn(
-        formatLog("supplier_order", "exception.open_failed", { kind: r.kind, reason })
+        formatLog("supplier_order", "exception.open_failed", {
+          kind: r.kind,
+          reason,
+        })
       )
       if (r.supplier_order_id) {
         await supplierOrders(container).recordPendingException({
@@ -134,9 +152,14 @@ export async function openExceptions(
 /** Emits and opens what a module error carried (changes committed before a refusal). */
 export async function settle(
   container: Resolver,
-  r: { events?: readonly AcEvent[]; exceptions?: readonly ExceptionRequest[] } | unknown
+  r:
+    | { events?: readonly AcEvent[]; exceptions?: readonly ExceptionRequest[] }
+    | unknown
 ): Promise<void> {
-  const x = (r ?? {}) as { events?: readonly AcEvent[]; exceptions?: readonly ExceptionRequest[] }
+  const x = (r ?? {}) as {
+    events?: readonly AcEvent[]
+    exceptions?: readonly ExceptionRequest[]
+  }
   await emitEvents(container, x.events ?? [])
   await openExceptions(container, x.exceptions ?? [])
 }

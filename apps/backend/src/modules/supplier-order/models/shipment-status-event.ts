@@ -16,6 +16,8 @@ const ShipmentStatusEvent = model
     raw_code: model.text().nullable(),
     applied: model.boolean(),
   })
-  .indexes([{ on: ["shipment_id", "status", "source", "observed_at"], unique: true }])
+  .indexes([
+    { on: ["shipment_id", "status", "source", "observed_at"], unique: true },
+  ])
 
 export default ShipmentStatusEvent

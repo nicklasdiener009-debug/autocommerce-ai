@@ -136,15 +136,28 @@ export class SimulationSupplierOrderConnector implements SupplierOrderConnector 
   ): Promise<SupplierOrderAck> {
     const parsed = supplierOrderRequestSchema.safeParse(req)
     if (!parsed.success) {
-      throw new SupplierOrderError("invalid_request", "definitely_not_sent", false)
+      throw new SupplierOrderError(
+        "invalid_request",
+        "definitely_not_sent",
+        false
+      )
     }
     const request = parsed.data
-    const scenario = this.scripts.get(request.supplier_order_id) ?? this.defaultScenario
-    if (this.latencyMs > 0) await new Promise((r) => setTimeout(r, this.latencyMs))
+    const scenario =
+      this.scripts.get(request.supplier_order_id) ?? this.defaultScenario
+    if (this.latencyMs > 0)
+      await new Promise((r) => setTimeout(r, this.latencyMs))
     if (scenario === "timeout_before_send") {
-      throw new SupplierOrderError("timeout_before_send", "definitely_not_sent", true)
+      throw new SupplierOrderError(
+        "timeout_before_send",
+        "definitely_not_sent",
+        true
+      )
     }
-    this.sends.set(opts.idempotency_key, this.sendCount(opts.idempotency_key) + 1)
+    this.sends.set(
+      opts.idempotency_key,
+      this.sendCount(opts.idempotency_key) + 1
+    )
     const existing = this.byKey.get(opts.idempotency_key)
     if (existing) return parseResponse(ackSchema, this.ackOf(existing))
     if (scenario === "reject") {
@@ -217,7 +230,9 @@ export class SimulationSupplierOrderConnector implements SupplierOrderConnector 
     ]
   }
 
-  async getTracking(ref: { external_order_ref: string }): Promise<SupplierTracking[]> {
+  async getTracking(ref: {
+    external_order_ref: string
+  }): Promise<SupplierTracking[]> {
     const fulfilments = await this.getFulfilments(ref)
     const found = this.byRef.get(ref.external_order_ref)
     return fulfilments.map((f) =>
@@ -225,7 +240,8 @@ export class SimulationSupplierOrderConnector implements SupplierOrderConnector 
         external_shipment_ref: f.external_shipment_ref,
         status: found?.scenario === "lost_parcel" ? "lost" : "in_transit",
         observed_at: found?.accepted_at ?? f.shipped_at,
-        raw_code: found?.scenario === "lost_parcel" ? "sim.lost" : "sim.in_transit",
+        raw_code:
+          found?.scenario === "lost_parcel" ? "sim.lost" : "sim.in_transit",
         estimated_delivery: null,
       })
     )
@@ -239,7 +255,9 @@ export class SimulationSupplierOrderConnector implements SupplierOrderConnector 
     })
   }
 
-  async getRefundInfo(_ref: { external_order_ref: string }): Promise<SupplierRefundInfo[]> {
+  async getRefundInfo(_ref: {
+    external_order_ref: string
+  }): Promise<SupplierRefundInfo[]> {
     return []
   }
 
@@ -265,9 +283,10 @@ function shippedLines(o: StoredOrder) {
   }))
   if (o.scenario !== "partial_shipment") return all
   const first = all[0]
-  const partial = { ...first, quantity: Math.max(1, Math.floor(first.quantity / 2)) }
+  const partial = {
+    ...first,
+    quantity: Math.max(1, Math.floor(first.quantity / 2)),
+  }
   if (all.length === 1 && partial.quantity === first.quantity) return []
   return [partial]
 }
-
-

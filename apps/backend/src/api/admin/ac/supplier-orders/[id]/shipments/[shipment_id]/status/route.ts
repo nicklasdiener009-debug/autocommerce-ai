@@ -1,7 +1,13 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { recordShipmentStatus } from "../../../../../../../../workflows/supplier-orders/flows"
 import { supplierOrders } from "../../../../../../../../workflows/supplier-orders/steps"
-import { parse, requireUser, routeId, sendError, shipmentStatusBody } from "../../../../shared"
+import {
+  parse,
+  requireUser,
+  routeId,
+  sendError,
+  shipmentStatusBody,
+} from "../../../../shared"
 
 /**
  * POST /admin/ac/supplier-orders/:id/shipments/:shipment_id/status — an
@@ -19,10 +25,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   try {
     const so = await supplierOrders(req.scope).getTrace(
-      (await supplierOrders(req.scope).getSupplierOrder(id, body.store_id)).order_id,
+      (await supplierOrders(req.scope).getSupplierOrder(id, body.store_id))
+        .order_id,
       body.store_id
     )
-    const owns = so.supplier_orders.some((s) => s.id === id && s.shipments.some((x) => x.id === shipment_id))
+    const owns = so.supplier_orders.some(
+      (s) => s.id === id && s.shipments.some((x) => x.id === shipment_id)
+    )
     if (!owns) {
       res.status(404).json({ code: "not_found", message: "shipment not found" })
       return
@@ -36,7 +45,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       raw_code: body.raw_code ?? null,
       estimated_delivery: body.estimated_delivery ?? null,
     })
-    res.json({ shipment: r.shipment, applied: r.applied, duplicate: r.duplicate })
+    res.json({
+      shipment: r.shipment,
+      applied: r.applied,
+      duplicate: r.duplicate,
+    })
   } catch (e) {
     sendError(res, e)
   }

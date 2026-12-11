@@ -51,7 +51,9 @@ type Resolver = { resolve: (key: string) => unknown }
 
 function isRegistry(v: unknown): v is ConnectorRegistry {
   const r = v as Partial<ConnectorRegistry> | null
-  return !!r && typeof r.forSupplier === "function" && typeof r.byId === "function"
+  return (
+    !!r && typeof r.forSupplier === "function" && typeof r.byId === "function"
+  )
 }
 
 /** The registered registry, else the default for this environment. */

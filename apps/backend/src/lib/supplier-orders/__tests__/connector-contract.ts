@@ -115,7 +115,9 @@ export function describeConnectorContract(
       const snap = await c.getOrder({ idempotency_key: "so:contract2:v1" })
       expect(snapshotSchema.parse(snap)).toEqual(snap)
       expect(snap?.external_order_ref).toBe(a.external_order_ref)
-      expect(await c.getOrder({ idempotency_key: "so:never-sent:v1" })).toBeNull()
+      expect(
+        await c.getOrder({ idempotency_key: "so:never-sent:v1" })
+      ).toBeNull()
     })
 
     it("reads an order back by reference", async () => {

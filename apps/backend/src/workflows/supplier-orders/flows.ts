@@ -1,5 +1,12 @@
-import { routeOrder, type RoutingInput, type RoutingResult } from "../../lib/order-ops/routing"
-import { resolveGovernance, type Authorization } from "../../lib/ops/governance-port"
+import {
+  routeOrder,
+  type RoutingInput,
+  type RoutingResult,
+} from "../../lib/order-ops/routing"
+import {
+  resolveGovernance,
+  type Authorization,
+} from "../../lib/ops/governance-port"
 import { SupplierOrderError } from "../../lib/supplier-orders/errors"
 import { requestHash } from "../../lib/supplier-orders/hash"
 import { resolveConnectors } from "../../lib/supplier-orders/registry"
@@ -51,7 +58,11 @@ export class SupplierOrderFlowError extends SupplierOrderModuleError {
 /** Time a connector may take before the attempt counts as maybe sent. */
 export const SEND_TIMEOUT_MS = 15_000
 
-async function factsFor(container: Container, order_id: string, store_id: string): Promise<OrderFacts> {
+async function factsFor(
+  container: Container,
+  order_id: string,
+  store_id: string
+): Promise<OrderFacts> {
   const facts = await resolveOrderFacts(container).read(order_id)
   if (!facts || facts.store_id !== store_id) {
     throw new SupplierOrderFlowError("not_found", 404, "order not found")
@@ -61,9 +72,14 @@ async function factsFor(container: Container, order_id: string, store_id: string
 
 function requireVerifiedPayment(facts: OrderFacts) {
   if (!facts.payment.verified) {
-    throw new SupplierOrderFlowError("payment_not_verified", 409, "the order has no verified captured payment", {
-      reason: facts.payment.reason,
-    })
+    throw new SupplierOrderFlowError(
+      "payment_not_verified",
+      409,
+      "the order has no verified captured payment",
+      {
+        reason: facts.payment.reason,
+      }
+    )
   }
 }
 
@@ -85,12 +101,21 @@ export async function createSupplierOrdersForOrder(
   if (!facts.destination_country) {
     routing = {
       status: "blocked",
-      reasons: facts.lines.map((l) => ({ order_line_id: l.order_line_id, code: "destination_unknown" as const })),
+      reasons: facts.lines.map((l) => ({
+        order_line_id: l.order_line_id,
+        code: "destination_unknown" as const,
+      })),
     }
   } else if (facts.lines.length === 0) {
-    throw new SupplierOrderFlowError("no_lines", 409, "the order has no routable lines")
+    throw new SupplierOrderFlowError(
+      "no_lines",
+      409,
+      "the order has no routable lines"
+    )
   } else {
-    const offers = await resolveRoutingOffers(container).offersFor([...new Set(facts.lines.map((l) => l.variant_id))])
+    const offers = await resolveRoutingOffers(container).offersFor([
+      ...new Set(facts.lines.map((l) => l.variant_id)),
+    ])
     const routingInput: RoutingInput = {
       order_id: facts.order_id,
       store_id: input.store_id,
@@ -98,7 +123,10 @@ export async function createSupplierOrdersForOrder(
       currency: facts.currency,
       lines: facts.lines,
       offers,
-      rules: { max_stock_age_s: rules.max_stock_age_s, allow_split: rules.allow_split },
+      rules: {
+        max_stock_age_s: rules.max_stock_age_s,
+        allow_split: rules.allow_split,
+      },
       now: (input.now ?? new Date()).toISOString(),
     }
     routing = routeOrder(routingInput)
@@ -116,7 +144,10 @@ export async function createSupplierOrdersForOrder(
     return { status: "blocked" as const, reasons: routing.reasons }
   }
   const registry = resolveConnectors(container)
-  const connectors: Record<string, { id: string; kind: "live" | "simulation" }> = {}
+  const connectors: Record<
+    string,
+    { id: string; kind: "live" | "simulation" }
+  > = {}
   for (const g of routing.groups) {
     const c = registry.forSupplier(g.supplier_id)
     if (c) connectors[g.supplier_id] = { id: c.id, kind: c.kind }
@@ -132,7 +163,11 @@ export async function createSupplierOrdersForOrder(
     actor: input.actor,
   })
   await settle(container, r)
-  return { status: "routed" as const, supplier_orders: r.supplier_orders, created: r.created }
+  return {
+    status: "routed" as const,
+    supplier_orders: r.supplier_orders,
+    created: r.created,
+  }
 }
 
 // ----- submit --------------------------------------------------------------------------
@@ -140,7 +175,8 @@ export async function createSupplierOrdersForOrder(
 function toOutcome(e: unknown): SubmissionOutcome {
   if (e instanceof SupplierOrderError) {
     if (e.outcome === "rejected") return { kind: "rejected", code: e.code }
-    if (e.outcome === "definitely_not_sent") return { kind: "not_sent", code: e.code, retryable: e.retryable }
+    if (e.outcome === "definitely_not_sent")
+      return { kind: "not_sent", code: e.code, retryable: e.retryable }
     return { kind: "uncertain", code: e.code }
   }
   // Anything unexpected after `sent` may have reached the supplier.
@@ -192,19 +228,28 @@ export async function submitSupplierOrder(
   }
 ) {
   const service = supplierOrders(container)
-  const order = await service.getSupplierOrder(input.supplier_order_id, input.store_id)
+  const order = await service.getSupplierOrder(
+    input.supplier_order_id,
+    input.store_id
+  )
   const facts = await factsFor(container, order.order_id, input.store_id)
   requireVerifiedPayment(facts)
   const connector = resolveConnectors(container).byId(order.connector_id)
   if (!connector || connector.kind !== order.connector_kind) {
-    throw new SupplierOrderFlowError("connector_unavailable", 409, "the supplier order's connector is not available")
+    throw new SupplierOrderFlowError(
+      "connector_unavailable",
+      409,
+      "the supplier order's connector is not available"
+    )
   }
   let claim: Awaited<ReturnType<typeof service.claimSubmission>>
   try {
     claim = await service.claimSubmission({
       supplier_order_id: order.id,
       store_id: input.store_id,
-      worker_id: input.worker_id ?? `${input.actor.type}_${input.actor.id}`.slice(0, 128),
+      worker_id:
+        input.worker_id ??
+        `${input.actor.type}_${input.actor.id}`.slice(0, 128),
       actor: input.actor,
     })
   } catch (e) {
@@ -237,7 +282,11 @@ export async function submitSupplierOrder(
       idempotency_key: submission.governance_key,
     })
   } catch {
-    authorization = { decision: "deny", policy_version: "unavailable", reasons: ["governance_unavailable"] }
+    authorization = {
+      decision: "deny",
+      policy_version: "unavailable",
+      reasons: ["governance_unavailable"],
+    }
   }
   if (authorization.decision !== "allow") {
     const r = await service.recordGovernanceRefusal({
@@ -247,16 +296,26 @@ export async function submitSupplierOrder(
     })
     await settle(container, r)
     if (authorization.decision === "require_approval") {
-      throw new SupplierOrderFlowError("approval_required", 403, "this submission needs an approval", {
-        reasons: authorization.reasons,
-        approval_request_id: authorization.approval_request_id,
-        supplier_order: r.order,
-      })
+      throw new SupplierOrderFlowError(
+        "approval_required",
+        403,
+        "this submission needs an approval",
+        {
+          reasons: authorization.reasons,
+          approval_request_id: authorization.approval_request_id,
+          supplier_order: r.order,
+        }
+      )
     }
-    throw new SupplierOrderFlowError("governance_denied", 403, "governance denied this submission", {
-      reasons: authorization.reasons,
-      supplier_order: r.order,
-    })
+    throw new SupplierOrderFlowError(
+      "governance_denied",
+      403,
+      "governance denied this submission",
+      {
+        reasons: authorization.reasons,
+        supplier_order: r.order,
+      }
+    )
   }
   const timeout_ms = input.timeout_ms ?? SEND_TIMEOUT_MS
   const ref = { idempotency_key: submission.governance_key }
@@ -272,7 +331,12 @@ export async function submitSupplierOrder(
     await governance.confirm(ref, { status: "failed" }).catch(() => undefined)
     throw e
   }
-  const outcome = await send(connector, request, claim.order.idempotency_key, timeout_ms)
+  const outcome = await send(
+    connector,
+    request,
+    claim.order.idempotency_key,
+    timeout_ms
+  )
   const recorded = await service.recordSubmissionOutcome({
     submission_id: submission.id,
     store_id: input.store_id,
@@ -283,13 +347,20 @@ export async function submitSupplierOrder(
     .confirm(
       ref,
       outcome.kind === "accepted"
-        ? { status: "succeeded", amount_minor: outcome.ack.confirmed_cost_minor }
+        ? {
+            status: "succeeded",
+            amount_minor: outcome.ack.confirmed_cost_minor,
+          }
         : outcome.kind === "uncertain"
           ? { status: "uncertain" }
           : { status: "failed" }
     )
     .catch(() => undefined)
-  return { supplier_order: recorded.order, outcome: outcome.kind, attempt: submission.attempt }
+  return {
+    supplier_order: recorded.order,
+    outcome: outcome.kind,
+    attempt: submission.attempt,
+  }
 }
 
 // ----- reconcile -----------------------------------------------------------------------
@@ -305,9 +376,16 @@ export async function reconcileSupplierOrder(
 ) {
   const service = supplierOrders(container)
   await settle(container, await service.sweepExpiredSubmissions({ limit: 50 }))
-  const order = await service.getSupplierOrder(input.supplier_order_id, input.store_id)
+  const order = await service.getSupplierOrder(
+    input.supplier_order_id,
+    input.store_id
+  )
   if (order.status !== "submission_uncertain") {
-    throw new SupplierOrderFlowError("invalid_state", 409, "only an uncertain supplier order is reconciled")
+    throw new SupplierOrderFlowError(
+      "invalid_state",
+      409,
+      "only an uncertain supplier order is reconciled"
+    )
   }
   const connector = resolveConnectors(container).byId(order.connector_id)
   let result: ReconciliationResult
@@ -316,16 +394,25 @@ export async function reconcileSupplierOrder(
   } else {
     try {
       if (connector.capabilities.find_by_idempotency_key) {
-        const snapshot = await connector.getOrder({ idempotency_key: order.idempotency_key })
+        const snapshot = await connector.getOrder({
+          idempotency_key: order.idempotency_key,
+        })
         result = snapshot ? { kind: "found", snapshot } : { kind: "absent" }
       } else if (connector.capabilities.get_order && order.external_order_ref) {
-        const snapshot = await connector.getOrder({ external_order_ref: order.external_order_ref })
-        result = snapshot ? { kind: "found", snapshot } : { kind: "unknown", code: "not_found_by_ref" }
+        const snapshot = await connector.getOrder({
+          external_order_ref: order.external_order_ref,
+        })
+        result = snapshot
+          ? { kind: "found", snapshot }
+          : { kind: "unknown", code: "not_found_by_ref" }
       } else {
         result = { kind: "unknown", code: "capability_unsupported" }
       }
     } catch (e) {
-      result = { kind: "unknown", code: e instanceof SupplierOrderError ? e.code : "lookup_failed" }
+      result = {
+        kind: "unknown",
+        code: e instanceof SupplierOrderError ? e.code : "lookup_failed",
+      }
     }
   }
   const r = await service.recordReconciliation({
@@ -340,13 +427,19 @@ export async function reconcileSupplierOrder(
 
 // ----- shipments -----------------------------------------------------------------------
 
-export async function recordShipment(container: Container, input: RecordShipmentInput) {
+export async function recordShipment(
+  container: Container,
+  input: RecordShipmentInput
+) {
   const r = await supplierOrders(container).recordShipment(input)
   await settle(container, r)
   return r
 }
 
-export async function recordShipmentStatus(container: Container, input: RecordShipmentStatusInput) {
+export async function recordShipmentStatus(
+  container: Container,
+  input: RecordShipmentStatusInput
+) {
   const r = await supplierOrders(container).recordShipmentStatus(input)
   await settle(container, r)
   return r
@@ -363,12 +456,24 @@ export async function syncShipmentsFromSupplier(
   input: { supplier_order_id: string; store_id: string }
 ) {
   const service = supplierOrders(container)
-  const order = await service.getSupplierOrder(input.supplier_order_id, input.store_id)
+  const order = await service.getSupplierOrder(
+    input.supplier_order_id,
+    input.store_id
+  )
   if (!order.external_order_ref) {
-    throw new SupplierOrderFlowError("invalid_state", 409, "the supplier has not accepted this order")
+    throw new SupplierOrderFlowError(
+      "invalid_state",
+      409,
+      "the supplier has not accepted this order"
+    )
   }
   const connector = resolveConnectors(container).byId(order.connector_id)
-  if (!connector) throw new SupplierOrderFlowError("connector_unavailable", 409, "connector not available")
+  if (!connector)
+    throw new SupplierOrderFlowError(
+      "connector_unavailable",
+      409,
+      "connector not available"
+    )
   const ref = { external_order_ref: order.external_order_ref }
   const recorded: string[] = []
   const refused: { external_shipment_ref: string; code: string }[] = []
@@ -376,14 +481,26 @@ export async function syncShipmentsFromSupplier(
     const trace = await service.getTrace(order.order_id, input.store_id)
     const mine = trace.supplier_orders.find((s) => s.id === order.id)!
     const shipped = new Map<string, number>()
-    for (const s of mine.shipments) for (const i of s.items) shipped.set(i.supplier_order_item_id, (shipped.get(i.supplier_order_item_id) ?? 0) + i.quantity)
+    for (const s of mine.shipments)
+      for (const i of s.items)
+        shipped.set(
+          i.supplier_order_item_id,
+          (shipped.get(i.supplier_order_item_id) ?? 0) + i.quantity
+        )
     for (const f of await connector.getFulfilments(ref)) {
-      if (mine.shipments.some((s) => s.external_shipment_ref === f.external_shipment_ref)) continue
+      if (
+        mine.shipments.some(
+          (s) => s.external_shipment_ref === f.external_shipment_ref
+        )
+      )
+        continue
       const items: { supplier_order_item_id: string; quantity: number }[] = []
       let fits = true
       for (const line of f.lines) {
         let left = line.quantity
-        for (const item of order.items.filter((i) => i.supplier_variant_ref === line.supplier_variant_ref)) {
+        for (const item of order.items.filter(
+          (i) => i.supplier_variant_ref === line.supplier_variant_ref
+        )) {
           const open = item.quantity - (shipped.get(item.id) ?? 0)
           const take = Math.min(open, left)
           if (take > 0) {
@@ -395,7 +512,10 @@ export async function syncShipmentsFromSupplier(
         if (left > 0) fits = false
       }
       if (!fits || items.length === 0) {
-        refused.push({ external_shipment_ref: f.external_shipment_ref, code: "quantity_exceeded" })
+        refused.push({
+          external_shipment_ref: f.external_shipment_ref,
+          code: "quantity_exceeded",
+        })
         continue
       }
       const r = await recordShipment(container, {
@@ -426,10 +546,16 @@ export async function syncShipmentsFromSupplier(
           raw_code: t.raw_code,
           estimated_delivery: t.estimated_delivery,
         })
-        statuses.push({ external_shipment_ref: t.external_shipment_ref, applied: r.applied })
+        statuses.push({
+          external_shipment_ref: t.external_shipment_ref,
+          applied: r.applied,
+        })
       } catch (e) {
         if ((e as { status?: number })?.status !== 404) throw e
-        statuses.push({ external_shipment_ref: t.external_shipment_ref, applied: false })
+        statuses.push({
+          external_shipment_ref: t.external_shipment_ref,
+          applied: false,
+        })
       }
     }
   }

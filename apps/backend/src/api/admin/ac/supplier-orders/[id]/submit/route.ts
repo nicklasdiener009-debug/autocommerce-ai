@@ -1,6 +1,12 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { submitSupplierOrder } from "../../../../../../workflows/supplier-orders/flows"
-import { parse, requireUser, routeId, sendError, submitBody } from "../../shared"
+import {
+  parse,
+  requireUser,
+  routeId,
+  sendError,
+  submitBody,
+} from "../../shared"
 
 /**
  * POST /admin/ac/supplier-orders/:id/submit {store_id, approval_id?} — one
@@ -16,7 +22,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(submitBody, req.body, res)
   if (!body) return
   try {
-    res.json(await submitSupplierOrder(req.scope, { supplier_order_id: id, store_id: body.store_id, approval_id: body.approval_id, actor }))
+    res.json(
+      await submitSupplierOrder(req.scope, {
+        supplier_order_id: id,
+        store_id: body.store_id,
+        approval_id: body.approval_id,
+        actor,
+      })
+    )
   } catch (e) {
     sendError(res, e)
   }

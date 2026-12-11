@@ -1,5 +1,9 @@
 import { checkTrackingUrl, isCarrierCode } from "../carriers"
-import { SupplierOrderError, capabilityUnsupported, isSupplierOrderError } from "../errors"
+import {
+  SupplierOrderError,
+  capabilityUnsupported,
+  isSupplierOrderError,
+} from "../errors"
 import { requestHash } from "../hash"
 import {
   NO_CONNECTORS,
@@ -12,11 +16,15 @@ import {
 import { ackSchema, parseResponse } from "../schemas"
 import { SimulationSupplierOrderConnector } from "../simulation"
 import type { SupplierOrderConnector } from "../types"
-import { contractRequest, describeConnectorContract } from "./connector-contract"
+import {
+  contractRequest,
+  describeConnectorContract,
+} from "./connector-contract"
 
 const fixedNow = () => new Date("2026-12-11T12:00:00.000Z")
-const sim = (o: ConstructorParameters<typeof SimulationSupplierOrderConnector>[0] = {}) =>
-  new SimulationSupplierOrderConnector({ now: fixedNow, ...o })
+const sim = (
+  o: ConstructorParameters<typeof SimulationSupplierOrderConnector>[0] = {}
+) => new SimulationSupplierOrderConnector({ now: fixedNow, ...o })
 const opts = (key: string) => ({ idempotency_key: key, timeout_ms: 1000 })
 
 async function failure(p: Promise<unknown>): Promise<SupplierOrderError> {
@@ -31,32 +39,35 @@ async function failure(p: Promise<unknown>): Promise<SupplierOrderError> {
 describeConnectorContract("simulation", () => sim())
 
 /** A connector without capabilities proves the contract's unsupported path. */
-describeConnectorContract("capability-less stub", (): SupplierOrderConnector => {
-  const no = (cap: string) => async () => {
-    throw capabilityUnsupported(cap)
+describeConnectorContract(
+  "capability-less stub",
+  (): SupplierOrderConnector => {
+    const no = (cap: string) => async () => {
+      throw capabilityUnsupported(cap)
+    }
+    return {
+      id: "stub",
+      kind: "simulation",
+      capabilities: {
+        create_order: false,
+        get_order: false,
+        find_by_idempotency_key: false,
+        cancel_order: false,
+        get_fulfilments: false,
+        get_tracking: false,
+        request_return: false,
+        get_refund_info: false,
+      },
+      createOrder: no("create_order"),
+      getOrder: no("get_order"),
+      cancelOrder: no("cancel_order"),
+      getFulfilments: no("get_fulfilments"),
+      getTracking: no("get_tracking"),
+      requestReturn: no("request_return"),
+      getRefundInfo: no("get_refund_info"),
+    }
   }
-  return {
-    id: "stub",
-    kind: "simulation",
-    capabilities: {
-      create_order: false,
-      get_order: false,
-      find_by_idempotency_key: false,
-      cancel_order: false,
-      get_fulfilments: false,
-      get_tracking: false,
-      request_return: false,
-      get_refund_info: false,
-    },
-    createOrder: no("create_order"),
-    getOrder: no("get_order"),
-    cancelOrder: no("cancel_order"),
-    getFulfilments: no("get_fulfilments"),
-    getTracking: no("get_tracking"),
-    requestReturn: no("request_return"),
-    getRefundInfo: no("get_refund_info"),
-  }
-})
+)
 
 describe("simulation scenarios", () => {
   it("accept: ack, full fulfilment in transit, labelled simulation", async () => {
@@ -70,14 +81,21 @@ describe("simulation scenarios", () => {
       currency: "eur",
       accepted_at: "2026-12-11T12:00:00.000Z",
     })
-    const [f] = await c.getFulfilments({ external_order_ref: ack.external_order_ref })
+    const [f] = await c.getFulfilments({
+      external_order_ref: ack.external_order_ref,
+    })
     expect(f.lines).toEqual([
       { supplier_variant_ref: "SKU-A", quantity: 2 },
       { supplier_variant_ref: "SKU-B", quantity: 1 },
     ])
     expect(f).toMatchObject({ carrier_code: "simulation", tracking_url: null })
-    const [t] = await c.getTracking({ external_order_ref: ack.external_order_ref })
-    expect(t).toMatchObject({ status: "in_transit", external_shipment_ref: f.external_shipment_ref })
+    const [t] = await c.getTracking({
+      external_order_ref: ack.external_order_ref,
+    })
+    expect(t).toMatchObject({
+      status: "in_transit",
+      external_shipment_ref: f.external_shipment_ref,
+    })
     expect(c.sendCount("k1")).toBe(1)
     expect(c.orderCount()).toBe(1)
   })
@@ -86,7 +104,11 @@ describe("simulation scenarios", () => {
     const c = sim()
     c.script("suord_contract_1", "reject")
     const e = await failure(c.createOrder(contractRequest(1), opts("k1")))
-    expect(e).toMatchObject({ code: "supplier_rejected", outcome: "rejected", retryable: false })
+    expect(e).toMatchObject({
+      code: "supplier_rejected",
+      outcome: "rejected",
+      retryable: false,
+    })
     expect(await c.getOrder({ idempotency_key: "k1" })).toBeNull()
   })
 
@@ -104,7 +126,10 @@ describe("simulation scenarios", () => {
     const e = await failure(c.createOrder(contractRequest(1), opts("k1")))
     expect(e).toMatchObject({ outcome: "maybe_sent", retryable: false })
     const snap = await c.getOrder({ idempotency_key: "k1" })
-    expect(snap).toMatchObject({ status: "accepted", confirmed_cost_minor: 1250 })
+    expect(snap).toMatchObject({
+      status: "accepted",
+      confirmed_cost_minor: 1250,
+    })
     const again = await c.createOrder(contractRequest(1), opts("k1"))
     expect(again.external_order_ref).toBe(snap?.external_order_ref)
     expect(c.orderCount()).toBe(1)
@@ -114,41 +139,62 @@ describe("simulation scenarios", () => {
     const c = sim()
     c.script("suord_contract_1", "invalid_response")
     const e = await failure(c.createOrder(contractRequest(1), opts("k1")))
-    expect(e).toMatchObject({ code: "invalid_response", outcome: "invalid_response" })
+    expect(e).toMatchObject({
+      code: "invalid_response",
+      outcome: "invalid_response",
+    })
     expect(await c.getOrder({ idempotency_key: "k1" })).not.toBeNull()
   })
 
   it("partial_shipment: only half of the first line ships", async () => {
     const c = sim({ defaultScenario: "partial_shipment" })
     const ack = await c.createOrder(contractRequest(1), opts("k1"))
-    const fs = await c.getFulfilments({ external_order_ref: ack.external_order_ref })
+    const fs = await c.getFulfilments({
+      external_order_ref: ack.external_order_ref,
+    })
     expect(fs).toHaveLength(1)
-    expect(fs[0].lines).toEqual([{ supplier_variant_ref: "SKU-A", quantity: 1 }])
+    expect(fs[0].lines).toEqual([
+      { supplier_variant_ref: "SKU-A", quantity: 1 },
+    ])
   })
 
   it("partial_shipment of a single unit ships nothing", async () => {
     const c = sim({ defaultScenario: "partial_shipment" })
     const req = { ...contractRequest(2), lines: [contractRequest(2).lines[1]] }
     const ack = await c.createOrder(req, opts("k2"))
-    expect(await c.getFulfilments({ external_order_ref: ack.external_order_ref })).toEqual([])
+    expect(
+      await c.getFulfilments({ external_order_ref: ack.external_order_ref })
+    ).toEqual([])
   })
 
   it("cancel_refused: refused; other orders cancel and then ship nothing", async () => {
     const c = sim()
     c.script("suord_contract_1", "cancel_refused")
     const a = await c.createOrder(contractRequest(1), opts("k1"))
-    expect(await c.cancelOrder({ external_order_ref: a.external_order_ref })).toEqual({ outcome: "refused" })
+    expect(
+      await c.cancelOrder({ external_order_ref: a.external_order_ref })
+    ).toEqual({ outcome: "refused" })
     const b = await c.createOrder(contractRequest(2), opts("k2"))
-    expect(await c.cancelOrder({ external_order_ref: b.external_order_ref })).toEqual({ outcome: "cancelled" })
-    expect(await c.getOrder({ external_order_ref: b.external_order_ref })).toMatchObject({ status: "cancelled" })
-    expect(await c.getFulfilments({ external_order_ref: b.external_order_ref })).toEqual([])
-    expect(await c.cancelOrder({ external_order_ref: "nope" })).toEqual({ outcome: "unknown" })
+    expect(
+      await c.cancelOrder({ external_order_ref: b.external_order_ref })
+    ).toEqual({ outcome: "cancelled" })
+    expect(
+      await c.getOrder({ external_order_ref: b.external_order_ref })
+    ).toMatchObject({ status: "cancelled" })
+    expect(
+      await c.getFulfilments({ external_order_ref: b.external_order_ref })
+    ).toEqual([])
+    expect(await c.cancelOrder({ external_order_ref: "nope" })).toEqual({
+      outcome: "unknown",
+    })
   })
 
   it("lost_parcel: everything ships, tracking says lost", async () => {
     const c = sim({ defaultScenario: "lost_parcel" })
     const ack = await c.createOrder(contractRequest(1), opts("k1"))
-    const [t] = await c.getTracking({ external_order_ref: ack.external_order_ref })
+    const [t] = await c.getTracking({
+      external_order_ref: ack.external_order_ref,
+    })
     expect(t).toMatchObject({ status: "lost", raw_code: "sim.lost" })
   })
 
@@ -158,12 +204,24 @@ describe("simulation scenarios", () => {
     const ack = await c.createOrder(contractRequest(1), opts("k1"))
     const lines = [{ supplier_variant_ref: "SKU-A", quantity: 1 }]
     expect(
-      await c.requestReturn({ external_order_ref: ack.external_order_ref, lines, reason_code: "damaged" })
+      await c.requestReturn({
+        external_order_ref: ack.external_order_ref,
+        lines,
+        reason_code: "damaged",
+      })
     ).toMatchObject({ status: "requested" })
-    expect(await c.requestReturn({ external_order_ref: "nope", lines, reason_code: "damaged" })).toMatchObject({
+    expect(
+      await c.requestReturn({
+        external_order_ref: "nope",
+        lines,
+        reason_code: "damaged",
+      })
+    ).toMatchObject({
       status: "refused",
     })
-    expect(await c.getRefundInfo({ external_order_ref: ack.external_order_ref })).toEqual([])
+    expect(
+      await c.getRefundInfo({ external_order_ref: ack.external_order_ref })
+    ).toEqual([])
     expect(await c.getTracking({ external_order_ref: "nope" })).toEqual([])
     expect(await c.getOrder({})).toBeNull()
   })
@@ -200,7 +258,10 @@ describe("carrier allow-list", () => {
     ["postnl", `https://jouw.postnl.nl/${"a".repeat(2050)}`, "too_long"],
     ["toString", "https://jouw.postnl.nl/x", "unknown_carrier"],
   ])("rejects %s %s (%s)", (carrier, url, reason) => {
-    expect(checkTrackingUrl(carrier as string | null, url)).toEqual({ ok: false, reason })
+    expect(checkTrackingUrl(carrier as string | null, url)).toEqual({
+      ok: false,
+      reason,
+    })
   })
 
   it("knows its carrier codes only", () => {
@@ -247,7 +308,9 @@ describe("schemas and errors", () => {
   })
 
   it("recognises its errors", () => {
-    expect(isSupplierOrderError(new SupplierOrderError("x", "maybe_sent", false))).toBe(true)
+    expect(
+      isSupplierOrderError(new SupplierOrderError("x", "maybe_sent", false))
+    ).toBe(true)
     expect(isSupplierOrderError(new Error("x"))).toBe(false)
     expect(new SupplierOrderError("x", "rejected", false).message).toBe("x")
   })
@@ -272,13 +335,21 @@ describe("connector registry", () => {
 
   it("resolves a registered registry, else the default", () => {
     const mine = singleConnectorRegistry(sim({ id: "mine" }))
-    expect(resolveConnectors({ resolve: (k) => (k === SUPPLIER_ORDER_CONNECTORS_KEY ? mine : undefined) })).toBe(mine)
+    expect(
+      resolveConnectors({
+        resolve: (k) =>
+          k === SUPPLIER_ORDER_CONNECTORS_KEY ? mine : undefined,
+      })
+    ).toBe(mine)
     const fallback = resolveConnectors({
       resolve: () => {
         throw new Error("not registered")
       },
     })
     expect(fallback.forSupplier("x")?.kind).toBe("simulation")
-    expect(resolveConnectors({ resolve: () => ({ nope: true }) }).forSupplier("x")?.kind).toBe("simulation")
+    expect(
+      resolveConnectors({ resolve: () => ({ nope: true }) }).forSupplier("x")
+        ?.kind
+    ).toBe("simulation")
   })
 })

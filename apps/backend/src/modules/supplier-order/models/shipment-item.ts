@@ -8,6 +8,9 @@ const ShipmentItem = model
     supplier_order_item_id: model.text(),
     quantity: model.number(),
   })
-  .indexes([{ on: ["shipment_id", "supplier_order_item_id"], unique: true }, { on: ["supplier_order_item_id"] }])
+  .indexes([
+    { on: ["shipment_id", "supplier_order_item_id"], unique: true },
+    { on: ["supplier_order_item_id"] },
+  ])
 
 export default ShipmentItem

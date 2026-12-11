@@ -37,7 +37,11 @@ export const ROUTING_OFFERS_KEY = "acSupplierRoutingOffers"
 
 type Resolver = { resolve: (key: string) => unknown }
 
-function tryResolve<T>(container: Resolver, key: string, ok: (v: unknown) => v is T): T | null {
+function tryResolve<T>(
+  container: Resolver,
+  key: string,
+  ok: (v: unknown) => v is T
+): T | null {
   try {
     const v = container.resolve(key)
     return ok(v) ? v : null
@@ -46,8 +50,10 @@ function tryResolve<T>(container: Resolver, key: string, ok: (v: unknown) => v i
   }
 }
 
-const hasFn = (name: string) => (v: unknown): v is any =>
-  !!v && typeof (v as Record<string, unknown>)[name] === "function"
+const hasFn =
+  (name: string) =>
+  (v: unknown): v is any =>
+    !!v && typeof (v as Record<string, unknown>)[name] === "function"
 
 export function resolveOrderFacts(container: Resolver): OrderFactsSource {
   return (
@@ -58,19 +64,29 @@ export function resolveOrderFacts(container: Resolver): OrderFactsSource {
 
 export function resolveRoutingOffers(container: Resolver): RoutingOfferSource {
   return (
-    tryResolve<RoutingOfferSource>(container, ROUTING_OFFERS_KEY, hasFn("offersFor")) ??
-    medusaRoutingOffers(container)
+    tryResolve<RoutingOfferSource>(
+      container,
+      ROUTING_OFFERS_KEY,
+      hasFn("offersFor")
+    ) ?? medusaRoutingOffers(container)
   )
 }
 
 /** Routing rules from the environment (all optional). */
-export function routingRules(env: Record<string, string | undefined> = process.env) {
+export function routingRules(
+  env: Record<string, string | undefined> = process.env
+) {
   const int = (name: string, fallback: number, min: number, max: number) => {
     const n = Number(env[name])
     return Number.isInteger(n) && n >= min && n <= max ? n : fallback
   }
   return {
-    max_stock_age_s: int("SUPPLIER_ORDER_MAX_STOCK_AGE_S", 86_400, 60, 30 * 86_400),
+    max_stock_age_s: int(
+      "SUPPLIER_ORDER_MAX_STOCK_AGE_S",
+      86_400,
+      60,
+      30 * 86_400
+    ),
     allow_split: env.SUPPLIER_ORDER_ALLOW_SPLIT !== "false",
     cost_alert_threshold_bp: int(
       "SUPPLIER_ORDER_COST_ALERT_BP",
@@ -85,7 +101,10 @@ export function routingRules(env: Record<string, string | undefined> = process.e
 
 function cents(v: unknown): number {
   if (v === null || v === undefined) return 0
-  const raw = typeof v === "object" && "numeric" in (v as object) ? (v as { numeric: unknown }).numeric : v
+  const raw =
+    typeof v === "object" && "numeric" in (v as object)
+      ? (v as { numeric: unknown }).numeric
+      : v
   return toCents(raw as never)
 }
 
@@ -96,7 +115,10 @@ function cents(v: unknown): number {
  * refund in flight cannot be seen here; the refund package (wave 2) adds the
  * pending-refund check. Amounts are compared in integer cents.
  */
-export function paymentVerdict(order: any): { verified: boolean; reason: string } {
+export function paymentVerdict(order: any): {
+  verified: boolean
+  reason: string
+} {
   let total: number
   try {
     total = cents(order?.total)
@@ -109,7 +131,12 @@ export function paymentVerdict(order: any): { verified: boolean; reason: string 
   try {
     for (const pc of order?.payment_collections ?? []) {
       for (const p of pc?.payments ?? []) {
-        if (p?.provider_id !== STRIPE_CHECKOUT_PROVIDER_ID || !p?.captured_at || p?.canceled_at) continue
+        if (
+          p?.provider_id !== STRIPE_CHECKOUT_PROVIDER_ID ||
+          !p?.captured_at ||
+          p?.canceled_at
+        )
+          continue
         for (const c of p.captures ?? []) captured += cents(c?.amount)
         for (const r of p.refunds ?? []) refunded += cents(r?.amount)
       }
@@ -118,7 +145,8 @@ export function paymentVerdict(order: any): { verified: boolean; reason: string 
     return { verified: false, reason: "payment_unreadable" }
   }
   if (captured <= 0) return { verified: false, reason: "not_captured" }
-  if (captured - refunded < total) return { verified: false, reason: "captured_below_total" }
+  if (captured - refunded < total)
+    return { verified: false, reason: "captured_below_total" }
   return { verified: true, reason: "captured" }
 }
 
@@ -154,10 +182,17 @@ export function medusaOrderFacts(container: Resolver): OrderFactsSource {
         order_id: o.id,
         store_id: o.sales_channel_id ?? null,
         currency: String(o.currency_code ?? "").toLowerCase(),
-        destination_country: typeof country === "string" && /^[a-z]{2}$/i.test(country) ? country.toUpperCase() : null,
+        destination_country:
+          typeof country === "string" && /^[a-z]{2}$/i.test(country)
+            ? country.toUpperCase()
+            : null,
         lines: (o.items ?? [])
           .filter((i: any) => i?.variant_id)
-          .map((i: any) => ({ order_line_id: i.id, variant_id: i.variant_id, quantity: Number(i.quantity) })),
+          .map((i: any) => ({
+            order_line_id: i.id,
+            variant_id: i.variant_id,
+            quantity: Number(i.quantity),
+          })),
         payment: paymentVerdict(o),
       }
     },
@@ -204,11 +239,19 @@ export function toRoutingOffer(
   supplier: any,
   threshold_bp: number
 ): RoutingOffer {
-  const costCurrency = typeof offer?.cost_currency === "string" ? offer.cost_currency.toLowerCase() : null
-  const cost = offer?.cost_status === "valid" ? minorOf(offer?.cost_amount_minor) : null
+  const costCurrency =
+    typeof offer?.cost_currency === "string"
+      ? offer.cost_currency.toLowerCase()
+      : null
+  const cost =
+    offer?.cost_status === "valid" ? minorOf(offer?.cost_amount_minor) : null
   const baselineCurrency =
-    typeof offer?.cost_baseline_currency === "string" ? offer.cost_baseline_currency.toLowerCase() : null
-  const observed = offer?.stock_observed_at ? new Date(offer.stock_observed_at).toISOString() : null
+    typeof offer?.cost_baseline_currency === "string"
+      ? offer.cost_baseline_currency.toLowerCase()
+      : null
+  const observed = offer?.stock_observed_at
+    ? new Date(offer.stock_observed_at).toISOString()
+    : null
   const markets: unknown = supplier?.markets
   return {
     variant_id: link.variant_id,
@@ -217,10 +260,14 @@ export function toRoutingOffer(
     supplier_active: supplier?.status === "active",
     link_quarantined: quarantined(productLink?.quarantine),
     sellable: SELLABLE[offer?.stock_state ?? ""] ?? "unknown",
-    stock_observed_at: offer?.stock_stale && observed ? STALE_OBSERVED_AT : observed,
+    stock_observed_at:
+      offer?.stock_stale && observed ? STALE_OBSERVED_AT : observed,
     cost_minor: cost !== null && costCurrency ? cost : null,
     cost_currency: cost !== null ? costCurrency : null,
-    approved_cost_minor: baselineCurrency && baselineCurrency === costCurrency ? minorOf(offer?.cost_baseline_amount_minor) : null,
+    approved_cost_minor:
+      baselineCurrency && baselineCurrency === costCurrency
+        ? minorOf(offer?.cost_baseline_amount_minor)
+        : null,
     cost_alert_threshold_bp: threshold_bp,
     ships_to:
       Array.isArray(markets) && markets.every((m) => typeof m === "string")
@@ -238,14 +285,21 @@ export function medusaRoutingOffers(container: Resolver): RoutingOfferSource {
       const catalogue = container.resolve(SUPPLIER_CATALOGUE_MODULE) as any
       const offersModule = container.resolve(SUPPLIER_OFFER_MODULE) as any
       const suppliersModule = container.resolve(SUPPLIER_MODULE) as any
-      const links: any[] = await catalogue.listSupplierVariantLinks({ variant_id: variant_ids }, { take: 1000 })
+      const links: any[] = await catalogue.listSupplierVariantLinks(
+        { variant_id: variant_ids },
+        { take: 1000 }
+      )
       if (links.length === 0) return []
       const productLinks: any[] = await catalogue.listSupplierProductLinks(
         { id: [...new Set(links.map((l) => l.link_id))] },
         { take: 1000 }
       )
       const offers: any[] = await offersModule.listSupplierOffers(
-        { external_variant_id: [...new Set(links.map((l) => l.external_variant_id))] },
+        {
+          external_variant_id: [
+            ...new Set(links.map((l) => l.external_variant_id)),
+          ],
+        },
         { take: 1000 }
       )
       const suppliers: any[] = await suppliersModule.listSuppliers(
@@ -257,7 +311,11 @@ export function medusaRoutingOffers(container: Resolver): RoutingOfferSource {
         toRoutingOffer(
           link,
           productLinks.find((p) => p.id === link.link_id),
-          offers.find((o) => o.supplier_id === link.supplier_id && o.external_variant_id === link.external_variant_id),
+          offers.find(
+            (o) =>
+              o.supplier_id === link.supplier_id &&
+              o.external_variant_id === link.external_variant_id
+          ),
           suppliers.find((s) => s.id === link.supplier_id),
           cost_alert_threshold_bp
         )

@@ -9,7 +9,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!q) return
   try {
     const { store_id, limit, offset, ...filter } = q
-    const r = await supplierOrders(req.scope).listScoped({ store_id, ...filter }, { limit, offset })
+    const r = await supplierOrders(req.scope).listScoped(
+      { store_id, ...filter },
+      { limit, offset }
+    )
     res.json({ ...r, limit, offset })
   } catch (e) {
     sendError(res, e)
@@ -30,7 +33,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const r = await createSupplierOrdersForOrder(req.scope, { ...body, actor })
     if (r.status === "blocked") {
-      res.status(409).json({ code: "routing_blocked", message: "no eligible supplier for every line", reasons: r.reasons })
+      res.status(409).json({
+        code: "routing_blocked",
+        message: "no eligible supplier for every line",
+        reasons: r.reasons,
+      })
       return
     }
     res.status(r.created.length > 0 ? 201 : 200).json(r)

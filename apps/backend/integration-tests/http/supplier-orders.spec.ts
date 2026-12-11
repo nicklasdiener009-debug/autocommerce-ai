@@ -47,11 +47,25 @@ class FakeGovernance implements GovernancePort {
   confirms: { key: string; status: string; amount_minor?: number }[] = []
   async authorize(req: AuthorizeRequest): Promise<Authorization> {
     this.calls.push(req)
-    if (this.decision === "allow") return { decision: "allow", policy_version: "fake-v1" }
-    if (this.decision === "deny") return { decision: "deny", policy_version: "fake-v1", reasons: ["paused"] }
-    return { decision: "require_approval", policy_version: "fake-v1", reasons: ["level_3"], approval_request_id: "apr_fake_1" }
+    if (this.decision === "allow")
+      return { decision: "allow", policy_version: "fake-v1" }
+    if (this.decision === "deny")
+      return {
+        decision: "deny",
+        policy_version: "fake-v1",
+        reasons: ["paused"],
+      }
+    return {
+      decision: "require_approval",
+      policy_version: "fake-v1",
+      reasons: ["level_3"],
+      approval_request_id: "apr_fake_1",
+    }
   }
-  async confirm(ref: { idempotency_key: string }, o: { status: string; amount_minor?: number }) {
+  async confirm(
+    ref: { idempotency_key: string },
+    o: { status: string; amount_minor?: number }
+  ) {
     this.confirms.push({ key: ref.idempotency_key, ...o })
   }
   async isPaused() {
@@ -59,7 +73,10 @@ class FakeGovernance implements GovernancePort {
   }
 }
 
-const facts = (order_id: string, over: Partial<OrderFacts> = {}): OrderFacts => ({
+const facts = (
+  order_id: string,
+  over: Partial<OrderFacts> = {}
+): OrderFacts => ({
   order_id,
   store_id: STORE_A,
   currency: "eur",
@@ -72,7 +89,10 @@ const facts = (order_id: string, over: Partial<OrderFacts> = {}): OrderFacts => 
   ...over,
 })
 
-const offer = (variant_id: string, over: Partial<RoutingOffer> = {}): RoutingOffer => ({
+const offer = (
+  variant_id: string,
+  over: Partial<RoutingOffer> = {}
+): RoutingOffer => ({
   variant_id,
   supplier_id: "sup_sim",
   supplier_variant_ref: `SIM-${variant_id}`,
@@ -104,15 +124,26 @@ medusaIntegrationTestRunner({
     let connector = new SimulationSupplierOrderConnector()
     let emitted: string[] = []
 
-    const get = (p: string, h = admin) => api.get(`${BASE}${p}`, { ...ok, ...h })
-    const post = (p: string, b: unknown, h = admin) => api.post(`${BASE}${p}`, b, { ...ok, ...h })
+    const get = (p: string, h = admin) =>
+      api.get(`${BASE}${p}`, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) =>
+      api.post(`${BASE}${p}`, b, { ...ok, ...h })
 
     function bind() {
       container.register(GOVERNANCE_PORT_KEY, asValue(governance))
       container.register(EXCEPTION_PORT_KEY, asValue(exceptions))
-      container.register(ORDER_FACTS_KEY, asValue({ read: async (id: string) => orders.get(id) ?? null }))
-      container.register(ROUTING_OFFERS_KEY, asValue({ offersFor: async () => offers }))
-      container.register(SUPPLIER_ORDER_CONNECTORS_KEY, asValue(singleConnectorRegistry(connector)))
+      container.register(
+        ORDER_FACTS_KEY,
+        asValue({ read: async (id: string) => orders.get(id) ?? null })
+      )
+      container.register(
+        ROUTING_OFFERS_KEY,
+        asValue({ offersFor: async () => offers })
+      )
+      container.register(
+        SUPPLIER_ORDER_CONNECTORS_KEY,
+        asValue(singleConnectorRegistry(connector))
+      )
     }
 
     async function created(order_id: string, over: Partial<OrderFacts> = {}) {
@@ -124,11 +155,18 @@ medusaIntegrationTestRunner({
 
     beforeAll(async () => {
       container = getContainer()
-      const user = await container.resolve(Modules.USER).createUsers({ email: "supplier-orders@example.test" })
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "supplier-orders@example.test" })
       const bearer = (actor_id: string) => ({
         headers: {
           authorization: `Bearer ${generateJwtToken(
-            { actor_id, actor_type: "user", auth_identity_id: "authid_test", app_metadata: { user_id: actor_id } },
+            {
+              actor_id,
+              actor_type: "user",
+              auth_identity_id: "authid_test",
+              app_metadata: { user_id: actor_id },
+            },
             { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
           )}`,
         },
@@ -140,11 +178,16 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = { headers: { authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}` } }
+      apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
       const bus = container.resolve(Modules.EVENT_BUS) as any
       const original = bus.emit.bind(bus)
       bus.emit = async (msg: any, ...rest: unknown[]) => {
-        for (const m of Array.isArray(msg) ? msg : [msg]) if (String(m?.name).startsWith("ac.")) emitted.push(m.name)
+        for (const m of Array.isArray(msg) ? msg : [msg])
+          if (String(m?.name).startsWith("ac.")) emitted.push(m.name)
         return original(msg, ...rest)
       }
     })
@@ -170,13 +213,26 @@ medusaIntegrationTestRunner({
           [`/${so.id}/reconcile`, { store_id: STORE_A }],
           [`/${so.id}/reset`, { store_id: STORE_A }],
           [`/${so.id}/sync`, { store_id: STORE_A }],
-          [`/${so.id}/shipments`, { store_id: STORE_A, items: [{ supplier_order_item_id: "x", quantity: 1 }] }],
-          [`/${so.id}/shipments/shpm_x/status`, { store_id: STORE_A, status: "in_transit" }],
+          [
+            `/${so.id}/shipments`,
+            {
+              store_id: STORE_A,
+              items: [{ supplier_order_item_id: "x", quantity: 1 }],
+            },
+          ],
+          [
+            `/${so.id}/shipments/shpm_x/status`,
+            { store_id: STORE_A, status: "in_transit" },
+          ],
         ]
         for (const [path, body] of calls) {
           for (const h of [apiKey, ghost]) {
             const r = await post(path, body, h)
-            expect([path, r.status, r.data.code]).toEqual([path, 403, "forbidden"])
+            expect([path, r.status, r.data.code]).toEqual([
+              path,
+              403,
+              "forbidden",
+            ])
           }
         }
         expect(governance.calls).toHaveLength(0)
@@ -186,15 +242,24 @@ medusaIntegrationTestRunner({
       it("reads are open to admin users and API keys, not to anonymous callers", async () => {
         const so = await created("order_read")
         expect((await get(`?store_id=${STORE_A}`, apiKey)).status).toBe(200)
-        expect((await get(`/${so.id}?store_id=${STORE_A}`, apiKey)).status).toBe(200)
-        expect((await api.get(`${BASE}?store_id=${STORE_A}`, ok)).status).toBe(401)
+        expect(
+          (await get(`/${so.id}?store_id=${STORE_A}`, apiKey)).status
+        ).toBe(200)
+        expect((await api.get(`${BASE}?store_id=${STORE_A}`, ok)).status).toBe(
+          401
+        )
       })
     })
 
     describe("create, submit, trace, ship", () => {
       it("runs the whole simulated path with the bound governance and emits the events", async () => {
         const so = await created("order_1")
-        expect(so).toMatchObject({ status: "draft", supplier_id: "sup_sim", connector_kind: "simulation", expected_cost_minor: 2100 })
+        expect(so).toMatchObject({
+          status: "draft",
+          supplier_id: "sup_sim",
+          connector_kind: "simulation",
+          expected_cost_minor: 2100,
+        })
         const again = await post("", { store_id: STORE_A, order_id: "order_1" })
         expect(again.status).toBe(200)
         expect(again.data.supplier_orders[0].id).toBe(so.id)
@@ -206,7 +271,11 @@ medusaIntegrationTestRunner({
 
         const sub = await post(`/${so.id}/submit`, { store_id: STORE_A })
         expect(sub.status).toBe(200)
-        expect(sub.data).toMatchObject({ outcome: "accepted", attempt: 1, supplier_order: { status: "accepted", confirmed_cost_minor: 2100 } })
+        expect(sub.data).toMatchObject({
+          outcome: "accepted",
+          attempt: 1,
+          supplier_order: { status: "accepted", confirmed_cost_minor: 2100 },
+        })
         expect(governance.calls).toHaveLength(1)
         expect(governance.calls[0]).toMatchObject({
           action: "supplier_order.submit",
@@ -217,36 +286,78 @@ medusaIntegrationTestRunner({
           currency: "eur",
           idempotency_key: `so:${so.id}:attempt:1`,
           actor: { type: "admin" },
-          params: { supplier_order_id: so.id, connector_id: "simulation", expected_cost_minor: 2100 },
+          params: {
+            supplier_order_id: so.id,
+            connector_id: "simulation",
+            expected_cost_minor: 2100,
+          },
         })
-        expect(governance.confirms).toEqual([{ key: `so:${so.id}:attempt:1`, status: "succeeded", amount_minor: 2100 }])
+        expect(governance.confirms).toEqual([
+          {
+            key: `so:${so.id}:attempt:1`,
+            status: "succeeded",
+            amount_minor: 2100,
+          },
+        ])
         expect(connector.sendCount(so.idempotency_key)).toBe(1)
 
         const sync = await post(`/${so.id}/sync`, { store_id: STORE_A })
         expect(sync.status).toBe(200)
         expect(sync.data.supplier_order.status).toBe("shipped")
-        expect(sync.data.tracking).toEqual([expect.objectContaining({ applied: true })])
+        expect(sync.data.tracking).toEqual([
+          expect.objectContaining({ applied: true }),
+        ])
         const again2 = await post(`/${so.id}/sync`, { store_id: STORE_A })
         expect(again2.data.shipments_recorded).toEqual([])
 
         const trace = await get(`/orders/order_1/trace?store_id=${STORE_A}`)
         expect(trace.status).toBe(200)
         const t = trace.data.trace.supplier_orders[0]
-        expect(t.items.map((i: any) => i.order_line_id).sort()).toEqual(["order_1_l1", "order_1_l2"])
-        expect(t.submissions).toEqual([expect.objectContaining({ state: "accepted", attempt: 1 })])
-        expect(t.authorizations).toEqual([expect.objectContaining({ decision: "allow", governance_key: `so:${so.id}:attempt:1` })])
+        expect(t.items.map((i: any) => i.order_line_id).sort()).toEqual([
+          "order_1_l1",
+          "order_1_l2",
+        ])
+        expect(t.submissions).toEqual([
+          expect.objectContaining({ state: "accepted", attempt: 1 }),
+        ])
+        expect(t.authorizations).toEqual([
+          expect.objectContaining({
+            decision: "allow",
+            governance_key: `so:${so.id}:attempt:1`,
+          }),
+        ])
         expect(t.shipments).toHaveLength(1)
-        expect(t.shipments[0]).toMatchObject({ connector_kind: "simulation", carrier_code: "simulation", status: "in_transit", source: "supplier" })
+        expect(t.shipments[0]).toMatchObject({
+          connector_kind: "simulation",
+          carrier_code: "simulation",
+          status: "in_transit",
+          source: "supplier",
+        })
         expect(t.shipments[0].items).toHaveLength(2)
         const shipmentId = t.shipments[0].id
 
-        const out = await post(`/${so.id}/shipments/${shipmentId}/status`, { store_id: STORE_A, status: "out_for_delivery" })
+        const out = await post(`/${so.id}/shipments/${shipmentId}/status`, {
+          store_id: STORE_A,
+          status: "out_for_delivery",
+        })
         expect(out.status).toBe(200)
-        const bad = await post(`/${so.id}/shipments/${shipmentId}/status`, { store_id: STORE_A, status: "pending" })
+        const bad = await post(`/${so.id}/shipments/${shipmentId}/status`, {
+          store_id: STORE_A,
+          status: "pending",
+        })
         expect([bad.status, bad.data.code]).toEqual([409, "invalid_transition"])
-        const done = await post(`/${so.id}/shipments/${shipmentId}/status`, { store_id: STORE_A, status: "delivered" })
-        expect(done.data).toMatchObject({ applied: true, shipment: { status: "delivered" } })
-        expect((await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.status).toBe("delivered")
+        const done = await post(`/${so.id}/shipments/${shipmentId}/status`, {
+          store_id: STORE_A,
+          status: "delivered",
+        })
+        expect(done.data).toMatchObject({
+          applied: true,
+          shipment: { status: "delivered" },
+        })
+        expect(
+          (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order
+            .status
+        ).toBe("delivered")
         for (const type of [
           "ac.supplier_order.created",
           "ac.supplier_order.submitted",
@@ -261,20 +372,41 @@ medusaIntegrationTestRunner({
         connector = new SimulationSupplierOrderConnector({ latencyMs: 300 })
         bind()
         const so = await created("order_race")
-        const results = await Promise.all(Array.from({ length: 5 }, () => post(`/${so.id}/submit`, { store_id: STORE_A })))
+        const results = await Promise.all(
+          Array.from({ length: 5 }, () =>
+            post(`/${so.id}/submit`, { store_id: STORE_A })
+          )
+        )
         const statuses = results.map((r) => r.status).sort()
         expect(statuses).toEqual([200, 409, 409, 409, 409])
-        for (const r of results.filter((x) => x.status === 409)) expect(["claim_conflict", "invalid_state"]).toContain(r.data.code)
+        for (const r of results.filter((x) => x.status === 409))
+          expect(["claim_conflict", "invalid_state"]).toContain(r.data.code)
         expect(connector.sendCount(so.idempotency_key)).toBe(1)
       })
 
       it("refuses an unpaid order and a payment that is no longer verified", async () => {
-        orders.set("order_unpaid", facts("order_unpaid", { payment: { verified: false, reason: "not_captured" } }))
-        const r = await post("", { store_id: STORE_A, order_id: "order_unpaid" })
+        orders.set(
+          "order_unpaid",
+          facts("order_unpaid", {
+            payment: { verified: false, reason: "not_captured" },
+          })
+        )
+        const r = await post("", {
+          store_id: STORE_A,
+          order_id: "order_unpaid",
+        })
         expect(r.status).toBe(409)
-        expect(r.data).toMatchObject({ code: "payment_not_verified", reason: "not_captured" })
+        expect(r.data).toMatchObject({
+          code: "payment_not_verified",
+          reason: "not_captured",
+        })
         const so = await created("order_refunded")
-        orders.set("order_refunded", facts("order_refunded", { payment: { verified: false, reason: "captured_below_total" } }))
+        orders.set(
+          "order_refunded",
+          facts("order_refunded", {
+            payment: { verified: false, reason: "captured_below_total" },
+          })
+        )
         const s = await post(`/${so.id}/submit`, { store_id: STORE_A })
         expect([s.status, s.data.code]).toEqual([409, "payment_not_verified"])
         expect(governance.calls).toHaveLength(0)
@@ -284,17 +416,33 @@ medusaIntegrationTestRunner({
       it("blocked routing creates nothing and opens no_eligible_supplier", async () => {
         offers = [offer("var_1", { sellable: "unknown" })]
         orders.set("order_blocked", facts("order_blocked"))
-        const r = await post("", { store_id: STORE_A, order_id: "order_blocked" })
+        const r = await post("", {
+          store_id: STORE_A,
+          order_id: "order_blocked",
+        })
         expect(r.status).toBe(409)
         expect(r.data.code).toBe("routing_blocked")
         expect(r.data.reasons).toEqual([
           { order_line_id: "order_blocked_l1", code: "stock_unknown" },
           { order_line_id: "order_blocked_l2", code: "no_offer" },
         ])
-        expect(exceptions.opened).toEqual([expect.objectContaining({ kind: "no_eligible_supplier", order_id: "order_blocked" })])
-        expect((await get(`?store_id=${STORE_A}&order_id=order_blocked`)).data.count).toBe(0)
-        orders.set("order_nowhere", facts("order_nowhere", { destination_country: null }))
-        expect((await post("", { store_id: STORE_A, order_id: "order_nowhere" })).data.reasons[0].code).toBe("destination_unknown")
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "no_eligible_supplier",
+            order_id: "order_blocked",
+          }),
+        ])
+        expect(
+          (await get(`?store_id=${STORE_A}&order_id=order_blocked`)).data.count
+        ).toBe(0)
+        orders.set(
+          "order_nowhere",
+          facts("order_nowhere", { destination_country: null })
+        )
+        expect(
+          (await post("", { store_id: STORE_A, order_id: "order_nowhere" }))
+            .data.reasons[0].code
+        ).toBe("destination_unknown")
       })
     })
 
@@ -304,11 +452,22 @@ medusaIntegrationTestRunner({
         const so = await created("order_deny")
         const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
         expect(r.status).toBe(403)
-        expect(r.data).toMatchObject({ code: "governance_denied", reasons: ["paused"], supplier_order: { status: "blocked_by_policy" } })
-        expect(exceptions.opened).toEqual([expect.objectContaining({ kind: "governance_denied", subject_id: so.id })])
+        expect(r.data).toMatchObject({
+          code: "governance_denied",
+          reasons: ["paused"],
+          supplier_order: { status: "blocked_by_policy" },
+        })
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "governance_denied",
+            subject_id: so.id,
+          }),
+        ])
         expect(connector.orderCount()).toBe(0)
         expect(governance.confirms).toEqual([])
-        expect((await post(`/${so.id}/submit`, { store_id: STORE_A })).data.code).toBe("blocked_by_policy")
+        expect(
+          (await post(`/${so.id}/submit`, { store_id: STORE_A })).data.code
+        ).toBe("blocked_by_policy")
         const reset = await post(`/${so.id}/reset`, { store_id: STORE_A })
         expect(reset.data.supplier_order.status).toBe("draft")
       })
@@ -317,11 +476,20 @@ medusaIntegrationTestRunner({
         governance.decision = "require_approval"
         const so = await created("order_appr")
         const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
-        expect(r.data).toMatchObject({ code: "approval_required", approval_request_id: "apr_fake_1", supplier_order: { status: "awaiting_approval" } })
+        expect(r.data).toMatchObject({
+          code: "approval_required",
+          approval_request_id: "apr_fake_1",
+          supplier_order: { status: "awaiting_approval" },
+        })
         governance.decision = "allow"
-        const ok2 = await post(`/${so.id}/submit`, { store_id: STORE_A, approval_id: "apr_fake_1" })
+        const ok2 = await post(`/${so.id}/submit`, {
+          store_id: STORE_A,
+          approval_id: "apr_fake_1",
+        })
         expect(ok2.data).toMatchObject({ outcome: "accepted", attempt: 2 })
-        expect(governance.calls.map((c) => [c.idempotency_key, c.approval_id])).toEqual([
+        expect(
+          governance.calls.map((c) => [c.idempotency_key, c.approval_id])
+        ).toEqual([
           [`so:${so.id}:attempt:1`, undefined],
           [`so:${so.id}:attempt:2`, "apr_fake_1"],
         ])
@@ -331,7 +499,10 @@ medusaIntegrationTestRunner({
         const so = await created("order_noport")
         container.register(GOVERNANCE_PORT_KEY, asValue(null))
         const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
-        expect(r.data).toMatchObject({ code: "governance_denied", reasons: ["governance_not_configured"] })
+        expect(r.data).toMatchObject({
+          code: "governance_denied",
+          reasons: ["governance_not_configured"],
+        })
         expect(connector.orderCount()).toBe(0)
       })
     })
@@ -341,13 +512,25 @@ medusaIntegrationTestRunner({
         connector.setDefaultScenario("timeout_after_accept")
         const so = await created("order_unc")
         const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
-        expect(r.data).toMatchObject({ outcome: "uncertain", supplier_order: { status: "submission_uncertain" } })
-        expect(governance.confirms).toEqual([{ key: `so:${so.id}:attempt:1`, status: "uncertain" }])
-        expect((await post(`/${so.id}/submit`, { store_id: STORE_A })).data.code).toBe("invalid_state")
+        expect(r.data).toMatchObject({
+          outcome: "uncertain",
+          supplier_order: { status: "submission_uncertain" },
+        })
+        expect(governance.confirms).toEqual([
+          { key: `so:${so.id}:attempt:1`, status: "uncertain" },
+        ])
+        expect(
+          (await post(`/${so.id}/submit`, { store_id: STORE_A })).data.code
+        ).toBe("invalid_state")
         const rec = await post(`/${so.id}/reconcile`, { store_id: STORE_A })
-        expect(rec.data).toMatchObject({ result: "found", supplier_order: { status: "accepted" } })
+        expect(rec.data).toMatchObject({
+          result: "found",
+          supplier_order: { status: "accepted" },
+        })
         expect(connector.sendCount(so.idempotency_key)).toBe(1)
-        expect((await post(`/${so.id}/reconcile`, { store_id: STORE_A })).data.code).toBe("invalid_state")
+        expect(
+          (await post(`/${so.id}/reconcile`, { store_id: STORE_A })).data.code
+        ).toBe("invalid_state")
       })
 
       it("partial shipment, then a lost parcel goes to manual intervention", async () => {
@@ -361,13 +544,19 @@ medusaIntegrationTestRunner({
         await post(`/${so2.id}/submit`, { store_id: STORE_A })
         const l = await post(`/${so2.id}/sync`, { store_id: STORE_A })
         expect(l.data.supplier_order.status).toBe("manual_intervention")
-        expect(exceptions.opened).toEqual([expect.objectContaining({ kind: "shipment_delayed", reason_code: "shipment_lost" })])
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "shipment_delayed",
+            reason_code: "shipment_lost",
+          }),
+        ])
       })
 
       it("an admin-recorded parcel keeps only allow-listed tracking URLs", async () => {
         const so = await created("order_admin_ship")
         await post(`/${so.id}/submit`, { store_id: STORE_A })
-        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.items
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
         const r = await post(`/${so.id}/shipments`, {
           store_id: STORE_A,
           carrier_code: "postnl",
@@ -376,13 +565,20 @@ medusaIntegrationTestRunner({
           items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
         })
         expect(r.status).toBe(201)
-        expect(r.data.shipment).toMatchObject({ source: "admin", tracking_url: null, tracking_url_rejected: "host_not_allowed" })
+        expect(r.data.shipment).toMatchObject({
+          source: "admin",
+          tracking_url: null,
+          tracking_url_rejected: "host_not_allowed",
+        })
         expect(r.data.supplier_order.status).toBe("partially_shipped")
         const over = await post(`/${so.id}/shipments`, {
           store_id: STORE_A,
           items: [{ supplier_order_item_id: items[0].id, quantity: 5 }],
         })
-        expect([over.status, over.data.code]).toEqual([409, "quantity_exceeded"])
+        expect([over.status, over.data.code]).toEqual([
+          409,
+          "quantity_exceeded",
+        ])
       })
     })
 
@@ -390,34 +586,61 @@ medusaIntegrationTestRunner({
       it("store B cannot read or change store A's supplier order", async () => {
         const so = await created("order_iso")
         await post(`/${so.id}/submit`, { store_id: STORE_A })
-        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.items
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
         expect((await get(`/${so.id}?store_id=${STORE_B}`)).status).toBe(404)
         expect((await get(`?store_id=${STORE_B}`)).data.count).toBe(0)
-        expect((await get(`/orders/order_iso/trace?store_id=${STORE_B}`)).status).toBe(404)
+        expect(
+          (await get(`/orders/order_iso/trace?store_id=${STORE_B}`)).status
+        ).toBe(404)
         for (const [path, body] of [
           [`/${so.id}/submit`, { store_id: STORE_B }],
           [`/${so.id}/reconcile`, { store_id: STORE_B }],
           [`/${so.id}/reset`, { store_id: STORE_B }],
           [`/${so.id}/sync`, { store_id: STORE_B }],
-          [`/${so.id}/shipments`, { store_id: STORE_B, items: [{ supplier_order_item_id: items[0].id, quantity: 1 }] }],
+          [
+            `/${so.id}/shipments`,
+            {
+              store_id: STORE_B,
+              items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
+            },
+          ],
         ] as const) {
           const r = await post(path, body)
           expect([path, r.status]).toEqual([path, 404])
         }
         // Creating for an order of store A from store B is a 404 as well.
-        expect((await post("", { store_id: STORE_B, order_id: "order_iso" })).status).toBe(404)
-        expect((await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order.status).toBe("accepted")
+        expect(
+          (await post("", { store_id: STORE_B, order_id: "order_iso" })).status
+        ).toBe(404)
+        expect(
+          (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order
+            .status
+        ).toBe("accepted")
       })
 
       it("validates input", async () => {
         expect((await get("")).status).toBe(400)
         expect((await get(`?store_id=${STORE_A}&status=nope`)).status).toBe(400)
-        expect((await post("", { order_id: "x" })).data.code).toBe("invalid_request")
-        expect((await post("", { store_id: STORE_A, order_id: "x", extra: 1 })).status).toBe(400)
-        expect((await post("", { store_id: STORE_A, order_id: "missing" })).status).toBe(404)
-        expect((await post(`/bad%20id/submit`, { store_id: STORE_A })).status).toBe(404)
-        expect((await post(`/suord_missing/submit`, { store_id: STORE_A })).status).toBe(404)
-        expect((await get(`/suord_missing/shipments/x/status`)).status).toBe(404)
+        expect((await post("", { order_id: "x" })).data.code).toBe(
+          "invalid_request"
+        )
+        expect(
+          (await post("", { store_id: STORE_A, order_id: "x", extra: 1 }))
+            .status
+        ).toBe(400)
+        expect(
+          (await post("", { store_id: STORE_A, order_id: "missing" })).status
+        ).toBe(404)
+        expect(
+          (await post(`/bad%20id/submit`, { store_id: STORE_A })).status
+        ).toBe(404)
+        expect(
+          (await post(`/suord_missing/submit`, { store_id: STORE_A })).status
+        ).toBe(404)
+        expect((await get(`/suord_missing/shipments/x/status`)).status).toBe(
+          404
+        )
       })
     })
   },

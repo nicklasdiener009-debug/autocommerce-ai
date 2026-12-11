@@ -61,7 +61,13 @@ export const ackSchema = z.strictObject({
 export const snapshotSchema = z.strictObject({
   external_order_ref: ref,
   idempotency_key: z.string().max(200).nullable(),
-  status: z.enum(["accepted", "processing", "shipped", "cancelled", "rejected"]),
+  status: z.enum([
+    "accepted",
+    "processing",
+    "shipped",
+    "cancelled",
+    "rejected",
+  ]),
   confirmed_cost_minor: minor.nullable(),
   currency,
 }) satisfies z.ZodType<SupplierOrderSnapshot>

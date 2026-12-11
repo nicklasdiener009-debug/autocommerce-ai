@@ -9,7 +9,12 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(storeQuery, req.query, res)
   if (!q) return
   try {
-    res.json({ supplier_order: await supplierOrders(req.scope).getSupplierOrder(id, q.store_id) })
+    res.json({
+      supplier_order: await supplierOrders(req.scope).getSupplierOrder(
+        id,
+        q.store_id
+      ),
+    })
   } catch (e) {
     sendError(res, e)
   }

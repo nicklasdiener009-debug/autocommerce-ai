@@ -168,7 +168,8 @@ export type RecordShipmentStatusInput = {
 // ----- mapping ------------------------------------------------------------------
 
 const date = (v: unknown) => (v ? new Date(v as string) : null)
-const json = (v: unknown) => (typeof v === "string" ? JSON.parse(v) : (v ?? null))
+const json = (v: unknown) =>
+  typeof v === "string" ? JSON.parse(v) : (v ?? null)
 
 const toOrder = (r: any): SupplierOrderRow => ({
   id: r.id,
@@ -252,8 +253,17 @@ function actorOf(a: Actor | undefined): Actor {
   return a
 }
 function minor(v: unknown, label: string): number {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0 || v > MAX_MINOR)
-    throw new Err("invalid_money", 400, `${label} must be an integer of minor units up to ${MAX_MINOR}`)
+  if (
+    typeof v !== "number" ||
+    !Number.isSafeInteger(v) ||
+    v < 0 ||
+    v > MAX_MINOR
+  )
+    throw new Err(
+      "invalid_money",
+      400,
+      `${label} must be an integer of minor units up to ${MAX_MINOR}`
+    )
   return v
 }
 function isoDate(v: unknown, label: string): Date {
@@ -266,7 +276,11 @@ const notFound = () => new Err("not_found", 404, "supplier order not found")
 
 /** Replaces a generated writer: always throws `write_forbidden`. */
 const refuse = async (..._a: unknown[]): Promise<never> => {
-  throw new Err("write_forbidden", 403, "supplier order rows are written only through the service")
+  throw new Err(
+    "write_forbidden",
+    403,
+    "supplier order rows are written only through the service"
+  )
 }
 
 /**
@@ -364,7 +378,9 @@ class SupplierOrderModuleService extends MedusaService({
       actor: Actor
     },
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ supplier_orders: SupplierOrderRow[]; created: string[] }>> {
+  ): Promise<
+    WithEvents<{ supplier_orders: SupplierOrderRow[]; created: string[] }>
+  > {
     return this.createFromRouting_(input, sharedContext)
   }
 
@@ -372,7 +388,9 @@ class SupplierOrderModuleService extends MedusaService({
   protected async createFromRouting_(
     input: Parameters<SupplierOrderModuleService["createFromRouting"]>[0],
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ supplier_orders: SupplierOrderRow[]; created: string[] }>> {
+  ): Promise<
+    WithEvents<{ supplier_orders: SupplierOrderRow[]; created: string[] }>
+  > {
     const order_id = id(input?.order_id, "order_id")
     const store_id = id(input.store_id, "store_id")
     const actor = actorOf(input.actor)
@@ -383,7 +401,9 @@ class SupplierOrderModuleService extends MedusaService({
     if (input.routing?.status !== "routed")
       throw new Err("routing_blocked", 409, "the routing result is blocked")
     const sql = sharedContext.transactionManager as unknown as Sql
-    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [`supplier_order:create:${order_id}`])
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `supplier_order:create:${order_id}`,
+    ])
 
     const existing = (
       await sql.execute(
@@ -404,10 +424,16 @@ class SupplierOrderModuleService extends MedusaService({
         ).map(toItem)
       : []
     const variantOf = new Map(
-      (input.order_lines ?? []).map((l) => [id(l.order_line_id, "order_line_id"), id(l.variant_id, "variant_id")])
+      (input.order_lines ?? []).map((l) => [
+        id(l.order_line_id, "order_line_id"),
+        id(l.variant_id, "variant_id"),
+      ])
     )
     const lineOwner = new Map(
-      liveItems.map((i) => [i.order_line_id, live.find((o) => o.id === i.supplier_order_id)!])
+      liveItems.map((i) => [
+        i.order_line_id,
+        live.find((o) => o.id === i.supplier_order_id)!,
+      ])
     )
 
     const result: SupplierOrderRow[] = []
@@ -415,37 +441,70 @@ class SupplierOrderModuleService extends MedusaService({
     const events: AcEvent[] = []
     for (const group of input.routing.groups) {
       const supplier_id = id(group.supplier_id, "supplier_id")
-      const owners = new Set(group.lines.map((l) => lineOwner.get(l.order_line_id)?.id))
+      const owners = new Set(
+        group.lines.map((l) => lineOwner.get(l.order_line_id)?.id)
+      )
       const reuse = live.find((o) => o.supplier_id === supplier_id)
       if (reuse) {
         if ([...owners].some((o) => o !== undefined && o !== reuse.id))
-          throw new Err("line_already_routed", 409, "an order line is already in another live supplier order")
+          throw new Err(
+            "line_already_routed",
+            409,
+            "an order line is already in another live supplier order"
+          )
         result.push(reuse)
         continue
       }
       if ([...owners].some((o) => o !== undefined))
-        throw new Err("line_already_routed", 409, "an order line is already in another live supplier order")
+        throw new Err(
+          "line_already_routed",
+          409,
+          "an order line is already in another live supplier order"
+        )
       const connector = input.connectors[supplier_id]
       if (!connector || !["live", "simulation"].includes(connector.kind))
-        throw new Err("connector_unavailable", 409, "no connector serves this supplier")
+        throw new Err(
+          "connector_unavailable",
+          409,
+          "no connector serves this supplier"
+        )
       id(connector.id, "connector_id")
-      if (group.lines.length === 0) throw new Err("invalid_request", 400, "empty supplier group")
+      if (group.lines.length === 0)
+        throw new Err("invalid_request", 400, "empty supplier group")
       let total = 0
       for (const l of group.lines) {
         id(l.order_line_id, "order_line_id")
         if (!REF.test(l.supplier_variant_ref ?? ""))
-          throw new Err("invalid_request", 400, "supplier_variant_ref is invalid")
-        if (!Number.isSafeInteger(l.quantity) || l.quantity < 1 || l.quantity > 1000)
+          throw new Err(
+            "invalid_request",
+            400,
+            "supplier_variant_ref is invalid"
+          )
+        if (
+          !Number.isSafeInteger(l.quantity) ||
+          l.quantity < 1 ||
+          l.quantity > 1000
+        )
           throw new Err("invalid_request", 400, "quantity is invalid")
         if (!variantOf.has(l.order_line_id))
-          throw new Err("invalid_request", 400, "a routed line is not an order line")
+          throw new Err(
+            "invalid_request",
+            400,
+            "a routed line is not an order line"
+          )
         if (l.currency !== input.currency)
-          throw new Err("invalid_request", 400, "line currency differs from the order currency")
+          throw new Err(
+            "invalid_request",
+            400,
+            "line currency differs from the order currency"
+          )
         total += minor(l.expected_cost_minor, "expected_cost_minor")
       }
       minor(total, "expected_cost_minor")
       const generation =
-        existing.filter((o) => o.supplier_id === supplier_id).reduce((m, o) => Math.max(m, o.generation), 0) + 1
+        existing
+          .filter((o) => o.supplier_id === supplier_id)
+          .reduce((m, o) => Math.max(m, o.generation), 0) + 1
       const soId = generateEntityId(undefined, "suord")
       const rows = await sql.execute(
         `insert into "supplier_order" ("id", "order_id", "store_id", "supplier_id", "generation", "connector_id", "connector_kind", "status", "idempotency_key", "currency", "destination_country", "expected_cost_minor")
@@ -479,7 +538,15 @@ class SupplierOrderModuleService extends MedusaService({
           ]
         )
       }
-      await insertTransition(sql, soId, null, "draft", actor, "created_from_routing", null)
+      await insertTransition(
+        sql,
+        soId,
+        null,
+        "draft",
+        actor,
+        "created_from_routing",
+        null
+      )
       const row = toOrder(rows[0])
       result.push(row)
       created.push(row.id)
@@ -505,14 +572,24 @@ class SupplierOrderModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<SupplierOrderRow & { items: SupplierOrderItemRow[] }> {
     const sql = sharedContext.manager as unknown as Sql
-    const order = await loadOrder(sql, id(supplier_order_id, "id"), id(store_id, "store_id"), false)
+    const order = await loadOrder(
+      sql,
+      id(supplier_order_id, "id"),
+      id(store_id, "store_id"),
+      false
+    )
     const items = await loadItems(sql, order.id)
     return { ...order, items }
   }
 
   @InjectManager()
   async listScoped(
-    filter: { store_id: string; order_id?: string; status?: SupplierOrderStatus; supplier_id?: string },
+    filter: {
+      store_id: string
+      order_id?: string
+      status?: SupplierOrderStatus
+      supplier_id?: string
+    },
     page: { limit?: number; offset?: number } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ supplier_orders: SupplierOrderRow[]; count: number }> {
@@ -536,7 +613,10 @@ class SupplierOrderModuleService extends MedusaService({
     const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
     const sql = sharedContext.manager as unknown as Sql
     const cond = where.join(" and ")
-    const [{ count }] = await sql.execute(`select count(*)::int as count from "supplier_order" where ${cond}`, params)
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "supplier_order" where ${cond}`,
+      params
+    )
     const rows = await sql.execute(
       `select * from "supplier_order" where ${cond} order by "created_at" desc, "id" desc limit ? offset ?`,
       [...params, limit, offset]
@@ -551,7 +631,11 @@ class SupplierOrderModuleService extends MedusaService({
    * supplier order in this store.
    */
   @InjectManager()
-  async getTrace(order_id: string, store_id: string, @MedusaContext() sharedContext: Context = {}) {
+  async getTrace(
+    order_id: string,
+    store_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ) {
     const sql = sharedContext.manager as unknown as Sql
     const orders = (
       await sql.execute(
@@ -561,19 +645,48 @@ class SupplierOrderModuleService extends MedusaService({
     ).map(toOrder)
     if (orders.length === 0) throw notFound()
     const ids = orders.map((o) => o.id)
-    const by = <T extends { supplier_order_id: string }>(rows: T[], soId: string) =>
-      rows.filter((r) => r.supplier_order_id === soId)
-    const items = (await sql.execute(`select * from "supplier_order_item" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "order_line_id"`, ids)).map(toItem)
-    const transitions = await sql.execute(`select * from "supplier_order_transition" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "at", "id"`, ids)
-    const submissions = (await sql.execute(`select * from "supplier_order_submission" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "attempt"`, ids)).map(toSubmission)
-    const authorizations = await sql.execute(`select * from "supplier_order_authorization" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "at", "id"`, ids)
-    const shipments = (await sql.execute(`select * from "shipment" where "supplier_order_id" in (${marks(ids)}) and "store_id" = ? and "deleted_at" is null order by "created_at", "id"`, [...ids, store_id])).map(toShipment)
+    const by = <T extends { supplier_order_id: string }>(
+      rows: T[],
+      soId: string
+    ) => rows.filter((r) => r.supplier_order_id === soId)
+    const items = (
+      await sql.execute(
+        `select * from "supplier_order_item" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "order_line_id"`,
+        ids
+      )
+    ).map(toItem)
+    const transitions = await sql.execute(
+      `select * from "supplier_order_transition" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "at", "id"`,
+      ids
+    )
+    const submissions = (
+      await sql.execute(
+        `select * from "supplier_order_submission" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "attempt"`,
+        ids
+      )
+    ).map(toSubmission)
+    const authorizations = await sql.execute(
+      `select * from "supplier_order_authorization" where "supplier_order_id" in (${marks(ids)}) and "deleted_at" is null order by "at", "id"`,
+      ids
+    )
+    const shipments = (
+      await sql.execute(
+        `select * from "shipment" where "supplier_order_id" in (${marks(ids)}) and "store_id" = ? and "deleted_at" is null order by "created_at", "id"`,
+        [...ids, store_id]
+      )
+    ).map(toShipment)
     const shipmentIds = shipments.map((s) => s.id)
     const shipmentItems = shipmentIds.length
-      ? await sql.execute(`select * from "shipment_item" where "shipment_id" in (${marks(shipmentIds)}) and "deleted_at" is null`, shipmentIds)
+      ? await sql.execute(
+          `select * from "shipment_item" where "shipment_id" in (${marks(shipmentIds)}) and "deleted_at" is null`,
+          shipmentIds
+        )
       : []
     const statusEvents = shipmentIds.length
-      ? await sql.execute(`select * from "shipment_status_event" where "shipment_id" in (${marks(shipmentIds)}) and "deleted_at" is null order by "observed_at", "id"`, shipmentIds)
+      ? await sql.execute(
+          `select * from "shipment_status_event" where "shipment_id" in (${marks(shipmentIds)}) and "deleted_at" is null order by "observed_at", "id"`,
+          shipmentIds
+        )
       : []
     return {
       order_id,
@@ -606,7 +719,11 @@ class SupplierOrderModuleService extends MedusaService({
           ...s,
           items: shipmentItems
             .filter((i: any) => i.shipment_id === s.id)
-            .map((i: any) => ({ id: i.id, supplier_order_item_id: i.supplier_order_item_id, quantity: Number(i.quantity) })),
+            .map((i: any) => ({
+              id: i.id,
+              supplier_order_item_id: i.supplier_order_item_id,
+              quantity: Number(i.quantity),
+            })),
           status_events: statusEvents
             .filter((e: any) => e.shipment_id === s.id)
             .map((e: any) => ({
@@ -636,12 +753,27 @@ class SupplierOrderModuleService extends MedusaService({
    */
   @InjectManager()
   async claimSubmission(
-    input: { supplier_order_id: string; store_id: string; worker_id: string; actor: Actor; lease_ms?: number },
+    input: {
+      supplier_order_id: string
+      store_id: string
+      worker_id: string
+      actor: Actor
+      lease_ms?: number
+    },
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ submission: SubmissionRow; request: SupplierOrderRequest; order: SupplierOrderRow }>> {
+  ): Promise<
+    WithEvents<{
+      submission: SubmissionRow
+      request: SupplierOrderRequest
+      order: SupplierOrderRow
+    }>
+  > {
     const r = await this.claimSubmission_(input, sharedContext)
     if ("error" in r) {
-      throw Object.assign(r.error, { events: r.events, exceptions: r.exceptions })
+      throw Object.assign(r.error, {
+        events: r.events,
+        exceptions: r.exceptions,
+      })
     }
     return r
   }
@@ -651,14 +783,21 @@ class SupplierOrderModuleService extends MedusaService({
     input: Parameters<SupplierOrderModuleService["claimSubmission"]>[0],
     @MedusaContext() sharedContext: Context = {}
   ): Promise<
-    | WithEvents<{ submission: SubmissionRow; request: SupplierOrderRequest; order: SupplierOrderRow }>
+    | WithEvents<{
+        submission: SubmissionRow
+        request: SupplierOrderRequest
+        order: SupplierOrderRow
+      }>
     | { error: Err; events: AcEvent[]; exceptions: ExceptionRequest[] }
   > {
     const soId = id(input?.supplier_order_id, "supplier_order_id")
     const store_id = id(input.store_id, "store_id")
     const worker = id(input.worker_id, "worker_id")
     const actor = actorOf(input.actor)
-    const lease_ms = Math.min(Math.max(Math.trunc(input.lease_ms ?? DEFAULT_CLAIM_LEASE_MS), 1_000), 3_600_000)
+    const lease_ms = Math.min(
+      Math.max(Math.trunc(input.lease_ms ?? DEFAULT_CLAIM_LEASE_MS), 1_000),
+      3_600_000
+    )
     const sql = sharedContext.transactionManager as unknown as Sql
     let order = await loadOrder(sql, soId, store_id, true)
     const events: AcEvent[] = []
@@ -667,30 +806,91 @@ class SupplierOrderModuleService extends MedusaService({
     const swept = await sweepOrder(sql, order)
     if (swept) {
       events.push(...swept.events)
-      return { error: new Err("submission_uncertain", 409, "a previous attempt expired; reconcile first"), events, exceptions }
+      return {
+        error: new Err(
+          "submission_uncertain",
+          409,
+          "a previous attempt expired; reconcile first"
+        ),
+        events,
+        exceptions,
+      }
     }
     const live = await sql.execute(
       `select 1 from "supplier_order_submission" where "supplier_order_id" = ? and "state" in ('claimed', 'sent') and "deleted_at" is null`,
       [soId]
     )
-    if (live[0]) return { error: new Err("claim_conflict", 409, "another attempt is in progress"), events, exceptions }
+    if (live[0])
+      return {
+        error: new Err("claim_conflict", 409, "another attempt is in progress"),
+        events,
+        exceptions,
+      }
     if (order.status === "blocked_by_policy")
-      return { error: new Err("blocked_by_policy", 409, "governance blocked this supplier order; an admin must reset it"), events, exceptions }
-    if (!["draft", "awaiting_approval", "submission_pending"].includes(order.status))
-      return { error: new Err("invalid_state", 409, `cannot submit a supplier order in status ${order.status}`), events, exceptions }
-    const [due] = await sql.execute(`select (? ::timestamptz > clock_timestamp()) as wait`, [order.next_attempt_at])
+      return {
+        error: new Err(
+          "blocked_by_policy",
+          409,
+          "governance blocked this supplier order; an admin must reset it"
+        ),
+        events,
+        exceptions,
+      }
+    if (
+      !["draft", "awaiting_approval", "submission_pending"].includes(
+        order.status
+      )
+    )
+      return {
+        error: new Err(
+          "invalid_state",
+          409,
+          `cannot submit a supplier order in status ${order.status}`
+        ),
+        events,
+        exceptions,
+      }
+    const [due] = await sql.execute(
+      `select (? ::timestamptz > clock_timestamp()) as wait`,
+      [order.next_attempt_at]
+    )
     if (order.next_attempt_at && due?.wait)
-      return { error: new Err("retry_backoff", 409, "the next attempt is not due yet"), events, exceptions }
+      return {
+        error: new Err("retry_backoff", 409, "the next attempt is not due yet"),
+        events,
+        exceptions,
+      }
     const [{ sent }] = await sql.execute(
       `select count(*)::int as sent from "supplier_order_submission" where "supplier_order_id" = ? and "sent_at" is not null and "deleted_at" is null`,
       [soId]
     )
     if (Number(sent) >= MAX_SEND_ATTEMPTS) {
       if (order.status === "submission_pending") {
-        await transition(sql, order, "manual_intervention", SYSTEM, "retries_exhausted", null)
-        exceptions.push(exceptionFor(order, "supplier_submission_uncertain", "retries_exhausted"))
+        await transition(
+          sql,
+          order,
+          "manual_intervention",
+          SYSTEM,
+          "retries_exhausted",
+          null
+        )
+        exceptions.push(
+          exceptionFor(
+            order,
+            "supplier_submission_uncertain",
+            "retries_exhausted"
+          )
+        )
       }
-      return { error: new Err("retries_exhausted", 409, "the submission attempts are used up"), events, exceptions }
+      return {
+        error: new Err(
+          "retries_exhausted",
+          409,
+          "the submission attempts are used up"
+        ),
+        events,
+        exceptions,
+      }
     }
     const items = await loadItems(sql, soId)
     const request = buildRequest(order, items)
@@ -699,9 +899,25 @@ class SupplierOrderModuleService extends MedusaService({
       `select 1 from "supplier_order_submission" where "supplier_order_id" = ? and "request_hash" <> ? and "deleted_at" is null limit 1`,
       [soId, hash]
     )
-    if (changed[0]) return { error: new Err("request_changed", 409, "the request differs from an earlier attempt"), events, exceptions }
+    if (changed[0])
+      return {
+        error: new Err(
+          "request_changed",
+          409,
+          "the request differs from an earlier attempt"
+        ),
+        events,
+        exceptions,
+      }
     if (order.status !== "submission_pending") {
-      order = await transition(sql, order, "submission_pending", actor, "submission_requested", null)
+      order = await transition(
+        sql,
+        order,
+        "submission_pending",
+        actor,
+        "submission_requested",
+        null
+      )
     }
     const [{ next }] = await sql.execute(
       `select coalesce(max("attempt"), 0) + 1 as next from "supplier_order_submission" where "supplier_order_id" = ?`,
@@ -730,11 +946,30 @@ class SupplierOrderModuleService extends MedusaService({
       )
     } catch (e) {
       if ((e as { code?: string })?.code === "23505")
-        return { error: new Err("claim_conflict", 409, "another attempt is in progress"), events, exceptions }
+        return {
+          error: new Err(
+            "claim_conflict",
+            409,
+            "another attempt is in progress"
+          ),
+          events,
+          exceptions,
+        }
       throw e
     }
-    if (!rows[0]) return { error: new Err("claim_conflict", 409, "another attempt is in progress"), events, exceptions }
-    return { submission: toSubmission(rows[0]), request, order, events, exceptions }
+    if (!rows[0])
+      return {
+        error: new Err("claim_conflict", 409, "another attempt is in progress"),
+        events,
+        exceptions,
+      }
+    return {
+      submission: toSubmission(rows[0]),
+      request,
+      order,
+      events,
+      exceptions,
+    }
   }
 
   /**
@@ -746,7 +981,11 @@ class SupplierOrderModuleService extends MedusaService({
    */
   @InjectManager()
   async recordGovernanceRefusal(
-    input: { submission_id: string; store_id: string; authorization: Authorization },
+    input: {
+      submission_id: string
+      store_id: string
+      authorization: Authorization
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<WithEvents<{ order: SupplierOrderRow }>> {
     return this.recordGovernanceRefusal_(input, sharedContext)
@@ -759,12 +998,21 @@ class SupplierOrderModuleService extends MedusaService({
   ): Promise<WithEvents<{ order: SupplierOrderRow }>> {
     const auth = input?.authorization
     if (!auth || auth.decision === "allow")
-      throw new Err("invalid_request", 400, "only a deny or require_approval answer is recorded here")
+      throw new Err(
+        "invalid_request",
+        400,
+        "only a deny or require_approval answer is recorded here"
+      )
     const sql = sharedContext.transactionManager as unknown as Sql
-    const { order, submission } = await loadSubmission(sql, input.submission_id, input.store_id)
+    const { order, submission } = await loadSubmission(
+      sql,
+      input.submission_id,
+      input.store_id
+    )
     if (submission.state !== "claimed")
       throw new Err("invalid_state", 409, "the attempt is not claimed")
-    const code = auth.decision === "deny" ? "governance_denied" : "approval_required"
+    const code =
+      auth.decision === "deny" ? "governance_denied" : "approval_required"
     await sql.execute(
       `update "supplier_order_submission" set "state" = 'not_sent', "outcome_code" = ?, "finished_at" = clock_timestamp(), "updated_at" = now() where "id" = ?`,
       [code, submission.id]
@@ -781,7 +1029,10 @@ class SupplierOrderModuleService extends MedusaService({
     return {
       order: next,
       events: [],
-      exceptions: auth.decision === "deny" ? [exceptionFor(order, "governance_denied", "governance_denied")] : [],
+      exceptions:
+        auth.decision === "deny"
+          ? [exceptionFor(order, "governance_denied", "governance_denied")]
+          : [],
     }
   }
 
@@ -792,7 +1043,12 @@ class SupplierOrderModuleService extends MedusaService({
    */
   @InjectManager()
   async markSent(
-    input: { submission_id: string; store_id: string; authorization: Authorization; send_lease_ms: number },
+    input: {
+      submission_id: string
+      store_id: string
+      authorization: Authorization
+      send_lease_ms: number
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<WithEvents<{ submission: SubmissionRow }>> {
     return this.markSent_(input, sharedContext)
@@ -804,17 +1060,34 @@ class SupplierOrderModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<WithEvents<{ submission: SubmissionRow }>> {
     if (input?.authorization?.decision !== "allow")
-      throw new Err("governance_denied", 403, "sending needs an allow decision from governance")
-    const lease = Math.min(Math.max(Math.trunc(input.send_lease_ms), 1_000), 3_600_000)
+      throw new Err(
+        "governance_denied",
+        403,
+        "sending needs an allow decision from governance"
+      )
+    const lease = Math.min(
+      Math.max(Math.trunc(input.send_lease_ms), 1_000),
+      3_600_000
+    )
     const sql = sharedContext.transactionManager as unknown as Sql
-    const { order, submission } = await loadSubmission(sql, input.submission_id, input.store_id)
-    if (order.status !== "submission_pending") throw new Err("claim_lost", 409, "the supplier order is no longer pending")
+    const { order, submission } = await loadSubmission(
+      sql,
+      input.submission_id,
+      input.store_id
+    )
+    if (order.status !== "submission_pending")
+      throw new Err(
+        "claim_lost",
+        409,
+        "the supplier order is no longer pending"
+      )
     const rows = await sql.execute(
       `update "supplier_order_submission" set "state" = 'sent', "sent_at" = clock_timestamp(), "lease_until" = clock_timestamp() + (? * interval '1 millisecond'), "updated_at" = now()
        where "id" = ? and "state" = 'claimed' and "lease_until" > clock_timestamp() returning *`,
       [lease, submission.id]
     )
-    if (!rows[0]) throw new Err("claim_lost", 409, "the claim expired or was taken over")
+    if (!rows[0])
+      throw new Err("claim_lost", 409, "the claim expired or was taken over")
     await insertAuthorization(sql, order.id, submission, input.authorization)
     const sent = toSubmission(rows[0])
     return {
@@ -839,7 +1112,11 @@ class SupplierOrderModuleService extends MedusaService({
    */
   @InjectManager()
   async recordSubmissionOutcome(
-    input: { submission_id: string; store_id: string; outcome: SubmissionOutcome },
+    input: {
+      submission_id: string
+      store_id: string
+      outcome: SubmissionOutcome
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<WithEvents<{ order: SupplierOrderRow; applied: boolean }>> {
     return this.recordSubmissionOutcome_(input, sharedContext)
@@ -851,20 +1128,38 @@ class SupplierOrderModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<WithEvents<{ order: SupplierOrderRow; applied: boolean }>> {
     const sql = sharedContext.transactionManager as unknown as Sql
-    const { order, submission } = await loadSubmission(sql, input?.submission_id, input?.store_id)
+    const { order, submission } = await loadSubmission(
+      sql,
+      input?.submission_id,
+      input?.store_id
+    )
     let outcome = input.outcome
-    if (!outcome || !["accepted", "rejected", "not_sent", "uncertain"].includes(outcome.kind))
+    if (
+      !outcome ||
+      !["accepted", "rejected", "not_sent", "uncertain"].includes(outcome.kind)
+    )
       throw new Err("invalid_request", 400, "outcome is invalid")
-    if (outcome.kind === "accepted" && outcome.ack.currency !== order.currency) {
+    if (
+      outcome.kind === "accepted" &&
+      outcome.ack.currency !== order.currency
+    ) {
       outcome = { kind: "uncertain", code: "ack_currency_mismatch" }
     }
     const lateAck =
-      submission.state === "uncertain" && outcome.kind === "accepted" && order.status === "submission_uncertain"
+      submission.state === "uncertain" &&
+      outcome.kind === "accepted" &&
+      order.status === "submission_uncertain"
     if (submission.state !== "sent" && !lateAck) {
       return { order, applied: false, events: [], exceptions: [] }
     }
-    const code = outcome.kind === "accepted" ? "accepted" : outcome.code.slice(0, 64)
-    const state = { accepted: "accepted", rejected: "rejected", not_sent: "not_sent", uncertain: "uncertain" }[outcome.kind]
+    const code =
+      outcome.kind === "accepted" ? "accepted" : outcome.code.slice(0, 64)
+    const state = {
+      accepted: "accepted",
+      rejected: "rejected",
+      not_sent: "not_sent",
+      uncertain: "uncertain",
+    }[outcome.kind]
     if (!lateAck) {
       await sql.execute(
         `update "supplier_order_submission" set "state" = ?, "outcome_code" = ?, "finished_at" = clock_timestamp(), "updated_at" = now() where "id" = ?`,
@@ -877,13 +1172,21 @@ class SupplierOrderModuleService extends MedusaService({
     switch (outcome.kind) {
       case "accepted": {
         const ack = outcome.ack
-        if (!REF.test(ack.external_order_ref)) throw new Err("invalid_request", 400, "external_order_ref is invalid")
+        if (!REF.test(ack.external_order_ref))
+          throw new Err("invalid_request", 400, "external_order_ref is invalid")
         minor(ack.confirmed_cost_minor, "confirmed_cost_minor")
         await sql.execute(
           `update "supplier_order" set "external_order_ref" = ?, "confirmed_cost_minor" = ?, "next_attempt_at" = null, "updated_at" = now() where "id" = ?`,
           [ack.external_order_ref, ack.confirmed_cost_minor, order.id]
         )
-        next = await transition(sql, { ...order }, "accepted", SYSTEM, lateAck ? "late_supplier_ack" : "supplier_ack", ack.external_order_ref)
+        next = await transition(
+          sql,
+          { ...order },
+          "accepted",
+          SYSTEM,
+          lateAck ? "late_supplier_ack" : "supplier_ack",
+          ack.external_order_ref
+        )
         events.push(
           event("ac.supplier_order.accepted", next, order.idempotency_key, {
             external_order_ref: ack.external_order_ref,
@@ -896,7 +1199,11 @@ class SupplierOrderModuleService extends MedusaService({
       }
       case "rejected":
         next = await transition(sql, order, "rejected", SYSTEM, code, null)
-        events.push(event("ac.supplier_order.rejected", next, order.idempotency_key, { reason_code: code }))
+        events.push(
+          event("ac.supplier_order.rejected", next, order.idempotency_key, {
+            reason_code: code,
+          })
+        )
         exceptions.push(exceptionFor(order, "supplier_rejected", code))
         break
       case "not_sent": {
@@ -909,17 +1216,46 @@ class SupplierOrderModuleService extends MedusaService({
             `update "supplier_order" set "next_attempt_at" = clock_timestamp() + (? * interval '1 second'), "updated_at" = now() where "id" = ?`,
             [RETRY_BACKOFF_BASE_S * 2 ** (submission.attempt - 1), order.id]
           )
-          next = await transition(sql, order, "submission_pending", SYSTEM, "not_sent_retry", code)
+          next = await transition(
+            sql,
+            order,
+            "submission_pending",
+            SYSTEM,
+            "not_sent_retry",
+            code
+          )
         } else {
-          const reason = outcome.retryable ? "retries_exhausted" : "not_sent_not_retryable"
-          next = await transition(sql, order, "manual_intervention", SYSTEM, reason, code)
-          exceptions.push(exceptionFor(order, "supplier_submission_uncertain", reason))
+          const reason = outcome.retryable
+            ? "retries_exhausted"
+            : "not_sent_not_retryable"
+          next = await transition(
+            sql,
+            order,
+            "manual_intervention",
+            SYSTEM,
+            reason,
+            code
+          )
+          exceptions.push(
+            exceptionFor(order, "supplier_submission_uncertain", reason)
+          )
         }
         break
       }
       case "uncertain":
-        next = await transition(sql, order, "submission_uncertain", SYSTEM, code, null)
-        events.push(event("ac.supplier_order.uncertain", next, order.idempotency_key, { reason_code: code }))
+        next = await transition(
+          sql,
+          order,
+          "submission_uncertain",
+          SYSTEM,
+          code,
+          null
+        )
+        events.push(
+          event("ac.supplier_order.uncertain", next, order.idempotency_key, {
+            reason_code: code,
+          })
+        )
         break
     }
     return { order: next, applied: true, events, exceptions }
@@ -975,7 +1311,12 @@ class SupplierOrderModuleService extends MedusaService({
    */
   @InjectManager()
   async recordReconciliation(
-    input: { supplier_order_id: string; store_id: string; result: ReconciliationResult; actor: Actor },
+    input: {
+      supplier_order_id: string
+      store_id: string
+      result: ReconciliationResult
+      actor: Actor
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<WithEvents<{ order: SupplierOrderRow }>> {
     return this.recordReconciliation_(input, sharedContext)
@@ -988,21 +1329,45 @@ class SupplierOrderModuleService extends MedusaService({
   ): Promise<WithEvents<{ order: SupplierOrderRow }>> {
     const actor = actorOf(input?.actor)
     const sql = sharedContext.transactionManager as unknown as Sql
-    const order = await loadOrder(sql, id(input.supplier_order_id, "supplier_order_id"), id(input.store_id, "store_id"), true)
+    const order = await loadOrder(
+      sql,
+      id(input.supplier_order_id, "supplier_order_id"),
+      id(input.store_id, "store_id"),
+      true
+    )
     if (order.status !== "submission_uncertain")
-      throw new Err("invalid_state", 409, "only an uncertain supplier order is reconciled")
+      throw new Err(
+        "invalid_state",
+        409,
+        "only an uncertain supplier order is reconciled"
+      )
     const r = input.result
     const events: AcEvent[] = []
     const exceptions: ExceptionRequest[] = []
     let next: SupplierOrderRow
-    if (r?.kind === "found" && ["accepted", "processing", "shipped"].includes(r.snapshot.status) && r.snapshot.currency === order.currency) {
-      if (!REF.test(r.snapshot.external_order_ref)) throw new Err("invalid_request", 400, "external_order_ref is invalid")
-      const cost = r.snapshot.confirmed_cost_minor === null ? null : minor(r.snapshot.confirmed_cost_minor, "confirmed_cost_minor")
+    if (
+      r?.kind === "found" &&
+      ["accepted", "processing", "shipped"].includes(r.snapshot.status) &&
+      r.snapshot.currency === order.currency
+    ) {
+      if (!REF.test(r.snapshot.external_order_ref))
+        throw new Err("invalid_request", 400, "external_order_ref is invalid")
+      const cost =
+        r.snapshot.confirmed_cost_minor === null
+          ? null
+          : minor(r.snapshot.confirmed_cost_minor, "confirmed_cost_minor")
       await sql.execute(
         `update "supplier_order" set "external_order_ref" = ?, "confirmed_cost_minor" = ?, "updated_at" = now() where "id" = ?`,
         [r.snapshot.external_order_ref, cost, order.id]
       )
-      next = await transition(sql, order, "accepted", actor, "reconciled_found", r.snapshot.external_order_ref)
+      next = await transition(
+        sql,
+        order,
+        "accepted",
+        actor,
+        "reconciled_found",
+        r.snapshot.external_order_ref
+      )
       events.push(
         event("ac.supplier_order.accepted", next, order.idempotency_key, {
           external_order_ref: r.snapshot.external_order_ref,
@@ -1013,16 +1378,56 @@ class SupplierOrderModuleService extends MedusaService({
         })
       )
     } else if (r?.kind === "found" && r.snapshot.status === "rejected") {
-      next = await transition(sql, order, "rejected", actor, "reconciled_rejected", r.snapshot.external_order_ref)
-      events.push(event("ac.supplier_order.rejected", next, order.idempotency_key, { reason_code: "reconciled_rejected" }))
-      exceptions.push(exceptionFor(order, "supplier_rejected", "reconciled_rejected"))
+      next = await transition(
+        sql,
+        order,
+        "rejected",
+        actor,
+        "reconciled_rejected",
+        r.snapshot.external_order_ref
+      )
+      events.push(
+        event("ac.supplier_order.rejected", next, order.idempotency_key, {
+          reason_code: "reconciled_rejected",
+        })
+      )
+      exceptions.push(
+        exceptionFor(order, "supplier_rejected", "reconciled_rejected")
+      )
     } else if (r?.kind === "absent") {
-      next = await transition(sql, order, "rejected", actor, "not_received", null)
-      events.push(event("ac.supplier_order.rejected", next, order.idempotency_key, { reason_code: "not_received" }))
+      next = await transition(
+        sql,
+        order,
+        "rejected",
+        actor,
+        "not_received",
+        null
+      )
+      events.push(
+        event("ac.supplier_order.rejected", next, order.idempotency_key, {
+          reason_code: "not_received",
+        })
+      )
     } else {
-      const code = r?.kind === "unknown" ? r.code.slice(0, 64) : "reconciliation_inconclusive"
-      next = await transition(sql, order, "manual_intervention", actor, "reconciliation_impossible", code)
-      exceptions.push(exceptionFor(order, "supplier_submission_uncertain", "reconciliation_impossible"))
+      const code =
+        r?.kind === "unknown"
+          ? r.code.slice(0, 64)
+          : "reconciliation_inconclusive"
+      next = await transition(
+        sql,
+        order,
+        "manual_intervention",
+        actor,
+        "reconciliation_impossible",
+        code
+      )
+      exceptions.push(
+        exceptionFor(
+          order,
+          "supplier_submission_uncertain",
+          "reconciliation_impossible"
+        )
+      )
     }
     return { order: next, events, exceptions }
   }
@@ -1043,22 +1448,37 @@ class SupplierOrderModuleService extends MedusaService({
   ): Promise<SupplierOrderRow> {
     const actor = actorOf(input?.actor)
     const sql = sharedContext.transactionManager as unknown as Sql
-    const order = await loadOrder(sql, id(input.supplier_order_id, "supplier_order_id"), id(input.store_id, "store_id"), true)
-    if (order.status !== "blocked_by_policy") throw new Err("invalid_state", 409, "the supplier order is not blocked")
+    const order = await loadOrder(
+      sql,
+      id(input.supplier_order_id, "supplier_order_id"),
+      id(input.store_id, "store_id"),
+      true
+    )
+    if (order.status !== "blocked_by_policy")
+      throw new Err("invalid_state", 409, "the supplier order is not blocked")
     return transition(sql, order, "draft", actor, "admin_reset", null)
   }
 
   /** Records that an exception could not be opened (no port or it failed), so a sweep can retry it. */
   @InjectManager()
   async recordPendingException(
-    input: { supplier_order_id: string; store_id: string; exception: ExceptionRequest; reason: string },
+    input: {
+      supplier_order_id: string
+      store_id: string
+      exception: ExceptionRequest
+      reason: string
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<void> {
     const sql = sharedContext.manager as unknown as Sql
     await sql.execute(
       `update "supplier_order" set "pending_exception" = ?::jsonb, "updated_at" = now() where "id" = ? and "store_id" = ? and "deleted_at" is null`,
       [
-        JSON.stringify({ kind: input.exception.kind, reason_code: input.exception.reason_code, failure: input.reason.slice(0, 64) }),
+        JSON.stringify({
+          kind: input.exception.kind,
+          reason_code: input.exception.reason_code,
+          failure: input.reason.slice(0, 64),
+        }),
         id(input.supplier_order_id, "supplier_order_id"),
         id(input.store_id, "store_id"),
       ]
@@ -1078,7 +1498,13 @@ class SupplierOrderModuleService extends MedusaService({
   async recordShipment(
     input: RecordShipmentInput,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ shipment: ShipmentRow; created: boolean; order: SupplierOrderRow }>> {
+  ): Promise<
+    WithEvents<{
+      shipment: ShipmentRow
+      created: boolean
+      order: SupplierOrderRow
+    }>
+  > {
     return this.recordShipment_(input, sharedContext)
   }
 
@@ -1086,28 +1512,63 @@ class SupplierOrderModuleService extends MedusaService({
   protected async recordShipment_(
     input: RecordShipmentInput,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ shipment: ShipmentRow; created: boolean; order: SupplierOrderRow }>> {
+  ): Promise<
+    WithEvents<{
+      shipment: ShipmentRow
+      created: boolean
+      order: SupplierOrderRow
+    }>
+  > {
     const sql = sharedContext.transactionManager as unknown as Sql
-    const order = await loadOrder(sql, id(input?.supplier_order_id, "supplier_order_id"), id(input.store_id, "store_id"), true)
+    const order = await loadOrder(
+      sql,
+      id(input?.supplier_order_id, "supplier_order_id"),
+      id(input.store_id, "store_id"),
+      true
+    )
     const source = checkSource(input.source)
     const observed = isoDate(input.observed_at, "observed_at")
     const status = input.status ?? "pending"
-    if (!SHIPMENT.states.includes(status)) throw new Err("invalid_request", 400, "status is invalid")
-    if (["draft", "awaiting_approval", "blocked_by_policy", "submission_pending", "submission_uncertain", "rejected"].includes(order.status))
-      throw new Err("invalid_state", 409, `no shipment can exist for a supplier order in status ${order.status}`)
+    if (!SHIPMENT.states.includes(status))
+      throw new Err("invalid_request", 400, "status is invalid")
+    if (
+      [
+        "draft",
+        "awaiting_approval",
+        "blocked_by_policy",
+        "submission_pending",
+        "submission_uncertain",
+        "rejected",
+      ].includes(order.status)
+    )
+      throw new Err(
+        "invalid_state",
+        409,
+        `no shipment can exist for a supplier order in status ${order.status}`
+      )
     const extRef = input.external_shipment_ref ?? null
-    if (extRef !== null && !REF.test(extRef)) throw new Err("invalid_request", 400, "external_shipment_ref is invalid")
+    if (extRef !== null && !REF.test(extRef))
+      throw new Err("invalid_request", 400, "external_shipment_ref is invalid")
     if (extRef !== null) {
       const [dupe] = await sql.execute(
         `select * from "shipment" where "supplier_order_id" = ? and "external_shipment_ref" = ? and "deleted_at" is null`,
         [order.id, extRef]
       )
-      if (dupe) return { shipment: toShipment(dupe), created: false, order, events: [], exceptions: [] }
+      if (dupe)
+        return {
+          shipment: toShipment(dupe),
+          created: false,
+          order,
+          events: [],
+          exceptions: [],
+        }
     }
     const carrier = input.carrier_code ?? null
-    if (carrier !== null && !CODE.test(carrier)) throw new Err("invalid_request", 400, "carrier_code is invalid")
+    if (carrier !== null && !CODE.test(carrier))
+      throw new Err("invalid_request", 400, "carrier_code is invalid")
     const tracking = input.tracking_number ?? null
-    if (tracking !== null && !TRACKING_NUMBER.test(tracking)) throw new Err("invalid_request", 400, "tracking_number is invalid")
+    if (tracking !== null && !TRACKING_NUMBER.test(tracking))
+      throw new Err("invalid_request", 400, "tracking_number is invalid")
     let tracking_url: string | null = null
     let rejected: string | null = null
     if (input.tracking_url) {
@@ -1115,30 +1576,57 @@ class SupplierOrderModuleService extends MedusaService({
       if (check.ok) tracking_url = check.url
       else rejected = check.reason
     }
-    const estimate = input.estimated_delivery ? isoDate(input.estimated_delivery, "estimated_delivery") : null
-    const estimateSource = estimate ? (input.estimated_delivery_source ?? source) : null
-    if (estimateSource !== null && !CODE.test(estimateSource)) throw new Err("invalid_request", 400, "estimated_delivery_source is invalid")
+    const estimate = input.estimated_delivery
+      ? isoDate(input.estimated_delivery, "estimated_delivery")
+      : null
+    const estimateSource = estimate
+      ? (input.estimated_delivery_source ?? source)
+      : null
+    if (estimateSource !== null && !CODE.test(estimateSource))
+      throw new Err(
+        "invalid_request",
+        400,
+        "estimated_delivery_source is invalid"
+      )
     const rawCode = input.raw_code ?? null
-    if (rawCode !== null && !CODE.test(rawCode)) throw new Err("invalid_request", 400, "raw_code is invalid")
+    if (rawCode !== null && !CODE.test(rawCode))
+      throw new Err("invalid_request", 400, "raw_code is invalid")
 
     const items = await loadItems(sql, order.id)
     if (!Array.isArray(input.items) || input.items.length === 0)
-      throw new Err("invalid_request", 400, "a shipment needs at least one item")
+      throw new Err(
+        "invalid_request",
+        400,
+        "a shipment needs at least one item"
+      )
     const shippedRows = await sql.execute(
       `select si."supplier_order_item_id", sum(si."quantity")::int as qty from "shipment_item" si
        join "shipment" s on s."id" = si."shipment_id" and s."deleted_at" is null
        where s."supplier_order_id" = ? and si."deleted_at" is null group by si."supplier_order_item_id"`,
       [order.id]
     )
-    const shipped = new Map<string, number>(shippedRows.map((r: any) => [r.supplier_order_item_id, Number(r.qty)]))
+    const shipped = new Map<string, number>(
+      shippedRows.map((r: any) => [r.supplier_order_item_id, Number(r.qty)])
+    )
     const seen = new Set<string>()
     for (const it of input.items) {
       const item = items.find((i) => i.id === it?.supplier_order_item_id)
-      if (!item || seen.has(item.id)) throw new Err("invalid_request", 400, "shipment item is unknown or repeated")
+      if (!item || seen.has(item.id))
+        throw new Err(
+          "invalid_request",
+          400,
+          "shipment item is unknown or repeated"
+        )
       seen.add(item.id)
-      if (!Number.isSafeInteger(it.quantity) || it.quantity < 1) throw new Err("invalid_request", 400, "shipment quantity is invalid")
+      if (!Number.isSafeInteger(it.quantity) || it.quantity < 1)
+        throw new Err("invalid_request", 400, "shipment quantity is invalid")
       const after = (shipped.get(item.id) ?? 0) + it.quantity
-      if (after > item.quantity) throw new Err("quantity_exceeded", 409, "more units shipped than ordered")
+      if (after > item.quantity)
+        throw new Err(
+          "quantity_exceeded",
+          409,
+          "more units shipped than ordered"
+        )
       shipped.set(item.id, after)
     }
     const shId = generateEntityId(undefined, "shpm")
@@ -1166,12 +1654,24 @@ class SupplierOrderModuleService extends MedusaService({
     for (const it of input.items) {
       await sql.execute(
         `insert into "shipment_item" ("id", "shipment_id", "supplier_order_item_id", "quantity") values (?, ?, ?, ?)`,
-        [generateEntityId(undefined, "shpit"), shId, it.supplier_order_item_id, it.quantity]
+        [
+          generateEntityId(undefined, "shpit"),
+          shId,
+          it.supplier_order_item_id,
+          it.quantity,
+        ]
       )
     }
     await sql.execute(
       `insert into "shipment_status_event" ("id", "shipment_id", "status", "source", "observed_at", "raw_code", "applied") values (?, ?, ?, ?, ?, ?, true)`,
-      [generateEntityId(undefined, "shpev"), shId, status, source, observed, rawCode]
+      [
+        generateEntityId(undefined, "shpev"),
+        shId,
+        status,
+        source,
+        observed,
+        rawCode,
+      ]
     )
     const full = items.every((i) => (shipped.get(i.id) ?? 0) >= i.quantity)
     let next = order
@@ -1180,26 +1680,51 @@ class SupplierOrderModuleService extends MedusaService({
     if (full && SUPPLIER_ORDER.canTransition(next.status, "shipped")) {
       next = await transition(sql, next, "shipped", actor, reason, shId)
     } else if (!full) {
-      if (next.status === "accepted") next = await transition(sql, next, "processing", actor, reason, shId)
-      if (SUPPLIER_ORDER.canTransition(next.status, "partially_shipped") && next.status !== "partially_shipped")
-        next = await transition(sql, next, "partially_shipped", actor, reason, shId)
+      if (next.status === "accepted")
+        next = await transition(sql, next, "processing", actor, reason, shId)
+      if (
+        SUPPLIER_ORDER.canTransition(next.status, "partially_shipped") &&
+        next.status !== "partially_shipped"
+      )
+        next = await transition(
+          sql,
+          next,
+          "partially_shipped",
+          actor,
+          reason,
+          shId
+        )
     }
     const shipment = toShipment(row)
     const events = [
-      event("ac.shipment.updated", next, `${shId}:${status}:${observed.toISOString()}`, {
-        shipment_id: shId,
-        status,
-        source,
-        connector_kind: shipment.connector_kind,
-        tracking_url_rejected: rejected,
-        complete: full,
-      }, { shipment_id: shId }),
+      event(
+        "ac.shipment.updated",
+        next,
+        `${shId}:${status}:${observed.toISOString()}`,
+        {
+          shipment_id: shId,
+          status,
+          source,
+          connector_kind: shipment.connector_kind,
+          tracking_url_rejected: rejected,
+          complete: full,
+        },
+        { shipment_id: shId }
+      ),
     ]
     const exceptions: ExceptionRequest[] = []
     if (status === "delivered") {
       const d = await afterDelivered(sql, next, actor)
       next = d.order
-      events.push(event("ac.shipment.delivered", next, `${shId}:delivered`, { shipment_id: shId }, { shipment_id: shId }))
+      events.push(
+        event(
+          "ac.shipment.delivered",
+          next,
+          `${shId}:delivered`,
+          { shipment_id: shId },
+          { shipment_id: shId }
+        )
+      )
     } else if (status === "lost" || status === "returned_to_sender") {
       const d = await afterLost(sql, next, status, shId)
       next = d.order
@@ -1219,7 +1744,9 @@ class SupplierOrderModuleService extends MedusaService({
   async recordShipmentStatus(
     input: RecordShipmentStatusInput,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ shipment: ShipmentRow; applied: boolean; duplicate: boolean }>> {
+  ): Promise<
+    WithEvents<{ shipment: ShipmentRow; applied: boolean; duplicate: boolean }>
+  > {
     return this.recordShipmentStatus_(input, sharedContext)
   }
 
@@ -1227,59 +1754,128 @@ class SupplierOrderModuleService extends MedusaService({
   protected async recordShipmentStatus_(
     input: RecordShipmentStatusInput,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ shipment: ShipmentRow; applied: boolean; duplicate: boolean }>> {
+  ): Promise<
+    WithEvents<{ shipment: ShipmentRow; applied: boolean; duplicate: boolean }>
+  > {
     const store_id = id(input?.store_id, "store_id")
     const source = checkSource(input.source)
     const observed = isoDate(input.observed_at, "observed_at")
-    if (!SHIPMENT.states.includes(input.status)) throw new Err("invalid_request", 400, "status is invalid")
+    if (!SHIPMENT.states.includes(input.status))
+      throw new Err("invalid_request", 400, "status is invalid")
     const rawCode = input.raw_code ?? null
-    if (rawCode !== null && !CODE.test(rawCode)) throw new Err("invalid_request", 400, "raw_code is invalid")
+    if (rawCode !== null && !CODE.test(rawCode))
+      throw new Err("invalid_request", 400, "raw_code is invalid")
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows = input.shipment_id
-      ? await sql.execute(`select * from "shipment" where "id" = ? and "store_id" = ? and "deleted_at" is null for update`, [id(input.shipment_id, "shipment_id"), store_id])
+      ? await sql.execute(
+          `select * from "shipment" where "id" = ? and "store_id" = ? and "deleted_at" is null for update`,
+          [id(input.shipment_id, "shipment_id"), store_id]
+        )
       : await sql.execute(
           `select * from "shipment" where "supplier_order_id" = ? and "external_shipment_ref" = ? and "store_id" = ? and "deleted_at" is null for update`,
-          [id(input.supplier_order_id, "supplier_order_id"), String(input.external_shipment_ref ?? ""), store_id]
+          [
+            id(input.supplier_order_id, "supplier_order_id"),
+            String(input.external_shipment_ref ?? ""),
+            store_id,
+          ]
         )
     if (!rows[0]) throw new Err("not_found", 404, "shipment not found")
     let shipment = toShipment(rows[0])
-    const order = await loadOrder(sql, shipment.supplier_order_id, store_id, true)
+    const order = await loadOrder(
+      sql,
+      shipment.supplier_order_id,
+      store_id,
+      true
+    )
     const [dupe] = await sql.execute(
       `select 1 from "shipment_status_event" where "shipment_id" = ? and "status" = ? and "source" = ? and "observed_at" = ? and "deleted_at" is null`,
       [shipment.id, input.status, source, observed]
     )
-    if (dupe) return { shipment, applied: false, duplicate: true, events: [], exceptions: [] }
+    if (dupe)
+      return {
+        shipment,
+        applied: false,
+        duplicate: true,
+        events: [],
+        exceptions: [],
+      }
     const valid = SHIPMENT.canTransition(shipment.status, input.status)
     if (!valid && source === "admin")
-      throw new Err("invalid_transition", 409, `shipment ${shipment.status} -> ${input.status} is not allowed`)
+      throw new Err(
+        "invalid_transition",
+        409,
+        `shipment ${shipment.status} -> ${input.status} is not allowed`
+      )
     await sql.execute(
       `insert into "shipment_status_event" ("id", "shipment_id", "status", "source", "observed_at", "raw_code", "applied") values (?, ?, ?, ?, ?, ?, ?)`,
-      [generateEntityId(undefined, "shpev"), shipment.id, input.status, source, observed, rawCode, valid]
+      [
+        generateEntityId(undefined, "shpev"),
+        shipment.id,
+        input.status,
+        source,
+        observed,
+        rawCode,
+        valid,
+      ]
     )
-    if (!valid) return { shipment, applied: false, duplicate: false, events: [], exceptions: [] }
-    const estimate = input.estimated_delivery ? isoDate(input.estimated_delivery, "estimated_delivery") : null
+    if (!valid)
+      return {
+        shipment,
+        applied: false,
+        duplicate: false,
+        events: [],
+        exceptions: [],
+      }
+    const estimate = input.estimated_delivery
+      ? isoDate(input.estimated_delivery, "estimated_delivery")
+      : null
     const [updated] = await sql.execute(
       `update "shipment" set "status" = ?, "delivered_at" = case when ? = 'delivered' then ?::timestamptz else "delivered_at" end,
          "estimated_delivery" = coalesce(?::timestamptz, "estimated_delivery"),
          "estimated_delivery_source" = case when ?::timestamptz is null then "estimated_delivery_source" else ? end,
          "updated_at" = now() where "id" = ? returning *`,
-      [input.status, input.status, observed, estimate, estimate, source, shipment.id]
+      [
+        input.status,
+        input.status,
+        observed,
+        estimate,
+        estimate,
+        source,
+        shipment.id,
+      ]
     )
     shipment = toShipment(updated)
     const actor = source === "admin" ? SYSTEM_ADMIN_SOURCE : SYSTEM
     const events: AcEvent[] = [
-      event("ac.shipment.updated", order, `${shipment.id}:${input.status}:${observed.toISOString()}`, {
-        shipment_id: shipment.id,
-        status: input.status,
-        source,
-        connector_kind: shipment.connector_kind,
-      }, { shipment_id: shipment.id }),
+      event(
+        "ac.shipment.updated",
+        order,
+        `${shipment.id}:${input.status}:${observed.toISOString()}`,
+        {
+          shipment_id: shipment.id,
+          status: input.status,
+          source,
+          connector_kind: shipment.connector_kind,
+        },
+        { shipment_id: shipment.id }
+      ),
     ]
     const exceptions: ExceptionRequest[] = []
     if (input.status === "delivered") {
       await afterDelivered(sql, order, actor)
-      events.push(event("ac.shipment.delivered", order, `${shipment.id}:delivered`, { shipment_id: shipment.id }, { shipment_id: shipment.id }))
-    } else if (input.status === "lost" || input.status === "returned_to_sender") {
+      events.push(
+        event(
+          "ac.shipment.delivered",
+          order,
+          `${shipment.id}:delivered`,
+          { shipment_id: shipment.id },
+          { shipment_id: shipment.id }
+        )
+      )
+    } else if (
+      input.status === "lost" ||
+      input.status === "returned_to_sender"
+    ) {
       const d = await afterLost(sql, order, input.status, shipment.id)
       exceptions.push(...d.exceptions)
     }
@@ -1291,7 +1887,10 @@ class SupplierOrderModuleService extends MedusaService({
 
 const SYSTEM: Actor = { type: "system", id: "supplier_order" }
 /** Shipment facts an admin typed in move the order as the system, with the admin source on the event. */
-const SYSTEM_ADMIN_SOURCE: Actor = { type: "system", id: "supplier_order_admin_shipment" }
+const SYSTEM_ADMIN_SOURCE: Actor = {
+  type: "system",
+  id: "supplier_order_admin_shipment",
+}
 
 /** "?, ?, ?" for an IN list (knex does not bind arrays to = any(?)). */
 const marks = (list: readonly unknown[]) => list.map(() => "?").join(", ")
@@ -1302,7 +1901,12 @@ function checkSource(v: unknown): "supplier" | "carrier" | "admin" {
   return v
 }
 
-async function loadOrder(sql: Sql, soId: string, store_id: string, lock: boolean): Promise<SupplierOrderRow> {
+async function loadOrder(
+  sql: Sql,
+  soId: string,
+  store_id: string,
+  lock: boolean
+): Promise<SupplierOrderRow> {
   const rows = await sql.execute(
     `select * from "supplier_order" where "id" = ? and "store_id" = ? and "deleted_at" is null${lock ? " for update" : ""}`,
     [soId, store_id]
@@ -1311,7 +1915,10 @@ async function loadOrder(sql: Sql, soId: string, store_id: string, lock: boolean
   return toOrder(rows[0])
 }
 
-async function loadItems(sql: Sql, soId: string): Promise<SupplierOrderItemRow[]> {
+async function loadItems(
+  sql: Sql,
+  soId: string
+): Promise<SupplierOrderItemRow[]> {
   return (
     await sql.execute(
       `select * from "supplier_order_item" where "supplier_order_id" = ? and "deleted_at" is null order by "order_line_id", "id"`,
@@ -1321,14 +1928,26 @@ async function loadItems(sql: Sql, soId: string): Promise<SupplierOrderItemRow[]
 }
 
 /** Lock order: the supplier order row first, then the submission row. */
-async function loadSubmission(sql: Sql, submission_id: unknown, store_id: unknown) {
+async function loadSubmission(
+  sql: Sql,
+  submission_id: unknown,
+  store_id: unknown
+) {
   const sub = await sql.execute(
     `select "supplier_order_id" from "supplier_order_submission" where "id" = ? and "deleted_at" is null`,
     [id(submission_id, "submission_id")]
   )
   if (!sub[0]) throw new Err("not_found", 404, "submission not found")
-  const order = await loadOrder(sql, sub[0].supplier_order_id, id(store_id, "store_id"), true)
-  const [row] = await sql.execute(`select * from "supplier_order_submission" where "id" = ? for update`, [submission_id])
+  const order = await loadOrder(
+    sql,
+    sub[0].supplier_order_id,
+    id(store_id, "store_id"),
+    true
+  )
+  const [row] = await sql.execute(
+    `select * from "supplier_order_submission" where "id" = ? for update`,
+    [submission_id]
+  )
   return { order, submission: toSubmission(row) }
 }
 
@@ -1344,7 +1963,16 @@ async function insertTransition(
   await sql.execute(
     `insert into "supplier_order_transition" ("id", "supplier_order_id", "from_status", "to_status", "actor_type", "actor_id", "reason_code", "evidence_ref", "at")
      values (?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp())`,
-    [generateEntityId(undefined, "sutr"), soId, from, to, actor.type, actor.id, reason, evidence]
+    [
+      generateEntityId(undefined, "sutr"),
+      soId,
+      from,
+      to,
+      actor.type,
+      actor.id,
+      reason,
+      evidence,
+    ]
   )
 }
 
@@ -1360,7 +1988,11 @@ async function transition(
   try {
     SUPPLIER_ORDER.assertTransition(order.status, to)
   } catch {
-    throw new Err("invalid_transition", 409, `supplier order ${order.status} -> ${to} is not allowed`)
+    throw new Err(
+      "invalid_transition",
+      409,
+      `supplier order ${order.status} -> ${to} is not allowed`
+    )
   }
   if (SUPPLIER_ORDER.requiresAdmin(order.status, to) && actor.type !== "admin")
     throw new Err("forbidden", 403, "this transition needs an admin user")
@@ -1368,12 +2000,26 @@ async function transition(
     `update "supplier_order" set "status" = ?, "updated_at" = now() where "id" = ? and "status" = ? returning *`,
     [to, order.id, order.status]
   )
-  if (!row) throw new Err("conflict", 409, "the supplier order changed concurrently")
-  await insertTransition(sql, order.id, order.status, to, actor, reason, evidence)
+  if (!row)
+    throw new Err("conflict", 409, "the supplier order changed concurrently")
+  await insertTransition(
+    sql,
+    order.id,
+    order.status,
+    to,
+    actor,
+    reason,
+    evidence
+  )
   return toOrder(row)
 }
 
-async function insertAuthorization(sql: Sql, soId: string, submission: SubmissionRow, auth: Authorization) {
+async function insertAuthorization(
+  sql: Sql,
+  soId: string,
+  submission: SubmissionRow,
+  auth: Authorization
+) {
   await sql.execute(
     `insert into "supplier_order_authorization" ("id", "supplier_order_id", "submission_id", "governance_key", "decision", "policy_version", "reasons", "approval_request_id", "at")
      values (?, ?, ?, ?, ?, ?, ?::jsonb, ?, clock_timestamp())`,
@@ -1384,14 +2030,23 @@ async function insertAuthorization(sql: Sql, soId: string, submission: Submissio
       submission.governance_key,
       auth.decision,
       String(auth.policy_version ?? "unknown").slice(0, 128),
-      JSON.stringify(auth.decision === "allow" ? [] : (auth.reasons ?? []).map((r) => String(r).slice(0, 64)).slice(0, 20)),
-      auth.decision === "require_approval" ? String(auth.approval_request_id).slice(0, 128) : null,
+      JSON.stringify(
+        auth.decision === "allow"
+          ? []
+          : (auth.reasons ?? []).map((r) => String(r).slice(0, 64)).slice(0, 20)
+      ),
+      auth.decision === "require_approval"
+        ? String(auth.approval_request_id).slice(0, 128)
+        : null,
     ]
   )
 }
 
 /** The crash rule for one locked order. Returns null when nothing expired. */
-async function sweepOrder(sql: Sql, order: SupplierOrderRow): Promise<{ events: AcEvent[] } | null> {
+async function sweepOrder(
+  sql: Sql,
+  order: SupplierOrderRow
+): Promise<{ events: AcEvent[] } | null> {
   const expired = await sql.execute(
     `update "supplier_order_submission" set "state" = 'uncertain', "outcome_code" = 'lease_expired', "finished_at" = clock_timestamp(), "updated_at" = now()
      where "supplier_order_id" = ? and "state" in ('claimed', 'sent') and "lease_until" <= clock_timestamp() and "deleted_at" is null returning "id"`,
@@ -1399,8 +2054,21 @@ async function sweepOrder(sql: Sql, order: SupplierOrderRow): Promise<{ events: 
   )
   if (!expired[0]) return null
   if (order.status !== "submission_pending") return { events: [] }
-  const next = await transition(sql, order, "submission_uncertain", SYSTEM, "lease_expired", expired[0].id)
-  return { events: [event("ac.supplier_order.uncertain", next, order.idempotency_key, { reason_code: "lease_expired" })] }
+  const next = await transition(
+    sql,
+    order,
+    "submission_uncertain",
+    SYSTEM,
+    "lease_expired",
+    expired[0].id
+  )
+  return {
+    events: [
+      event("ac.supplier_order.uncertain", next, order.idempotency_key, {
+        reason_code: "lease_expired",
+      }),
+    ],
+  }
 }
 
 async function afterDelivered(sql: Sql, order: SupplierOrderRow, actor: Actor) {
@@ -1409,20 +2077,53 @@ async function afterDelivered(sql: Sql, order: SupplierOrderRow, actor: Actor) {
     [order.id]
   )
   if (Number(open) === 0 && order.status === "shipped") {
-    return { order: await transition(sql, order, "delivered", actor, "all_shipments_delivered", null) }
+    return {
+      order: await transition(
+        sql,
+        order,
+        "delivered",
+        actor,
+        "all_shipments_delivered",
+        null
+      ),
+    }
   }
   return { order }
 }
 
-async function afterLost(sql: Sql, order: SupplierOrderRow, status: string, shipment_id: string) {
-  const exceptions: ExceptionRequest[] = [exceptionFor(order, "shipment_delayed", `shipment_${status}`)]
-  if (SUPPLIER_ORDER.canTransition(order.status, "manual_intervention") && order.status !== "submission_pending" && order.status !== "submission_uncertain") {
-    return { order: await transition(sql, order, "manual_intervention", SYSTEM, `shipment_${status}`, shipment_id), exceptions }
+async function afterLost(
+  sql: Sql,
+  order: SupplierOrderRow,
+  status: string,
+  shipment_id: string
+) {
+  const exceptions: ExceptionRequest[] = [
+    exceptionFor(order, "shipment_delayed", `shipment_${status}`),
+  ]
+  if (
+    SUPPLIER_ORDER.canTransition(order.status, "manual_intervention") &&
+    order.status !== "submission_pending" &&
+    order.status !== "submission_uncertain"
+  ) {
+    return {
+      order: await transition(
+        sql,
+        order,
+        "manual_intervention",
+        SYSTEM,
+        `shipment_${status}`,
+        shipment_id
+      ),
+      exceptions,
+    }
   }
   return { order, exceptions }
 }
 
-function buildRequest(order: SupplierOrderRow, items: SupplierOrderItemRow[]): SupplierOrderRequest {
+function buildRequest(
+  order: SupplierOrderRow,
+  items: SupplierOrderItemRow[]
+): SupplierOrderRequest {
   return {
     supplier_order_id: order.id,
     order_ref: order.order_id,
@@ -1437,8 +2138,18 @@ function buildRequest(order: SupplierOrderRow, items: SupplierOrderItemRow[]): S
   }
 }
 
-function exceptionFor(order: SupplierOrderRow, kind: ExceptionKind, reason_code: string): ExceptionRequest {
-  return { kind, reason_code, supplier_order_id: order.id, order_id: order.order_id, store_id: order.store_id }
+function exceptionFor(
+  order: SupplierOrderRow,
+  kind: ExceptionKind,
+  reason_code: string
+): ExceptionRequest {
+  return {
+    kind,
+    reason_code,
+    supplier_order_id: order.id,
+    order_id: order.order_id,
+    store_id: order.store_id,
+  }
 }
 
 function event(
@@ -1457,7 +2168,11 @@ function event(
     store_id: order.store_id,
     correlation_id: order.order_id,
     idempotency_key,
-    entity: { order_id: order.order_id, supplier_order_id: order.id, ...extraEntity },
+    entity: {
+      order_id: order.order_id,
+      supplier_order_id: order.id,
+      ...extraEntity,
+    },
     payload,
   }
   assertEventSafe(e)
