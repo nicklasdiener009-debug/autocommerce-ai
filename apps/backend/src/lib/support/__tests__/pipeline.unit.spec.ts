@@ -245,6 +245,47 @@ describe("verifyCaseIdentity", () => {
     expect(calls.recordIdentity[1][2]).toEqual({ verified: false })
   })
 
+  it("F3: answers this attempt's result, even on an already verified case", async () => {
+    const { store } = fakeStore({
+      identity_state: "verified_order_token",
+      order_id: "order_1",
+    })
+    const deps = {
+      resolveAccess: async () => null,
+      orderForCart: async () => null,
+    }
+    const r = await verifyCaseIdentity(
+      store,
+      deps,
+      "sc_a",
+      "scase_1",
+      { order_ref: "r", token: "wrong" },
+      actor
+    )
+    expect(r.verified).toBe(false)
+    expect(r.case.identity_state).toBe("verified_order_token")
+  })
+
+  it("refuses attempts once identity is locked, without asking order_access", async () => {
+    let asked = false
+    const { store } = fakeStore({ escalation_reasons: ["identity_uncertain"] })
+    const deps = {
+      resolveAccess: async () => ((asked = true), null),
+      orderForCart: async () => null,
+    }
+    await expect(
+      verifyCaseIdentity(
+        store,
+        deps,
+        "sc_a",
+        "scase_1",
+        { order_ref: "r", token: "t" },
+        actor
+      )
+    ).rejects.toMatchObject({ code: "identity_locked" })
+    expect(asked).toBe(false)
+  })
+
   it("asks order_access nothing when the case is not in the store", async () => {
     let asked = false
     const store = {
