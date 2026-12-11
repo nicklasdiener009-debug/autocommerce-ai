@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import {
   REFUND_STATUSES,
@@ -145,6 +146,27 @@ export function parse<T>(
   return undefined
 }
 
+/**
+ * Parses the request and checks that its `store_id` names an existing store
+ * (contract 12: wave 2 routes check the store; until `store_profile` is on
+ * main a store is a sales channel, contract 2.3): 404 `store_not_found`.
+ */
+export async function parseScoped<T extends { store_id: string }>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<T | undefined> {
+  const v = parse(schema, value, res)
+  if (!v) return undefined
+  const [channel] = await req.scope
+    .resolve(Modules.SALES_CHANNEL)
+    .listSalesChannels({ id: v.store_id }, { take: 1, select: ["id"] })
+  if (channel) return v
+  res.status(404).json({ code: "store_not_found", message: "store not found" })
+  return undefined
+}
+
 export function routeId(
   req: MedusaRequest,
   res: MedusaResponse,
@@ -164,6 +186,7 @@ const DETAIL_KEYS = [
   "approval_request_id",
   "capacity_minor",
   "refund",
+  "attempt",
 ]
 
 /**

@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import {
-  parse,
+  parseScoped,
   postPurchaseService,
   routeId,
   sendError,
@@ -11,7 +11,7 @@ import {
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const id = routeId(req, res, "id", "return")
   if (!id) return
-  const q = parse(storeQuery, req.query, res)
+  const q = await parseScoped(storeQuery, req.query, req, res)
   if (!q) return
   try {
     res.json({

@@ -71,7 +71,7 @@ describe("toOrderPaymentFacts", () => {
       currency: "eur",
       status: "pending",
       canceled_at: null,
-      market: "NL",
+      market: "nl",
       delivered_at: "2026-12-03T10:00:00.000Z",
       lines: [{ order_line_id: "line_1", quantity: 2 }],
       payments: [
@@ -221,8 +221,8 @@ describe("medusa readers", () => {
         order_id: "order_1",
         order_total_minor: 12_050,
         currency: "eur",
-        billing_country: "BE",
-        shipping_country: "NL",
+        billing_country: "be",
+        shipping_country: "nl",
         orders_in_window: 2,
         failed_payment_attempts: 2,
       },
@@ -281,6 +281,24 @@ describe("port resolution", () => {
     const def = resolveRefundExecutor(empty)
     expect(typeof def.create).toBe("function")
     expect(typeof def.lookup).toBe("function")
+  })
+
+  it("uses a bound executor only under NODE_ENV=test, never at runtime", async () => {
+    const exec = { create: jest.fn(), lookup: jest.fn() }
+    const c = container({ [REFUND_EXECUTOR_KEY]: exec })
+    expect(resolveRefundExecutor(c, { NODE_ENV: "test" })).toBe(exec)
+    const prod = resolveRefundExecutor(c, {
+      NODE_ENV: "production",
+      STRIPE_TEST_SECRET_KEY: "sk_live_x",
+    })
+    expect(prod).not.toBe(exec)
+    // The environment executor still refuses a key that is not sk_test_.
+    await expect(
+      prod.lookup({
+        payment_intent_id: "pi_1",
+        idempotency_key: "ac-refund:x:a1",
+      })
+    ).rejects.toMatchObject({ code: "stripe_key_not_test" })
   })
 })
 

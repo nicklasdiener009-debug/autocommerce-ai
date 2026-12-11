@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { advanceReturn } from "../../../../../../../workflows/post-purchase/flows"
 import {
-  parse,
+  parseScoped,
   requireUser,
   returnTransitionBody,
   routeId,
@@ -18,7 +18,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!user) return
   const id = routeId(req, res, "id", "return")
   if (!id) return
-  const body = parse(returnTransitionBody, req.body, res)
+  const body = await parseScoped(returnTransitionBody, req.body, req, res)
   if (!body) return
   try {
     res.json({

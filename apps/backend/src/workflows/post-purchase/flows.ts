@@ -18,11 +18,15 @@ import {
 } from "../../lib/order-ops/risk"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
+  REFUND_LEDGER_SOURCE,
+  checkEarlierAttempt,
   refundGovernanceKey,
   refundGovernanceParams,
   refundLedgerKey,
+  refundLedgerSourceRef,
   refundProviderKey,
   settleMsFromEnv,
+  type ProviderLookup,
   type ProviderOutcome,
   type RefundReasonCode,
 } from "../../lib/post-purchase/refunds"
@@ -239,6 +243,9 @@ export async function executeRefund(
     input.store_id
   )
   let retry_payment: PaymentFacts | null = null
+  // Fresh order facts for governance (market, data_observed_at) and a retry.
+  const facts = await orderFacts(container, refund.order_id, input.store_id)
+  const data_observed_at = new Date().toISOString()
   if (refund.status === "failed") {
     if (!input.retry)
       throw new PostPurchaseError(
@@ -253,8 +260,8 @@ export async function executeRefund(
         "only an admin user may retry a refund"
       )
     refund = await confirmFinal(container, refund)
-    const facts = await orderFacts(container, refund.order_id, input.store_id)
     retry_payment = singlePayment(facts, refund.payment_id)
+    await assertEarlierAttemptsClear(container, refund)
   } else if (input.retry) {
     throw new PostPurchaseError(
       "invalid_state",
@@ -294,7 +301,8 @@ export async function executeRefund(
       actor: input.actor,
       action: "refund.execute",
       store_id: input.store_id,
-      market: null,
+      market: facts.market,
+      data_observed_at,
       resource: { type: "refund_request", id: refund.id },
       // Stripe TEST moves no real money (D-020): simulation budgets only,
       // and never allowed in production. A live refund path needs "live"
@@ -350,17 +358,23 @@ export async function executeRefund(
       { reasons: authorization.reasons, refund: r }
     )
   }
-  // A concurrent caller with the same attempt gets the same allow back
-  // (same key); only one wins here, and the loser must not confirm.
-  const sent = await service.beginRefundSubmission({
-    refund_request_id: refund.id,
-    store_id: input.store_id,
-    attempt,
-    governance_key,
-    authorization,
-    actor: input.actor,
-    retry_payment,
-  })
+  // A concurrent caller with the same attempt also calls authorize and gets
+  // the same allow back (same key, same reservation); only one wins here.
+  let sent: RefundRow
+  try {
+    sent = await service.beginRefundSubmission({
+      refund_request_id: refund.id,
+      store_id: input.store_id,
+      attempt,
+      governance_key,
+      authorization,
+      actor: input.actor,
+      retry_payment,
+    })
+  } catch (e) {
+    await releaseUnsentReservation(container, refund, governance_key)
+    throw e
+  }
   let outcome: ProviderOutcome
   try {
     outcome = await resolveRefundExecutor(container).create(
@@ -444,6 +458,95 @@ export async function reconcileRefund(
  * (confirm is idempotent on the key) and records that it did. A failed
  * confirm is logged and left for the next reconcile.
  */
+/**
+ * IR-W2-07 L1: `authorize` reserved budget under `governance_key`, but the
+ * submission was refused (a concurrent cancel, a capacity or state change).
+ * Nothing was sent for this key, so the reservation is confirmed `failed`
+ * (as contract 4.4 does for a not-sent supplier attempt), unless the refund
+ * row now carries that same key: then a concurrent caller won this attempt
+ * and owns the reservation.
+ */
+async function releaseUnsentReservation(
+  container: Resolver,
+  refund: RefundRow,
+  governance_key: string
+): Promise<void> {
+  try {
+    const now = await postPurchase(container).getRefund(
+      refund.id,
+      refund.store_id
+    )
+    if (now.governance_key === governance_key) return
+    await resolveGovernance(container).confirm(
+      { idempotency_key: governance_key },
+      { status: "failed" }
+    )
+  } catch {
+    warn(container, "governance.release_failed", {
+      refund_request_id: refund.id,
+    })
+  }
+}
+
+/**
+ * IR-W2-07 M1: before a failed refund is resubmitted under a new provider
+ * key, every earlier attempt is looked up by its own key. The retry goes on
+ * only when each one moved no money; a refund found pending or succeeded
+ * opens a critical discrepancy and blocks the retry, and an attempt that
+ * cannot be checked blocks it until the provider answers.
+ */
+async function assertEarlierAttemptsClear(
+  container: Resolver,
+  r: RefundRow
+): Promise<void> {
+  if (!r.provider_payment_ref) return
+  const executor = resolveRefundExecutor(container)
+  for (let attempt = 1; attempt <= r.attempt; attempt++) {
+    let lookup: ProviderLookup
+    try {
+      lookup = await executor.lookup({
+        payment_intent_id: r.provider_payment_ref,
+        idempotency_key: refundProviderKey(r.id, attempt),
+      })
+    } catch {
+      lookup = { kind: "unknown", code: "executor_error" }
+    }
+    const check = checkEarlierAttempt(lookup)
+    if (check === "clear") continue
+    if (check === "money_may_have_moved") {
+      await openException(container, {
+        kind: "reconciliation_discrepancy",
+        severity: "critical",
+        store_id: r.store_id,
+        order_id: r.order_id,
+        subject_type: "refund_request",
+        subject_id: r.id,
+        dedupe_key: `refund_retry_blocked:${r.id}:a${attempt}`,
+        reason_code: "earlier_attempt_refund_found",
+        evidence: {
+          attempt,
+          current_attempt: r.attempt,
+          provider_status:
+            lookup.kind === "found" ? lookup.refund.status : null,
+        },
+        recommended_action: "check_refund_in_stripe_dashboard",
+      })
+      throw new PostPurchaseError(
+        "earlier_attempt_found",
+        409,
+        "an earlier attempt of this refund exists at the provider; it is not retried",
+        { attempt }
+      )
+    }
+    throw new PostPurchaseError(
+      "earlier_attempt_unchecked",
+      409,
+      "an earlier attempt could not be checked at the provider; try again later",
+      { attempt }
+    )
+  }
+}
+
 async function confirmFinal(
   container: Resolver,
   r: RefundRow
@@ -574,8 +677,9 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
       amount_minor: -r.amount_minor,
       currency: r.currency,
       status: "confirmed",
-      source: "stripe",
-      source_ref: r.provider_refund_id ?? r.id,
+      // Stripe TEST, governed as simulation: labelled so (contract principle 3).
+      source: REFUND_LEDGER_SOURCE,
+      source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
       idempotency_key: refundLedgerKey(r.store_id, r.id),
       occurred_at: (r.succeeded_at ?? new Date()).toISOString(),
       recorded_by: "post_purchase",
@@ -699,6 +803,8 @@ export async function decideReturn(
         market: ret.market,
         resource: { type: "return_request", id: ret.id },
         effect_mode: "live",
+        // The order facts behind the evaluation were read when it was created.
+        data_observed_at: new Date(ret.created_at).toISOString(),
         params: {
           return_request_id: ret.id,
           order_id: ret.order_id,

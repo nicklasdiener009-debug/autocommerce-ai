@@ -7,7 +7,7 @@ import {
 } from "../../../../../../../workflows/post-purchase/flows"
 import {
   REFUND_ACTIONS,
-  parse,
+  parseScoped,
   refundActionBody,
   requireUser,
   routeId,
@@ -35,7 +35,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     res.status(404).json({ code: "not_found", message: "action not found" })
     return
   }
-  const body = parse(refundActionBody, req.body, res)
+  const body = await parseScoped(refundActionBody, req.body, req, res)
   if (!body) return
   const actor = { type: "admin" as const, id: user }
   const base = { refund_request_id: id, store_id: body.store_id, actor }

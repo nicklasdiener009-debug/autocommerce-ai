@@ -51,10 +51,10 @@ export const DEFAULT_RETURN_POLICY: ReturnPolicy = {
   },
 }
 
-/** Policies keyed `<store_id>:<market>`, with `*` as a wildcard for either part. */
+/** Policies keyed `<store_id>:<market>` (market lower-case), with `*` as a wildcard for either part. */
 export type ReturnPolicyTable = Record<string, ReturnPolicy>
 
-const keySchema = z.string().regex(/^([A-Za-z0-9_-]{1,128}|\*):([A-Z]{2}|\*)$/)
+const keySchema = z.string().regex(/^([A-Za-z0-9_-]{1,128}|\*):([a-z]{2}|\*)$/)
 export const returnPolicyTableSchema = z.record(keySchema, returnPolicySchema)
 
 /**
@@ -92,7 +92,7 @@ export function resolveReturnPolicy(
   store_id: string,
   market: string | null
 ): { policy: ReturnPolicy; source: string } {
-  const m = market ? market.toUpperCase() : null
+  const m = market ? market.toLowerCase() : null
   const keys = [
     ...(m ? [`${store_id}:${m}`] : []),
     `${store_id}:*`,
