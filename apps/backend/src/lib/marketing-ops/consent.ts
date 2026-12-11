@@ -1,0 +1,223 @@
+import { createHash } from "node:crypto"
+import {
+  CONSENT_SOURCES,
+  NOT_CONSENT_SOURCES,
+  type ConsentSource,
+  type ConsentStatus,
+} from "./types"
+
+/**
+ * Marketing consent rules (contract 8.3; brief deliverable 3).
+ *
+ * - Marketing consent is separate from transactional notices: this package
+ *   never decides whether an order confirmation may be sent, and nothing a
+ *   transactional flow records is consent.
+ * - An order is never consent: `order`, `checkout` and similar sources are
+ *   refused with `order_is_not_consent`.
+ * - Double opt-in: a signup creates a `pending` record with the hash of a
+ *   one-time token; only the matching token, before it expires, confirms it.
+ * - Suppression and unsubscribe are checked before any send; a suppressed
+ *   subject is never eligible, whatever its consent says.
+ * - No personal data is stored: a subject is the store-scoped SHA-256 key of
+ *   the normalised e-mail address (`subjectKey`), the address itself is never
+ *   kept, logged or put into an event.
+ */
+
+export const DOUBLE_OPT_IN_TTL_MS = 7 * 24 * 3600 * 1000
+
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,63}$/
+
+export class ConsentRuleError extends Error {
+  constructor(
+    readonly code:
+      | "invalid_address"
+      | "order_is_not_consent"
+      | "invalid_source"
+      | "invalid_token"
+      | "token_expired"
+      | "not_pending",
+    message?: string
+  ) {
+    super(message ?? code)
+    this.name = "ConsentRuleError"
+  }
+}
+
+/** Lower-case, trimmed address; throws `invalid_address` without echoing it. */
+export function normaliseAddress(address: string): string {
+  const a = typeof address === "string" ? address.trim().toLowerCase() : ""
+  if (a.length > 320 || !EMAIL.test(a)) {
+    throw new ConsentRuleError("invalid_address", "address is not valid")
+  }
+  return a
+}
+
+/**
+ * Store-scoped pseudonymous subject key: the same address in two stores gives
+ * two unrelated keys, so stores cannot be linked through consent records.
+ */
+export function subjectKey(store_id: string, address: string): string {
+  const a = normaliseAddress(address)
+  return `msub_${createHash("sha256").update(`${store_id}\n${a}`).digest("hex")}`
+}
+
+export const SUBJECT_KEY = /^msub_[0-9a-f]{64}$/
+
+export function tokenHash(token: string): string {
+  return createHash("sha256").update(`doi\n${token}`).digest("hex")
+}
+
+/** Refuses anything that is not an explicit consent source. */
+export function checkConsentSource(source: string): ConsentSource {
+  if ((NOT_CONSENT_SOURCES as readonly string[]).includes(source)) {
+    throw new ConsentRuleError(
+      "order_is_not_consent",
+      "an order or a transactional step is never marketing consent"
+    )
+  }
+  if (!(CONSENT_SOURCES as readonly string[]).includes(source)) {
+    throw new ConsentRuleError("invalid_source", "unknown consent source")
+  }
+  return source as ConsentSource
+}
+
+export type ConsentRecord = {
+  status: ConsentStatus
+  source: ConsentSource
+  token_hash: string | null
+  recorded_at: Date
+}
+
+/** The newest record wins (records are append-only). */
+export function currentConsent(
+  records: readonly ConsentRecord[]
+): ConsentRecord | null {
+  let best: ConsentRecord | null = null
+  for (const r of records) {
+    if (!best || r.recorded_at.getTime() >= best.recorded_at.getTime()) {
+      best = r
+    }
+  }
+  return best
+}
+
+export type ConsentStep =
+  | { kind: "request"; token_hash: string }
+  | { kind: "confirm"; token: string }
+  | { kind: "withdraw"; source: "unsubscribe_link" | "admin_withdrawal" }
+
+export type NextConsent =
+  | { write: false; status: ConsentStatus }
+  | {
+      write: true
+      status: ConsentStatus
+      source: ConsentSource
+      token_hash: string | null
+    }
+
+/**
+ * The record a step appends, or none when nothing changes.
+ * - request: `pending` with a fresh token hash, unless already confirmed
+ *   (a second signup never downgrades or re-opens a confirmed consent).
+ * - confirm: only from `pending`, only with the matching unexpired token.
+ * - withdraw: always allowed (stopping is always allowed), idempotent.
+ */
+export function nextConsent(
+  current: ConsentRecord | null,
+  step: ConsentStep,
+  now: Date
+): NextConsent {
+  switch (step.kind) {
+    case "request":
+      if (current?.status === "confirmed") {
+        return { write: false, status: "confirmed" }
+      }
+      return {
+        write: true,
+        status: "pending",
+        source: "signup_form",
+        token_hash: step.token_hash,
+      }
+    case "confirm": {
+      if (current?.status !== "pending" || !current.token_hash) {
+        throw new ConsentRuleError("not_pending", "no pending signup")
+      }
+      if (tokenHash(step.token) !== current.token_hash) {
+        throw new ConsentRuleError("invalid_token", "token does not match")
+      }
+      if (now.getTime() - current.recorded_at.getTime() > DOUBLE_OPT_IN_TTL_MS) {
+        throw new ConsentRuleError("token_expired", "token has expired")
+      }
+      return {
+        write: true,
+        status: "confirmed",
+        source: "double_opt_in_confirmation",
+        token_hash: null,
+      }
+    }
+    case "withdraw":
+      if (current?.status === "withdrawn") {
+        return { write: false, status: "withdrawn" }
+      }
+      return {
+        write: true,
+        status: "withdrawn",
+        source: step.source,
+        token_hash: null,
+      }
+  }
+}
+
+export type SendBlock =
+  | "suppressed"
+  | "no_consent"
+  | "consent_pending"
+  | "consent_withdrawn"
+
+export type SendEligibility =
+  | { eligible: true }
+  | { eligible: false; reason: SendBlock }
+
+/** Suppression first, then a confirmed (double opt-in) marketing consent. */
+export function sendEligibility(
+  consent: Pick<ConsentRecord, "status"> | null,
+  suppressed: boolean
+): SendEligibility {
+  if (suppressed) return { eligible: false, reason: "suppressed" }
+  if (!consent) return { eligible: false, reason: "no_consent" }
+  if (consent.status === "pending") {
+    return { eligible: false, reason: "consent_pending" }
+  }
+  if (consent.status === "withdrawn") {
+    return { eligible: false, reason: "consent_withdrawn" }
+  }
+  return { eligible: true }
+}
+
+export type AudiencePlan = {
+  eligible: string[]
+  excluded: Record<SendBlock, number>
+  requested: number
+}
+
+/** Splits subject keys into the ones a mock send may reach and the excluded counts. */
+export function planAudience(
+  subjects: readonly string[],
+  consentOf: (subject: string) => Pick<ConsentRecord, "status"> | null,
+  isSuppressed: (subject: string) => boolean
+): AudiencePlan {
+  const unique = [...new Set(subjects)].sort()
+  const excluded: Record<SendBlock, number> = {
+    suppressed: 0,
+    no_consent: 0,
+    consent_pending: 0,
+    consent_withdrawn: 0,
+  }
+  const eligible: string[] = []
+  for (const s of unique) {
+    const e = sendEligibility(consentOf(s), isSuppressed(s))
+    if (e.eligible) eligible.push(s)
+    else excluded[e.reason] += 1
+  }
+  return { eligible, excluded, requested: unique.length }
+}
