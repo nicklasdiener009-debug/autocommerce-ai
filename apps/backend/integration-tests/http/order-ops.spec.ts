@@ -13,6 +13,7 @@ import {
   type AuthorizeRequest,
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
+import { ORDER_OPS_STATUSES } from "../../src/lib/order-ops/states"
 import type { RoutingOffer } from "../../src/lib/order-ops/routing"
 import {
   SUPPLIER_ORDER_CONNECTORS_KEY,
@@ -261,6 +262,17 @@ medusaIntegrationTestRunner({
         expect((await api.get(`${BASE}?store_id=${STORE_A}`, ok)).status).toBe(
           401
         )
+        const st = await get(`/status?store_id=${STORE_A}`, apiKey)
+        expect(st.status).toBe(200)
+        expect(st.data.store_id).toBe(STORE_A)
+        expect(st.data.total).toBeGreaterThanOrEqual(1)
+        expect(Object.keys(st.data.by_status).sort()).toEqual(
+          [...ORDER_OPS_STATUSES].sort()
+        )
+        expect((await get(`/status?store_id=sc_missing`)).status).toBe(404)
+        expect(
+          (await api.get(`${BASE}/status?store_id=${STORE_A}`, ok)).status
+        ).toBe(401)
       })
 
       it("answers 404 for an unknown store and for store A's order from store B; 400 for bad input", async () => {
