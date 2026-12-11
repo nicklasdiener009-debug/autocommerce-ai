@@ -54,6 +54,7 @@ import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -112,6 +113,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${SUPPLIER_ORDERS_PATH}/*`,
       middlewares: [supplierOrdersAdminRateLimit],
+    },
+    // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
+    // limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRICING_PATH}/*`,
+      middlewares: [pricingAdminRateLimit],
     },
     {
       method: ["GET"],

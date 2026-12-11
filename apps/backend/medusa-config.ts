@@ -189,5 +189,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
       resolve: "./src/modules/supplier-order",
     },
+    {
+      // Price proposals, history, alerts, competitor observations, experiment
+      // designs (docs/architecture/commerce-operations.md section 7.3)
+      resolve: "./src/modules/pricing",
+    },
   ],
 })
