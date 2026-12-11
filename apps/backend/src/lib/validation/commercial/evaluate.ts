@@ -277,6 +277,26 @@ function margin(inputs: ValidationInputs): CheckResult {
   }
 }
 
+/**
+ * An automatic promotion lowers what the customer pays below the price the
+ * margin uses, so the margin cannot be trusted while one could apply.
+ */
+function noPromotion(inputs: ValidationInputs): CheckResult {
+  const ids = [...inputs.automatic_promotion_ids].sort(cmp)
+  const found = ids.length > 0
+  return {
+    check_id: "commercial.no_promotion",
+    stage: 6,
+    mandatory: true,
+    status: found ? "blocked" : "passed",
+    evidence: "verified",
+    details: { automatic_promotion_ids: ids },
+    message: found
+      ? `${ids.length} automatic promotion(s) could lower the price customers pay`
+      : "No automatic promotion can lower the price customers pay",
+  }
+}
+
 export function evaluateCommercial(inputs: ValidationInputs): CheckResult[] {
-  return [noPendingAlert(inputs), margin(inputs)]
+  return [noPendingAlert(inputs), margin(inputs), noPromotion(inputs)]
 }

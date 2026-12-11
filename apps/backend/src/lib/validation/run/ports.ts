@@ -119,6 +119,8 @@ export type RawValidation = {
   open_match_ids: string[]
   /** Open alerts that hold a cost back until an operator decides. */
   pending_cost_alert_ids: string[]
+  /** Every automatic promotion; the inputs decide which could apply. */
+  promotions: RawPromotion[]
   /** Null when the Medusa product does not exist (any more). */
   product: RawProduct | null
   /** The de-DE and nl-NL rows of the product and its parts. */
@@ -134,6 +136,16 @@ export type RawValidation = {
   cost_inputs: CostInputRow[]
   attestations: AttestationRow[]
   image_hosts: string[]
+}
+
+export type RawPromotion = {
+  id: string
+  status: string | null
+  /** `items`, `order` or `shipping_methods`; null when unreadable. */
+  target_type: string | null
+  campaign_ends_at: string | Date | null
+  /** Conditions on the items the promotion lowers. */
+  target_rules: { attribute: string; operator: string; values: string[] }[]
 }
 
 export interface ValidationSource {

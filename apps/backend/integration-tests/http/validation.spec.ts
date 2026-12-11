@@ -7,6 +7,7 @@ import {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   createPriceListsWorkflow,
+  createPromotionsWorkflow,
   createProductCategoriesWorkflow,
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
@@ -613,6 +614,47 @@ medusaIntegrationTestRunner({
       expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
         status: "blocked",
       })
+    })
+
+    it("is not eligible after an automatic promotion starts, and a new run blocks", async () => {
+      await reachState5()
+      const promotion = (code: string, target_type: string) => ({
+        code,
+        type: "standard",
+        status: "active",
+        is_automatic: true,
+        application_method: {
+          type: "percentage",
+          target_type,
+          allocation: "across",
+          value: 10,
+          currency_code: "eur",
+        },
+      })
+      // Free shipping lowers no item price: still eligible.
+      await createPromotionsWorkflow(container).run({
+        input: {
+          promotionsData: [promotion("E2E-SHIP", "shipping_methods") as any],
+        },
+      })
+      expect((await link()).eligible).toBe(true)
+
+      await createPromotionsWorkflow(container).run({
+        input: { promotionsData: [promotion("E2E-ORDER", "order") as any] },
+      })
+      expect(await link()).toMatchObject({
+        lifecycle_state: 5,
+        eligible: false,
+        reasons: ["prices_changed"],
+      })
+      const r = await validate()
+      expect(r.data).toMatchObject({
+        eligible: false,
+        transition: { from: 5, to: 3 },
+      })
+      expect(
+        await resultOf(r.data.run.id, "commercial.no_promotion")
+      ).toMatchObject({ status: "blocked" })
     })
 
     it("blocks a subtitle that Dutch customers would read in German", async () => {

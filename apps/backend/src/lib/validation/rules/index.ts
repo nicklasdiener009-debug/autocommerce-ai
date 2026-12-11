@@ -39,6 +39,7 @@ export { CLAIM_TERMS, screenClaims } from "./claims"
 type ExternalCheckId =
   | "commercial.no_pending_alert"
   | "commercial.margin"
+  | "commercial.no_promotion"
   | "readiness.all_mandatory"
 export type RuleCheckId = Exclude<CheckId, ExternalCheckId>
 

@@ -15,7 +15,12 @@ import {
   type ValidationInputs,
 } from "../types"
 import { catalogueHash, priceHash, type CatalogueView } from "./hash"
-import type { RawPrice, RawShippingOption, RawValidation } from "./ports"
+import type {
+  RawPrice,
+  RawPromotion,
+  RawShippingOption,
+  RawValidation,
+} from "./ports"
 
 /**
  * Stored rows to `ValidationInputs` (product-lifecycle.md section 7.1).
@@ -229,24 +234,17 @@ const isPlain = (p: RawPrice) =>
   p.rules.every(isRegionRule)
 
 /**
- * A list for customer groups never applies to a guest, and the shop has only
- * guests. Medusa needs `rules_count` matching rules, so a lower count could
- * still apply.
+ * EUR prices that could reach a customer of the region, plain or not. A list
+ * for customer groups counts too: a guest cart carries the customer found by
+ * its email, with that customer's groups, in Medusa's pricing context.
  */
-const isForGroups = (l: NonNullable<RawPrice["price_list"]>) =>
-  l.rules_count >= l.rules.length &&
-  l.rules.some((r) => GROUP_ATTRIBUTES.includes(r.attribute))
-const GROUP_ATTRIBUTES = ["customer.groups.id", "customer_group_id"]
-
-/** EUR prices that could reach a customer of the region, plain or not. */
 const reaching = (prices: RawPrice[], region_id: string) =>
   prices.filter(
     (p) =>
       p.currency_code === "eur" &&
       (p.min_quantity ?? 1) <= MAX_LINE_QUANTITY &&
       (p.max_quantity ?? 1) >= 1 &&
-      !p.rules.some((r) => isRegionRule(r) && r.value !== region_id) &&
-      !(p.price_list && isForGroups(p.price_list))
+      !p.rules.some((r) => isRegionRule(r) && r.value !== region_id)
   )
 
 /** Applies now or will: only a draft or an ended list does not. */
@@ -279,7 +277,7 @@ const iso = (d: string | Date | null) => d && new Date(d).toISOString()
  * The EUR price every customer of a market pays, and the rows that could
  * replace it. Medusa prefers a price list, then the price with the most
  * matching rules, so a pair with another live price is left out and the checks
- * block. Promotions are not prices and are not read here.
+ * block. Promotions are read separately (`automaticPromotionIds`).
  */
 function marketPrices(raw: RawValidation): {
   prices: ValidationInputs["prices"]
@@ -326,6 +324,37 @@ function marketPrices(raw: RawValidation): {
   }
   return { prices, other }
 }
+
+const PRODUCT_ID_ATTRIBUTES = ["items.product.id", "items.product_id"]
+
+/**
+ * Could lower what a customer pays for the product, now or later. Like a price
+ * list, only a draft, an inactive promotion or an ended campaign does not.
+ * A shipping promotion lowers no item price, and the margin counts no shipping
+ * charge. Medusa needs every target rule to match, so one rule that names
+ * other products only rules the product out; any other condition counts as
+ * met.
+ */
+function couldApply(p: RawPromotion, product_id: string, now: Date): boolean {
+  if (p.status === "draft" || p.status === "inactive") return false
+  if (p.campaign_ends_at !== null && new Date(p.campaign_ends_at) < now)
+    return false
+  if (p.target_type === "shipping_methods") return false
+  return !(
+    p.target_type === "items" &&
+    p.target_rules.some(
+      (r) =>
+        PRODUCT_ID_ATTRIBUTES.includes(r.attribute) &&
+        (r.operator === "eq" || r.operator === "in") &&
+        !r.values.includes(product_id)
+    )
+  )
+}
+
+const automaticPromotionIds = (raw: RawValidation): string[] =>
+  raw.promotions
+    .filter((p) => couldApply(p, raw.link.product_id ?? "", raw.now))
+    .map((p) => p.id)
 
 const STORE_RULES: Record<string, string> = {
   enabled_in_store: "true",
@@ -406,6 +435,7 @@ export function buildInputs(
   const rawOfferOf = new Map(raw.offers.map((o) => [o.external_variant_id, o]))
   const view = catalogueView(raw)
   const { prices, other } = marketPrices(raw)
+  const automatic_promotion_ids = automaticPromotionIds(raw)
   const baseOptions = optionsOf(raw, null)
   const germanOptions = optionsOf(raw, "de-DE")
   const dutchOptions = optionsOf(raw, "nl-NL")
@@ -459,8 +489,13 @@ export function buildInputs(
       }
     }),
     pending_cost_alert_ids: raw.pending_cost_alert_ids,
+    automatic_promotion_ids,
     catalogue_hash: catalogueHash(view),
-    price_hash: priceHash(prices, other),
+    // A promotion that starts to apply changes the hash, so the run expires.
+    price_hash: priceHash(prices, [
+      ...other,
+      ...automatic_promotion_ids.map((promotion_id) => ({ promotion_id })),
+    ]),
     category_ids: view.category_ids,
     variants: (raw.product?.variants ?? []).map((v) => ({
       id: v.id,

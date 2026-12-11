@@ -148,6 +148,7 @@ export function validRaw(patch: Partial<RawValidation> = {}): RawValidation {
     score: { id: "rscore_1", disqualifiers: [] },
     open_match_ids: [],
     pending_cost_alert_ids: [],
+    promotions: [],
     product: {
       id: "prod_1",
       title: "Blaue Tasse",

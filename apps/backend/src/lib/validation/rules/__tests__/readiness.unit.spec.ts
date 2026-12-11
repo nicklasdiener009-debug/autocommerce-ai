@@ -4,7 +4,13 @@ import type { CheckResult, CheckStatus } from "../../types"
 import { evaluateRules, readiness } from "../index"
 
 const commercial = (status: CheckStatus = "passed"): CheckResult[] =>
-  (["commercial.no_pending_alert", "commercial.margin"] as const).map((id) => ({
+  (
+    [
+      "commercial.no_pending_alert",
+      "commercial.margin",
+      "commercial.no_promotion",
+    ] as const
+  ).map((id) => ({
     check_id: id,
     stage: CHECKS[id].stage,
     mandatory: true,

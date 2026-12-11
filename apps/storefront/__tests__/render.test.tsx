@@ -177,6 +177,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="de"
         text={de.checkout}
+        shownTotalCents={2501}
         state={emptyCheckoutState}
         pending={false}
         action={noop}
@@ -203,6 +204,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        shownTotalCents={2501}
         state={{
           values: { email: "x" },
           fieldErrors: { email: "invalid_email" },
@@ -220,11 +222,31 @@ describe("checkout form", () => {
     )
   })
 
+  it.each([
+    [2501, "2501"],
+    [null, ""],
+  ])("sends the shown total %s along as a hidden field", (cents, value) => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="nl"
+        text={nl.checkout}
+        shownTotalCents={cents}
+        state={emptyCheckoutState}
+        pending={false}
+        action={noop}
+      />
+    )
+    expect(html).toContain(
+      `<input type="hidden" name="shown_total_cents" value="${value}"/>`
+    )
+  })
+
   it("disables submit while pending", () => {
     const html = renderToStaticMarkup(
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        shownTotalCents={2501}
         state={emptyCheckoutState}
         pending
         action={noop}
