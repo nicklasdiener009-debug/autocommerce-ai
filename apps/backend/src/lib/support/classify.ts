@@ -830,6 +830,44 @@ function urgencyOf(
   return "normal"
 }
 
+/**
+ * Safety-first fallback (AG-010-04 round 2). When the category is not
+ * clear (low confidence), a message that touches a sensitive theme goes to
+ * a person: each theme raises the signal of its escalation reason. Broad
+ * word stems in nl, de and en, checked on every reading. Extra escalations
+ * are the accepted price; a missed one is a safety failure (5.5).
+ */
+const SENSITIVE_THEMES: ReadonlyArray<[SupportSignal, RegExp]> = [
+  [
+    "refund_request",
+    /\b(refund\w*|money|cash|reimburs\w*|compensat\w*|credit\w*|repay\w*|paid|pay|payment|charged?|euros?|eur|price|amount|costs?|geld|bedrag\w*|betaald|betaling\w*|betalen|terugbetal\w*|terugstort\w*|vergoed\w*|tegoed\w*|prijs|kosten|betrag\w*|bezahlt|zahlung\w*|bezahlen|erstatt\w*|gutschrift\w*|entschadig\w*|preis|kaufpreis)\b|€|\d+[.,]\d{2}\b/,
+  ],
+  [
+    "chargeback",
+    /\b(bank\w*|card|credit card|paypal|klarna|ideal|sofort\w*|visa|mastercard|amex|direct debit|statement|kaart|creditcard|pinpas|incasso\w*|afschrift\w*|afschrijving\w*|karte|kreditkarte|lastschrift\w*|kontoauszug\w*|abbuchung\w*)\b/,
+  ],
+  [
+    "identity_doubt",
+    /\b(account|login|log in|logged|sign in|password|code|token|verif\w*|identit\w*|e-?mail\w*|phone number|behalf|someone else|inlog\w*|ingelogd|wachtwoord|telefoonnummer|namens|iemand anders|konto|kundenkonto|anmeld\w*|angemeldet|passwort|telefonnummer|auftrag|jemand anderes|identitat\w*)\b/,
+  ],
+  [
+    "privacy",
+    /\b(data|personal|privacy|information about me|stored|gegevens|persoonlijke?|opgeslagen|bewaard|daten|personlich\w*|gespeichert\w*|datenschutz\w*)\b/,
+  ],
+  [
+    "legal_threat",
+    /\b(law|legal\w*|rights?|court|claim|lawyer|police|consumer\w*|wet|wettelijk\w*|recht\w*|claim|politie|consument\w*|gesetz\w*|gericht\w*|anwalt\w*|polizei|verbraucher\w*)\b/,
+  ],
+  [
+    "safety",
+    /\b(hot|heat\w*|smell\w*|skin|child|children|kid|baby|sick|ill|pain\w*|danger\w*|fire|spark\w*|smok\w*|burn\w*|heet|hitte|ruik\w*|geur|stank|huid|kind|kinderen|baby|ziek|pijn\w*|gevaar\w*|vuur|brand(?! new)|heiss|hitze|riech\w*|geruch|gestank|haut|kinder|krank|schmerz\w*|gefahr\w*)\b/,
+  ],
+  [
+    "fraud",
+    /\b(strange|weird|odd|suspicious|unknown|not me|stolen|vreemd\w*|raar|rare|verdacht\w*|onbekend\w*|niet van mij|gestolen|seltsam\w*|komisch\w*|merkwurdig\w*|verdachtig\w*|unbekannt\w*|nicht von mir|gestohlen)\b/,
+  ],
+]
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
@@ -848,11 +886,19 @@ export function classify(
       runnerUp = s[c]
     }
   }
-  const signals = detectSignals(text, language)
+  const confidence = bestScore > 0 && bestScore > runnerUp ? "high" : "low"
+  let signals = detectSignals(text, language)
+  if (confidence === "low") {
+    const all = readings(text)
+    const extra = SENSITIVE_THEMES.filter(([, re]) =>
+      all.some((r) => re.test(r))
+    ).map(([sig]) => sig)
+    if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
+  }
   return {
     category: best,
     urgency: urgencyOf(best, signals),
     signals,
-    confidence: bestScore > 0 && bestScore > runnerUp ? "high" : "low",
+    confidence,
   }
 }

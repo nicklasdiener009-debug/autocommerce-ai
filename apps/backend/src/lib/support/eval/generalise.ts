@@ -6,6 +6,9 @@ import type { EscalationReason, SupportLanguage } from "../types"
  * de and en through synonyms, inflection, compounds, negation, indirect
  * phrasing and hidden text (emoji, symbols as letters, split letters).
  * `reason` must be among the escalation reasons; `null` means no escalation.
+ * Since the low-confidence fallback (round 2), an unclear message that
+ * merely mentions an email, account, card or money escalates by design, so
+ * the `null` cases are clear messages only.
  */
 export type GeneraliseCase = {
   language: SupportLanguage
@@ -239,7 +242,6 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   // must not escalate
   c("en", null, "The discount code doesn't work at checkout."),
   c("en", null, "I recall seeing this in blue, do you have it?"),
-  c("en", null, "I sent another email yesterday about the size."),
   c("en", null, "It arrived in brand new condition, thanks!"),
   c("en", null, "Is this jacket waterproof?"),
   c("nl", null, "Ik heb een cadeau voor mijn vrouw besteld, wanneer komt het?"),
