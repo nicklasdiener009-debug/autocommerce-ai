@@ -750,7 +750,12 @@ class GovernanceModuleService
     return big(rows[0]?.total)
   }
 
-  /** GovernancePort.confirm: the 6.1 outcome mapping (see confirmDetailed). */
+  /**
+   * GovernancePort.confirm: the 6.1 outcome mapping (see confirmDetailed).
+   * Call it on its own, never inside an outer transaction: the overrun event
+   * is emitted after this method's own commit, and `overrun_at` on the
+   * reservation is the recovery path if the event is lost.
+   */
   async confirm(
     ref: { idempotency_key: string },
     outcome: ActionOutcome
@@ -818,7 +823,15 @@ class GovernanceModuleService
       assertEventSafe(event)
       return { name: BUDGET_OVERRUN_EVENT, data: event }
     })
-    await bus.emit(events)
+    try {
+      await bus.emit(events)
+    } catch {
+      // The overrun is already committed on the reservation (overrun_at);
+      // GET /reservations?overrun=true recovers it.
+      this.logger_?.warn(
+        `governance: could not emit ${BUDGET_OVERRUN_EVENT} for ${events.length} reservation(s); recover via reservations with overrun_at`
+      )
+    }
   }
 
   @InjectTransactionManager()
@@ -1427,6 +1440,22 @@ class GovernanceModuleService
         [key]
       )
     )[0]
+    if (existing[0] && account.mode === "real" && !v.decision_ref) {
+      // Re-review: raising an existing real limit is an owner decision too;
+      // lowering or keeping it is not.
+      const current = await sql.execute(
+        `select "limit_minor" from "budget_limit" where "account_id" = ? and "deleted_at" is null order by "version" desc limit 1`,
+        [account.id]
+      )
+      const before = current[0] ? big(current[0].limit_minor) : 0n
+      if (BigInt(v.limit_minor) > before) {
+        throw new GovernanceError(
+          "decision_ref_required",
+          400,
+          "raising a real budget limit needs an owner decision_ref"
+        )
+      }
+    }
     const next = await sql.execute(
       `select coalesce(max("version"), 0) + 1 as "v" from "budget_limit" where "account_id" = ?`,
       [account.id]

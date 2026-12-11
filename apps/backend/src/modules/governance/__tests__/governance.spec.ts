@@ -15,8 +15,10 @@ jest.setTimeout(180000)
 
 /** Records what the module emits (review M1). */
 const emitted: { name: string; data: any }[] = []
+let failEmit = false
 const bus = {
   emit: async (messages: { name: string; data: any }[]) => {
+    if (failEmit) throw new Error("bus down")
     emitted.push(...messages)
   },
 }
@@ -819,14 +821,19 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           expect(await service.authorize(refund(60))).toMatchObject({
             reasons: ["budget_exceeded"],
           })
+          const raise = {
+            category: "refund" as const,
+            period: "total" as const,
+            period_start: "2026-01-01T00:00:00.000Z",
+            currency: "eur",
+            limit_minor: 200,
+          }
+          // raising a real limit needs an owner decision
+          expect(
+            await failure(service.setBudgetLimit(raise, ADMIN))
+          ).toMatchObject({ code: "decision_ref_required", status: 400 })
           const raised = await service.setBudgetLimit(
-            {
-              category: "refund",
-              period: "total",
-              period_start: "2026-01-01T00:00:00.000Z",
-              currency: "eur",
-              limit_minor: 200,
-            },
+            { ...raise, decision_ref: "D-055" },
             ADMIN
           )
           expect(raised).toMatchObject({
@@ -1062,6 +1069,25 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           expect(read.params_hash).toMatch(/^[0-9a-f]{64}$/)
         })
 
+        it("keeps the overrun when the event bus fails", async () => {
+          await liveRefundSetup(100)
+          const r = refund(50)
+          await service.authorize(r)
+          failEmit = true
+          try {
+            const out = await service.confirmDetailed(
+              { idempotency_key: r.idempotency_key },
+              { status: "succeeded", amount_minor: 150 }
+            )
+            expect(out.budget_overrun).toHaveLength(1)
+          } finally {
+            failEmit = false
+          }
+          expect(
+            await service.listReservations({ overrun: true })
+          ).toHaveLength(1)
+        })
+
         it("L5: a committed reservation is never released by confirm", async () => {
           await liveRefundSetup(100)
           const r = refund(30)
@@ -1217,10 +1243,26 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
             (await service.setBudgetLimit({ ...input, limit_minor: 0 }, ADMIN))
               .limit_minor
           ).toBe(0)
-          // existing account: a later version needs no new decision
+          // existing account: raising needs a decision, lowering does not
           expect(
-            (await service.setBudgetLimit(input, ADMIN)).limit_version
+            await failure(service.setBudgetLimit(input, ADMIN))
+          ).toMatchObject({ code: "decision_ref_required" })
+          expect(
+            (
+              await service.setBudgetLimit(
+                { ...input, decision_ref: "D-054" },
+                ADMIN
+              )
+            ).limit_version
           ).toBe(2)
+          expect(
+            (await service.setBudgetLimit({ ...input, limit_minor: 5 }, ADMIN))
+              .limit_version
+          ).toBe(3)
+          expect(
+            (await service.setBudgetLimit({ ...input, limit_minor: 5 }, ADMIN))
+              .limit_version
+          ).toBe(4)
           // a later account superseding it needs one again, and is logged
           expect(
             (

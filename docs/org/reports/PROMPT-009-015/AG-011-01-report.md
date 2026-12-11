@@ -79,6 +79,13 @@ Agent-reported; nothing here is verified until the lead's independent review and
 - Re-run after the fixes: typecheck clean; lint 0 errors; unit 88 suites / 3195 passed; governance module 55 passed; HTTP governance.spec 17 passed; prettier clean. Coverage: `src/lib/governance` lines 100 %, branches 99.5 %; `src/modules/governance` lines 98 %, branches 81 % (`service.ts` branches 78 %).
 - The fix commits come after the wiring commit, which is unchanged (no history rewrite on a pushed branch).
 
+## Re-review fixes (security re-review of bfe634a)
+- Snapshot `.snapshot-governance.json` prettier-formatted; `pnpm format:check` passes for the whole repo.
+- Raising an existing real budget limit now needs a `decision_ref` too (`decision_ref_required`); lowering or keeping it does not. Tested.
+- The `budget_overrun` emit is wrapped in try/catch with a warning log (tested with a failing bus: the overrun stays on the reservation). JSDoc on `confirm`: never call it inside an outer transaction; `overrun_at` is the recovery path.
+- Re-run: typecheck clean; lint 0 errors; unit 88 suites / 3195 passed; governance module 56 passed; HTTP governance.spec 17 passed; format:check clean.
+
 ## Change log
 - 2026-12-11 AG-011-01: created.
 - 2026-12-11 AG-011-01: review fixes M1-M4, L5-L8, L11.
+- 2026-12-11 AG-011-01: re-review fixes (snapshot format, decision_ref on raising a real limit, emit failure handling).
