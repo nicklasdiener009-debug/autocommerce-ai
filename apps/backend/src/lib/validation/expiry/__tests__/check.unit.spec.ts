@@ -93,7 +93,7 @@ describe("checkExpiry", () => {
 
   it.each<[string, (r: RawValidation) => void]>([
     ["supplier_content_changed", (r) => (r.link.content_hash = "c2")],
-    ["catalogue_changed", (r) => (r.nl!.title = "Andere mok")],
+    ["catalogue_changed", (r) => (r.product!.description = "Neu")],
     ["prices_changed", (r) => (r.product!.variants[0].prices = [price(490)])],
     ["entered_costs_changed", (r) => (r.cost_inputs[0].value = "501")],
     ["attestations_changed", (r) => (r.attestations[0].decision = "rejected")],
