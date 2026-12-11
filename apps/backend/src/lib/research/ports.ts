@@ -101,12 +101,24 @@ export type CandidateFacts = {
   price_includes_vat: boolean | null
 }
 
+export type MatchStatus = "proposed" | "confirmed_same" | "different"
+
+export type MatchRow = {
+  link_a_id: string
+  link_b_id: string
+  status: MatchStatus
+}
+
 export interface ResearchSource {
   /** Links that have a Medusa product, ordered by id. */
   listLinksWithProduct(page: { skip: number; take: number }): Promise<RawLink[]>
   qualityRows(linkIds: string[]): Promise<Map<string, RawQuality>>
-  /** Links proposed or confirmed as the same product (never `different`/`ignored`). */
-  matchPartners(linkIds: string[]): Promise<Map<string, string[]>>
+  /**
+   * Supplier matches touching these links: proposed or confirmed as the same
+   * product, or decided `different` by an operator. `ignored` matches are
+   * left out: they say nothing about whether two links are the same product.
+   */
+  matches(linkIds: string[]): Promise<MatchRow[]>
   /** Missing links (deleted) are absent from the map. */
   loadFacts(
     candidates: CandidateRow[],

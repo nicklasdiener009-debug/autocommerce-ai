@@ -118,9 +118,9 @@ describe("candidate generation", () => {
 
   it("marks the newer candidate duplicate_of the older one; never merges", async () => {
     const { deps, store, source } = setup(4)
-    source.partners.set("splink_1", ["splink_2", "splink_3"])
-    source.partners.set("splink_2", ["splink_1"])
-    source.partners.set("splink_3", ["splink_1", "splink_2"])
+    source.match(1, 2)
+    source.match(1, 3)
+    source.match(3, 2, "confirmed_same")
     const r = await generateCandidates(deps, ACTOR)
     const [a, b, c, d] = store.candidates
     expect(r.duplicates_marked).toEqual([
@@ -136,14 +136,13 @@ describe("candidate generation", () => {
 
   it("clears the mark when the match is gone, and the candidate ranks again", async () => {
     const { deps, store, source, lifecycle } = setup(2)
-    source.partners.set("splink_1", ["splink_2"])
-    source.partners.set("splink_2", ["splink_1"])
+    source.match(1, 2)
     await generateCandidates(deps, ACTOR)
     const [a, b] = store.candidates
     const before = await scoreCandidates(deps, { actor: ACTOR })
     expect(before.disqualified.map((d) => d.candidate_id)).toEqual([b.id])
 
-    source.partners.clear() // the operator decided "different"
+    source.matchRows[0].status = "different" // the operator decided
     const r = await generateCandidates(deps, ACTOR)
     expect(r.duplicates_marked).toEqual([])
     expect(r.duplicates_cleared).toEqual([b.id])
@@ -159,9 +158,8 @@ describe("candidate generation", () => {
 
   it("marks a whole chain of matches in one run", async () => {
     const { deps, store, source } = setup(3)
-    source.partners.set("splink_1", ["splink_3"])
-    source.partners.set("splink_2", ["splink_3"])
-    source.partners.set("splink_3", ["splink_1", "splink_2"])
+    source.match(1, 3)
+    source.match(3, 2)
     await generateCandidates(deps, ACTOR)
     const root = store.candidates[0].id
     expect(store.candidates.map((c) => c.duplicate_of)).toEqual([
@@ -172,6 +170,94 @@ describe("candidate generation", () => {
     const again = await generateCandidates(deps, ACTOR)
     expect(again.duplicates_marked).toEqual([])
     expect(again.duplicates_cleared).toEqual([])
+  })
+
+  describe("an operator's `different` decision splits a group (F-1)", () => {
+    it("is not overridden by a third candidate that matches both", async () => {
+      const { deps, store, source } = setup(3)
+      source.match(1, 2, "different")
+      source.match(1, 3)
+      source.match(3, 2)
+      await generateCandidates(deps, ACTOR)
+      const [a, b, c] = store.candidates
+      expect(b.duplicate_of).toBeNull()
+      expect(c.duplicate_of).toBe(a.id)
+      const again = await generateCandidates(deps, ACTOR)
+      expect(again.duplicates_marked).toEqual([])
+      expect(again.duplicates_cleared).toEqual([])
+    })
+
+    it("keeps the separated candidate out of disqualification even when it scores lower", async () => {
+      const { deps, store, source, lifecycle } = setup(3)
+      source.match(1, 3)
+      source.match(3, 2)
+      source.facts.set("splink_2", { open_cost_alerts: 1 })
+      await generateCandidates(deps, ACTOR)
+      const [a, b, c] = store.candidates
+      expect(b.duplicate_of).toBe(a.id) // the transitive mark before the decision
+      expect(
+        (await scoreCandidates(deps, { actor: ACTOR })).disqualified.map(
+          (d) => d.candidate_id
+        )
+      ).toContain(b.id)
+
+      source.match(1, 2, "different")
+      const r = await generateCandidates(deps, ACTOR)
+      expect(r.duplicates_cleared).toEqual([b.id])
+      expect(r.duplicates_marked).toEqual([])
+      expect(c.duplicate_of).toBe(a.id)
+      const after = await scoreCandidates(deps, {
+        candidate_ids: [b.id],
+        actor: ACTOR,
+      })
+      expect(after.disqualified).toEqual([])
+      expect(after.scored.map((s) => s.candidate_id)).toEqual([b.id])
+      expect(lifecycle.state.get("splink_2")).toBe(4)
+    })
+
+    it("joins confirmed matches before proposed ones", async () => {
+      const { deps, store, source } = setup(3)
+      source.match(1, 2, "different")
+      source.match(1, 3) // proposed, but older
+      source.match(2, 3, "confirmed_same")
+      await generateCandidates(deps, ACTOR)
+      const [a, b, c] = store.candidates
+      expect(a.duplicate_of).toBeNull()
+      expect(b.duplicate_of).toBeNull()
+      expect(c.duplicate_of).toBe(b.id)
+    })
+
+    it("keeps candidates apart when the separating chain is long", async () => {
+      const { deps, store, source } = setup(5)
+      source.match(1, 5, "different")
+      source.match(1, 2)
+      source.match(2, 3)
+      source.match(3, 4)
+      source.match(4, 5)
+      await generateCandidates(deps, ACTOR)
+      const [a, , , , e] = store.candidates
+      const ids = store.candidates.map((x) => x.duplicate_of)
+      expect(ids.slice(1, 4)).toEqual([a.id, a.id, a.id])
+      expect(e.duplicate_of).toBeNull()
+    })
+
+    it("lets `different` win when the same pair also has a same-product match", async () => {
+      const { deps, store, source } = setup(2)
+      source.match(1, 2, "confirmed_same")
+      source.match(2, 1, "different")
+      await generateCandidates(deps, ACTOR)
+      expect(store.candidates.map((x) => x.duplicate_of)).toEqual([null, null])
+    })
+
+    it("counts a repeated match row once", async () => {
+      const { deps, store, source } = setup(3)
+      source.match(1, 3)
+      source.match(1, 3)
+      await generateCandidates(deps, ACTOR)
+      const [a, b, c] = store.candidates
+      expect(b.duplicate_of).toBeNull()
+      expect(c.duplicate_of).toBe(a.id)
+    })
   })
 })
 
@@ -298,7 +384,7 @@ describe("scoring", () => {
 
   it("a duplicate scoring no better than its root is disqualified, the root is not", async () => {
     const { deps, store, source } = setup(2)
-    source.partners.set("splink_2", ["splink_1"])
+    source.match(2, 1)
     source.facts.set("splink_2", { open_cost_alerts: 1 })
     await generateCandidates(deps, ACTOR)
     const r = await scoreCandidates(deps, { actor: ACTOR })

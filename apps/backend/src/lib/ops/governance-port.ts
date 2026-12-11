@@ -108,9 +108,16 @@ export const GOVERNANCE_PORT_KEY = "governance"
 /** Environment names read by the policy from AC_ENVIRONMENT (default development). */
 export type AcEnvironment = "development" | "test" | "staging" | "production"
 
-export function acEnvironment(env: Record<string, string | undefined> = process.env): AcEnvironment {
+export function acEnvironment(
+  env: Record<string, string | undefined> = process.env
+): AcEnvironment {
   const value = env.AC_ENVIRONMENT ?? "development"
-  if (value === "development" || value === "test" || value === "staging" || value === "production") {
+  if (
+    value === "development" ||
+    value === "test" ||
+    value === "staging" ||
+    value === "production"
+  ) {
     return value
   }
   // An unknown value is treated as production, the most restrictive setting.

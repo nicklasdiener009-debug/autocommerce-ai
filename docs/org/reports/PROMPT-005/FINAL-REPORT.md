@@ -112,3 +112,4 @@ The programme's master checklist rows for PROMPT-005 lived in the old checklist 
 ## Change log
 - 2026-12-11 CEO (stage report thread, new account): first version, reconstructed from PRs #58, #61, #62, #65, issue #63 and `code-review.md`, with the research and lifecycle tests re-run at `d3b9de3`.
 - 2026-12-11 CEO (stage report thread): independent review findings applied: #58 approval and #61 CEO acceptance recovered, the research security review (R-L1, R-L2) recorded as existing but not recovered, AG8-54 moved to #62, F-1 effect and cause corrected, F-5 added, rollback order fixed.
+- 2026-12-11 CEO (PROMPT-009..015 lead, REC-0004): F-1 closed by PR 93 (merge `b812240`, 8 checks green on head `a583348`, independent review APPROVE at `fd89bb4`, agent-reported). The verdict above is unchanged except that F-1 is no longer open.
