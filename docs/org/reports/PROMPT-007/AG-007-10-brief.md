@@ -1,6 +1,6 @@
 # Agent brief: AG-007-10 (Storefront E2E: two stores, two prices)
 
-Status: ready once AG-007-07 is integrated (needs the `/admin/ac/stores` and `/admin/ac/launch` routes)
+Status: ready to dispatch (AG-007-07 integrated on `claude/prompt-007-wave-3`)
 Owner: CEO
 
 Prompt: PROMPT-007 · Task: wave 4 task I, second part, of the [implementation plan](implementation-plan.md) · Model: sonnet (`frontend-worker`) · Permission level: C1
@@ -32,7 +32,7 @@ Only the deliverables. The workflow file is the lead's.
 C1; Stripe test mode and fixtures only; no production access, spending or external messages.
 
 ## Git instructions
-Start from the wave 3 integration branch the lead names; push `claude/prompt-007-w4-i2`; no PR, no merge.
+Start from `claude/prompt-007-wave-3` at the head the lead names; push `claude/prompt-007-w4-i2`; no PR, no merge.
 
 ## Testing requirements
 `frontend-worker` gate (`pnpm --filter ./apps/storefront lint typecheck test`) plus the new spec against two local builds.
