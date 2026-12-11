@@ -97,6 +97,9 @@ export type SupplierVariantInput = {
   stock_state: StockState | null
   stock_observed_at: string | null
   stock_stale: boolean | null
+  /** Run that observed the stock and the cost; null cannot be traced. */
+  stock_run_id: string | null
+  cost_run_id: string | null
   cost: Money | null
   cost_includes_vat: boolean | null
   cost_status: "valid" | "invalid" | "missing" | "stale" | null
@@ -133,6 +136,8 @@ export type ValidationInputs = {
   link: {
     content_hash: string | null
     quarantine: string[] | null
+    /** Result of the last import; blocked, failed and quarantined are defects. */
+    last_result: string | null
     last_run_id: string | null
   }
   quality_score: number | null
