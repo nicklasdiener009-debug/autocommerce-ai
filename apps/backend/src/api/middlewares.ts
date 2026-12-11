@@ -45,12 +45,12 @@ import {
   EXCEPTIONS_PATH,
   exceptionsAdminRateLimit,
 } from "./admin/ac/exceptions/shared"
+import {
   GOVERNANCE_PATH,
   governanceAdminRateLimit,
 } from "./admin/ac/governance/shared"
-  SUPPORT_PATH,
-  supportAdminRateLimit,
-} from "./admin/ac/support/shared"
+import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
+import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
@@ -68,6 +68,50 @@ export default defineMiddlewares({
       matcher: IMPORT_PATH,
       bodyParser: { sizeLimit: BODY_LIMIT },
       middlewares: [catalogueImportRateLimit],
+    },
+    // Finance ledger and reconciliation API (commerce-operations.md 4.7):
+    // admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${FINANCE_PATH}/*`,
+      middlewares: [financeAdminRateLimit],
+    },
+    // Exception queue API (commerce-operations.md 4.6): admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: EXCEPTIONS_PATH,
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${EXCEPTIONS_PATH}/*`,
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
+    // shared limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${GOVERNANCE_PATH}/*`,
+      middlewares: [governanceAdminRateLimit],
+    },
+    // Support admin API (commerce-operations.md 5.1-5.4): admin-only, shared
+    // limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPORT_PATH}/*`,
+      middlewares: [supportAdminRateLimit],
+    },
+    // Supplier orders API (commerce-operations.md 4.4, 4.5): admin-only,
+    // shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: SUPPLIER_ORDERS_PATH,
+      middlewares: [supplierOrdersAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${SUPPLIER_ORDERS_PATH}/*`,
+      middlewares: [supplierOrdersAdminRateLimit],
     },
     {
       method: ["GET"],
@@ -120,41 +164,6 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
-    },
-    // Finance ledger and reconciliation API (commerce-operations.md 4.7):
-    // admin-only, shared limiter.
-    {
-      method: ["GET", "POST"],
-      matcher: `${FINANCE_PATH}/*`,
-      middlewares: [financeAdminRateLimit],
-    },
-    // Exception queue API (commerce-operations.md 4.6): admin-only, shared limiter.
-    {
-      method: ["GET", "POST"],
-      matcher: EXCEPTIONS_PATH,
-      middlewares: [exceptionsAdminRateLimit],
-    },
-    {
-      method: ["GET", "POST"],
-      matcher: `${EXCEPTIONS_PATH}/*`,
-      middlewares: [exceptionsAdminRateLimit],
-    // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
-    // shared limiter; decision routes check for a signed-in admin user.
-    {
-      method: ["GET", "POST"],
-      matcher: `${GOVERNANCE_PATH}/*`,
-      middlewares: [governanceAdminRateLimit],
-    // Supplier orders API (commerce-operations.md 4.4, 4.5): admin-only,
-    // shared limiter.
-    {
-      method: ["GET", "POST"],
-      matcher: SUPPLIER_ORDERS_PATH,
-      middlewares: [supplierOrdersAdminRateLimit],
-    },
-    {
-      method: ["GET", "POST"],
-      matcher: `${SUPPLIER_ORDERS_PATH}/*`,
-      middlewares: [supplierOrdersAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
@@ -251,13 +260,6 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/payment-collections/:id/payment-sessions",
       middlewares: [blockStorePaymentCreation],
-    },
-    // Support admin API (commerce-operations.md 5.1-5.4): admin-only, shared
-    // limiter.
-    {
-      method: ["GET", "POST"],
-      matcher: `${SUPPORT_PATH}/*`,
-      middlewares: [supportAdminRateLimit],
     },
   ],
 })
