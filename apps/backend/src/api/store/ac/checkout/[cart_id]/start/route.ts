@@ -413,9 +413,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             formatLog("checkout", "start.price_changed", { cart_id: cartId })
           )
           // A price rule on the cart total can undo itself with every reprice
-          // (market-and-checkout-rules.md section 4). Only logged.
-          const repriced = await loadCart(query, cartId)
-          if ((await checkLinePrices(query, repriced)) === "changed") {
+          // (market-and-checkout-rules.md section 4). Only logged, so a failing
+          // read never replaces the answer.
+          const again = await loadCart(query, cartId)
+            .then((repriced) => checkLinePrices(query, repriced))
+            .catch(() => null)
+          if (again === "changed") {
             logger.warn(
               formatLog("checkout", "start.price_unstable", { cart_id: cartId })
             )

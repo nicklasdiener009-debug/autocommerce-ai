@@ -991,6 +991,22 @@ describe("start: the line price must still be the current price", () => {
     expect(logs()).not.toContain("start.price_unstable")
   })
 
+  it("still answers price_changed when the read after repricing fails", async () => {
+    setup([validCart()], priced(14.95))
+    const plain = query.graph.getMockImplementation()!
+    let cartReads = 0
+    query.graph.mockImplementation(async (cfg: any) => {
+      if (cfg.entity === "cart" && ++cartReads > 1) throw new Error("db")
+      return plain(cfg)
+    })
+    try {
+      expect((await start()).body.code).toBe("price_changed")
+      expect(cartReads).toBe(2)
+    } finally {
+      query.graph.mockImplementation(plain)
+    }
+  })
+
   it("only the line whose quantity tier changed is enough to refuse", async () => {
     setup([
       validCart({
