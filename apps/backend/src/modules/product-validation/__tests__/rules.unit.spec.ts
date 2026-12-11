@@ -25,14 +25,35 @@ const result = (check_id: CheckId, over: Partial<CheckResult> = {}) =>
     ...over,
   }) as CheckResult
 
+/** A complete ValidationDependencies; a passing run must store all of it. */
+const deps = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  rule_version: "validation-v1",
+  link_content_hash: "lch",
+  catalogue_hash: "cat",
+  price_hash: "price",
+  cost_inputs_hash: "ci",
+  attestations_hash: "att",
+  research_disqualified: false,
+  cost_threshold_bp: 500,
+  sellable: { v1: true },
+  costs: { v1: { currency: "EUR", amount_minor: "100", includes_vat: false } },
+  ...over,
+})
+
 const full = (over: Partial<Record<CheckId, Partial<CheckResult>>> = {}) =>
-  (Object.keys(CHECKS) as CheckId[]).map((id) => result(id, over[id]))
+  (Object.keys(CHECKS) as CheckId[]).map((id) =>
+    // Stage 9 passes only on an admin attestation, which is `assumed`.
+    result(id, {
+      ...(CHECKS[id].stage === 9 ? { evidence: "assumed" } : {}),
+      ...over[id],
+    })
+  )
 
 const finish = (over: Record<string, unknown> = {}) =>
   ({
     status: "passed",
     input_hash: "h1",
-    dependencies: { rule_version: "validation-v1" },
+    dependencies: deps(),
     results: full(),
     ...over,
   }) as never
@@ -269,6 +290,143 @@ describe("product validation input checks", () => {
           })
         ).status
       ).toBe("failed")
+    })
+    it("refuses a mandatory pass on unknown evidence, whatever the status", () => {
+      for (const status of ["passed", "failed", "blocked"])
+        expect(
+          codeOf(() =>
+            checkFinishInput(
+              finish({
+                status,
+                results: full({ "supplier.active": { evidence: "unknown" } }),
+              })
+            )
+          )
+        ).toEqual(["status_not_supported_by_results", 400])
+      // A blocked mandatory result may carry unknown evidence.
+      expect(
+        checkFinishInput(
+          finish({
+            status: "blocked",
+            results: [
+              result("supplier.active", {
+                status: "blocked",
+                evidence: "unknown",
+              }),
+            ],
+          })
+        ).status
+      ).toBe("blocked")
+    })
+    it("lets a stage 9 result pass or warn only on assumed evidence", () => {
+      for (const evidence of ["verified", "supplier_reported", "estimated"])
+        for (const status of ["passed", "passed_with_warnings"])
+          expect(
+            codeOf(() =>
+              checkFinishInput(
+                finish({
+                  status: "failed",
+                  results: [
+                    result("legal.safety", {
+                      status: status as never,
+                      evidence: evidence as never,
+                    }),
+                  ],
+                })
+              )
+            )
+          ).toEqual(["status_not_supported_by_results", 400])
+      expect(
+        checkFinishInput(
+          finish({
+            status: "failed",
+            results: [
+              result("legal.safety", {
+                status: "failed",
+                evidence: "verified",
+              }),
+            ],
+          })
+        ).status
+      ).toBe("failed")
+    })
+    it("lets an optional result only pass or warn", () => {
+      for (const bad of ["failed", "blocked", "requires_owner_approval"])
+        expect(
+          codeOf(() =>
+            checkFinishInput(
+              finish({
+                status: "failed",
+                results: [result("supplier.health", { status: bad as never })],
+              })
+            )
+          )
+        ).toEqual(["status_not_supported_by_results", 400])
+    })
+    describe("dependencies of a passing run", () => {
+      const without = (key: string) => {
+        const d = deps()
+        delete d[key]
+        return d
+      }
+      const keys = Object.keys(deps())
+      const bad = (d: unknown, status = "passed") =>
+        codeOf(() => checkFinishInput(finish({ status, dependencies: d })))
+      it("accepts a complete set for passed and passed_with_warnings", () => {
+        expect(checkFinishInput(finish()).status).toBe("passed")
+        expect(
+          checkFinishInput(
+            finish({
+              status: "passed_with_warnings",
+              dependencies: deps({
+                link_content_hash: null,
+                costs: { v1: null },
+              }),
+            })
+          ).status
+        ).toBe("passed_with_warnings")
+      })
+      it.each(keys)("refuses a missing %s", (key) => {
+        for (const status of ["passed", "passed_with_warnings"])
+          expect(bad(without(key), status)).toEqual([
+            "invalid_dependencies",
+            400,
+          ])
+      })
+      it("refuses unknown keys and wrong types", () => {
+        const wrong: Record<string, unknown> = {
+          rule_version: 1,
+          link_content_hash: 5,
+          catalogue_hash: null,
+          price_hash: "",
+          cost_inputs_hash: [],
+          attestations_hash: {},
+          research_disqualified: "no",
+          cost_threshold_bp: "500",
+          sellable: { v1: "yes" },
+          costs: { v1: { currency: "EUR" } },
+        }
+        expect(Object.keys(wrong).sort()).toEqual([...keys].sort())
+        expect(bad(deps({ extra: 1 }))).toEqual(["invalid_dependencies", 400])
+        for (const [k, v] of Object.entries(wrong))
+          expect(bad(deps({ [k]: v }))).toEqual(["invalid_dependencies", 400])
+        expect(bad(deps({ cost_threshold_bp: 1.5 }))[0]).toBe(
+          "invalid_dependencies"
+        )
+        expect(bad(deps({ sellable: [] }))[0]).toBe("invalid_dependencies")
+      })
+      it("lets other statuses carry partial dependencies", () => {
+        for (const status of ["failed", "blocked", "requires_owner_approval"])
+          expect(
+            checkFinishInput(
+              finish({
+                status,
+                results: [result("data.not_quarantined")],
+                dependencies: { rule_version: "validation-v1" },
+              })
+            ).status
+          ).toBe(status)
+      })
     })
     it("refuses pending, expired and unknown statuses", () => {
       for (const status of ["pending", "expired", "weird"])

@@ -23,8 +23,29 @@ const result = (check_id: CheckId, over: Partial<CheckResult> = {}) =>
   }) as CheckResult
 
 /** Every check of the catalogue, in catalogue order; a passing run needs all. */
+/** A complete ValidationDependencies; a passing run must store all of it. */
+const deps = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  rule_version: "validation-v1",
+  link_content_hash: "lch",
+  catalogue_hash: "cat",
+  price_hash: "price",
+  cost_inputs_hash: "ci",
+  attestations_hash: "att",
+  research_disqualified: false,
+  cost_threshold_bp: 500,
+  sellable: { v1: true },
+  costs: { v1: { currency: "EUR", amount_minor: "100", includes_vat: false } },
+  ...over,
+})
+
 const full = (over: Partial<Record<CheckId, Partial<CheckResult>>> = {}) =>
-  (Object.keys(CHECKS) as CheckId[]).map((id) => result(id, over[id]))
+  (Object.keys(CHECKS) as CheckId[]).map((id) =>
+    // Stage 9 passes only on an admin attestation, which is `assumed`.
+    result(id, {
+      ...(CHECKS[id].stage === 9 ? { evidence: "assumed" } : {}),
+      ...over[id],
+    })
+  )
 const FULL_IDS = [...(Object.keys(CHECKS) as CheckId[])].sort(
   (a, b) => CHECKS[a].stage - CHECKS[b].stage || (a < b ? -1 : a > b ? 1 : 0)
 )
@@ -33,7 +54,7 @@ const finishInput = (results: CheckResult[], status = "passed") =>
   ({
     status,
     input_hash: "hash-1",
-    dependencies: { rule_version: "validation-v1", sellable: { v1: true } },
+    dependencies: deps(),
     results,
   }) as never
 
@@ -292,6 +313,109 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
         })
       })
 
+      describe("ordering of runs per link", () => {
+        it("refuses an older run finishing after a later one started", async () => {
+          const a = await start()
+          const b = await start()
+          expect(b.started_at.getTime()).toBeGreaterThan(a.started_at.getTime())
+          await service.finishRun(b.id, finishInput(full(), "failed"))
+          expect(
+            await failure(service.finishRun(a.id, finishInput(full())))
+          ).toMatchObject({ code: "run_superseded", status: 409 })
+          const got = await service.getRun(a.id)
+          expect(got).toMatchObject({ status: "pending", finished_at: null })
+          expect(got.results).toHaveLength(0)
+          expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+        })
+
+        it("refuses it even when the later run is still pending", async () => {
+          const a = await start()
+          await start()
+          expect(
+            await failure(service.finishRun(a.id, finishInput(full())))
+          ).toMatchObject({ code: "run_superseded", status: 409 })
+        })
+
+        it("does not let another link supersede a run", async () => {
+          const a = await start("link_1")
+          await start("link_2")
+          await service.finishRun(a.id, finishInput(full()))
+        })
+
+        it("lets only the latest of concurrent finishes win", async () => {
+          const a = await start()
+          const b = await start()
+          const outcomes = await Promise.allSettled([
+            service.finishRun(a.id, finishInput(full())),
+            service.finishRun(b.id, finishInput(full(), "failed")),
+          ])
+          expect(outcomes[0].status).toBe("rejected")
+          expect((outcomes[0] as PromiseRejectedResult).reason).toMatchObject({
+            code: "run_superseded",
+          })
+          expect(outcomes[1].status).toBe("fulfilled")
+          expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+        })
+
+        it("gives concurrent starts distinct, rising started_at values", async () => {
+          const runs = await Promise.all(
+            Array.from({ length: 10 }, () => start())
+          )
+          const times = runs.map((r) => r.started_at.getTime())
+          expect(new Set(times).size).toBe(10)
+          const sorted = [...times].sort((x, y) => x - y)
+          expect(sorted[0]).toBeGreaterThan(0)
+          const listed = await service.listRuns({ link_id: "link_1" })
+          expect(listed.runs[0].started_at.getTime()).toBe(sorted[9])
+        })
+
+        it("does not deadlock with starts and finishes running together", async () => {
+          const first = await start()
+          const settled = await Promise.allSettled([
+            ...Array.from({ length: 5 }, () => start()),
+            service.finishRun(first.id, finishInput(full())),
+            service.expireRun("vrun_none", "x"),
+          ])
+          expect(
+            settled.slice(0, 5).every((o) => o.status === "fulfilled")
+          ).toBe(true)
+        })
+
+        it("sets finished_at strictly after the link's previous one", async () => {
+          const a = await start()
+          const doneA = await service.finishRun(a.id, finishInput(full()))
+          // Push the previous finish into the future: the next must follow it.
+          await sql(
+            `update "validation_run" set "finished_at" = ? where id = ?`,
+            [new Date(Date.now() + 60_000), a.id]
+          )
+          const b = await start()
+          const doneB = await service.finishRun(b.id, finishInput(full()))
+          expect(doneB.finished_at!.getTime()).toBeGreaterThan(
+            Date.now() + 59_000
+          )
+          expect(doneA.finished_at).toBeInstanceOf(Date)
+          expect((await service.latestFinishedRun("link_1"))?.id).toBe(b.id)
+        })
+      })
+
+      describe("finish input beyond the results", () => {
+        it("refuses incomplete dependencies for a passing run and writes nothing", async () => {
+          const run = await start()
+          expect(
+            await failure(
+              service.finishRun(run.id, {
+                ...(finishInput(full()) as object),
+                dependencies: { rule_version: "validation-v1" },
+              } as never)
+            )
+          ).toMatchObject({ code: "invalid_dependencies", status: 400 })
+          const got = await service.getRun(run.id)
+          expect(got).toMatchObject({ status: "pending", finished_at: null })
+          expect(got.results).toHaveLength(0)
+        })
+      })
+
       describe("expiry", () => {
         const finished = async (link_id = "link_1") => {
           const run = await start(link_id)
@@ -369,9 +493,9 @@ moduleIntegrationTestRunner<ProductValidationModuleService>({
 
         it("breaks a finished_at tie by id", async () => {
           const a = await start()
+          await service.finishRun(a.id, finishInput(full()))
           const b = await start()
-          for (const r of [a, b])
-            await service.finishRun(r.id, finishInput(full()))
+          await service.finishRun(b.id, finishInput(full()))
           await sql(`update "validation_run" set "finished_at" = ?`, [
             new Date("2026-12-01T00:00:00Z"),
           ])
