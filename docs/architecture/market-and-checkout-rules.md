@@ -21,6 +21,7 @@ This file separates what is technically configured for the PROMPT-002 test store
 | Markets / regions | Regions `Nederland` (nl) and `Deutschland` (de), EUR | Market direction yes (D-014) | Store legal entity and seller details |
 | Currency | EUR only, Medusa BigNumber amounts, cents to Stripe | Yes (D-014) | none |
 | Price display | Prices include VAT: regions created with `automatic_taxes: true, is_tax_inclusive: true` (Medusa price preference on `region_id`) | Test only (D-021) | Owner confirms B2C tax-inclusive display |
+| Price at checkout | Checkout start compares every line price with the current price in cents; on a difference it expires the open Checkout Session, reprices the cart and answers `409 price_changed`, and the customer starts again | No | Owner review with the live checkout |
 | VAT | Tax regions nl 21%, de 19% (standard rates, provider `tp_system`), labelled `TEST CONFIGURATION` | No | Tax adviser review: OSS registration, reduced rates per product category, thresholds, invoices |
 | Shipping | One option per region "Demo shipping (test only)", EUR 0.00, manual fulfilment provider, no delivery promise | No | Carrier, prices, delivery times, free-shipping rules |
 | Delivery estimates | None shown | No | Real carrier data |

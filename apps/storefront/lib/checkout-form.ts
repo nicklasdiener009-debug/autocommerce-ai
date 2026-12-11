@@ -102,6 +102,7 @@ const KNOWN_CODES: readonly CheckoutErrorCode[] = [
   "item_unavailable",
   "no_shipping_method",
   "payment_pending",
+  "price_changed",
   "rate_limited",
 ]
 

@@ -145,6 +145,8 @@ export const nl: Dictionary = {
         "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
       payment_pending:
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
+      price_changed:
+        "Een prijs in je winkelwagen is gewijzigd. Ga terug naar de winkelwagen, controleer het nieuwe totaal en probeer het opnieuw.",
       generic: "Er is iets misgegaan. Probeer het opnieuw.",
       backend_unavailable:
         "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",

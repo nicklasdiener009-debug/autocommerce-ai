@@ -10,6 +10,8 @@ import {
 import {
   createPaymentCollectionForCartWorkflow,
   createPaymentSessionsWorkflow,
+  deletePaymentSessionsWorkflow,
+  refreshCartItemsWorkflow,
   refreshPaymentCollectionForCartWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
@@ -34,6 +36,13 @@ import {
   compareBinding,
   loadBindingCart,
 } from "../../../../../../lib/checkout/cart-binding"
+import {
+  checkLinePrices,
+  PRICE_CHANGED_CODE,
+  PRICE_CHANGED_MESSAGE,
+  PriceChangedError,
+  PRICING_CART_FIELDS,
+} from "../../../../../../lib/checkout/current-price"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -99,6 +108,7 @@ async function loadCart(query: Query, cartId: string) {
         "payment_collection.payment_sessions.data",
         // AG6-03 / S3-05: the binding is computed from this same read.
         ...BINDING_CART_FIELDS,
+        ...PRICING_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -244,7 +254,12 @@ async function validateCart(
   ) {
     throw new CheckoutError("no_shipping_method", "Choose a shipping method")
   }
-  return { regionCountry }
+
+  const linePrices = await checkLinePrices(query, cart)
+  if (linePrices === "unpriced") {
+    throw new CheckoutError("item_unavailable", "An item has no price")
+  }
+  return { regionCountry, priceChanged: linePrices === "changed" }
 }
 
 /**
@@ -291,6 +306,24 @@ async function assertNoPaymentInFlight(
   return retrieved
 }
 
+/**
+ * Brings a cart with an outdated line price up to date, so the customer can
+ * review it and start again. The payment sessions go first (this expires their
+ * Checkout Sessions, or fails if one was just paid): a refresh alone keeps
+ * them when the cart total happens to stay the same.
+ */
+async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
+  const ids: string[] = (cart.payment_collection?.payment_sessions ?? []).map(
+    (ps: any) => ps.id
+  )
+  if (ids.length) {
+    await deletePaymentSessionsWorkflow(scope).run({ input: { ids } })
+  }
+  await refreshCartItemsWorkflow(scope).run({
+    input: { cart_id: cart.id, force_refresh: true },
+  })
+}
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
   const query = req.scope.resolve(
@@ -323,7 +356,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       cartLockKey(cartId),
       async () => {
         let cart = await loadCart(query, cartId)
-        const { regionCountry } = await validateCart(
+        const { regionCountry, priceChanged } = await validateCart(
           query,
           cart,
           salesChannelIds
@@ -348,6 +381,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           }
         }
         const retrieved = await assertNoPaymentInFlight(cart)
+        if (priceChanged) {
+          await repriceCart(req.scope, cart)
+          logger.info(
+            formatLog("checkout", "start.price_changed", { cart_id: cartId })
+          )
+          throw new PriceChangedError()
+        }
 
         // Payment collection: create it, or bring its amount in line with the
         // cart (refresh deletes stale sessions, which expires their Checkout
@@ -473,6 +513,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   } catch (e) {
     if (e instanceof CheckoutError) {
       res.status(e.status).json({ code: e.code, message: e.message })
+      return
+    }
+    if (e instanceof PriceChangedError) {
+      res.status(409).json({
+        code: PRICE_CHANGED_CODE,
+        message: PRICE_CHANGED_MESSAGE,
+      })
       return
     }
     if (isPaymentPendingError(e)) {
