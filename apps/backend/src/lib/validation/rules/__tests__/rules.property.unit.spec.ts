@@ -98,6 +98,8 @@ const supplierVariantArb = (n: number) =>
     external_variant_id: fc.constant(`ext_${n}`),
     variant_id: fc.constantFrom("variant_1", "variant_2", null),
     sku: fc.constant("SYN-1"),
+    stock_run_id: fc.constantFrom<string | null>("run_1", null),
+    cost_run_id: fc.constantFrom<string | null>("run_1", null),
     gtin: fc.constantFrom("4006381333931", "4006381333932", null, "12345"),
     stock_state: fc.constantFrom(
       "in_stock",
