@@ -5,25 +5,11 @@ import { Link, useLocation } from "react-router-dom"
 import type { AcRequest } from "../../../lib/ac-api"
 import { describeRequest, freshness, type EvidenceLabel } from "../../../lib/ac-format"
 import { useAcAction, useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
+import { CC_PAGES, type CcPageKey } from "../../../lib/ac-pages"
 import { GLOBAL_SCOPE, reads } from "../../../lib/ac-requests"
 
-/** Pages of the control centre, in navigation order. */
-export const CC_PAGES = [
-  { path: "/control-centre", key: "overview" },
-  { path: "/control-centre/exceptions", key: "exceptions" },
-  { path: "/control-centre/approvals", key: "approvals" },
-  { path: "/control-centre/budgets", key: "budgets" },
-  { path: "/control-centre/pauses", key: "pauses" },
-  { path: "/control-centre/supplier-orders", key: "supplierOrders" },
-  { path: "/control-centre/finance", key: "finance" },
-  { path: "/control-centre/support", key: "support" },
-  { path: "/control-centre/wave-2/post-purchase", key: "postPurchase" },
-  { path: "/control-centre/wave-2/order-ops", key: "orderOps" },
-  { path: "/control-centre/wave-2/pricing", key: "pricing" },
-  { path: "/control-centre/wave-2/marketing", key: "marketing" },
-  { path: "/control-centre/wave-2/stores", key: "stores" },
-  { path: "/control-centre/wave-2/commerce-ceo", key: "commerceCeo" },
-] as const
+export { CC_PAGES }
+
 
 export function CcNav() {
   const { t } = useTranslation()
@@ -89,7 +75,7 @@ export function CcShell({
   allowGlobal,
   scoped = true,
 }: {
-  page: (typeof CC_PAGES)[number]["key"]
+  page: CcPageKey
   children: ReactNode
   allowGlobal?: boolean
   scoped?: boolean

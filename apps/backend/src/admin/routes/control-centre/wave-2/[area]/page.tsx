@@ -4,9 +4,10 @@ import { useParams } from "react-router-dom"
 import { firstRowList, wave2Area } from "../../../../lib/ac-capability"
 import { useCapability, useStoreScope } from "../../../../lib/ac-hooks"
 import { GLOBAL_SCOPE } from "../../../../lib/ac-requests"
-import { CC_PAGES, CcShell, DataTable, FreshnessNote, Section } from "../../components/ac-ui"
+import type { CcPageKey } from "../../../../lib/ac-pages"
+import { CcShell, DataTable, FreshnessNote, Section } from "../../components/ac-ui"
 
-const KEY_TO_PAGE: Record<string, (typeof CC_PAGES)[number]["key"]> = {
+const KEY_TO_PAGE: Record<string, CcPageKey> = {
   "post-purchase": "postPurchase",
   "order-ops": "orderOps",
   pricing: "pricing",
