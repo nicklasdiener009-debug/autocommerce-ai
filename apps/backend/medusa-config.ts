@@ -173,5 +173,11 @@ module.exports = defineConfig({
       // Finance ledger and reconciliation runs (commerce-operations.md 4.7, D-041)
       resolve: "./src/modules/finance-ledger",
     },
+    {
+      // Runtime governance: policy, autonomy, approvals, budgets, pauses;
+      // implements GovernancePort under the key "governance"
+      // (docs/architecture/commerce-operations.md section 6)
+      resolve: "./src/modules/governance",
+    },
   ],
 })
