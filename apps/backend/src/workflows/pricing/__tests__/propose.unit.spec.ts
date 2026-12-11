@@ -1,6 +1,7 @@
 import { previewProposal, proposePrice, proposeRollback } from "../propose"
 import { container } from "./fakes"
-import { NOW, costModel, inputs } from "./fixtures"
+import { PricingError } from "../../../modules/pricing/errors"
+import { NOW, inputs } from "./fixtures"
 
 const actor = { type: "admin" as const, id: "user_1" }
 const S = "acstore_a"
@@ -27,8 +28,6 @@ const body = (over: Record<string, unknown> = {}) =>
     mode: "admin",
     proposed_minor: 2700,
     reason_code: "supplier_cost_up",
-    cost_observed_at: NOW.toISOString(),
-    inputs: inputs(),
     ...over,
   }) as any
 
@@ -109,8 +108,10 @@ describe("proposePrice", () => {
       variant_id: "variant_1",
       applied_at: new Date(NOW.getTime() - 3600_000),
     })
-    const i = inputs()
-    i.rule_set = { ...i.rule_set, min_hours_between_changes: 24 }
+    t.costs.inputs.rule_set = {
+      ...t.costs.inputs.rule_set,
+      min_hours_between_changes: 24,
+    }
     const e = await failure(
       proposePrice(
         t.c,
@@ -118,7 +119,6 @@ describe("proposePrice", () => {
           mode: "recommendation",
           proposed_minor: undefined,
           reason_code: undefined,
-          inputs: i,
         }),
         actor,
         NOW
@@ -126,7 +126,7 @@ describe("proposePrice", () => {
     )
     expect(e.details.reason_codes).toContain("cooldown_active")
     const admin = await failure(
-      proposePrice(t.c, body({ inputs: i, proposed_minor: 1800 }), actor, NOW)
+      proposePrice(t.c, body({ proposed_minor: 1800 }), actor, NOW)
     )
     expect(admin.code).toBe("cooldown_active")
   })
@@ -140,16 +140,56 @@ describe("proposePrice", () => {
     expect(e.details.preview).toMatchObject({ new_minor: 1500 })
   })
 
-  it.each([
-    ["another store", { cost_model: costModel("acstore_b") }],
-    ["another variant", { cost_model: costModel(S, "variant_2") }],
-    ["another market", { cost_model: { ...costModel(), market: "de" } }],
-  ])("refuses a cost model of %s", async (_n, over) => {
+  it("takes the inputs from the server's cost source, never the body (SEC-W2-01)", async () => {
     const t = setup()
-    const e = await failure(
-      proposePrice(t.c, body({ inputs: { ...inputs(), ...over } }), actor, NOW)
+    const r = await proposePrice(
+      t.c,
+      body({ supplier_offer_id: "soffer_2" }),
+      actor,
+      NOW
     )
-    expect(e).toMatchObject({ code: "invalid_request", status: 400 })
+    expect(t.costs.calls).toEqual([
+      { store_id: S, variant_id: "variant_1", offer: "soffer_2" },
+    ])
+    expect(r.proposal.inputs.rule_set).toEqual(t.costs.inputs.rule_set)
+    expect(r.proposal.cost_observed_at).toEqual(NOW)
+    expect(r.proposal.preview.rule_results).toContainEqual({
+      rule: "margin_minimum",
+      result: "pass",
+    })
+    // New cost data gives a new proposal, not the stored one.
+    t.costs.observed_at = new Date(NOW.getTime() - 60_000)
+    const again = await proposePrice(
+      t.c,
+      body({ supplier_offer_id: "soffer_2" }),
+      actor,
+      NOW
+    )
+    expect(again.created).toBe(true)
+  })
+
+  it("passes the cost source's refusals through", async () => {
+    const t = setup()
+    t.costs.fail = new PricingError("cost_profile_missing", 409, "none")
+    expect(await failure(proposePrice(t.c, body(), actor, NOW))).toMatchObject({
+      code: "cost_profile_missing",
+      status: 409,
+    })
+  })
+
+  it("rejects cost data from the future and cost data that is already stale", async () => {
+    const t = setup()
+    t.costs.observed_at = new Date(NOW.getTime() + 600_000)
+    expect(await failure(proposePrice(t.c, body(), actor, NOW))).toMatchObject({
+      code: "cost_observed_in_future",
+      status: 409,
+    })
+    t.costs.observed_at = new Date(NOW.getTime() + 60_000)
+    expect((await proposePrice(t.c, body(), actor, NOW)).created).toBe(true)
+    t.costs.observed_at = new Date(NOW.getTime() - 2 * 86400_000)
+    expect(
+      await failure(proposePrice(t.c, body(), actor, NOW, {}))
+    ).toMatchObject({ code: "cost_stale", status: 409 })
   })
 
   it("409 store_price_missing without a store price; 404 for an unknown store", async () => {
@@ -213,6 +253,27 @@ describe("proposeRollback", () => {
     ).toBe(false)
   })
 
+  it("409 rollback_not_head for an entry that is not the newest change of its price", async () => {
+    const t = applied()
+    t.pricing.history.push({
+      id: "phist_2",
+      store_id: S,
+      variant_id: "variant_1",
+      region_id: null,
+      old_minor: 2700,
+      new_minor: 2800,
+      proposal_id: "pprop_x",
+    })
+    expect(
+      await failure(
+        proposeRollback(t.c, { store_id: S, history_id: "phist_1" }, actor, NOW)
+      )
+    ).toMatchObject({
+      code: "rollback_not_head",
+      details: { head_history_id: "phist_2" },
+    })
+  })
+
   it("409 nothing_to_roll_back when the price already is the old one", async () => {
     const t = applied()
     t.prices.prices.set(KEY, 2500)
@@ -268,5 +329,25 @@ describe("previewProposal", () => {
       current_minor_now: 2600,
       would_conflict: true,
     })
+  })
+
+  it("gives the approver margins, rule results, cost age and the inputs hash", async () => {
+    const t = setup()
+    const { proposal } = await proposePrice(t.c, body(), actor, NOW)
+    const later = new Date(NOW.getTime() + 3600_000)
+    const v = await previewProposal(t.c, S, proposal.id, later, {})
+    expect(v.approval_view).toMatchObject({
+      old_minor: 2500,
+      new_minor: 2700,
+      currency: "eur",
+      min_margin_bp: 2000,
+      cost_observed_at: NOW.toISOString(),
+      cost_age_s: 3600,
+      cost_max_age_s: 86400,
+      inputs_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      label: "estimated",
+    })
+    expect(v.approval_view.new_margin_bp).toBe(proposal.preview.new_margin_bp)
+    expect(v.approval_view.rule_results).toHaveLength(5)
   })
 })

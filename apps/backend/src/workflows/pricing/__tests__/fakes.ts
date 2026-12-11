@@ -16,6 +16,40 @@ import {
   STORE_PRICE_GATEWAY_KEY,
   type StorePriceGateway,
 } from "../store-prices"
+import {
+  COST_SOURCE_KEY,
+  type CostSource,
+  type DerivedInputs,
+} from "../cost-source"
+import type { ProposalInputs } from "../../../modules/pricing/rules"
+import { NOW, inputs } from "./fixtures"
+
+/** Server-side inputs the fake "derives" (a test sets them). */
+export class FakeCostSource implements CostSource {
+  inputs: ProposalInputs = inputs()
+  observed_at: Date = NOW
+  fail: Error | null = null
+  calls: { store_id: string; variant_id: string; offer?: string }[] = []
+  async derive(
+    store: { id: string },
+    variant_id: string,
+    offer: string | undefined
+  ): Promise<DerivedInputs> {
+    this.calls.push({ store_id: store.id, variant_id, offer })
+    if (this.fail) throw this.fail
+    return {
+      inputs: {
+        ...this.inputs,
+        cost_model: {
+          ...this.inputs.cost_model,
+          store_id: store.id,
+          variant_id,
+        },
+      },
+      cost_observed_at: this.observed_at,
+    }
+  }
+}
 
 /** Test doubles for the workflows (FIXTURE, no database, no Medusa). */
 export class FakeGovernance implements GovernancePort {
@@ -67,6 +101,10 @@ export class FakePrices implements StorePriceGateway {
     if (this.readFail) throw new PricingError("store_misconfigured", 409, "x")
     return this.prices.get(this.key(s, v, r)) ?? null
   }
+  variants = new Set(["variant_1"])
+  async variantExists(v: string) {
+    return this.variants.has(v)
+  }
   async write(s: string, v: string, r: string | null, amount: number) {
     const k = this.key(s, v, r)
     if (this.failWrite) this.failWrite(k, amount)
@@ -110,6 +148,8 @@ export class FakePricing {
       policy_version: null,
       approval_id: null,
       conflict_minor: null,
+      apply_attempt: 1,
+      claimed_by: null,
       ...over,
     } as Proposal
     this.proposals.set(p.id, p)
@@ -137,17 +177,27 @@ export class FakePricing {
     Object.assign(p, patch)
     return { ...p }
   }
-  async claimApply(store_id: string, id: string, auth: any) {
+  async claimApply(store_id: string, id: string, attempt: number, auth: any) {
     const p = await this.getProposal(store_id, id)
-    if (p.status === "applying") return p
+    if (p.status === "applying" && p.apply_attempt === attempt) return p
+    if (p.apply_attempt !== attempt)
+      throw new PricingError("proposal_not_open", 409, "x", {
+        status: p.status,
+      })
     return this.move(store_id, id, ["proposed"], {
       status: "applying",
       ...auth,
     })
   }
   async releaseApply(store_id: string, id: string) {
-    return this.move(store_id, id, ["applying"], { status: "proposed" })
+    const p = this.proposals.get(id)!
+    return this.move(store_id, id, ["applying"], {
+      status: "proposed",
+      apply_attempt: p.apply_attempt + 1,
+      claimed_by: null,
+    })
   }
+  recordFail: Error | null = null
   async markStale(store_id: string, id: string, conflict_minor: number | null) {
     return this.move(store_id, id, ["proposed", "applying"], {
       status: "stale",
@@ -161,6 +211,11 @@ export class FakePricing {
     })
   }
   async recordApplied(input: any) {
+    if (this.recordFail) {
+      const e = this.recordFail
+      this.recordFail = null
+      throw e
+    }
     const proposal = this.move(
       input.store_id,
       input.proposal_id,
@@ -245,6 +300,7 @@ export function container(over: Record<string, unknown> = {}) {
   const prices = new FakePrices()
   const pricing = new FakePricing()
   const exceptions = new RecordingExceptionPort()
+  const costs = new FakeCostSource()
   const held = new Map<string, Promise<unknown>>()
   const locking = {
     lockBusy: false,
@@ -266,6 +322,7 @@ export function container(over: Record<string, unknown> = {}) {
     [STORE_PRICE_GATEWAY_KEY]: prices,
     [PRICING_MODULE]: pricing,
     [EXCEPTION_PORT_KEY]: exceptions,
+    [COST_SOURCE_KEY]: costs,
     [Modules.LOCKING]: locking,
     logger: {
       warn: (m: string) => logs.push(m),
@@ -280,5 +337,15 @@ export function container(over: Record<string, unknown> = {}) {
       return registry[key]
     },
   }
-  return { c, governance, prices, pricing, exceptions, locking, logs, registry }
+  return {
+    c,
+    governance,
+    prices,
+    pricing,
+    exceptions,
+    costs,
+    locking,
+    logs,
+    registry,
+  }
 }

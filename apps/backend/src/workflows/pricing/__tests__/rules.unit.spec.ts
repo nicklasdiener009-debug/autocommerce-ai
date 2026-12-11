@@ -5,8 +5,12 @@ import {
   applyIdempotencyKey,
   applyParams,
   changeBp,
+  canonicalJson,
   checkProposal,
+  costMaxAgeS,
+  costProfileBody,
   createProposalBody,
+  inputsHash,
   evaluateAlerts,
   experimentBody,
   majorToMinor,
@@ -68,30 +72,70 @@ describe("keys and params", () => {
   it("builds stable keys", () => {
     expect(priceKey("s", "v", null)).toBe("s|v|")
     expect(priceKey("s", "v", "reg")).toBe("s|v|reg")
-    expect(applyIdempotencyKey("pprop_1")).toBe("price.apply:pprop_1")
+    expect(applyIdempotencyKey("pprop_1", 2)).toBe("price.apply:pprop_1:2")
     expect(alertDedupeKey("s", "v", null, "cost_data_missing")).toBe(
       "pricing:cost_data_missing:s|v|"
     )
   })
 
-  it("binds store, variant, region, currency, expected and new price", () => {
-    expect(
-      applyParams({
-        store_id: "s",
-        variant_id: "v",
-        region_id: null,
-        currency: "eur",
-        current_minor: 1,
-        proposed_minor: 2,
-      })
-    ).toEqual({
+  it("binds the price change, margins, rule results and the inputs hash", () => {
+    const pre = check()
+    if (!pre.ok) throw new Error("fixture must pass")
+    const p = {
       store_id: "s",
       variant_id: "v",
       region_id: null,
       currency: "eur",
-      expected_current_minor: 1,
-      new_minor: 2,
+      current_minor: 2500,
+      proposed_minor: 2700,
+      inputs: inputs(),
+      cost_observed_at: NOW,
+      preview: pre.preview,
+    }
+    const params = applyParams(p)
+    expect(params).toMatchObject({
+      store_id: "s",
+      variant_id: "v",
+      region_id: null,
+      currency: "eur",
+      expected_current_minor: 2500,
+      new_minor: 2700,
+      old_margin_bp: pre.preview.old_margin_bp,
+      new_margin_bp: pre.preview.new_margin_bp,
+      min_margin_bp: 2000,
+      rule_set_version: "rules-fixture-1",
+      cost_observed_at: NOW.toISOString(),
+      cost_sources: null,
+      inputs_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
     })
+    expect(params.rule_results).toEqual(pre.preview.rule_results)
+    // Any change of the inputs or the cost time changes the hash.
+    const i = inputs()
+    i.rule_set = { ...i.rule_set, min_contribution_margin_bp: 2100 }
+    expect(applyParams({ ...p, inputs: i }).inputs_hash).not.toBe(
+      params.inputs_hash
+    )
+    expect(
+      applyParams({ ...p, cost_observed_at: new Date(NOW.getTime() - 1) })
+        .inputs_hash
+    ).not.toBe(params.inputs_hash)
+  })
+
+  it("the inputs hash ignores key order (jsonb round trip)", () => {
+    const i = inputs()
+    const reordered = JSON.parse(canonicalJson(i)) as typeof i
+    const shuffled = Object.fromEntries(Object.entries(i).reverse()) as typeof i
+    expect(inputsHash(shuffled, NOW)).toBe(inputsHash(i, NOW))
+    expect(inputsHash(reordered, NOW)).toBe(inputsHash(i, NOW))
+    expect(canonicalJson({ b: 1, a: [1, { d: 2, c: undefined }] })).toBe(
+      '{"a":[1,{"d":2}],"b":1}'
+    )
+  })
+
+  it("cost max age from the environment, default 24 h", () => {
+    expect(costMaxAgeS({ PRICING_COST_MAX_AGE_S: "60" })).toBe(60)
+    expect(costMaxAgeS({ PRICING_COST_MAX_AGE_S: "x" })).toBe(86400)
+    expect(costMaxAgeS({})).toBe(86400)
   })
 
   it("risk and change", () => {
@@ -134,6 +178,28 @@ describe("checkProposal", () => {
     })
     expect(r.preview.labels).toContain("TEST CONFIGURATION")
     expect(r.preview.new_margin_bp! > r.preview.old_margin_bp!).toBe(true)
+    expect(r.preview.rule_results).toEqual([
+      { rule: "margin_minimum", result: "pass" },
+      { rule: "min_price", result: "not_applicable" },
+      { rule: "max_price", result: "not_applicable" },
+      { rule: "max_step", result: "pass" },
+      { rule: "cooldown", result: "pass" },
+    ])
+  })
+
+  it("lists each rule's result for the approver, also on refusal", () => {
+    const r = check({ proposed_minor: 3100 })
+    if (r.ok) throw new Error("must fail")
+    expect(r.preview?.rule_results).toContainEqual({
+      rule: "max_step",
+      result: "fail",
+    })
+    const rb = check({ source: "rollback" })
+    if (!rb.ok) throw new Error("must pass")
+    expect(rb.preview.rule_results).toContainEqual({
+      rule: "cooldown",
+      result: "not_applicable",
+    })
   })
 
   it.each([
@@ -268,8 +334,6 @@ describe("request schemas", () => {
     mode: "admin",
     proposed_minor: 2700,
     reason_code: "supplier_cost_up",
-    cost_observed_at: NOW.toISOString(),
-    inputs: inputs(),
   }
 
   it("admin mode needs a price and a reason code; recommendation takes neither", () => {
@@ -294,17 +358,66 @@ describe("request schemas", () => {
     ).toBe(false)
   })
 
-  it("rejects caller-supplied now and unknown keys", () => {
-    const i = {
-      ...inputs(),
-      evidence: { ...inputs().evidence, now: NOW.toISOString() },
+  it("rejects caller-supplied cost data, rules, evidence and unknown keys (SEC-W2-01)", () => {
+    for (const extra of [
+      { inputs: inputs() },
+      { cost_observed_at: NOW.toISOString() },
+      { cost_model: inputs().cost_model },
+      { rule_set: inputs().rule_set },
+      { evidence: inputs().evidence },
+      { extra: 1 },
+    ])
+      expect(createProposalBody.safeParse({ ...body, ...extra }).success).toBe(
+        false
+      )
+    expect(
+      createProposalBody.safeParse({ ...body, supplier_offer_id: "soffer_1" })
+        .success
+    ).toBe(true)
+  })
+
+  it("cost profile: shipping required, D-030 floor, closed components", () => {
+    const profile = {
+      store_id: "acstore_a",
+      rule_set: inputs().rule_set,
+      components: {
+        supplier_shipping: { amount_minor: 300, class: "known" },
+        packaging: { amount_minor: 0, class: "estimated" },
+      },
+      fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
     }
-    expect(createProposalBody.safeParse({ ...body, inputs: i }).success).toBe(
-      false
-    )
-    expect(createProposalBody.safeParse({ ...body, extra: 1 }).success).toBe(
-      false
-    )
+    expect(costProfileBody.safeParse(profile).success).toBe(true)
+    expect(
+      costProfileBody.safeParse({ ...profile, fee_schedule: null }).success
+    ).toBe(true)
+    for (const bad of [
+      { components: { packaging: { amount_minor: 0, class: "known" } } },
+      {
+        components: {
+          ...profile.components,
+          supplier_cost: { amount_minor: 1, class: "known" },
+        },
+      },
+      {
+        components: {
+          supplier_shipping: { amount_minor: -1, class: "known" },
+        },
+      },
+      {
+        components: {
+          supplier_shipping: { amount_minor: 1, class: "missing" },
+        },
+      },
+      {
+        rule_set: {
+          ...profile.rule_set,
+          min_contribution_margin_bp: 1999,
+        },
+      },
+    ])
+      expect(costProfileBody.safeParse({ ...profile, ...bad }).success).toBe(
+        false
+      )
   })
 
   it("experiment arms are distinct", () => {

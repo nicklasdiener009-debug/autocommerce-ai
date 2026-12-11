@@ -6,6 +6,12 @@ import {
   resolveStorePrices,
 } from "../store-prices"
 
+const setStorePrices = jest.fn(async () => undefined)
+jest.mock("../../../modules/store-launch/setup", () => ({
+  ...jest.requireActual("../../../modules/store-launch/setup"),
+  storeSetup: () => ({ setStorePrices }),
+}))
+
 const store = {
   id: "acstore_a",
   market: "nl",
@@ -100,6 +106,22 @@ describe("MedusaStorePrices.read", () => {
         null
       )
     ).rejects.toMatchObject({ code: "store_price_unreadable" })
+  })
+})
+
+describe("MedusaStorePrices.write and variantExists", () => {
+  it("writes through the store_launch service in the store's currency", async () => {
+    await new MedusaStorePrices(c([])).write("acstore_a", "v1", "reg_de", 2700)
+    expect(setStorePrices).toHaveBeenCalledWith("acstore_a", [
+      { variant_id: "v1", amount: 2700, currency: "eur", region_id: "reg_de" },
+    ])
+  })
+
+  it("checks that a variant exists", async () => {
+    expect(await new MedusaStorePrices(c([])).variantExists("v1")).toBe(true)
+    expect(await new MedusaStorePrices(c([], null)).variantExists("v1")).toBe(
+      false
+    )
   })
 })
 

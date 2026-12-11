@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { z } from "@medusajs/framework/zod"
 import { isRateFresh, type ExchangeRate } from "../../lib/currency/rates"
 import { exchangeRateSchema } from "../../lib/currency/rates"
@@ -62,8 +63,8 @@ export const EXPERIMENT_METRICS = [
 
 /** Store prices are int4 columns; well above any store price. */
 export const MAX_PRICE_MINOR = 2_147_483_647
-/** Default age after which a proposal's cost data counts as stale (7 days). */
-export const DEFAULT_COST_MAX_AGE_S = 7 * 24 * 3600
+/** Default age after which a proposal's cost data counts as stale (24 hours). */
+export const DEFAULT_COST_MAX_AGE_S = 24 * 3600
 /** Default exchange-rate age when the proposal names none (24 hours). */
 export const DEFAULT_RATE_MAX_AGE_S = 24 * 3600
 
@@ -101,8 +102,22 @@ export type ProposalInputs = {
   evidence: EvidenceInput
   exchange_rate: ExchangeRate | null
   exchange_rate_max_age_s: number
+  /** Where the server took the inputs from (SEC-W2-01). */
+  sources?: CostSources
 }
 
+/** Stored references of a proposal's server-derived inputs. */
+export type CostSources = {
+  supplier_offer_id: string
+  cost_profile_id: string
+}
+
+/**
+ * Proposal request. The cost model, rule set, evidence and cost time are NOT
+ * taken from the request (SEC-W2-01): the server derives them from the
+ * supplier offer and the store's cost profile. `supplier_offer_id` only picks
+ * one of the variant's offers when it has several.
+ */
 export const createProposalBody = z
   .strictObject({
     store_id: id,
@@ -113,8 +128,7 @@ export const createProposalBody = z
     proposed_minor: price.optional(),
     /** Admin mode only: a reason code, never free text. */
     reason_code: z.string().regex(CODE).optional(),
-    cost_observed_at: isoTime,
-    inputs: proposalInputsSchema,
+    supplier_offer_id: id.optional(),
     idempotency_key: z
       .string()
       .regex(/^[A-Za-z0-9_:.-]{8,128}$/)
@@ -132,6 +146,75 @@ export const createProposalBody = z
   )
 export type CreateProposalBody = z.infer<typeof createProposalBody>
 
+/** Cost components a cost profile may set; supplier cost comes from the offer. */
+export const PROFILE_COMPONENT_KEYS = [
+  "supplier_shipping",
+  "packaging",
+  "return_allowance",
+  "refund_allowance",
+  "chargeback_allowance",
+  "advertising_allocation",
+  "other",
+] as const
+export type ProfileComponentKey = (typeof PROFILE_COMPONENT_KEYS)[number]
+
+const profileComponent = z.strictObject({
+  amount_minor: z.number().int().min(0).max(MAX_PRICE_MINOR),
+  class: z.enum(["known", "estimated", "allocated"]),
+})
+export type ProfileComponent = z.infer<typeof profileComponent>
+
+/**
+ * Store cost profile (server configuration, SEC-W2-01). Shipping is required;
+ * a component left out counts as missing (never 0). The rule set may not be
+ * looser than D-030 (the schema's minimum margin).
+ */
+export const costProfileBody = z.strictObject({
+  store_id: id,
+  rule_set: pricingRuleSetSchema,
+  components: z.strictObject(
+    Object.fromEntries(
+      PROFILE_COMPONENT_KEYS.map((k) => [
+        k,
+        k === "supplier_shipping"
+          ? profileComponent
+          : profileComponent.optional(),
+      ])
+    ) as Record<ProfileComponentKey, typeof profileComponent>
+  ),
+  fee_schedule: priceEvidenceSchema.shape.fee_schedule,
+})
+export type CostProfileBody = z.infer<typeof costProfileBody>
+
+/** Canonical JSON: object keys sorted, so a jsonb round trip keeps the hash. */
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+      .join(",")}}`
+  }
+  return JSON.stringify(v)
+}
+
+/**
+ * Hash of a proposal's server-derived inputs and cost time; governance binds
+ * an approval to it, so an approval covers exactly these numbers.
+ */
+export function inputsHash(inputs: ProposalInputs, cost_observed_at: Date) {
+  return createHash("sha256")
+    .update(
+      canonicalJson({
+        inputs,
+        cost_observed_at: cost_observed_at.toISOString(),
+      })
+    )
+    .digest("hex")
+}
+
 /** Price key of one store price: store, variant and region rule (or none). */
 export function priceKey(
   store_id: string,
@@ -141,12 +224,35 @@ export function priceKey(
   return `${store_id}|${variant_id}|${region_id ?? ""}`
 }
 
-/** Governance key of a proposal: a proposal is applied at most once. */
-export function applyIdempotencyKey(proposal_id: string): string {
-  return `price.apply:${proposal_id}`
+/**
+ * Governance key of one apply attempt (contract 6.1: unique per attempt).
+ * The attempt goes up whenever an attempt ends without a write, so a retry is
+ * evaluated afresh (pauses, autonomy, approvals); only finishing a claimed
+ * attempt reuses its key.
+ */
+export function applyIdempotencyKey(
+  proposal_id: string,
+  attempt: number
+): string {
+  return `price.apply:${proposal_id}:${attempt}`
 }
 
-/** The parameters governance binds an approval to (contract 6.3). */
+/** Most a proposal's cost data may age before apply (default 24 h). */
+export function costMaxAgeS(
+  env: Record<string, string | undefined> = process.env
+): number {
+  const v = Number(env.PRICING_COST_MAX_AGE_S)
+  return Number.isSafeInteger(v) && v > 0 ? v : DEFAULT_COST_MAX_AGE_S
+}
+
+/** Clock skew allowed for `cost_observed_at` in the future. */
+export const MAX_COST_CLOCK_SKEW_S = 300
+
+/**
+ * The parameters governance binds an approval to (contract 6.3). Besides the
+ * price change they carry what the approver must see (SEC-W2-01): the
+ * margins, the rule results, the cost time and the hash of the inputs.
+ */
 export function applyParams(p: {
   store_id: string
   variant_id: string
@@ -154,6 +260,9 @@ export function applyParams(p: {
   currency: string
   current_minor: number
   proposed_minor: number
+  inputs: ProposalInputs
+  cost_observed_at: Date
+  preview: Preview
 }): Record<string, unknown> {
   return {
     variant_id: p.variant_id,
@@ -162,6 +271,14 @@ export function applyParams(p: {
     currency: p.currency,
     expected_current_minor: p.current_minor,
     new_minor: p.proposed_minor,
+    old_margin_bp: p.preview.old_margin_bp,
+    new_margin_bp: p.preview.new_margin_bp,
+    min_margin_bp: p.preview.min_margin_bp,
+    rule_set_version: p.preview.rule_set_version,
+    rule_results: p.preview.rule_results ?? [],
+    cost_observed_at: p.cost_observed_at.toISOString(),
+    cost_sources: p.inputs.sources ?? null,
+    inputs_hash: inputsHash(p.inputs, p.cost_observed_at),
   }
 }
 
@@ -242,6 +359,13 @@ export type Preview = {
   confidence: "high" | "medium" | "low"
   risk: "low" | "medium" | "high"
   cost_observed_at: string
+  /** Every rule and its result, for the approver (SEC-W2-01). */
+  rule_results?: RuleResult[]
+}
+
+export type RuleResult = {
+  rule: "margin_minimum" | "min_price" | "max_price" | "max_step" | "cooldown"
+  result: "pass" | "fail" | "not_applicable"
 }
 
 export type ProposalCheck =
@@ -272,7 +396,7 @@ export function checkProposal(args: {
   const after = marginAt(inputs, proposed_minor, now)
   const reasons = [...(args.extra_reasons ?? [])]
   const change = changeBp(current_minor, proposed_minor)
-  const preview = (): Preview => ({
+  const basePreview = (): Preview => ({
     old_minor: current_minor,
     new_minor: proposed_minor,
     currency: inputs.cost_model.currency,
@@ -289,10 +413,55 @@ export function checkProposal(args: {
     risk: riskOf(change),
     cost_observed_at: new Date(args.cost_observed_at).toISOString(),
   })
+  const res = (ok: boolean | null): RuleResult["result"] =>
+    ok === null ? "not_applicable" : ok ? "pass" : "fail"
+  const admin = args.source === "admin"
+  const results: RuleResult[] = [
+    {
+      rule: "margin_minimum",
+      result: res(
+        after.margin_bp !== null &&
+          after.margin_bp >= r.min_contribution_margin_bp
+      ),
+    },
+    {
+      rule: "min_price",
+      result: res(
+        r.min_price_minor === undefined
+          ? null
+          : proposed_minor >= r.min_price_minor
+      ),
+    },
+    {
+      rule: "max_price",
+      result: res(
+        r.max_price_minor === undefined
+          ? null
+          : proposed_minor <= r.max_price_minor
+      ),
+    },
+    {
+      rule: "max_step",
+      result: res(admin ? Math.abs(change) <= r.max_change_bp : null),
+    },
+    {
+      rule: "cooldown",
+      result: res(
+        !admin
+          ? null
+          : !args.last_change_at ||
+              now.getTime() - args.last_change_at.getTime() >=
+                r.min_hours_between_changes * 3_600_000
+      ),
+    },
+  ]
+  const preview = (): Preview => ({ ...basePreview(), rule_results: results })
   const fail = (code: string, extra: string[] = []): ProposalCheck => {
     reasons.push(...extra)
     return { ok: false, code, reason_codes: reasons, preview: preview() }
   }
+  const failed = (rule: RuleResult["rule"]) =>
+    results.find((x) => x.rule === rule)?.result === "fail"
 
   if (proposed_minor === current_minor) return fail("no_change")
   if (after.margin_bp === null) {
@@ -303,22 +472,11 @@ export function checkProposal(args: {
       )
     )
   }
-  if (after.margin_bp < r.min_contribution_margin_bp)
-    return fail("margin_below_minimum")
-  if (r.min_price_minor !== undefined && proposed_minor < r.min_price_minor)
-    return fail("below_min_price")
-  if (r.max_price_minor !== undefined && proposed_minor > r.max_price_minor)
-    return fail("above_max_price")
-  if (args.source === "admin") {
-    if (Math.abs(change) > r.max_change_bp)
-      return fail("change_exceeds_max_step")
-    if (
-      args.last_change_at &&
-      now.getTime() - args.last_change_at.getTime() <
-        r.min_hours_between_changes * 3_600_000
-    )
-      return fail("cooldown_active")
-  }
+  if (failed("margin_minimum")) return fail("margin_below_minimum")
+  if (failed("min_price")) return fail("below_min_price")
+  if (failed("max_price")) return fail("above_max_price")
+  if (failed("max_step")) return fail("change_exceeds_max_step")
+  if (failed("cooldown")) return fail("cooldown_active")
   return { ok: true, preview: preview() }
 }
 

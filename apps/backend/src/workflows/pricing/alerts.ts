@@ -1,6 +1,6 @@
 import {
-  DEFAULT_COST_MAX_AGE_S,
   alertDedupeKey,
+  costMaxAgeS,
   evaluateAlerts,
   type AlertKind,
 } from "../../modules/pricing/rules"
@@ -35,12 +35,7 @@ export type AlertRunResult = {
  */
 export const ALERT_EXCEPTION_KIND = "price_changed" as const
 
-export function costMaxAgeS(
-  env: Record<string, string | undefined> = process.env
-): number {
-  const v = Number(env.PRICING_COST_MAX_AGE_S)
-  return Number.isSafeInteger(v) && v > 0 ? v : DEFAULT_COST_MAX_AGE_S
-}
+export { costMaxAgeS }
 
 export async function runPricingAlerts(
   container: Resolver,

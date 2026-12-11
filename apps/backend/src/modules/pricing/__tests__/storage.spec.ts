@@ -1,6 +1,8 @@
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { Migration20261211182726 } from "../migrations/Migration20261211182726"
+import { Migration20261211225710 } from "../migrations/Migration20261211225710"
 import CompetitorObservation from "../models/competitor-observation"
+import PricingCostProfile from "../models/cost-profile"
 import PriceExperiment from "../models/price-experiment"
 import PriceHistory from "../models/price-history"
 import PriceProposal from "../models/price-proposal"
@@ -48,6 +50,7 @@ moduleIntegrationTestRunner<PricingModuleService>({
     PricingAlert,
     CompetitorObservation,
     PriceExperiment,
+    PricingCostProfile,
   ],
   testSuite: ({ service, MikroOrmWrapper }) => {
     const sql = (q: string, params: unknown[] = []) =>
@@ -56,12 +59,14 @@ moduleIntegrationTestRunner<PricingModuleService>({
     beforeEach(async () => {
       // The runner creates the tables from the models; the raw SQL parts of
       // the migration (chain index, insert-only triggers) are applied here.
-      const m = new Migration20261211182726({} as never, {} as never)
-      await m.up()
-      for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
-        /trigger|function|chain_unique/i.test(q)
-      ))
-        await sql(q)
+      for (const M of [Migration20261211182726, Migration20261211225710]) {
+        const m = new M({} as never, {} as never)
+        await m.up()
+        for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
+          /trigger|function|chain_unique/i.test(q)
+        ))
+          await sql(q)
+      }
     })
 
     const apply = async (
@@ -69,7 +74,8 @@ moduleIntegrationTestRunner<PricingModuleService>({
       old_minor = 2500,
       new_minor = 2700
     ) => {
-      await service.claimApply(p.store_id, p.id, {
+      await service.claimApply(p.store_id, p.id, 1, {
+        claimed_by: "user_1",
         policy_version: "fake-v1",
         approval_id: null,
       })
@@ -121,7 +127,8 @@ moduleIntegrationTestRunner<PricingModuleService>({
         ).toMatchObject({ status: 404 })
         expect(
           await failure(
-            service.claimApply("acstore_b", p.id, {
+            service.claimApply("acstore_b", p.id, 1, {
+              claimed_by: "user_1",
               policy_version: "x",
               approval_id: null,
             })
@@ -145,7 +152,8 @@ moduleIntegrationTestRunner<PricingModuleService>({
 
       it("moves only from the allowed statuses", async () => {
         const { proposal: p } = await service.createProposal(proposal())
-        const claimed = await service.claimApply(p.store_id, p.id, {
+        const claimed = await service.claimApply(p.store_id, p.id, 1, {
+          claimed_by: "user_1",
           policy_version: "v1",
           approval_id: "apr_1",
         })
@@ -156,21 +164,48 @@ moduleIntegrationTestRunner<PricingModuleService>({
         })
         expect(
           (
-            await service.claimApply(p.store_id, p.id, {
+            await service.claimApply(p.store_id, p.id, 1, {
+              claimed_by: "user_1",
               policy_version: "v2",
               approval_id: null,
             })
           ).policy_version
         ).toBe("v1")
-        expect((await service.releaseApply(p.store_id, p.id)).status).toBe(
-          "proposed"
-        )
+        expect(claimed.claimed_by).toBe("user_1")
+        const released = await service.releaseApply(p.store_id, p.id)
+        expect(released).toMatchObject({
+          status: "proposed",
+          apply_attempt: 2,
+          claimed_by: null,
+          policy_version: null,
+        })
+        // The released attempt can no longer claim; the next attempt can.
+        expect(
+          await failure(
+            service.claimApply(p.store_id, p.id, 1, {
+              claimed_by: "user_1",
+              policy_version: "v1",
+              approval_id: null,
+            })
+          )
+        ).toMatchObject({ code: "proposal_not_open" })
+        expect(
+          (
+            await service.claimApply(p.store_id, p.id, 2, {
+              claimed_by: "user_2",
+              policy_version: "v3",
+              approval_id: null,
+            })
+          ).claimed_by
+        ).toBe("user_2")
+        await service.releaseApply(p.store_id, p.id)
         expect(
           (await service.rejectProposal(p.store_id, p.id, "user_2")).status
         ).toBe("rejected")
         expect(
           await failure(
-            service.claimApply(p.store_id, p.id, {
+            service.claimApply(p.store_id, p.id, 1, {
+              claimed_by: "user_1",
               policy_version: "v1",
               approval_id: null,
             })
@@ -395,6 +430,59 @@ moduleIntegrationTestRunner<PricingModuleService>({
         expect(
           await failure(service.cancelExperiment("acstore_a", e.id, "user_1"))
         ).toMatchObject({ code: "experiment_not_open" })
+      })
+
+      it("cost profiles: newest counts, store scoped, insert only", async () => {
+        const base = {
+          store_id: "acstore_a",
+          market: "nl",
+          currency: "eur",
+          rule_set: {
+            version: "r1",
+            min_contribution_margin_bp: 2000,
+            max_change_bp: 2000,
+            min_hours_between_changes: 0,
+            rounding: "none" as const,
+          },
+          components: {
+            supplier_shipping: { amount_minor: 300, class: "known" as const },
+          },
+          fee_schedule: {
+            fee_bp: 150,
+            fee_fixed_minor: 25,
+            class: "known" as const,
+          },
+          entered_by: "user_1",
+        }
+        expect(await service.latestCostProfile("acstore_a")).toBeNull()
+        const first = await service.addCostProfile(base)
+        const second = await service.addCostProfile({
+          ...base,
+          rule_set: { ...base.rule_set, version: "r2" },
+          fee_schedule: null,
+        })
+        expect(second.entered_at >= first.entered_at).toBe(true)
+        expect(await service.latestCostProfile("acstore_a")).toMatchObject({
+          id: second.id,
+          rule_set: { version: "r2" },
+          fee_schedule: null,
+          components: base.components,
+        })
+        expect(
+          (await service.listCostProfiles({ store_id: "acstore_a" })).map(
+            (p) => p.id
+          )
+        ).toEqual([second.id, first.id])
+        expect(await service.latestCostProfile("acstore_b")).toBeNull()
+        expect(
+          await failure(service.latestCostProfile("bad id!"))
+        ).toMatchObject({ status: 404 })
+        await expect(
+          sql(`update "pricing_cost_profile" set "currency" = 'gbp'`)
+        ).rejects.toThrow(/pricing_insert_only/)
+        await expect(sql(`delete from "pricing_cost_profile"`)).rejects.toThrow(
+          /pricing_insert_only/
+        )
       })
     })
   },

@@ -32,6 +32,10 @@ const PriceProposal = model
     policy_version: model.text().nullable(),
     approval_id: model.text().nullable(),
     conflict_minor: model.number().nullable(),
+    /** Governance attempt: key `price.apply:<id>:<apply_attempt>` (contract 6.1). */
+    apply_attempt: model.number().default(1),
+    /** Admin whose governed attempt claimed the proposal. */
+    claimed_by: model.text().nullable(),
   })
   .indexes([
     { on: ["store_id", "status"] },

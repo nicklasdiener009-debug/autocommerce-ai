@@ -40,6 +40,8 @@ export interface StorePriceGateway {
     region_id: string | null,
     amount_minor: number
   ): Promise<void>
+  /** Whether a product variant exists in Medusa. */
+  variantExists(variant_id: string): Promise<boolean>
 }
 
 const REGION_RULE = "region_id"
@@ -113,9 +115,22 @@ export class MedusaStorePrices implements StorePriceGateway {
     region_id: string | null,
     amount_minor: number
   ): Promise<void> {
+    const store = await this.profiles().getStore(store_id)
     await storeSetup(this.container as any).setStorePrices(store_id, [
-      { variant_id, amount: amount_minor, currency: "eur", region_id },
+      { variant_id, amount: amount_minor, currency: store.currency, region_id },
     ])
+  }
+
+  async variantExists(variant_id: string): Promise<boolean> {
+    const query = this.container.resolve(ContainerRegistrationKeys.QUERY) as {
+      graph(q: unknown): Promise<{ data: any[] }>
+    }
+    const { data } = await query.graph({
+      entity: "variant",
+      fields: ["id"],
+      filters: { id: variant_id },
+    })
+    return data.length > 0
   }
 }
 

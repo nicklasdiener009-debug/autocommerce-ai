@@ -1,7 +1,10 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { createProposalBody } from "../../../../../modules/pricing/rules"
 import { proposePrice } from "../../../../../workflows/pricing/propose"
-import { pricingService } from "../../../../../workflows/pricing/store-prices"
+import {
+  pricingService,
+  resolveStorePrices,
+} from "../../../../../workflows/pricing/store-prices"
 import { parse, proposalsQuery, requireUser, sendError } from "../shared"
 
 /** GET /admin/ac/pricing/proposals?store_id&variant_id&status&limit&offset */
@@ -9,6 +12,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(proposalsQuery, req.query, res)
   if (!q) return
   try {
+    await resolveStorePrices(req.scope).store(q.store_id)
     res.json({
       proposals: await pricingService(req.scope).listProposals(q),
       limit: q.limit,

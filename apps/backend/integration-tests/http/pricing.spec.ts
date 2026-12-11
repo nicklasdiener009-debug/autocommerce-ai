@@ -18,7 +18,7 @@ import {
   type AuthorizeRequest,
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
-import { COST_COMPONENT_KEYS } from "../../src/lib/pricing/cost-model"
+import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import { storeSetup } from "../../src/modules/store-launch/setup"
 import { MedusaStorePrices } from "../../src/workflows/pricing/store-prices"
 import { COMPETITOR_SOURCE_KEY } from "../../src/workflows/pricing/competitors"
@@ -69,30 +69,26 @@ class FakeGovernance implements GovernancePort {
   }
 }
 
-const costModel = (store_id: string, variant_id: string) => ({
-  version: "cost-v1",
-  variant_id,
+/** Server-side cost configuration of a store (SEC-W2-01), synthetic. */
+const costProfile = (store_id: string) => ({
   store_id,
-  market: "nl",
-  currency: "eur",
-  components: Object.fromEntries(
-    COST_COMPONENT_KEYS.map((k) => [
-      k,
-      {
-        amount_minor:
-          k === "supplier_cost"
-            ? 800
-            : k === "supplier_shipping"
-              ? 300
-              : k === "payment_fee"
-                ? 60
-                : 0,
-        currency: "eur",
-        class: "known",
-        source_ref: `fixture:${k}`,
-      },
-    ])
-  ),
+  rule_set: {
+    version: "rules-http-1",
+    min_contribution_margin_bp: 2000,
+    max_change_bp: 2000,
+    min_hours_between_changes: 0,
+    rounding: "none",
+  },
+  components: {
+    supplier_shipping: { amount_minor: 300, class: "known" },
+    packaging: { amount_minor: 0, class: "known" },
+    return_allowance: { amount_minor: 0, class: "estimated" },
+    refund_allowance: { amount_minor: 0, class: "estimated" },
+    chargeback_allowance: { amount_minor: 0, class: "estimated" },
+    advertising_allocation: { amount_minor: 0, class: "allocated" },
+    other: { amount_minor: 0, class: "estimated" },
+  },
+  fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
 })
 
 medusaIntegrationTestRunner({
@@ -119,23 +115,13 @@ medusaIntegrationTestRunner({
       storeSetup(container).setStorePrices(store_id, [
         { variant_id: variant, amount, currency: "eur" },
       ])
-    const inputs = (store_id = storeA) => ({
-      cost_model: costModel(store_id, variant),
-      rule_set: {
-        version: "rules-http-1",
-        min_contribution_margin_bp: 2000,
-        max_change_bp: 2000,
-        min_hours_between_changes: 0,
-        rounding: "none",
-      },
-      evidence: {
-        vat_bp: 2100,
-        vat_basis: "test_configuration",
-        fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
-        competitor: { status: "unavailable" },
-        demand: { status: "unavailable" },
-      },
-    })
+    let offerId: string
+    /** The variant's supplier offer (synthetic, simulation supplier). */
+    const setOffer = (over: Record<string, unknown>) =>
+      (container.resolve(SUPPLIER_OFFER_MODULE) as any).updateSupplierOffers({
+        id: offerId,
+        ...over,
+      })
     const proposalBody = (
       proposed_minor: number,
       over: Record<string, unknown> = {}
@@ -145,8 +131,6 @@ medusaIntegrationTestRunner({
       mode: "admin",
       proposed_minor,
       reason_code: "supplier_cost_up",
-      cost_observed_at: NOW_ISO(),
-      inputs: inputs(),
       ...over,
     })
     const propose = async (
@@ -226,6 +210,24 @@ medusaIntegrationTestRunner({
       }
       container.register(GOVERNANCE_PORT_KEY, asValue(governance))
       container.register(EXCEPTION_PORT_KEY, asValue(exceptions))
+
+      const [offer] = await (
+        container.resolve(SUPPLIER_OFFER_MODULE) as any
+      ).createSupplierOffers([
+        {
+          supplier_id: "sup_pricing_sim",
+          external_variant_id: "ext_pricing_1",
+          variant_id: variant,
+          cost_currency: "eur",
+          cost_amount_minor: "800",
+          cost_includes_vat: false,
+          cost_observed_at: new Date(),
+          cost_status: "valid",
+        },
+      ])
+      offerId = offer.id
+      for (const s of [storeA, storeB])
+        expect((await post("/cost-profiles", costProfile(s))).status).toBe(201)
     })
 
     beforeEach(() => {
@@ -325,17 +327,17 @@ medusaIntegrationTestRunner({
             expected_current_minor: PRICE,
             new_minor: 2700,
           },
-          idempotency_key: `price.apply:${p.id}`,
+          idempotency_key: `price.apply:${p.id}:1`,
         })
         expect(governance.confirms).toEqual([
-          { key: `price.apply:${p.id}`, status: "succeeded" },
+          { key: `price.apply:${p.id}:1`, status: "succeeded" },
         ])
         const history = (await get(`/history?store_id=${storeA}`)).data.history
         expect(history).toHaveLength(1)
         expect((await applyIt(p.id)).data.code).toBe("proposal_not_open")
       })
 
-      it("two applies on one price: one wins, the other gets 409 price_changed", async () => {
+      it("two applies on one price: one wins, the other gets 409 price_changed_since_proposal", async () => {
         const a = await propose(2700)
         const b = await propose(2600)
         const [ra, rb] = await Promise.all([applyIt(a.id), applyIt(b.id)])
@@ -344,7 +346,7 @@ medusaIntegrationTestRunner({
         const loser = ra.status === 409 ? ra : rb
         const winner = ra.status === 200 ? a : b
         expect(loser.data).toMatchObject({
-          code: "price_changed",
+          code: "price_changed_since_proposal",
           expected_minor: PRICE,
           current_minor: winner.proposed_minor,
         })
@@ -369,7 +371,7 @@ medusaIntegrationTestRunner({
         const r = await applyIt(p.id)
         expect(r.status).toBe(409)
         expect(r.data).toMatchObject({
-          code: "price_changed",
+          code: "price_changed_since_proposal",
           current_minor: 2650,
         })
         expect(await livePrice()).toBe(2650)
@@ -403,13 +405,7 @@ medusaIntegrationTestRunner({
         expect(low.data.code).toBe("margin_below_minimum")
         const other = await post(
           "/proposals",
-          proposalBody(2700, {
-            store_id: storeB,
-            inputs: {
-              ...inputs(storeB),
-              cost_model: { ...costModel(storeB, variant), market: "de" },
-            },
-          })
+          proposalBody(2700, { store_id: storeB })
         )
         expect(other.status).toBe(201)
         const noPrice = await post(
@@ -427,6 +423,87 @@ medusaIntegrationTestRunner({
         const r = await post(`/proposals/${p.id}/reject`, { store_id: storeA })
         expect(r.data.proposal.status).toBe("rejected")
         expect((await applyIt(p.id)).data.code).toBe("proposal_not_open")
+      })
+    })
+
+    describe("review fixes (IR-W2-03)", () => {
+      it("cost data: future refused at create; stale refused at apply with 409 cost_stale", async () => {
+        try {
+          await setOffer({ cost_observed_at: new Date(Date.now() + 3600_000) })
+          const future = await post("/proposals", proposalBody(2700))
+          expect(future.status).toBe(409)
+          expect(future.data.code).toBe("cost_observed_in_future")
+          await setOffer({
+            cost_observed_at: new Date(Date.now() - 2 * 3600_000),
+          })
+          const p = await propose(2700)
+          const before = process.env.PRICING_COST_MAX_AGE_S
+          process.env.PRICING_COST_MAX_AGE_S = "3600"
+          try {
+            const r = await applyIt(p.id)
+            expect(r.status).toBe(409)
+            expect(r.data).toMatchObject({
+              code: "cost_stale",
+              max_age_s: 3600,
+            })
+            expect(governance.calls).toEqual([])
+          } finally {
+            if (before === undefined) delete process.env.PRICING_COST_MAX_AGE_S
+            else process.env.PRICING_COST_MAX_AGE_S = before
+          }
+        } finally {
+          await setOffer({ cost_observed_at: new Date() })
+        }
+        expect(await livePrice()).toBe(PRICE)
+      })
+
+      it("only the newest change can be rolled back (409 rollback_not_head)", async () => {
+        const first = (await applyIt((await propose(2700)).id)).data.history
+        const second = (await applyIt((await propose(2800)).id)).data.history
+        const r = await post(`/history/${first.id}/rollback`, {
+          store_id: storeA,
+        })
+        expect(r.status).toBe(409)
+        expect(r.data).toMatchObject({
+          code: "rollback_not_head",
+          head_history_id: second.id,
+        })
+        expect(
+          (await post(`/history/${second.id}/rollback`, { store_id: storeA }))
+            .status
+        ).toBe(201)
+      })
+
+      it("lists answer 404 store_not_found for an unknown store; experiments need an existing variant", async () => {
+        for (const path of [
+          "/proposals",
+          "/history",
+          "/alerts",
+          "/competitors",
+          "/experiments",
+        ]) {
+          const r = await get(`${path}?store_id=acstore_unknown`)
+          expect([path, r.status, r.data.code]).toEqual([
+            path,
+            404,
+            "store_not_found",
+          ])
+        }
+        expect(
+          (await post("/alerts/run", { store_id: "acstore_unknown" })).status
+        ).toBe(404)
+        const e = await post("/experiments", {
+          store_id: storeA,
+          variant_id: "variant_unknown",
+          name: "Price test B",
+          metric: "conversion_rate",
+          arms: [
+            { label: "control", price_minor: 2500 },
+            { label: "higher", price_minor: 2700 },
+          ],
+        })
+        expect(e.status).toBe(404)
+        expect(e.data.code).toBe("variant_not_found")
       })
     })
 
@@ -484,7 +561,7 @@ medusaIntegrationTestRunner({
         expect(
           (await post(`/history/${first.id}/rollback`, { store_id: storeA }))
             .data.code
-        ).toBe("nothing_to_roll_back")
+        ).toBe("rollback_not_head")
       })
     })
 
@@ -634,6 +711,112 @@ medusaIntegrationTestRunner({
           ).data.experiment.status
         ).toBe("cancelled")
         expect(await livePrice()).toBe(PRICE)
+      })
+    })
+
+    describe("server-derived inputs (SEC-W2-01)", () => {
+      it("the request cannot carry cost data, rules or evidence", async () => {
+        for (const extra of [
+          { cost_observed_at: NOW_ISO() },
+          { inputs: { rule_set: costProfile(storeA).rule_set } },
+          { rule_set: costProfile(storeA).rule_set },
+          { evidence: { vat_bp: 0 } },
+        ]) {
+          const r = await post("/proposals", proposalBody(2700, extra))
+          expect(r.status).toBe(400)
+        }
+      })
+
+      it("stores the offer and profile it used; the approval binds margins, rules, cost time and inputs hash", async () => {
+        const p = await propose(2700)
+        expect(p.inputs.sources).toMatchObject({ supplier_offer_id: offerId })
+        expect(p.inputs.cost_model.components.supplier_cost).toMatchObject({
+          amount_minor: 800,
+          source_ref: `supplier_offer:${offerId}`,
+        })
+        const view = (await get(`/proposals/${p.id}?store_id=${storeA}`)).data
+          .approval_view
+        expect(view).toMatchObject({
+          old_minor: PRICE,
+          new_minor: 2700,
+          min_margin_bp: 2000,
+          cost_sources: p.inputs.sources,
+          inputs_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        })
+        expect(view.cost_age_s).toBeGreaterThanOrEqual(0)
+        expect(view.rule_results).toContainEqual({
+          rule: "margin_minimum",
+          result: "pass",
+        })
+        governance.decision = "require_approval"
+        expect((await applyIt(p.id)).status).toBe(403)
+        expect(governance.calls[0].params).toMatchObject({
+          new_minor: 2700,
+          old_margin_bp: view.old_margin_bp,
+          new_margin_bp: view.new_margin_bp,
+          min_margin_bp: 2000,
+          rule_results: view.rule_results,
+          cost_observed_at: view.cost_observed_at,
+          cost_sources: view.cost_sources,
+          inputs_hash: view.inputs_hash,
+        })
+        expect(governance.calls[0].data_observed_at).toBe(view.cost_observed_at)
+      })
+
+      it("a new cost profile gives a new proposal with a new hash", async () => {
+        const first = await propose(2700)
+        const add = await post("/cost-profiles", {
+          ...costProfile(storeA),
+          rule_set: {
+            ...costProfile(storeA).rule_set,
+            version: "rules-http-2",
+          },
+        })
+        expect(add.status).toBe(201)
+        const second = await propose(2700)
+        expect(second.id).not.toBe(first.id)
+        expect(second.inputs.rule_set.version).toBe("rules-http-2")
+        expect(second.inputs.sources.cost_profile_id).toBe(
+          add.data.cost_profile.id
+        )
+        const list = await get(`/cost-profiles?store_id=${storeA}`)
+        expect(list.data.cost_profiles[0].id).toBe(add.data.cost_profile.id)
+      })
+
+      it("cost profiles: admin user only, scoped rules refused, unknown store 404", async () => {
+        expect(
+          (await post("/cost-profiles", costProfile(storeA), apiKey)).status
+        ).toBe(403)
+        const scoped = await post("/cost-profiles", {
+          ...costProfile(storeA),
+          rule_set: { ...costProfile(storeA).rule_set, market: "de" },
+        })
+        expect(scoped.status).toBe(400)
+        expect(
+          (await post("/cost-profiles", costProfile("acstore_missing"))).status
+        ).toBe(404)
+        expect(
+          (await get("/cost-profiles?store_id=acstore_missing")).status
+        ).toBe(404)
+        const loose = await post("/cost-profiles", {
+          ...costProfile(storeA),
+          rule_set: {
+            ...costProfile(storeA).rule_set,
+            min_contribution_margin_bp: 1500,
+          },
+        })
+        expect(loose.status).toBe(400)
+      })
+
+      it("a variant offer without a valid cost refuses the proposal", async () => {
+        try {
+          await setOffer({ cost_status: "stale" })
+          const r = await post("/proposals", proposalBody(2700))
+          expect(r.status).toBe(409)
+          expect(r.data.code).toBe("cost_data_missing")
+        } finally {
+          await setOffer({ cost_status: "valid" })
+        }
       })
     })
   },

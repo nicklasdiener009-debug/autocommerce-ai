@@ -8,6 +8,7 @@ import {
 } from "@medusajs/framework/utils"
 import { PricingError, notFound } from "./errors"
 import CompetitorObservation from "./models/competitor-observation"
+import PricingCostProfile from "./models/cost-profile"
 import PriceExperiment from "./models/price-experiment"
 import PriceHistory from "./models/price-history"
 import PriceProposal from "./models/price-proposal"
@@ -18,12 +19,16 @@ import {
   type AlertKind,
   type AlertSeverity,
   type CompetitorRow,
+  type EvidenceInput,
   type Preview,
+  type ProfileComponent,
+  type ProfileComponentKey,
   type ProposalInputs,
   type ProposalSource,
   type ProposalStatus,
   type Verification,
 } from "./rules"
+import type { PricingRuleSet } from "../../lib/pricing/rules"
 
 type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
 
@@ -51,6 +56,8 @@ export type Proposal = {
   policy_version: string | null
   approval_id: string | null
   conflict_minor: number | null
+  apply_attempt: number
+  claimed_by: string | null
 }
 
 export type NewProposal = Omit<
@@ -63,6 +70,8 @@ export type NewProposal = Omit<
   | "policy_version"
   | "approval_id"
   | "conflict_minor"
+  | "apply_attempt"
+  | "claimed_by"
 >
 
 export type HistoryEntry = {
@@ -98,6 +107,30 @@ export type Alert = {
   last_seen_at: Date
   resolved_at: Date | null
 }
+
+export type CostProfile = {
+  id: string
+  store_id: string
+  market: string
+  currency: string
+  rule_set: PricingRuleSet
+  components: Partial<Record<ProfileComponentKey, ProfileComponent>>
+  fee_schedule: EvidenceInput["fee_schedule"]
+  entered_by: string
+  entered_at: Date
+}
+
+const toProfile = (r: Record<string, any>): CostProfile => ({
+  id: r.id,
+  store_id: r.store_id,
+  market: r.market,
+  currency: r.currency,
+  rule_set: r.rule_set,
+  components: r.components,
+  fee_schedule: r.fee_schedule ?? null,
+  entered_by: r.entered_by,
+  entered_at: new Date(r.entered_at),
+})
 
 export type Observation = {
   id: string
@@ -163,6 +196,8 @@ const toProposal = (r: Record<string, any>): Proposal => ({
   policy_version: r.policy_version ?? null,
   approval_id: r.approval_id ?? null,
   conflict_minor: int(r.conflict_minor),
+  apply_attempt: Number(r.apply_attempt ?? 1),
+  claimed_by: r.claimed_by ?? null,
 })
 
 const toHistory = (r: Record<string, any>): HistoryEntry => ({
@@ -242,6 +277,7 @@ export const REMOVED_WRITERS = [
   "PricingAlerts",
   "CompetitorObservations",
   "PriceExperiments",
+  "PricingCostProfiles",
 ].flatMap((m) =>
   ["create", "update", "upsert", "delete", "softDelete", "restore"].map(
     (v) => `${v}${m}`
@@ -267,6 +303,7 @@ class PricingModuleService extends MedusaService({
   PricingAlert,
   CompetitorObservation,
   PriceExperiment,
+  PricingCostProfile,
 }) {
   constructor(...args: any[]) {
     super(...args)
@@ -380,28 +417,42 @@ class PricingModuleService extends MedusaService({
   }
 
   /**
-   * After governance allowed it: `proposed` -> `applying` with the policy
-   * version and approval. A proposal already `applying` (an earlier attempt
-   * stopped half way) is returned as it is so the caller can finish it; any
-   * other status is 409 `proposal_not_open`.
+   * After governance allowed attempt `attempt`: `proposed` -> `applying` with
+   * the policy version, approval and claiming admin. Only the attempt the
+   * caller authorized can claim (`apply_attempt = attempt`); a proposal
+   * already `applying` under the same attempt is returned as it is (a
+   * concurrent apply of the same attempt), anything else is 409
+   * `proposal_not_open`.
    */
   @InjectManager()
   async claimApply(
     store_id: string,
     id: string,
-    auth: { policy_version: string; approval_id: string | null },
+    attempt: number,
+    auth: {
+      policy_version: string
+      approval_id: string | null
+      claimed_by: string
+    },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<Proposal> {
     const current = await this.getProposal(store_id, id, sharedContext)
     const sql = sharedContext.manager as unknown as Sql
     const [row] = await sql.execute(
-      `update "price_proposal" set "status" = 'applying', "policy_version" = ?, "approval_id" = ?, "updated_at" = now()
-       where "id" = ? and "store_id" = ? and "status" = 'proposed' and "deleted_at" is null returning *`,
-      [auth.policy_version, auth.approval_id, current.id, store_id]
+      `update "price_proposal" set "status" = 'applying', "policy_version" = ?, "approval_id" = ?, "claimed_by" = ?, "updated_at" = now()
+       where "id" = ? and "store_id" = ? and "status" = 'proposed' and "apply_attempt" = ? and "deleted_at" is null returning *`,
+      [
+        auth.policy_version,
+        auth.approval_id,
+        auth.claimed_by,
+        current.id,
+        store_id,
+        attempt,
+      ]
     )
     if (row) return toProposal(row)
     const now = await this.getProposal(store_id, id, sharedContext)
-    if (now.status === "applying") return now
+    if (now.status === "applying" && now.apply_attempt === attempt) return now
     throw new PricingError(
       "proposal_not_open",
       409,
@@ -412,7 +463,11 @@ class PricingModuleService extends MedusaService({
     )
   }
 
-  /** `applying` -> `proposed` after a write that certainly did not happen. */
+  /**
+   * `applying` -> `proposed` after a write that certainly did not happen.
+   * The attempt number goes up, so the next apply is a new governance
+   * attempt (`price.apply:<id>:<n+1>`) that is evaluated afresh.
+   */
   @InjectManager()
   async releaseApply(
     store_id: string,
@@ -424,7 +479,7 @@ class PricingModuleService extends MedusaService({
       store_id,
       id,
       ["applying"],
-      `"status" = 'proposed'`,
+      `"status" = 'proposed', "apply_attempt" = "apply_attempt" + 1, "claimed_by" = null, "policy_version" = null, "approval_id" = null`,
       []
     )
   }
@@ -845,6 +900,62 @@ class PricingModuleService extends MedusaService({
       [...params, limitOf(filter.limit)]
     )
     return rows.map(toObservation)
+  }
+
+  // ----- cost profiles (SEC-W2-01) -----------------------------------------------
+
+  /** Adds a store's cost profile (insert only; the newest row counts). */
+  @InjectManager()
+  async addCostProfile(
+    input: Omit<CostProfile, "id" | "entered_at">,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CostProfile> {
+    const sql = sharedContext.manager as unknown as Sql
+    const [row] = await sql.execute(
+      `insert into "pricing_cost_profile" ("id", "store_id", "market", "currency", "rule_set", "components", "fee_schedule", "entered_by", "entered_at")
+       values (?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, clock_timestamp()) returning *`,
+      [
+        generateEntityId(undefined, "pcprof"),
+        need(input.store_id, "store"),
+        input.market,
+        input.currency,
+        JSON.stringify(input.rule_set),
+        JSON.stringify(input.components),
+        input.fee_schedule === null ? null : JSON.stringify(input.fee_schedule),
+        input.entered_by,
+      ]
+    )
+    return toProfile(row)
+  }
+
+  /** The store's newest cost profile, or null. */
+  @InjectManager()
+  async latestCostProfile(
+    store_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CostProfile | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const [row] = await sql.execute(
+      `select * from "pricing_cost_profile" where "store_id" = ? and "deleted_at" is null
+       order by "entered_at" desc, "id" desc limit 1`,
+      [need(store_id, "store")]
+    )
+    return row ? toProfile(row) : null
+  }
+
+  /** A store's cost profiles, newest first. */
+  @InjectManager()
+  async listCostProfiles(
+    filter: { store_id: string; limit?: number },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CostProfile[]> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "pricing_cost_profile" where "store_id" = ? and "deleted_at" is null
+       order by "entered_at" desc, "id" desc limit ?`,
+      [need(filter.store_id, "store"), limitOf(filter.limit)]
+    )
+    return rows.map(toProfile)
   }
 
   // ----- experiments ---------------------------------------------------------------

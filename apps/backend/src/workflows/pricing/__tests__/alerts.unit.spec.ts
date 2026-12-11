@@ -106,10 +106,8 @@ describe("runPricingAlerts", () => {
     expect(t.logs.join("\n")).toContain("exception.open_failed")
   })
 
-  it("cost max age from the environment", () => {
-    expect(costMaxAgeS({ PRICING_COST_MAX_AGE_S: "60" })).toBe(60)
-    expect(costMaxAgeS({ PRICING_COST_MAX_AGE_S: "x" })).toBe(604800)
-    expect(costMaxAgeS({})).toBe(604800)
+  it("uses the shared cost max age", () => {
+    expect(costMaxAgeS({})).toBe(86400)
   })
 })
 
