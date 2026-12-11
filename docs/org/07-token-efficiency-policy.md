@@ -27,6 +27,47 @@ The owner asked on 2026-12-11 (PROMPT-009..015 programme) to "find a way to opti
 9. **Subagents only for independent review.** Workers do not spawn subagents for routine exploration.
 10. **Free session slots.** Finished worker and review threads are resolved promptly; the cloud refuses new sessions above the account's concurrency limit.
 11. **Small batches.** Integrate and merge smaller batches more often, so merges of `main` into worker branches and conflict fixes stay cheap.
+12. **Fix rounds go to the original worker thread**, whose context and cache are warm; a fresh thread re-onboards from zero.
+13. **Haiku for trivial jobs:** link checks, formatting, checklist JSON updates, renames.
+14. **Merge main once**, right before reporting, not repeatedly.
+15. **Format hook (planned):** a pre-commit or lint-staged hook runs prettier and eslint on staged files, so agents stop looping on format failures. Until it lands, run `pnpm -s format` on touched files before committing.
+16. **Terse reports:** SHA, gate results one line each, open decisions. No narrative.
+17. **Minimal subagent prompts;** subagents return conclusions, never file dumps.
+18. **Partial reads:** grep for the section and read only those lines; never re-read a large file.
+19. **Cached setup:** the setup script reuses the pnpm store and installs; a Postgres template database for suites is planned.
+20. **Check before starting:** look for an existing branch or report that already covers the work.
+21. **No double reviews:** only the lead's diff-only review runs; payments and security work keep both the worker's and the lead's.
+22. **One final reply per worker thread;** no progress posts, because every reply wakes the coordinator.
+23. **Fresh lead sessions:** when a lead's context grows large, it writes a handover file in the repo and asks for a fresh lead thread.
+24. **Fewer leads:** a finished programme lead hands its queue to an active lead (PROMPT-008 to PROMPT-009..015 on 2026-12-11).
+25. **Batch integration:** several packages per integration PR, so CI runs once per batch.
+26. **CI path filters (planned):** docs- and org-only changes skip build and test jobs; gitleaks and checklist validation always run.
+27. **Test-impact selection:** while developing run only suites for changed modules (`jest --findRelatedTests` or a module path); the full suite once before the PR.
+28. **Reports of 15 lines or fewer:** head SHA, what changed, failing items, open questions. No pasted diffs or logs.
+29. **One retry** for a flaky step, then record it and move on.
+30. **One integration branch per wave;** re-merge new heads into it rather than rebuilding.
+31. **Checklist and JSON reconciliation go to haiku subagents.**
+32. **Leads end between waves** once handover notes are in the repo; the coordinator restarts them when new briefs are due.
+33. **One review pass and one fix commit per worker.**
+34. **Cache-friendly prompts:** briefs start with the same CONTEXT-PACK prefix and put task-specific text last.
+35. **Cached setup by lockfile hash (planned):** Node tarball, pnpm store and browser check cached under a hashed path, skipped when the lockfile is unchanged.
+36. **CI caching (planned):** pnpm store and turbo cache in CI, plus `concurrency: cancel-in-progress` per branch.
+37. **Shallow clones:** `git clone --filter=blob:none`; fetch only the base and the branch.
+38. **Module index:** CONTEXT-PACK gets a module index (path, purpose, key exports); grep for symbols instead of reading directories.
+39. **Never read** lockfiles, generated `.medusa` types, migration snapshots or whole test logs; use `| tail -50` or grep.
+40. **Quiet tooling:** jest `--silent`, pnpm `--reporter=silent`; only failing output enters context.
+41. **Module scaffold (planned):** a generator for model, service, migration, route, unit test with fakes and wiring line.
+42. **Deterministic checks first:** lint, tsc, coverage and gitleaks pass before any review starts.
+43. **Risk-tiered review:** haiku for docs and tests, sonnet for routine code, opus for money, auth, governance and security paths.
+44. **Per-module registration (planned):** medusa-config and middleware entries move to one auto-collected file per module, ending append-only merge conflicts.
+45. **Frozen interfaces first:** each wave's contract publishes TypeScript interface stubs before workers start.
+46. **Decision lookups:** grep [the decision register](registers/decisions.md) for D-numbers before asking the lead.
+47. **No idle waiting:** a worker waiting on CI or review ends its turn; PR subscriptions, never sleep loops.
+48. **One subagent per question;** results are cached in a report file for others to read.
+49. **Compact handovers:** worker reports follow a fixed template of at most 40 lines; the SHA is the single source of truth.
+50. **Policy review per wave:** each lead closes a wave by adding measured wins and observed waste to this file.
+
+Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
 
 ## Owner text (verbatim)
 
@@ -211,4 +252,4 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
-- 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC.
+- 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
