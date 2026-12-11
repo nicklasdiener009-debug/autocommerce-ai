@@ -38,7 +38,7 @@ Every change reaches `main` through a PR using [the template](../../.github/pull
 - Owner (CODEOWNERS) reviews and merges every PR. The author never merges their own PR.
 - Reviewer checks acceptance criteria against the diff, not the PR description; security-relevant, auth, money or schema changes need a second independent review (different agent/model) before the owner merges.
 - Review findings are hypotheses until reproduced (see [verification](../org/procedures/verification.md)).
-- Changes needing owner approval beyond merge (stack, spending, deploys) go to the approvals thread first ([constitution](../org/02-constitution.md)).
+- Changes needing owner approval beyond merge (stack, spending, deploys) go to the owner first ([constitution](../org/02-constitution.md), D-034).
 
 ## Merge strategy
 Recommendation: **squash merge** for task, feat, fix, docs and chore branches.

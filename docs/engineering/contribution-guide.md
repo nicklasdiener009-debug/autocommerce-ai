@@ -8,7 +8,7 @@ For humans and AI agents contributing to this repository. Read [CLAUDE.md](../..
 ## Before you start
 1. Have a task: an ID (e.g. `T-001-02`), a brief or issue ([task template](../../.github/ISSUE_TEMPLATE/task.yml)), acceptance criteria and **allowed paths**.
 2. Check the stack status. Until decision D-010 is approved, contribute documents, process and stack-independent tooling only.
-3. Check whether the work needs owner approval (stack, spending, deploys, auth, data deletion, external messages). If so, ask via the approvals thread ([constitution](../org/02-constitution.md)) and continue with what does not depend on it.
+3. Check whether the work needs owner approval (stack, spending, deploys, auth, data deletion, external messages). If so, ask the owner ([constitution](../org/02-constitution.md), D-034) and continue with what does not depend on it.
 
 ## Workflow
 1. Create a worktree and branch: `git worktree add ../wt/<TASK-ID> -b task/<TASK-ID>-<slug>` ([git workflow](git-workflow.md)).

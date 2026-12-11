@@ -38,6 +38,8 @@ Build the AutoCommerce AI platform through a coordinated organisation of AI agen
 ## Where approvals go (owner rule, 2026-11-26)
 Every item that needs owner approval goes to ONE dedicated approvals thread in the project: "Approve pending AutoCommerce decisions" (id cmsg_01GasNrCX24jtmKHuZNigkKMBps5kANcrgjf7uhBjoqWfD), not to the prompt thread. The requesting thread sends it there with: what to approve, why it matters, the options and a recommendation, and the requesting thread/prompt ID. The approvals thread posts one decision card per item, records the answer in registers/decisions.md and registers/audit-log.md, and messages the requesting thread back. The requesting thread keeps working on everything that does not depend on the answer.
 
+Location superseded by D-034 on 2026-12-11: that thread belonged to the lost account; approvals now come from the owner in the current Claude project (decision cards or the owner's own messages). The one-place principle and the recording in the registers are kept. Edited under the owner's instruction of 2026-12-11.
+
 ## Standing authorisation: threads (owner, 2026-11-26)
 The CEO and coordinator may open, close (resolve), reopen, split and link project threads as the work needs, without asking. Mechanics: only the coordinator starts new threads, so a prompt thread asks the coordinator; any thread may resolve or reopen itself and message threads it depends on. Recorded as D-008.
 
@@ -47,3 +49,4 @@ The CEO and coordinator may open, close (resolve), reopen, split and link projec
 ## Change log
 - 2026-11-25 v1 created (PROMPT-000). Changing this file requires owner approval (D-001).
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-12-11 Restoration CEO: approvals location superseded by D-034 (owner instruction 2026-12-11).
