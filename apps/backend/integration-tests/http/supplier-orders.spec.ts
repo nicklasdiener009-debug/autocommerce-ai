@@ -587,6 +587,18 @@ medusaIntegrationTestRunner({
         const again = await post(`/${so.id}/shipments`, body)
         expect(again.status).toBe(200)
         expect(again.data.shipment.id).toBe(r.data.shipment.id)
+        // The acting admin user is recorded (audit), and a reused key with
+        // another parcel is refused.
+        expect(r.data.shipment).toMatchObject({ actor_type: "admin" })
+        expect(r.data.shipment.actor_id).toMatch(/^user_/)
+        const reused = await post(`/${so.id}/shipments`, {
+          ...body,
+          tracking_number: "3SXYZ99999",
+        })
+        expect([reused.status, reused.data.code]).toEqual([
+          409,
+          "idempotency_key_reused",
+        ])
         const { idempotency_key: _k, ...withoutKey } = body
         expect((await post(`/${so.id}/shipments`, withoutKey)).status).toBe(400)
         const over = await post(`/${so.id}/shipments`, {
