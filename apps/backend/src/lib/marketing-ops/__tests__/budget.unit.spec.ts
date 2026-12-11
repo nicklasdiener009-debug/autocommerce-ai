@@ -15,6 +15,8 @@ import {
   settleVersion,
   type BudgetVersion,
 } from "../budget"
+import { createMockAdapter } from "../../marketing-channels/mock"
+import { createGov, gov, spec } from "../../marketing-channels/__tests__/adapter-contract"
 
 const day = (d: string, amount: number, label: "actual" | "pending" = "actual") => ({ day: d, amount_minor: amount, currency: "eur", label })
 const v1 = () => openVersion([], { governance_key: "k:attempt:1", from: "2026-12-01", to: "2026-12-10", daily_minor: 1000, currency: "eur" })
@@ -106,5 +108,61 @@ describe("budget versions", () => {
         }
       )
     )
+  })
+})
+
+describe("mock adapter budget transitions raise no false spend_over_budget", () => {
+  const H = 3_600_000
+  const D = 24 * H
+  async function run(steps: (x: any) => Promise<void>, versions: (x: any) => any[]) {
+    let t = Date.parse("2026-12-01T10:00:00Z")
+    const a = createMockAdapter("google_ads", { now: () => new Date(t), spend_delay_s: 0 })
+    const s = spec()
+    const ack = await a.createCampaign(s, createGov(s))
+    const ref = { ...ack, campaign_id: s.campaign_id, idempotency_key: s.idempotency_key }
+    const x = { a, s, ref, ack, advance: (ms: number) => (t += ms) }
+    const budget = (n: number) =>
+      a.updateBudget(ref, { daily_minor: n, currency: "eur" }, gov("update_budget", { resource_id: s.campaign_id, idempotency_key: s.idempotency_key, amount_minor: n, currency: "eur" }))
+    Object.assign(x, { budget })
+    await steps(x)
+    const r = await a.getSpend(ack, { from: "2026-12-01", to: "2026-12-06" })
+    const snap = await a.getStatus(ack)
+    return budgetFindings(versions(x), snap, r.days, "2026-12-07").map((f) => f.code)
+  }
+  const v = (daily: number, from: string, to: string, closed?: string) =>
+    ({ ...openVersion([], { governance_key: "k", from, to, daily_minor: daily, currency: "eur" })[0], closed_on: closed ?? null })
+
+  it("budget increase mid-campaign (regression)", async () => {
+    // 1000/day Dec 1-2, raised to 3000 on Dec 3: earlier days must not report 3000.
+    const codes = await run(async (x) => {
+      x.advance(2 * D) // Dec 3 10:00
+      await x.budget(3000)
+      x.advance(3 * D)
+    }, () => {
+      const old = v(1000, "2026-12-01", "2026-12-02", "2026-12-03")
+      const next = { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 }
+      return [old, next]
+    })
+    expect(codes).toEqual([])
+  })
+
+  it("budget decrease", async () => {
+    const codes = await run(async (x) => {
+      x.advance(2 * D)
+      await x.budget(400)
+      x.advance(3 * D)
+    }, () => [v(1000, "2026-12-01", "2026-12-02", "2026-12-03"), { ...v(400, "2026-12-03", "2026-12-10"), n: 2 }])
+    expect(codes).toEqual([])
+  })
+
+  it("pause and resume", async () => {
+    const codes = await run(async (x) => {
+      x.advance(D)
+      await x.a.pause(x.ack)
+      x.advance(2 * D)
+      await x.a.resume(x.ref, createGov(x.s))
+      x.advance(3 * D)
+    }, () => [v(1000, "2026-12-01", "2026-12-10")])
+    expect(codes).toEqual([])
   })
 })

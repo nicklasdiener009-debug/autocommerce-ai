@@ -122,6 +122,8 @@ type StoredCampaign = {
   key: string
   store_id: string
   budget: Budget
+  /** Budget changes in time order, ms epoch (first entry: creation). */
+  budget_history: { at: number; daily_minor: number }[]
   created_at: number
   /** Status changes in time order, ms epoch. */
   history: { at: number; status: ProviderCampaignStatus }[]
@@ -310,6 +312,7 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
         key: s.idempotency_key,
         store_id: s.store_id,
         budget: { ...s.budget },
+        budget_history: [{ at, daily_minor: s.budget.daily_minor }],
         created_at: at,
         history: [{ at, status: "active" }],
       }
@@ -354,6 +357,7 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
       throw notSent("invalid_request", "currency does not match the campaign")
     }
     c.budget = { ...b }
+    c.budget_history.push({ at: this.now().getTime(), daily_minor: b.daily_minor })
     return this.snapshot(c)
   }
 
@@ -447,14 +451,29 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     return out
   }
 
+  /** Highest daily budget in force at any moment of [start, end). */
+  private maxBudgetIn(c: StoredCampaign, start: number, end: number): number {
+    let inForce = c.budget_history[0].daily_minor
+    let max = 0
+    let started = false
+    for (const e of c.budget_history) {
+      if (e.at <= start) {
+        inForce = e.daily_minor
+      } else if (e.at < end) {
+        if (!started) {
+          max = inForce
+          started = true
+        }
+        max = Math.max(max, e.daily_minor)
+      }
+    }
+    return started ? max : inForce
+  }
+
   async getSpend(ref: CampaignRef, range: DateRange): Promise<SpendReport> {
     assertCapability(this, "get_spend")
     const c = this.find(ref)
     const script = this.scripts[c.key] ?? {}
-    const perDay = Math.min(
-      script.spend_per_day_minor ?? c.budget.daily_minor,
-      c.budget.daily_minor
-    )
     const now = this.now().getTime()
     const days = this.activeDays(c, range)
     const raw = {
@@ -462,7 +481,11 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
       currency: c.budget.currency,
       days: days.map((d) => ({
         day: d.day,
-        amount_minor: perDay,
+        // A day spends at most the highest budget in force during that day, not today's budget.
+        amount_minor: Math.min(
+          script.spend_per_day_minor ?? this.maxBudgetIn(c, d.end - DAY_MS, d.end),
+          this.maxBudgetIn(c, d.end - DAY_MS, d.end)
+        ),
         final: d.end + this.spendDelayMs <= now,
       })),
     }
