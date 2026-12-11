@@ -1,8 +1,8 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T16:21:29Z",
-  "last_reconciliation": "REC-0002",
+  "updated_at": "2026-12-11T17:02:26Z",
+  "last_reconciliation": "REC-0005",
   "requirements": [
     {
       "id": "P004-STAGE",
@@ -91,18 +91,20 @@
         "P005-CODE"
       ],
       "agent": "",
-      "status": "READY",
-      "evidence_class": "agent-reported",
-      "evidence": "",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 93 merged as b812240; all 8 checks success on exact head a583348 (CEO checked via GitHub API at REC-0004); unit and HTTP regressions added; independent review APPROVE at fd89bb4 (agent-reported by the fix thread)",
       "files": [
         "docs/org/reports/PROMPT-005/FINAL-REPORT.md"
       ],
-      "commits": [],
-      "prs": [
-        "65"
+      "commits": [
+        "b812240"
       ],
-      "tests": "",
-      "reviewer": "",
+      "prs": [
+        "93"
+      ],
+      "tests": "8 CI checks success on a583348",
+      "reviewer": "independent reviewer of the fix thread (agent-reported); CEO checked merge and CI",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -112,9 +114,16 @@
           "to": "READY",
           "by": "CEO",
           "note": "REC-0002: open Medium finding F-1 from the PROMPT-005 stage report"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "READY",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "F-1 fix merged with green CI and independent review"
         }
       ],
-      "last_reconciled": "2026-12-11T16:21:29Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P005-REPORT",
@@ -215,7 +224,7 @@
       "agent": "",
       "status": "IN PROGRESS",
       "evidence_class": "agent-reported",
-      "evidence": "Wave 1 worker branches claude/prompt-007-w1-a (3fcfbbf), -w1-b (b2b7cfe), -w1-c (c445a8a), integration branch claude/prompt-007-wave-1 (8cb44a8)",
+      "evidence": "Plan and wave 0 on main (PR 86, 218a661); wave 1 branches claude/prompt-007-w1-a/b/c and integration branch claude/prompt-007-wave-1 not merged yet",
       "files": [],
       "commits": [],
       "prs": [],
@@ -237,9 +246,16 @@
           "to": "IN PROGRESS",
           "by": "CEO",
           "note": "PR 85 merged; wave 1 under way"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "IN PROGRESS",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "evidence refreshed; status unchanged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:12:18Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P007-PLAN",
@@ -249,18 +265,20 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "thread: PROMPT-007",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "Draft PR 86 head 8fa5a32: all 8 checks green; plan, contract 7.2, launch types, D-032; owner accepted P7-01..07",
+      "status": "VERIFIED",
+      "evidence_class": "owner-confirmed",
+      "evidence": "PR 86 merged as 218a661; all 8 checks success on exact head b375547 (CEO checked at REC-0004); plan, contract 7.2 and D-032 on main; owner accepted P7-01..07",
       "files": [
         "docs/org/reports/PROMPT-007/implementation-plan.md"
       ],
-      "commits": [],
+      "commits": [
+        "218a661"
+      ],
       "prs": [
         "86"
       ],
       "tests": "",
-      "reviewer": "",
+      "reviewer": "owner (accepted P7-01..07); PROMPT-007 lead",
       "blocker": "",
       "origin": "reconstructed",
       "history": [
@@ -284,9 +302,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO",
           "note": "REC-0001: CI green, still draft"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "plan and wave 0 merged"
         }
       ],
-      "last_reconciled": "2026-12-11T16:16:20Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P008-IMPL",
@@ -301,10 +326,14 @@
       "agent": "",
       "status": "IN PROGRESS",
       "evidence_class": "agent-reported",
-      "evidence": "Wave 1 branches task/AG-008-01-analytics-module (cf53867), task/AG-008-02-analytics-rules (2f3c84c); integration by the PROMPT-008 lead",
+      "evidence": "Wave 1 (commerce_analytics module, measurement rules) merged in PR 94 as d256e23, 8 checks success on head 8dc750a (CEO checked at REC-0004); later waves outstanding",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d256e23"
+      ],
+      "prs": [
+        "94"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -330,9 +359,16 @@
           "to": "IN PROGRESS",
           "by": "CEO",
           "note": "REC-0001: AG-008-01 head moved"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "IN PROGRESS",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "wave 1 merged; later waves outstanding"
         }
       ],
-      "last_reconciled": "2026-12-11T16:16:20Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
     },
     {
       "id": "P008-PLAN",
@@ -344,13 +380,16 @@
       "agent": "thread: PROMPT-008",
       "status": "VERIFIED",
       "evidence_class": "owner-confirmed",
-      "evidence": "PR 88 head ca7b245 (ready for review): all 8 checks green; plan, wave 0, D-033, contract 8.1; owner accepted P8-01..08",
+      "evidence": "Plan, wave 0, D-033 and contract 8.1 reached main through PR 94 (d256e23), 8 checks success on head 8dc750a; owner accepted P8-01..08",
       "files": [
         "docs/org/reports/PROMPT-008/implementation-plan.md"
       ],
-      "commits": [],
+      "commits": [
+        "d256e23"
+      ],
       "prs": [
-        "88"
+        "88",
+        "94"
       ],
       "tests": "",
       "reviewer": "Owner",
@@ -377,9 +416,3599 @@
           "to": "VERIFIED",
           "by": "CEO",
           "note": "REC-0001: CI green"
+        },
+        {
+          "at": "2026-12-11T16:44:15Z",
+          "from": "VERIFIED",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "plan on main via PR 94"
         }
       ],
-      "last_reconciled": "2026-12-11T16:16:20Z"
+      "last_reconciled": "2026-12-11T16:44:15Z"
+    },
+    {
+      "id": "P009-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Separate order, supplier-order, shipment, return and refund state machines with invalid-transition rejection (15)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Payment verified only from signed-webhook capture, never from a redirect (15, 105)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-01"
+      ],
+      "agent": "AG-009-04",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Supplier routing engine: exact variant, freshness, cost threshold, destination, reliability, no substitution (16)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Multi-supplier orders, split fulfilment and multiple packages (16, 19)",
+      "priority": "P1",
+      "depends_on": [
+        "P009-03"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "No eligible supplier blocks submission and opens an exception (16)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-03",
+        "P009-11"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Supplier order connector framework with declared capabilities, timeouts, retries, structured errors (17)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Contract-tested simulation supplier connector, labelled simulated (17)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-06"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Duplicate-proof submission: stable keys, atomic claim, durable records, retry classification (18)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-06"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-09",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Uncertain submission outcome reconciled, never blindly resent (18)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-08"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-10",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Shipments, partial fulfilment, carrier, tracking number and validated tracking URL, supplier vs carrier evidence (19)",
+      "priority": "P1",
+      "depends_on": [
+        "P009-01"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-11",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Operational exception queue with dedupe, severity, evidence, bounded retries, history (25)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-009-02",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-12",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Append-only finance ledger with corrections and estimated/pending/confirmed values (24)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-009-02",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-13",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Financial reconciliation recon-v1 opening discrepancy exceptions (24)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-12",
+        "P009-11"
+      ],
+      "agent": "AG-009-02",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-14",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Exportable transaction records CSV (24)",
+      "priority": "P2",
+      "depends_on": [
+        "P009-12"
+      ],
+      "agent": "AG-009-02",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-15",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Fraud and risk screening foundation with reason codes, no sensitive characteristics (23)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-009-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-16",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Returns and cancellation workflow with policy separation and supplier requirements (21)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-009-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-17",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Refund requests, approvals, duplicate prevention, cap at captured amount (22)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-009-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-18",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Governed Stripe TEST refund execution reconciled from provider state (22)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-17"
+      ],
+      "agent": "AG-009-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-19",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Order operations orchestration from paid orders to shipment sync, recoverable after interruption (15, 26)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-009-04",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-20",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Fulfilment notifications nl/de/en without duplicates, behind governance (20)",
+      "priority": "P1",
+      "depends_on": [
+        "P009-19"
+      ],
+      "agent": "AG-009-04",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-21",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "Admin routes for supplier orders, shipments, exceptions and ledger with store isolation (89)",
+      "priority": "P1",
+      "depends_on": [
+        "P009-08",
+        "P009-11"
+      ],
+      "agent": "AG-009-01",
+      "status": "IN PROGRESS",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-009-01 coding"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P009-22",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "PROMPT-009 end-to-end controlled scenario steps 1-13 (26)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-19",
+        "P009-18"
+      ],
+      "agent": "AG-015-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-23",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "PROMPT-009 adversarial checks: duplicates, concurrency, timeouts, partial refund, invalid transitions (26)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-22"
+      ],
+      "agent": "AG-015-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P009-24",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-009 orders and fulfilment",
+      "title": "PROMPT-009 independent review and stage report (123)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-23"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P010-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Support case model with store isolation and history (28)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Identity verification only through guest order access token (29)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Deterministic classification and urgency nl/de/en (30)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Versioned, approval-controlled knowledge base (31)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Provider-independent AI support interface, disabled by default, injection-safe narrow tools (32)",
+      "priority": "P1",
+      "depends_on": [
+        "P010-04"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Grounded response drafts with evidence, no invented dates, refunds or discounts (34)",
+      "priority": "P0",
+      "depends_on": [
+        "P010-04",
+        "P010-02"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Action permission categories enforced via governance (35)",
+      "priority": "P0",
+      "depends_on": [
+        "P010-06",
+        "P011-01"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Human escalation rules and repeated-failure stop (36)",
+      "priority": "P0",
+      "depends_on": [
+        "P010-03"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-09",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Synthetic evaluation dataset with injection and prohibited-action cases (37)",
+      "priority": "P1",
+      "depends_on": [
+        "P010-06"
+      ],
+      "agent": "AG-010-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P010-10",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "Support intake route, analytics and privacy-request workflow (28, 37)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-010-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P010-11",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-010 customer service",
+      "title": "PROMPT-010 acceptance and stage report (38)",
+      "priority": "P0",
+      "depends_on": [
+        "P010-09",
+        "P010-10"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Policy engine, deny by default, enforced at the execution boundary (45)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-011-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P011-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Autonomy levels 0-5 configurable by agent, action, store, market, supplier, amount, risk (46)",
+      "priority": "P0",
+      "depends_on": [
+        "P011-01"
+      ],
+      "agent": "AG-011-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P011-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Action approvals bound to exact parameters, one-shot, replay-proof (47)",
+      "priority": "P0",
+      "depends_on": [
+        "P011-01"
+      ],
+      "agent": "AG-011-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P011-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Budgets with concurrent-safe reservations; AI budget 0 (48)",
+      "priority": "P0",
+      "depends_on": [
+        "P011-01"
+      ],
+      "agent": "AG-011-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P011-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Emergency pauses: global, store, agent, action category, supplier orders, ads, prices, publication (49)",
+      "priority": "P0",
+      "depends_on": [
+        "P011-01"
+      ],
+      "agent": "AG-011-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P011-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Action catalogue with categories and default levels (35, 43)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-011-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P011-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Runtime specialist agent catalogue with narrow permissions and limits (43)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Central business state read model with freshness and evidence labels (40)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-09",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Versioned business objectives (41)",
+      "priority": "P2",
+      "depends_on": [
+        "P011-08"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-10",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Decision engine records with evidence, alternatives, approval and outcome (42)",
+      "priority": "P1",
+      "depends_on": [
+        "P011-08"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-11",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Durable workflow orchestration with limits, idempotency and dead-letter (44)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-12",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "Business reports daily and weekly, actual vs estimated (50)",
+      "priority": "P2",
+      "depends_on": [
+        "P011-10"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P011-13",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-011 runtime commerce CEO",
+      "title": "PROMPT-011 acceptance, security and architecture review, stage report (51)",
+      "priority": "P0",
+      "depends_on": [
+        "P011-11"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P012-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Versioned cost model with known/estimated/allocated/missing/historical classes (53)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-012-01",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P012-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Profitability formulas incl. margin vs markup, break-even CAC/ROAS, property-tested (54)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-012-01",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P012-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Pricing rule sets and deterministic price recommendations (55, 56)",
+      "priority": "P0",
+      "depends_on": [
+        "P012-01"
+      ],
+      "agent": "AG-012-01",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P012-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Compliant competitor data interface, unavailable by default (57)",
+      "priority": "P2",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-012-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P012-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Price proposals, preview, governed apply, history, rollback, concurrency safety (58)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-012-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P012-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Pricing experiment design, approval-gated (59)",
+      "priority": "P2",
+      "depends_on": [
+        "P012-05"
+      ],
+      "agent": "AG-012-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P012-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "Profitability alerts (60)",
+      "priority": "P1",
+      "depends_on": [
+        "P012-02"
+      ],
+      "agent": "AG-012-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P012-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-012 pricing and profit",
+      "title": "PROMPT-012 acceptance and stage report (61)",
+      "priority": "P0",
+      "depends_on": [
+        "P012-05"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Channel adapter framework with declared capabilities and mock adapters, contract-tested (64)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-013-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P013-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Campaign lifecycle state machine with reconciliation-required state (65)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-013-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P013-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "SEO checks: metadata, canonical, sitemap, structured data, links, duplicates (67)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-013-01",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P013-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Marketing plans tied to validated products and profitability (63)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-013-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Creative workflows with provenance, no fabricated claims (66)",
+      "priority": "P2",
+      "depends_on": [
+        "P013-04"
+      ],
+      "agent": "AG-013-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Email marketing consent, suppression, transactional separation (68)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-013-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Advertising budgets via governance with delayed-spend handling (69)",
+      "priority": "P0",
+      "depends_on": [
+        "P011-04"
+      ],
+      "agent": "AG-013-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Attribution with deduplicated conversions, provider vs verified (70)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-013-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-09",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "Optimisation recommendations and experiments (71, 72)",
+      "priority": "P2",
+      "depends_on": [
+        "P013-08"
+      ],
+      "agent": "AG-013-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P013-10",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-013 marketing and advertising",
+      "title": "PROMPT-013 acceptance and stage report (74)",
+      "priority": "P0",
+      "depends_on": [
+        "P013-07"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Exchange-rate records and conversion without stale substitution, currency roles (81)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-012-01",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P014-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Market definitions with activation controls (80)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-Z03",
+        "P0915-Z08"
+      ],
+      "agent": "AG-012-01",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "READY",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "READY",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P014-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Store registry extending PROMPT-007 store_profile (76)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Reproducible store provisioning with preview, validation, approval (77)",
+      "priority": "P1",
+      "depends_on": [
+        "P014-03"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Shared storefront configuration per store without leakage (78)",
+      "priority": "P1",
+      "depends_on": [
+        "P014-03"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Backend store isolation tests across orders, cases, campaigns, finance (79)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Localisation workflow with translation status (82)",
+      "priority": "P2",
+      "depends_on": [
+        "P014-03"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Regional supplier routing (83)",
+      "priority": "P1",
+      "depends_on": [
+        "P009-03"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-09",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Cross-store reporting with comparability rules (84)",
+      "priority": "P2",
+      "depends_on": [
+        "P014-03"
+      ],
+      "agent": "AG-014-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-10",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "Scalability evaluation with controlled load tests (85)",
+      "priority": "P2",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-015-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P014-11",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-014 multi-store and internationalisation",
+      "title": "PROMPT-014 acceptance with two controlled stores and stage report (86)",
+      "priority": "P0",
+      "depends_on": [
+        "P014-06"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-01",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Cross-system event envelope and consumer dedupe (90)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-Z08"
+      ],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P015-02",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Owner control centre with only functional or marked-unavailable controls (89)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-015-01",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-03",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Bounded operating cycles with limits and pause (91)",
+      "priority": "P1",
+      "depends_on": [
+        "P011-11"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-04",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Controlled learning records, no self-granted permissions (92)",
+      "priority": "P2",
+      "depends_on": [
+        "P011-10"
+      ],
+      "agent": "AG-011-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-05",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "AI evaluation and governance framework with deterministic fallbacks (93)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-015-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-06",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Programme-wide security hardening review (94)",
+      "priority": "P0",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-015-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-07",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Reliability and observability: logs, correlation IDs, health, alerts (95)",
+      "priority": "P1",
+      "depends_on": [
+        "P0915-W1"
+      ],
+      "agent": "AG-015-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-08",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Backup and controlled restore test (96)",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "AG-015-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-09",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Incident response procedures (97)",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "AG-015-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-10",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Production readiness and staged activation plan (98)",
+      "priority": "P1",
+      "depends_on": [
+        "P015-06"
+      ],
+      "agent": "AG-015-03",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-11",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Controlled 30-step business simulation (120)",
+      "priority": "P0",
+      "depends_on": [
+        "P009-22"
+      ],
+      "agent": "AG-015-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-12",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Adversarial acceptance suite (121)",
+      "priority": "P0",
+      "depends_on": [
+        "P015-11"
+      ],
+      "agent": "AG-015-02",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-13",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Final readiness classification per environment (122)",
+      "priority": "P0",
+      "depends_on": [
+        "P015-12"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-14",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Stage reports 009..015 and consolidated programme report (123, 124)",
+      "priority": "P0",
+      "depends_on": [
+        "P015-13"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-15",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Owner operating guide (125)",
+      "priority": "P1",
+      "depends_on": [
+        "P015-02"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P015-16",
+      "programme": "PROMPT-009..015",
+      "stage": "PROMPT-015 integrated operations",
+      "title": "Activation checklist (126)",
+      "priority": "P1",
+      "depends_on": [
+        "P015-10"
+      ],
+      "agent": "AG-0915-STAGE",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P0915-W1",
+      "programme": "PROMPT-009..015",
+      "stage": "Wave 1 integration",
+      "title": "Wave 1 integrated, independently reviewed, merged under D-019",
+      "priority": "P0",
+      "depends_on": [
+        "P009-08",
+        "P009-13",
+        "P010-08",
+        "P011-05",
+        "P012-03",
+        "P013-03",
+        "P014-01"
+      ],
+      "agent": "AG-0915-W1",
+      "status": "NOT STARTED",
+      "evidence_class": "not-tested",
+      "evidence": "",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "NOT STARTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        }
+      ],
+      "last_reconciled": "2026-12-11T16:29:45Z"
+    },
+    {
+      "id": "P0915-Z01",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Verified baseline of previous stages and capabilities (prompt 3, 115)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/org/reports/PROMPT-009-015/phase-zero-baseline.md"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z02",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Inherited risk register reconciled; new risks R-040+ (prompt 5)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/org/registers/risks.md"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z03",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Architecture summary and programme contract (prompt 115, 116)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/architecture/commerce-operations.md"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z04",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Programme dependency graph and atomic work packages (prompt 9)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/org/reports/PROMPT-009-015/programme-plan.md"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z05",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Agent capacity assessment (prompt 7)",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/org/reports/PROMPT-009-015/programme-plan.md"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z06",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Initial master checklist rows for 009..015 (prompt 112)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/org/checklist/programme-checklist.json"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z07",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Owner decision requirements listed and grouped (prompt 111)",
+      "priority": "P1",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "docs/org/reports/PROMPT-009-015/phase-zero-baseline.md"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z08",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "Frozen shared types src/lib/ops (events, governance port, money)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 95 merged as e293a1b after all 8 checks succeeded on the exact head b4fa880 (CEO checked); contract v1.2.1 after three independent review passes; files on main",
+      "files": [
+        "apps/backend/src/lib/ops/"
+      ],
+      "commits": [
+        "e293a1b"
+      ],
+      "prs": [
+        "95"
+      ],
+      "tests": "pnpm check 3095 tests pass locally; 8 CI checks success on b4fa880",
+      "reviewer": "independent Opus reviews IR-0915-01, -02, -03 (accepted after fixes)",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: PR 95 merged as e293a1b, 8 checks green on head b4fa880"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
+    },
+    {
+      "id": "P0915-Z09",
+      "programme": "PROMPT-009..015",
+      "stage": "Phase Zero",
+      "title": "UPDATE STATUS handed over to this lead (watch armed on checklist page)",
+      "priority": "P0",
+      "depends_on": [],
+      "agent": "AG-0915-00",
+      "status": "IMPLEMENTED",
+      "evidence_class": "agent-reported",
+      "evidence": "watch armed by this lead 16:24 and 16:57 UTC; first owner press after handover went to the restoration session, handled here; restoration session unwatched at 16:55 UTC",
+      "files": [],
+      "commits": [],
+      "prs": [],
+      "tests": "",
+      "reviewer": "",
+      "blocker": "",
+      "origin": "new",
+      "history": [
+        {
+          "at": "2026-12-11T16:29:45Z",
+          "from": null,
+          "to": "IMPLEMENTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-11T17:02:26Z",
+          "from": "IMPLEMENTED",
+          "to": "IMPLEMENTED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0005: owner press REQ-20261211T165404Z reached the old restoration session (it still watched); it unwatched at 16:55 UTC and this lead re-armed watch; next press should reach this lead"
+        }
+      ],
+      "last_reconciled": "2026-12-11T17:02:26Z"
     },
     {
       "id": "RST-A01",
@@ -2247,15 +5876,17 @@
       "priority": "P0",
       "depends_on": [],
       "agent": "Owner",
-      "status": "BLOCKED",
-      "evidence_class": "not-tested",
-      "evidence": "",
-      "files": [],
+      "status": "VERIFIED",
+      "evidence_class": "owner-confirmed",
+      "evidence": "Owner sent the PROMPT-009..015 master prompt in the project thread 'Run the PROMPT-009 to 015 programme' on 2026-12-11 16:19 UTC; verbatim copy in docs/org/prompts/PROMPT-009-015.md",
+      "files": [
+        "docs/org/prompts/PROMPT-009-015.md"
+      ],
       "commits": [],
       "prs": [],
       "tests": "",
-      "reviewer": "",
-      "blocker": "Owner has not supplied the detailed master prompt yet",
+      "reviewer": "owner (author of the prompt)",
+      "blocker": "",
       "origin": "new",
       "history": [
         {
@@ -2264,9 +5895,16 @@
           "to": "BLOCKED",
           "by": "CEO",
           "note": "row created in organisation restoration"
+        },
+        {
+          "at": "2026-12-11T16:30:01Z",
+          "from": "BLOCKED",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "owner sent the master prompt at 16:19 UTC; verbatim copy docs/org/prompts/PROMPT-009-015.md"
         }
       ],
-      "last_reconciled": "2026-12-11T15:44:37Z"
+      "last_reconciled": "2026-12-11T16:30:01Z"
     }
   ],
   "reconciliations": [
@@ -2440,6 +6078,803 @@
       ],
       "blockers": [
         "PROMPT-009..015 master prompt not supplied (RST-G02)"
+      ]
+    },
+    {
+      "id": "REC-0003",
+      "requested_at": "2026-12-11T16:30:01Z",
+      "started_at": "2026-12-11T16:30:01Z",
+      "finished_at": "2026-12-11T16:30:01Z",
+      "trigger": "ceo",
+      "summary": "PROMPT-009..015 Phase Zero: 103 new rows (programme PROMPT-009..015); RST-G02 VERIFIED (master prompt received).",
+      "changed": [
+        {
+          "id": "RST-G02",
+          "from": "BLOCKED",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P009-01",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-02",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-03",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-04",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-05",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-06",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-07",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-08",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-09",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-10",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-11",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-12",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-13",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-14",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-15",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-16",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-17",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-18",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-19",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-20",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-21",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P009-22",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-23",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P009-24",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P010-01",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-02",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-03",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-04",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-05",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-06",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-07",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-08",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-09",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P010-10",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P010-11",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-01",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P011-02",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P011-03",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P011-04",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P011-05",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P011-06",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P011-07",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-08",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-09",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-10",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-11",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-12",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P011-13",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P012-01",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P012-02",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P012-03",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P012-04",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P012-05",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P012-06",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P012-07",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P012-08",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-01",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P013-02",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P013-03",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P013-04",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-05",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-06",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-07",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-08",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-09",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P013-10",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-01",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P014-02",
+          "from": null,
+          "to": "READY"
+        },
+        {
+          "id": "P014-03",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-04",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-05",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-06",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-07",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-08",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-09",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-10",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P014-11",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-01",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-02",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-03",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-04",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-05",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-06",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-07",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-08",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-09",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-10",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-11",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-12",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-13",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-14",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-15",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P015-16",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P0915-W1",
+          "from": null,
+          "to": "NOT STARTED"
+        },
+        {
+          "id": "P0915-Z01",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z02",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z03",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z04",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z05",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z06",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z07",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z08",
+          "from": null,
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P0915-Z09",
+          "from": null,
+          "to": "IMPLEMENTED"
+        }
+      ],
+      "blockers": [
+        "Wave 2 packages AG-012-02, AG-013-02, AG-014-01 wait for PROMPT-007/008 on main"
+      ]
+    },
+    {
+      "id": "REC-0004",
+      "requested_at": "2026-12-11T16:44:15Z",
+      "started_at": "2026-12-11T16:44:15Z",
+      "finished_at": "2026-12-11T16:44:15Z",
+      "trigger": "ceo",
+      "summary": "Merges since REC-0003: PR 93 (F-1 fix) and PR 86 (PROMPT-007 plan) verified on GitHub; PR 94 (PROMPT-008 wave 1) recorded.",
+      "changed": [
+        {
+          "id": "P005-F1",
+          "from": "READY",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P007-PLAN",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        }
+      ],
+      "blockers": []
+    },
+    {
+      "id": "REC-0005",
+      "requested_at": "2026-12-11T16:54:04Z",
+      "started_at": "2026-12-11T16:57:00Z",
+      "finished_at": "2026-12-11T17:02:26Z",
+      "trigger": "button",
+      "summary": "Owner UPDATE STATUS REQ-20261211T165404Z: Phase Zero merged (PR 95) and verified; wave 1 status: marketing/SEO and pricing reviewed, finance and governance awaiting review, customer service awaiting review, supplier orders in progress. Page rows for PROMPT-009..015 written from main.",
+      "changed": [
+        {
+          "id": "P0915-Z01",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z02",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z03",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z04",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z05",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z06",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z07",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P0915-Z08",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P015-01",
+          "from": "AWAITING REVIEW",
+          "to": "VERIFIED"
+        },
+        {
+          "id": "P013-01",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-02",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-03",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P012-01",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P012-02",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P012-03",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P014-01",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P014-02",
+          "from": "READY",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P009-11",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-12",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-13",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-14",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-01",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-02",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-03",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-04",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-05",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-06",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-01",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-03",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-04",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-05",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-06",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-07",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-08",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-09",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-10",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-21",
+          "from": "READY",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P010-01",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-02",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-03",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-04",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-05",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-06",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-07",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-08",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-09",
+          "from": "READY",
+          "to": "AWAITING REVIEW"
+        }
+      ],
+      "blockers": [
+        "Wave 2 packages AG-012-02, AG-013-02, AG-014-01 wait for PROMPT-007 wave 1 on main"
       ]
     }
   ]

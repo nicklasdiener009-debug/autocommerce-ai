@@ -46,6 +46,14 @@ Owner: CEO
 | R-032 | Test coverage is below the testing strategy's 95% target for money and order code. The HTTP integration run measured stripe-checkout 74.5/57.3, order-access 81.0/70.4 and notifications 79.3/57.3 (lines/branches %); the gaps are mostly error and fallback branches | M | M | PR #42 (`85847cd`) added error and fallback unit tests: unit coverage is now stripe-checkout 98.8/97.9, order-access 100/88.9, start and status routes 100/97, lib/checkout 100/91.2 (lines/branches %). Integration-run branch coverage is still lower; thresholds not yet enforced | QA | MITIGATED (thresholds enforced for money/order code in #47; new supplier code tracked as R-034) |
 | R-033 | Dependabot alert #3 (critical): `cross-spawn` 7.0.6, GHSA-ghv9-86vm-4v8m, command injection on Windows only; patched in 7.1.0. Pulled in only by dev and build tooling (`eslint` 9.39.5 in both apps, `jest` 29.7.0 via `jest-changed-files` > `execa` 5.1.1); `pnpm why --prod` finds no production path | L | L | Not exploitable on Linux (CI, servers) and not in the runtime dependency tree. The patched 7.1.x releases date from 2026-11-28/29, younger than the ~two-week supply-chain wait, so no override yet: add `cross-spawn@>=7.0.0 <7.1.0` override on or after 2026-12-12 | CTO | OPEN |
 | R-034 | The supplier folders (`src/lib/supplier/**`, `src/modules/supplier*/`) have no enforced coverage threshold (AG8-17) | L | M | QA measures their coverage and sets thresholds at the measured floor, never lower than measured | QA | OPEN |
+## PROMPT-009..015 risks
+| ID | Description | Likelihood | Impact | Mitigation | Owner | Status |
+|---|---|---|---|---|---|---|
+| R-040 | No real supplier has a documented ordering API in the project, so supplier ordering is proven only against the simulation connector | H | M | Contract-tested connector framework; live connector only after an owner decision with a real supplier's documentation; reports print SIMULATED | Owner | OPEN |
+| R-041 | Refund execution is forbidden by design in `stripe-checkout`; PROMPT-009 refund automation needs an owner decision even in TEST mode | H | M | Refund requests, approvals and reconciliation built first; execution path behind governance level 0 until the owner decides | Owner | OPEN |
+| R-042 | Medusa's Redis event bus delivers at least once and can reorder; a consumer that trusts order or uniqueness could repeat an irreversible action | M | H | Event envelope with `event_id`, `processed_event` per consumer, irreversible actions keyed by their own idempotency key (commerce-operations.md 2.4), replay tests | CEO | OPEN |
+| R-043 | Customer identity in support is limited to the guest order access token; customers who lost the link cannot be served automatically | M | L | Escalation to a person; no order data without verification | CEO | ACCEPTED |
+| R-044 | Six parallel wave 1 packages plus PROMPT-007/008 integration compete for the lead's review and CI capacity | M | M | File-disjoint packages, one wave PR, shared files only by the lead, concurrency raised only when integration keeps up | CEO | OPEN |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -58,3 +66,4 @@ Owner: CEO
 - 2026-11-27 PROMPT-003 CEO: R-024 mitigated; R-025..R-032 added; R-014 blocked on owner (no VM yet), R-027 now B2.
 - 2026-11-27 CEO (PROMPT-004 prerequisites): R-028 and R-032 mitigated by #42; module seams AG7-13..15 fixed by #41.
 - 2026-12-01 AG-004-02: R-033 added (`cross-spawn` Windows-only advisory, bump on or after 2026-12-12); `glob` advisory GHSA-qxr8-q827-836c fixed by override to 14.0.6.
+- 2026-12-11 PROMPT-009..015 lead: R-040..R-044; R-040..R-079 reserved for this programme.
