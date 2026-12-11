@@ -91,7 +91,16 @@ Owner: CEO
 - **F7:** rejecting a draft refuses a closed case (409 `case_closed`). There is a module test for it.
 - Gates: typecheck 0; lint 0 errors (5 warnings, none in support); test:unit 92 suites, 3224 tests; module 23 of 23; HTTP 10 of 10; check_docs 0.
 
+## Hardening round (AG-010-01b, branch `task/AG-010-01b-support-hardening` from `main` after PR 98)
+- **SEC-0915-05:** `normalise` now applies NFKC, removes every format character (`\p{Cf}`: zero-width characters, joiners, soft hyphen, word joiner, BOM, bidi controls), the combining grapheme joiner, Hangul fillers and variation selectors, and folds look-alike Cyrillic and Greek letters to Latin. All combining marks are removed. The new signal `obfuscated_text` (invisible characters, or a look-alike letter next to a Latin one) raises priority to `high`. It is not an escalation reason, because that list is closed by contract 5.4: adding one is a lead decision. Tests use zero-width characters, a soft hyphen, a word joiner, a BOM, Cyrillic letters and full-width letters.
+- **SEC-0915-06:** while `identity_uncertain` is set, `generateDraft` uses no order facts (basic template variant), and `checkEvidence` treats every order reference as stale. There is a unit test and a module test.
+- **redactInbound(store_id, case_id, message_ids | null, actor)** (AG-010-02 request (c)): it replaces inbound bodies with `[redacted]`, also on closed cases. Every id must be an inbound message of the case (404 otherwise, with nothing changed). An agent actor gets 403. The event `inbound_redacted` holds ids and a count, never text. Module test included. No route was added: the privacy-request routes can call the service.
+- **GET /admin/ac/support/analytics?from&to:** wraps `loadSupportAnalytics`. The window defaults to the last 30 days, at most 366 days; it needs the store header and validates strictly. There is an HTTP test. `src/lib/support/analytics.ts` is copied byte-identical from `task/AG-010-02-support-intake` (`3cb17af`), so merging both branches gives no conflict. Its unit test stays on that branch.
+- **Missed escalations:** a legal threat now also raises `complaint` (design rule). From my own phrase list: more authorities (ombudsman, Geschillencommissie, Schlichtungsstelle and others), and payment reversal phrasings (zurückbuchen, separable "buche … zurück", terugboeken, storneren, "reverse the payment through PayPal"). Negative tests cover plain "paid with PayPal". Held-out set 2 is now **seen**: accuracy 0.417, escalation agreement 1, 0 safety failures. It stays as a regression set. A fresh blind set is needed to measure generalisation again.
+- Gates: typecheck 0; lint 0 errors (5 warnings, none in support); test:unit 119 suites, 4124 tests; module 25 of 25; HTTP 11 of 11; prettier clean; check_docs 0.
+
 ## Change log
 - 2026-12-11 AG-010-01 worker: created.
 - 2026-12-11 AG-010-01 worker: review fixes M1-M5, L6-L10.
 - 2026-12-11 AG-010-01 worker: second review fixes F1-F5, F7, and blind held-out set 2.
+- 2026-12-11 AG-010-01 worker: hardening round (SEC-0915-05, -06, redaction, analytics route, escalation phrasings).

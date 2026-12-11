@@ -5,7 +5,7 @@ import SupportCase from "../models/support-case"
 import SupportCaseEvent from "../models/support-case-event"
 import SupportMessage from "../models/support-message"
 import type SupportModuleService from "../service"
-import type { SupportActor } from "../service"
+import { REDACTED_BODY, type SupportActor } from "../service"
 
 jest.setTimeout(120000)
 
@@ -769,6 +769,79 @@ moduleIntegrationTestRunner<SupportModuleService>({
         await expect(
           service.rejectDraft(A, c.id, d4.id, "other", "user_1")
         ).rejects.toMatchObject({ code: "case_closed", status: 409 })
+      })
+
+      it("SEC-0915-06: after the identity lock, order evidence is stale", async () => {
+        const c = await newCase()
+        await service.recordIdentity(
+          A,
+          c.id,
+          { verified: true, order_id: "order_9" },
+          admin
+        )
+        const d = (
+          await service.addDraft(
+            A,
+            c.id,
+            { ...draft(), evidence_refs: ["order:order_9:status"] },
+            [],
+            admin
+          )
+        ).message
+        await service.escalateCase(A, c.id, ["identity_uncertain"], admin)
+        await expect(
+          service.approveDraft(A, c.id, d.id, "user_1")
+        ).rejects.toMatchObject({ code: "evidence_stale", status: 409 })
+      })
+
+      it("redactInbound replaces inbound bodies only, records ids, and checks scope", async () => {
+        const c = await newCase()
+        const m2 = await service.addInboundMessage(
+          A,
+          c.id,
+          "My phone is 0612345678",
+          admin
+        )
+        await service.addInternalNote(A, c.id, "note stays", admin)
+        // another store, an unknown id and a note id are refused, nothing changes
+        await expect(
+          service.redactInbound(B, c.id, null, admin)
+        ).rejects.toMatchObject({ status: 404 })
+        const note = (await service.getCase(A, c.id)).messages.find(
+          (m) => m.direction === "internal_note"
+        )!
+        await expect(
+          service.redactInbound(A, c.id, [m2.id, note.id], admin)
+        ).rejects.toMatchObject({ code: "message_not_found" })
+        await expect(
+          service.redactInbound(A, c.id, [], admin)
+        ).rejects.toMatchObject({ status: 400 })
+        await expect(
+          service.redactInbound(A, c.id, null, { type: "agent", id: "a1" })
+        ).rejects.toMatchObject({ code: "actor_forbidden", status: 403 })
+        expect(
+          (await service.getCase(A, c.id)).messages.find((m) => m.id === m2.id)!
+            .body
+        ).toBe("My phone is 0612345678")
+        // one message, then all inbound messages, on a closed case too
+        expect(await service.redactInbound(A, c.id, [m2.id], admin)).toEqual({
+          redacted: 1,
+          message_ids: [m2.id],
+        })
+        await sql(
+          `update "support_case" set "status" = 'closed' where "id" = ?`,
+          [c.id]
+        )
+        const all = await service.redactInbound(A, c.id, null, system)
+        expect(all.redacted).toBe(2)
+        const after = await service.getCase(A, c.id)
+        for (const m of after.messages)
+          expect(m.body).toBe(
+            m.direction === "inbound" ? REDACTED_BODY : "note stays"
+          )
+        const ev = after.events.filter((e) => e.type === "inbound_redacted")
+        expect(ev).toHaveLength(2)
+        expect(JSON.stringify(ev)).not.toContain("0612345678")
       })
     })
 

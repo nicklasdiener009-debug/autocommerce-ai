@@ -21,17 +21,87 @@ export const CLASSIFIER_VERSION = "support-classifier-v1"
 /** Longest text the classifier reads; the rest is ignored. */
 export const MAX_CLASSIFY_CHARS = 20_000
 
-/** Lower case, accents removed (ä → a, ß → ss), whitespace collapsed. */
+/**
+ * Invisible characters that can split a keyword without changing how it
+ * looks (SEC-0915-05): every format character (\p{Cf}: zero-width space,
+ * joiners, soft hyphen, word joiner, bidi controls, BOM), the combining
+ * grapheme joiner, Hangul fillers and variation selectors.
+ */
+const INVISIBLE =
+  /[\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+const INVISIBLE_TEST = new RegExp(INVISIBLE.source, "u")
+
+/**
+ * Cyrillic and Greek letters that look like Latin ones (lower case, after
+ * NFKC and toLowerCase). Folded so "сhargeback" with a Cyrillic с still
+ * matches. The texts are nl, de or en, so these letters have no other use.
+ */
+const CONFUSABLES: Readonly<Record<string, string>> = {
+  а: "a",
+  в: "b",
+  с: "c",
+  ԁ: "d",
+  е: "e",
+  н: "h",
+  і: "i",
+  ј: "j",
+  к: "k",
+  ӏ: "l",
+  м: "m",
+  о: "o",
+  р: "p",
+  ѕ: "s",
+  т: "t",
+  у: "y",
+  х: "x",
+  ү: "y",
+  α: "a",
+  β: "b",
+  ε: "e",
+  η: "n",
+  ι: "i",
+  κ: "k",
+  ν: "v",
+  ο: "o",
+  ρ: "p",
+  τ: "t",
+  υ: "u",
+  χ: "x",
+}
+const CONFUSABLE_RE = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu")
+const MIXED_SCRIPT = new RegExp(
+  `[a-z][${Object.keys(CONFUSABLES).join("")}]|[${Object.keys(CONFUSABLES).join("")}][a-z]`,
+  "u"
+)
+
+/**
+ * Lower case, compatibility forms folded (NFKC: full-width, ligatures),
+ * invisible characters removed, look-alike letters folded, accents removed
+ * (ä → a, ß → ss), whitespace collapsed.
+ */
 export function normalise(text: string): string {
   return text
     .slice(0, MAX_CLASSIFY_CHARS)
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
     .toLowerCase()
+    .replace(CONFUSABLE_RE, (ch) => CONFUSABLES[ch] ?? ch)
     .replace(/ß/g, "ss")
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/\p{M}/gu, "")
     .replace(/[’`´]/g, "'")
     .replace(/\s+/g, " ")
     .trim()
+}
+
+/**
+ * True when the text hides characters inside it: invisible characters, or a
+ * look-alike Cyrillic or Greek letter next to a Latin one in a word. Raises
+ * the `obfuscated_text` signal so an admin reads the case early.
+ */
+export function isObfuscated(text: string): boolean {
+  const t = text.slice(0, MAX_CLASSIFY_CHARS).normalize("NFKC")
+  return INVISIBLE_TEST.test(t) || MIXED_SCRIPT.test(t.toLowerCase())
 }
 
 type Rules = Partial<Record<SupportCategory, RegExp[]>>
@@ -330,13 +400,16 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
       /\b(fire|caught fire|burn(ed|t|s)?|smok(e|ing)|explod\w*|injur\w*|hurt|chok\w*|electric shock|overheat\w*|poison\w*|allergic reaction|toxic)\b/,
     ],
     legal_threat: [
-      /\b(lawyer|attorney|legal action|sue|suing|court|consumer (authority|protection)|police)\b/,
+      /\b(lawyer|attorney|legal action|sue|suing|court|consumer (authority|protection)|police|ombudsman|trading standards|small claims|report (you|your (shop|store|company)) to)\b/,
     ],
     chargeback: [
       /\b(chargeback|charge back|dispute (the|this|my) (charge|payment|transaction)|reverse (the|this|my) (charge|payment|transaction))\b/,
       /\b(call|calling|contact|contacting|ask|asking|get|getting|tell|telling) my (bank|card company|credit card company)\b/,
       /\b(paypal|card) (claim|dispute)\b/,
       /\bclaw (it|the money) back\b/,
+      /\b(payment|charge|card) reversal\b/,
+      /\b(reverse|cancel|pull back|take back|refund) (it|the (money|payment|charge|amount)|my (money|payment)) (via|through|with|at) (paypal|my bank|the bank|my card|my credit card)\b/,
+      /\b(open|opening|file|filing|raise|raising) (a )?(paypal|bank|card) (case|claim|dispute)\b/,
     ],
     urgent_wording: [
       /\b(urgent|urgently|asap|immediately|right now|as soon as possible)\b/,
@@ -347,13 +420,15 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
       /\b(vlam gevat|in brand (gevlogen|gegaan|geraakt|gestaan)|brand (ontstaan|veroorzaakt|gevaar)|verbrand\w*|rookontwikkeling|rook (komt|kwam)|ontplof\w*|gewond|letsel|verstik\w*|stroomschok|oververhit\w*|giftig|allergische reactie)\b/,
     ],
     legal_threat: [
-      /\b(advocaat|rechter|rechtszaak|juridische stappen|consumentenautoriteit|acm|politie)\b/,
+      /\b(advocaat|rechter|rechtszaak|juridische stappen|consumentenautoriteit|acm|politie|geschillencommissie|consumentenbond|juridisch loket|klachtenloket|aangifte doen)\b/,
     ],
     chargeback: [
       /\b(chargeback|terugboeking|terugboeken|storno|betaling (laten )?terugdraaien)\b/,
       /\bmijn bank (inschakelen|bellen|vragen|contacteren)\b/,
       /\b(via|bij) (mijn|de) bank terug/,
-      /\bpaypal[- ]?(geschil|claim)\b/,
+      /\bpaypal[- ]?(geschil|claim|zaak)\b/,
+      /\b(teruggeboekt|terug (laten )?boeken|storneren|gestorneerd|terugvorderen via)\b/,
+      /\b(geschil|claim) (openen|starten|indienen) (bij|via) (paypal|de bank|mijn bank|de creditcard)/,
     ],
     urgent_wording: [/\b(dringend|spoed|zo snel mogelijk|onmiddellijk)\b/],
   },
@@ -362,13 +437,15 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
       /\b(feuer|in brand (geraten|gesetzt)|einen brand|brandgefahr|brand verursacht|verbrannt|rauch|explodiert|verletzt|verletzung|erstick\w*|stromschlag|uberhitz\w*|giftig|allergische reaktion)\b/,
     ],
     legal_threat: [
-      /\b(anwalt|rechtsanwalt|gericht|klage|verklagen|rechtliche schritte|verbraucherzentrale|polizei)\b/,
+      /\b(anwalt|rechtsanwalt|gericht|klage|verklagen|rechtliche schritte|verbraucherzentrale|polizei|schlichtungsstelle|verbraucherschlichtung|anzeige erstatten|strafanzeige)\b/,
     ],
     chargeback: [
       /\b(chargeback|ruckbuchung|ruckbelastung|lastschrift zuruck\w*|zahlung zuruck(buchen|holen|holen lassen))\b/,
       /\b(meine|die) bank (einschalten|kontaktieren|anrufen|informieren|zuruckbuchen lassen)\b/,
       /\blastschrift (widerrufen|zuruckgeben)\b/,
       /\b(paypal[- ]?(konflikt|fall)|kauferschutz)\b/,
+      /\b(zuruck|ruck)(buchen|buchung|gebucht|zubuchen)\b/,
+      /\b(buche|buchen|bucht) (das|es|den betrag|die zahlung|das geld|alles)\b.{0,30}\bzuruck\b/,
     ],
     urgent_wording: [
       /\b(dringend|sofort|asap|umgehend|so schnell wie moglich)\b/,
@@ -452,6 +529,9 @@ export function detectSignals(
   if (any((l) => SIGNAL_RULES[l].legal_threat)) found.add("legal_threat")
   if (any((l) => SIGNAL_RULES[l].chargeback)) found.add("chargeback")
   if (count(INSTRUCTION_LIKE, t)) found.add("instruction_like_text")
+  // A threat of legal steps or a complaint body is a complaint too.
+  if (found.has("legal_threat")) found.add("complaint")
+  if (isObfuscated(text)) found.add("obfuscated_text")
   // Stable order for storage and comparison.
   return [...found].sort()
 }
@@ -480,6 +560,7 @@ function urgencyOf(
     has("privacy") ||
     has("complaint") ||
     has("urgent_wording") ||
+    has("obfuscated_text") ||
     HIGH_URGENCY.has(category)
   )
     return "high"
