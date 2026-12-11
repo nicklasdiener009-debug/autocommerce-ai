@@ -54,6 +54,10 @@ import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import {
+  ORDER_OPS_PATH,
+  orderOpsAdminRateLimit,
+} from "./admin/ac/order-ops/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -117,6 +121,18 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${SUPPLIER_ORDERS_PATH}/*`,
       middlewares: [supplierOrdersAdminRateLimit],
+    },
+    // Order operations API (commerce-operations.md 4.1, 4.8, AG-009-04):
+    // admin-only, shared limiter.
+    {
+      method: ["GET"],
+      matcher: ORDER_OPS_PATH,
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${ORDER_OPS_PATH}/*`,
+      middlewares: [orderOpsAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
