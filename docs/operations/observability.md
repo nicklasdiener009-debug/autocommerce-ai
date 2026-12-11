@@ -5,7 +5,7 @@ Owner: CEO (AG-015-03a, PROMPT-015 section 95)
 
 What an operator can see today about a running AutoCommerce backend, what is missing, and a proposal for alerts with free tooling only. Diagnosis per symptom: [troubleshooting.md](troubleshooting.md). Responses: [incident-response.md](incident-response.md). Backup monitoring: [backup-restore.md](backup-restore.md) and [staging runbook](staging-runbook.md) section 9.
 
-**Evidence.** The inventory below was read from the code on `claude/prompt-009-015-wave-1` at `c39b4e8` (cited files) and from Medusa 2.23.1 in `node_modules`. Nothing runs in production or staging today, so nothing here is observed in operation, and no alert exists yet.
+**Evidence.** The inventory below was read from the code on `main` at `4076b02` (cited files; first written against the wave 1 integration branch, re-checked on `main` after it merged) and from Medusa 2.23.1 in `node_modules`. Nothing runs in production or staging today, so nothing here is observed in operation, and no alert exists yet.
 
 ## 1. Inventory: what exists
 ### Health checks
@@ -31,8 +31,10 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 | `notifications` | `payment.unreconciled`, `detection.failed`, `detection.truncated` | [notifications/container.ts](../../apps/backend/src/modules/notifications/container.ts), [detect-unreconciled-payments.ts](../../apps/backend/src/jobs/detect-unreconciled-payments.ts) |
 | `rate-limit` | `rate_limit.in_memory`, `rate_limit.unavailable` | [rate-limit/index.ts](../../apps/backend/src/lib/rate-limit/index.ts) |
 | `supplier_order` | `event.emit_failed`, `exception.open_failed` | [supplier-orders/steps.ts](../../apps/backend/src/workflows/supplier-orders/steps.ts) |
+| `supplier-sync` | `supplier_sync.*` (`tick`, `run_finished`, `run_abandoned`, `state_update_failed`, ...), `supplier_http_response`, `supplier_http_failed`, `supplier_http_retry` through `safeLogger` | [orchestrator/run.ts](../../apps/backend/src/lib/supplier/orchestrator/run.ts), [schedule.ts](../../apps/backend/src/lib/supplier/orchestrator/schedule.ts), [http/client.ts](../../apps/backend/src/lib/supplier/http/client.ts) |
+| `validation` | `validation_expiry.*` (`sweep`, `sweep_failed`, `check_failed`, per outcome) through `expiryLogger` | [expiry/medusa.ts](../../apps/backend/src/lib/validation/expiry/medusa.ts), [expiry/sweep.ts](../../apps/backend/src/lib/validation/expiry/sweep.ts) |
 
-  Older code (supplier sync orchestrator, validation expiry, catalogue import, scripts) logs plain `logger.info/warn/error` strings without `formatLog`.
+  Catalogue import ([run.ts](../../apps/backend/src/modules/catalogue-import/lib/run.ts)) and the CLI scripts in `src/scripts/` log plain strings without `formatLog`.
 - **HTTP access log.** Medusa logs every request except `/health` with morgan. With `NODE_ENV` not starting with `dev` it writes one JSON line per request with `request_id`, method, path, status, duration, `client_ip` and `user_agent` (Medusa `http/express-loader.js`).
 - **Storage.** Docker `json-file` with rotation 5 × 10 MB per container on staging ([docker-compose.staging.yml](../../docker-compose.staging.yml)), `journalctl` for the backup timer. Nothing leaves the VM.
 
@@ -63,7 +65,7 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 | G5 | No metrics (request rate, error rate, latency percentiles, queue depth) | SLOs cannot be measured | derive from the JSON access log with a small stdlib script on the VM first; no metrics stack until volume needs it | CEO |
 | G6 | Event-bus jobs are removed on failure (`removeOnFail: true`, [medusa-config.ts](../../apps/backend/medusa-config.ts)) | a failed subscriber leaves only a log line | count `error` log lines per subscriber in the probe (section 3); keep the setting (it protects Redis memory) | CEO |
 | G7 | No queue or workflow monitoring (BullMQ depth, stuck `workflow_execution` rows) | stuck work unnoticed | probe: `select state, count(*) from workflow_execution where updated_at < now() - interval '30 min' group by state` | CEO |
-| G8 | Older modules log free-text strings, not `formatLog` | harder to grep, small risk of logging a value that should be redacted | migrate when those files are next touched | owning packages |
+| G8 | Catalogue import and the CLI scripts log free-text strings, not `formatLog` | harder to grep, small risk of logging a value that should be redacted | migrate when those files are next touched | owning packages |
 | G9 | No incident history store | incidents only in risk entries and chat | incident register with the owner control centre (planned) | PROMPT-015 |
 
 ## 3. Alert proposal (free tooling only)
@@ -92,3 +94,4 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
+- 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).

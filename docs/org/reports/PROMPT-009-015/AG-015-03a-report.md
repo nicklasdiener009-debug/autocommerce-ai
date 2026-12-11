@@ -31,5 +31,16 @@ Owner: CEO
 13. Recommended next steps: lead review; freeze the incident and backup content into the activation plan (P015-10); add a contract line for a readiness route.
 14. Git branch and commit reference: `task/AG-015-03a-backup-incident-observability` (head in the message to the lead).
 
+## Fix round (IR-W2-04, ACCEPT WITH FIXES)
+Merged `origin/main` 4076b02 (merge, no rebase; clean). All findings fixed in one round:
+- **H1** backup-restore.md section 4: the restore erases the containment pause (it lives in `pause_switch_event`); step 6 now starts only `backend`, re-activates `global`, confirms it with `GET /admin/ac/governance/pauses?active_only=true`, then starts `worker`, then `storefront`/`stripe-cli`. Same note in section 5 and in incident-response.md (Database failure, Data corruption).
+- **M1** trigger query now includes `%no_truncate` and states 8 rows (4 + 4); verified on the restored drill database: 8.
+- **M2** `docs/operations/staging/backup.sh` (lead-owned file, changed at the lead's request) records `financial_entry`, `ops_exception`, `order`, `product`, `supplier_order` row counts in `backup-status` (non-fatal, approximate); the count SQL was run against the local drill database. `restore_test.py fingerprint --compose-file docker-compose.staging.yml` runs psql through `docker compose exec -T` (unit-tested, not run against a real stack).
+- **M3** sandbox guard refuses non-loopback `PGHOSTADDR`, any `PGSERVICE`/`PGSERVICEFILE` and multi-host `PGHOST`; new `server_is_local` step checks `inet_server_addr()` before `pg_dump`/`dropdb`. Tests added; `PGHOSTADDR=192.0.2.1 drill` verified to stop at the guard.
+- **L1** `supplier-sync` and `validation` scopes added; G8 narrowed to catalogue import and scripts. **L2** grouping limit documented in the docstring and doc. **L3** probe counts only the trigger's `is not allowed` error; TRUNCATE is probed on every `*_no_truncate` table. **L4** references moved to `main` 4076b02 (authorize callers re-checked). **L5** doc explains which values change between runs (synthetic tables reproduce: `financial_entry` `08df77af19fa`, `ops_exception` `fba2a56017d5`, `pause_switch_event` `4eb0422a6d19`, same as the first run and the review).
+
+Gates after the fix round: drill on the merged tree `RESTORE DRILL OK` (206 tables, 1,310 rows, 8 DELETE/TRUNCATE probes blocked, restore 0.79 s); `python3 -m unittest discover -s scripts/tests` 160 OK (30 in test_restore_test.py); `python3 scripts/check_docs.py` exit 0; `sh -n backup.sh` ok.
+
 ## Change log
 - 2026-12-11 AG-015-03a: created.
+- 2026-12-11 AG-015-03a: fix round for IR-W2-04.

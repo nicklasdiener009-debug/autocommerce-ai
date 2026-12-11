@@ -27,7 +27,10 @@ class FakePg:
 
     def __init__(self, tables=None, triggers=None):
         self.tables = tables if tables is not None else {"product": (8, "aaa"), "financial_entry": (3, "bbb")}
-        self.triggers = triggers if triggers is not None else {"financial_entry.financial_entry_insert_only": "O"}
+        self.triggers = triggers if triggers is not None else {
+            "financial_entry.financial_entry_insert_only": "O",
+            "financial_entry.financial_entry_no_truncate": "O",
+        }
         self.exists = True
         self.calls = []
         self.fail = {}  # tool name -> CompletedProcess
@@ -35,6 +38,8 @@ class FakePg:
         self.after_restore_triggers = None
         self.delete_blocked = True
         self.restore_fails = False
+        self.server_addr = "127.0.0.1"
+        self.probe_stderr = "ERROR:  finance_ledger_insert_only: DELETE on financial_entry is not allowed"
 
     def __call__(self, cmd):
         cmd = list(cmd)
@@ -70,8 +75,10 @@ class FakePg:
             if "-f" in cmd:
                 return proc()
             sql = cmd[cmd.index("-c") + 1]
-            if sql.startswith("begin; delete"):
-                return proc(3 if self.delete_blocked else 0, err="append-only")
+            if sql.startswith("begin; delete") or sql.startswith("begin; truncate"):
+                return proc(3, err=self.probe_stderr) if self.delete_blocked else proc(0)
+            if sql == rt.SERVER_ADDR_SQL:
+                return proc(out=f"{self.server_addr}\n")
             if sql == "select 1":
                 return proc(out="1\n")
             if sql == rt.TABLES_SQL:
@@ -98,18 +105,31 @@ def restore_same(fake):
 
 class GuardTests(unittest.TestCase):
     def test_accepts_sandbox_names_and_local_hosts(self):
-        for host in (None, "", "localhost", "127.0.0.1", "::1", "/var/run/postgresql"):
-            rt.check_sandbox("ac_restore_wave1", host)
+        for env in ({}, {"PGHOST": ""}, {"PGHOST": "localhost"}, {"PGHOST": "127.0.0.1"},
+                    {"PGHOST": "::1"}, {"PGHOST": "/var/run/postgresql"},
+                    {"PGHOST": "localhost", "PGHOSTADDR": "127.0.0.1"}, {"PGHOSTADDR": "::1"}):
+            rt.check_sandbox("ac_restore_wave1", env)
 
     def test_refuses_real_database_names(self):
         for db in ("autocommerce", "postgres", "ac_restore_", "AC_RESTORE_X", "ac_restore_x;drop", ""):
             with self.assertRaises(rt.DrillError):
-                rt.check_sandbox(db, "localhost")
+                rt.check_sandbox(db, {"PGHOST": "localhost"})
 
     def test_refuses_remote_hosts(self):
-        for host in ("db.example.com", "10.0.0.5", "postgres"):
+        for host in ("db.example.com", "10.0.0.5", "postgres", "localhost,db.example.com"):
             with self.assertRaises(rt.DrillError):
-                rt.check_sandbox("ac_restore_x", host)
+                rt.check_sandbox("ac_restore_x", {"PGHOST": host})
+
+    def test_refuses_remote_hostaddr_even_with_local_or_unset_host(self):
+        for env in ({"PGHOSTADDR": "192.0.2.1"}, {"PGHOST": "localhost", "PGHOSTADDR": "10.0.0.5"}):
+            with self.assertRaisesRegex(rt.DrillError, "PGHOSTADDR"):
+                rt.check_sandbox("ac_restore_x", env)
+
+    def test_refuses_service_definitions(self):
+        for env in ({"PGSERVICE": "prod"}, {"PGSERVICEFILE": "/tmp/pg_service.conf"},
+                    {"PGHOST": "localhost", "PGSERVICE": "x"}):
+            with self.assertRaisesRegex(rt.DrillError, "PGSERVICE"):
+                rt.check_sandbox("ac_restore_x", env)
 
 
 class PureTests(unittest.TestCase):
@@ -198,15 +218,18 @@ class DrillTests(unittest.TestCase):
     def test_happy_path_runs_every_step_in_order_and_cleans_the_dump(self):
         fake = FakePg()
         restore_same(fake)
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertTrue(report.ok, rt.render(report))
         self.assertEqual(
             [n for n, _ in self.names(report)],
-            ["sandbox_guard", "fingerprint_before", "pg_dump", "dropdb", "confirm_dropped",
+            ["sandbox_guard", "server_is_local", "fingerprint_before", "pg_dump", "dropdb", "confirm_dropped",
              "createdb", "pg_restore", "fingerprint_after", "compare", "append_only_probe"],
         )
         self.assertEqual(report.dump_entries, 2)
-        self.assertEqual(report.probes, [{"table": "financial_entry", "result": "blocked"}])
+        self.assertEqual(report.probes, [
+            {"table": "financial_entry", "op": "delete", "result": "blocked"},
+            {"table": "financial_entry", "op": "truncate", "result": "blocked"},
+        ])
         self.assertFalse((self.work / "ac_restore_t.dump").exists())
         restore_cmd = [c for c in fake.calls if c[0] == "pg_restore" and "--list" not in c][0]
         self.assertIn("--exit-on-error", restore_cmd)
@@ -217,13 +240,13 @@ class DrillTests(unittest.TestCase):
         restore_same(fake)
         seed = self.work / "seed.sql"
         seed.write_text("select 1;")
-        report = rt.drill("ac_restore_t", None, seed, self.work, fake)
+        report = rt.drill("ac_restore_t", {}, seed, self.work, fake)
         self.assertTrue(report.ok)
-        self.assertEqual(report.steps[1].name, "seed_synthetic")
+        self.assertEqual(report.steps[2].name, "seed_synthetic")
 
     def test_guard_failure_touches_nothing(self):
         fake = FakePg()
-        report = rt.drill("autocommerce", "localhost", None, self.work, fake)
+        report = rt.drill("autocommerce", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertEqual(fake.calls, [])
         self.assertEqual(self.names(report), [("sandbox_guard", False)])
@@ -231,7 +254,7 @@ class DrillTests(unittest.TestCase):
     def test_pg_restore_failure_fails_the_drill(self):
         fake = FakePg()
         fake.restore_fails = True
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertEqual((report.steps[-1].name, report.steps[-1].ok), ("pg_restore", False))
         self.assertIn("RESTORE DRILL FAILED", rt.render(report))
@@ -240,7 +263,7 @@ class DrillTests(unittest.TestCase):
     def test_unreadable_dump_never_drops_the_database(self):
         fake = FakePg()
         fake.fail["pg_restore"] = proc(1, err="input file does not appear to be a valid archive")
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertEqual(report.steps[-1].name, "pg_dump")
         self.assertNotIn("dropdb", [c[0] for c in fake.calls])
@@ -248,14 +271,14 @@ class DrillTests(unittest.TestCase):
     def test_pg_dump_failure_never_drops_the_database(self):
         fake = FakePg()
         fake.fail["pg_dump"] = proc(1, err="permission denied")
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertNotIn("dropdb", [c[0] for c in fake.calls])
 
     def test_database_still_reachable_after_drop_fails(self):
         fake = FakePg()
         fake.fail["dropdb"] = proc(0)  # pretends success but drops nothing
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertEqual(report.steps[-1].name, "confirm_dropped")
 
@@ -263,7 +286,7 @@ class DrillTests(unittest.TestCase):
         fake = FakePg()
         restore_same(fake)
         fake.after_restore_tables = {"product": (7, "aaa"), "financial_entry": (3, "bbb")}
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertEqual(report.steps[-1].name, "compare")
         self.assertIn("tables: product rows 8 -> 7", report.diffs)
@@ -272,17 +295,43 @@ class DrillTests(unittest.TestCase):
         fake = FakePg()
         restore_same(fake)
         fake.delete_blocked = False
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertFalse(report.ok)
         self.assertEqual(report.steps[-1].name, "append_only_probe")
         self.assertEqual(report.probes[0]["result"], "NOT_BLOCKED")
 
+    def test_other_errors_do_not_count_as_blocked(self):
+        fake = FakePg()
+        restore_same(fake)
+        fake.probe_stderr = "psql: error: connection to server failed"
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.steps[-1].name, "append_only_probe")
+        self.assertEqual({p["result"] for p in report.probes}, {"ERROR"})
+
+    def test_remote_server_address_stops_before_anything_is_dropped(self):
+        fake = FakePg()
+        fake.server_addr = "192.0.2.1"
+        report = rt.drill("ac_restore_t", {}, None, self.work, fake)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.steps[-1].name, "server_is_local")
+        self.assertNotIn("pg_dump", [c[0] for c in fake.calls])
+        self.assertNotIn("dropdb", [c[0] for c in fake.calls])
+
+    def test_unix_socket_server_passes(self):
+        fake = FakePg()
+        fake.server_addr = "unix-socket"
+        restore_same(fake)
+        self.assertTrue(rt.drill("ac_restore_t", {}, None, self.work, fake).ok)
+
     def test_empty_append_only_table_is_skipped_not_passed_silently(self):
         fake = FakePg(tables={"financial_entry": (0, "e")})
         restore_same(fake)
-        report = rt.drill("ac_restore_t", "localhost", None, self.work, fake)
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
         self.assertTrue(report.ok)
-        self.assertEqual(report.probes, [{"table": "financial_entry", "result": "skipped_empty"}])
+        self.assertEqual(report.probes[0], {"table": "financial_entry", "op": "delete", "result": "skipped_empty"})
+        # TRUNCATE is a statement trigger and is probed even on an empty table.
+        self.assertEqual(report.probes[1], {"table": "financial_entry", "op": "truncate", "result": "blocked"})
 
 
 class CliTests(unittest.TestCase):
@@ -306,6 +355,26 @@ class CliTests(unittest.TestCase):
             code, out, _ = self.run_main(["compare", str(a), str(b)], fake)
             self.assertEqual(code, 1)
             self.assertIn("content checksum differs", out)
+
+    def test_fingerprint_via_compose_runs_psql_in_the_container(self):
+        fake = FakePg()
+        orig = fake.__call__
+
+        def strip(cmd):
+            cmd = list(cmd)
+            if cmd[:2] == ["docker", "compose"]:
+                self.assertEqual(cmd[2:7], ["-f", "docker-compose.staging.yml", "exec", "-T", "-e"])
+                self.assertTrue(cmd[7].startswith("PGOPTIONS=-c TimeZone=UTC"))
+                self.assertEqual(cmd[8:12], ["postgres", "psql", "-U", "autocommerce"])
+                cmd = ["psql"] + cmd[12:]
+            else:
+                self.fail(f"psql not prefixed: {cmd}")
+            return orig(cmd)
+
+        code, out, _ = self.run_main(
+            ["fingerprint", "--db", "autocommerce", "--compose-file", "docker-compose.staging.yml"], strip)
+        self.assertEqual(code, 0)
+        self.assertIn('"product"', out)
 
     def test_psql_error_exits_2(self):
         fake = FakePg()

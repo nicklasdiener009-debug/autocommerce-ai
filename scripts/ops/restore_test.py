@@ -7,17 +7,22 @@ same sequences, indexes, constraints and triggers, and the append-only
 triggers of the ledger tables still refuse a DELETE after the restore.
 
 Sandbox only. ``drill`` drops and recreates the database it is given, so it
-refuses any database whose name does not start with ``ac_restore_`` and any
-host that is not local. It never takes a connection URL. Connection details
-come from the standard libpq variables (PGHOST, PGPORT, PGUSER, PGPASSWORD).
+refuses any database whose name does not start with ``ac_restore_``, any
+non-local PGHOST or PGHOSTADDR, any PGSERVICE or PGSERVICEFILE, and, before
+it drops anything, a server that reports a non-loopback address. It never
+takes a connection URL. Connection details come from the standard libpq
+variables (PGHOST, PGPORT, PGUSER, PGPASSWORD).
 
 Commands:
-  fingerprint --db NAME [--out FILE]   print or write a JSON fingerprint
+  fingerprint --db NAME [--out FILE] [--compose-file F --compose-user U]
+        print or write a JSON fingerprint; with --compose-file psql runs inside
+        the compose service ``postgres`` (staging: no published port)
   compare A.json B.json                exit 1 if the fingerprints differ
   drill --db NAME [--seed-sql FILE] [--report FILE]
         optional seed, fingerprint, pg_dump -Fc, dropdb, createdb,
         pg_restore --exit-on-error, fingerprint again, compare, probe the
-        append-only triggers. Exit 0 only if every step passed.
+        append-only triggers (DELETE and TRUNCATE must fail with the
+        trigger's "is not allowed" error). Exit 0 only if every step passed.
 
 Python 3.11+ standard library only; needs psql, pg_dump, pg_restore,
 createdb and dropdb on PATH.
@@ -36,11 +41,13 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 SANDBOX_DB = re.compile(r"^ac_restore_[a-z0-9_]{1,40}$")
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
+LOOPBACK_ADDRS = {"127.0.0.1", "::1"}
 APPEND_ONLY_SUFFIXES = ("_insert_only", "_append_only")
+APPEND_ONLY_ERROR = "is not allowed"
 FIELD_SEP = "\x1f"
 
 # Fixed session settings so row text (timestamps, floats) is rendered the
@@ -64,17 +71,41 @@ def default_runner(cmd: Sequence[str]) -> "subprocess.CompletedProcess[str]":
 # ---------------------------------------------------------------- guards
 
 
-def check_sandbox(db: str, host: str | None) -> None:
-    """Refuse anything that is not a local throwaway database."""
+def check_sandbox(db: str, env: Mapping[str, str]) -> None:
+    """Refuse anything that is not a local throwaway database.
+
+    libpq can be pointed elsewhere by PGHOST (also a comma list), PGHOSTADDR
+    (wins over PGHOST) and a service definition (PGSERVICE, PGSERVICEFILE or
+    ~/.pg_service.conf through PGSERVICE). All are checked; the server's own
+    address is checked again before anything is dropped (check_server_local).
+    """
     if not SANDBOX_DB.match(db or ""):
         raise DrillError(
             f"refusing database {db!r}: drill only touches databases named ac_restore_<name>"
         )
-    h = (host or "").strip()
-    if h.startswith("/"):
-        return  # Unix socket directory: local by definition
-    if h not in LOCAL_HOSTS:
+    for var in ("PGSERVICE", "PGSERVICEFILE"):
+        if env.get(var, "").strip():
+            raise DrillError(f"refusing {var}: a service definition can point to any host")
+    h = env.get("PGHOST", "").strip()
+    if "," in h:
+        raise DrillError(f"refusing PGHOST {h!r}: multiple hosts")
+    if not h.startswith("/") and h not in LOCAL_HOSTS:
         raise DrillError(f"refusing host {h!r}: drill only runs against a local Postgres")
+    addr = env.get("PGHOSTADDR", "").strip()
+    if addr and addr not in LOOPBACK_ADDRS:
+        raise DrillError(f"refusing PGHOSTADDR {addr!r}: drill only runs against a local Postgres")
+
+
+SERVER_ADDR_SQL = "select coalesce(host(inet_server_addr()), 'unix-socket')"
+
+
+def check_server_local(run: Runner, db: str) -> str:
+    """Ask the server which address it was reached on; only a socket or loopback passes."""
+    rows = psql(run, db, SERVER_ADDR_SQL)
+    addr = rows[0][0] if rows and rows[0] else ""
+    if addr != "unix-socket" and addr not in LOOPBACK_ADDRS and not addr.startswith("127."):
+        raise DrillError(f"refusing server address {addr!r}: not a local Postgres")
+    return f"server address {addr}"
 
 
 def quote_ident(name: str) -> str:
@@ -121,9 +152,18 @@ def checksum_sql(tables: Sequence[str]) -> str:
     return "\nunion all\n".join(parts)
 
 
-def psql(run: Runner, db: str, sql: str) -> list[list[str]]:
+# Optional command prefix for psql, e.g. docker compose exec (fingerprint only).
+def compose_prefix(compose_file: str, user: str) -> list[str]:
+    """psql inside the compose service ``postgres``; PGOPTIONS passed explicitly."""
+    return [
+        "docker", "compose", "-f", compose_file, "exec", "-T",
+        "-e", f"PGOPTIONS={PG_SESSION_OPTIONS}", "postgres",
+    ], ["-U", user]
+
+
+def psql(run: Runner, db: str, sql: str, prefix: Sequence[str] = (), extra: Sequence[str] = ()) -> list[list[str]]:
     res = run(
-        ["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-F", FIELD_SEP, "-d", db, "-c", sql]
+        [*prefix, "psql", *extra, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-F", FIELD_SEP, "-d", db, "-c", sql]
     )
     if res.returncode != 0:
         raise DrillError(f"psql on {db} failed: {res.stderr.strip()[:400]}")
@@ -148,7 +188,12 @@ def normalize_def(text: str) -> str:
     ``ARRAY[('done'::character varying)::text]`` comes back as
     ``(ARRAY['done'::character varying])::text[]``. Both mean the same.
     Removing casts, parentheses and whitespace before hashing keeps the check
-    strict on names, columns, operators and literals but not on that style.
+    strict on names, columns, operators, literals and their order.
+
+    Known limit: because every parenthesis is removed, two definitions that
+    differ only in grouping (``(a OR b) AND c`` versus ``a OR (b AND c)``)
+    hash the same. A restore cannot regroup an expression, so this cannot
+    hide a restore defect, but the check is not a general SQL comparison.
     """
     t = CAST.sub("", text)
     t = re.sub(r"[()\s]", "", t)
@@ -168,20 +213,23 @@ def pairs(rows: list[list[str]]) -> dict[str, str]:
     return out
 
 
-def fingerprint(run: Runner, db: str) -> dict:
-    tables = [r[0] for r in psql(run, db, TABLES_SQL)]
+def fingerprint(run: Runner, db: str, prefix: Sequence[str] = (), extra: Sequence[str] = ()) -> dict:
+    def q(sql: str) -> list[list[str]]:
+        return psql(run, db, sql, prefix, extra)
+
+    tables = [r[0] for r in q(TABLES_SQL)]
     table_info: dict[str, dict] = {}
     if tables:
-        for row in psql(run, db, checksum_sql(tables)):
+        for row in q(checksum_sql(tables)):
             if len(row) != 3:
                 raise DrillError(f"unexpected checksum row shape: {len(row)} fields")
             table_info[row[0]] = {"rows": int(row[1]), "md5": row[2]}
     return {
         "tables": table_info,
-        "sequences": pairs(psql(run, db, SEQUENCES_SQL)),
-        "indexes": def_pairs(psql(run, db, INDEXES_SQL)),
-        "constraints": def_pairs(psql(run, db, CONSTRAINTS_SQL)),
-        "triggers": pairs(psql(run, db, TRIGGERS_SQL)),
+        "sequences": pairs(q(SEQUENCES_SQL)),
+        "indexes": def_pairs(q(INDEXES_SQL)),
+        "constraints": def_pairs(q(CONSTRAINTS_SQL)),
+        "triggers": pairs(q(TRIGGERS_SQL)),
     }
 
 
@@ -234,18 +282,35 @@ def append_only_tables(fp: dict) -> list[str]:
     return sorted(out)
 
 
+def no_truncate_tables(fp: dict) -> list[str]:
+    return sorted(
+        {k.partition(".")[0].strip('"') for k in fp.get("triggers", {}) if k.endswith("_no_truncate")}
+    )
+
+
+def _probe(run: Runner, db: str, sql: str) -> str:
+    res = run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", sql])
+    if res.returncode == 0:
+        return "NOT_BLOCKED"
+    # Only the trigger's own error counts; a connection or syntax error proves nothing.
+    return "blocked" if APPEND_ONLY_ERROR in res.stderr else "ERROR"
+
+
 def probe_append_only(run: Runner, db: str, fp: dict) -> list[dict]:
-    """A DELETE inside a rolled-back transaction must fail on every append-only table."""
+    """DELETE (row trigger) and TRUNCATE (statement trigger) inside a rolled-back
+    transaction must fail with the trigger's error on every protected table."""
     results = []
     for t in append_only_tables(fp):
         rows = fp["tables"].get(t, {}).get("rows", 0)
         if rows == 0:
             # Row-level triggers do not fire on zero rows; nothing to prove.
-            results.append({"table": t, "result": "skipped_empty"})
-            continue
-        sql = f"begin; delete from {quote_ident(t)}; rollback;"
-        res = run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", sql])
-        results.append({"table": t, "result": "blocked" if res.returncode != 0 else "NOT_BLOCKED"})
+            results.append({"table": t, "op": "delete", "result": "skipped_empty"})
+        else:
+            sql = f"begin; delete from {quote_ident(t)}; rollback;"
+            results.append({"table": t, "op": "delete", "result": _probe(run, db, sql)})
+    for t in no_truncate_tables(fp):
+        sql = f"begin; truncate {quote_ident(t)}; rollback;"
+        results.append({"table": t, "op": "truncate", "result": _probe(run, db, sql)})
     return results
 
 
@@ -311,7 +376,7 @@ def _must(run: Runner, cmd: Sequence[str], what: str) -> "subprocess.CompletedPr
 
 def drill(
     db: str,
-    host: str | None,
+    env: Mapping[str, str],
     seed_sql: Path | None,
     workdir: Path,
     run: Runner = default_runner,
@@ -319,7 +384,8 @@ def drill(
     report = DrillReport(db=db, started_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     dump = workdir / f"{db}.dump"
     try:
-        _step(report, "sandbox_guard", lambda: check_sandbox(db, host) or "local ac_restore_ database")
+        _step(report, "sandbox_guard", lambda: check_sandbox(db, env) or "local ac_restore_ database")
+        _step(report, "server_is_local", lambda: check_server_local(run, db))
         if seed_sql is not None:
             _step(
                 report,
@@ -392,10 +458,11 @@ def drill(
         def probes() -> str:
             assert report.after is not None
             report.probes = probe_append_only(run, db, report.after)
-            bad = [p["table"] for p in report.probes if p["result"] == "NOT_BLOCKED"]
+            bad = [f"{p['table']} {p['op']} {p['result']}" for p in report.probes
+                   if p["result"] not in ("blocked", "skipped_empty")]
             if bad:
-                raise DrillError("append-only trigger missing after restore on " + ", ".join(bad))
-            return ", ".join(f"{p['table']}={p['result']}" for p in report.probes) or "none"
+                raise DrillError("append-only protection not proven after restore: " + ", ".join(bad))
+            return ", ".join(f"{p['table']}:{p['op']}={p['result']}" for p in report.probes) or "none"
 
         _step(report, "append_only_probe", probes)
         report.ok = True
@@ -440,6 +507,8 @@ def main(argv: Sequence[str] | None = None, run: Runner = default_runner) -> int
     f = sub.add_parser("fingerprint")
     f.add_argument("--db", required=True)
     f.add_argument("--out")
+    f.add_argument("--compose-file", help="run psql via docker compose exec in service postgres")
+    f.add_argument("--compose-user", default="autocommerce")
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
@@ -451,7 +520,10 @@ def main(argv: Sequence[str] | None = None, run: Runner = default_runner) -> int
 
     try:
         if args.cmd == "fingerprint":
-            fp = fingerprint(run, args.db)
+            prefix, extra = (
+                compose_prefix(args.compose_file, args.compose_user) if args.compose_file else ([], [])
+            )
+            fp = fingerprint(run, args.db, prefix, extra)
             text = json.dumps(fp, sort_keys=True, indent=1)
             if args.out:
                 Path(args.out).write_text(text, encoding="utf-8")
@@ -476,7 +548,7 @@ def main(argv: Sequence[str] | None = None, run: Runner = default_runner) -> int
         with tempfile.TemporaryDirectory(prefix="ac-restore-") as tmp:
             report = drill(
                 args.db,
-                os.environ.get("PGHOST"),
+                os.environ,
                 Path(args.seed_sql) if args.seed_sql else None,
                 Path(tmp),
                 run,

@@ -5,7 +5,7 @@ Owner: CEO (AG-015-03a, PROMPT-015 section 97)
 
 What to do when something goes wrong in a running AutoCommerce environment: severities, who decides, the controls that exist today, and first steps per incident type. It extends the five-step rule in the [security baseline](../security/security-baseline.md#incident-response) (stop the harm, tell the owner, keep evidence, rotate, write it up) and links to [troubleshooting.md](troubleshooting.md) for technical diagnosis, [backup-restore.md](backup-restore.md) for data recovery and [observability.md](observability.md) for detection.
 
-**Current state (2026-12-11).** No production or staging server exists, no real customer, payment, supplier or ad account is live, and every external connector is a simulation or mock. These procedures are written against the code on `claude/prompt-009-015-wave-1` and are **not yet exercised in a live incident**. Controls marked **planned** do not exist yet; do not rely on them.
+**Current state (2026-12-11).** No production or staging server exists, no real customer, payment, supplier or ad account is live, and every external connector is a simulation or mock. These procedures are written against the code on `main` at `4076b02` and are **not yet exercised in a live incident**. Controls marked **planned** do not exist yet; do not rely on them.
 
 ## 1. Severities
 | Sev | Meaning | Examples | Response |
@@ -43,7 +43,7 @@ curl -s -X POST localhost:9000/admin/ac/governance/pauses -H "authorization: Bea
   -H 'content-type: application/json' -d '{"scope":"global","reason":"incident INC-<date>-1"}'
 ```
 
-**What a pause stops today.** Only code that calls `authorize` is stopped. On the wave 1 branch that is supplier order submission (`supplier_order.submit`, [flows.ts](../../apps/backend/src/workflows/supplier-orders/flows.ts)) and market activation (`market.activate`). The scopes `price_changes`, `publication`, `advertising` and `customer_messages` are recorded and checked, but the price, publication, campaign and message paths that would call `authorize` are **planned** (PROMPT-012..014 wave 2). Until then: PROMPT-007 publication, order confirmation e-mails and checkout are **not** stopped by any pause. Stopping them means stopping the process (below).
+**What a pause stops today.** Only code that calls `authorize` is stopped. On `main` at `4076b02` that is supplier order submission (`supplier_order.submit`, [flows.ts](../../apps/backend/src/workflows/supplier-orders/flows.ts)) and market activation (`market.activate`). The scopes `price_changes`, `publication`, `advertising` and `customer_messages` are recorded and checked, but the price, publication, campaign and message paths that would call `authorize` are **planned** (PROMPT-012..014 wave 2). Until then: PROMPT-007 publication, order confirmation e-mails and checkout are **not** stopped by any pause. Stopping them means stopping the process (below).
 
 ### Other real controls
 | Control | Route or command | Use |
@@ -108,8 +108,8 @@ curl -s -X POST localhost:9000/admin/ac/governance/pauses -H "authorization: Bea
 | Type | Detect | Contain | Recover and verify | Decides |
 |---|---|---|---|---|
 | Supplier outage | supplier `health` `failing`, sync run errors, `supplier_rejected` exceptions | supplier `paused`; `supplier_orders` pause if submissions fail | wait, or route to another eligible supplier ([contract](../architecture/commerce-operations.md) section 4.2); reconcile uncertain submissions | owner for customer delays |
-| Database failure | `/health` fails, `ECONNREFUSED`/`KnexTimeoutError` | stop backend and worker | [troubleshooting.md, Database unavailable](troubleshooting.md#database-unavailable); restore only if data is lost ([backup-restore.md](backup-restore.md) section 4) | owner for a restore of live data |
-| Data corruption | reconciliation discrepancies, impossible states, a fingerprint mismatch | `global` pause; dump the database as evidence | repair with a reviewed migration or restore + section 5 of backup-restore.md; never edit ledger rows (append a `correction` entry instead) | owner |
+| Database failure | `/health` fails, `ECONNREFUSED`/`KnexTimeoutError` | stop backend and worker | [troubleshooting.md, Database unavailable](troubleshooting.md#database-unavailable); restore only if data is lost ([backup-restore.md](backup-restore.md) section 4). A restore erases pauses set after the snapshot, the containment pause included: start only `backend`, re-activate `global` and confirm it before starting `worker` | owner for a restore of live data |
+| Data corruption | reconciliation discrepancies, impossible states, a fingerprint mismatch | `global` pause; dump the database as evidence | repair with a reviewed migration or restore + section 5 of backup-restore.md (after a restore, re-activate `global` with only `backend` running, confirm it, then start `worker`); never edit ledger rows (append a `correction` entry instead) | owner |
 | Credential exposure | gitleaks CI job, a key in a log or chat | revoke and rotate at the provider at once; `global` pause if it can spend money | rotate every copy; check provider logs for use; [security baseline](../security/security-baseline.md) | owner (provider consoles) |
 | Advertising overspend | `budget_overrun` exception, reservation `uncertain` | `advertising` pause; pause campaigns at the provider | only mock adapters exist today; real path **planned** | owner |
 | Incorrect publication | wrong product visible on a storefront | unpublish in Medusa admin or remove from the sales channel; `publication` pause once wired (**planned**) | correct and re-publish through the normal review | owner |
@@ -124,3 +124,4 @@ curl -s -X POST localhost:9000/admin/ac/governance/pauses -H "authorization: Bea
 
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; severities, roles, real and planned controls, procedures for the five brief types and the remaining PROMPT-015 section 97 types.
+- 2026-12-11 AG-015-03a review fixes (IR-W2-04): restore re-activates the `global` pause before the worker starts (H1); code references moved to `main` 4076b02 (L4).
