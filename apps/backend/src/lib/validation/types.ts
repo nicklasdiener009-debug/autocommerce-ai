@@ -180,7 +180,7 @@ export type ValidationInputs = {
   shipping_options: { market: Market; id: string; is_demo: boolean }[]
   /** Latest row per key only. */
   cost_inputs: CostInput[]
-  /** Latest row per kind only. */
+  /** Latest row per kind and catalogue hash; rows for other hashes never hide the current one. */
   attestations: Attestation[]
 }
 
