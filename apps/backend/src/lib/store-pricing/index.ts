@@ -1,0 +1,118 @@
+import type {
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+} from "@medusajs/framework/http"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { formatLog } from "../log"
+
+/**
+ * Store prices on product pages and carts (product-lifecycle.md section 7.2,
+ * D-032). Each store is one sales channel; its prices sit in an `override`
+ * price list with the single rule `sales_channel_id = [the store's channel]`.
+ *
+ * Medusa 2.23.0 puts the cart's sales channel into the price context when a
+ * line is added or changed, but not on the product routes and not when a cart
+ * is created with items (multi-store-pricing-spike.md section 1). The pieces
+ * below close those two gaps and keep a cart in the store it was created in.
+ * Wiring: `src/api/middlewares.ts` and `src/workflows/hooks/create-cart-pricing.ts`.
+ */
+
+export const LOG_SCOPE = "store-pricing"
+export const AMBIGUOUS_KEY_EVENT = "store_price.ambiguous_key"
+export const SALES_CHANNEL_NOT_ALLOWED = {
+  code: "sales_channel_not_allowed",
+  message: "The sales channel of a cart cannot be changed",
+} as const
+
+/** The store routes whose responses carry `calculated_price`. */
+export const STORE_PRICED_ROUTES = [
+  "/store/products",
+  "/store/products/:id",
+  "/store/product-variants",
+  "/store/product-variants/:id",
+] as const
+
+type StoreRequest = MedusaRequest & {
+  publishable_key_context?: { sales_channel_ids?: string[] }
+}
+
+/**
+ * The one sales channel of the request's publishable key, or `undefined` when
+ * the key has none or several. Several channels never name a store, so no
+ * channel is guessed.
+ */
+export function storeChannel(salesChannelIds: readonly string[] | undefined): {
+  channel?: string
+  count: number
+} {
+  const channels = new Set(salesChannelIds ?? [])
+  return channels.size === 1
+    ? { channel: [...channels][0], count: 1 }
+    : { count: channels.size }
+}
+
+/**
+ * Product-route middleware. Adds the publishable key's single channel to
+ * `req.pricingContext`, so the page shows the price the cart charges. It runs
+ * after Medusa's own `setPricingContext` (same matcher, core routes load
+ * first), which leaves `pricingContext` unset when no price was requested; then
+ * nothing is added. A key with several channels gets no channel (the base
+ * price, as without this middleware) and one log line without IDs.
+ */
+export function addStoreToPricingContext(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const { pricingContext, publishable_key_context } = req as StoreRequest
+  if (pricingContext) {
+    const { channel, count } = storeChannel(
+      publishable_key_context?.sales_channel_ids
+    )
+    if (channel) {
+      ;(pricingContext as Record<string, unknown>).sales_channel_id = channel
+    } else if (count > 1) {
+      req.scope
+        .resolve(ContainerRegistrationKeys.LOGGER)
+        .warn(
+          formatLog(LOG_SCOPE, AMBIGUOUS_KEY_EVENT, { sales_channels: count })
+        )
+    }
+  }
+  next()
+}
+
+/**
+ * Guard for `POST /store/carts/:id`. Medusa accepts a new `sales_channel_id`
+ * there without checking the publishable key and without repricing the lines,
+ * so any value, `null` included, is refused (400 `sales_channel_not_allowed`).
+ */
+export function rejectSalesChannelChange(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = req.body
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    Object.prototype.hasOwnProperty.call(body, "sales_channel_id")
+  ) {
+    res.status(400).json(SALES_CHANNEL_NOT_ALLOWED)
+    return
+  }
+  next()
+}
+
+/**
+ * Result of the `createCartWorkflow` `setPricingContext` hook: the cart's own
+ * sales channel, which Medusa resolved from the body or the publishable key
+ * and already validated. Nothing is added when there is none.
+ */
+export function cartPricingContext(input: {
+  salesChannel?: { id?: string | null } | null
+}): { sales_channel_id?: string } {
+  const id = input.salesChannel?.id
+  return id ? { sales_channel_id: id } : {}
+}
