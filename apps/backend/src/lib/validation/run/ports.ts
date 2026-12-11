@@ -11,7 +11,7 @@ import type {
 } from "../../research/inputs"
 import type { LifecyclePort, ScoreRow } from "../../research/ports"
 import type { LockPort } from "../../supplier/orchestrator/lock"
-import type { ImageFact } from "../types"
+import type { ImageFact, Market } from "../types"
 
 /**
  * What a validation run needs, as ports (product-lifecycle.md section 7.1).
@@ -26,11 +26,14 @@ export type RawPrice = {
   price_list_id: string | null
   /** Null without a price list, or when the list could not be read. */
   price_list: {
+    /** `override` or `sale`; null when unknown. */
+    type?: string | null
     status: string
     starts_at: string | Date | null
     ends_at: string | Date | null
     rules_count: number
-    rules: { attribute: string }[]
+    /** `values` is empty when the rule could not be read. */
+    rules: { attribute: string; values?: string[] }[]
   } | null
   min_quantity: number | null
   max_quantity: number | null
@@ -87,9 +90,37 @@ export type RawShippingOption = {
   prices: RawPrice[]
 }
 
+/**
+ * The store a run validates for (product-lifecycle.md section 7.2): its
+ * sales channel, its own `override` price list and its market.
+ */
+export type StoreContext = {
+  id: string
+  sales_channel_id: string
+  price_list_id: string
+  market: Market
+}
+
+/**
+ * A price as Medusa calculates it for a variant with the store's sales
+ * channel and the market's region in the context.
+ */
+export type CalculatedPrice = {
+  variant_id: string
+  market: Market
+  amount: unknown
+  currency_code: string
+  /** The list the calculated price comes from; null for a base price. */
+  price_list_id: string | null
+}
+
 /** Stored rows of one link, read at `now`; nothing is interpreted yet. */
 export type RawValidation = {
   now: Date
+  /** Null or absent: a run without a store (PROMPT-006), eligible for none. */
+  store?: StoreContext | null
+  /** Read only for a store; one row per variant and market of the store. */
+  calculated?: CalculatedPrice[]
   link: RawLink
   /** Supplier variants as the link holds them, in any order. */
   supplier_variants: {
@@ -151,8 +182,23 @@ export type RawPromotion = {
 export interface ValidationSource {
   /** Null for an unknown link. */
   findLink(link_id: string): Promise<{ product_id: string | null } | null>
-  /** Null for an unknown link. */
-  load(link_id: string): Promise<RawValidation | null>
+  /** Null for an unknown link. Prices are read for `store` when given. */
+  load(
+    link_id: string,
+    store?: StoreContext | null
+  ): Promise<RawValidation | null>
+}
+
+/** Stores, from the `store_launch` module. */
+export interface StorePort {
+  /**
+   * The store a run can validate for. Throws `ValidationError` 404
+   * `store_not_found` for an unknown store and 409 `store_misconfigured`
+   * when it fails its setup check.
+   */
+  forRun(store_id: string): Promise<StoreContext>
+  /** The store as stored, without the setup check; null when unknown. */
+  find(store_id: string): Promise<StoreContext | null>
 }
 
 export type ValidationStore = Pick<
@@ -160,6 +206,7 @@ export type ValidationStore = Pick<
   | "startRun"
   | "finishRun"
   | "latestFinishedRun"
+  | "latestFinishedRunsByStore"
   | "getRun"
   | "listRuns"
   | "addAttestation"
@@ -172,6 +219,7 @@ export type ImageChecker = (urls: string[]) => Promise<ImageFact[]>
 export type ValidationDeps = {
   source: ValidationSource
   store: ValidationStore
+  stores: StorePort
   lifecycle: LifecyclePort
   lock: LockPort
   checkImages: ImageChecker

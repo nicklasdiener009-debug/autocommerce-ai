@@ -10,7 +10,13 @@ import {
   runValidation,
   validationLockKey,
 } from "../../run/run"
-import { FakeWorld, price, validRaw } from "../../run/__tests__/fakes"
+import {
+  FakeWorld,
+  STORE_NL,
+  price,
+  validRaw,
+  withStorePrice,
+} from "../../run/__tests__/fakes"
 import { checkExpiry, type ExpiryDeps } from "../check"
 
 const LINK = "splink_1"
@@ -23,7 +29,7 @@ describe("checkExpiry", () => {
   /** Every expireRun call that changed a run. */
   let expired: [string, string][]
 
-  const validate = () => runValidation(w.deps, LINK, ADMIN)
+  const validate = () => runValidation(w.deps, LINK, ADMIN, STORE_NL.id)
   const check = (dry_run = false) =>
     checkExpiry(deps, LINK, { actor: ACTOR, dry_run })
   const retitle = () => void (w.raw!.product!.title = "Neue Tasse")
@@ -34,12 +40,14 @@ describe("checkExpiry", () => {
     w.raw = validRaw()
     w.raw.supplier!.price_alert_threshold_bp = 2000
     for (const o of w.raw.offers) o.cost_amount_minor = "10000"
-    for (const v of w.raw.product!.variants) v.prices = [price(484)]
+    for (const v of w.raw.product!.variants) v.prices = []
+    withStorePrice(w.raw, STORE_NL, 484)
     expired = []
     deps = {
       ...w.deps,
       store: {
         latestFinishedRun: w.deps.store.latestFinishedRun,
+        latestFinishedRunsByStore: w.deps.store.latestFinishedRunsByStore,
         expireRun: async (id: string, reason: string) => {
           const run = w.runs.find((r) => r.id === id)!
           if (run.expired_at) return false
@@ -71,6 +79,13 @@ describe("checkExpiry", () => {
       run_id: "vrun_1",
       outcome: "expired",
       reasons: ["catalogue_changed"],
+      runs: [
+        {
+          run_id: "vrun_1",
+          store_id: STORE_NL.id,
+          reasons: ["catalogue_changed"],
+        },
+      ],
       transition: { from: 5, to: 3 },
     })
     expect(expired).toEqual([["vrun_1", "catalogue_changed"]])
@@ -207,7 +222,9 @@ describe("checkExpiry", () => {
       expect(expired).toHaveLength(1)
       expect(w.state).toBe(5)
       // Safe in between: the stale run is refused.
-      expect((await readEligibility(w.deps, LINK)).eligible).toBe(false)
+      expect((await readEligibility(w.deps, LINK, STORE_NL.id)).eligible).toBe(
+        false
+      )
 
       expect(await check()).toMatchObject({
         outcome: "repaired",
@@ -311,7 +328,9 @@ describe("checkExpiry", () => {
       expect((await check()).outcome).toBe("busy")
       expect(w.runs.map((r) => r.expired_at)).toEqual([null, null])
       untouched()
-      expect((await readEligibility(w.deps, LINK)).eligible).toBe(true)
+      expect((await readEligibility(w.deps, LINK, STORE_NL.id)).eligible).toBe(
+        true
+      )
     })
 
     it("writes nothing when another run took over the lost lease", async () => {
@@ -367,7 +386,7 @@ describe("checkExpiry", () => {
 
   it("compares with exactly what a run would store now", async () => {
     expect(w.runs[0].dependencies).toEqual(
-      buildDependencies(buildInputs(w.raw!, []))
+      buildDependencies(buildInputs({ ...w.raw!, store: STORE_NL }, []))
     )
   })
 })

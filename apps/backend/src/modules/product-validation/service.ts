@@ -92,6 +92,7 @@ export type StartRunInput = {
 export type RunFilter = {
   link_id?: string
   product_id?: string
+  store_id?: string
   status?: ValidationStatus
 }
 
@@ -292,14 +293,14 @@ class ProductValidationModuleService extends MedusaService({
         409,
         "validation run is already finished"
       )
-    // An older run must never become the latest finished one, whatever the
-    // status of the later run.
+    // An older run must never become the latest finished one of its link
+    // and store (section 7.2), whatever the status of the later run.
     const later = await sql.execute(
       `select 1 from "validation_run"
-       where "link_id" = ? and "deleted_at" is null
+       where "link_id" = ? and "store_id" is not distinct from ? and "deleted_at" is null
          and ("started_at", "id") > (select "started_at", "id" from "validation_run" where "id" = ?)
        limit 1`,
-      [found[0].link_id, run_id]
+      [found[0].link_id, found[0].store_id ?? null, run_id]
     )
     if (later[0])
       throw new ProductValidationError(
@@ -378,20 +379,46 @@ class ProductValidationModuleService extends MedusaService({
     return false
   }
 
-  /** The link's newest finished run (expired or not), or null. */
+  /**
+   * The newest finished run (expired or not) of the link for one store, or
+   * null (section 7.2). `store_id` null reads the runs without a store
+   * (PROMPT-006), which are eligible for no store.
+   */
   @InjectManager()
   async latestFinishedRun(
     link_id: string,
+    store_id: string | null = null,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ValidationRunRow | null> {
     requireId(link_id, "link_id")
+    const store = optionalId(store_id, "store_id")
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
-      `select * from "validation_run" where "link_id" = ? and "finished_at" is not null and "deleted_at" is null
+      `select * from "validation_run" where "link_id" = ? and "store_id" is not distinct from ? and "finished_at" is not null and "deleted_at" is null
        order by "finished_at" desc, "id" desc limit 1`,
-      [link_id]
+      [link_id, store]
     )
     return rows[0] ? toRun(rows[0]) : null
+  }
+
+  /**
+   * The newest finished run of the link per store, the runs without a store
+   * included (as `store_id` null), ordered by store ID with null last.
+   */
+  @InjectManager()
+  async latestFinishedRunsByStore(
+    link_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ValidationRunRow[]> {
+    requireId(link_id, "link_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select distinct on ("store_id") * from "validation_run"
+       where "link_id" = ? and "finished_at" is not null and "deleted_at" is null
+       order by "store_id" asc nulls last, "finished_at" desc, "id" desc`,
+      [link_id]
+    )
+    return rows.map(toRun)
   }
 
   /** A run with its results (stage, then check ID); 404 for an unknown ID. */
@@ -430,6 +457,10 @@ class ProductValidationModuleService extends MedusaService({
     if (filter.product_id !== undefined) {
       where.push(`"product_id" = ?`)
       params.push(requireId(filter.product_id, "product_id"))
+    }
+    if (filter.store_id !== undefined) {
+      where.push(`"store_id" = ?`)
+      params.push(requireId(filter.store_id, "store_id"))
     }
     if (filter.status !== undefined) {
       if (filter.status === "expired") where.push(`"expired_at" is not null`)

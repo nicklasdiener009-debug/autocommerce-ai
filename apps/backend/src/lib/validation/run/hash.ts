@@ -67,13 +67,21 @@ export const catalogueHash = (c: CatalogueView): string =>
 
 /**
  * The prices customers get, and the rows that could replace them: changing,
- * adding or activating one changes the hash.
+ * adding or activating one changes the hash. Each price row carries its
+ * market, variant, amount, currency and VAT basis; a store run adds its store
+ * (section 7.2), so a change in one store never expires another. A run
+ * without a store keeps the PROMPT-006 hash.
  */
 export const priceHash = (
   prices: ValidationInputs["prices"],
-  other_prices: readonly object[]
+  other_prices: readonly object[],
+  store_id: string | null = null
 ): string =>
-  hashOf({ prices: unordered(prices), other: unordered(other_prices) })
+  hashOf({
+    ...(store_id !== null && { store_id }),
+    prices: unordered(prices),
+    other: unordered(other_prices),
+  })
 
 /** How each variant is sold and which supplier variant it stands for. */
 export const setupHash = (
