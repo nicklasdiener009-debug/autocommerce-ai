@@ -1,7 +1,11 @@
 import http from "node:http"
 import type { AddressInfo } from "node:net"
 import fc from "fast-check"
+import { SupplierRateLimiter } from "../../../supplier/http"
 import { checkImages, createImageChecker, readImageHeader } from ".."
+
+// Real loopback connections; only a broken test should reach this limit.
+jest.setTimeout(60_000)
 
 const be32 = (n: number) =>
   Buffer.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255])
@@ -228,12 +232,27 @@ describe("checkImages", () => {
 
   const NOW = new Date("2026-12-11T10:00:00.000Z")
   const testEnv = { NODE_ENV: "test", SUPPLIER_TEST_ALLOW_LOCALHOST: "1" }
+  let clock = 0
   const run = (
     urls: string[],
     env: Record<string, string | undefined> = testEnv,
     opts: Record<string, unknown> = {}
   ) =>
-    createImageChecker(env, { sleep: async () => {}, ...opts }, () => NOW)(urls)
+    createImageChecker(
+      env,
+      {
+        sleep: async () => {},
+        // The shared limiter would make requests wait in real time and carry
+        // its state from test to test. Wider than the checker's own limit of 3.
+        limiter: new SupplierRateLimiter(
+          { requests_per_minute: 600, max_concurrent: 10 },
+          () => (clock += 1000),
+          async () => {}
+        ),
+        ...opts,
+      },
+      () => NOW
+    )(urls)
   const serve =
     (buf: Buffer, type?: string) => (_: unknown, res: http.ServerResponse) => {
       if (type) res.setHeader("content-type", type)

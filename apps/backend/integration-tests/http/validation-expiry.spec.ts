@@ -9,6 +9,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
+import { translateOptionTitles } from "../fixtures/option-titles"
 import { seedDemo } from "../../src/scripts/seed-demo"
 import lifecycleBackfill from "../../src/scripts/lifecycle-backfill"
 import researchGenerate from "../../src/scripts/research-generate"
@@ -43,10 +44,11 @@ applyTestEnv()
 process.env.SUPPLIER_ADMIN_RATE_LIMIT = "1000"
 process.env.SUPPLIER_TEST_ALLOW_LOCALHOST = "1"
 process.env.CATALOGUE_IMAGE_HOSTS = "img.example.test"
-process.env.SUPPLIER_ACME_TEST__API_KEY = "fixture-only-secret"
+process.env.SUPPLIER_ACME_EXPIRY__API_KEY = "fixture-only-secret"
 jest.setTimeout(240 * 1000)
 
-const SUPPLIER_ID = "acme-test"
+/** Not shared: another spec's app can stop before it releases its Redis lock. */
+const SUPPLIER_ID = "acme-expiry"
 const ADMIN = { actor_type: "admin" as const, actor_id: "user_test" }
 
 medusaIntegrationTestRunner({
@@ -88,15 +90,43 @@ medusaIntegrationTestRunner({
       p.updated_at = new Date().toISOString()
       Object.assign(p.variants[0], patch)
     }
-    const setTitle = (title: string) =>
-      updateProductsWorkflow(container).run({
-        input: { selector: { id: product_id }, update: { title } },
+    /** The German title a customer reads: the de-DE row overrides the base. */
+    async function setTitle(title: string) {
+      const translation = container.resolve(Modules.TRANSLATION) as any
+      const [row] = await translation.listTranslations({
+        reference_id: product_id,
+        locale_code: "de-DE",
       })
+      await translation.updateTranslations([
+        { id: row.id, translations: { ...row.translations, title } },
+      ])
+    }
 
-    /** The hooks run in the background. */
+    /**
+     * Does something that starts a background hook and waits until the hook
+     * has let go of the link. A hook still running after the test would read
+     * the database while the runner restores it.
+     */
+    async function withHook<T>(act: () => Promise<T>): Promise<T> {
+      const locking = container.resolve(Modules.LOCKING)
+      const release = jest.spyOn(locking, "release")
+      try {
+        const result = await act()
+        const released = () =>
+          release.mock.calls.findIndex(
+            ([key]) => key === validationLockKey(link_id)
+          )
+        for (let i = 0; i < 400 && released() < 0; i++)
+          await new Promise((r) => setTimeout(r, 50))
+        expect(released()).toBeGreaterThanOrEqual(0)
+        await release.mock.results[released()].value
+        return result
+      } finally {
+        release.mockRestore()
+      }
+    }
+
     async function becomesExpired(reason: string) {
-      for (let i = 0; i < 200 && (await state()) !== 3; i++)
-        await new Promise((r) => setTimeout(r, 50))
       expect(await state()).toBe(3)
       expect(await run()).toMatchObject({
         effective_status: "expired",
@@ -112,7 +142,12 @@ medusaIntegrationTestRunner({
       })
     }
     async function staysValid() {
-      expect(await expire(link_id)).toMatchObject({ outcome: "unchanged" })
+      let r = await expire(link_id)
+      for (let i = 0; i < 100 && r.outcome === "busy"; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        r = await expire(link_id)
+      }
+      expect(r).toMatchObject({ outcome: "unchanged" })
       expect(await state()).toBe(5)
       expect((await run()).expired_at).toBeNull()
     }
@@ -162,6 +197,8 @@ medusaIntegrationTestRunner({
       const registry = container.resolve(SUPPLIER_MODULE) as any
       await registry.createSupplier({
         ...config,
+        id: SUPPLIER_ID,
+        auth: { ...config.auth, secret_ref: "SUPPLIER_ACME_EXPIRY__API_KEY" },
         mapping: {
           ...config.mapping,
           fields: {
@@ -182,6 +219,7 @@ medusaIntegrationTestRunner({
       ).get("ACME-P1")
       link_id = link.id
       product_id = link.product_id
+      await translateOptionTitles(container, [product_id])
       await updateProductVariantsWorkflow(container).run({
         input: {
           product_variants: link.variants.map((v: any) => ({
@@ -199,6 +237,8 @@ medusaIntegrationTestRunner({
           },
         },
       })
+      // No host is allowed from here on, so no image check opens a connection.
+      process.env.CATALOGUE_IMAGE_HOSTS = ""
       await lifecycleBackfill({ container, args: [] } as any)
       await researchGenerate({ container, args: [] } as any)
       await researchScore({ container, args: [] } as any)
@@ -255,21 +295,21 @@ medusaIntegrationTestRunner({
 
     it("expires a sold-out product after the stock run, but not for a new quantity", async () => {
       supplierSays({ qty: 3 })
-      await sync("stock_only", "stock")
+      await withHook(() => sync("stock_only", "stock"))
       await staysValid()
       supplierSays({ availability: "nicht verfügbar", qty: 0 })
-      await sync("stock_only", "stock")
+      await withHook(() => sync("stock_only", "stock"))
       await becomesExpired("sellability_changed")
     })
 
     it("keeps a small cost change, and a large one until it is accepted", async () => {
       // 11.50 to 12.00 is 434 basis points; the threshold is 1000.
       supplierSays({ net_price: "12,00" })
-      await sync("price_only", "cost")
+      await withHook(() => sync("price_only", "cost"))
       await staysValid()
 
       supplierSays({ net_price: "15,00" })
-      await sync("price_only", "cost")
+      await withHook(() => sync("price_only", "cost"))
       await staysValid()
       expect((await readEligibility(deps(), link_id)).warnings).toEqual([
         "pending_cost_alert",
@@ -282,10 +322,12 @@ medusaIntegrationTestRunner({
       const alert = data.alerts.find(
         (a: any) => a.pending_cost?.amount_minor === "1500"
       )
-      const r = await api.post(
-        `/admin/ac/suppliers/price-alerts/${alert.id}`,
-        { decision: "accept" },
-        { ...ok, ...admin }
+      const r = await withHook<any>(() =>
+        api.post(
+          `/admin/ac/suppliers/price-alerts/${alert.id}`,
+          { decision: "accept" },
+          { ...ok, ...admin }
+        )
       )
       expect(r.status).toBe(200)
       await becomesExpired("supplier_cost_changed")
@@ -293,7 +335,7 @@ medusaIntegrationTestRunner({
 
     it("keeps the run when the cost alert is rejected", async () => {
       supplierSays({ net_price: "15,00" })
-      await sync("price_only", "cost")
+      await withHook(() => sync("price_only", "cost"))
       const { data } = await api.get(
         "/admin/ac/suppliers/price-alerts?status=open",
         admin
