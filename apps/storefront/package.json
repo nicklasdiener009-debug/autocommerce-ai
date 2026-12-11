@@ -26,7 +26,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
     "typescript": "^5",
-    "vitest": "^4.0.0"
+    "vitest": "^5.1.2"
   },
   "description": "AutoCommerce AI multi-tenant storefront (Next.js). Foundation skeleton only: default page, no store features.",
   "engines": {
