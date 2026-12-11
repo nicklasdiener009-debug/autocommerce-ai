@@ -19,7 +19,11 @@ import {
 } from "./parse"
 import { planProduct, type PlanFlags, type PlanRecord } from "./plan"
 import { countRecords, type ImportReport } from "./report"
-import { ImportSetupError, loadState, resolveTargets } from "./state"
+import {
+  ImportSetupError,
+  ImportTargetStoreChannelError,
+  loadState, resolveTargets,
+} from "./state"
 import { parseImageHosts, validateFeed } from "./validate"
 import type { ImportProfile } from "./schema"
 import { CATALOGUE_IMPORT_MODULE } from "../index"
@@ -238,6 +242,8 @@ export async function runImport(
     }
   } catch (e) {
     if (e instanceof FeedParseError) fail(e.fatal)
+    else if (e instanceof ImportTargetStoreChannelError)
+      fail({ code: e.code, message: e.message })
     else if (e instanceof ImportSetupError)
       fail({ code: "setup_missing", message: e.message })
     else {
