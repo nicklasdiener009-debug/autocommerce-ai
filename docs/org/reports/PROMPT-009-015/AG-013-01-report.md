@@ -37,6 +37,14 @@ Owner: CEO
 - L7 (optional): not taken; budget decreases stay governed, which is the safer default.
 - Prettier applied to both folders. Gates after the fixes: typecheck clean; lint 0 errors; unit 87/87 suites, 3,240/3,240 tests; coverage marketing-channels 100 % lines, 98.69 % branches; seo 99.37 % lines, 97.81 % branches. `pnpm format:check` still fails on 5 CEO-owned files in `src/lib/ops/`, which this package may not edit.
 
+## Re-review fixes (lead re-review of 2e8b86e)
+- Budget and spend drift: `detectBudgetDrift(governed, snapshot, spend?)` returns critical `budget_mismatch` (provider budget or currency differs from the governed budget) and `spend_over_budget` (any day above the governed daily budget, or another currency), suggested state `paused`, exception kind `budget_overrun`.
+- `adminResolveReconciliation` takes `current_state` and `last_reconcile` and throws `ReconciliationPreconditionError` (`reconciliation_not_undecided`) unless the campaign is in `reconciliation_required` after `lookup_failed` or `lookup_unsupported`.
+- Governance blocks capped at `MAX_GOVERNANCE_BLOCKS = 10`: `planSubmission` stops with `governance_blocked`, and `stateAfterSubmission` (now `counts: {not_sent, governance_blocks}`) returns `failed`, with exception kind `governance_denied` (`GOVERNANCE_BLOCK_EXCEPTION_KIND`).
+- `provider_running_before_activation` now excludes `submission_pending`: a create that succeeded but whose answer is still being processed looks the same, and the submission result or reconciliation settles it.
+- Gates: typecheck clean; lint 0 errors; prettier clean on both folders; unit 87/87 suites, 3,244/3,244 tests; marketing-channels 100 % lines, 98.82 % branches; seo unchanged.
+
 ## Change log
 - 2026-12-11 AG-013-01 worker: created.
 - 2026-12-11 AG-013-01 worker: review fixes M1, M2, L3-L6.
+- 2026-12-11 AG-013-01 worker: re-review fixes (budget drift, reconciliation precondition, governance block cap, drift exclusion).

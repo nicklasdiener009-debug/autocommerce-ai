@@ -8,8 +8,12 @@ import {
   TERMINAL_CAMPAIGN_STATES,
   assertTransition,
   campaignIdempotencyKey,
+  GOVERNANCE_BLOCK_EXCEPTION_KIND,
+  MAX_GOVERNANCE_BLOCKS,
+  ReconciliationPreconditionError,
   adminResolveReconciliation,
   attemptResultFor,
+  detectBudgetDrift,
   canTransition,
   detectDrift,
   governanceKeyForAttempt,
@@ -135,7 +139,7 @@ describe("mock adapters", () => {
           outcome: "maybe_sent",
           retryable: false,
         },
-        1
+        { not_sent: 1 }
       )
     ).toBe("reconciliation_required")
     const found = await a.findCampaign({ idempotency_key: s.idempotency_key })
@@ -169,7 +173,7 @@ describe("mock adapters", () => {
           outcome: "invalid_response",
           retryable: false,
         },
-        1
+        { not_sent: 1 }
       )
     ).toBe("reconciliation_required")
     expect(a.providerCampaignCount).toBe(1)
@@ -673,7 +677,7 @@ describe("campaign state machine", () => {
         (outcome, retryable, used) => {
           const next = stateAfterSubmission(
             { ok: false, code: "timeout_after_send", outcome, retryable },
-            used
+            { not_sent: used }
           )
           expect(next).toBe("reconciliation_required")
           expect(canTransition("submission_pending", next)).toBe(true)
@@ -683,7 +687,7 @@ describe("campaign state machine", () => {
   })
 
   it("maps the other outcomes", () => {
-    expect(stateAfterSubmission({ ok: true }, 1)).toBe("active")
+    expect(stateAfterSubmission({ ok: true }, { not_sent: 1 })).toBe("active")
     expect(
       stateAfterSubmission(
         {
@@ -692,7 +696,7 @@ describe("campaign state machine", () => {
           outcome: "rejected",
           retryable: false,
         },
-        1
+        { not_sent: 1 }
       )
     ).toBe("failed")
     expect(
@@ -703,7 +707,7 @@ describe("campaign state machine", () => {
           outcome: "definitely_not_sent",
           retryable: true,
         },
-        1
+        { not_sent: 1 }
       )
     ).toBe("submission_pending")
     expect(
@@ -714,7 +718,7 @@ describe("campaign state machine", () => {
           outcome: "definitely_not_sent",
           retryable: true,
         },
-        3
+        { not_sent: 3 }
       )
     ).toBe("failed")
     expect(
@@ -725,7 +729,7 @@ describe("campaign state machine", () => {
           outcome: "definitely_not_sent",
           retryable: false,
         },
-        1
+        { not_sent: 1 }
       )
     ).toBe("failed")
     expect(
@@ -736,7 +740,7 @@ describe("campaign state machine", () => {
           outcome: "definitely_not_sent",
           retryable: false,
         },
-        1
+        { not_sent: 1 }
       )
     ).toBe("failed")
   })
@@ -755,7 +759,19 @@ describe("campaign state machine", () => {
         retryable: false,
       }
       // even with retries used up, a governance block never fails the campaign
-      expect(stateAfterSubmission(result, 99)).toBe("scheduled")
+      expect(stateAfterSubmission(result, { not_sent: 99 })).toBe("scheduled")
+      expect(
+        stateAfterSubmission(result, {
+          not_sent: 0,
+          governance_blocks: MAX_GOVERNANCE_BLOCKS - 1,
+        })
+      ).toBe("scheduled")
+      expect(
+        stateAfterSubmission(result, {
+          not_sent: 0,
+          governance_blocks: MAX_GOVERNANCE_BLOCKS,
+        })
+      ).toBe("failed")
       expect(canTransition("submission_pending", "scheduled")).toBe(true)
       expect(attemptResultFor(result)).toBe("blocked_by_governance")
     }
@@ -777,6 +793,29 @@ describe("campaign state machine", () => {
         { attempt: 5, idempotency_key: key, result: "not_sent" },
       ])
     ).toEqual({ action: "stop", reason: "max_attempts" })
+  })
+
+  it("caps governance blocks: past the cap the campaign stops with a governance_denied exception", () => {
+    const key = campaignIdempotencyKey("cmp_cap")
+    const blocks = (n: number): SubmissionAttempt[] =>
+      Array.from({ length: n }, (_, i) => ({
+        attempt: i + 1,
+        idempotency_key: key,
+        result: "blocked_by_governance" as const,
+      }))
+    expect(MAX_GOVERNANCE_BLOCKS).toBe(10)
+    expect(GOVERNANCE_BLOCK_EXCEPTION_KIND).toBe("governance_denied")
+    expect(
+      planSubmission(key, blocks(MAX_GOVERNANCE_BLOCKS - 1))
+    ).toMatchObject({
+      action: "send",
+      attempt: MAX_GOVERNANCE_BLOCKS,
+    })
+    expect(planSubmission(key, blocks(MAX_GOVERNANCE_BLOCKS))).toEqual({
+      action: "stop",
+      reason: "governance_blocked",
+    })
+    expect(isTerminal("failed")).toBe(true)
   })
 
   it("records every result kind in the attempt history", () => {
@@ -867,8 +906,13 @@ describe("campaign state machine", () => {
       "reconciliation_required",
       "reconciliation_required",
     ])
+    const undecidedCtx = {
+      current_state: "reconciliation_required" as const,
+      last_reconcile: undecided[0],
+    }
     const admin = { type: "admin" as const, id: "user_1" }
     const failed = adminResolveReconciliation({
+      ...undecidedCtx,
       actor: admin,
       state: "failed",
       evidence_ref: " ticket-1 ",
@@ -881,6 +925,7 @@ describe("campaign state machine", () => {
       external_campaign_ref: null,
     })
     const active = adminResolveReconciliation({
+      ...undecidedCtx,
       actor: admin,
       state: "active",
       evidence_ref: "export-2",
@@ -898,6 +943,7 @@ describe("campaign state machine", () => {
     }
     expect(
       adminResolveReconciliation({
+        ...undecidedCtx,
         actor: { type: "agent", id: "a" },
         state: "failed",
         evidence_ref: "x",
@@ -905,6 +951,7 @@ describe("campaign state machine", () => {
     ).toEqual({ ok: false, code: "admin_required" })
     expect(
       adminResolveReconciliation({
+        ...undecidedCtx,
         actor: { type: "system", id: "job" },
         state: "failed",
         evidence_ref: "x",
@@ -912,6 +959,7 @@ describe("campaign state machine", () => {
     ).toEqual({ ok: false, code: "admin_required" })
     expect(
       adminResolveReconciliation({
+        ...undecidedCtx,
         actor: { type: "admin", id: "" },
         state: "failed",
         evidence_ref: "x",
@@ -919,6 +967,7 @@ describe("campaign state machine", () => {
     ).toEqual({ ok: false, code: "admin_required" })
     expect(
       adminResolveReconciliation({
+        ...undecidedCtx,
         actor: admin,
         state: "failed",
         evidence_ref: "  ",
@@ -926,6 +975,7 @@ describe("campaign state machine", () => {
     ).toEqual({ ok: false, code: "evidence_required" })
     expect(
       adminResolveReconciliation({
+        ...undecidedCtx,
         actor: admin,
         state: "active",
         evidence_ref: "x",
@@ -959,7 +1009,6 @@ describe("campaign state machine", () => {
       "awaiting_approval",
       "approved",
       "scheduled",
-      "submission_pending",
     ] as const) {
       expect(detectDrift(s, "active")).toMatchObject({
         code: "provider_running_before_activation",
@@ -967,6 +1016,132 @@ describe("campaign state machine", () => {
       })
     }
     expect(detectDrift("reconciliation_required", "active")).toBeNull()
+    // a create whose answer is still being processed is not drift
+    expect(detectDrift("submission_pending", "active")).toBeNull()
+  })
+
+  it("enforces the admin reconciliation precondition", () => {
+    const admin = { type: "admin" as const, id: "user_1" }
+    const base = { actor: admin, state: "failed" as const, evidence_ref: "t" }
+    const snap = {
+      external_campaign_ref: "r",
+      idempotency_key: "k",
+      status: "active" as const,
+      budget: { daily_minor: 1, currency: "eur" },
+      observed_at: "2026-12-01T00:00:00Z",
+      kind: "mock" as const,
+    }
+    for (const last of [
+      reconcile("lookup_failed", true),
+      reconcile(null, false),
+    ]) {
+      expect(
+        adminResolveReconciliation({
+          ...base,
+          current_state: "reconciliation_required",
+          last_reconcile: last,
+        })
+      ).toMatchObject({ ok: true })
+    }
+    const refused: [CampaignState, ReturnType<typeof reconcile>][] = [
+      ["reconciliation_required", reconcile(snap, true)],
+      ["reconciliation_required", reconcile(null, true)],
+      ["active", reconcile("lookup_failed", true)],
+      ["submission_pending", reconcile("lookup_failed", true)],
+    ]
+    for (const [current_state, last_reconcile] of refused) {
+      let caught: unknown
+      try {
+        adminResolveReconciliation({ ...base, current_state, last_reconcile })
+      } catch (e) {
+        caught = e
+      }
+      expect(caught).toBeInstanceOf(ReconciliationPreconditionError)
+      expect(caught).toMatchObject({
+        code: "reconciliation_not_undecided",
+        current_state,
+        last_state: last_reconcile.state,
+      })
+    }
+  })
+
+  it("flags budget and spend drift as critical (budget_overrun)", () => {
+    const governed = { daily_minor: 1000, currency: "eur" }
+    const day = (amount_minor: number, currency = "eur") => ({
+      day: "2026-12-01",
+      amount_minor,
+      currency,
+      label: "actual" as const,
+    })
+    expect(
+      detectBudgetDrift(
+        governed,
+        { budget: governed },
+        { currency: "eur", days: [day(1000)] }
+      )
+    ).toEqual([])
+    expect(detectBudgetDrift(governed, { budget: governed })).toEqual([])
+    const critical = {
+      severity: "critical",
+      suggested_state: "paused",
+      exception_kind: "budget_overrun",
+    }
+    expect(
+      detectBudgetDrift(governed, {
+        budget: { daily_minor: 1500, currency: "eur" },
+      })
+    ).toEqual([{ code: "budget_mismatch", ...critical }])
+    expect(
+      detectBudgetDrift(governed, {
+        budget: { daily_minor: 1000, currency: "usd" },
+      })
+    ).toEqual([{ code: "budget_mismatch", ...critical }])
+    expect(
+      detectBudgetDrift(
+        governed,
+        { budget: governed },
+        { currency: "eur", days: [day(1001)] }
+      )
+    ).toEqual([{ code: "spend_over_budget", ...critical }])
+    expect(
+      detectBudgetDrift(
+        governed,
+        { budget: governed },
+        { currency: "eur", days: [day(10, "usd")] }
+      )
+    ).toEqual([{ code: "spend_over_budget", ...critical }])
+    expect(
+      detectBudgetDrift(
+        governed,
+        { budget: governed },
+        { currency: "usd", days: [] }
+      )
+    ).toEqual([{ code: "spend_over_budget", ...critical }])
+  })
+
+  it("budget drift against a real mock: a provider-side budget change is caught", async () => {
+    const a = createMockAdapter("google_ads", { now: clock().now })
+    const s = spec()
+    const ack = await a.createCampaign(s, createGov(s))
+    const ref = {
+      ...ack,
+      campaign_id: s.campaign_id,
+      idempotency_key: s.idempotency_key,
+    }
+    const raised = await a.updateBudget(
+      ref,
+      { daily_minor: 3000, currency: "eur" },
+      gov("update_budget", {
+        resource_id: s.campaign_id,
+        idempotency_key: s.idempotency_key,
+        amount_minor: 3000,
+        currency: "eur",
+      })
+    )
+    // our records still say the governed budget is 1000
+    expect(detectBudgetDrift(s.budget, raised).map((f) => f.code)).toEqual([
+      "budget_mismatch",
+    ])
   })
 })
 

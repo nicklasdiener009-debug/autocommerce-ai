@@ -1,6 +1,12 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import type { ChannelErrorCode, ChannelErrorOutcome } from "./errors"
-import type { CampaignSnapshot, ProviderCampaignStatus } from "./types"
+import type { ExceptionKind } from "../ops/exception-port"
+import type {
+  Budget,
+  CampaignSnapshot,
+  ProviderCampaignStatus,
+  SpendReport,
+} from "./types"
 
 /**
  * Campaign state machine (commerce-operations.md section 8.1, frozen v1).
@@ -127,6 +133,15 @@ export function governanceKeyForAttempt(
 }
 
 export const MAX_SUBMISSION_ATTEMPTS = 3
+/**
+ * Governance blocks do not use up a send retry, but they are capped too, so a
+ * campaign cannot loop between `scheduled` and `submission_pending` forever.
+ * At the cap the campaign is `failed` and an exception of kind
+ * `governance_denied` is opened.
+ */
+export const MAX_GOVERNANCE_BLOCKS = 10
+export const GOVERNANCE_BLOCK_EXCEPTION_KIND: ExceptionKind =
+  "governance_denied"
 
 export type SubmissionAttempt = {
   attempt: number
@@ -155,7 +170,10 @@ export type SubmissionPlan =
   | { action: "already_accepted" }
   | { action: "wait_in_flight" }
   | { action: "reconcile" }
-  | { action: "stop"; reason: "rejected" | "max_attempts" | "key_changed" }
+  | {
+      action: "stop"
+      reason: "rejected" | "max_attempts" | "governance_blocked" | "key_changed"
+    }
 
 /**
  * Decides whether a campaign may be sent to the provider. A campaign whose
@@ -185,6 +203,12 @@ export function planSubmission(
   const notSent = attempts.filter((a) => a.result === "not_sent").length
   if (notSent >= maxAttempts) {
     return { action: "stop", reason: "max_attempts" }
+  }
+  const blocked = attempts.filter(
+    (a) => a.result === "blocked_by_governance"
+  ).length
+  if (blocked >= MAX_GOVERNANCE_BLOCKS) {
+    return { action: "stop", reason: "governance_blocked" }
   }
   const attempt = attempts.length + 1
   return {
@@ -222,14 +246,17 @@ export const GOVERNANCE_BLOCK_CODES: readonly ChannelErrorCode[] = [
  *   governance key and decision. It does not use up a retry.
  * - Other `definitely_not_sent` errors stay in `submission_pending` while a
  *   bounded retry is left and the error is retryable, else `failed`.
+ *   The `MAX_GOVERNANCE_BLOCKS`th block is `failed` (open an exception of kind
+ *   `GOVERNANCE_BLOCK_EXCEPTION_KIND`).
  * - `rejected` is `failed`.
- * `notSentAttempts` counts the `not_sent` attempts including this one.
+ * `counts` hold the attempts so far including this one.
  */
 export function stateAfterSubmission(
   result: SubmissionResult,
-  notSentAttempts: number,
+  counts: { not_sent: number; governance_blocks?: number },
   maxAttempts = MAX_SUBMISSION_ATTEMPTS
 ): CampaignState {
+  const notSentAttempts = counts.not_sent
   if (result.ok) {
     return "active"
   }
@@ -241,7 +268,9 @@ export function stateAfterSubmission(
       return "failed"
     case "definitely_not_sent":
       if (GOVERNANCE_BLOCK_CODES.includes(result.code)) {
-        return "scheduled"
+        return (counts.governance_blocks ?? 0) >= MAX_GOVERNANCE_BLOCKS
+          ? "failed"
+          : "scheduled"
       }
       return result.retryable && notSentAttempts < maxAttempts
         ? "submission_pending"
@@ -304,6 +333,10 @@ export function reconcile(
 }
 
 export type AdminReconciliation = {
+  /** The campaign's current state; must be `reconciliation_required`. */
+  current_state: CampaignState
+  /** The last automatic reconciliation; must have been undecided. */
+  last_reconcile: ReconciliationResult
   actor: { type: "admin" | "system" | "agent"; id: string }
   state: "active" | "failed"
   /** Reference to the evidence the admin checked (provider console export, ticket). */
@@ -324,14 +357,38 @@ export type AdminReconciliationResult =
       code: "admin_required" | "evidence_required" | "external_ref_required"
     }
 
+export class ReconciliationPreconditionError extends Error {
+  readonly code = "reconciliation_not_undecided"
+  constructor(
+    readonly current_state: CampaignState,
+    readonly last_state: ReconciliationResult["state"]
+  ) {
+    super(
+      `reconciliation_not_undecided: state ${current_state}, last reconcile ${last_state}`
+    )
+    this.name = "ReconciliationPreconditionError"
+  }
+}
+
 /**
  * The human exit from `reconciliation_required` when automatic reconciliation
  * could not decide: only an admin user, only with evidence, and `active` only
- * with the provider's campaign ref.
+ * with the provider's campaign ref. Throws `ReconciliationPreconditionError`
+ * unless the campaign is in `reconciliation_required` and the last automatic
+ * reconciliation ended with `lookup_failed` or `lookup_unsupported`.
  */
 export function adminResolveReconciliation(
   input: AdminReconciliation
 ): AdminReconciliationResult {
+  if (
+    input.current_state !== "reconciliation_required" ||
+    input.last_reconcile.state !== "reconciliation_required"
+  ) {
+    throw new ReconciliationPreconditionError(
+      input.current_state,
+      input.last_reconcile.state
+    )
+  }
   if (input.actor.type !== "admin" || !input.actor.id) {
     return { ok: false, code: "admin_required" }
   }
@@ -356,7 +413,6 @@ const PRE_ACTIVATION: readonly CampaignState[] = [
   "awaiting_approval",
   "approved",
   "scheduled",
-  "submission_pending",
 ]
 
 export type DriftCode =
@@ -366,16 +422,24 @@ export type DriftCode =
   | "provider_rejected_by_policy"
   | "provider_running_while_closed"
   | "provider_running_before_activation"
+  | "budget_mismatch"
+  | "spend_over_budget"
 
 export type DriftFinding = {
   code: DriftCode
   severity: "warning" | "critical"
   /** A transition the caller may record, when the machine allows one. */
   suggested_state: CampaignState | null
+  /** Exception kind the caller opens for this finding, when one applies. */
+  exception_kind?: ExceptionKind
 }
 
 /**
- * Compares our state with the provider's. Spending at the provider while we
+ * Compares our state with the provider's.
+ * `submission_pending` is deliberately not flagged when the provider reports
+ * `active`: a create that succeeded but whose answer is still being processed
+ * looks exactly like that, and `stateAfterSubmission` / `reconcile` settle it.
+ * Spending at the provider while we
  * consider the campaign paused or closed is critical: it is unauthorised spend.
  */
 export function detectDrift(
@@ -430,4 +494,46 @@ export function detectDrift(
     severity: "critical",
     suggested_state: "paused",
   }
+}
+
+/**
+ * Budget and spend drift: the provider's budget must equal the governed
+ * (authorised) budget, and no reported day may spend more than it. Either is
+ * critical, because it is spend nobody authorised; the caller pauses the
+ * campaign and opens an exception of kind `budget_overrun`.
+ */
+export function detectBudgetDrift(
+  governed: Budget,
+  snapshot: Pick<CampaignSnapshot, "budget">,
+  spend?: Pick<SpendReport, "days" | "currency">
+): DriftFinding[] {
+  const out: DriftFinding[] = []
+  if (
+    snapshot.budget.daily_minor !== governed.daily_minor ||
+    snapshot.budget.currency !== governed.currency
+  ) {
+    out.push({
+      code: "budget_mismatch",
+      severity: "critical",
+      suggested_state: "paused",
+      exception_kind: "budget_overrun",
+    })
+  }
+  if (
+    spend &&
+    (spend.currency !== governed.currency ||
+      spend.days.some(
+        (d) =>
+          d.currency !== governed.currency ||
+          d.amount_minor > governed.daily_minor
+      ))
+  ) {
+    out.push({
+      code: "spend_over_budget",
+      severity: "critical",
+      suggested_state: "paused",
+      exception_kind: "budget_overrun",
+    })
+  }
+  return out
 }
