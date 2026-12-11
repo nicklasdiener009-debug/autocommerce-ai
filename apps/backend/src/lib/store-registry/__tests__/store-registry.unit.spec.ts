@@ -187,7 +187,7 @@ describe("provisioning plan", () => {
     // the profile exists but has no registry entry yet: adoption
     const adopt = planProvisioning(spec, markets, { ...snap, entry: null })
     expect(adopt).toMatchObject({ valid: true, already_provisioned: false })
-    expect(adopt.steps.at(-1)).toMatchObject({ resource: "registry_entry", action: "create" })
+    expect(adopt.steps[adopt.steps.length - 1]).toMatchObject({ resource: "registry_entry", action: "create" })
   })
 
   it("reports every problem it finds", () => {
