@@ -22,7 +22,8 @@ import { countRecords, type ImportReport } from "./report"
 import {
   ImportSetupError,
   ImportTargetStoreChannelError,
-  loadState, resolveTargets,
+  loadState,
+  resolveTargets,
 } from "./state"
 import { parseImageHosts, validateFeed } from "./validate"
 import type { ImportProfile } from "./schema"

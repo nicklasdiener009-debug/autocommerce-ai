@@ -591,16 +591,14 @@ medusaIntegrationTestRunner({
         } = await createSalesChannelsWorkflow(container).run({
           input: { salesChannelsData: [{ name: "AG-007-14 store channel" }] },
         })
-        await container
-          .resolve<any>(STORE_LAUNCH_MODULE)
-          .insertStoreProfile({
-            sales_channel_id: storeChannel.id,
-            publishable_key_id: "apk_ag00714",
-            price_list_id: "plist_ag00714",
-            market: "nl",
-            locales: ["nl"],
-            storefront_url: "https://store.example.test",
-          })
+        await container.resolve<any>(STORE_LAUNCH_MODULE).insertStoreProfile({
+          sales_channel_id: storeChannel.id,
+          publishable_key_id: "apk_ag00714",
+          price_list_id: "plist_ag00714",
+          market: "nl",
+          locales: ["nl"],
+          storefront_url: "https://store.example.test",
+        })
         const env = {
           ...process.env,
           CATALOGUE_IMPORT_SALES_CHANNEL: "AG-007-14 store channel",
