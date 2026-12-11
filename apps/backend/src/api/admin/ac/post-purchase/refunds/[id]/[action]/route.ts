@@ -22,7 +22,8 @@ import {
  *   `approval_required` / `governance_denied`, 409 for state refusals).
  * - reconcile: look the attempt up at Stripe; never re-sends.
  * - cancel: requested, awaiting_approval or failed -> cancelled.
- * - retry: failed -> approved (new attempt, new keys).
+ * - retry: resubmit a failed refund through governance (new attempt, new
+ *   keys); it stays failed when governance does not allow.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
@@ -60,7 +61,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         })
         return
       case "retry":
-        res.json({ refund: await retryRefund(req.scope, base) })
+        res.json(
+          await retryRefund(req.scope, {
+            ...base,
+            approval_id: body.approval_id,
+          })
+        )
         return
     }
   } catch (e) {

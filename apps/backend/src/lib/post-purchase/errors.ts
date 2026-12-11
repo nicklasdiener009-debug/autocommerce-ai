@@ -14,4 +14,3 @@ export class PostPurchaseError extends Error {
     this.name = "PostPurchaseError"
   }
 }
-

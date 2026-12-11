@@ -89,6 +89,7 @@ export type RefundRow = {
   sent_at: Date | null
   succeeded_at: Date | null
   ledger_entry_id: string | null
+  governance_confirmed_at: Date | null
   created_at: Date
 }
 
@@ -152,6 +153,8 @@ export type OutcomeRecord = {
   classified: Classified
   /** False when the answer was for an older attempt or the request had already moved on. */
   applied: boolean
+  /** A not-applied answer that carries a live refund object: possible double payout. */
+  late_refund: boolean
 }
 
 // ----- validation ------------------------------------------------------------------
@@ -300,6 +303,7 @@ const toRefund = (r: Record<string, any>): RefundRow => ({
   sent_at: date(r.sent_at),
   succeeded_at: date(r.succeeded_at),
   ledger_entry_id: r.ledger_entry_id ?? null,
+  governance_confirmed_at: date(r.governance_confirmed_at),
   created_at: new Date(r.created_at),
 })
 
@@ -628,6 +632,8 @@ class PostPurchaseModuleService extends MedusaService({
       governance_key: string
       authorization: Authorization
       actor: Actor
+      /** Fresh payment facts; required to resubmit a failed refund (admin only). */
+      retry_payment?: PaymentFacts | null
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RefundRow> {
@@ -643,6 +649,8 @@ class PostPurchaseModuleService extends MedusaService({
       governance_key: string
       authorization: Authorization
       actor: Actor
+      /** Fresh payment facts; required to resubmit a failed refund (admin only). */
+      retry_payment?: PaymentFacts | null
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RefundRow> {
@@ -654,11 +662,22 @@ class PostPurchaseModuleService extends MedusaService({
         "a refund is submitted only with an allow decision"
       )
     const sql = sharedContext.transactionManager as unknown as Sql
-    let r = await this.lockRefund(sql, input.refund_request_id, input.store_id)
+    const peek = await this.getRefundRow(
+      sql,
+      input.refund_request_id,
+      input.store_id
+    )
+    // A failed refund frees its share of the captured money, so resubmitting
+    // it re-checks the amount under the order lock (taken before the row
+    // lock, the same order as createRefundRequest).
+    if (peek.status === "failed") await this.lockOrder(sql, peek.order_id)
+    let r = await this.lockRefund(sql, peek.id, input.store_id)
     if (
       !Number.isSafeInteger(input.attempt) ||
       input.attempt !== r.attempt + 1 ||
-      (r.status !== "awaiting_approval" && r.status !== "approved")
+      (r.status !== "awaiting_approval" &&
+        r.status !== "approved" &&
+        r.status !== "failed")
     )
       throw new PostPurchaseError(
         "submission_in_progress",
@@ -671,11 +690,43 @@ class PostPurchaseModuleService extends MedusaService({
         409,
         "the payment has no provider reference to refund"
       )
-    if (r.status === "awaiting_approval")
-      r = await this.moveRefund(sql, r, "approved", actor, "governance_allow")
+    if (r.status === "failed") {
+      // failed -> approved is admin only (frozen machine); checked again here.
+      requireAdmin(actor)
+      if (!input.retry_payment)
+        throw invalidState("a failed refund is resubmitted with payment facts")
+      const payment = check(paymentSchema, input.retry_payment)
+      if (
+        payment.payment_id !== r.payment_id ||
+        payment.currency !== r.currency
+      )
+        throw invalidState("the payment facts do not belong to this refund")
+      if (r.governance_key && !r.governance_confirmed_at)
+        throw new PostPurchaseError(
+          "governance_unconfirmed",
+          409,
+          "the previous attempt is not confirmed to governance; reconcile first"
+        )
+      checkRefundAmount(
+        r.amount_minor,
+        refundCapacity({
+          captured_minor: payment.captured_minor,
+          provider_refunded_minor: payment.provider_refunded_minor,
+          committed_minor: await this.committedMinor(sql, r.order_id, r.id),
+        })
+      )
+    }
+    if (r.status === "awaiting_approval" || r.status === "failed")
+      r = await this.moveRefund(
+        sql,
+        r,
+        "approved",
+        actor,
+        r.status === "failed" ? "admin_retry" : "governance_allow"
+      )
     r = await this.moveRefund(sql, r, "submitted", actor, "provider_submit")
     const rows = await sql.execute(
-      `update "refund_request" set "attempt" = ?, "attempt_state" = 'sent', "outcome_code" = null, "provider_refund_id" = null, "provider_status" = null, "governance_key" = ?, "policy_version" = ?, "approval_id" = ?, "sent_at" = now(), "updated_at" = now() where "id" = ? returning *`,
+      `update "refund_request" set "attempt" = ?, "attempt_state" = 'sent', "outcome_code" = null, "provider_refund_id" = null, "provider_status" = null, "governance_confirmed_at" = null, "governance_key" = ?, "policy_version" = ?, "approval_id" = ?, "sent_at" = now(), "updated_at" = now() where "id" = ? returning *`,
       [
         input.attempt,
         input.governance_key,
@@ -703,7 +754,8 @@ class PostPurchaseModuleService extends MedusaService({
         | {
             source: "lookup"
             lookup: ProviderLookup
-            now: Date
+            /** Defaults to the database clock, the same clock as sent_at. */
+            now?: Date
             settle_ms: number
           }
       actor: Actor
@@ -724,7 +776,8 @@ class PostPurchaseModuleService extends MedusaService({
         | {
             source: "lookup"
             lookup: ProviderLookup
-            now: Date
+            /** Defaults to the database clock, the same clock as sent_at. */
+            now?: Date
             settle_ms: number
           }
       actor: Actor
@@ -744,7 +797,7 @@ class PostPurchaseModuleService extends MedusaService({
         expected,
         input.answer.lookup,
         r.sent_at,
-        input.answer.now,
+        input.answer.now ?? (await this.dbNow(sql)),
         input.answer.settle_ms
       )
       if ("too_early" in c)
@@ -755,8 +808,6 @@ class PostPurchaseModuleService extends MedusaService({
         )
       classified = c
     }
-    if (r.status !== "submitted" || input.attempt !== r.attempt)
-      return { refund: r, classified, applied: false }
     const refund =
       input.answer.source === "create"
         ? input.answer.outcome.kind === "refund"
@@ -765,6 +816,16 @@ class PostPurchaseModuleService extends MedusaService({
         : input.answer.lookup.kind === "found"
           ? input.answer.lookup.refund
           : null
+    if (r.status !== "submitted" || input.attempt !== r.attempt) {
+      // A refund object that arrives for an attempt we no longer wait for may
+      // mean money moved twice: the workflow escalates it.
+      const late_refund =
+        !!refund &&
+        refund.status !== "failed" &&
+        refund.status !== "canceled" &&
+        (input.attempt !== r.attempt || refund.id !== r.provider_refund_id)
+      return { refund: r, classified, applied: false, late_refund }
+    }
     if (classified.next !== "submitted") {
       r = await this.moveRefund(
         sql,
@@ -786,7 +847,12 @@ class PostPurchaseModuleService extends MedusaService({
         r.id,
       ]
     )
-    return { refund: toRefund(rows[0]), classified, applied: true }
+    return {
+      refund: toRefund(rows[0]),
+      classified,
+      applied: true,
+      late_refund: false,
+    }
   }
 
   /** Stores the ledger entry written for a succeeded refund (once). */
@@ -864,59 +930,26 @@ class PostPurchaseModuleService extends MedusaService({
     return this.moveRefund(sql, r, "cancelled", actor, reason)
   }
 
-  /**
-   * failed -> approved (admin only): a new submission with a new attempt
-   * number and so new provider and governance keys. Re-checks the amount
-   * under the order lock, because a failed request no longer holds its
-   * share of the captured money.
-   */
+  /** Records that governance has the final outcome of the current attempt. */
   @InjectManager()
-  async retryFailedRefund(
-    input: {
-      refund_request_id: string
-      store_id: string
-      payment: PaymentFacts
-      actor: Actor
-    },
+  async markGovernanceConfirmed(
+    input: { refund_request_id: string; store_id: string; attempt: number },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RefundRow> {
-    return this.retryFailedRefund_(input, sharedContext)
-  }
-
-  @InjectTransactionManager()
-  protected async retryFailedRefund_(
-    input: {
-      refund_request_id: string
-      store_id: string
-      payment: PaymentFacts
-      actor: Actor
-    },
-    @MedusaContext() sharedContext: Context = {}
-  ): Promise<RefundRow> {
-    const actor = check(actorSchema, input.actor)
-    requireAdmin(actor)
-    const payment = check(paymentSchema, input.payment)
-    const sql = sharedContext.transactionManager as unknown as Sql
-    const peek = await this.getRefundRow(
-      sql,
-      input.refund_request_id,
-      input.store_id
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `update "refund_request" set "governance_confirmed_at" = coalesce("governance_confirmed_at", now()), "updated_at" = now() where "id" = ? and "store_id" = ? and "attempt" = ? and "status" in ('succeeded', 'failed') and "deleted_at" is null returning *`,
+      [
+        requireId(input.refund_request_id, "refund_request_id"),
+        requireId(input.store_id, "store_id"),
+        input.attempt,
+      ]
     )
-    await this.lockOrder(sql, peek.order_id)
-    const r = await this.lockRefund(sql, peek.id, input.store_id)
-    if (r.status !== "failed")
-      throw invalidState("only a failed refund is retried")
-    if (payment.payment_id !== r.payment_id || payment.currency !== r.currency)
-      throw invalidState("the payment facts do not belong to this refund")
-    checkRefundAmount(
-      r.amount_minor,
-      refundCapacity({
-        captured_minor: payment.captured_minor,
-        provider_refunded_minor: payment.provider_refunded_minor,
-        committed_minor: await this.committedMinor(sql, r.order_id, r.id),
-      })
-    )
-    return this.moveRefund(sql, r, "approved", actor, "admin_retry")
+    if (!rows[0])
+      throw invalidState(
+        "only a final outcome of the current attempt is confirmed"
+      )
+    return toRefund(rows[0])
   }
 
   /** True while any refund of the order may still pay out (brief item 5). */
@@ -1390,6 +1423,11 @@ class PostPurchaseModuleService extends MedusaService({
   }
 
   // ===== helpers =====================================================================
+
+  private async dbNow(sql: Sql): Promise<Date> {
+    const rows = await sql.execute(`select clock_timestamp() as "now"`)
+    return new Date(rows[0].now)
+  }
 
   /** Serialises every refund amount check of one order (transaction-scoped). */
   private async lockOrder(sql: Sql, order_id: string) {

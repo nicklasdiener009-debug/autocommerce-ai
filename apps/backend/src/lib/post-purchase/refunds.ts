@@ -216,6 +216,13 @@ export function classifyProviderOutcome(
 export const DEFAULT_RECONCILE_SETTLE_MS = 15 * 60 * 1000
 
 /**
+ * Shortest allowed wait (outside tests): well above the refund call's worst
+ * case (20 s timeout x 3 tries with the Stripe client's retries and backoff,
+ * about 70 s; see stripe-checkout/refund.ts REFUND_TIMEOUT_MS).
+ */
+export const MIN_RECONCILE_SETTLE_MS = 10 * 60 * 1000
+
+/**
  * Maps a lookup to the refund state. A refund the provider does not show is
  * only `failed` (not found) once the settle window after the send has passed,
  * so a request still in flight is never retried under a new key.
@@ -247,9 +254,10 @@ export function settleMsFromEnv(
 ): number {
   const raw = env.REFUND_RECONCILE_SETTLE_MS
   const n = raw === undefined || raw === "" ? NaN : Number(raw)
-  // Below one minute only in tests: a shorter window could call a refund
-  // that is still in flight "not found" and allow a second submission.
-  const min = env.NODE_ENV === "test" ? 0 : 60_000
+  // Never below MIN_RECONCILE_SETTLE_MS outside tests: a shorter window
+  // could call a refund that is still in flight (Stripe client retries)
+  // "not found" and allow a second submission.
+  const min = env.NODE_ENV === "test" ? 0 : MIN_RECONCILE_SETTLE_MS
   return Number.isSafeInteger(n) && n >= min && n <= 7 * 86_400_000
     ? n
     : DEFAULT_RECONCILE_SETTLE_MS

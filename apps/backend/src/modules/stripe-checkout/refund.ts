@@ -73,6 +73,13 @@ const refundSchema = z.object({
   metadata: z.record(z.string(), z.string()).nullable().optional(),
 })
 
+/**
+ * Per-try timeout of the refund call. With the client's 2 network retries
+ * the call ends in about 70 s at worst, far inside the reconcile settle
+ * window (lib/post-purchase/refunds.ts MIN_RECONCILE_SETTLE_MS).
+ */
+export const REFUND_TIMEOUT_MS = 20_000
+
 const PI = /^pi_[A-Za-z0-9_]{1,250}$/
 const KEY = /^ac-refund:[A-Za-z0-9_-]{1,128}:a[1-9][0-9]{0,3}$/
 
@@ -154,7 +161,10 @@ export function createStripeRefundExecutor(
               ac_refund_key: req.idempotency_key,
             },
           },
-          { idempotencyKey: req.idempotency_key }
+          {
+            idempotencyKey: req.idempotency_key,
+            timeout: REFUND_TIMEOUT_MS,
+          }
         )
       } catch (e) {
         const type = (e as { type?: unknown } | null)?.type

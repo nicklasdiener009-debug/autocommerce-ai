@@ -225,8 +225,8 @@ export const VELOCITY_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**
  * Default risk facts from Medusa. The buyer's e-mail is used only inside
- * this function to count their recent orders; it is never returned, stored
- * or logged. Failed payment attempts = payment sessions in status `error`
+ * this function to count their recent orders in the same store; it is never
+ * returned, stored or logged. Failed payment attempts = payment sessions in status `error`
  * (replaced Stripe sessions are `canceled` and do not count).
  */
 export function medusaRiskFacts(container: Resolver): RiskFactsSource {
@@ -257,7 +257,11 @@ export function medusaRiskFacts(container: Resolver): RiskFactsSource {
         const recent = await query.graph({
           entity: "order",
           fields: ["id", "created_at"],
-          filters: { email: o.email, created_at: { $gte: since } },
+          filters: {
+            email: o.email,
+            sales_channel_id: o.sales_channel_id,
+            created_at: { $gte: since },
+          },
         })
         orders_in_window = recent.data.filter(
           (r: any) => new Date(r.created_at).getTime() <= created

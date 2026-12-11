@@ -44,6 +44,8 @@ const RefundRequest = model
     sent_at: model.dateTime().nullable(),
     succeeded_at: model.dateTime().nullable(),
     ledger_entry_id: model.text().nullable(),
+    /** Set once governance received the final outcome of the current attempt. */
+    governance_confirmed_at: model.dateTime().nullable(),
   })
   .indexes([
     {

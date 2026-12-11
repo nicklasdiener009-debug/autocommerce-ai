@@ -582,7 +582,7 @@ medusaIntegrationTestRunner({
         ).toHaveLength(1)
       })
 
-      it("a refused refund fails, opens an exception, and an admin retry uses new keys", async () => {
+      it("a refused refund fails, opens an exception; a denied retry stays failed; an admin retry uses new keys", async () => {
         const { order_id } = await paidOrder(STORE_A, 50)
         const id = (await post("/refunds", refundBody(order_id, 900))).data
           .refund.id
@@ -590,19 +590,42 @@ medusaIntegrationTestRunner({
           kind: "rejected",
           code: "stripe_charge_disputed",
         })
+        // The failed confirm is lost first, and repeated by reconcile.
+        const realConfirm = governance.confirm.bind(governance)
+        governance.confirm = async () => {
+          throw new Error("governance down")
+        }
         const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
         expect(ex.data).toMatchObject({
           outcome: "failed",
-          refund: { status: "failed", outcome_code: "stripe_charge_disputed" },
+          refund: {
+            status: "failed",
+            outcome_code: "stripe_charge_disputed",
+            governance_confirmed_at: null,
+          },
         })
+        expect(exceptions.opened.map((e) => e.kind)).toEqual(["refund_failed"])
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).data
+            .code
+        ).toBe("invalid_state")
+        governance.confirm = realConfirm
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data.refund.governance_confirmed_at).not.toBeNull()
         expect(governance.confirms).toEqual([
           { key: `refund:${id}:attempt:1`, status: "failed" },
         ])
-        expect(exceptions.opened.map((e) => e.kind)).toEqual(["refund_failed"])
+        // A denied retry leaves the request failed, not stuck in approved.
+        governance.decision = "deny"
         expect(
-          (await post(`/refunds/${id}/retry`, { store_id: STORE_A })).data
-            .refund.status
-        ).toBe("approved")
+          (await post(`/refunds/${id}/retry`, { store_id: STORE_A })).data.code
+        ).toBe("governance_denied")
+        expect(
+          (await get(`/refunds/${id}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("failed")
+        governance.decision = "allow"
         executor.next = (r) => ({
           kind: "refund",
           refund: {
@@ -612,7 +635,7 @@ medusaIntegrationTestRunner({
             currency: "eur",
           },
         })
-        const ex2 = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        const ex2 = await post(`/refunds/${id}/retry`, { store_id: STORE_A })
         expect(ex2.data).toMatchObject({
           attempt: 2,
           outcome: "pending",
@@ -625,7 +648,11 @@ medusaIntegrationTestRunner({
         expect(governance.calls.map((c) => c.idempotency_key)).toEqual([
           `refund:${id}:attempt:1`,
           `refund:${id}:attempt:2`,
+          `refund:${id}:attempt:2`,
         ])
+        expect(
+          (await post(`/refunds/${id}/retry`, { store_id: STORE_A })).data.code
+        ).toBe("invalid_state")
       })
 
       it("10 parallel refund requests over HTTP never exceed the captured amount", async () => {
@@ -763,7 +790,9 @@ medusaIntegrationTestRunner({
           kind: "reconciliation_discrepancy",
           severity: "critical",
         })
-        expect(governance.confirms).toHaveLength(0)
+        expect(governance.confirms).toEqual([
+          { key: `refund:${id}:attempt:1`, status: "uncertain" },
+        ])
       })
 
       it("a ledger failure leaves the refund unbooked until reconcile books it once", async () => {

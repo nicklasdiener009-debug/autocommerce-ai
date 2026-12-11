@@ -210,9 +210,18 @@ export async function createRefund(
  * requested -> awaiting_approval, then `authorize(refund.execute)` with the
  * request's order, amount, currency and reason bound; only on allow the
  * attempt is committed as `submitted`/sent, then Stripe TEST is called with
- * the attempt's idempotency key, and the answer is recorded. Governance is
- * confirmed only on a final answer (succeeded with the amount, or failed);
- * a pending or unknown answer keeps the reservation until reconciliation.
+ * the attempt's idempotency key, and the answer is recorded.
+ *
+ * Governance is confirmed on a final answer (succeeded with the amount, or
+ * failed) and that is recorded on the request, so reconcile can repeat a
+ * lost confirm. A pending or unknown answer keeps the reservation
+ * `reserved` (it counts as spent) until reconciliation finds the final
+ * state; confirming `uncertain` would need an admin to release it even
+ * after Stripe answers, so only a mismatch is confirmed `uncertain`.
+ *
+ * A `failed` request is resubmitted with `retry: true` (admin user): the
+ * request stays `failed` until governance allows the new attempt, so a
+ * denied retry never leaves it stuck in `approved`.
  */
 export async function executeRefund(
   container: Resolver,
@@ -220,22 +229,51 @@ export async function executeRefund(
     refund_request_id: string
     store_id: string
     approval_id?: string
+    retry?: boolean
     actor: Actor
   }
 ) {
   const service = postPurchase(container)
-  let refund = await service.getRefund(input.refund_request_id, input.store_id)
-  if (refund.status === "requested") {
-    refund = {
-      ...(await service.submitRefundForApproval({
-        refund_request_id: refund.id,
-        store_id: input.store_id,
-        actor: input.actor,
-      })),
-      transitions: [],
-    }
+  let refund: RefundRow = await service.getRefund(
+    input.refund_request_id,
+    input.store_id
+  )
+  let retry_payment: PaymentFacts | null = null
+  if (refund.status === "failed") {
+    if (!input.retry)
+      throw new PostPurchaseError(
+        "invalid_state",
+        409,
+        "a failed refund is resubmitted with retry"
+      )
+    if (input.actor.type !== "admin")
+      throw new PostPurchaseError(
+        "admin_required",
+        403,
+        "only an admin user may retry a refund"
+      )
+    refund = await confirmFinal(container, refund)
+    const facts = await orderFacts(container, refund.order_id, input.store_id)
+    retry_payment = singlePayment(facts, refund.payment_id)
+  } else if (input.retry) {
+    throw new PostPurchaseError(
+      "invalid_state",
+      409,
+      "only a failed refund is retried"
+    )
   }
-  if (refund.status !== "awaiting_approval" && refund.status !== "approved")
+  if (refund.status === "requested") {
+    refund = await service.submitRefundForApproval({
+      refund_request_id: refund.id,
+      store_id: input.store_id,
+      actor: input.actor,
+    })
+  }
+  if (
+    refund.status !== "awaiting_approval" &&
+    refund.status !== "approved" &&
+    refund.status !== "failed"
+  )
     throw new PostPurchaseError(
       "invalid_state",
       409,
@@ -258,7 +296,9 @@ export async function executeRefund(
       store_id: input.store_id,
       market: null,
       resource: { type: "refund_request", id: refund.id },
-      // Stripe TEST moves no real money (D-020): simulation budgets only.
+      // Stripe TEST moves no real money (D-020): simulation budgets only,
+      // and never allowed in production. A live refund path needs "live"
+      // and an owner decision (contract text proposed in the report).
       effect_mode: "simulation",
       amount_minor: refund.amount_minor,
       currency: refund.currency,
@@ -319,6 +359,7 @@ export async function executeRefund(
     governance_key,
     authorization,
     actor: input.actor,
+    retry_payment,
   })
   let outcome: ProviderOutcome
   try {
@@ -347,9 +388,9 @@ export async function executeRefund(
     answer: { source: "create", outcome },
     actor: input.actor,
   })
-  await afterOutcome(container, rec, governance_key)
+  const refundOut = await afterOutcome(container, rec, attempt)
   return {
-    refund: rec.refund,
+    refund: refundOut,
     attempt,
     outcome: rec.classified.attempt_state,
   }
@@ -358,31 +399,28 @@ export async function executeRefund(
 /**
  * Resolves a `submitted` refund by asking Stripe for the attempt's refund
  * (lookup by the attempt's idempotency key in the refund metadata). Never
- * re-sends. Also books a succeeded refund whose ledger entry is missing.
+ * re-sends. For a final refund it repeats what may have been lost: the
+ * governance confirm and, when succeeded, the ledger entry.
  */
 export async function reconcileRefund(
   container: Resolver,
-  input: {
-    refund_request_id: string
-    store_id: string
-    actor: Actor
-    now?: Date
-  }
+  input: { refund_request_id: string; store_id: string; actor: Actor }
 ) {
   const service = postPurchase(container)
   const refund = await service.getRefund(
     input.refund_request_id,
     input.store_id
   )
-  if (refund.status === "succeeded") {
-    const booked = await book(container, refund)
-    return { refund: booked, outcome: "succeeded" as const }
+  if (refund.status === "succeeded" || refund.status === "failed") {
+    let r = await confirmFinal(container, refund)
+    if (r.status === "succeeded") r = await book(container, r)
+    return { refund: r, outcome: refund.status }
   }
   if (refund.status !== "submitted" || !refund.provider_payment_ref)
     throw new PostPurchaseError(
       "invalid_state",
       409,
-      "only a submitted refund is reconciled"
+      "only a submitted, succeeded or failed refund is reconciled"
     )
   const lookup = await resolveRefundExecutor(container)
     .lookup({
@@ -394,51 +432,71 @@ export async function reconcileRefund(
     refund_request_id: refund.id,
     store_id: input.store_id,
     attempt: refund.attempt,
-    answer: {
-      source: "lookup",
-      lookup,
-      now: input.now ?? new Date(),
-      settle_ms: settleMsFromEnv(),
-    },
+    answer: { source: "lookup", lookup, settle_ms: settleMsFromEnv() },
     actor: input.actor,
   })
-  await afterOutcome(
-    container,
-    rec,
-    refund.governance_key ?? refundGovernanceKey(refund.id, refund.attempt)
-  )
-  return { refund: rec.refund, outcome: rec.classified.attempt_state }
+  const r = await afterOutcome(container, rec, refund.attempt)
+  return { refund: r, outcome: rec.classified.attempt_state }
+}
+
+/**
+ * Confirms the final outcome of the current attempt to governance once
+ * (confirm is idempotent on the key) and records that it did. A failed
+ * confirm is logged and left for the next reconcile.
+ */
+async function confirmFinal(
+  container: Resolver,
+  r: RefundRow
+): Promise<RefundRow> {
+  if (r.governance_confirmed_at || !r.governance_key) return r
+  if (r.status !== "succeeded" && r.status !== "failed") return r
+  try {
+    await resolveGovernance(container).confirm(
+      { idempotency_key: r.governance_key },
+      r.status === "succeeded"
+        ? { status: "succeeded", amount_minor: r.amount_minor }
+        : { status: "failed" }
+    )
+    return await postPurchase(container).markGovernanceConfirmed({
+      refund_request_id: r.id,
+      store_id: r.store_id,
+      attempt: r.attempt,
+    })
+  } catch {
+    warn(container, "governance.confirm_failed", { refund_request_id: r.id })
+    return r
+  }
 }
 
 /** Confirms governance, books the ledger entry and opens exceptions for one recorded answer. */
 async function afterOutcome(
   container: Resolver,
   rec: OutcomeRecord,
-  governance_key: string
-) {
-  if (!rec.applied) return
-  const r = rec.refund
-  const governance = resolveGovernance(container)
-  const ref = { idempotency_key: governance_key }
+  attempt: number
+): Promise<RefundRow> {
+  let r = rec.refund
+  if (!rec.applied) {
+    if (rec.late_refund)
+      await openException(container, {
+        kind: "reconciliation_discrepancy",
+        severity: "critical",
+        store_id: r.store_id,
+        order_id: r.order_id,
+        subject_type: "refund_request",
+        subject_id: r.id,
+        dedupe_key: `refund_late_answer:${r.id}:a${attempt}`,
+        reason_code: "late_provider_refund",
+        evidence: { attempt, current_attempt: r.attempt },
+        recommended_action: "check_refund_in_stripe_dashboard",
+      })
+    return r
+  }
   if (rec.classified.next === "succeeded") {
-    await governance
-      .confirm(ref, { status: "succeeded", amount_minor: r.amount_minor })
-      .catch(() =>
-        warn(container, "governance.confirm_failed", {
-          refund_request_id: r.id,
-        })
-      )
-    await book(container, r)
-    return
+    r = await confirmFinal(container, r)
+    return book(container, r)
   }
   if (rec.classified.next === "failed") {
-    await governance
-      .confirm(ref, { status: "failed" })
-      .catch(() =>
-        warn(container, "governance.confirm_failed", {
-          refund_request_id: r.id,
-        })
-      )
+    r = await confirmFinal(container, r)
     await openException(container, {
       kind: "refund_failed",
       severity: "high",
@@ -451,7 +509,7 @@ async function afterOutcome(
       evidence: { attempt: r.attempt, outcome_code: rec.classified.code },
       recommended_action: "retry_or_cancel_refund",
     })
-    return
+    return r
   }
   if (rec.classified.attempt_state === "uncertain") {
     await openException(container, {
@@ -467,6 +525,15 @@ async function afterOutcome(
       recommended_action: "reconcile_refund",
     })
   } else if (rec.classified.attempt_state === "mismatch") {
+    // Money moved, but not as approved: counts as spent until an admin resolves it.
+    if (r.governance_key)
+      await resolveGovernance(container)
+        .confirm({ idempotency_key: r.governance_key }, { status: "uncertain" })
+        .catch(() =>
+          warn(container, "governance.confirm_failed", {
+            refund_request_id: r.id,
+          })
+        )
     await openException(container, {
       kind: "reconciliation_discrepancy",
       severity: "critical",
@@ -483,6 +550,7 @@ async function afterOutcome(
       recommended_action: "check_refund_in_stripe_dashboard",
     })
   }
+  return r
 }
 
 type Ledger = {
@@ -535,23 +603,17 @@ export async function cancelRefund(
   return postPurchase(container).cancelRefund(input)
 }
 
-/** failed -> approved by an admin user, with fresh payment facts for the amount check. */
+/** Resubmits a failed refund (admin user): a new attempt with new keys, through governance. */
 export async function retryRefund(
   container: Resolver,
-  input: { refund_request_id: string; store_id: string; actor: Actor }
+  input: {
+    refund_request_id: string
+    store_id: string
+    approval_id?: string
+    actor: Actor
+  }
 ) {
-  const service = postPurchase(container)
-  const refund = await service.getRefund(
-    input.refund_request_id,
-    input.store_id
-  )
-  const facts = await orderFacts(container, refund.order_id, input.store_id)
-  return service.retryFailedRefund({
-    refund_request_id: refund.id,
-    store_id: input.store_id,
-    payment: singlePayment(facts, refund.payment_id),
-    actor: input.actor,
-  })
+  return executeRefund(container, { ...input, retry: true })
 }
 
 // ----- returns --------------------------------------------------------------------
