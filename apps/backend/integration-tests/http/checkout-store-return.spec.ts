@@ -86,7 +86,7 @@ medusaIntegrationTestRunner({
         filters: { sku: SKU },
       })
       await linkProductsToSalesChannelWorkflow(container).run({
-        input: { id: channel, add: [data[0].product_id] },
+        input: { id: channel, add: [data[0].product_id!] },
       })
       return { channel, key: keys[0].token, keyId: keys[0].id }
     }
