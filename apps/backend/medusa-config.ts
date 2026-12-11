@@ -179,5 +179,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md section 6)
       resolve: "./src/modules/governance",
     },
+    {
+      // Support cases, messages, case history, versioned knowledge
+      // (docs/architecture/commerce-operations.md sections 5.1-5.3)
+      resolve: "./src/modules/support",
+    },
   ],
 })

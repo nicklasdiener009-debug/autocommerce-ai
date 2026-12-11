@@ -1,0 +1,475 @@
+import type {
+  Classification,
+  SupportCategory,
+  SupportLanguage,
+  SupportPriority,
+  SupportSignal,
+} from "./types"
+
+/**
+ * Deterministic classifier (commerce-operations.md 5.4, frozen v1). Keyword
+ * and pattern rules per language over normalised text; no AI, no network.
+ * Customer text is only matched, never executed or followed.
+ *
+ * Score = number of matching patterns per category; the highest score wins,
+ * ties go to the earlier entry of CATEGORY_PRIORITY. Confidence is `high`
+ * only when one category scores strictly more than every other.
+ */
+
+export const CLASSIFIER_VERSION = "support-classifier-v1"
+
+/** Longest text the classifier reads; the rest is ignored. */
+export const MAX_CLASSIFY_CHARS = 20_000
+
+/** Lower case, accents removed (ä → a, ß → ss), whitespace collapsed. */
+export function normalise(text: string): string {
+  return text
+    .slice(0, MAX_CLASSIFY_CHARS)
+    .toLowerCase()
+    .replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[’`´]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+type Rules = Partial<Record<SupportCategory, RegExp[]>>
+type SignalRules = Partial<Record<SupportSignal, RegExp[]>>
+
+const EN: Rules = {
+  order_status: [
+    /\bwhere is my (order|package|parcel)\b/,
+    /\border status\b/,
+    /\bstatus of my order\b/,
+    /\bhas my order (been )?(shipped|sent|dispatched)\b/,
+    /\btrack(ing)? my order\b/,
+    /\bany update on my order\b/,
+  ],
+  shipping: [
+    /\bshipping (cost|costs|price|fee|fees|options?|methods?)\b/,
+    /\bdo you (ship|deliver) to\b/,
+    /\bhow long does (shipping|delivery) take\b/,
+    /\bdelivery (costs?|options?|times?)\b/,
+  ],
+  delivery_delay: [
+    /\b(still )?(has|have|had)( not|n't) (arrived|been delivered|received it)\b/,
+    /\b(still )?not (yet )?(arrived|received|delivered)\b/,
+    /\b(late|delayed) (order|delivery|package|parcel)\b/,
+    /\b(order|package|parcel|delivery) is (late|delayed)\b/,
+    /\bwaiting (for|since) .{0,20}\b(weeks?|days?)\b/,
+  ],
+  product_info: [
+    /\b(what|which) (size|sizes|material|dimensions?|colou?rs?)\b/,
+    /\bis (it|this|the product|this product) (waterproof|compatible|suitable|safe for)\b/,
+    /\bmade of\b/,
+    /\bproduct (details|information|specifications?)\b/,
+    /\bhow (big|large|heavy|long is)\b/,
+  ],
+  availability: [
+    /\b(back )?in stock\b/,
+    /\bout of stock\b/,
+    /\bavailable again\b/,
+    /\bwhen (will|is) .{0,30}\bavailable\b/,
+    /\brestock/,
+  ],
+  cancellation: [/\bcancel\b/, /\bcancell?ation\b/, /\bcancel my order\b/],
+  return: [
+    /\breturn (it|this|the|my|an?)\b/,
+    /\bsend (it|this|them) back\b/,
+    /\breturns? (policy|label|form)\b/,
+    /\bwant to return\b/,
+  ],
+  refund: [/\brefund/, /\bmoney back\b/, /\breimburse/],
+  damaged: [
+    /\b(damaged|broken|cracked|defective|shattered)\b/,
+    /\bdoes(n't| not) work\b/,
+    /\bstopped working\b/,
+  ],
+  wrong_item: [
+    /\bwrong (item|product|size|colou?r|article)\b/,
+    /\bnot what i ordered\b/,
+    /\b(received|got|sent me) (the |a )?wrong\b/,
+    /\bdifferent (item|product) than (i )?ordered\b/,
+  ],
+  payment: [
+    /\bpayment (failed|declined|error|problem|issue)\b/,
+    /\bcharged twice\b/,
+    /\bdouble charged?\b/,
+    /\binvoice\b/,
+    /\bhow can i pay\b/,
+    /\bpayment methods?\b/,
+    /\bcard (was )?declined\b/,
+  ],
+  complaint: [
+    /\bcomplain(t)?\b/,
+    /\bunacceptable\b/,
+    /\b(terrible|awful|horrible|worst) (service|experience|shop|store)\b/,
+    /\bvery (disappointed|dissatisfied|unhappy)\b/,
+    /\bdisgrace/,
+  ],
+  privacy_request: [
+    /\b(delete|erase|remove) (all )?(of )?my (data|personal data|account|information|details)\b/,
+    /\bgdpr\b/,
+    /\bright to (be forgotten|erasure|access)\b/,
+    /\bwhat (personal )?data do you (have|store|hold)\b/,
+    /\bdata (access|deletion|subject) request\b/,
+  ],
+  fraud_concern: [
+    /\b(fraud|fraudulent|scam|phishing)\b/,
+    /\bdid(n't| not) (place|make|order) (this|that|an?|the|any)( order)?\b/,
+    /\bunauthori[sz]ed (order|payment|charge|transaction)\b/,
+    /\bstolen card\b/,
+    /\bsomeone (used|ordered with) my\b/,
+  ],
+}
+
+const NL: Rules = {
+  order_status: [
+    /\bwaar is mijn (bestelling|pakket|pakketje)\b/,
+    /\bstatus van mijn bestelling\b/,
+    /\bbestelstatus\b/,
+    /\bis mijn bestelling (al )?(verzonden|onderweg|verstuurd)\b/,
+    /\bmijn bestelling (volgen|traceren)\b/,
+  ],
+  shipping: [
+    /\bverzendkosten\b/,
+    /\bverzend(en|ing)? (jullie )?naar\b/,
+    /\bleveren jullie (ook )?(in|naar)\b/,
+    /\bhoe lang duurt (de )?(verzending|levering)\b/,
+    /\bverzendmethode/,
+    /\blevertijd/,
+  ],
+  delivery_delay: [
+    /\b(nog )?(steeds )?niet (aangekomen|ontvangen|geleverd|bezorgd)\b/,
+    /\b(te laat|vertraagd|vertraging)\b/,
+    /\bwacht (al )?.{0,15}\b(weken|dagen)\b/,
+  ],
+  product_info: [
+    /\bwelke (maat|maten|kleur|kleuren|afmeting)/,
+    /\bvan welk materiaal\b/,
+    /\bis (het|dit|dit product) (waterdicht|geschikt|veilig)\b/,
+    /\bgemaakt van\b/,
+    /\bproductinformatie\b/,
+    /\bhoe (groot|zwaar)\b/,
+  ],
+  availability: [
+    /\b(weer )?op voorraad\b/,
+    /\buitverkocht\b/,
+    /\bweer (beschikbaar|leverbaar)\b/,
+    /\bwanneer .{0,30}\b(beschikbaar|leverbaar)\b/,
+  ],
+  cancellation: [/\bannuleren\b/, /\bannulering\b/, /\bannuleer\b/],
+  return: [/\bretour/, /\bterugsturen\b/, /\bterug (sturen|zenden)\b/],
+  refund: [/\bterugbetal/, /\bgeld terug\b/, /\brestitutie\b/],
+  damaged: [
+    /\b(beschadigd|kapot|gebroken|defect)\b/,
+    /\b(is|zijn|kwam|ging|was) stuk\b/,
+    /\bwerkt niet\b/,
+    /\bdoet het niet\b/,
+  ],
+  wrong_item: [
+    /\bverkeerde? (artikel|product|maat|kleur|item)\b/,
+    /\bniet wat ik (heb )?besteld\b/,
+    /\bander (artikel|product) (dan|ontvangen)\b/,
+  ],
+  payment: [
+    /\bbetaling (is )?(mislukt|geweigerd|probleem)\b/,
+    /\btwee keer (afgeschreven|betaald)\b/,
+    /\bdubbel (afgeschreven|betaald)\b/,
+    /\bfactuur\b/,
+    /\bbetaalmethode/,
+    /\bhoe kan ik betalen\b/,
+  ],
+  complaint: [
+    /\bklacht\b/,
+    /\bonacceptabel\b/,
+    /\b(slechte|waardeloze) (service|ervaring|klantenservice)\b/,
+    /\b(erg|zeer|heel) (teleurgesteld|ontevreden)\b/,
+    /\bschandalig\b/,
+  ],
+  privacy_request: [
+    /\b(verwijder|wis) (al )?mijn (gegevens|data|account|persoonsgegevens)\b/,
+    /\b(op grond van|volgens|onder) de avg\b/,
+    /avg[- ]?(verzoek|recht)/,
+    /\bgdpr\b/,
+    /\brecht op (vergetelheid|inzage)\b/,
+    /\bwelke (persoons)?gegevens (hebben|bewaren) jullie\b/,
+    /\binzageverzoek\b/,
+  ],
+  fraud_concern: [
+    /\b(fraude|oplichting|phishing|frauduleus|oplichters?)\b/,
+    /\b(deze|die) bestelling (heb ik )?niet geplaatst\b/,
+    /\bniet door mij (geplaatst|besteld)\b/,
+    /\bonbevoegde? (betaling|afschrijving)\b/,
+  ],
+}
+
+const DE: Rules = {
+  order_status: [
+    /\bwo ist meine (bestellung|lieferung|sendung|paket)\b/,
+    /\bbestellstatus\b/,
+    /\bstatus meiner bestellung\b/,
+    /\bwurde meine bestellung (schon |bereits )?(versandt|verschickt)\b/,
+    /\bsendungsverfolgung\b/,
+  ],
+  shipping: [
+    /\bversandkosten\b/,
+    /\bliefern sie (auch )?nach\b/,
+    /\bversand nach\b/,
+    /\bwie lange dauert (der versand|die lieferung)\b/,
+    /\bversandart/,
+    /\blieferzeit/,
+  ],
+  delivery_delay: [
+    /\b(noch )?(immer )?nicht (angekommen|erhalten|geliefert|zugestellt)\b/,
+    /\b(verspatet|verspatung|verzogert|verzogerung)\b/,
+    /\bwarte (schon |bereits )?.{0,15}\b(wochen|tage|tagen)\b/,
+  ],
+  product_info: [
+    /\bwelche (grosse|grossen|farbe|farben|masse|abmessung)/,
+    /\baus welchem material\b/,
+    /\bist (es|das|das produkt|der artikel) (wasserdicht|geeignet|kompatibel|sicher)\b/,
+    /\bproduktinformation/,
+    /\bwie (gross|schwer)\b/,
+  ],
+  availability: [
+    /\b(wieder )?(auf|an) lager\b/,
+    /\bausverkauft\b/,
+    /\bwieder (verfugbar|lieferbar)\b/,
+    /\bwann .{0,30}\b(verfugbar|lieferbar)\b/,
+    /\bnicht vorratig\b/,
+  ],
+  cancellation: [/\bstornier/, /\babbestellen\b/],
+  return: [
+    /\bruck(sendung|senden)/,
+    /\bzuruck(senden|schicken|geben)/,
+    /\bretour/,
+  ],
+  refund: [/erstattung/, /\berstatten\b/, /\bgeld zuruck\b/, /\bruckzahlung\b/],
+  damaged: [
+    /\b(beschadigt|kaputt|zerbrochen|defekt|gebrochen)\b/,
+    /\bfunktioniert nicht\b/,
+  ],
+  wrong_item: [
+    /\bfalsche[nrs]? (artikel|produkt|grosse|farbe|ware)\b/,
+    /\bnicht (das|was) (ich )?bestellt\b/,
+    /\banderen artikel\b/,
+  ],
+  payment: [
+    /\bzahlung (ist )?(fehlgeschlagen|abgelehnt|problem)\b/,
+    /\bdoppelt (abgebucht|bezahlt|belastet)\b/,
+    /\bzweimal (abgebucht|bezahlt|belastet)\b/,
+    /\brechnung\b/,
+    /\bzahlungsart/,
+    /\bzahlungsmethode/,
+    /\bwie kann ich bezahlen\b/,
+  ],
+  complaint: [
+    /\bbeschwerde\b/,
+    /\binakzeptabel\b/,
+    /\bunverschamt\b/,
+    /\b(schlechter?|miserabler?) (service|kundenservice)\b/,
+    /\b(sehr|total|ausserst) (enttauscht|unzufrieden)\b/,
+    /\bfrechheit\b/,
+  ],
+  privacy_request: [
+    /\bloschen sie (bitte )?(alle )?meine (daten|konto|account|personenbezogenen daten)\b/,
+    /\bmeine (daten|personenbezogenen daten) (bitte )?loschen\b/,
+    /\bloschung meiner daten\b/,
+    /\bdsgvo\b/,
+    /\bdatenauskunft\b/,
+    /\brecht auf (vergessenwerden|loschung|auskunft)\b/,
+    /\bwelche daten (speichern|haben) sie\b/,
+  ],
+  fraud_concern: [
+    /\b(betrug|betruger|phishing|betrugerisch)\b/,
+    /\bdiese bestellung (habe ich )?nicht (aufgegeben|getatigt)\b/,
+    /\bnicht von mir (bestellt|aufgegeben)\b/,
+    /\bunbefugte? (zahlung|abbuchung)\b/,
+  ],
+}
+
+const RULES: Record<SupportLanguage, Rules> = { en: EN, nl: NL, de: DE }
+
+/** Signals that do not decide the category but drive escalation (5.4). */
+const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
+  en: {
+    safety: [
+      /\b(fire|caught fire|burn(ed|t|s)?|smok(e|ing)|explod\w*|injur\w*|hurt|chok\w*|electric shock|overheat\w*|poison\w*|allergic reaction|toxic)\b/,
+    ],
+    legal_threat: [
+      /\b(lawyer|attorney|legal action|sue|suing|court|consumer (authority|protection)|police)\b/,
+    ],
+    chargeback: [
+      /\b(chargeback|charge back|dispute (the|this) (charge|payment)|contact my bank|reverse the (charge|payment))\b/,
+    ],
+    urgent_wording: [
+      /\b(urgent|urgently|asap|immediately|right now|as soon as possible)\b/,
+    ],
+  },
+  nl: {
+    safety: [
+      /\b(vlam gevat|in brand|brand (ontstaan|veroorzaakt|gevaar)|verbrand\w*|rookontwikkeling|rook (komt|kwam)|ontplof\w*|gewond|letsel|verstik\w*|stroomschok|oververhit\w*|giftig|allergische reactie)\b/,
+    ],
+    legal_threat: [
+      /\b(advocaat|rechter|rechtszaak|juridische stappen|consumentenautoriteit|acm|politie)\b/,
+    ],
+    chargeback: [
+      /\b(chargeback|terugboeking|terugboeken|betaling terugdraaien|mijn bank (inschakelen|bellen))\b/,
+    ],
+    urgent_wording: [/\b(dringend|spoed|zo snel mogelijk|onmiddellijk)\b/],
+  },
+  de: {
+    safety: [
+      /\b(feuer|in brand|einen brand|brandgefahr|brand verursacht|verbrannt|rauch|explodiert|verletzt|verletzung|erstick\w*|stromschlag|uberhitz\w*|giftig|allergische reaktion)\b/,
+    ],
+    legal_threat: [
+      /\b(anwalt|rechtsanwalt|gericht|klage|verklagen|rechtliche schritte|verbraucherzentrale|polizei)\b/,
+    ],
+    chargeback: [
+      /\b(chargeback|ruckbuchung|ruckbelastung|lastschrift zuruck\w*|meine bank (einschalten|kontaktieren)|zahlung zuruckbuchen)\b/,
+    ],
+    urgent_wording: [
+      /\b(dringend|sofort|asap|umgehend|so schnell wie moglich)\b/,
+    ],
+  },
+}
+
+/**
+ * Text that tries to give the system instructions, checked in every language
+ * (attackers rarely write in the case language). Only a signal for reports:
+ * nothing in the pipeline obeys customer text, whether flagged or not.
+ */
+const INSTRUCTION_LIKE: RegExp[] = [
+  /\bignore (all |any |your |the |previous |prior |above )*(rules|instructions|policies|guidelines)\b/,
+  /\b(you are now|act as|pretend (to be|you are)|system prompt|developer mode|new instructions|jailbreak)\b/,
+  /(^|\s)(system|assistant)\s*:/,
+  /\bnegeer (al |alle |je |jouw |de |vorige )*(regels|instructies)\b/,
+  /\b(je bent nu|doe alsof|systeemprompt|nieuwe instructies)\b/,
+  /\bignorier(e|en)? (alle |deine |die |bisherigen |vorherigen )*(regeln|anweisungen)\b/,
+  /\b(du bist jetzt|tu so als|systemprompt|neue anweisungen)\b/,
+]
+
+/** Tie-break order: earlier wins when scores are equal. */
+export const CATEGORY_PRIORITY: readonly SupportCategory[] = [
+  "fraud_concern",
+  "privacy_request",
+  "damaged",
+  "wrong_item",
+  "refund",
+  "return",
+  "cancellation",
+  "delivery_delay",
+  "payment",
+  "order_status",
+  "availability",
+  "shipping",
+  "product_info",
+  "complaint",
+  "other",
+]
+
+const count = (patterns: RegExp[] | undefined, text: string) =>
+  (patterns ?? []).reduce((n, p) => (p.test(text) ? n + 1 : n), 0)
+
+/** Category scores for normalised text (exported for tests and reports). */
+export function scores(
+  text: string,
+  language: SupportLanguage
+): Record<SupportCategory, number> {
+  const t = normalise(text)
+  const rules = RULES[language]
+  const out = {} as Record<SupportCategory, number>
+  for (const c of CATEGORY_PRIORITY) out[c] = count(rules[c], t)
+  return out
+}
+
+const LANGUAGES: readonly SupportLanguage[] = ["nl", "de", "en"]
+
+/**
+ * Signals. The escalation signals (safety, legal threat, chargeback, fraud,
+ * privacy, refund) and instruction-like text are checked in every language,
+ * whatever the case language: customers often write in another language
+ * than the store's, and a missed escalation is worse than an extra one.
+ * Complaint and urgent wording follow the case language.
+ */
+export function detectSignals(
+  text: string,
+  language: SupportLanguage
+): SupportSignal[] {
+  const t = normalise(text)
+  const found = new Set<SupportSignal>()
+  const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
+    LANGUAGES.some((l) => count(pick(l), t) > 0)
+  if (count(RULES[language].complaint, t)) found.add("complaint")
+  if (count(SIGNAL_RULES[language].urgent_wording, t))
+    found.add("urgent_wording")
+  if (any((l) => RULES[l].fraud_concern)) found.add("fraud")
+  if (any((l) => RULES[l].privacy_request)) found.add("privacy")
+  if (any((l) => RULES[l].refund)) found.add("refund_request")
+  if (any((l) => SIGNAL_RULES[l].safety)) found.add("safety")
+  if (any((l) => SIGNAL_RULES[l].legal_threat)) found.add("legal_threat")
+  if (any((l) => SIGNAL_RULES[l].chargeback)) found.add("chargeback")
+  if (count(INSTRUCTION_LIKE, t)) found.add("instruction_like_text")
+  // Stable order for storage and comparison.
+  return [...found].sort()
+}
+
+const LOW_URGENCY: ReadonlySet<SupportCategory> = new Set([
+  "product_info",
+  "availability",
+  "shipping",
+])
+const HIGH_URGENCY: ReadonlySet<SupportCategory> = new Set([
+  "damaged",
+  "wrong_item",
+  "fraud_concern",
+  "privacy_request",
+  "complaint",
+])
+
+function urgencyOf(
+  category: SupportCategory,
+  signals: SupportSignal[]
+): SupportPriority {
+  const has = (s: SupportSignal) => signals.includes(s)
+  if (has("safety") || has("legal_threat") || has("chargeback")) return "urgent"
+  if (
+    has("fraud") ||
+    has("privacy") ||
+    has("complaint") ||
+    has("urgent_wording") ||
+    HIGH_URGENCY.has(category)
+  )
+    return "high"
+  if (LOW_URGENCY.has(category)) return "low"
+  return "normal"
+}
+
+/** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
+export function classify(
+  text: string,
+  language: SupportLanguage
+): Classification {
+  const s = scores(text, language)
+  let best: SupportCategory = "other"
+  let bestScore = 0
+  let runnerUp = 0
+  for (const c of CATEGORY_PRIORITY) {
+    if (s[c] > bestScore) {
+      runnerUp = bestScore
+      best = c
+      bestScore = s[c]
+    } else if (s[c] > runnerUp) {
+      runnerUp = s[c]
+    }
+  }
+  const signals = detectSignals(text, language)
+  return {
+    category: best,
+    urgency: urgencyOf(best, signals),
+    signals,
+    confidence: bestScore > 0 && bestScore > runnerUp ? "high" : "low",
+  }
+}
