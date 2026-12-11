@@ -7,7 +7,6 @@ import {
   type HttpRequest,
   type HttpResponse,
   type RateLimitConfig,
-  type SafeHttpClient,
   type SafeLogger,
 } from "../contract"
 import { isBlockedAddress } from "./ip"
@@ -30,6 +29,10 @@ import {
  *   honouring Retry-After up to 300 s; per-supplier token bucket;
  * - logs carry codes, host, status and counts only: never paths, queries,
  *   headers or bodies, and errors never include them either.
+ * - a third allow-list, `image` (CATALOGUE_IMAGE_HOSTS), for the catalogue
+ *   image checks: the body comes back as a latin1 "byte string" (one char per
+ *   byte, never UTF-8 decoded), the size cap is 5 MiB, at most one retry and
+ *   no redirect is followed.
  * Test-only exception: http://127.0.0.1:<port> when NODE_ENV=test and
  * SUPPLIER_TEST_ALLOW_LOCALHOST=1.
  */
@@ -42,10 +45,15 @@ export const LIMITS = {
   feedMaxBytes: 5 * 1024 * 1024,
   maxRedirects: 3,
   maxRetries: 3,
+  imageMaxBytes: 5 * 1024 * 1024,
+  imageMaxRetries: 1,
   backoffBaseMs: 1_000,
   backoffCapMs: 30_000,
   maxRetryAfterS: 300,
 } as const
+
+/** `image`: CATALOGUE_IMAGE_HOSTS, used by the validation image checks. */
+export type AllowList = "api" | "feed" | "image"
 
 export type ResolvedAddress = { address: string; family: number }
 export type Resolver = (host: string) => Promise<ResolvedAddress[]>
@@ -93,12 +101,18 @@ function testLocalhostAllowed(
   return env.NODE_ENV === "test" && env.SUPPLIER_TEST_ALLOW_LOCALHOST === "1"
 }
 
+const ALLOW_LIST_VARS: Record<AllowList, string> = {
+  api: "SUPPLIER_API_HOSTS",
+  feed: "SUPPLIER_FEED_HOSTS",
+  image: "CATALOGUE_IMAGE_HOSTS",
+}
+
 type Target = { url: URL; local: boolean }
 
 /** Checks scheme, credentials, port and the allow-list. Never echoes the URL. */
 export function checkTarget(
   raw: string,
-  allowList: "api" | "feed",
+  allowList: AllowList,
   env: Record<string, string | undefined>,
   /** The supplier's own hosts (from its config); a target must match these too. */
   supplierHosts?: readonly string[]
@@ -141,14 +155,13 @@ export function checkTarget(
       "only the default https port is allowed"
     )
   }
-  const hosts = parseHostList(
-    allowList === "api" ? env.SUPPLIER_API_HOSTS : env.SUPPLIER_FEED_HOSTS
-  )
+  const listVar = ALLOW_LIST_VARS[allowList]
+  const hosts = parseHostList(env[listVar])
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "")
   if (!hosts.includes(host)) {
     throw new ConnectorError(
       "host_not_allowed",
-      `host ${host.slice(0, 100)} is not in ${allowList === "api" ? "SUPPLIER_API_HOSTS" : "SUPPLIER_FEED_HOSTS"}`
+      `host ${host.slice(0, 100)} is not in ${listVar}`
     )
   }
   // Scoped per supplier (security review L1): the global allow-list AND the
@@ -261,11 +274,15 @@ const RESERVED_HEADERS = new Set([
 ])
 
 function buildHeaders(
-  extra: Record<string, string> | undefined
+  extra: Record<string, string> | undefined,
+  allowList: AllowList = "api"
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "user-agent": "autocommerce-supplier-sync/1",
-    accept: "application/json, text/csv;q=0.9, */*;q=0.1",
+    accept:
+      allowList === "image"
+        ? "image/jpeg, image/png, image/webp, image/avif"
+        : "application/json, text/csv;q=0.9, */*;q=0.1",
     "accept-encoding": "identity",
   }
   for (const [k, v] of Object.entries(extra ?? {})) {
@@ -309,9 +326,44 @@ type Single =
   | { kind: "response"; res: HttpResponse }
   | { kind: "redirect"; location: string }
 
+/**
+ * Images are never fetched through a redirect: the storefront's image
+ * optimizer does not follow them either. The Location header only decides
+ * the code: a target that is invalid, off the allow-list, on another scheme
+ * or port, carries credentials or is a private address literal is
+ * `redirect_blocked` (unsafe); any other redirect is `invalid_response`.
+ */
+function imageRedirectError(
+  location: string,
+  from: Target,
+  env: Record<string, string | undefined>
+): ConnectorError {
+  const blocked = new ConnectorError(
+    "redirect_blocked",
+    "redirect to a disallowed target"
+  )
+  try {
+    const next = new URL(location, from.url)
+    const t = checkTarget(next.toString(), "image", env)
+    const literal = t.url.hostname.replace(/^\[|\]$/g, "")
+    if (!t.local && isIP(literal) && isBlockedAddress(literal)) return blocked
+  } catch {
+    return blocked
+  }
+  return new ConnectorError(
+    "invalid_response",
+    "image redirects are not followed"
+  )
+}
+
+/** The same client, also accepting the `image` allow-list. */
+export type ImageCapableHttpClient = {
+  get(req: HttpRequest, allowList: AllowList): Promise<HttpResponse>
+}
+
 export function createSafeHttpClient(
   opts: SafeHttpClientOptions
-): SafeHttpClient {
+): ImageCapableHttpClient {
   const env = opts.env ?? process.env
   const logger = opts.logger ?? noopLogger
   const resolve = opts.resolve ?? defaultResolve
@@ -331,7 +383,8 @@ export function createSafeHttpClient(
     target: Target,
     headers: Record<string, string>,
     totalMs: number,
-    maxBytes: number
+    maxBytes: number,
+    binary: boolean
   ): Promise<Single> {
     return (async () => {
       const { url, local } = target
@@ -500,9 +553,11 @@ export function createSafeHttpClient(
               if (settled) return
               let body: string
               try {
-                body = new TextDecoder("utf-8", { fatal: true }).decode(
-                  Buffer.concat(chunks)
-                )
+                body = binary
+                  ? Buffer.concat(chunks).toString("latin1")
+                  : new TextDecoder("utf-8", { fatal: true }).decode(
+                      Buffer.concat(chunks)
+                    )
               } catch {
                 return fail(
                   new ConnectorError(
@@ -512,7 +567,7 @@ export function createSafeHttpClient(
                   )
                 )
               }
-              if (body.charCodeAt(0) === 0xfeff) body = body.slice(1)
+              if (!binary && body.charCodeAt(0) === 0xfeff) body = body.slice(1)
               logger.info("supplier_http_response", {
                 host: host.slice(0, 100),
                 status,
@@ -553,23 +608,31 @@ export function createSafeHttpClient(
     })()
   }
 
+  /** The per-supplier host scope applies to supplier lists only. */
+  function supplierScope(allowList: AllowList): readonly string[] | undefined {
+    return allowList === "image" ? undefined : opts.supplierHosts?.[allowList]
+  }
+
   /** One logical request: follows allowed redirects. */
   async function followRedirects(
     req: HttpRequest,
-    allowList: "api" | "feed",
+    allowList: AllowList,
     headers: Record<string, string>,
     totalMs: number,
     maxBytes: number
   ): Promise<HttpResponse> {
-    let target = checkTarget(
-      req.url,
-      allowList,
-      env,
-      opts.supplierHosts?.[allowList]
-    )
+    let target = checkTarget(req.url, allowList, env, supplierScope(allowList))
     for (let hop = 0; ; hop++) {
-      const r = await once(target, headers, totalMs, maxBytes)
+      const r = await once(
+        target,
+        headers,
+        totalMs,
+        maxBytes,
+        allowList === "image"
+      )
       if (r.kind === "response") return r.res
+      if (allowList === "image")
+        throw imageRedirectError(r.location, target, env)
       if (hop >= LIMITS.maxRedirects) {
         throw new ConnectorError("redirect_blocked", "too many redirects")
       }
@@ -602,27 +665,30 @@ export function createSafeHttpClient(
   }
 
   return {
-    async get(
-      req: HttpRequest,
-      allowList: "api" | "feed"
-    ): Promise<HttpResponse> {
+    async get(req: HttpRequest, allowList: AllowList): Promise<HttpResponse> {
       if (req.method && req.method !== "GET") {
         throw new ConnectorError("config_invalid", "only GET is supported")
       }
-      const headers = buildHeaders(req.headers)
+      const headers = buildHeaders(req.headers, allowList)
       const totalMs = Math.max(
         1,
         Math.min(req.timeout_ms ?? LIMITS.totalTimeoutMs, LIMITS.maxTimeoutMs)
       )
       const cap =
-        allowList === "feed" ? LIMITS.feedMaxBytes : LIMITS.apiMaxBytes
+        allowList === "feed"
+          ? LIMITS.feedMaxBytes
+          : allowList === "image"
+            ? LIMITS.imageMaxBytes
+            : LIMITS.apiMaxBytes
+      const maxRetries =
+        allowList === "image" ? LIMITS.imageMaxRetries : LIMITS.maxRetries
       const maxBytes = Math.max(1, Math.min(req.max_bytes ?? cap, cap))
       // Validate before taking a token, so a config error never waits.
       const first = checkTarget(
         req.url,
         allowList,
         env,
-        opts.supplierHosts?.[allowList]
+        supplierScope(allowList)
       )
       const host = first.url.hostname.slice(0, 100)
 
@@ -638,11 +704,7 @@ export function createSafeHttpClient(
           )
         } catch (e) {
           const err = networkError(e)
-          if (
-            opts.signal?.aborted ||
-            !err.retryable ||
-            attempt >= LIMITS.maxRetries
-          ) {
+          if (opts.signal?.aborted || !err.retryable || attempt >= maxRetries) {
             logger.warn("supplier_http_failed", {
               host,
               code: err.code,
