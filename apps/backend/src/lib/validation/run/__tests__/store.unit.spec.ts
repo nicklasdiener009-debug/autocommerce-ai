@@ -333,7 +333,8 @@ describe("runs and eligibility per store", () => {
     w.raw = validRaw()
     const r = await run(null)
     expect(r).toMatchObject({
-      eligible: true,
+      eligible: false,
+      passed: true,
       transition: null,
       run: { store_id: null },
     })

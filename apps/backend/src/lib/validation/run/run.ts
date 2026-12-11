@@ -142,11 +142,10 @@ async function otherStorePasses(
 
 export type RunOutcome = {
   run: ValidationRunRow
-  /**
-   * The run passed. Only a run with a store makes the link eligible, for that
-   * store; a run without one reports its status for the CLI.
-   */
+  /** The run passed and has a store: the link is eligible for that store. */
   eligible: boolean
+  /** The run passed; a run without a store can pass and still be eligible for none. */
+  passed: boolean
   /** Why the run decided nothing, else null. */
   reason: ChangedReason | null
   transition: { from: number; to: number } | null
@@ -253,7 +252,8 @@ async function lockedRun(
     dependencies: buildDependencies(inputs),
   })
 
-  const eligible = PASSING.includes(status)
+  const passed = PASSING.includes(status)
+  const eligible = store !== null && passed
   const to =
     changed || !store
       ? null
@@ -277,6 +277,7 @@ async function lockedRun(
   return {
     run,
     eligible,
+    passed,
     reason: changed,
     transition: to === null ? null : { from: state, to },
     lifecycle_state: to ?? state_now,

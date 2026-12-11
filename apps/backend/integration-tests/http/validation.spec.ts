@@ -621,7 +621,11 @@ medusaIntegrationTestRunner({
       // The CLI passes no store: its run is eligible for no store and never
       // moves the state. The PROMPT-006 inputs see the store lists as other
       // prices, so it does not pass either.
-      expect(r).toMatchObject({ run: { store_id: null }, transition: null })
+      expect(r).toMatchObject({
+        run: { store_id: null },
+        eligible: false,
+        transition: null,
+      })
       expect((await link()).eligible).toBe(true)
       const events = await (
         container.resolve(LIFECYCLE_MODULE) as any
