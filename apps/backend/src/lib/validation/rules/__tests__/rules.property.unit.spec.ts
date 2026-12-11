@@ -61,11 +61,16 @@ const variantArb = (
     id: fc.constant(`variant_${n}`),
     sku: fc.constantFrom("SYN-1", "SYN-2", "bad sku", null),
     manage_inventory: fc.boolean(),
+    allow_backorder: fc.boolean(),
     options: fc.constantFrom<Record<string, string>>(
       { Farbe: "Blau" },
       { Farbe: "Rot" },
       { Farbe: " " },
       { Groesse: "L" }
+    ),
+    shown_options: fc.constantFrom(
+      { "de-DE": { Farbe: "Blau" }, "nl-NL": { Kleur: "Blauw" } },
+      { "de-DE": { Farbe: "Rot" }, "nl-NL": { Kleur: "Rood" } }
     ),
   })
 
@@ -157,6 +162,7 @@ describe("order independence", () => {
         shipping_options: shuffled(i.shipping_options),
         category_ids: shuffled(i.category_ids),
         open_match_ids: shuffled(i.open_match_ids),
+        other_texts: shuffled(i.other_texts),
       })
       .map((p) => [i, { ...i, ...p }] as const)
   )

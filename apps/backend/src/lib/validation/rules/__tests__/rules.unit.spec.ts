@@ -214,7 +214,12 @@ const cases: Case[] = [
           id: "variant_2",
           sku: "SYN-2",
           manage_inventory: true,
+          allow_backorder: false,
           options: { Farbe: "Rot" },
+          shown_options: {
+            "de-DE": { Farbe: "Rot" },
+            "nl-NL": { Kleur: "Rood" },
+          },
         },
       ],
     },
@@ -389,6 +394,10 @@ const cases: Case[] = [
           id: "v2",
           sku: "B-2",
           options: { Farbe: "Rot" },
+          shown_options: {
+            "de-DE": { Farbe: "Rot" },
+            "nl-NL": { Farbe: "Rot" },
+          },
         },
       ],
     },
@@ -620,6 +629,78 @@ const cases: Case[] = [
     "inventory.managed",
     { variants: [{ ...v0().variants[0], manage_inventory: false }] },
     "failed",
+  ],
+  [
+    "backorders allowed",
+    "inventory.managed",
+    { variants: [{ ...v0().variants[0], allow_backorder: true }] },
+    "failed",
+  ],
+  [
+    "same Dutch option text for two variants",
+    "content.variant_options",
+    {
+      variants: [
+        v0().variants[0],
+        {
+          ...v0().variants[0],
+          id: "variant_2",
+          options: { Farbe: "Weiß" },
+          shown_options: {
+            "de-DE": { Farbe: "Weiß" },
+            "nl-NL": { Kleur: "Blauw" },
+          },
+        },
+      ],
+    },
+    "failed",
+  ],
+  [
+    "different option text in both languages",
+    "content.variant_options",
+    {
+      variants: [
+        v0().variants[0],
+        {
+          ...v0().variants[0],
+          id: "variant_2",
+          options: { Farbe: "Weiß" },
+          shown_options: {
+            "de-DE": { Farbe: "Weiß" },
+            "nl-NL": { Kleur: "Wit" },
+          },
+        },
+      ],
+    },
+    "passed",
+  ],
+  [
+    "untranslated subtitle",
+    "content.locales_complete",
+    { untranslated: [{ locale: "nl-NL", field: "subtitle" }] },
+    "blocked",
+  ],
+  [
+    "untranslated option title next to an untranslated value",
+    "content.locales_complete",
+    {
+      untranslated: [
+        { locale: "nl-NL", field: "option.opt_1.value.1" },
+        { locale: "nl-NL", field: "option.opt_1.title" },
+      ],
+    },
+    "blocked",
+  ],
+  [
+    "untranslated option value and variant title",
+    "content.locales_complete",
+    {
+      untranslated: [
+        { locale: "nl-NL", field: "option.opt_1.value.1" },
+        { locale: "nl-NL", field: "variant.variant_1.title" },
+      ],
+    },
+    "passed_with_warnings",
   ],
   [
     "no variants for inventory",
@@ -1027,6 +1108,42 @@ cases.push(
   ]
 )
 
+// Second review.
+for (const [result, expected] of [
+  ["applied", "passed"],
+  ["no_change", "passed"],
+  ["needs_confirmation", "blocked"],
+  ["preview", "blocked"],
+  ["", "blocked"],
+  ["something_new", "blocked"],
+] as const)
+  cases.push([
+    `import result "${result}"`,
+    "data.not_quarantined",
+    { link: { ...v0().link, last_result: result } },
+    expected,
+  ])
+for (const bytes of [0, -1, 1.5, NaN, Infinity])
+  cases.push([
+    `remote ok with ${bytes} bytes`,
+    "images.valid",
+    { images: [remote({ bytes })] },
+    "blocked",
+  ])
+for (const checked_at of ["", "garbage", "2026-13-45T00:00:00Z"])
+  cases.push([
+    `remote ok checked at "${checked_at}"`,
+    "images.valid",
+    { images: [remote({ checked_at })] },
+    "blocked",
+  ])
+cases.push([
+  "remote ok with 1 byte",
+  "images.valid",
+  { images: [remote({ bytes: 1 })] },
+  "passed",
+])
+
 describe("rules by check", () => {
   it.each(cases)("%s -> %s", (_name, id, patch, expected) => {
     expect(statusOf(id, patch)).toBe(expected)
@@ -1149,5 +1266,96 @@ describe("evidence classes", () => {
     const text = JSON.stringify(r)
     expect(text).not.toContain("max@example.com")
     expect(text).not.toContain("1234567")
+  })
+})
+
+describe("several decisions per kind", () => {
+  const CURRENT = v0().catalogue_hash
+  const claim = {
+    "de-DE": { title: "Tasse", description: "Zertifizierte Tasse." },
+    "nl-NL": { title: "Mok", description: "Een mok." },
+  }
+  const at = (hour: number) => `2026-12-11T0${hour}:00:00.000Z`
+  describe.each([
+    ["safety", "legal.safety", "passed", "blocked"],
+    ["legal", "legal.legal", "passed", "blocked"],
+    ["ip", "legal.ip", "passed", "blocked"],
+    [
+      "claims",
+      "content.claims",
+      "passed_with_warnings",
+      "requires_owner_approval",
+    ],
+  ] as const)("%s", (kind, id, confirmed, undecided) => {
+    const row = (
+      decision: "confirmed" | "rejected",
+      catalogue_hash: string,
+      decided_at: string
+    ) => ({
+      id: `${decision}_${decided_at}`,
+      kind,
+      decision,
+      reason_code: "r",
+      catalogue_hash,
+      decided_by: "user_1",
+      decided_at,
+    })
+    const status = (...attestations: ReturnType<typeof row>[]) => {
+      const a = statusOf(id, { content: claim, attestations })
+      const reversed = [...attestations].reverse()
+      expect(statusOf(id, { content: claim, attestations: reversed })).toBe(a)
+      return a
+    }
+
+    it("a later confirmation on another hash does not hide a rejection", () => {
+      expect(
+        status(
+          row("rejected", CURRENT, at(1)),
+          row("confirmed", "other", at(2))
+        )
+      ).toBe("failed")
+    })
+    it("a later rejection on another hash does not hide a confirmation", () => {
+      expect(
+        status(
+          row("confirmed", CURRENT, at(1)),
+          row("rejected", "other", at(2))
+        )
+      ).toBe(confirmed)
+    })
+    it("only other hashes: no decision", () => {
+      expect(
+        status(row("confirmed", "o1", at(1)), row("rejected", "o2", at(2)))
+      ).toBe(undecided)
+    })
+    it("the latest decision on the current hash counts", () => {
+      expect(
+        status(
+          row("rejected", CURRENT, at(1)),
+          row("confirmed", CURRENT, at(2))
+        )
+      ).toBe(confirmed)
+      expect(
+        status(
+          row("confirmed", CURRENT, at(1)),
+          row("rejected", CURRENT, at(2))
+        )
+      ).toBe("failed")
+    })
+    it("compares instants, and a rejection wins a tie", () => {
+      // 10:00+02:00 is 08:00Z, before 09:00Z.
+      expect(
+        status(
+          row("confirmed", CURRENT, "2026-12-11T10:00:00+02:00"),
+          row("rejected", CURRENT, at(9))
+        )
+      ).toBe("failed")
+      expect(
+        status(
+          row("confirmed", CURRENT, at(1)),
+          row("rejected", CURRENT, at(1))
+        )
+      ).toBe("failed")
+    })
   })
 })

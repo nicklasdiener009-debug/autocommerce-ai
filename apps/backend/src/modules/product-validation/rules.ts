@@ -252,7 +252,8 @@ function checkStatusSupported(
   }
 }
 
-type Shape = "string" | "false" | "number" | "sellable_map" | "cost_map"
+type Shape =
+  "string" | "true" | "false" | "number" | "sellable_map" | "cost_map"
 
 /**
  * Every key of ValidationDependencies and what a passing run must hold there.
@@ -266,6 +267,9 @@ const DEPENDENCY_SHAPES: Record<keyof ValidationDependencies, Shape> = {
   price_hash: "string",
   cost_inputs_hash: "string",
   attestations_hash: "string",
+  setup_hash: "string",
+  supplier_active: "true",
+  quarantined: "false",
   research_disqualified: "false",
   cost_threshold_bp: "number",
   sellable: "sellable_map",
@@ -294,6 +298,8 @@ const shapeOk = (shape: Shape, v: unknown): boolean => {
   switch (shape) {
     case "string":
       return typeof v === "string" && v.length > 0
+    case "true":
+      return v === true
     case "false":
       return v === false
     case "number":
