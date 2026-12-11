@@ -17,24 +17,44 @@ import { StoreRegistryError, invalidRequest } from "./errors"
  * - With `require_known_cost_currency`, offers without a cost currency are
  *   kept: routing already treats them as ineligible (`cost_unknown`).
  */
-export type MarketSupplierRules = Record<string, { blocked_supplier_ids: string[] }>
+export type MarketSupplierRules = Record<
+  string,
+  { blocked_supplier_ids: string[] }
+>
 
 const supplierRulesSchema = z.record(
   z.string().regex(/^[a-z]{2,8}$/),
-  z.strictObject({ blocked_supplier_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).max(200) })
+  z.strictObject({
+    blocked_supplier_ids: z
+      .array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/))
+      .max(200),
+  })
 )
 
 /** Validates untrusted per-market supplier rules for a store's markets; ids sorted and deduplicated. */
-export function parseSupplierRules(value: unknown, store_markets: readonly string[]): MarketSupplierRules {
+export function parseSupplierRules(
+  value: unknown,
+  store_markets: readonly string[]
+): MarketSupplierRules {
   const r = supplierRulesSchema.safeParse(value)
   if (!r.success) {
     const i = r.error.issues[0]
-    throw invalidRequest(`supplier rules: ${i.path.join(".") || "body"}: ${i.message}`.slice(0, 300))
+    throw invalidRequest(
+      `supplier rules: ${i.path.join(".") || "body"}: ${i.message}`.slice(
+        0,
+        300
+      )
+    )
   }
   const out: MarketSupplierRules = {}
   for (const [market, rule] of Object.entries(r.data)) {
-    if (!store_markets.includes(market)) throw invalidRequest(`supplier rules: ${market} is not a market of the store`)
-    out[market] = { blocked_supplier_ids: [...new Set(rule.blocked_supplier_ids)].sort() }
+    if (!store_markets.includes(market))
+      throw invalidRequest(
+        `supplier rules: ${market} is not a market of the store`
+      )
+    out[market] = {
+      blocked_supplier_ids: [...new Set(rule.blocked_supplier_ids)].sort(),
+    }
   }
   return out
 }
@@ -49,7 +69,11 @@ export function regionalRoutingInput(
 ): {
   input: RoutingInput
   market: string
-  excluded: { variant_id: string; supplier_id: string; reason: "blocked_for_market" }[]
+  excluded: {
+    variant_id: string
+    supplier_id: string
+    reason: "blocked_for_market"
+  }[]
 } {
   const country = input.destination_country.toLowerCase()
   const market = ctx.markets.find(
@@ -61,18 +85,31 @@ export function regionalRoutingInput(
       409,
       "the destination is not a country of this store's markets"
     )
-  const allowed = new Set(market.supplier_eligibility.ships_to.map((c) => c.toUpperCase()))
+  const allowed = new Set(
+    market.supplier_eligibility.ships_to.map((c) => c.toUpperCase())
+  )
   const blocked = new Set(ctx.rules?.[market.code]?.blocked_supplier_ids ?? [])
-  const excluded: { variant_id: string; supplier_id: string; reason: "blocked_for_market" }[] = []
+  const excluded: {
+    variant_id: string
+    supplier_id: string
+    reason: "blocked_for_market"
+  }[] = []
   const offers = input.offers.flatMap((o) => {
     if (blocked.has(o.supplier_id)) {
-      excluded.push({ variant_id: o.variant_id, supplier_id: o.supplier_id, reason: "blocked_for_market" })
+      excluded.push({
+        variant_id: o.variant_id,
+        supplier_id: o.supplier_id,
+        reason: "blocked_for_market",
+      })
       return []
     }
     return [
       {
         ...o,
-        ships_to: o.ships_to === null ? null : o.ships_to.filter((c) => allowed.has(c.toUpperCase())),
+        ships_to:
+          o.ships_to === null
+            ? null
+            : o.ships_to.filter((c) => allowed.has(c.toUpperCase())),
       },
     ]
   })

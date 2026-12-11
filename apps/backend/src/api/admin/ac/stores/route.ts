@@ -1,10 +1,16 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
 import { STORE_STATUSES } from "../../../../lib/store-registry"
-import { provisionStoreWorkflow, registry } from "../../../../workflows/store-registry"
+import {
+  provisionStoreWorkflow,
+  registry,
+} from "../../../../workflows/store-registry"
 import { page, parse, requireUser, sendError } from "./shared"
 
-const listQuery = z.strictObject({ status: z.enum(STORE_STATUSES).optional(), ...page })
+const listQuery = z.strictObject({
+  status: z.enum(STORE_STATUSES).optional(),
+  ...page,
+})
 
 /** GET /admin/ac/stores?status&limit&offset — registry entries, oldest first. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -12,7 +18,12 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!q) return
   try {
     const r = await registry(req.scope).listEntries(q)
-    res.json({ stores: r.entries, count: r.count, limit: q.limit, offset: q.offset })
+    res.json({
+      stores: r.entries,
+      count: r.count,
+      limit: q.limit,
+      offset: q.offset,
+    })
   } catch (e) {
     sendError(res, e)
   }

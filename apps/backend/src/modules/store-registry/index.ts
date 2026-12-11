@@ -5,7 +5,12 @@ import StoreRegistryModuleService from "./service"
 export const STORE_REGISTRY_MODULE = "store_registry"
 
 export type { StoreRegistryModuleService }
-export type { RegistryEntry, RegistryActor, LocalisationRecord, ActivationAllow } from "./service"
+export type {
+  RegistryEntry,
+  RegistryActor,
+  LocalisationRecord,
+  ActivationAllow,
+} from "./service"
 
 export default Module(STORE_REGISTRY_MODULE, {
   service: StoreRegistryModuleService,

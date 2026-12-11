@@ -29,22 +29,36 @@ export const page = {
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 }
 
-export function parse<T>(schema: z.ZodType<T>, value: unknown, res: MedusaResponse): T | undefined {
+export function parse<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  res: MedusaResponse
+): T | undefined {
   const r = schema.safeParse(value ?? {})
   if (r.success) return r.data
   const issue = r.error.issues[0]
   res.status(400).json({
     code: "invalid_request",
-    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(0, 300),
+    message: `${issue.path.join(".") || "body"}: ${issue.message}`.slice(
+      0,
+      300
+    ),
   })
   return undefined
 }
 
 /** The `:id` (or another) path parameter; a malformed one is 404 like an unknown one. */
-export function pathId(req: MedusaRequest, res: MedusaResponse, name = "id"): string | undefined {
+export function pathId(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  name = "id"
+): string | undefined {
   const v = req.params?.[name]
   if (typeof v === "string" && ROUTE_ID.test(v)) return v
-  res.status(404).json({ code: name === "id" ? "store_not_found" : "not_found", message: "not found" })
+  res.status(404).json({
+    code: name === "id" ? "store_not_found" : "not_found",
+    message: "not found",
+  })
   return undefined
 }
 
@@ -56,34 +70,63 @@ const authOf = (req: MedusaRequest): Auth | undefined =>
  * A signed-in admin user that still exists (contract 2.1); API keys and
  * deleted users get 403 `forbidden`.
  */
-export async function requireUser(req: MedusaRequest, res: MedusaResponse): Promise<RegistryActor | undefined> {
+export async function requireUser(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<RegistryActor | undefined> {
   const a = authOf(req)
-  if (a?.actor_type === "user" && typeof a.actor_id === "string" && ROUTE_ID.test(a.actor_id)) {
-    const [user] = await req.scope.resolve(Modules.USER).listUsers({ id: a.actor_id }, { take: 1 })
+  if (
+    a?.actor_type === "user" &&
+    typeof a.actor_id === "string" &&
+    ROUTE_ID.test(a.actor_id)
+  ) {
+    const [user] = await req.scope
+      .resolve(Modules.USER)
+      .listUsers({ id: a.actor_id }, { take: 1 })
     if (user) return { type: "admin", id: user.id }
   }
-  res.status(403).json({ code: "forbidden", message: "this needs a signed-in admin user" })
+  res
+    .status(403)
+    .json({ code: "forbidden", message: "this needs a signed-in admin user" })
   return undefined
 }
 
 /** Admin user → actor admin; a secret API key → actor system (contract 2.2). */
 export function actorOf(req: MedusaRequest): RegistryActor {
   const a = authOf(req)
-  const id = typeof a?.actor_id === "string" && a.actor_id ? a.actor_id.slice(0, 128) : "unknown"
-  return a?.actor_type === "user" ? { type: "admin", id } : { type: "system", id: `api_key:${id}` }
+  const id =
+    typeof a?.actor_id === "string" && a.actor_id
+      ? a.actor_id.slice(0, 128)
+      : "unknown"
+  return a?.actor_type === "user"
+    ? { type: "admin", id }
+    : { type: "system", id: `api_key:${id}` }
 }
 
 const STATUSES = new Set([400, 403, 404, 409, 423])
 
 /** Known errors as `{code, message[, problems]}`; anything else is rethrown (500). */
 export function sendError(res: MedusaResponse, e: unknown) {
-  const x = e as { code?: unknown; status?: unknown; message?: unknown; details?: unknown } | null
+  const x = e as {
+    code?: unknown
+    status?: unknown
+    message?: unknown
+    details?: unknown
+  } | null
   if (
     e instanceof StoreRegistryError ||
-    (x && typeof x.code === "string" && /^[a-z][a-z0-9_]{1,63}$/.test(x.code) && STATUSES.has(Number(x.status)))
+    (x &&
+      typeof x.code === "string" &&
+      /^[a-z][a-z0-9_]{1,63}$/.test(x.code) &&
+      STATUSES.has(Number(x.status)))
   ) {
-    const details = x!.details && typeof x!.details === "object" ? (x!.details as Record<string, unknown>) : {}
-    res.status(Number(x!.status)).json({ code: x!.code, message: String(x!.message ?? ""), ...details })
+    const details =
+      x!.details && typeof x!.details === "object"
+        ? (x!.details as Record<string, unknown>)
+        : {}
+    res
+      .status(Number(x!.status))
+      .json({ code: x!.code, message: String(x!.message ?? ""), ...details })
     return
   }
   throw e

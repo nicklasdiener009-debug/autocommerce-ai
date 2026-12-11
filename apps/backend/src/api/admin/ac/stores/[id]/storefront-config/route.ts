@@ -23,7 +23,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return
   try {
     await storeView(req.scope, id)
-    const entry = await registry(req.scope).setStorefrontConfig(id, req.body, actor)
+    const entry = await registry(req.scope).setStorefrontConfig(
+      id,
+      req.body,
+      actor
+    )
     res.json({ storefront_config: publicStorefrontConfig(entry) })
   } catch (e) {
     sendError(res, e)

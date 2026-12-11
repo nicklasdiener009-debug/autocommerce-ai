@@ -46,13 +46,24 @@ export const provisionSpecSchema = z.strictObject({
   brand: text(80),
   niche: text(80),
   /** First entry is the primary market, the one `store_profile` records. */
-  markets: z.array(z.string()).min(1).max(8).refine(distinct, "duplicate market"),
-  languages: z.array(z.enum(LOCALES)).min(1).refine(distinct, "duplicate language"),
+  markets: z
+    .array(z.string())
+    .min(1)
+    .max(8)
+    .refine(distinct, "duplicate market"),
+  languages: z
+    .array(z.enum(LOCALES))
+    .min(1)
+    .refine(distinct, "duplicate language"),
   currencies: z.array(z.string()).min(1).refine(distinct, "duplicate currency"),
   storefront_url: z.string().min(1).max(2048),
   stock_location_id: routeId.nullish(),
   policy_refs: policyRefsSchema,
-  automation_policy_refs: z.array(ref).max(32).refine(distinct, "duplicate ref").default([]),
+  automation_policy_refs: z
+    .array(ref)
+    .max(32)
+    .refine(distinct, "duplicate ref")
+    .default([]),
   storefront: storefrontConfigSchema.optional(),
   initial_status: z.enum(INITIAL_STATUSES).default("draft"),
 })
@@ -99,16 +110,24 @@ export function parseProvisionSpec(input: unknown): {
   const markets: MarketDefinition[] = []
   for (const code of s.markets) {
     const m = getTestMarket(code)
-    if (!m) throw invalidRequest(`markets: ${code.slice(0, 16)} has no configuration`)
+    if (!m)
+      throw invalidRequest(`markets: ${code.slice(0, 16)} has no configuration`)
     markets.push(m)
   }
   const marketLanguages = new Set(markets.flatMap((m) => m.languages))
   const stray = s.languages.find((l) => !marketLanguages.has(l))
-  if (stray) throw invalidRequest(`languages: ${stray} is not a language of the store's markets`)
+  if (stray)
+    throw invalidRequest(
+      `languages: ${stray} is not a language of the store's markets`
+    )
   for (const c of s.currencies)
-    if (!isSupportedCurrency(c)) throw invalidRequest(`currencies: ${c.slice(0, 8)} is not supported`)
+    if (!isSupportedCurrency(c))
+      throw invalidRequest(`currencies: ${c.slice(0, 8)} is not supported`)
   const missing = markets.find((m) => !s.currencies.includes(m.currency))
-  if (missing) throw invalidRequest(`currencies: market ${missing.code} needs ${missing.currency}`)
+  if (missing)
+    throw invalidRequest(
+      `currencies: market ${missing.code} needs ${missing.currency}`
+    )
   if (s.currencies.some((c) => c !== PROFILE_CURRENCY))
     throw invalidRequest("currencies: store_profile supports eur only")
   return {
@@ -146,7 +165,10 @@ function canonical(value: unknown): string {
   if (value && typeof value === "object")
     return `{${Object.keys(value as object)
       .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
+      .map(
+        (k) =>
+          `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`
+      )
       .join(",")}}`
   return JSON.stringify(value)
 }

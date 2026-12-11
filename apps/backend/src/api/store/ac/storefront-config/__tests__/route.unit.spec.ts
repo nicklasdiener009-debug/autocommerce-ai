@@ -1,6 +1,11 @@
 import { DEFAULT_STOREFRONT_CONFIG } from "../../../../../lib/store-registry"
 import { GET } from "../route"
-import { STOREFRONT_CONFIG_PATH, storefrontConfigKey, storefrontConfigLimit, storefrontConfigRateLimit } from "../shared"
+import {
+  STOREFRONT_CONFIG_PATH,
+  storefrontConfigKey,
+  storefrontConfigLimit,
+  storefrontConfigRateLimit,
+} from "../shared"
 
 /** Store route unit test: the store comes only from the key's single sales channel. */
 const entry = (status: string) => ({
@@ -19,7 +24,8 @@ const entry = (status: string) => ({
 function call(channels: unknown, found: unknown = entry("active")) {
   const lookups: string[] = []
   const req: any = {
-    publishable_key_context: channels === undefined ? undefined : { sales_channel_ids: channels },
+    publishable_key_context:
+      channels === undefined ? undefined : { sales_channel_ids: channels },
     query: { store_id: "acstore_b" },
     scope: {
       resolve: () => ({
@@ -40,26 +46,45 @@ function call(channels: unknown, found: unknown = entry("active")) {
 describe("GET /store/ac/storefront-config", () => {
   it("serves the key's own store, allow-listed, ignoring query parameters", async () => {
     const { res, lookups } = await call(["sc_a"])
-    expect([res.statusCode, res.body.storefront_config.store_id, res.headers["Cache-Control"]]).toEqual([200, "acstore_a", "no-store"])
+    expect([
+      res.statusCode,
+      res.body.storefront_config.store_id,
+      res.headers["Cache-Control"],
+    ]).toEqual([200, "acstore_a", "no-store"])
     expect(lookups).toEqual(["sc_a"])
     expect(JSON.stringify(res.body)).not.toMatch(/secret/)
   })
 
-  it.each([[undefined], [[]], [["sc_a", "sc_b"]], [[42]], ["sc_a"]])("refuses key context %j", async (channels) => {
-    const { res, lookups } = await call(channels)
-    expect([res.statusCode, res.body.code]).toEqual([400, "publishable_key_scope_invalid"])
-    expect(lookups).toEqual([])
-  })
+  it.each([[undefined], [[]], [["sc_a", "sc_b"]], [[42]], ["sc_a"]])(
+    "refuses key context %j",
+    async (channels) => {
+      const { res, lookups } = await call(channels)
+      expect([res.statusCode, res.body.code]).toEqual([
+        400,
+        "publishable_key_scope_invalid",
+      ])
+      expect(lookups).toEqual([])
+    }
+  )
 
-  it.each([[null], [entry("draft")], [entry("archived")]])("is 404 for an unregistered, draft or archived store", async (found) => {
-    const { res } = await call(["sc_a"], found)
-    expect([res.statusCode, res.body.code]).toEqual([404, "store_not_found"])
-  })
+  it.each([[null], [entry("draft")], [entry("archived")]])(
+    "is 404 for an unregistered, draft or archived store",
+    async (found) => {
+      const { res } = await call(["sc_a"], found)
+      expect([res.statusCode, res.body.code]).toEqual([404, "store_not_found"])
+    }
+  )
 
-  it.each([["staging"], ["paused"]])("serves a %s store with its status", async (status) => {
-    const { res } = await call(["sc_a"], entry(status))
-    expect([res.statusCode, res.body.storefront_config.status]).toEqual([200, status])
-  })
+  it.each([["staging"], ["paused"]])(
+    "serves a %s store with its status",
+    async (status) => {
+      const { res } = await call(["sc_a"], entry(status))
+      expect([res.statusCode, res.body.storefront_config.status]).toEqual([
+        200,
+        status,
+      ])
+    }
+  )
 })
 
 describe("storefront config limiter", () => {
@@ -69,7 +94,14 @@ describe("storefront config limiter", () => {
     const before = process.env.STOREFRONT_CONFIG_RATE_LIMIT
     delete process.env.STOREFRONT_CONFIG_RATE_LIMIT
     expect(storefrontConfigLimit()).toBe(120)
-    process.env.STOREFRONT_CONFIG_RATE_LIMIT = before
-    expect(typeof storefrontConfigKey({ ip: "10.0.0.1", headers: {}, socket: {} } as any)).toBe("string")
+    if (before === undefined) delete process.env.STOREFRONT_CONFIG_RATE_LIMIT
+    else process.env.STOREFRONT_CONFIG_RATE_LIMIT = before
+    expect(
+      typeof storefrontConfigKey({
+        ip: "10.0.0.1",
+        headers: {},
+        socket: {},
+      } as any)
+    ).toBe("string")
   })
 })

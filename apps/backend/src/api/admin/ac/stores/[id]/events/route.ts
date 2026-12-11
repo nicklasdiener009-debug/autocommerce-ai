@@ -10,7 +10,11 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(z.strictObject(page), req.query, res)
   if (!q) return
   try {
-    res.json({ events: await registry(req.scope).listEvents(id, q), limit: q.limit, offset: q.offset })
+    res.json({
+      events: await registry(req.scope).listEvents(id, q),
+      limit: q.limit,
+      offset: q.offset,
+    })
   } catch (e) {
     sendError(res, e)
   }

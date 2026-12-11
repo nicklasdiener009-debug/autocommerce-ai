@@ -1,5 +1,8 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { getStoreOrder, storeView } from "../../../../../../../workflows/store-registry"
+import {
+  getStoreOrder,
+  storeView,
+} from "../../../../../../../workflows/store-registry"
 import { pathId, sendError } from "../../../shared"
 
 /** GET /admin/ac/stores/:id/orders/:order_id — another store's order is 404. */

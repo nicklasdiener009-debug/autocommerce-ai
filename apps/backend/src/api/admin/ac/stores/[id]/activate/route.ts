@@ -3,7 +3,10 @@ import { z } from "@medusajs/framework/zod"
 import { activateStore } from "../../../../../../workflows/store-registry"
 import { parse, pathId, requireUser, routeId, sendError } from "../../shared"
 
-const body = z.strictObject({ idempotency_key: routeId, approval_id: routeId.optional() })
+const body = z.strictObject({
+  idempotency_key: routeId,
+  approval_id: routeId.optional(),
+})
 
 /**
  * POST /admin/ac/stores/:id/activate {idempotency_key, approval_id?} (admin
@@ -21,7 +24,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const r = await activateStore(req.scope, { store_id: id, actor, ...b })
     if (r.outcome === "deny")
-      return void res.status(403).json({ code: "governance_denied", message: "store.activate was denied", reasons: r.reasons, policy_version: r.policy_version })
+      return void res.status(403).json({
+        code: "governance_denied",
+        message: "store.activate was denied",
+        reasons: r.reasons,
+        policy_version: r.policy_version,
+      })
     if (r.outcome === "require_approval")
       return void res.status(403).json({
         code: "approval_required",

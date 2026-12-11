@@ -1,6 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
-import { registry, storeView } from "../../../../../../../workflows/store-registry"
+import {
+  registry,
+  storeView,
+} from "../../../../../../../workflows/store-registry"
 import { parse, pathId, routeId, sendError } from "../../../shared"
 
 /**
@@ -15,7 +18,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!q) return
   try {
     await storeView(req.scope, id)
-    res.json({ gate: await registry(req.scope).localisationGate(id, q.product_id) })
+    res.json({
+      gate: await registry(req.scope).localisationGate(id, q.product_id),
+    })
   } catch (e) {
     sendError(res, e)
   }

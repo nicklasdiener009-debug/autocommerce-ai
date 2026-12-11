@@ -14,7 +14,10 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be #rrggbb")
 const pagePath = z
   .string()
   .max(200)
-  .regex(/^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/, "must be a site path like /legal/terms")
+  .regex(
+    /^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/,
+    "must be a site path like /legal/terms"
+  )
 
 export const themeSchema = z.strictObject({
   primary_color: hex,

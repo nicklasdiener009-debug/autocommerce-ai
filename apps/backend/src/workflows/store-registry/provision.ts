@@ -6,7 +6,12 @@ import {
 } from "@medusajs/framework/workflows-sdk"
 import type { ProvisionPlan, ProvisionSpec } from "../../lib/store-registry"
 import type { RegistryActor } from "../../modules/store-registry/service"
-import { assertPlanValid, ensureMedusaStore, previewProvisioning, registry } from "./logic"
+import {
+  assertPlanValid,
+  ensureMedusaStore,
+  previewProvisioning,
+  registry,
+} from "./logic"
 
 /**
  * Store provisioning (commerce-operations.md 9.2): spec → preview →
@@ -40,7 +45,12 @@ export const ensureMedusaStoreStep = createStep(
 export const createRegistryEntryStep = createStep(
   "create-registry-entry",
   async (
-    input: { store_id: string; sales_channel_id: string; spec: ProvisionSpec; actor: RegistryActor },
+    input: {
+      store_id: string
+      sales_channel_id: string
+      spec: ProvisionSpec
+      actor: RegistryActor
+    },
     { container }
   ) => {
     const r = await registry(container).createEntry(input)
@@ -59,6 +69,10 @@ export const provisionStoreWorkflow = createWorkflow(
       spec: planned.spec,
       actor: input.actor,
     } as any)
-    return new WorkflowResponse({ plan: planned.plan as unknown as ProvisionPlan, profile, entry })
+    return new WorkflowResponse({
+      plan: planned.plan as unknown as ProvisionPlan,
+      profile,
+      entry,
+    })
   }
 )

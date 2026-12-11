@@ -2,7 +2,10 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { StoreProfile } from "../../lib/launch/types"
 import type { MarketDefinition } from "../../lib/markets"
-import { resolveGovernance, type GovernanceActor } from "../../lib/ops/governance-port"
+import {
+  resolveGovernance,
+  type GovernanceActor,
+} from "../../lib/ops/governance-port"
 import {
   STORE_ACTIVATE_ACTION,
   StoreRegistryError,
@@ -20,7 +23,10 @@ import { STORE_LAUNCH_MODULE, storeSetup } from "../../modules/store-launch"
 import type StoreLaunchModuleService from "../../modules/store-launch/service"
 import { STORE_REGISTRY_MODULE } from "../../modules/store-registry"
 import type StoreRegistryModuleService from "../../modules/store-registry/service"
-import type { RegistryActor, RegistryEntry } from "../../modules/store-registry/service"
+import type {
+  RegistryActor,
+  RegistryEntry,
+} from "../../modules/store-registry/service"
 
 /**
  * App-container logic of the store registry (commerce-operations.md 9.2).
@@ -29,48 +35,95 @@ import type { RegistryActor, RegistryEntry } from "../../modules/store-registry/
  * the results are passed into the registry service.
  */
 
-type Query = { graph: (config: Record<string, unknown>) => Promise<{ data: any[] }> }
-const query = (c: MedusaContainer) => c.resolve(ContainerRegistrationKeys.QUERY) as unknown as Query
-export const registry = (c: MedusaContainer) => c.resolve<StoreRegistryModuleService>(STORE_REGISTRY_MODULE)
-const profiles = (c: MedusaContainer) => c.resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
+type Query = {
+  graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
+const query = (c: MedusaContainer) =>
+  c.resolve(ContainerRegistrationKeys.QUERY) as unknown as Query
+export const registry = (c: MedusaContainer) =>
+  c.resolve<StoreRegistryModuleService>(STORE_REGISTRY_MODULE)
+const profiles = (c: MedusaContainer) =>
+  c.resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
 
 // store_launch naming (product-lifecycle.md 7.2); `rules.ts` there is not exported from the module index.
 const apiKeyTitle = (name: string) => `Storefront: ${name}`
 const priceListTitle = (name: string) => `Store prices: ${name}`
 
 /** Read-only snapshot of Medusa and the registry for a spec. */
-export async function provisionSnapshot(c: MedusaContainer, spec: ProvisionSpec): Promise<ProvisionSnapshot> {
-  const [channel] = await c.resolve(Modules.SALES_CHANNEL).listSalesChannels({ name: spec.name }, { take: 2 })
-  const profile = channel ? await profiles(c).findStoreByChannel(channel.id) : null
+export async function provisionSnapshot(
+  c: MedusaContainer,
+  spec: ProvisionSpec
+): Promise<ProvisionSnapshot> {
+  const [channel] = await c
+    .resolve(Modules.SALES_CHANNEL)
+    .listSalesChannels({ name: spec.name }, { take: 2 })
+  const profile = channel
+    ? await profiles(c).findStoreByChannel(channel.id)
+    : null
   const entry = profile ? await registry(c).findEntry(profile.id) : null
   const keys = (
-    await c.resolve(Modules.API_KEY).listApiKeys({ title: apiKeyTitle(spec.name), type: "publishable" } as any)
+    await c.resolve(Modules.API_KEY).listApiKeys({
+      title: apiKeyTitle(spec.name),
+      type: "publishable",
+    } as any)
   ).filter((k: any) => !k.revoked_at)
   let key: ProvisionSnapshot["key"] = null
   if (keys[0]) {
-    const { data } = await query(c).graph({ entity: "api_key", fields: ["id", "revoked_at", "sales_channels.id"], filters: { id: keys[0].id } })
+    const { data } = await query(c).graph({
+      entity: "api_key",
+      fields: ["id", "revoked_at", "sales_channels.id"],
+      filters: { id: keys[0].id },
+    })
     key = {
       id: keys[0].id,
       revoked: Boolean((data[0] as any)?.revoked_at),
-      channel_ids: ((data[0] as any)?.sales_channels ?? []).map((s: any) => s?.id).filter(Boolean),
+      channel_ids: ((data[0] as any)?.sales_channels ?? [])
+        .map((s: any) => s?.id)
+        .filter(Boolean),
     }
   }
-  const [list] = await c.resolve(Modules.PRICING).listPriceLists({ title: priceListTitle(spec.name) } as any, { take: 2 })
+  const [list] = await c
+    .resolve(Modules.PRICING)
+    .listPriceLists({ title: priceListTitle(spec.name) } as any, { take: 2 })
   const locations = await c
     .resolve(Modules.STOCK_LOCATION)
-    .listStockLocations(spec.stock_location_id ? { id: spec.stock_location_id } : {}, { take: 2 })
+    .listStockLocations(
+      spec.stock_location_id ? { id: spec.stock_location_id } : {},
+      { take: 2 }
+    )
   let channelLocations: string[] = []
   if (channel) {
-    const { data } = await query(c).graph({ entity: "sales_channel", fields: ["id", "stock_locations.id"], filters: { id: channel.id } })
-    channelLocations = ((data[0] as any)?.stock_locations ?? []).map((l: any) => l?.id).filter(Boolean)
+    const { data } = await query(c).graph({
+      entity: "sales_channel",
+      fields: ["id", "stock_locations.id"],
+      filters: { id: channel.id },
+    })
+    channelLocations = ((data[0] as any)?.stock_locations ?? [])
+      .map((l: any) => l?.id)
+      .filter(Boolean)
   }
-  const regions = await c.resolve(Modules.REGION).listRegions({}, { relations: ["countries"], take: 200 })
+  const regions = await c
+    .resolve(Modules.REGION)
+    .listRegions({}, { relations: ["countries"], take: 200 })
   return {
-    channel: channel ? { id: channel.id, is_disabled: Boolean(channel.is_disabled) } : null,
-    profile: profile
-      ? { id: profile.id, market: profile.market, locales: profile.locales, storefront_url: profile.storefront_url }
+    channel: channel
+      ? { id: channel.id, is_disabled: Boolean(channel.is_disabled) }
       : null,
-    entry: entry ? { store_id: entry.store_id, spec_key: entry.spec_key, status: entry.status } : null,
+    profile: profile
+      ? {
+          id: profile.id,
+          market: profile.market,
+          locales: profile.locales,
+          storefront_url: profile.storefront_url,
+        }
+      : null,
+    entry: entry
+      ? {
+          store_id: entry.store_id,
+          spec_key: entry.spec_key,
+          status: entry.status,
+        }
+      : null,
     key,
     list: list ? { id: list.id } : null,
     stock_locations: locations.map((l: any) => ({ id: l.id })),
@@ -87,7 +140,11 @@ export async function provisionSnapshot(c: MedusaContainer, spec: ProvisionSpec)
 export async function previewProvisioning(
   c: MedusaContainer,
   input: unknown
-): Promise<{ spec: ProvisionSpec; markets: MarketDefinition[]; plan: ProvisionPlan }> {
+): Promise<{
+  spec: ProvisionSpec
+  markets: MarketDefinition[]
+  plan: ProvisionPlan
+}> {
   const { spec, markets } = parseProvisionSpec(input)
   const plan = planProvisioning(spec, markets, await provisionSnapshot(c, spec))
   return { spec, markets, plan }
@@ -96,13 +153,21 @@ export async function previewProvisioning(
 /** Refuses (409 `provisioning_invalid`, with the problems) unless the plan is valid. */
 export function assertPlanValid(plan: ProvisionPlan) {
   if (!plan.valid)
-    throw new StoreRegistryError("provisioning_invalid", 409, "the provisioning preview found problems", {
-      problems: plan.problems,
-    })
+    throw new StoreRegistryError(
+      "provisioning_invalid",
+      409,
+      "the provisioning preview found problems",
+      {
+        problems: plan.problems,
+      }
+    )
 }
 
 /** The Medusa side through store_launch (idempotent per store name). */
-export async function ensureMedusaStore(c: MedusaContainer, spec: ProvisionSpec): Promise<StoreProfile> {
+export async function ensureMedusaStore(
+  c: MedusaContainer,
+  spec: ProvisionSpec
+): Promise<StoreProfile> {
   const { store } = await storeSetup(c).createStore({
     name: spec.name,
     market: spec.markets[0],
@@ -114,16 +179,26 @@ export async function ensureMedusaStore(c: MedusaContainer, spec: ProvisionSpec)
 }
 
 /** A registry entry with its store_profile; 404 when either is missing. */
-export async function storeView(c: MedusaContainer, store_id: string): Promise<{ entry: RegistryEntry; profile: StoreProfile }> {
+export async function storeView(
+  c: MedusaContainer,
+  store_id: string
+): Promise<{ entry: RegistryEntry; profile: StoreProfile }> {
   const entry = await registry(c).getEntry(store_id)
-  const profile = await profiles(c).getStore(store_id).catch(() => null)
+  const profile = await profiles(c)
+    .getStore(store_id)
+    .catch(() => null)
   if (!profile) throw storeNotFound()
   return { entry, profile }
 }
 
 export type ActivationResult =
   | { outcome: "activated"; entry: RegistryEntry; changed: boolean }
-  | { outcome: "require_approval"; reasons: string[]; approval_request_id: string; policy_version: string }
+  | {
+      outcome: "require_approval"
+      reasons: string[]
+      approval_request_id: string
+      policy_version: string
+    }
   | { outcome: "deny"; reasons: string[]; policy_version: string }
 
 /**
@@ -134,21 +209,39 @@ export type ActivationResult =
  */
 export async function activateStore(
   c: MedusaContainer,
-  input: { store_id: string; actor: RegistryActor; idempotency_key: string; approval_id?: string }
+  input: {
+    store_id: string
+    actor: RegistryActor
+    idempotency_key: string
+    approval_id?: string
+  }
 ): Promise<ActivationResult> {
   const { entry } = await storeView(c, input.store_id)
   const authorizeKey = `store.activate:${input.store_id}:${input.idempotency_key}`
   // A repeat of a finished activation returns it without asking governance
   // again, but only while the store is still active; a key whose attempt
   // failed (reservation released) or that belongs to another store is never reused.
-  const attempt = await registry(c).activationAttempt(input.store_id, authorizeKey)
-  if (attempt === "succeeded" && entry.status === "active") return { outcome: "activated", entry, changed: false }
+  const attempt = await registry(c).activationAttempt(
+    input.store_id,
+    authorizeKey
+  )
+  if (attempt === "succeeded" && entry.status === "active")
+    return { outcome: "activated", entry, changed: false }
   if (attempt !== null)
-    throw new StoreRegistryError("idempotency_key_reused", 409, "this idempotency key was already used; send a new one")
+    throw new StoreRegistryError(
+      "idempotency_key_reused",
+      409,
+      "this idempotency key was already used; send a new one"
+    )
   assertActivatable(entry.status)
   const problems = await storeSetup(c).inspectStore(input.store_id)
   if (problems.length)
-    throw new StoreRegistryError("store_misconfigured", 409, "the store breaks its setup rules", { problems })
+    throw new StoreRegistryError(
+      "store_misconfigured",
+      409,
+      "the store breaks its setup rules",
+      { problems }
+    )
   const governance = resolveGovernance(c)
   const actor: GovernanceActor = { type: input.actor.type, id: input.actor.id }
   const auth = await governance.authorize({
@@ -159,12 +252,23 @@ export async function activateStore(
     resource: { type: "store", id: input.store_id },
     // Activating a store changes what customers can reach: never a simulation.
     effect_mode: "live",
-    params: { store_id: input.store_id, spec_key: entry.spec_key, from_status: entry.status },
+    params: {
+      store_id: input.store_id,
+      spec_key: entry.spec_key,
+      from_status: entry.status,
+    },
     risk: "high",
+    // Freshness of what the action relies on: the registry entry as read above.
+    data_observed_at: entry.updated_at,
     ...(input.approval_id ? { approval_id: input.approval_id } : {}),
     idempotency_key: authorizeKey,
   })
-  if (auth.decision === "deny") return { outcome: "deny", reasons: auth.reasons, policy_version: auth.policy_version }
+  if (auth.decision === "deny")
+    return {
+      outcome: "deny",
+      reasons: auth.reasons,
+      policy_version: auth.policy_version,
+    }
   if (auth.decision === "require_approval")
     return {
       outcome: "require_approval",
@@ -181,17 +285,28 @@ export async function activateStore(
     })
   } catch (e) {
     // The change did not happen: burn the key, then release the reservation.
-    await registry(c).recordActivationFailure(input.store_id, authorizeKey, input.actor).catch(() => undefined)
-    await governance.confirm({ idempotency_key: authorizeKey }, { status: "failed" }).catch(() => undefined)
+    await registry(c)
+      .recordActivationFailure(input.store_id, authorizeKey, input.actor)
+      .catch(() => undefined)
+    await governance
+      .confirm({ idempotency_key: authorizeKey }, { status: "failed" })
+      .catch(() => undefined)
     throw e
   }
   // The store is active now. A failing confirm must not report the change as
   // failed; it is logged and the reservation stays as governance left it.
   try {
-    await governance.confirm({ idempotency_key: authorizeKey }, { status: "succeeded" })
+    await governance.confirm(
+      { idempotency_key: authorizeKey },
+      { status: "succeeded" }
+    )
   } catch {
-    const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as { warn(m: string): void }
-    logger.warn(`[store-registry] store.activate confirm failed store_id=${input.store_id}`)
+    const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as {
+      warn(m: string): void
+    }
+    logger.warn(
+      `[store-registry] store.activate confirm failed store_id=${input.store_id}`
+    )
   }
   return { outcome: "activated", entry: r.entry, changed: r.changed }
 }
@@ -199,7 +314,15 @@ export async function activateStore(
 // ----- store-scoped Medusa reads ------------------------------------------------
 
 /** Order fields a store view shows: no customer, address or e-mail fields. */
-const ORDER_FIELDS = ["id", "display_id", "status", "currency_code", "sales_channel_id", "created_at", "total"]
+const ORDER_FIELDS = [
+  "id",
+  "display_id",
+  "status",
+  "currency_code",
+  "sales_channel_id",
+  "created_at",
+  "total",
+]
 
 const toOrder = (o: any) => ({
   id: o.id,
@@ -212,25 +335,41 @@ const toOrder = (o: any) => ({
 })
 
 /** Orders of one store (its sales channel), newest first; the filter is in the query. */
-export async function listStoreOrders(c: MedusaContainer, profile: StoreProfile, p: { limit: number; offset: number }) {
+export async function listStoreOrders(
+  c: MedusaContainer,
+  profile: StoreProfile,
+  p: { limit: number; offset: number }
+) {
   const { data, metadata } = (await query(c).graph({
     entity: "order",
     fields: ORDER_FIELDS,
     filters: { sales_channel_id: profile.sales_channel_id },
-    pagination: { take: p.limit, skip: p.offset, order: { created_at: "DESC" } },
+    pagination: {
+      take: p.limit,
+      skip: p.offset,
+      order: { created_at: "DESC" },
+    },
   })) as { data: any[]; metadata?: { count?: number } }
   return { orders: data.map(toOrder), count: metadata?.count ?? data.length }
 }
 
 /** One order of a store; another store's order is 404 `order_not_found`. */
-export async function getStoreOrder(c: MedusaContainer, profile: StoreProfile, order_id: string) {
+export async function getStoreOrder(
+  c: MedusaContainer,
+  profile: StoreProfile,
+  order_id: string
+) {
   const { data } = await query(c).graph({
     entity: "order",
     fields: ORDER_FIELDS,
     filters: { id: order_id, sales_channel_id: profile.sales_channel_id },
   })
-  const o = data.find((x: any) => x.id === order_id && x.sales_channel_id === profile.sales_channel_id)
-  if (!o) throw new StoreRegistryError("order_not_found", 404, "order not found")
+  const o = data.find(
+    (x: any) =>
+      x.id === order_id && x.sales_channel_id === profile.sales_channel_id
+  )
+  if (!o)
+    throw new StoreRegistryError("order_not_found", 404, "order not found")
   return toOrder(o)
 }
 
@@ -238,14 +377,25 @@ export async function getStoreOrder(c: MedusaContainer, profile: StoreProfile, o
 export const REPORT_MAX_ORDERS = 1000
 
 /** Revenue and order count of one store from Medusa orders (canceled orders left out). */
-export async function storeFigure(c: MedusaContainer, entry: RegistryEntry, profile: StoreProfile): Promise<StoreFigure> {
+export async function storeFigure(
+  c: MedusaContainer,
+  entry: RegistryEntry,
+  profile: StoreProfile
+): Promise<StoreFigure> {
   const { data } = await query(c).graph({
     entity: "order",
     fields: ["id", "status", "currency_code", "total", "sales_channel_id"],
     filters: { sales_channel_id: profile.sales_channel_id },
-    pagination: { take: REPORT_MAX_ORDERS + 1, skip: 0, order: { created_at: "DESC" } },
+    pagination: {
+      take: REPORT_MAX_ORDERS + 1,
+      skip: 0,
+      order: { created_at: "DESC" },
+    },
   })
-  const rows = data.filter((o: any) => o.sales_channel_id === profile.sales_channel_id && o.status !== "canceled")
+  const rows = data.filter(
+    (o: any) =>
+      o.sales_channel_id === profile.sales_channel_id && o.status !== "canceled"
+  )
   const incomplete = data.length > REPORT_MAX_ORDERS
   const counted = rows.slice(0, REPORT_MAX_ORDERS)
   let revenue = 0
@@ -261,7 +411,12 @@ export async function storeFigure(c: MedusaContainer, entry: RegistryEntry, prof
       continue
     }
     revenue += cents
-    if (!Number.isSafeInteger(revenue)) throw new StoreRegistryError("total_overflow", 409, "store revenue is out of range")
+    if (!Number.isSafeInteger(revenue))
+      throw new StoreRegistryError(
+        "total_overflow",
+        409,
+        "store revenue is out of range"
+      )
   }
   return {
     store_id: entry.store_id,

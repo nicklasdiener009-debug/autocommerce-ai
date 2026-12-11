@@ -22,7 +22,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return
   try {
     await storeView(req.scope, id)
-    const entry = await registry(req.scope).setSupplierRules(id, req.body, actor)
+    const entry = await registry(req.scope).setSupplierRules(
+      id,
+      req.body,
+      actor
+    )
     res.json({ supplier_rules: entry.supplier_rules, markets: entry.markets })
   } catch (e) {
     sendError(res, e)

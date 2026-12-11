@@ -23,7 +23,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!b) return
   try {
     await storeView(req.scope, id)
-    res.json({ store: await registry(req.scope).changeStatus(id, b.to, actor, b.expected_version) })
+    res.json({
+      store: await registry(req.scope).changeStatus(
+        id,
+        b.to,
+        actor,
+        b.expected_version
+      ),
+    })
   } catch (e) {
     sendError(res, e)
   }

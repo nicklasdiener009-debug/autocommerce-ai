@@ -65,7 +65,11 @@ export function planProvisioning(
 ): ProvisionPlan {
   const problems: PlanProblem[] = []
   const steps: PlanStep[] = []
-  const step = (resource: PlanResource, existing: { id: string } | null, what: string) =>
+  const step = (
+    resource: PlanResource,
+    existing: { id: string } | null,
+    what: string
+  ) =>
     steps.push({
       resource,
       action: existing ? "reuse" : "create",
@@ -75,23 +79,55 @@ export function planProvisioning(
 
   step("sales_channel", snap.channel, `sales channel "${spec.name}"`)
   if (snap.channel?.is_disabled)
-    problems.push({ code: "channel_disabled", message: "the sales channel with this name is disabled" })
+    problems.push({
+      code: "channel_disabled",
+      message: "the sales channel with this name is disabled",
+    })
 
   if (snap.key?.revoked)
-    problems.push({ code: "key_revoked", message: "the publishable key of this store is revoked" })
-  step("publishable_key", snap.key, "publishable key linked to this channel only")
+    problems.push({
+      code: "key_revoked",
+      message: "the publishable key of this store is revoked",
+    })
+  step(
+    "publishable_key",
+    snap.key,
+    "publishable key linked to this channel only"
+  )
   if (snap.key && snap.channel) {
     const others = snap.key.channel_ids.filter((c) => c !== snap.channel!.id)
     if (others.length)
-      problems.push({ code: "key_shared", message: "the publishable key is linked to another sales channel" })
+      problems.push({
+        code: "key_shared",
+        message: "the publishable key is linked to another sales channel",
+      })
   }
-  if (!snap.key || !snap.channel || !snap.key.channel_ids.includes(snap.channel.id))
-    steps.push({ resource: "key_channel_link", action: "link", id: null, detail: "link key to channel" })
+  if (
+    !snap.key ||
+    !snap.channel ||
+    !snap.key.channel_ids.includes(snap.channel.id)
+  )
+    steps.push({
+      resource: "key_channel_link",
+      action: "link",
+      id: null,
+      detail: "link key to channel",
+    })
 
-  step("price_list", snap.list, "override price list with rule sales_channel_id = channel")
+  step(
+    "price_list",
+    snap.list,
+    "override price list with rule sales_channel_id = channel"
+  )
 
-  if (spec.stock_location_id && !snap.stock_locations.some((l) => l.id === spec.stock_location_id))
-    problems.push({ code: "stock_location_not_found", message: "stock location not found" })
+  if (
+    spec.stock_location_id &&
+    !snap.stock_locations.some((l) => l.id === spec.stock_location_id)
+  )
+    problems.push({
+      code: "stock_location_not_found",
+      message: "stock location not found",
+    })
   else if (!spec.stock_location_id && snap.stock_locations.length !== 1)
     problems.push({
       code: "stock_location_required",
@@ -103,8 +139,18 @@ export function planProvisioning(
     const loc = spec.stock_location_id ?? snap.stock_locations[0].id
     steps.push(
       snap.channel_location_ids.includes(loc)
-        ? { resource: "stock_location_link", action: "reuse", id: loc, detail: "channel already linked to stock location" }
-        : { resource: "stock_location_link", action: "link", id: loc, detail: "link channel to stock location" }
+        ? {
+            resource: "stock_location_link",
+            action: "reuse",
+            id: loc,
+            detail: "channel already linked to stock location",
+          }
+        : {
+            resource: "stock_location_link",
+            action: "link",
+            id: loc,
+            detail: "link channel to stock location",
+          }
     )
   }
 
@@ -112,12 +158,22 @@ export function planProvisioning(
   for (const m of markets)
     for (const country of m.countries) {
       const region = snap.regions.find(
-        (r) => r.currency_code.toLowerCase() === m.currency && r.countries.map((c) => c.toLowerCase()).includes(country)
+        (r) =>
+          r.currency_code.toLowerCase() === m.currency &&
+          r.countries.map((c) => c.toLowerCase()).includes(country)
       )
       if (region)
-        steps.push({ resource: "region", action: "reuse", id: region.id, detail: `region serving ${country} in ${m.currency}` })
+        steps.push({
+          resource: "region",
+          action: "reuse",
+          id: region.id,
+          detail: `region serving ${country} in ${m.currency}`,
+        })
       else
-        problems.push({ code: "region_missing", message: `no ${m.currency} region serves ${country}` })
+        problems.push({
+          code: "region_missing",
+          message: `no ${m.currency} region serves ${country}`,
+        })
     }
 
   let already = false
@@ -127,22 +183,55 @@ export function planProvisioning(
       snap.profile.storefront_url === spec.storefront_url &&
       sameSet(snap.profile.locales, spec.languages)
     if (!same)
-      problems.push({ code: "store_exists", message: "a store with this name exists with other settings" })
-    steps.push({ resource: "store_profile", action: "reuse", id: snap.profile.id, detail: "reuse store profile" })
+      problems.push({
+        code: "store_exists",
+        message: "a store with this name exists with other settings",
+      })
+    steps.push({
+      resource: "store_profile",
+      action: "reuse",
+      id: snap.profile.id,
+      detail: "reuse store profile",
+    })
     if (snap.entry) {
       if (snap.entry.spec_key !== registrySpecKey(spec))
-        problems.push({ code: "store_exists", message: "the registry entry of this store has other settings" })
+        problems.push({
+          code: "store_exists",
+          message: "the registry entry of this store has other settings",
+        })
       else already = same
-      steps.push({ resource: "registry_entry", action: "reuse", id: snap.entry.store_id, detail: `reuse registry entry (${snap.entry.status})` })
+      steps.push({
+        resource: "registry_entry",
+        action: "reuse",
+        id: snap.entry.store_id,
+        detail: `reuse registry entry (${snap.entry.status})`,
+      })
     } else
-      steps.push({ resource: "registry_entry", action: "create", id: null, detail: `create registry entry in ${spec.initial_status}` })
+      steps.push({
+        resource: "registry_entry",
+        action: "create",
+        id: null,
+        detail: `create registry entry in ${spec.initial_status}`,
+      })
   } else {
-    steps.push({ resource: "store_profile", action: "create", id: null, detail: "create store profile (publication off)" })
-    steps.push({ resource: "registry_entry", action: "create", id: null, detail: `create registry entry in ${spec.initial_status}` })
+    steps.push({
+      resource: "store_profile",
+      action: "create",
+      id: null,
+      detail: "create store profile (publication off)",
+    })
+    steps.push({
+      resource: "registry_entry",
+      action: "create",
+      id: null,
+      detail: `create registry entry in ${spec.initial_status}`,
+    })
   }
 
   const seen = new Set<string>()
-  const unique = problems.filter((p) => (seen.has(p.code + p.message) ? false : (seen.add(p.code + p.message), true)))
+  const unique = problems.filter((p) =>
+    seen.has(p.code + p.message) ? false : (seen.add(p.code + p.message), true)
+  )
   return {
     valid: unique.length === 0,
     problems: unique,

@@ -5,7 +5,8 @@ import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 export const STOREFRONT_CONFIG_PATH = "/store/ac/storefront-config"
 
 /** Requests per window and client IP (env STOREFRONT_CONFIG_RATE_LIMIT, default 120). */
-export const storefrontConfigLimit = () => envInt("STOREFRONT_CONFIG_RATE_LIMIT", 120)
+export const storefrontConfigLimit = () =>
+  envInt("STOREFRONT_CONFIG_RATE_LIMIT", 120)
 export const storefrontConfigKey = (req: MedusaRequest) => clientIp(req)
 
 export const storefrontConfigRateLimit = rateLimit({

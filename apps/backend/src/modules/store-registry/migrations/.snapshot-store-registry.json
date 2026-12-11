@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -83,11 +81,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "missing",
-            "machine_draft",
-            "reviewed"
-          ],
+          "enumItems": ["missing", "machine_draft", "reviewed"],
           "mappedType": "enum"
         },
         "content_hash": {
@@ -119,11 +113,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "updated_by_id": {
@@ -223,9 +213,7 @@
         },
         {
           "keyName": "localisation_status_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -331,13 +319,7 @@
           "scale": null,
           "default": "'draft'",
           "comment": null,
-          "enumItems": [
-            "draft",
-            "staging",
-            "active",
-            "paused",
-            "archived"
-          ],
+          "enumItems": ["draft", "staging", "active", "paused", "archived"],
           "mappedType": "enum"
         },
         "markets": {
@@ -590,9 +572,7 @@
         },
         {
           "keyName": "store_registry_entry_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -704,11 +684,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -872,9 +848,7 @@
         },
         {
           "keyName": "store_registry_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

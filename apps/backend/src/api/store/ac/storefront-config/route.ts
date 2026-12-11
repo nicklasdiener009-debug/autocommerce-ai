@@ -14,8 +14,11 @@ type KeyContext = { key?: string; sales_channel_ids?: unknown }
  * stores are served, with their status, so a paused storefront can show it is closed). Only allow-listed fields are sent.
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const ctx = (req as MedusaRequest & { publishable_key_context?: KeyContext }).publishable_key_context
-  const channels = Array.isArray(ctx?.sales_channel_ids) ? (ctx!.sales_channel_ids as unknown[]) : []
+  const ctx = (req as MedusaRequest & { publishable_key_context?: KeyContext })
+    .publishable_key_context
+  const channels = Array.isArray(ctx?.sales_channel_ids)
+    ? (ctx!.sales_channel_ids as unknown[])
+    : []
   if (channels.length !== 1 || typeof channels[0] !== "string") {
     res.status(400).json({
       code: "publishable_key_scope_invalid",
@@ -25,7 +28,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   }
   const entry = await registry(req.scope).findEntryByChannel(channels[0])
   if (!entry || entry.status === "archived" || entry.status === "draft") {
-    res.status(404).json({ code: "store_not_found", message: "store not found" })
+    res
+      .status(404)
+      .json({ code: "store_not_found", message: "store not found" })
     return
   }
   res.set("Cache-Control", "no-store")

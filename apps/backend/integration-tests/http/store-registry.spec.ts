@@ -10,6 +10,7 @@ import {
   type AuthorizeRequest,
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
+import { linkProductsToSalesChannelWorkflow } from "@medusajs/medusa/core-flows"
 import { storeSetup } from "../../src/modules/store-launch"
 
 /**
@@ -36,7 +37,12 @@ const spec = (name: string, over: Record<string, unknown> = {}) => ({
   languages: ["nl-NL"],
   currencies: ["eur"],
   storefront_url: "http://localhost:8000",
-  policy_refs: { terms: "terms-v1", privacy: "privacy-v1", returns: "returns-v1", imprint: "imprint-v1" },
+  policy_refs: {
+    terms: "terms-v1",
+    privacy: "privacy-v1",
+    returns: "returns-v1",
+    imprint: "imprint-v1",
+  },
   ...over,
 })
 
@@ -49,7 +55,8 @@ medusaIntegrationTestRunner({
     let ghost: { headers: Record<string, string> }
     const ok = { validateStatus: () => true }
     const get = (p: string, h = admin) => api.get(p, { ...ok, ...h })
-    const post = (p: string, b: unknown, h = admin) => api.post(p, b, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) =>
+      api.post(p, b, { ...ok, ...h })
 
     beforeAll(async () => {
       container = getContainer()
@@ -60,21 +67,33 @@ medusaIntegrationTestRunner({
       container = getContainer()
       const users = container.resolve(Modules.USER)
       const [u] = await users.listUsers({ email: "stores-routes@example.test" })
-      const user = u ?? (await users.createUsers({ email: "stores-routes@example.test" }))
+      const user =
+        u ?? (await users.createUsers({ email: "stores-routes@example.test" }))
       const bearer = (actor_id: string) => ({
         headers: {
           authorization: `Bearer ${generateJwtToken(
-            { actor_id, actor_type: "user", auth_identity_id: "authid_test", app_metadata: { user_id: actor_id } },
+            {
+              actor_id,
+              actor_type: "user",
+              auth_identity_id: "authid_test",
+              app_metadata: { user_id: actor_id },
+            },
             { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
           )}`,
         },
       })
       admin = bearer(user.id)
       ghost = bearer("user_deleted")
-      const key = await container
-        .resolve(Modules.API_KEY)
-        .createApiKeys({ title: "stores test key", type: "secret", created_by: user.id })
-      apiKey = { headers: { authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}` } }
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "stores test key",
+        type: "secret",
+        created_by: user.id,
+      })
+      apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
     })
 
     async function provision(name: string, over: Record<string, unknown> = {}) {
@@ -106,7 +125,11 @@ medusaIntegrationTestRunner({
         for (const [path, body] of writes)
           for (const who of [apiKey, ghost]) {
             const res = await post(path, body, who)
-            expect([path, res.status, res.data.code]).toEqual([path, 403, "forbidden"])
+            expect([path, res.status, res.data.code]).toEqual([
+              path,
+              403,
+              "forbidden",
+            ])
           }
         expect((await get(`${P}/${store.store_id}`, apiKey)).status).toBe(200)
         expect((await get(P, { headers: {} })).status).toBe(401)
@@ -124,7 +147,11 @@ medusaIntegrationTestRunner({
           { extra: true },
         ]) {
           const res = await post(`${P}/preview`, { spec: spec("Bad", over) })
-          expect([JSON.stringify(over), res.status, res.data.code]).toEqual([JSON.stringify(over), 400, "invalid_request"])
+          expect([JSON.stringify(over), res.status, res.data.code]).toEqual([
+            JSON.stringify(over),
+            400,
+            "invalid_request",
+          ])
         }
         expect((await get(`${P}/acstore_nope`)).status).toBe(404)
         expect((await get(`${P}/bad%20id`)).status).toBe(404)
@@ -134,11 +161,22 @@ medusaIntegrationTestRunner({
 
     describe("preview and provisioning", () => {
       it("previews without writing, then provisions in draft and repeats idempotently", async () => {
-        const channels = () => container.resolve(Modules.SALES_CHANNEL).listSalesChannels({ name: "Preview store" })
-        const preview = await post(`${P}/preview`, { spec: spec("Preview store") })
+        const channels = () =>
+          container
+            .resolve(Modules.SALES_CHANNEL)
+            .listSalesChannels({ name: "Preview store" })
+        const preview = await post(`${P}/preview`, {
+          spec: spec("Preview store"),
+        })
         expect(preview.status).toBe(200)
-        expect(preview.data.plan).toMatchObject({ valid: true, already_provisioned: false, initial_status: "draft" })
-        const resources = preview.data.plan.steps.map((s: any) => `${s.resource}:${s.action}`)
+        expect(preview.data.plan).toMatchObject({
+          valid: true,
+          already_provisioned: false,
+          initial_status: "draft",
+        })
+        const resources = preview.data.plan.steps.map(
+          (s: any) => `${s.resource}:${s.action}`
+        )
         expect(resources).toEqual(
           expect.arrayContaining([
             "sales_channel:create",
@@ -152,25 +190,53 @@ medusaIntegrationTestRunner({
         expect(await channels()).toHaveLength(0)
 
         const first = await provision("Preview store")
-        expect(first.store).toMatchObject({ status: "draft", markets: ["nl"], brand: "Preview store brand", version: 1 })
+        expect(first.store).toMatchObject({
+          status: "draft",
+          markets: ["nl"],
+          brand: "Preview store brand",
+          version: 1,
+        })
         expect(first.store.store_id).toMatch(/^acstore_/)
-        expect(first.profile).toMatchObject({ id: first.store.store_id, publication_enabled: false, market: "nl" })
+        expect(first.profile).toMatchObject({
+          id: first.store.store_id,
+          publication_enabled: false,
+          market: "nl",
+        })
         expect(await channels()).toHaveLength(1)
 
         const again = await post(P, { spec: spec("Preview store") })
-        expect([again.status, again.data.store.store_id]).toEqual([200, first.store.store_id])
-        const preview2 = await post(`${P}/preview`, { spec: spec("Preview store") })
-        expect(preview2.data.plan).toMatchObject({ valid: true, already_provisioned: true })
+        expect([again.status, again.data.store.store_id]).toEqual([
+          200,
+          first.store.store_id,
+        ])
+        const preview2 = await post(`${P}/preview`, {
+          spec: spec("Preview store"),
+        })
+        expect(preview2.data.plan).toMatchObject({
+          valid: true,
+          already_provisioned: true,
+        })
         expect(await channels()).toHaveLength(1)
 
-        const clash = await post(P, { spec: spec("Preview store", { brand: "Another brand" }) })
-        expect([clash.status, clash.data.code]).toEqual([409, "provisioning_invalid"])
-        expect(clash.data.problems.map((p: any) => p.code)).toContain("store_exists")
+        const clash = await post(P, {
+          spec: spec("Preview store", { brand: "Another brand" }),
+        })
+        expect([clash.status, clash.data.code]).toEqual([
+          409,
+          "provisioning_invalid",
+        ])
+        expect(clash.data.problems.map((p: any) => p.code)).toContain(
+          "store_exists"
+        )
 
-        const staged = await provision("Staged store", { initial_status: "staging" })
+        const staged = await provision("Staged store", {
+          initial_status: "staging",
+        })
         expect(staged.store.status).toBe("staging")
         const list = await get(`${P}?status=staging`)
-        expect(list.data.stores.map((s: any) => s.store_id)).toEqual([staged.store.store_id])
+        expect(list.data.stores.map((s: any) => s.store_id)).toEqual([
+          staged.store.store_id,
+        ])
       })
 
       it("adopts an existing store_profile made by store_launch", async () => {
@@ -181,11 +247,22 @@ medusaIntegrationTestRunner({
           storefront_url: "http://localhost:8000",
         })
         expect((await get(`${P}/${store.id}`)).status).toBe(404)
-        const preview = await post(`${P}/preview`, { spec: spec("Legacy store", { markets: ["de"], languages: ["de-DE"] }) })
+        const preview = await post(`${P}/preview`, {
+          spec: spec("Legacy store", { markets: ["de"], languages: ["de-DE"] }),
+        })
         expect(preview.data.plan.steps).toEqual(
-          expect.arrayContaining([expect.objectContaining({ resource: "store_profile", action: "reuse", id: store.id })])
+          expect.arrayContaining([
+            expect.objectContaining({
+              resource: "store_profile",
+              action: "reuse",
+              id: store.id,
+            }),
+          ])
         )
-        const adopted = await provision("Legacy store", { markets: ["de"], languages: ["de-DE"] })
+        const adopted = await provision("Legacy store", {
+          markets: ["de"],
+          languages: ["de-DE"],
+        })
         expect(adopted.store.store_id).toBe(store.id)
         const view = await get(`${P}/${store.id}`)
         expect([view.status, view.data.setup_problems]).toEqual([200, []])
@@ -198,24 +275,51 @@ medusaIntegrationTestRunner({
         const id = store.store_id
         const bad = await post(`${P}/${id}/status`, { to: "paused" })
         expect([bad.status, bad.data.code]).toEqual([409, "invalid_transition"])
-        const staged = await post(`${P}/${id}/status`, { to: "staging", expected_version: 1 })
-        expect([staged.status, staged.data.store.status, staged.data.store.version]).toEqual([200, "staging", 2])
-        const stale = await post(`${P}/${id}/status`, { to: "draft", expected_version: 1 })
-        expect([stale.status, stale.data.code]).toEqual([409, "version_conflict"])
+        const staged = await post(`${P}/${id}/status`, {
+          to: "staging",
+          expected_version: 1,
+        })
+        expect([
+          staged.status,
+          staged.data.store.status,
+          staged.data.store.version,
+        ]).toEqual([200, "staging", 2])
+        const stale = await post(`${P}/${id}/status`, {
+          to: "draft",
+          expected_version: 1,
+        })
+        expect([stale.status, stale.data.code]).toEqual([
+          409,
+          "version_conflict",
+        ])
         const direct = await post(`${P}/${id}/status`, { to: "active" })
-        expect([direct.status, direct.data.code]).toEqual([409, "activation_requires_governance"])
+        expect([direct.status, direct.data.code]).toEqual([
+          409,
+          "activation_requires_governance",
+        ])
 
         // The real governance module: store.activate is level 0 → denied, nothing changes.
-        const denied = await post(`${P}/${id}/activate`, { idempotency_key: "act-1" })
-        expect([denied.status, denied.data.code]).toEqual([403, "governance_denied"])
+        const denied = await post(`${P}/${id}/activate`, {
+          idempotency_key: "act-1",
+        })
+        expect([denied.status, denied.data.code]).toEqual([
+          403,
+          "governance_denied",
+        ])
         expect((await get(`${P}/${id}`)).data.store.status).toBe("staging")
         const events = (await get(`${P}/${id}/events`)).data.events
-        expect(events.map((e: any) => `${e.kind}:${e.to_status}`)).toEqual(["status_changed:staging", "created:draft"])
+        expect(events.map((e: any) => `${e.kind}:${e.to_status}`)).toEqual([
+          "status_changed:staging",
+          "created:draft",
+        ])
 
         const archived = await post(`${P}/${id}/status`, { to: "archived" })
         expect(archived.data.store.status).toBe("archived")
         const back = await post(`${P}/${id}/status`, { to: "staging" })
-        expect([back.status, back.data.code]).toEqual([409, "invalid_transition"])
+        expect([back.status, back.data.code]).toEqual([
+          409,
+          "invalid_transition",
+        ])
       })
 
       it("activates on allow (fake port), repeats idempotently, pauses and recovers", async () => {
@@ -227,28 +331,56 @@ medusaIntegrationTestRunner({
           authorize: async (req) => {
             calls.push(req)
             return decision === "allow"
-              ? { decision: "allow", policy_version: "fake-v1", approval_id: "gappr_fake" }
-              : { decision: "require_approval", policy_version: "fake-v1", reasons: ["level_1"], approval_request_id: "gappr_req" }
+              ? {
+                  decision: "allow",
+                  policy_version: "fake-v1",
+                  approval_id: "gappr_fake",
+                }
+              : {
+                  decision: "require_approval",
+                  policy_version: "fake-v1",
+                  reasons: ["level_1"],
+                  approval_request_id: "gappr_req",
+                }
           },
           confirm: async (ref, outcome) => void confirms.push({ ref, outcome }),
           isPaused: async () => false,
         }
         container.register(GOVERNANCE_PORT_KEY, asValue(fake))
         try {
-          const { store } = await provision("Active store", { initial_status: "staging" })
+          const { store } = await provision("Active store", {
+            initial_status: "staging",
+          })
           const id = store.store_id
           const draftOnly = await provision("Draft only")
-          const notReady = await post(`${P}/${draftOnly.store.store_id}/activate`, { idempotency_key: "x" })
-          expect([notReady.status, notReady.data.code]).toEqual([409, "invalid_transition"])
+          const notReady = await post(
+            `${P}/${draftOnly.store.store_id}/activate`,
+            { idempotency_key: "x" }
+          )
+          expect([notReady.status, notReady.data.code]).toEqual([
+            409,
+            "invalid_transition",
+          ])
           expect(calls).toHaveLength(0)
 
-          const pending = await post(`${P}/${id}/activate`, { idempotency_key: "act-a" })
-          expect([pending.status, pending.data.code, pending.data.approval_request_id]).toEqual([403, "approval_required", "gappr_req"])
+          const pending = await post(`${P}/${id}/activate`, {
+            idempotency_key: "act-a",
+          })
+          expect([
+            pending.status,
+            pending.data.code,
+            pending.data.approval_request_id,
+          ]).toEqual([403, "approval_required", "gappr_req"])
           expect((await get(`${P}/${id}`)).data.store.status).toBe("staging")
 
           decision = "allow"
-          const ok1 = await post(`${P}/${id}/activate`, { idempotency_key: "act-a", approval_id: "gappr_fake" })
-          expect([ok1.status, ok1.data.store.status, ok1.data.changed]).toEqual([200, "active", true])
+          const ok1 = await post(`${P}/${id}/activate`, {
+            idempotency_key: "act-a",
+            approval_id: "gappr_fake",
+          })
+          expect([ok1.status, ok1.data.store.status, ok1.data.changed]).toEqual(
+            [200, "active", true]
+          )
           expect(calls[1]).toMatchObject({
             action: "store.activate",
             store_id: id,
@@ -258,31 +390,62 @@ medusaIntegrationTestRunner({
             approval_id: "gappr_fake",
             idempotency_key: `store.activate:${id}:act-a`,
             actor: { type: "admin" },
+            data_observed_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
           })
-          expect(confirms).toEqual([{ ref: { idempotency_key: `store.activate:${id}:act-a` }, outcome: { status: "succeeded" } }])
+          expect(confirms).toEqual([
+            {
+              ref: { idempotency_key: `store.activate:${id}:act-a` },
+              outcome: { status: "succeeded" },
+            },
+          ])
 
-          const repeat = await post(`${P}/${id}/activate`, { idempotency_key: "act-a" })
-          expect([repeat.status, repeat.data.store.status, repeat.data.changed]).toEqual([200, "active", false])
+          const repeat = await post(`${P}/${id}/activate`, {
+            idempotency_key: "act-a",
+          })
+          expect([
+            repeat.status,
+            repeat.data.store.status,
+            repeat.data.changed,
+          ]).toEqual([200, "active", false])
           // a repeat returns the first result without asking governance again
           expect(calls).toHaveLength(2)
           expect(confirms).toHaveLength(1)
 
           const paused = await post(`${P}/${id}/status`, { to: "paused" })
           expect(paused.data.store.status).toBe("paused")
-          const recovered = await post(`${P}/${id}/activate`, { idempotency_key: "act-b" })
-          expect([recovered.status, recovered.data.store.status]).toEqual([200, "active"])
+          const recovered = await post(`${P}/${id}/activate`, {
+            idempotency_key: "act-b",
+          })
+          expect([recovered.status, recovered.data.store.status]).toEqual([
+            200,
+            "active",
+          ])
           const events = (await get(`${P}/${id}/events`)).data.events
-          expect(events[0]).toMatchObject({ to_status: "active", from_status: "paused", policy_version: "fake-v1" })
+          expect(events[0]).toMatchObject({
+            to_status: "active",
+            from_status: "paused",
+            policy_version: "fake-v1",
+          })
           // replaying an old key after a later pause is refused, not reported as success
           await post(`${P}/${id}/status`, { to: "paused" })
-          const replay = await post(`${P}/${id}/activate`, { idempotency_key: "act-b" })
-          expect([replay.status, replay.data.code]).toEqual([409, "idempotency_key_reused"])
+          const replay = await post(`${P}/${id}/activate`, {
+            idempotency_key: "act-b",
+          })
+          expect([replay.status, replay.data.code]).toEqual([
+            409,
+            "idempotency_key_reused",
+          ])
           // a governance confirm failure after the change does not undo or misreport it
           fake.confirm = async () => {
             throw new Error("confirm unavailable")
           }
-          const despite = await post(`${P}/${id}/activate`, { idempotency_key: "act-c" })
-          expect([despite.status, despite.data.store.status]).toEqual([200, "active"])
+          const despite = await post(`${P}/${id}/activate`, {
+            idempotency_key: "act-c",
+          })
+          expect([despite.status, despite.data.store.status]).toEqual([
+            200,
+            "active",
+          ])
         } finally {
           container.register(GOVERNANCE_PORT_KEY, asValue(original))
         }
@@ -292,103 +455,302 @@ medusaIntegrationTestRunner({
     describe("storefront config, supplier rules and localisation", () => {
       it("serves only the store's own allow-listed settings", async () => {
         const a = await provision("Config A")
-        const b = await provision("Config B", { markets: ["de"], languages: ["de-DE"], niche: "secret niche" })
+        const b = await provision("Config B", {
+          markets: ["de"],
+          languages: ["de-DE"],
+          niche: "secret niche",
+        })
         const set = await post(`${P}/${b.store.store_id}/storefront-config`, {
-          theme: { primary_color: "#112233", accent_color: "#445566", background_color: "#ffffff", text_color: "#000000", font_family: "serif", radius_px: 4 },
-          legal_pages: { terms: "/legal/agb", privacy: "/legal/datenschutz", returns: "/legal/widerruf", imprint: "/legal/impressum" },
+          theme: {
+            primary_color: "#112233",
+            accent_color: "#445566",
+            background_color: "#ffffff",
+            text_color: "#000000",
+            font_family: "serif",
+            radius_px: 4,
+          },
+          legal_pages: {
+            terms: "/legal/agb",
+            privacy: "/legal/datenschutz",
+            returns: "/legal/widerruf",
+            imprint: "/legal/impressum",
+          },
         })
         expect(set.status).toBe(200)
-        const bad = await post(`${P}/${b.store.store_id}/storefront-config`, { theme: { primary_color: "javascript:x" } })
+        const bad = await post(`${P}/${b.store.store_id}/storefront-config`, {
+          theme: { primary_color: "javascript:x" },
+        })
         expect([bad.status, bad.data.code]).toEqual([400, "invalid_request"])
 
-        const cfgA = (await get(`${P}/${a.store.store_id}/storefront-config`)).data.storefront_config
-        expect(Object.keys(cfgA).sort()).toEqual(
-          ["brand", "currencies", "default_locale", "legal_pages", "locales", "markets", "status", "store_id", "theme"]
-        )
-        expect(cfgA).toMatchObject({ store_id: a.store.store_id, brand: "Config A brand", locales: ["nl-NL"] })
+        const cfgA = (await get(`${P}/${a.store.store_id}/storefront-config`))
+          .data.storefront_config
+        expect(Object.keys(cfgA).sort()).toEqual([
+          "brand",
+          "currencies",
+          "default_locale",
+          "legal_pages",
+          "locales",
+          "markets",
+          "status",
+          "store_id",
+          "theme",
+        ])
+        expect(cfgA).toMatchObject({
+          store_id: a.store.store_id,
+          brand: "Config A brand",
+          locales: ["nl-NL"],
+        })
         const text = JSON.stringify(cfgA)
-        for (const leak of [b.store.store_id, "Config B", "#112233", "/legal/agb", "kitchen tools", "terms-v1", a.profile.publishable_key_id, a.profile.price_list_id])
+        for (const leak of [
+          b.store.store_id,
+          "Config B",
+          "#112233",
+          "/legal/agb",
+          "kitchen tools",
+          "terms-v1",
+          a.profile.publishable_key_id,
+          a.profile.price_list_id,
+        ])
           expect(text).not.toContain(leak)
       })
 
       it("the store route serves each publishable key only its own store's config", async () => {
         const a = await provision("Front A", { initial_status: "staging" })
-        const b = await provision("Front B", { markets: ["de"], languages: ["de-DE"], initial_status: "staging" })
+        const b = await provision("Front B", {
+          markets: ["de"],
+          languages: ["de-DE"],
+          initial_status: "staging",
+        })
         const draft = await provision("Front draft")
         const keys = container.resolve(Modules.API_KEY)
-        const token = async (id: string) => (await keys.retrieveApiKey(id)).token
+        const token = async (id: string) =>
+          (await keys.retrieveApiKey(id)).token
         const front = (key: string, query = "") =>
-          api.get(`/store/ac/storefront-config${query}`, { ...ok, headers: { "x-publishable-api-key": key } })
+          api.get(`/store/ac/storefront-config${query}`, {
+            ...ok,
+            headers: { "x-publishable-api-key": key },
+          })
         const ra = await front(await token(a.profile.publishable_key_id))
-        const rb = await front(await token(b.profile.publishable_key_id), `?store_id=${a.store.store_id}`)
-        expect([ra.status, ra.data.storefront_config.store_id]).toEqual([200, a.store.store_id])
+        const rb = await front(
+          await token(b.profile.publishable_key_id),
+          `?store_id=${a.store.store_id}`
+        )
+        expect([ra.status, ra.data.storefront_config.store_id]).toEqual([
+          200,
+          a.store.store_id,
+        ])
         // a query parameter never picks the store: B's key gets B's config
-        expect([rb.status, rb.data.storefront_config.store_id]).toEqual([200, b.store.store_id])
+        expect([rb.status, rb.data.storefront_config.store_id]).toEqual([
+          200,
+          b.store.store_id,
+        ])
         // a draft store is not served
-        expect((await front(await token(draft.profile.publishable_key_id))).status).toBe(404)
+        expect(
+          (await front(await token(draft.profile.publishable_key_id))).status
+        ).toBe(404)
         expect(JSON.stringify(ra.data)).not.toContain(b.store.store_id)
         expect(JSON.stringify(ra.data)).not.toContain("Front B")
         // the seeded demo key's channel has no registry entry; a two-channel key is refused
         expect((await front(seed.publishable_key)).status).toBe(404)
-        const [two] = await keys.createApiKeys([{ title: "two channels", type: "publishable", created_by: "" }])
-        const { linkSalesChannelsToApiKeyWorkflow } = await import("@medusajs/medusa/core-flows")
+        const [two] = await keys.createApiKeys([
+          { title: "two channels", type: "publishable", created_by: "" },
+        ])
+        const { linkSalesChannelsToApiKeyWorkflow } =
+          await import("@medusajs/medusa/core-flows")
         await linkSalesChannelsToApiKeyWorkflow(container).run({
-          input: { id: two.id, add: [a.profile.sales_channel_id, b.profile.sales_channel_id] },
+          input: {
+            id: two.id,
+            add: [a.profile.sales_channel_id, b.profile.sales_channel_id],
+          },
         })
         const both = await front(two.token)
-        expect([both.status, both.data.code]).toEqual([400, "publishable_key_scope_invalid"])
+        expect([both.status, both.data.code]).toEqual([
+          400,
+          "publishable_key_scope_invalid",
+        ])
         await post(`${P}/${a.store.store_id}/status`, { to: "archived" })
-        expect((await front(await token(a.profile.publishable_key_id))).status).toBe(404)
-        expect((await api.get("/store/ac/storefront-config", ok)).status).toBe(400)
+        expect(
+          (await front(await token(a.profile.publishable_key_id))).status
+        ).toBe(404)
+        expect((await api.get("/store/ac/storefront-config", ok)).status).toBe(
+          400
+        )
       })
 
       it("keeps supplier rules to the store's markets", async () => {
         const { store } = await provision("Rules store")
-        const set = await post(`${P}/${store.store_id}/supplier-rules`, { nl: { blocked_supplier_ids: ["sup_b", "sup_a", "sup_b"] } })
-        expect(set.data.supplier_rules).toEqual({ nl: { blocked_supplier_ids: ["sup_a", "sup_b"] } })
-        const other = await post(`${P}/${store.store_id}/supplier-rules`, { de: { blocked_supplier_ids: [] } })
-        expect([other.status, other.data.code]).toEqual([400, "invalid_request"])
+        const set = await post(`${P}/${store.store_id}/supplier-rules`, {
+          nl: { blocked_supplier_ids: ["sup_b", "sup_a", "sup_b"] },
+        })
+        expect(set.data.supplier_rules).toEqual({
+          nl: { blocked_supplier_ids: ["sup_a", "sup_b"] },
+        })
+        const other = await post(`${P}/${store.store_id}/supplier-rules`, {
+          de: { blocked_supplier_ids: [] },
+        })
+        expect([other.status, other.data.code]).toEqual([
+          400,
+          "invalid_request",
+        ])
       })
 
       it("never treats machine drafts as publishable; only an admin reviews the exact draft", async () => {
-        const { store } = await provision("Locale store", { markets: ["nl", "de"], languages: ["nl-NL", "de-DE"] })
+        const { store } = await provision("Locale store", {
+          markets: ["nl", "de"],
+          languages: ["nl-NL", "de-DE"],
+        })
         const id = store.store_id
         const product = seed.product_handles[0]
-        const [p] = await container.resolve(Modules.PRODUCT).listProducts({ handle: product }, { take: 1 })
+        const [p] = await container
+          .resolve(Modules.PRODUCT)
+          .listProducts({ handle: product }, { take: 1 })
         const L = `${P}/${id}/localisation`
-        const gate = async () => (await get(`${L}/gate?product_id=${p.id}`)).data.gate
+        // the seeded product is sold in the demo channel only: not this store's product
+        const foreign = await post(L, {
+          product_id: p.id,
+          locale: "nl-NL",
+          status: "missing",
+        })
+        expect([foreign.status, foreign.data.code]).toEqual([
+          409,
+          "product_not_in_store",
+        ])
+        await linkProductsToSalesChannelWorkflow(container).run({
+          input: { id: store.sales_channel_id, add: [p.id] },
+        })
+        // an unlinked draft product is allowed
+        const [draftProduct] = await container
+          .resolve(Modules.PRODUCT)
+          .createProducts([{ title: "Draft product (test)", status: "draft" }])
+        expect(
+          (
+            await post(L, {
+              product_id: draftProduct.id,
+              locale: "nl-NL",
+              status: "missing",
+            })
+          ).status
+        ).toBe(200)
+        const gate = async () =>
+          (await get(`${L}/gate?product_id=${p.id}`)).data.gate
 
-        expect(await gate()).toMatchObject({ publishable: false, blocking: [{ locale: "nl-NL", status: "missing" }, { locale: "de-DE", status: "missing" }] })
-        const draft = await post(L, { product_id: p.id, locale: "nl-NL", status: "machine_draft", content_hash: sha("tekst v1") }, apiKey)
-        expect([draft.status, draft.data.localisation.updated_by_type]).toEqual([200, "system"])
-        const keyReview = await post(L, { product_id: p.id, locale: "nl-NL", status: "reviewed", content_hash: sha("tekst v1") }, apiKey)
-        expect([keyReview.status, keyReview.data.code]).toEqual([403, "forbidden"])
-        const stale = await post(L, { product_id: p.id, locale: "nl-NL", status: "reviewed", content_hash: sha("tekst v0") })
+        expect(await gate()).toMatchObject({
+          publishable: false,
+          blocking: [
+            { locale: "nl-NL", status: "missing" },
+            { locale: "de-DE", status: "missing" },
+          ],
+        })
+        const draft = await post(
+          L,
+          {
+            product_id: p.id,
+            locale: "nl-NL",
+            status: "machine_draft",
+            content_hash: sha("tekst v1"),
+          },
+          apiKey
+        )
+        expect([draft.status, draft.data.localisation.updated_by_type]).toEqual(
+          [200, "system"]
+        )
+        const keyReview = await post(
+          L,
+          {
+            product_id: p.id,
+            locale: "nl-NL",
+            status: "reviewed",
+            content_hash: sha("tekst v1"),
+          },
+          apiKey
+        )
+        expect([keyReview.status, keyReview.data.code]).toEqual([
+          403,
+          "forbidden",
+        ])
+        const stale = await post(L, {
+          product_id: p.id,
+          locale: "nl-NL",
+          status: "reviewed",
+          content_hash: sha("tekst v0"),
+        })
         expect([stale.status, stale.data.code]).toEqual([409, "review_stale"])
-        const reviewed = await post(L, { product_id: p.id, locale: "nl-NL", status: "reviewed", content_hash: sha("tekst v1") })
-        expect([reviewed.status, reviewed.data.localisation.status]).toEqual([200, "reviewed"])
-        expect(await gate()).toMatchObject({ publishable: false, blocking: [{ locale: "de-DE", status: "missing" }] })
+        const reviewed = await post(L, {
+          product_id: p.id,
+          locale: "nl-NL",
+          status: "reviewed",
+          content_hash: sha("tekst v1"),
+        })
+        expect([reviewed.status, reviewed.data.localisation.status]).toEqual([
+          200,
+          "reviewed",
+        ])
+        expect(await gate()).toMatchObject({
+          publishable: false,
+          blocking: [{ locale: "de-DE", status: "missing" }],
+        })
 
-        await post(L, { product_id: p.id, locale: "de-DE", status: "machine_draft", content_hash: sha("text v1") })
-        await post(L, { product_id: p.id, locale: "de-DE", status: "reviewed", content_hash: sha("text v1") })
+        await post(L, {
+          product_id: p.id,
+          locale: "de-DE",
+          status: "machine_draft",
+          content_hash: sha("text v1"),
+        })
+        await post(L, {
+          product_id: p.id,
+          locale: "de-DE",
+          status: "reviewed",
+          content_hash: sha("text v1"),
+        })
         expect((await gate()).publishable).toBe(true)
         // a new draft resets the review
-        await post(L, { product_id: p.id, locale: "de-DE", status: "machine_draft", content_hash: sha("text v2") }, apiKey)
-        expect(await gate()).toMatchObject({ publishable: false, blocking: [{ locale: "de-DE", status: "machine_draft" }] })
+        await post(
+          L,
+          {
+            product_id: p.id,
+            locale: "de-DE",
+            status: "machine_draft",
+            content_hash: sha("text v2"),
+          },
+          apiKey
+        )
+        expect(await gate()).toMatchObject({
+          publishable: false,
+          blocking: [{ locale: "de-DE", status: "machine_draft" }],
+        })
 
-        const wrongLocale = await post(L, { product_id: p.id, locale: "fr-FR", status: "missing" })
-        expect([wrongLocale.status, wrongLocale.data.code]).toEqual([409, "locale_not_in_store"])
-        const noProduct = await post(L, { product_id: "prod_nope", locale: "nl-NL", status: "missing" })
-        expect([noProduct.status, noProduct.data.code]).toEqual([404, "product_not_found"])
+        const wrongLocale = await post(L, {
+          product_id: p.id,
+          locale: "fr-FR",
+          status: "missing",
+        })
+        expect([wrongLocale.status, wrongLocale.data.code]).toEqual([
+          409,
+          "locale_not_in_store",
+        ])
+        const noProduct = await post(L, {
+          product_id: "prod_nope",
+          locale: "nl-NL",
+          status: "missing",
+        })
+        expect([noProduct.status, noProduct.data.code]).toEqual([
+          404,
+          "product_not_found",
+        ])
         const list = await get(`${L}?status=reviewed`)
-        expect(list.data.localisation.map((r: any) => r.locale)).toEqual(["nl-NL"])
+        expect(list.data.localisation.map((r: any) => r.locale)).toEqual([
+          "nl-NL",
+        ])
       })
     })
 
     describe("store-scoped orders and cross-store report", () => {
       it("lists only the store's orders and compares stores in one currency", async () => {
         const a = await provision("Report A")
-        const b = await provision("Report B", { markets: ["de"], languages: ["de-DE"] })
+        const b = await provision("Report B", {
+          markets: ["de"],
+          languages: ["de-DE"],
+        })
         const a1 = await order(a.profile.sales_channel_id, 10)
         await order(a.profile.sales_channel_id, 5)
         const b1 = await order(b.profile.sales_channel_id, 7)
@@ -398,20 +760,41 @@ medusaIntegrationTestRunner({
         expect(listA.data.orders.map((o: any) => o.id).sort()).not.toContain(b1)
         expect(listA.data.orders).toHaveLength(2)
         expect(JSON.stringify(listA.data.orders)).not.toMatch(/email|address/)
-        expect((await get(`${P}/${a.store.store_id}/orders/${a1}`)).status).toBe(200)
+        expect(
+          (await get(`${P}/${a.store.store_id}/orders/${a1}`)).status
+        ).toBe(200)
         const cross = await get(`${P}/${a.store.store_id}/orders/${b1}`)
-        expect([cross.status, cross.data.code]).toEqual([404, "order_not_found"])
+        expect([cross.status, cross.data.code]).toEqual([
+          404,
+          "order_not_found",
+        ])
 
-        const report = await post(`${P}/report`, { store_ids: [a.store.store_id, b.store.store_id] })
+        const report = await post(`${P}/report`, {
+          store_ids: [a.store.store_id, b.store.store_id],
+        })
         expect(report.status).toBe(200)
-        expect(report.data.rows.map((r: any) => [r.store_id, r.order_count, r.revenue_minor, r.reporting.comparable])).toEqual([
+        expect(
+          report.data.rows.map((r: any) => [
+            r.store_id,
+            r.order_count,
+            r.revenue_minor,
+            r.reporting.comparable,
+          ])
+        ).toEqual([
           [a.store.store_id, 2, 1500, true],
           [b.store.store_id, 1, 700, true],
         ])
-        expect(report.data.total).toMatchObject({ amount_minor: 2200, currency: "eur", order_count: 3, stores: 2 })
+        expect(report.data.total).toMatchObject({
+          amount_minor: 2200,
+          currency: "eur",
+          order_count: 3,
+          stores: 2,
+        })
         const bad = await post(`${P}/report`, { reporting_currency: "usd" })
         expect(bad.status).toBe(400)
-        const unknown = await post(`${P}/report`, { store_ids: ["acstore_nope"] })
+        const unknown = await post(`${P}/report`, {
+          store_ids: ["acstore_nope"],
+        })
         expect(unknown.status).toBe(404)
       })
     })

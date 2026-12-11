@@ -1,17 +1,35 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
-import { CONVERSION_ROUNDINGS, SUPPORTED_CURRENCIES } from "../../../../../lib/currency"
+import {
+  CONVERSION_ROUNDINGS,
+  SUPPORTED_CURRENCIES,
+} from "../../../../../lib/currency"
 import { crossStoreReport } from "../../../../../lib/store-registry"
-import { registry, storeFigure, storeView } from "../../../../../workflows/store-registry"
+import {
+  registry,
+  storeFigure,
+  storeView,
+} from "../../../../../workflows/store-registry"
 import { parse, sendError } from "../shared"
 
 const body = z.strictObject({
-  reporting_currency: z.enum(SUPPORTED_CURRENCIES as [string, ...string[]]).default("eur"),
+  reporting_currency: z
+    .enum(SUPPORTED_CURRENCIES as [string, ...string[]])
+    .default("eur"),
   /** Exchange rates to convert with (untrusted data, validated per rate); none = only same-currency stores compare. */
   rates: z.array(z.unknown()).max(100).default([]),
-  max_age_s: z.number().int().min(0).max(30 * 86400).default(86400),
+  max_age_s: z
+    .number()
+    .int()
+    .min(0)
+    .max(30 * 86400)
+    .default(86400),
   rounding: z.enum(CONVERSION_ROUNDINGS).default("round_half_up"),
-  store_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).min(1).max(50).optional(),
+  store_ids: z
+    .array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/))
+    .min(1)
+    .max(50)
+    .optional(),
 })
 
 /**
@@ -28,7 +46,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (!ids) {
       ids = []
       for (let offset = 0; ; offset += 100) {
-        const { entries, count } = await registry(req.scope).listEntries({ limit: 100, offset })
+        const { entries, count } = await registry(req.scope).listEntries({
+          limit: 100,
+          offset,
+        })
         ids.push(...entries.map((e) => e.store_id))
         if (!entries.length || ids.length >= count) break
       }
