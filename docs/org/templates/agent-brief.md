@@ -3,10 +3,11 @@
 Status: authoritative
 Owner: CEO
 
-Prompt: <PROMPT-ID> · Task: <TASK-ID> · Model: <model> · Effort: <effort> · Permission level: <R0|R1|C1|I1>
+Programme: <PROGRAMME> · Stage: <STAGE> · Prompt: <PROMPT-ID> · Task: <TASK-ID> · Model: <model> · Effort: <effort> · Permission level: <R0|R1|C1|I1>
 
 ## Objective and context
-<why this task exists, relevant background by file path>
+Business context: <what the business needs and why>
+Technical context: <relevant background by file path>
 
 ## Task
 <one paragraph>
@@ -32,6 +33,9 @@ Only: <paths>. Do not touch anything else.
 ## Security restrictions
 - Permission level as above; secrets by name only; no production access, spending or external messages.
 
+## Financial constraints
+- €0 budget (D-014): no paid APIs, credits, infrastructure, licences or live commercial actions (owner instruction 2026-12-11, sections 27-28).
+
 ## Git instructions
 - Worktree `../wt/<TASK-ID>`, branch `task/<TASK-ID>-<slug>`; Conventional Commits with the task ID; never push; run shell commands one at a time (compound commands are blocked in headless CLI runs).
 
@@ -49,4 +53,5 @@ End with a report in exactly the format of templates/completion-report.md.
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
+- 2026-12-11 Restoration CEO: programme/stage, business vs technical context and financial constraints, so every field of owner instruction section 11 is covered (RST-C07).
 - 2026-11-26 PROMPT-001 CEO: added objective/context, must-not-modify, security restrictions and git instructions sections (PROMPT-001 §6.4).

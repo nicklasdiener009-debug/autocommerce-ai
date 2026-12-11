@@ -11,6 +11,7 @@ Owner: CEO
 | PROMPT-003 | Catalogue Operations, Private Staging and Checkout Hardening | 2026-11-27 00:18 UTC | owner message in the PROMPT-003 thread | https://claude.ai/artifact/TD9jjhXS5PV5cZZ4ZMB5e9 | reports/PROMPT-003/FINAL-REPORT.md | closed 2026-11-27 | READY WITH DISCLOSED EXCEPTIONS |
 | PROMPT-004 | Supplier Integration & Product Data Pipeline (stage 1 of PROMPT-004..008 since 2026-11-29) | 2026-11-27 20:27 UTC | owner message in the PROMPT-004 thread | https://claude.ai/artifact/G7eAEtKYfh8Eo61uz9NxM5 | reports/PROMPT-004/FINAL-REPORT.md | in progress | not assessed |
 | PROMPT-004..008 | Integrated programme: supplier pipeline, product research, validation, launch operations, growth | 2026-11-29 14:12 UTC | owner message in the programme thread (plus parallel-execution addendum 15:35 UTC) | https://claude.ai/artifact/G7eAEtKYfh8Eo61uz9NxM5 (master checklist) | reports/PROMPT-004-008/FINAL-PROGRAMME-REPORT.md | in progress (Phase 1) | not assessed |
+| RESTORATION | Master CEO restoration and permanent operating instruction (account migration) | 2026-12-11 15:41 UTC | prompts/OPERATING-INSTRUCTION-2026-12-11.md | https://claude.ai/artifact/8hR9RE1vDdtdTZxukpxzt8 | reports/RESTORATION/RESTORATION-REPORT.md | see report | standing instruction (D-034) |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -20,3 +21,4 @@ Owner: CEO
 - 2026-11-26 PROMPT-002 CEO (close): status and gate.
 - 2026-11-27 PROMPT-004 CEO: PROMPT-003 row (missing) and PROMPT-004 row.
 - 2026-11-29 programme CEO: PROMPT-004..008 programme row; PROMPT-004 checklist page became the master checklist.
+- 2026-12-11 Restoration CEO: RESTORATION row. The PROMPT-004..008 row's checklist link belonged to the lost account; reconciled state is in checklist/programme-checklist.json.
