@@ -1,6 +1,6 @@
 # PROMPT-008 measurement: implementation plan
 
-Status: DRAFT (waiting for owner decisions P8-01 to P8-08)
+Status: approved (owner, 2026-12-11, P8-01 to P8-08 accepted; D-number assigned in wave 0)
 Owner: CEO (lead session)
 
 This plan covers lifecycle state 8: numbers per product and store, so that a person can review what sells and what it earns. It builds on the [measurement spike](measurement-spike.md), which holds the evidence for every claim below; this plan does not repeat it. The rules in [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 8 are still a draft and win once frozen.
@@ -10,8 +10,8 @@ This plan covers lifecycle state 8: numbers per product and store, so that a per
 ## 1. Outcome
 An admin can ask, for one store, one market and a period: how many paid orders, units and revenue each product had, what it contributed per order line, and how sure that number is. Every number carries `actual`, `estimated`, `incomplete` or `delayed`, and a reason when something is missing. A stored report can be read again later with the same result. Nothing in this stage publishes, reprices, stops or scales a product, or spends money.
 
-## 2. Owner decisions
-Recommendations are the spike's (section 6). Answers get one D-number in the decision register when recorded.
+## 2. Owner decisions (all recommendations accepted, 2026-12-11)
+Recommendations are the spike's (section 6). The owner accepted all eight on 2026-12-11. The lead records them under one D-number in the decision register in wave 0; it is not done now because other threads edit the register at the same time.
 
 | ID | Question | Recommendation | If accepted |
 |---|---|---|---|
@@ -102,3 +102,4 @@ The twelve tests in spike section 5.4, mapped to waves: 1, 2, 4, 5, 6, 7, 8 and 
 
 ## Change log
 - 2026-12-11 CEO (lead session, PROMPT-008 thread 4): first draft for owner decision.
+- 2026-12-11 CEO (lead session, PROMPT-008 thread 4): owner accepted P8-01 to P8-08 as recommended.
