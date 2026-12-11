@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto"
 import { MedusaError } from "@medusajs/framework/utils"
+import { dailyKeyedHash } from "../privacy"
 
 /**
  * Shared fixed-window rate limiter (docs/architecture/checkout-hardening.md
@@ -49,13 +49,13 @@ export function keyPrefix(
   return p && /^[A-Za-z0-9:_-]{1,64}$/.test(p) ? p : "ac:rl"
 }
 
-/** Identifiers (IPs, cart ids, refs) are stored hashed, never in clear. */
+/**
+ * Identifiers (IPs, cart ids, refs) are stored as a keyed hash whose key
+ * rotates daily, never in clear and never as a plain, guessable SHA-256
+ * (AG-015-05). A window that crosses 00:00 UTC simply starts a new counter.
+ */
 export function hashedKey(prefix: string, name: string, identifier: string) {
-  const digest = createHash("sha256")
-    .update(identifier, "utf8")
-    .digest("hex")
-    .slice(0, 32)
-  return `${prefix}:${name}:${digest}`
+  return `${prefix}:${name}:${dailyKeyedHash(identifier)}`
 }
 
 export class RateLimiter {
