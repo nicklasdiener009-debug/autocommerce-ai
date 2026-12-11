@@ -17,6 +17,7 @@ const store = (id: string, over: Partial<StoreProfile> = {}): StoreProfile => ({
   storefront_url: "https://nl.example.test",
   publication_enabled: true,
   restart_required: false,
+  measurement_cart_counts_enabled: false,
   created_at: "2026-12-11T00:00:00.000Z",
   ...over,
 })

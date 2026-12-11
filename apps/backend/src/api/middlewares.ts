@@ -33,6 +33,8 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   addStoreToPricingContext,
   rejectAdminPriceListWrites,
@@ -40,6 +42,13 @@ import {
   requireKeyChannelOnCartCreate,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
+
+const monitoringAdminRateLimit = rateLimit({
+  name: "monitoring_admin_ip",
+  limit: () => envInt("MONITORING_ADMIN_RATE_LIMIT", 60),
+  failMode: "closed",
+  key: (req) => clientIp(req),
+})
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -106,6 +115,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
+    },
+    // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
+    // read-only, one validation read per link and store, so limited.
+    {
+      method: ["GET"],
+      matcher: MONITORING_PATH,
+      middlewares: [monitoringAdminRateLimit],
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
