@@ -3,7 +3,26 @@ import { validInputs } from "../__fixtures__/inputs"
 import { CHECKS } from "../checks"
 import { evaluateCommercial } from "../commercial"
 import { evaluateRules, readiness } from "../rules"
-import type { Attestation, ValidationInputs } from "../types"
+import type {
+  Attestation,
+  ValidationDependencies,
+  ValidationInputs,
+} from "../types"
+
+const dependencies: ValidationDependencies = {
+  rule_version: "validation-v1",
+  link_content_hash: "c1",
+  catalogue_hash: "a",
+  price_hash: "b",
+  cost_inputs_hash: "c",
+  attestations_hash: "d",
+  research_disqualified: false,
+  cost_threshold_bp: 1000,
+  sellable: { ext_1: true },
+  costs: {
+    ext_1: { currency: "EUR", amount_minor: "1500", includes_vat: false },
+  },
+}
 
 /** Rules, commercial checks, readiness and storage's finish guard together. */
 const evaluate = (inputs: ValidationInputs) => {
@@ -13,7 +32,7 @@ const evaluate = (inputs: ValidationInputs) => {
 }
 const accepted = (inputs: ValidationInputs) => {
   const { status, results } = evaluate(inputs)
-  checkFinishInput({ status, results, input_hash: "h", dependencies: {} })
+  checkFinishInput({ status, results, input_hash: "h", dependencies })
   return status
 }
 const claimsText = () => {
