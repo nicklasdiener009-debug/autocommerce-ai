@@ -10,9 +10,11 @@ import {
 import { containerValidationDeps } from "../../../../lib/validation/run/medusa"
 import type { ValidationDeps } from "../../../../lib/validation/run/ports"
 import { ValidationError } from "../../../../lib/validation/run/run"
+import type { LifecycleActor } from "../../../../lib/research/ports"
 import { LifecycleError } from "../../../../modules/lifecycle"
 import { ProductValidationError } from "../../../../modules/product-validation"
 import { ROUTE_ID } from "../lifecycle/shared"
+import { actorOf } from "../research/shared"
 
 /**
  * Validation admin API (product-lifecycle.md sections 7.1 and 9). Medusa
@@ -111,6 +113,19 @@ export async function requireUser(
     message: "this needs a signed-in admin user",
   })
   return undefined
+}
+
+/**
+ * Who may start a run: a secret API key, or an admin user that still exists.
+ * A token outlives a deleted user, so the user is looked up.
+ */
+export async function requireRunner(
+  req: MedusaRequest,
+  res: MedusaResponse
+): Promise<LifecycleActor | undefined> {
+  const actor = actorOf(req)
+  if (actor.actor_type !== "admin") return actor
+  return (await requireUser(req, res)) ? actor : undefined
 }
 
 /** Coded errors to their status; anything else to Medusa's 500. */

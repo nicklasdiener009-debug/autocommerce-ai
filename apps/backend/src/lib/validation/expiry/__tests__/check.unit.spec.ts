@@ -97,6 +97,15 @@ describe("checkExpiry", () => {
     ["prices_changed", (r) => (r.product!.variants[0].prices = [price(490)])],
     ["entered_costs_changed", (r) => (r.cost_inputs[0].value = "501")],
     ["attestations_changed", (r) => (r.attestations[0].decision = "rejected")],
+    ["setup_changed", (r) => (r.product!.variants[0].allow_backorder = true)],
+    ["setup_changed", (r) => (r.supplier_variants[0].variant_id = null)],
+    ["supplier_inactive", (r) => (r.supplier!.status = "paused")],
+    ["quarantined", (r) => (r.link.quarantine = ["schema_invalid"])],
+    [
+      "prices_changed",
+      (r) =>
+        r.product!.variants[0].prices.push(price(400, { min_quantity: 5 })),
+    ],
     ["research_changed", (r) => (r.score!.disqualifiers = [{ code: "x" }])],
     [
       "cost_threshold_changed",

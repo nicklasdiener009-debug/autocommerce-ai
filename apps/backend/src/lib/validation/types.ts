@@ -85,8 +85,12 @@ export type VariantInput = {
   id: string
   sku: string | null
   manage_inventory: boolean
+  /** True sells beyond the stock even when stock is tracked. */
+  allow_backorder: boolean
   /** Option title to value, in the base language. */
   options: Record<string, string>
+  /** The same options as a customer sees them in each locale. */
+  shown_options: Record<Locale, Record<string, string>>
 }
 
 export type SupplierVariantInput = {
@@ -167,10 +171,25 @@ export type ValidationInputs = {
     Locale,
     { title: string | null; description: string | null } | null
   >
+  /**
+   * Other texts a customer sees, as shown in that locale: subtitle, option
+   * titles and values, variant titles. `field` names the place, for example
+   * "subtitle" or "option.opt_1.title". Empty texts are left out.
+   */
+  other_texts: { locale: Locale; field: string; text: string }[]
+  /**
+   * Fields named as in `other_texts` where a customer in that locale gets the
+   * base (German) text because no translation is stored.
+   */
+  untranslated: { locale: Locale; field: string }[]
   images: ImageFact[]
   /** Remote image hosts the storefront is configured to show. */
   storefront_image_hosts: string[]
-  /** EUR price a customer in that market gets; a missing pair has no price. */
+  /**
+   * EUR price every customer in that market gets, for any quantity the shop
+   * allows. A pair is left out when it has no price or when another price could
+   * apply (price list, quantity tier, price rule), so the checks block.
+   */
   prices: {
     variant_id: string
     market: Market
@@ -192,6 +211,10 @@ export type ValidationDependencies = {
   price_hash: string
   cost_inputs_hash: string
   attestations_hash: string
+  /** Stock tracking, backorders and the supplier-to-Medusa variant mapping. */
+  setup_hash: string
+  supplier_active: boolean
+  quarantined: boolean
   research_disqualified: boolean
   cost_threshold_bp: number
   /** Per external variant ID. */

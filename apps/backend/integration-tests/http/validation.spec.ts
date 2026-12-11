@@ -6,6 +6,7 @@ import {
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
+  createPriceListsWorkflow,
   createProductCategoriesWorkflow,
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
@@ -23,6 +24,7 @@ import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acm
 import { validationLockKey } from "../../src/lib/validation/run/run"
 import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
+import { translateOptionTitles } from "../fixtures/option-titles"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 
@@ -96,6 +98,11 @@ medusaIntegrationTestRunner({
       }
       throw new Error(`${kind} did not finish`)
     }
+
+    const resultOf = async (run_id: string, check_id: string) =>
+      (await get(`/runs/${run_id}`)).data.run.results.find(
+        (x: any) => x.check_id === check_id
+      )
 
     const setPrice = (variant_id: string, amount: number) =>
       updateProductVariantsWorkflow(container).run({
@@ -289,7 +296,9 @@ medusaIntegrationTestRunner({
         }
       })
 
-      // What an operator does in the admin: prices and a checked image.
+      // What an operator does in the admin: the Dutch option title, which the
+      // feed does not have, prices and a checked image.
+      await translateOptionTitles(container, [good.product_id, bad.product_id])
       for (const id of [...good.variants, ...bad.variants])
         await setPrice(id, 39.95)
       await updateProductsWorkflow(container).run({
@@ -434,10 +443,14 @@ medusaIntegrationTestRunner({
         ),
         await attest("safety", {}, apiKey),
         await attest("safety", {}, ghost),
+        // A deleted admin's token is still valid, but nobody is behind it.
+        await post("/runs", { link_id: good.link_id }, ghost),
       ])
         expect([x.status, x.data.code]).toEqual([403, "forbidden"])
       const data = await link()
       expect([data.cost_inputs, data.attestations]).toEqual([[], []])
+      expect(data.latest_run.id).toBe(r.data.run.id)
+      expect((await get(`/runs?link_id=${good.link_id}`)).data.count).toBe(1)
       expect(await untouchable()).toBe(before)
     })
 
@@ -565,6 +578,79 @@ medusaIntegrationTestRunner({
       })
       await setPrice(good.variants[0], 39.95)
       expect((await link()).eligible).toBe(true)
+    })
+
+    it("is not eligible after a price list is added, and a new run blocks", async () => {
+      await reachState5()
+      await createPriceListsWorkflow(container).run({
+        input: {
+          price_lists_data: [
+            {
+              title: "Test sale",
+              description: "synthetic",
+              status: "active",
+              prices: [
+                {
+                  variant_id: good.variants[0],
+                  currency_code: "eur",
+                  amount: 1,
+                },
+              ],
+            } as any,
+          ],
+        },
+      })
+      expect(await link()).toMatchObject({
+        lifecycle_state: 5,
+        eligible: false,
+        reasons: ["prices_changed"],
+      })
+      const r = await validate()
+      expect(r.data).toMatchObject({
+        eligible: false,
+        transition: { from: 5, to: 3 },
+      })
+      expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
+        status: "blocked",
+      })
+    })
+
+    it("blocks a subtitle that Dutch customers would read in German", async () => {
+      await enterCosts()
+      await updateProductsWorkflow(container).run({
+        input: {
+          selector: { id: good.product_id },
+          update: { subtitle: "Für jeden Tag" },
+        },
+      })
+      await attestAll()
+      expect((await attest("claims")).status).toBe(201)
+      const r = await validate()
+      expect(r.data).toMatchObject({ eligible: false, transition: null })
+      const check = await resultOf(r.data.run.id, "content.locales_complete")
+      expect(check.status).toBe("blocked")
+      expect(check.details.untranslated).toContain("nl-NL.subtitle")
+      expect((await link()).catalogue.untranslated).toContainEqual({
+        locale: "nl-NL",
+        field: "subtitle",
+      })
+    })
+
+    it("is not eligible once the supplier is paused, and a new run fails", async () => {
+      await reachState5()
+      await (container.resolve(SUPPLIER_MODULE) as any).setStatus(
+        SUPPLIER_ID,
+        "paused"
+      )
+      expect(await link()).toMatchObject({
+        eligible: false,
+        reasons: ["supplier_inactive"],
+      })
+      const r = await validate()
+      expect(r.data.transition).toEqual({ from: 5, to: 3 })
+      expect((await resultOf(r.data.run.id, "supplier.active")).status).toBe(
+        "failed"
+      )
     })
 
     it("is not eligible after a title edit, and a new run moves it back to 3", async () => {

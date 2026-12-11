@@ -5,19 +5,16 @@ import {
 } from "../../research/inputs"
 import { RESEARCH_V1 } from "../../research/rules"
 import { DEFAULT_PRICE_ALERT_THRESHOLD_BP } from "../../supplier/sync/ports"
+import { isBlank, stripInvisible } from "../rules/helpers"
 import {
+  LOCALES,
   MARKETS,
   type ImageFact,
   type Locale,
   type Market,
   type ValidationInputs,
 } from "../types"
-import {
-  catalogueHash,
-  priceHash,
-  type CatalogueView,
-  type OtherTexts,
-} from "./hash"
+import { catalogueHash, priceHash, type CatalogueView } from "./hash"
 import type { RawPrice, RawShippingOption, RawValidation } from "./ports"
 
 /**
@@ -28,12 +25,14 @@ import type { RawPrice, RawShippingOption, RawValidation } from "./ports"
 /** Shipping option type code that only the demo seed creates (seed-demo.ts). */
 export const DEMO_SHIPPING_TYPE_CODE = "demo-test"
 
-/** Every URL a customer can see: the images and the thumbnail. */
+/** Every URL a customer can see: the gallery and all thumbnails. */
 export const imageUrls = (raw: RawValidation): string[] => [
   ...new Set(
-    [...(raw.product?.image_urls ?? []), raw.product?.thumbnail].filter(
-      (u): u is string => !!u
-    )
+    [
+      ...(raw.product?.image_urls ?? []),
+      raw.product?.thumbnail,
+      ...(raw.product?.variants ?? []).map((v) => v.thumbnail),
+    ].filter((u): u is string => !!u)
   ),
 ]
 
@@ -87,47 +86,125 @@ function contentOf(raw: RawValidation): ValidationInputs["content"] {
   }
 }
 
-/** As a customer reads them, the base text included where nothing is translated. */
-function otherTexts(raw: RawValidation, locale: Locale): OtherTexts {
-  const p = raw.product
-  if (!p) return { subtitle: null, options: [], variants: [] }
-  const shown = <T extends string | null>(
-    id: string,
-    field: string,
-    base: T
-  ): T | string => translated(raw, locale, id, field, base) ?? base
-  return {
-    subtitle: shown(p.id, "subtitle", p.subtitle),
-    options: p.options.map((o) => ({
-      id: o.id,
-      title: shown(o.id, "title", o.title),
-      values: o.values.map((v) => shown(v.id, "value", v.value)),
-    })),
-    variants: p.variants.map((v) => ({
-      id: v.id,
-      title: shown(v.id, "title", v.title),
-    })),
-  }
+type ShownText = {
+  locale: Locale
+  field: string
+  /** What the customer reads: the translation, else the base text. */
+  text: string | null
+  /** A Dutch customer reads the German base text, or nothing at all. */
+  untranslated: boolean
 }
 
-export const catalogueView = (raw: RawValidation): CatalogueView => ({
-  content: contentOf(raw),
-  image_urls: imageUrls(raw),
-  options: (raw.product?.options ?? []).map((o) => ({
-    title: o.title,
-    values: o.values.map((v) => v.value),
-  })),
-  variants: (raw.product?.variants ?? []).map((v) => ({
-    id: v.id,
-    sku: v.sku,
-    options: v.options,
-  })),
-  category_ids: raw.product?.category_ids ?? [],
-  other_texts: {
-    "de-DE": otherTexts(raw, "de-DE"),
-    "nl-NL": otherTexts(raw, "nl-NL"),
-  },
-})
+/** Subtitle, option texts and variant titles; the rules match on `field`. */
+function shownTexts(raw: RawValidation): ShownText[] {
+  const p = raw.product
+  if (!p) return []
+  const places: [
+    field: string,
+    id: string,
+    key: string,
+    base: string | null,
+  ][] = [
+    ["subtitle", p.id, "subtitle", p.subtitle],
+    ...p.options.flatMap((o): typeof places => [
+      [`option.${o.id}.title`, o.id, "title", o.title],
+      ...o.values.map((v): (typeof places)[number] => [
+        `option.${o.id}.value.${v.id}`,
+        v.id,
+        "value",
+        v.value,
+      ]),
+    ]),
+    ...p.variants.map((v): (typeof places)[number] => [
+      `variant.${v.id}.title`,
+      v.id,
+      "title",
+      v.title,
+    ]),
+  ]
+  return LOCALES.flatMap((locale) =>
+    places.map(([field, id, key, base]) => {
+      const own = translated(raw, locale, id, key, base)
+      return {
+        locale,
+        field,
+        text: own ?? base,
+        untranslated: locale === "nl-NL" && !isBlank(base) && isBlank(own),
+      }
+    })
+  )
+}
+
+const otherTexts = (raw: RawValidation): ValidationInputs["other_texts"] =>
+  shownTexts(raw).flatMap(({ locale, field, text }) =>
+    text === null || isBlank(text) ? [] : [{ locale, field, text }]
+  )
+
+/** How a shopper tells two texts apart. */
+const readsAs = (s: string) =>
+  stripInvisible(s).normalize("NFC").trim().toLowerCase()
+
+/**
+ * Option title to value per variant, in the base text or as shown in a
+ * locale. Two options that read the same leave every variant without options
+ * there: they cannot be told apart, and keeping one of them would hide it.
+ * `content.variant_options` then reports the variants.
+ */
+function optionsOf(
+  raw: RawValidation,
+  locale: Locale | null
+): (variant_id: string) => Record<string, string> {
+  const p = raw.product
+  if (!p) return () => ({})
+  const shown = (id: string, key: string, base: string) =>
+    (locale && translated(raw, locale, id, key, base)) ?? base
+  const titles = new Map(
+    p.options.map((o) => [o.id, shown(o.id, "title", o.title)])
+  )
+  const clear = new Set([...titles.values()].map(readsAs)).size === titles.size
+  const byVariant = new Map(
+    p.variants.map((v) => [
+      v.id,
+      clear
+        ? Object.fromEntries(
+            v.options.map((o) => [
+              titles.get(o.option_id) ?? o.option_id,
+              shown(o.value_id, "value", o.value),
+            ])
+          )
+        : {},
+    ])
+  )
+  return (id) => byVariant.get(id) ?? {}
+}
+
+/** Categories the storefront can show. */
+const categoryIds = (raw: RawValidation): string[] =>
+  (raw.product?.categories ?? [])
+    .filter((c) => c.is_active && !c.is_internal)
+    .map((c) => c.id)
+
+export function catalogueView(raw: RawValidation): CatalogueView {
+  const p = raw.product
+  const options = optionsOf(raw, null)
+  return {
+    content: contentOf(raw),
+    other_texts: otherTexts(raw),
+    thumbnail: p?.thumbnail ?? null,
+    image_urls: p?.image_urls ?? [],
+    options: (p?.options ?? []).map((o) => ({
+      title: o.title,
+      values: o.values.map((v) => v.value),
+    })),
+    variants: (p?.variants ?? []).map((v) => ({
+      id: v.id,
+      sku: v.sku,
+      thumbnail: v.thumbnail,
+      options: options(v.id),
+    })),
+    category_ids: categoryIds(raw),
+  }
+}
 
 /** The lowest amount, as Medusa picks between equal candidates; null when one is unreadable. */
 function lowest(prices: RawPrice[]): string | null {
@@ -136,55 +213,118 @@ function lowest(prices: RawPrice[]): string | null {
   return (minors as string[]).reduce((a, b) => (BigInt(b) < BigInt(a) ? b : a))
 }
 
+/** The shop sells 1 to 10 items of a variant per cart line. */
+const MAX_LINE_QUANTITY = 10
+
+const isRegionRule = (r: RawPrice["rules"][number]) =>
+  r.attribute === "region_id" && r.operator === "eq"
+
+/** Only the region may decide: no price list, quantity or other condition. */
+const isPlain = (p: RawPrice) =>
+  !p.price_list_id &&
+  p.min_quantity === null &&
+  p.max_quantity === null &&
+  p.rules_count === p.rules.length &&
+  p.rules.length <= 1 &&
+  p.rules.every(isRegionRule)
+
 /**
- * The EUR price one item costs in a market without customer group, price list
- * or promotion: the region's own price, else the currency price. A region
- * price that cannot be read leaves a gap; it never falls back.
+ * A list for customer groups never applies to a guest, and the shop has only
+ * guests. Medusa needs `rules_count` matching rules, so a lower count could
+ * still apply.
  */
-function marketPrices(raw: RawValidation): ValidationInputs["prices"] {
+const isForGroups = (l: NonNullable<RawPrice["price_list"]>) =>
+  l.rules_count >= l.rules.length &&
+  l.rules.some((r) => GROUP_ATTRIBUTES.includes(r.attribute))
+const GROUP_ATTRIBUTES = ["customer.groups.id", "customer_group_id"]
+
+/** EUR prices that could reach a customer of the region, plain or not. */
+const reaching = (prices: RawPrice[], region_id: string) =>
+  prices.filter(
+    (p) =>
+      p.currency_code === "eur" &&
+      (p.min_quantity ?? 1) <= MAX_LINE_QUANTITY &&
+      (p.max_quantity ?? 1) >= 1 &&
+      !p.rules.some((r) => isRegionRule(r) && r.value !== region_id) &&
+      !(p.price_list && isForGroups(p.price_list))
+  )
+
+/** Applies now or will: only a draft or an ended list does not. */
+const isLive = (p: RawPrice, now: Date) =>
+  !p.price_list ||
+  (p.price_list.status !== "draft" &&
+    (p.price_list.ends_at === null || !(new Date(p.price_list.ends_at) < now)))
+
+/** The region's own price, else the currency price; null when unreadable. */
+function plainPrice(
+  reach: RawPrice[]
+): { amount_minor: string; regional: boolean } | null {
+  const plain = reach.filter(isPlain)
+  const regional = plain.filter((p) => p.rules.length > 0)
+  const used = regional.length ? regional : plain
+  const amount_minor = used.length ? lowest(used) : null
+  return amount_minor === null
+    ? null
+    : { amount_minor, regional: regional.length > 0 }
+}
+
+const eurRegion = (raw: RawValidation, market: Market) =>
+  raw.regions.find(
+    (r) => r.countries.includes(market) && r.currency_code === "eur"
+  )
+
+const iso = (d: string | Date | null) => d && new Date(d).toISOString()
+
+/**
+ * The EUR price every customer of a market pays, and the rows that could
+ * replace it. Medusa prefers a price list, then the price with the most
+ * matching rules, so a pair with another live price is left out and the checks
+ * block. Promotions are not prices and are not read here.
+ */
+function marketPrices(raw: RawValidation): {
+  prices: ValidationInputs["prices"]
+  other: object[]
+} {
   const preference = (attribute: string, value: string): boolean | null =>
     raw.price_preferences.find(
       (p) => p.attribute === attribute && p.value === value
     )?.is_tax_inclusive ?? null
   const eurBasis = preference("currency_code", "eur")
-  const out: ValidationInputs["prices"] = []
+  const prices: ValidationInputs["prices"] = []
+  const other: object[] = []
   for (const market of MARKETS) {
-    const region = raw.regions.find((r) => r.countries.includes(market))
-    if (region?.currency_code !== "eur") continue
+    const region = eurRegion(raw, market)
+    if (!region) continue
     for (const v of raw.product?.variants ?? []) {
-      const base = v.prices.filter(
-        (p) =>
-          p.currency_code === "eur" &&
-          !p.price_list_id &&
-          (p.min_quantity ?? 1) <= 1 &&
-          (p.max_quantity ?? 1) >= 1
-      )
-      const regional = base.filter(
-        (p) =>
-          p.rules_count === 1 &&
-          p.rules.length === 1 &&
-          p.rules[0].attribute === "region_id" &&
-          p.rules[0].operator === "eq" &&
-          p.rules[0].value === region.id
-      )
-      const used = regional.length
-        ? regional
-        : base.filter((p) => p.rules_count === 0)
-      const amount_minor = used.length ? lowest(used) : null
-      if (amount_minor === null) continue
-      out.push({
+      const reach = reaching(v.prices, region.id)
+      const others = reach.filter((p) => !isPlain(p))
+      for (const p of others)
+        other.push({
+          variant_id: v.id,
+          market,
+          ...p,
+          amount: String(p.amount),
+          price_list: p.price_list && {
+            ...p.price_list,
+            starts_at: iso(p.price_list.starts_at),
+            ends_at: iso(p.price_list.ends_at),
+          },
+        })
+      const plain = plainPrice(reach)
+      if (!plain || others.some((p) => isLive(p, raw.now))) continue
+      prices.push({
         variant_id: v.id,
         market,
-        price: { currency: "EUR", amount_minor },
+        price: { currency: "EUR", amount_minor: plain.amount_minor },
         // Medusa applies the region's preference to region prices only.
         includes_vat: eurPriceBasis(
           eurBasis,
-          regional.length ? [preference("region_id", region.id)] : []
+          plain.regional ? [preference("region_id", region.id)] : []
         ),
       })
     }
   }
-  return out
+  return { prices, other }
 }
 
 const STORE_RULES: Record<string, string> = {
@@ -192,14 +332,32 @@ const STORE_RULES: Record<string, string> = {
   is_return: "false",
 }
 
-/** Offered to every shop customer: any other rule makes it conditional. */
+/**
+ * Offered to every shop customer, as `listShippingOptionsForCartWorkflow`
+ * lists it: through the storefront's sales channel and without any condition
+ * on the cart. Stricter than Medusa on purpose: no pickup, no disabled
+ * provider and no price that only the provider can calculate.
+ */
 const isOffered = (o: RawShippingOption): boolean =>
+  o.in_storefront_channel &&
+  o.fulfillment_set_type !== null &&
+  o.fulfillment_set_type !== "pickup" &&
+  o.provider_enabled === true &&
+  o.price_type === "flat" &&
   o.rules.every(
     (r) => r.operator === "eq" && STORE_RULES[r.attribute] === String(r.value)
   )
 
-const marketsOf = (o: RawShippingOption): Market[] =>
-  MARKETS.filter((m) => o.countries.includes(m))
+/** Markets it delivers to with an EUR price for that market's region. */
+const marketsOf = (raw: RawValidation, o: RawShippingOption): Market[] =>
+  MARKETS.filter((m) => {
+    const region = eurRegion(raw, m)
+    const price =
+      region && o.countries.includes(m)
+        ? plainPrice(reaching(o.prices, region.id))
+        : null
+    return price !== null && BigInt(price.amount_minor) >= 0n
+  })
 
 /** A disqualifier without a readable code still counts. */
 const disqualifierCode = (d: unknown): string => {
@@ -247,7 +405,10 @@ export function buildInputs(
   const offerOf = new Map(rows.offers.map((o) => [o.external_variant_id, o]))
   const rawOfferOf = new Map(raw.offers.map((o) => [o.external_variant_id, o]))
   const view = catalogueView(raw)
-  const prices = marketPrices(raw)
+  const { prices, other } = marketPrices(raw)
+  const baseOptions = optionsOf(raw, null)
+  const germanOptions = optionsOf(raw, "de-DE")
+  const dutchOptions = optionsOf(raw, "nl-NL")
 
   return {
     link_id: raw.link.id,
@@ -299,20 +460,29 @@ export function buildInputs(
     }),
     pending_cost_alert_ids: raw.pending_cost_alert_ids,
     catalogue_hash: catalogueHash(view),
-    price_hash: priceHash(prices),
+    price_hash: priceHash(prices, other),
     category_ids: view.category_ids,
     variants: (raw.product?.variants ?? []).map((v) => ({
       id: v.id,
       sku: v.sku,
       manage_inventory: v.manage_inventory,
-      options: v.options,
+      allow_backorder: v.allow_backorder,
+      options: baseOptions(v.id),
+      shown_options: {
+        "de-DE": germanOptions(v.id),
+        "nl-NL": dutchOptions(v.id),
+      },
     })),
     content: view.content,
+    other_texts: view.other_texts,
+    untranslated: shownTexts(raw)
+      .filter((t) => t.untranslated)
+      .map(({ locale, field }) => ({ locale, field })),
     images,
     storefront_image_hosts: raw.image_hosts,
     prices,
     shipping_options: raw.shipping_options.filter(isOffered).flatMap((o) =>
-      marketsOf(o).map((market) => ({
+      marketsOf(raw, o).map((market) => ({
         market,
         id: o.id,
         is_demo: o.type_code === DEMO_SHIPPING_TYPE_CODE,

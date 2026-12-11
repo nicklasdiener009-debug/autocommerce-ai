@@ -1,6 +1,8 @@
 import { validInputs } from "../../__fixtures__/inputs"
 import { CLAIM_TERMS, screenClaims } from "../claims"
+import { isBlank } from "../helpers"
 import { evaluateRules } from "../index"
+import { LINK_ENDINGS } from "../text-screen"
 
 const check = (id: string, de: string, nl = "Een mok.") =>
   evaluateRules(
@@ -186,7 +188,6 @@ describe("review fixes: clean_text", () => {
     "01.01.2026 - 31.12.",
     "EAN 0012345678905",
     "GTIN: 0401234567890",
-    "Artikelnummer 0123-456-789",
     "keramiek.De mok",
     "materiaal.Info over",
     "Look.At home",
@@ -234,8 +235,8 @@ describe("review fixes: claims", () => {
     ["Antibakterielle Oberfläche", "antibakteriell*"],
     ["Antibacteriële coating", "antibacteri*"],
     ["Geneeskrachtige kruiden", "geneeskrachtig*"],
-    ["Verlicht pijn snel", "verlicht pijn"],
-    ["Voorkomt ziekte", "voorkomt ziekte*"],
+    ["Verlicht pijn snel", "verlicht … *pijn"],
+    ["Voorkomt ziekte", "voorkomt … *ziekte*"],
   ])("flags %j", (text, term) => {
     expect(terms(text)).toContain(term)
   })
@@ -355,9 +356,230 @@ describe("review fixes: long and hostile text", () => {
     ["domains", "a.b.".repeat(2500)],
     ["slashes", "://".repeat(3333)],
     ["unicode", "é".repeat(10_000)],
+    ["zeros and dots", "0.".repeat(5000)],
+    ["zeros and slashes", "/0".repeat(5000)],
+    ["open tags", "<a ".repeat(3333)],
+    ["open tag and words", "<x" + " y".repeat(4999)],
+    ["open tag and spaces", "<x" + " ".repeat(9998)],
+    ["spaced digits", "0" + " ".repeat(9998) + "0"],
+    ["wide gaps", ("0" + " ".repeat(99)).repeat(100)],
+    ["dates", "01.03.2026-".repeat(909)],
+    ["size list", "Maat " + "000 ".repeat(2498)],
+    ["labels", "Artikel-Nr. ".repeat(833)],
+    ["spelled ats", "a [at".repeat(2000)],
+    ["care fillers", "het best " + "met de ".repeat(1427)],
+    ["care phrases", "am besten mit ".repeat(714)],
+    ["complaints", "verlicht ".repeat(1111)],
+    ["letters and stars", "voorkomt a b " + "c".repeat(9980)],
+    ["invisible", "\u200b".repeat(10_000)],
   ])("screens %s in under 200 ms", (_n, text) => {
     const t0 = performance.now()
     run(text)
     expect(performance.now() - t0).toBeLessThan(200)
   })
+})
+
+describe("second review: phone boundaries and labels", () => {
+  it.each([
+    ["8 digits", "01234567", "passed"],
+    ["9 digits", "012345678", "failed"],
+    ["15 digits", "012345678901234", "failed"],
+    ["16 digits", "0123456789012345", "passed"],
+    ["8 digits in groups", "030 12345", "passed"],
+    ["9 digits in groups", "030 123456", "failed"],
+    ["8 digits after +", "+49 301234", "passed"],
+    ["9 digits after +", "+49 3012345", "failed"],
+    ["15 digits after +", "+49 3012345678901", "failed"],
+  ])("%s: %s", (_n, number, expected) => {
+    expect(clean(`Info ${number} hier`)).toBe(expected)
+  })
+
+  it.each([
+    "Artikelnummer",
+    "Artikelnr.",
+    "Artikel-Nr.",
+    "Art.-Nr.",
+    "Art. nr.",
+    "Artnr",
+    "Bestellnummer",
+    "Bestell-Nr.",
+    "Best.-Nr.",
+    "Modellnummer",
+    "Modell-Nr.",
+    "Modelnummer",
+    "Produktnummer",
+    "Produkt-Nr.",
+    "Productnummer",
+    "Seriennummer",
+    "Serienummer",
+    "EAN",
+    "EAN-8",
+    "EAN-13",
+    "EAN-Code:",
+    "GTIN",
+    "GTIN-14",
+    "UPC",
+    "UPC-12",
+    "ISBN",
+    "ISBN-10",
+    "SKU",
+    "SKU #",
+    "MPN",
+  ])("%s exempts one unbroken number only", (label) => {
+    expect(clean(`${label} 0123456789`)).toBe("passed")
+    expect(clean(`${label} 030 1234567`)).toBe("failed")
+    expect(clean(`${label} +49301234567`)).toBe("failed")
+  })
+
+  it.each(["Telefonnummer", "Tel.-Nr.", "Rufnummer", "Kundennr."])(
+    "%s exempts nothing",
+    (label) => {
+      expect(clean(`${label} 0301234567`)).toBe("failed")
+    }
+  )
+})
+
+describe("second review: link endings", () => {
+  it.each([...LINK_ENDINGS])(".%s", (tld) => {
+    expect(clean(`Siehe beispiel.${tld}`)).toBe("failed")
+    expect(clean(`Siehe BEISPIEL.${tld.toUpperCase()}/X`)).toBe("failed")
+  })
+  it.each(["nr", "xl", "xs", "jpg", "zzz"])(".%s is not an ending", (end) => {
+    expect(clean(`Siehe beispiel.${end}`)).toBe("passed")
+  })
+})
+
+describe("second review: invisible characters", () => {
+  const invisible = [
+    ...[0x00ad, 0x034f, 0x061c, 0x115f, 0x1160, 0x17b4, 0x180b, 0x180e],
+    ...[0x200b, 0x200c, 0x200d, 0x200e, 0x200f],
+    ...[0x202a, 0x202b, 0x202c, 0x202d, 0x202e],
+    ...[0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2065],
+    ...[0x2066, 0x2067, 0x2068, 0x2069, 0x206a, 0x206f],
+    ...[0x3164, 0xfe00, 0xfe0f, 0xfeff, 0xffa0, 0xfff9, 0xfffb],
+    ...[0xe0001, 0xe0041, 0xe0100, 0x0000, 0x0008, 0x001b, 0x007f],
+  ].map((c) => [c.toString(16), String.fromCodePoint(c)] as const)
+  const base = validInputs()
+  const statusOf = (id: string, patch: Parameters<typeof validInputs>[0]) =>
+    evaluateRules(validInputs(patch)).find((r) => r.check_id === id)!.status
+
+  it.each(invisible)("U+%s hides nothing and is blank", (_c, ch) => {
+    expect(clean(`Mail in${ch}fo@${ch}beispiel.de`)).toBe("failed")
+    expect(clean(`Ruf 03${ch}0 123${ch}4567`)).toBe("failed")
+    expect(screenClaims(`zerti${ch}fiziert`)).not.toEqual([])
+    expect(isBlank(ch)).toBe(true)
+    expect(isBlank(` ${ch} ${ch}`)).toBe(true)
+    expect(isBlank(`${ch}a`)).toBe(false)
+  })
+
+  it("the blank braille cell separates and is blank", () => {
+    expect(isBlank("\u2800")).toBe(true)
+    expect(clean("Ruf 030\u28001234567")).toBe("failed")
+  })
+
+  it("invisible-only titles, descriptions and options fail", () => {
+    for (const row of [
+      { title: "\u2066\u2069", description: "ok" },
+      { title: "ok", description: "\ufeff\u200b" },
+    ])
+      expect(
+        statusOf("content.locales_complete", {
+          content: { ...base.content, "nl-NL": row },
+        })
+      ).toBe("failed")
+    for (const [title, value] of [
+      ["Farbe", "\u200b"],
+      ["\u200b", "Blau"],
+    ])
+      expect(
+        statusOf("content.variant_options", {
+          variants: [{ ...base.variants[0], options: { [title]: value } }],
+        })
+      ).toBe("failed")
+  })
+
+  it("options that only differ invisibly are duplicates", () => {
+    expect(
+      statusOf("content.variant_options", {
+        variants: ["Blau", "Bl\u200bau"].map((Farbe, n) => ({
+          ...base.variants[0],
+          id: `v${n}`,
+          options: { Farbe },
+        })),
+      })
+    ).toBe("failed")
+  })
+
+  it("an invisible-only run ID, supplier status or GTIN is missing", () => {
+    expect(
+      statusOf("supplier.provenance", {
+        link: { ...base.link, last_run_id: "\u200b" },
+      })
+    ).toBe("blocked")
+    expect(
+      statusOf("supplier.active", {
+        supplier: { ...base.supplier, status: "\u200b" },
+      })
+    ).toBe("blocked")
+    expect(
+      statusOf("identity.gtin_present", {
+        supplier_variants: [{ ...base.supplier_variants[0], gtin: "\u200b" }],
+      })
+    ).toBe("passed_with_warnings")
+  })
+})
+
+describe("other texts a customer sees", () => {
+  type Other = ReturnType<typeof validInputs>["other_texts"][number]
+  const run = (id: string, ...other_texts: Other[]) =>
+    evaluateRules(validInputs({ other_texts })).find((r) => r.check_id === id)!
+  const value = (text: string): Other => ({
+    locale: "nl-NL",
+    field: "option.opt_1.value.1",
+    text,
+  })
+
+  it("names locale and field of a finding, never the text", () => {
+    const r = run(
+      "content.clean_text",
+      { locale: "de-DE", field: "subtitle", text: "Tel. 030 1234567" },
+      value("winkel.nl")
+    )
+    expect(r.status).toBe("failed")
+    expect(r.details.findings).toEqual([
+      { field: "de-DE.subtitle", kind: "phone" },
+      { field: "nl-NL.option.opt_1.value.1", kind: "url" },
+    ])
+    expect(JSON.stringify(r)).not.toMatch(/1234567|winkel/)
+  })
+
+  it("names locale and field of a claim", () => {
+    const r = run("content.claims", value("Duurzame mok"))
+    expect(r.status).toBe("requires_owner_approval")
+    expect(r.details.matches).toEqual([
+      {
+        locale: "nl-NL",
+        field: "option.opt_1.value.1",
+        term: "duurzame*",
+        group: "environmental",
+        language: "nl",
+      },
+    ])
+  })
+
+  it("blocks an other text over the limit", () => {
+    for (const id of ["content.clean_text", "content.claims"]) {
+      const r = run(id, value("a".repeat(10_001)))
+      expect(r.status).toBe("blocked")
+      expect(r.details.too_long).toEqual(["nl-NL.option.opt_1.value.1"])
+    }
+  })
+
+  it.each(["S.xl", "00 50 56 62 68", "12/16", "XL", "Beige", "0,5 l"])(
+    "accepts the option value %j",
+    (text) => {
+      expect(run("content.clean_text", value(text)).status).toBe("passed")
+      expect(run("content.claims", value(text)).status).toBe("passed")
+    }
+  )
 })

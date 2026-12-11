@@ -4,7 +4,7 @@ import {
   type ValidationDependencies,
   type ValidationInputs,
 } from "../types"
-import { attestationsHash, costInputsHash } from "./hash"
+import { attestationsHash, costInputsHash, setupHash } from "./hash"
 
 /**
  * What a run depends on and when it stops counting (product-lifecycle.md
@@ -19,6 +19,12 @@ export function buildDependencies(i: ValidationInputs): ValidationDependencies {
     price_hash: i.price_hash,
     cost_inputs_hash: costInputsHash(i.cost_inputs),
     attestations_hash: attestationsHash(i.attestations, i.catalogue_hash),
+    setup_hash: setupHash(i),
+    supplier_active: i.supplier.status === "active",
+    // Either mark of the import counts (`data.not_quarantined`).
+    quarantined:
+      (i.link.quarantine?.length ?? 0) > 0 ||
+      i.link.last_result === "quarantined",
     // No score is not a clearance, so it counts as disqualified.
     research_disqualified:
       i.research === null || i.research.disqualifiers.length > 0,
@@ -45,6 +51,9 @@ export type DependencyChange =
   | "prices_changed"
   | "entered_costs_changed"
   | "attestations_changed"
+  | "setup_changed"
+  | "supplier_inactive"
+  | "quarantined"
   | "research_changed"
   | "cost_threshold_changed"
   | "sellability_changed"
@@ -101,6 +110,9 @@ export function dependencyChanges(
       stored.attestations_hash !== current.attestations_hash,
     "attestations_changed"
   )
+  check(stored.setup_hash !== current.setup_hash, "setup_changed")
+  check(!current.supplier_active, "supplier_inactive")
+  check(current.quarantined, "quarantined")
   check(
     stored.research_disqualified !== current.research_disqualified,
     "research_changed"

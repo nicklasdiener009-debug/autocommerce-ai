@@ -109,6 +109,25 @@ describe("runValidation", () => {
     await expect(run()).rejects.toMatchObject({ status: 423 })
     expect(w.runs[0].finished_at).toBeNull()
     expect(w.transitions).toEqual([])
+    // The new holder keeps its lock.
+    expect(w.locks.get(validationLockKey(LINK))).toBe("somebody")
+  })
+
+  it("cannot finish after a later run has started", async () => {
+    w.onLoad = async (n) => {
+      if (n !== 2) return
+      // The lease ran out and a whole run fits in.
+      w.locks.clear()
+      expect((await run()).transition).toEqual({ from: 4, to: 5 })
+      w.locks.set(validationLockKey(LINK), "somebody")
+    }
+    await expect(run()).rejects.toMatchObject({
+      code: "run_superseded",
+      status: 409,
+    })
+    expect(w.runs.map((r) => r.finished_at !== null)).toEqual([false, true])
+    expect(w.transitions).toHaveLength(1)
+    expect(w.locks.get(validationLockKey(LINK))).toBe("somebody")
   })
 
   it("treats an image without an answer as not checked", async () => {
@@ -213,6 +232,30 @@ describe("runValidation", () => {
       ])
       expect(w.transitions).toEqual([])
     })
+    it("ends blocked when somebody moves the link", async () => {
+      changeOnSecondLoad(() => (w.state = 3))
+      expect(await run()).toMatchObject({
+        eligible: false,
+        reason: "state_changed",
+        transition: null,
+        lifecycle_state: 3,
+        rerun_required: true,
+        run: { status: "blocked" },
+      })
+      expect(w.runs[0].results[0].details).toEqual({ reason: "state_changed" })
+      expect(w.transitions).toEqual([])
+    })
+    it("passes when only a supplier sync ran", async () => {
+      changeOnSecondLoad(() => {
+        w.raw!.link.last_result = "no_change"
+        w.raw!.link.last_run_id = "run_9"
+        for (const o of w.raw!.offers) o.stock_run_id = "run_9"
+      })
+      expect(await run()).toMatchObject({
+        reason: null,
+        transition: { from: 4, to: 5 },
+      })
+    })
     it("ends blocked when the link disappears", async () => {
       changeOnSecondLoad(() => (w.raw = null))
       expect((await run()).reason).toBe("inputs_changed")
@@ -290,6 +333,32 @@ describe("runValidation", () => {
         eligible: true,
         warnings: ["pending_cost_alert"],
       })
+    })
+    it.each([null, 1, 2, 3])("is never eligible in state %s", async (state) => {
+      await run()
+      w.state = state
+      expect(await read()).toMatchObject({
+        eligible: false,
+        reasons: ["state_below_evaluated"],
+        rerun_required: false,
+      })
+    })
+    it("shows the current attestations and the 20 latest older ones", async () => {
+      const [old] = w.raw!.attestations
+      for (let n = 0; n < 25; n++)
+        w.raw!.attestations.unshift({
+          ...old,
+          id: `vatt_old_${n}`,
+          catalogue_hash: `old_${n}`,
+          decided_at: new Date(old.decided_at.getTime() + n),
+        })
+      const { attestations } = await read()
+      expect(attestations.map((a) => a.current)).toEqual([
+        ...Array(3).fill(true),
+        ...Array(20).fill(false),
+      ])
+      expect(attestations[3].id).toBe("vatt_old_24")
+      expect(attestations[22].id).toBe("vatt_old_5")
     })
     it("marks attestations for older content", async () => {
       w.raw!.attestations = attested(w.raw!, ["safety"])

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto"
-import type { Attestation, CostInput, Locale, ValidationInputs } from "../types"
+import { dataNotQuarantined } from "../rules/data"
+import { supplierRecentRuns } from "../rules/supplier"
+import type { Attestation, CostInput, ValidationInputs } from "../types"
 
 /**
  * Hashes of validation data (product-lifecycle.md section 7.1): sha256 over
@@ -34,54 +36,64 @@ const unordered = <T>(list: readonly T[]): T[] =>
 /** What a customer sees of the product, without prices. */
 export type CatalogueView = {
   content: ValidationInputs["content"]
+  /** Every other text as shown: subtitle, options and variant titles. */
+  other_texts: ValidationInputs["other_texts"]
+  /** Apart from the gallery: it is the image of the product list. */
+  thumbnail: string | null
   image_urls: string[]
   options: { title: string; values: string[] }[]
   variants: {
     id: string
     sku: string | null
+    /** Shown in the cart instead of the product's thumbnail. */
+    thumbnail: string | null
     options: Record<string, string>
   }[]
   category_ids: string[]
-  /**
-   * The other texts the storefront shows: subtitle (product list and page),
-   * options (product page) and variant titles (cart and order status).
-   */
-  other_texts: Record<Locale, OtherTexts>
-}
-
-export type OtherTexts = {
-  subtitle: string | null
-  options: { id: string; title: string; values: string[] }[]
-  variants: { id: string; title: string | null }[]
 }
 
 export const catalogueHash = (c: CatalogueView): string =>
   hashOf({
     content: c.content,
+    other_texts: unordered(c.other_texts),
+    thumbnail: c.thumbnail,
     image_urls: unordered(c.image_urls),
     options: unordered(
       c.options.map((o) => ({ title: o.title, values: unordered(o.values) }))
     ),
-    variants: unordered(
-      c.variants.map((v) => ({ id: v.id, sku: v.sku, options: v.options }))
-    ),
+    variants: unordered(c.variants),
     category_ids: unordered(c.category_ids),
-    other_texts: Object.fromEntries(
-      Object.entries(c.other_texts).map(([locale, t]) => [
-        locale,
-        {
-          subtitle: t.subtitle,
-          options: unordered(
-            t.options.map((o) => ({ ...o, values: unordered(o.values) }))
-          ),
-          variants: unordered(t.variants),
-        },
-      ])
-    ),
   })
 
-export const priceHash = (prices: ValidationInputs["prices"]): string =>
-  hashOf(unordered(prices))
+/**
+ * The prices customers get, and the rows that could replace them: changing,
+ * adding or activating one changes the hash.
+ */
+export const priceHash = (
+  prices: ValidationInputs["prices"],
+  other_prices: readonly object[]
+): string =>
+  hashOf({ prices: unordered(prices), other: unordered(other_prices) })
+
+/** How each variant is sold and which supplier variant it stands for. */
+export const setupHash = (
+  i: Pick<ValidationInputs, "variants" | "supplier_variants">
+): string =>
+  hashOf({
+    variants: unordered(
+      i.variants.map((v) => ({
+        id: v.id,
+        manage_inventory: v.manage_inventory,
+        allow_backorder: v.allow_backorder,
+      }))
+    ),
+    mapping: unordered(
+      i.supplier_variants.map((v) => ({
+        external_variant_id: v.external_variant_id,
+        variant_id: v.variant_id,
+      }))
+    ),
+  })
 
 /** Entered values only: entering the same value again changes nothing. */
 export const costInputsHash = (rows: readonly CostInput[]): string =>
@@ -138,9 +150,11 @@ export const attestationsHash = (
   )
 
 /**
- * Everything the rules read, except the clock: `now`, image `checked_at` and
- * observation times. Whether an observation time exists does count, because
- * the provenance check reads that.
+ * Everything the rules read, except what a supplier sync changes without
+ * changing the product: the clock, image `checked_at`, observation times, run
+ * IDs, the import result and the list of recent runs. What the rules make of
+ * those still counts: whether a time or run ID exists, and the outcome of the
+ * import and recent-runs checks.
  */
 export function inputHash(i: ValidationInputs): string {
   const { now: _now, ...rest } = i
@@ -150,12 +164,14 @@ export function inputHash(i: ValidationInputs): string {
     link: {
       ...i.link,
       quarantine: i.link.quarantine && unordered(i.link.quarantine),
+      last_run_id: i.link.last_run_id !== null,
+      last_result: dataNotQuarantined(i).status,
     },
     research: i.research && {
       ...i.research,
       disqualifiers: unordered(i.research.disqualifiers),
     },
-    // `supplier.runs` is newest first, so its order has a meaning.
+    supplier: { ...i.supplier, runs: supplierRecentRuns(i).status },
     open_match_ids: unordered(i.open_match_ids),
     pending_cost_alert_ids: unordered(i.pending_cost_alert_ids),
     category_ids: unordered(i.category_ids),
@@ -165,9 +181,13 @@ export function inputHash(i: ValidationInputs): string {
         ...v,
         stock_observed_at: v.stock_observed_at !== null,
         cost_observed_at: v.cost_observed_at !== null,
+        stock_run_id: v.stock_run_id !== null,
+        cost_run_id: v.cost_run_id !== null,
       }))
     ),
     variants: unordered(i.variants),
+    other_texts: unordered(i.other_texts),
+    untranslated: unordered(i.untranslated),
     images: unordered(i.images.map((m) => ({ ...m, checked_at: undefined }))),
     prices: unordered(i.prices),
     shipping_options: unordered(i.shipping_options),
