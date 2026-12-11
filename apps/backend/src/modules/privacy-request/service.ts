@@ -37,6 +37,14 @@ import {
   type Resolution,
 } from "./rules"
 
+/**
+ * Outcome of an order-token check run in the app container. `email_hash` is
+ * the HMAC of the order's e-mail address (null when the order has none).
+ */
+export type VerificationResult =
+  | { verified: true; order_id: string; email_hash: string | null }
+  | { verified: false }
+
 type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
 type Language = "nl" | "de" | "en"
 const LANGUAGES: readonly Language[] = ["nl", "de", "en"]
@@ -402,13 +410,16 @@ class PrivacyRequestModuleService extends MedusaService({
   /**
    * Outcome of an identity check the caller ran through `order_access`
    * (contract 5.2). Only from `received`; after MAX_VERIFICATION_FAILURES
-   * failures no further check is accepted.
+   * failures no further check is accepted. A valid token verifies only when
+   * the order's address hash equals the hash of the request's contact
+   * (review IR-W2-01 HIGH-1); a mismatch is recorded as an ordinary failure,
+   * without saying which part failed.
    */
   @InjectManager()
   async recordVerification(
     store_id: string,
     request_id: string,
-    result: { verified: true; order_id: string } | { verified: false },
+    result: VerificationResult,
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RequestRow> {
@@ -425,7 +436,7 @@ class PrivacyRequestModuleService extends MedusaService({
   protected async recordVerification_(
     store_id: string,
     request_id: string,
-    result: { verified: true; order_id: string } | { verified: false },
+    result: VerificationResult,
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RequestRow> {
@@ -446,8 +457,21 @@ class PrivacyRequestModuleService extends MedusaService({
         409,
         "identity checks are locked after repeated failures"
       )
+    let match = false
+    let order_id = ""
     if (result?.verified === true) {
-      const order_id = requireId(result.order_id, "order_id")
+      order_id = requireId(result.order_id, "order_id")
+      if (result.email_hash !== null) requireEmailHash(result.email_hash)
+      const [contact] = await sql.execute(
+        `select "email_hash" from "intake_contact" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
+        [r.contact_id, store_id]
+      )
+      match =
+        typeof result.email_hash === "string" &&
+        typeof contact?.email_hash === "string" &&
+        contact.email_hash === result.email_hash
+    }
+    if (match) {
       const rows = await sql.execute(
         `update "privacy_request" set "status" = 'verified', "identity_state" = 'verified_order_token', "order_id" = ?, "updated_at" = now()
          where "id" = ? returning *`,

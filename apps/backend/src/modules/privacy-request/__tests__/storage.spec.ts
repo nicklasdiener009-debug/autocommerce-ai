@@ -61,7 +61,7 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
       return service.recordVerification(
         store,
         r.id,
-        { verified: true, order_id: "order_1" },
+        { verified: true, order_id: "order_1", email_hash: hash },
         system
       )
     }
@@ -278,7 +278,7 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
             service.recordVerification(
               "sc_a",
               r.id,
-              { verified: true, order_id: "order_1" },
+              { verified: true, order_id: "order_1", email_hash: H1 },
               system
             )
           )
@@ -340,12 +340,83 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
             service.recordVerification(
               "sc_a",
               (await request("access")).id,
-              { verified: true, order_id: "bad id" },
+              { verified: true, order_id: "bad id", email_hash: H1 },
               system
             )
           )
         ).status
       ).toBe(400)
+    })
+
+    it("a token verifies only for the order's own address (IR-W2-01 HIGH-1)", async () => {
+      // Requester typed a victim's address (H2) but holds an order of H3.
+      const victim = await contact("sc_a", H2, "victim@example.test")
+      const r = await request("access", "sc_a", H2)
+      const other = await service.recordVerification(
+        "sc_a",
+        r.id,
+        { verified: true, order_id: "order_1", email_hash: H3 },
+        system
+      )
+      expect(other).toMatchObject({
+        status: "received",
+        identity_state: "failed",
+        verification_failures: 1,
+        order_id: null,
+      })
+      // An order without an address never verifies either.
+      const none = await service.recordVerification(
+        "sc_a",
+        r.id,
+        { verified: true, order_id: "order_1", email_hash: null },
+        system
+      )
+      expect(none.verification_failures).toBe(2)
+      // The failure event does not say which part failed.
+      const ev = (await service.getRequest("sc_a", r.id)).events.slice(-1)[0]
+      expect(ev).toMatchObject({
+        type: "identity_failed",
+        data: { failures: 2 },
+      })
+      expect(
+        (
+          await failure(
+            service.recordVerification(
+              "sc_a",
+              r.id,
+              { verified: true, order_id: "order_1", email_hash: "nothex" },
+              system
+            )
+          )
+        ).status
+      ).toBe(400)
+      // So no export, deletion or correction can reach the victim's rows.
+      for (const p of [
+        service.exportContacts("sc_a", r.id, admin),
+        service.completeRequest(
+          "sc_a",
+          r.id,
+          { resolution: "export_provided" },
+          admin
+        ),
+      ])
+        expect((await failure(p)).status).toBe(409)
+      for (const kind of ["deletion", "correction"] as const) {
+        const d = await request(kind, "sc_a", H2)
+        await service.recordVerification(
+          "sc_a",
+          d.id,
+          { verified: true, order_id: "order_1", email_hash: H3 },
+          system
+        )
+        expect(
+          (await failure(service.startRequest("sc_a", d.id, admin))).code
+        ).toBe("invalid_transition")
+      }
+      const [row] = await sql(`select * from "intake_contact" where "id" = ?`, [
+        victim.id,
+      ])
+      expect([row.email, row.email_hash]).toEqual(["victim@example.test", H2])
     })
 
     it("decisions need an admin actor", async () => {
@@ -630,6 +701,9 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
           r.id,
         ])
       ).rejects.toThrow(/append-only/)
+      await expect(sql(`truncate "privacy_request_event"`)).rejects.toThrow(
+        /append-only/
+      )
     })
 
     it("concurrent decisions: exactly one wins", async () => {

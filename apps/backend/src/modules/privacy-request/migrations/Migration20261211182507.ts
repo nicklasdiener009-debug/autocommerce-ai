@@ -41,7 +41,7 @@ export class Migration20261211182507 extends Migration {
       `CREATE INDEX IF NOT EXISTS "IDX_privacy_request_event_request_id_created_at" ON "privacy_request_event" ("request_id", "created_at") WHERE deleted_at IS NULL;`
     )
 
-    // Append-only history: the database refuses UPDATE and DELETE on events.
+    // Append-only history: the database refuses UPDATE, DELETE and TRUNCATE on events.
     this.addSql(
       `create or replace function "privacy_request_event_append_only"() returns trigger language plpgsql as $$ begin raise exception 'privacy_request_event is append-only'; end; $$;`
     )
@@ -50,6 +50,12 @@ export class Migration20261211182507 extends Migration {
     )
     this.addSql(
       `create trigger "privacy_request_event_no_change" before update or delete on "privacy_request_event" for each row execute function "privacy_request_event_append_only"();`
+    )
+    this.addSql(
+      `drop trigger if exists "privacy_request_event_no_truncate" on "privacy_request_event";`
+    )
+    this.addSql(
+      `create trigger "privacy_request_event_no_truncate" before truncate on "privacy_request_event" for each statement execute function "privacy_request_event_append_only"();`
     )
   }
 

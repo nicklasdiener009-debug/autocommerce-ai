@@ -99,6 +99,7 @@ export async function sendAcknowledgement(
     governance: GovernancePort
     transport: AckTransport | null
     options: AckOptions
+    now?: () => Date
   },
   input: {
     store_id: string
@@ -133,6 +134,8 @@ export async function sendAcknowledgement(
         kind: input.data.kind,
       },
       risk: "low",
+      // The acknowledgement relies only on the request just received.
+      data_observed_at: (deps.now?.() ?? new Date()).toISOString(),
       idempotency_key,
     })
   } catch {

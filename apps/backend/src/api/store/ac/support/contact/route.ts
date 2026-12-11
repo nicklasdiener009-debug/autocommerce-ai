@@ -21,7 +21,7 @@ import {
   contactBody,
   honeypotFilled,
 } from "../../../../../lib/support-intake/schema"
-import { medusaOrderForCart } from "../../../../../lib/support/identity"
+import { medusaOrderWithEmail } from "../../../../../lib/support-intake/requester"
 import { mailOptionsFromEnv } from "../../../../../modules/notifications/providers/email/options"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../../modules/order-access/service"
@@ -121,7 +121,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       ),
       identity: {
         resolveAccess: (ref, token) => orderAccess.resolveAccess(ref, token),
-        orderForCart: medusaOrderForCart(query),
+        orderForCart: medusaOrderWithEmail(query),
       },
       governance: resolveGovernance(req.scope),
       transport: ackTransportFromEnv(),
@@ -129,7 +129,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         envLabel: mail.envLabel,
         supportContact: mail.supportContact,
       },
-      hashEmail: () => hash,
+      // Hashes the order address too (HIGH-1), so never a constant.
+      hashEmail: emailHash,
     },
     store,
     body

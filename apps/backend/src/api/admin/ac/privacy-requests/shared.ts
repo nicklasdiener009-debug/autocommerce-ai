@@ -1,4 +1,16 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import {
+  EmailHashKeyMissing,
+  emailHash,
+  emailHashKey,
+} from "../../../../lib/support-intake/email"
+import {
+  medusaOrderWithEmail,
+  type RequesterDeps,
+} from "../../../../lib/support-intake/requester"
+import { ORDER_ACCESS_MODULE } from "../../../../modules/order-access"
+import type OrderAccessModuleService from "../../../../modules/order-access/service"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { PRIVACY_REQUEST_MODULE } from "../../../../modules/privacy-request"
@@ -27,7 +39,7 @@ import { actorOf } from "../support/shared"
 
 export const PRIVACY_REQUESTS_PATH = "/admin/ac/privacy-requests"
 
-export { storeScope, requireUser, identityDeps } from "../support/shared"
+export { storeScope, requireUser } from "../support/shared"
 
 export const privacyAdminRateLimit = rateLimit({
   name: "privacy_admin_ip",
@@ -102,3 +114,45 @@ export const ORDER_PERSONAL_FIELDS = [
   "items",
   "payment_collections",
 ] as const
+
+type Query = {
+  graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
+
+/** Order-token check with the order's e-mail (app container; read only). */
+export function requesterDeps(req: MedusaRequest): RequesterDeps {
+  const orderAccess =
+    req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
+  return {
+    resolveAccess: (ref, token) => orderAccess.resolveAccess(ref, token),
+    orderForCart: medusaOrderWithEmail(
+      req.scope.resolve(ContainerRegistrationKeys.QUERY) as unknown as Query
+    ),
+  }
+}
+
+/**
+ * The address HMAC, or a 503 `hash_key_missing` answer (and undefined) when
+ * SUPPORT_EMAIL_HASH_KEY is not configured outside development and test.
+ */
+export function hashOr503(
+  res: MedusaResponse,
+  email: string
+): string | undefined {
+  return hashReady(res) ? emailHash(email) : undefined
+}
+
+/** True when addresses can be hashed; else answers 503 `hash_key_missing`. */
+export function hashReady(res: MedusaResponse): boolean {
+  try {
+    emailHashKey()
+    return true
+  } catch (e) {
+    if (!(e instanceof EmailHashKeyMissing)) throw e
+    res.status(503).json({
+      code: "hash_key_missing",
+      message: "SUPPORT_EMAIL_HASH_KEY is not configured",
+    })
+    return false
+  }
+}

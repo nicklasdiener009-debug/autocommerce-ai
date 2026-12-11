@@ -24,6 +24,7 @@ import {
 } from "../email"
 import { INTAKE_ACTOR, handleContact, type IntakeDeps } from "../intake"
 import { contactBody, honeypotFilled, MAX_MESSAGE_CHARS } from "../schema"
+import { checkOrderToken, medusaOrderWithEmail } from "../requester"
 import {
   ACK_TEMPLATE_ID,
   escapeHtml,
@@ -281,6 +282,7 @@ describe("sendAcknowledgement (governance customer_message.send)", () => {
       idempotency_key: "support_ack:icon_1",
       params: { template: ACK_TEMPLATE_ID, locale: "en", kind: "question" },
     })
+    expect(Number.isNaN(Date.parse(seen[0].data_observed_at!))).toBe(false)
     expect(JSON.stringify(seen[0])).not.toContain("guest@example.test")
     expect(testAckOutbox).toHaveLength(1)
     expect(testAckOutbox[0]).toMatchObject({
@@ -440,13 +442,17 @@ describe("handleContact", () => {
           return ref === "REF_GOOD" && token === "tok" ? "cart_1" : null
         },
         async orderForCart() {
-          return { order_id: "order_1", sales_channel_id: "sc_a" }
+          return {
+            order_id: "order_1",
+            sales_channel_id: "sc_a",
+            email: "order-owner@example.test",
+          }
         },
       },
       governance: gov,
       transport: new TestAckTransport({ NODE_ENV: "test" }),
       ackOptions: OPTS,
-      hashEmail: () => "h".repeat(64),
+      hashEmail: (e: string) => `hash:${e}`,
       now: () => new Date("2026-12-11T12:00:00Z"),
       ...over,
     }
@@ -484,7 +490,7 @@ describe("handleContact", () => {
     expect(d.calls[1][2]).toEqual({
       case_id: "scase_1",
       email: "guest@example.test",
-      email_hash: "h".repeat(64),
+      email_hash: "hash:guest@example.test",
       language: "de",
     })
     expect(testAckOutbox[0].subject).toContain("scase_1")
@@ -513,7 +519,13 @@ describe("handleContact", () => {
       "setAckOutcome",
     ])
     expect(d.calls[2][3]).toEqual({ verified: true, order_id: "order_1" })
-    expect(d.calls[4][3]).toEqual({ verified: true, order_id: "order_1" })
+    // The privacy module gets the order address hash to compare (HIGH-1).
+    expect(d.calls[4][3]).toEqual({
+      verified: true,
+      order_id: "order_1",
+      // Hash of the order's own address, not of the typed one.
+      email_hash: "hash:order-owner@example.test",
+    })
     expect(testAckOutbox[0].text).toContain("preq_1")
     expect(testAckOutbox[0].text).toContain("2027-01-10")
   })
@@ -587,5 +599,89 @@ describe("handleContact", () => {
       ),
       { numRuns: 50 }
     )
+  })
+})
+
+describe("checkOrderToken (HIGH-1)", () => {
+  const hash = (e: string) => `hash:${e}`
+  const deps = (order: unknown) => ({
+    resolveAccess: async (ref: unknown, token: unknown) =>
+      ref === "R" && token === "t" ? "cart_1" : null,
+    orderForCart: async () => order as any,
+  })
+
+  it("returns the order id and the hash of the order's address", async () => {
+    expect(
+      await checkOrderToken(
+        deps({ order_id: "o1", sales_channel_id: "sc_a", email: "A@x.test" }),
+        { order_ref: "R", token: "t" },
+        "sc_a",
+        hash
+      )
+    ).toEqual({ verified: true, order_id: "o1", email_hash: "hash:A@x.test" })
+  })
+
+  it("refuses a wrong token, a missing order and another store; an order without address has no hash", async () => {
+    const d = deps({ order_id: "o1", sales_channel_id: "sc_a", email: "  " })
+    expect(
+      await checkOrderToken(d, { order_ref: "R", token: "x" }, "sc_a", hash)
+    ).toEqual({ verified: false })
+    expect(
+      await checkOrderToken(d, { order_ref: "R", token: "t" }, "sc_b", hash)
+    ).toEqual({ verified: false })
+    expect(
+      await checkOrderToken(
+        deps(null),
+        { order_ref: "R", token: "t" },
+        "sc_a",
+        hash
+      )
+    ).toEqual({ verified: false })
+    expect(
+      await checkOrderToken(d, { order_ref: "R", token: "t" }, "sc_a", hash)
+    ).toEqual({
+      verified: true,
+      order_id: "o1",
+      email_hash: null,
+    })
+  })
+
+  it("reads id, channel and e-mail through the order_cart link", async () => {
+    const graph = jest.fn(async (cfg: any) => {
+      if (cfg.entity === "order_cart")
+        return {
+          data: cfg.filters.cart_id === "cart_1" ? [{ order_id: "o1" }] : [],
+        }
+      return {
+        data:
+          cfg.filters.id === "o1"
+            ? [{ id: "o1", sales_channel_id: null, email: 5 }]
+            : [],
+      }
+    })
+    const read = medusaOrderWithEmail({ graph })
+    expect(await read("cart_1")).toEqual({
+      order_id: "o1",
+      sales_channel_id: null,
+      email: null,
+    })
+    expect(await read("cart_2")).toBeNull()
+    const graph2 = jest.fn(async (cfg: any) =>
+      cfg.entity === "order_cart"
+        ? { data: [{ order_id: "o9" }] }
+        : { data: [] }
+    )
+    expect(await medusaOrderWithEmail({ graph: graph2 })("cart_1")).toBeNull()
+    const graph3 = jest.fn(async (cfg: any) =>
+      cfg.entity === "order_cart"
+        ? { data: [{ order_id: "o1" }] }
+        : { data: [{ id: "o1", sales_channel_id: "sc_a", email: "e@x.test" }] }
+    )
+    expect(await medusaOrderWithEmail({ graph: graph3 })("cart_1")).toEqual({
+      order_id: "o1",
+      sales_channel_id: "sc_a",
+      email: "e@x.test",
+    })
+    expect(graph.mock.calls[1][0].fields).toContain("email")
   })
 })

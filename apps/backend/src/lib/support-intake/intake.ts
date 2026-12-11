@@ -1,5 +1,9 @@
 import type { GovernancePort } from "../ops/governance-port"
-import { verifyOrderAccess, type IdentityDeps } from "../support/identity"
+import {
+  checkOrderToken,
+  type RequesterDeps,
+  type TokenCheck,
+} from "./requester"
 import { sendAcknowledgement, type AckOutcome, type AckTransport } from "./ack"
 import type { ContactBody } from "./schema"
 import { localeFor, type AckOptions } from "./templates"
@@ -13,7 +17,8 @@ import { localeFor, type AckOptions } from "./templates"
  * Order of effects: the case (support service, channel `contact_form`), the
  * reply address (privacy module), an optional identity check through
  * `order_access` (contract 5.2: only a valid order reference and token
- * verify), the privacy request when asked for, then the acknowledgement
+ * verify the case; a privacy request also needs the order's address to
+ * match the contact's), the privacy request when asked for, then the acknowledgement
  * behind `customer_message.send`. The caller answers the customer the same
  * way whatever happened here (no enumeration).
  */
@@ -68,7 +73,7 @@ export type IntakeDeps = {
     recordVerification(
       store_id: string,
       request_id: string,
-      result: VerifyResult,
+      result: TokenCheck,
       actor: Actor
     ): Promise<unknown>
     setAckOutcome(
@@ -77,7 +82,7 @@ export type IntakeDeps = {
       outcome: { status: "sent" | "not_sent"; reason: string }
     ): Promise<unknown>
   }
-  identity: IdentityDeps
+  identity: RequesterDeps
   governance: GovernancePort
   transport: AckTransport | null
   ackOptions: AckOptions
@@ -117,15 +122,16 @@ export async function handleContact(
     language: body.language,
   })
 
-  let verify: VerifyResult | null = null
+  let check: TokenCheck | null = null
   if (body.order_ref && body.token) {
-    const r = await verifyOrderAccess(
+    check = await checkOrderToken(
       deps.identity,
       { order_ref: body.order_ref, token: body.token },
-      store_id
+      store_id,
+      deps.hashEmail
     )
-    verify = r.verified
-      ? { verified: true, order_id: r.order_id }
+    const verify: VerifyResult = check.verified
+      ? { verified: true, order_id: check.order_id }
       : { verified: false }
     await deps.support.recordIdentity(store_id, kase.id, verify, INTAKE_ACTOR)
   }
@@ -138,11 +144,11 @@ export async function handleContact(
       INTAKE_ACTOR,
       now
     )
-    if (verify)
+    if (check)
       await deps.privacy.recordVerification(
         store_id,
         request.id,
-        verify,
+        check,
         INTAKE_ACTOR
       )
   }
@@ -152,6 +158,7 @@ export async function handleContact(
       governance: deps.governance,
       transport: deps.transport,
       options: deps.ackOptions,
+      now: () => now,
     },
     {
       store_id,
@@ -178,7 +185,7 @@ export async function handleContact(
     contact_id: contact.id,
     request_id: request?.id ?? null,
     identity:
-      verify === null ? "not_given" : verify.verified ? "verified" : "failed",
+      check === null ? "not_given" : check.verified ? "verified" : "failed",
     ack,
   }
 }

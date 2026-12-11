@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import { acEnvironment } from "../ops/governance-port"
 
 /**
  * Reply addresses of the storefront contact form (AG-010-02). The address is
@@ -28,7 +29,7 @@ export function emailHashKey(
 ): string {
   const key = env.SUPPORT_EMAIL_HASH_KEY
   if (typeof key === "string" && key.length >= MIN_KEY_LENGTH) return key
-  const mode = env.AC_ENVIRONMENT ?? "development"
+  const mode = acEnvironment(env)
   if (
     (mode === "development" || mode === "test") &&
     env.NODE_ENV !== "production"

@@ -1,8 +1,8 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { emailHash } from "../../../../../../lib/support-intake/email"
 import { notFound, parse } from "../../../lifecycle/shared"
 import {
   completeBody,
+  hashOr503,
   pathId,
   privacy,
   requireUser,
@@ -26,6 +26,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return notFound(res, "privacy request")
   const body = parse(completeBody, req.body, res)
   if (!body) return
+  let corrected_email_hash: string | undefined
+  if (body.corrected_email) {
+    corrected_email_hash = hashOr503(res, body.corrected_email)
+    if (!corrected_email_hash) return
+  }
   try {
     res.json({
       request: await privacy(req).completeRequest(
@@ -36,7 +41,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           ...(body.corrected_email
             ? {
                 corrected_email: body.corrected_email,
-                corrected_email_hash: emailHash(body.corrected_email),
+                corrected_email_hash,
               }
             : {}),
         },

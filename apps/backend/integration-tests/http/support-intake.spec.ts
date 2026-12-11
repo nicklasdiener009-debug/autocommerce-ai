@@ -52,7 +52,8 @@ medusaIntegrationTestRunner({
     let keyA = ""
     let keyB = ""
     let keyAB = ""
-    let order = { id: "", ref: "", token: "" }
+    let order = { id: "", ref: "", token: "", email: "" }
+    let orderSeq = 0
     let ipSeq = 0
     let mailSeq = 0
     const ok = { validateStatus: () => true }
@@ -158,10 +159,11 @@ medusaIntegrationTestRunner({
       const cart = await container
         .resolve(Modules.CART)
         .createCarts({ currency_code: "eur", sales_channel_id: storeA })
+      const orderEmail = `guest-order${++orderSeq}@example.test`
       const created = await container.resolve(Modules.ORDER).createOrders({
         currency_code: "eur",
         sales_channel_id: storeA,
-        email: "guest-order@example.test",
+        email: orderEmail,
         items: [{ title: "Synthetic item", quantity: 1, unit_price: 1000 }],
       })
       await container.resolve(ContainerRegistrationKeys.LINK).create({
@@ -175,6 +177,7 @@ medusaIntegrationTestRunner({
         id: created.id,
         ref: access.order_ref,
         token: access.access_token,
+        email: orderEmail,
       }
     })
 
@@ -221,7 +224,7 @@ medusaIntegrationTestRunner({
         contact(question({ order_ref: order.ref, token: order.token })),
         contact(question({ order_ref: order.ref, token: "wrong-token-value" })),
         contact(question({ order_ref: "UNKNOWNREF0000000000", token: "x" })),
-        contact(question({ email: "guest-order@example.test" })),
+        contact(question({ email: order.email })),
         contact(
           question({
             topic: "privacy_request",
@@ -320,13 +323,14 @@ medusaIntegrationTestRunner({
       }
     })
 
-    it("deletion: verified by token, admin-user decisions, contact erased, order kept", async () => {
-      const email = mail()
+    it("deletion: verified by token and matching address, admin-user decisions, contact erased, order kept", async () => {
+      // The requester is the order's own address, in another letter case.
+      const email = order.email
       // An earlier question from the same address in the same store.
       await contact(question({ email }))
       await contact(
         question({
-          email,
+          email: email.toUpperCase(),
           topic: "privacy_request",
           privacy_kind: "deletion",
           order_ref: order.ref,
@@ -377,13 +381,13 @@ medusaIntegrationTestRunner({
       const [kept] = await container
         .resolve(Modules.ORDER)
         .listOrders({ id: order.id })
-      expect(kept.email).toBe("guest-order@example.test")
+      expect(kept.email).toBe(order.email)
       const again = await apost(`/${req.id}/reject`, { reason: "duplicate" })
       expect([again.status, again.data.code]).toEqual([409, "request_closed"])
     })
 
     it("access: admin-recorded request, admin verification, export on request, isolation", async () => {
-      const email = mail()
+      const email = order.email
       const created = await apost("", {
         kind: "access",
         email,
@@ -461,7 +465,7 @@ medusaIntegrationTestRunner({
     })
 
     it("correction and reject; list filters and validation", async () => {
-      const email = mail()
+      const email = order.email
       await contact(
         question({
           email,
@@ -509,6 +513,121 @@ medusaIntegrationTestRunner({
       expect(
         (await apost(`/${open.id}/reject`, { reason: "because" })).status
       ).toBe(400)
+    })
+
+    it("a valid token never verifies another address (IR-W2-01 HIGH-1)", async () => {
+      // The victim wrote in earlier; the attacker holds a cheap order of their own.
+      const victim = mail()
+      await contact(
+        question({ email: victim, message: "Victim's synthetic message" })
+      )
+      for (const kind of ["access", "deletion", "correction"]) {
+        const r = await contact(
+          question({
+            email: victim,
+            topic: "privacy_request",
+            privacy_kind: kind,
+            order_ref: order.ref,
+            token: order.token,
+          })
+        )
+        // Same answer as every other request.
+        expect([r.status, r.data]).toEqual([202, { status: "received" }])
+      }
+      const rows = await contactsOf(victim)
+      const ids = rows.map((c: any) => c.id)
+      const reqs = (await aget("?limit=100")).data.requests.filter((x: any) =>
+        ids.includes(x.contact_id)
+      )
+      expect(reqs).toHaveLength(3)
+      for (const req of reqs) {
+        expect(req).toMatchObject({
+          status: "received",
+          identity_state: "failed",
+          order_id: null,
+        })
+        // Nothing can start, so no export, erasure or correction can run.
+        expect((await apost(`/${req.id}/start`)).data.code).toBe(
+          "invalid_transition"
+        )
+        expect((await apost(`/${req.id}/export`)).data.code).toBe(
+          "not_in_progress"
+        )
+        expect(
+          (
+            await apost(`/${req.id}/complete`, {
+              resolution: "contact_data_erased",
+            })
+          ).status
+        ).toBe(409)
+      }
+      for (const row of await contactsOf(victim))
+        expect(row.erased_at).toBeNull()
+
+      // The admin verify route applies the same rule.
+      const created = await apost("", {
+        kind: "access",
+        email: victim,
+        language: "en",
+        details: "Synthetic request using someone else's address.",
+      })
+      const v = await apost(`/${created.data.request.id}/verify`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect([v.status, v.data.verified]).toEqual([200, false])
+      expect(v.data.request.identity_state).toBe("failed")
+    })
+
+    it("an export lists only the verified address's contacts", async () => {
+      const other = mail()
+      await contact(question({ email: other }))
+      await contact(question({ email: order.email }))
+      await contact(
+        question({
+          email: order.email,
+          topic: "privacy_request",
+          privacy_kind: "access",
+          order_ref: order.ref,
+          token: order.token,
+        })
+      )
+      const own = await contactsOf(order.email)
+      const req = (await aget("?status=verified&limit=100")).data.requests.find(
+        (x: any) => x.contact_id === own[own.length - 1].id
+      )
+      await apost(`/${req.id}/start`)
+      const ex = await apost(`/${req.id}/export`)
+      const emails = ex.data.export.contacts.map((c: any) => c.email)
+      expect(emails).toEqual([order.email, order.email])
+      expect(JSON.stringify(ex.data)).not.toContain(other)
+    })
+
+    it("admin routes answer 503 when the address key is missing outside development", async () => {
+      const saved = process.env.AC_ENVIRONMENT
+      process.env.AC_ENVIRONMENT = "staging"
+      try {
+        const c = await apost("", {
+          kind: "access",
+          email: mail(),
+          language: "en",
+          details: "Synthetic",
+        })
+        expect([c.status, c.data.code]).toEqual([503, "hash_key_missing"])
+        const v = await apost("/preq_any/verify", {
+          order_ref: order.ref,
+          token: order.token,
+        })
+        expect([v.status, v.data.code]).toEqual([503, "hash_key_missing"])
+        const k = await apost("/preq_any/complete", {
+          resolution: "corrected",
+          corrected_email: "x@example.test",
+        })
+        expect([k.status, k.data.code]).toEqual([503, "hash_key_missing"])
+      } finally {
+        if (saved === undefined) delete process.env.AC_ENVIRONMENT
+        else process.env.AC_ENVIRONMENT = saved
+      }
     })
 
     it("support analytics read the real support service for one store", async () => {
