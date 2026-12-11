@@ -24,6 +24,7 @@ import {
   type EntryInput,
   type LedgerEntry,
   type MedusaPaymentFacts,
+  ENTRY_SOURCES,
 } from ".."
 
 let seq = 0
@@ -71,6 +72,12 @@ const code = (fn: () => unknown) => {
 }
 
 describe("entry input", () => {
+  it("accepts stripe_test as an entry source", () => {
+    expect(ENTRY_SOURCES).toContain("stripe_test")
+    expect(checkEntryInput(input({ source: "stripe_test" })).source).toBe(
+      "stripe_test"
+    )
+  })
   it("normalises a valid entry", () => {
     const c = checkEntryInput(input())
     expect(c).toMatchObject({
@@ -568,6 +575,42 @@ const run = (w: World) =>
   }).map((d) => d.code)
 
 describe("recon-v1", () => {
+  it("treats stripe_test entries exactly like simulation entries", () => {
+    const world = (source: LedgerEntry["source"]) => {
+      const capture = entry({
+        kind: "customer_capture_ref",
+        amount_minor: 5000,
+        source,
+        source_ref: "pay_1",
+      })
+      const refund = entry({
+        kind: "customer_refund_ref",
+        amount_minor: -500,
+        source,
+        source_ref: "ref_x",
+      })
+      return (captured: number) =>
+        reconcileOrder({
+          order_id: "order_1",
+          entries: [capture, refund],
+          facts: {
+            order_id: "order_1",
+            currency: "eur",
+            captured_minor: captured,
+            refunds: [{ refund_id: "ref_x", amount_minor: 500 }],
+          },
+          supplier_orders: null,
+        }).map((d) => d.code)
+    }
+    for (const captured of [5000, 4000]) {
+      expect(world("stripe_test")(captured)).toEqual(
+        world("simulation")(captured)
+      )
+    }
+    expect(world("stripe_test")(5000)).toEqual([])
+    expect(world("stripe_test")(4000)).toContain("capture_ref_mismatch")
+  })
+
   it("property: a consistent ledger yields no discrepancy", () => {
     fc.assert(fc.property(consistent, (w) => run(w).length === 0))
   })
