@@ -85,7 +85,15 @@ Agent-reported; nothing here is verified until the lead's independent review and
 - The `budget_overrun` emit is wrapped in try/catch with a warning log (tested with a failing bus: the overrun stays on the reservation). JSDoc on `confirm`: never call it inside an outer transaction; `overrun_at` is the recovery path.
 - Re-run: typecheck clean; lint 0 errors; unit 88 suites / 3195 passed; governance module 56 passed; HTTP governance.spec 17 passed; format:check clean.
 
+## AG-011-01b hardening (security review of wave 1, branch `task/AG-011-01b-governance-hardening`)
+- **SEC-0915-01 (medium)** `decide_` refuses approve, reject and revision_requested by the admin user who requested the approval: 403 `self_approval_forbidden`; the approval stays pending and the requester may still cancel it. Module, HTTP and PoC tests (`integration-tests/http/security/security-poc.spec.ts`, copied from `task/AG-015-03b-security-review`, SEC-0915-01 changed from `it.failing` to `it`). The contract (6.3) is silent; proposed for contract v1.4.
+- **SEC-0915-09 (low)** `DECISION_REF` is now the register format `D-NNN` (`/^D-[0-9]{3}$/`). It is a format check only: the service does not verify the reference against `docs/org/registers/decisions.md` or that the owner made it (documented in `rules.ts`).
+- **SEC-0915-16 (info)** approval `evidence` is redacted with `redactParams` before it is stored and again when read; `redactParams` now also replaces key text that looks like an e-mail address or phone number (`[redacted]_<n>`).
+- **SEC-0915-04 (governance part)** `authorize` denies `invalid_request` when `market` is not lower case `xx` or `xx-yy`. The PoC's SEC-0915-03 request shape now uses `market: "nl"` like `flows.ts` on main.
+- Gates: format:check clean; typecheck clean; lint 0 errors (5 old warnings); unit 119 suites / 4121 passed; governance module 58 passed; HTTP governance.spec 18 passed, security-poc.spec 9 passed, supplier-orders-governance.spec 4 passed; check_docs OK.
+
 ## Change log
 - 2026-12-11 AG-011-01: created.
 - 2026-12-11 AG-011-01: review fixes M1-M4, L5-L8, L11.
 - 2026-12-11 AG-011-01: re-review fixes (snapshot format, decision_ref on raising a real limit, emit failure handling).
+- 2026-12-11 AG-011-01b: hardening SEC-0915-01, -09, -16 and the governance part of -04.
