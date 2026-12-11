@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { screenOrderRisk } from "../../../../../workflows/post-purchase/flows"
 import {
-  parse,
+  parseScoped,
   postPurchaseService,
   requireUser,
   riskAssessBody,
@@ -11,7 +11,7 @@ import {
 
 /** GET /admin/ac/post-purchase/risk?store_id&order_id&limit&offset */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(riskListQuery, req.query, res)
+  const q = await parseScoped(riskListQuery, req.query, req, res)
   if (!q) return
   try {
     res.json({ assessments: await postPurchaseService(req).listRiskResults(q) })
@@ -28,7 +28,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
-  const body = parse(riskAssessBody, req.body, res)
+  const body = await parseScoped(riskAssessBody, req.body, req, res)
   if (!body) return
   try {
     const r = await screenOrderRisk(req.scope, {

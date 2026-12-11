@@ -83,17 +83,25 @@ export function resolveRiskFacts(container: Resolver): RiskFactsSource {
   )
 }
 
-/** The bound refund executor, else Stripe TEST from the environment. */
+/**
+ * The Stripe TEST executor from the environment (it refuses any key that is
+ * not `sk_test_`). A container-bound executor is a test seam only: it is
+ * used only when NODE_ENV is "test", so nothing registered at runtime can
+ * bypass the TEST-key check (IR-W2-07).
+ */
 export function resolveRefundExecutor(
-  container: Resolver
+  container: Resolver,
+  env: Record<string, string | undefined> = process.env
 ): StripeRefundExecutor {
-  return (
-    tryResolve<StripeRefundExecutor>(
-      container,
-      REFUND_EXECUTOR_KEY,
-      hasFns("create", "lookup")
-    ) ?? createStripeRefundExecutor(process.env)
-  )
+  const bound =
+    env.NODE_ENV === "test"
+      ? tryResolve<StripeRefundExecutor>(
+          container,
+          REFUND_EXECUTOR_KEY,
+          hasFns("create", "lookup")
+        )
+      : null
+  return bound ?? createStripeRefundExecutor(env)
 }
 
 // ----- Medusa readers ---------------------------------------------------------------
@@ -113,8 +121,9 @@ const iso = (v: unknown): string | null => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
+/** Market and country codes are lower-case ISO 3166-1 alpha-2 (lead, IR-W2-07). */
 const countryOf = (v: unknown): string | null =>
-  typeof v === "string" && /^[a-z]{2}$/i.test(v) ? v.toUpperCase() : null
+  typeof v === "string" && /^[a-z]{2}$/i.test(v) ? v.toLowerCase() : null
 
 /**
  * Maps a Medusa order graph to payment facts. Only payments of `providers`

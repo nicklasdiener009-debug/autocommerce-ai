@@ -173,8 +173,8 @@ describe("createStripeRefundExecutor.create", () => {
       code: "stripe_charge_already_refunded",
     })
     expect(await run(stripeError("StripeRateLimitError"))).toEqual({
-      kind: "rejected",
-      code: "stripe_refused",
+      kind: "unknown",
+      code: "stripe_rate_limited",
     })
     expect(await run(stripeError("StripeCardError", "Bad Code!"))).toEqual({
       kind: "rejected",
@@ -194,6 +194,29 @@ describe("createStripeRefundExecutor.create", () => {
       kind: "unknown",
       code: "stripe_no_answer",
     })
+  })
+
+  it("timeout then 429: the refund may exist, so the answer is unknown and lookup finds it (IR-W2-07 M1)", async () => {
+    // Stripe's client retries a timed-out POST with the same idempotency key;
+    // here the first try created the refund and the retry got a 429.
+    const created: unknown[] = []
+    const f = fake({
+      create: () => {
+        created.push(stripeRefund())
+        throw stripeError("StripeRateLimitError", "rate_limit")
+      },
+      list: () => ({ data: created, has_more: false }),
+    })
+    const ex = createStripeRefundExecutor(TEST_ENV, f)
+    expect(await ex.create(req(), ALLOW)).toEqual({
+      kind: "unknown",
+      code: "stripe_rate_limited",
+    })
+    const found = await ex.lookup({
+      payment_intent_id: "pi_123",
+      idempotency_key: "ac-refund:pprfd_1:a1",
+    })
+    expect(found).toMatchObject({ kind: "found", refund: { id: "re_1" } })
   })
 })
 

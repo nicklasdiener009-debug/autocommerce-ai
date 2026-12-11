@@ -101,6 +101,35 @@ export const refundGovernanceKey = (
 export const refundLedgerKey = (store_id: string, refund_request_id: string) =>
   `${store_id}:customer_refund_ref:${refund_request_id}:v1`
 
+/**
+ * Ledger labelling of a refund made through the Stripe TEST method. Every
+ * refund this package sends is Stripe TEST (the executor refuses other keys)
+ * and governed as `simulation`, so its ledger entry is labelled simulated
+ * (contract principle 3): source `simulation`, reference `stripe_test:<re_...>`.
+ */
+export const REFUND_LEDGER_SOURCE = "simulation" as const
+export const refundLedgerSourceRef = (provider_ref: string) =>
+  `stripe_test:${provider_ref}`
+
+/**
+ * Retry guard (IR-W2-07 M1): what the provider says about one earlier
+ * attempt. A failed refund is resubmitted only when every earlier attempt is
+ * known to have moved no money: absent, or a refund that ended failed or
+ * canceled. Anything else (found and pending or succeeded, or no usable
+ * answer) blocks the retry.
+ */
+export type EarlierAttemptCheck = "clear" | "money_may_have_moved" | "unknown"
+export function checkEarlierAttempt(
+  lookup: ProviderLookup
+): EarlierAttemptCheck {
+  if (lookup.kind === "absent") return "clear"
+  if (lookup.kind === "unknown") return "unknown"
+  return lookup.refund.status === "failed" ||
+    lookup.refund.status === "canceled"
+    ? "clear"
+    : "money_may_have_moved"
+}
+
 /** The parameters governance binds an approval to (order, amount, currency, reason). */
 export function refundGovernanceParams(r: {
   id: string

@@ -63,16 +63,17 @@ describe("return policy", () => {
   it("resolves the most specific policy per store and market", () => {
     const p = (window_days: number) => policy({ window_days })
     const table = {
-      "sc_a:NL": p(30),
+      "sc_a:nl": p(30),
       "sc_a:*": p(20),
-      "*:DE": p(10),
+      "*:de": p(10),
       "*:*": p(5),
     }
     expect(resolveReturnPolicy(table, "sc_a", "nl")).toMatchObject({
-      source: "sc_a:NL",
+      source: "sc_a:nl",
     })
     expect(resolveReturnPolicy(table, "sc_a", "DE").source).toBe("sc_a:*")
-    expect(resolveReturnPolicy(table, "sc_b", "DE").source).toBe("*:DE")
+    expect(resolveReturnPolicy(table, "sc_a", "NL").source).toBe("sc_a:nl")
+    expect(resolveReturnPolicy(table, "sc_b", "DE").source).toBe("*:de")
     expect(resolveReturnPolicy(table, "sc_b", null).source).toBe("*:*")
     expect(resolveReturnPolicy({}, "sc_b", "NL")).toEqual({
       policy: DEFAULT_RETURN_POLICY,
@@ -85,7 +86,7 @@ describe("return policy", () => {
     expect(
       returnPoliciesFromEnv({ POST_PURCHASE_RETURN_POLICIES: " " })
     ).toEqual({})
-    const ok = { "sc_a:NL": policy({ window_days: 30 }) }
+    const ok = { "sc_a:nl": policy({ window_days: 30 }) }
     expect(
       returnPoliciesFromEnv({
         POST_PURCHASE_RETURN_POLICIES: JSON.stringify(ok),
@@ -93,7 +94,8 @@ describe("return policy", () => {
     ).toEqual(ok)
     for (const bad of [
       "{",
-      JSON.stringify({ "bad key": ok["sc_a:NL"] }),
+      JSON.stringify({ "bad key": ok["sc_a:nl"] }),
+      JSON.stringify({ "sc_a:NL": ok["sc_a:nl"] }),
       JSON.stringify({ "*:*": { window_days: -1 } }),
     ]) {
       expect(() =>

@@ -45,13 +45,19 @@ export interface StripeRefundExecutor {
   }): Promise<ProviderLookup>
 }
 
-/** Errors after which Stripe has created nothing (it answered with a refusal). */
+/**
+ * Errors after which Stripe has created nothing (it answered with a refusal).
+ * A rate limit is not one: the client retries a timed-out POST with the same
+ * idempotency key, so a 429 on that retry says nothing about the first try,
+ * which may have created the refund (IR-W2-07 M1). It is `unknown`, settled by
+ * lookup. The flow also looks up every earlier attempt before an admin retry,
+ * which covers a refusal seen on a retried try of the other classes.
+ */
 const DEFINITE_REFUSALS = new Set([
   "StripeInvalidRequestError",
   "StripeCardError",
   "StripeAuthenticationError",
   "StripePermissionError",
-  "StripeRateLimitError",
 ])
 
 const refundSchema = z.object({
@@ -178,7 +184,13 @@ export function createStripeRefundExecutor(
                 : "stripe_refused",
           }
         }
-        return { kind: "unknown", code: "stripe_no_answer" }
+        return {
+          kind: "unknown",
+          code:
+            type === "StripeRateLimitError"
+              ? "stripe_rate_limited"
+              : "stripe_no_answer",
+        }
       }
       const refund = toProviderRefund(raw, req.payment_intent_id)
       return refund

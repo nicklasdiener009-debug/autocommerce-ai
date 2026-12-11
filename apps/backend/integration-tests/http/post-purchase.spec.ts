@@ -167,6 +167,11 @@ medusaIntegrationTestRunner({
       exceptions = new RecordingExceptionPort()
       executor = new FakeExecutor()
       bind()
+      // Stores exist (contract 12; a store is a sales channel until store_profile).
+      await container.resolve(Modules.SALES_CHANNEL).createSalesChannels([
+        { id: STORE_A, name: "Post-purchase A" },
+        { id: STORE_B, name: "Post-purchase B" },
+      ] as never)
       const users = container.resolve(Modules.USER)
       const [user] = await users.listUsers({
         email: "post-purchase@example.test",
@@ -353,6 +358,18 @@ medusaIntegrationTestRunner({
             )
           ).data.code
         ).toBe("currency_unsupported")
+        // An unknown store answers 404 store_not_found (contract 12).
+        for (const res of [
+          await get("/refunds?store_id=sc_pp_unknown"),
+          await post(
+            "/refunds",
+            refundBody(order_id, 100, { store_id: "sc_pp_unknown" })
+          ),
+          await get("/returns?store_id=sc_pp_unknown"),
+          await post("/risk", { store_id: "sc_pp_unknown", order_id }),
+        ])
+          expect(res.data).toMatchObject({ code: "store_not_found" })
+        expect(executor.creates).toHaveLength(0)
       })
     })
 
@@ -391,6 +408,7 @@ medusaIntegrationTestRunner({
           action: "refund.execute",
           effect_mode: "simulation",
           store_id: STORE_A,
+          market: "nl",
           amount_minor: 1_250,
           currency: "eur",
           resource: { type: "refund_request", id },
@@ -403,6 +421,10 @@ medusaIntegrationTestRunner({
             reason_code: "damaged",
           },
         })
+        expect(
+          Date.now() -
+            Date.parse(governance.calls[0].data_observed_at as string)
+        ).toBeLessThan(60_000)
         expect(governance.confirms).toEqual([
           {
             key: `refund:${id}:attempt:1`,
@@ -433,7 +455,9 @@ medusaIntegrationTestRunner({
           kind: "customer_refund_ref",
           amount_minor: -1_250,
           refund_request_id: id,
-          source: "stripe",
+          // Stripe TEST is labelled simulated, never read as real money.
+          source: "simulation",
+          source_ref: expect.stringMatching(/^stripe_test:re_/),
           status: "confirmed",
         })
         const detail = await get(`/refunds/${id}?store_id=${STORE_A}`)
@@ -655,6 +679,104 @@ medusaIntegrationTestRunner({
         ).toBe("invalid_state")
       })
 
+      it("a retry is refused while an earlier attempt may exist at Stripe (IR-W2-07 M1)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        // A 429 after a timed-out client retry is not a refusal: uncertain.
+        const a = (await post("/refunds", refundBody(order_id, 700))).data
+          .refund.id
+        executor.next = () => ({ kind: "unknown", code: "stripe_rate_limited" })
+        expect(
+          (await post(`/refunds/${a}/execute`, { store_id: STORE_A })).data
+        ).toMatchObject({
+          outcome: "uncertain",
+          refund: { status: "submitted", outcome_code: "stripe_rate_limited" },
+        })
+        expect(
+          (await post(`/refunds/${a}/retry`, { store_id: STORE_A })).data.code
+        ).toBe("invalid_state")
+        expect(governance.confirms).toHaveLength(0)
+
+        // A refusal seen on a retried try: failed, but the first try created it.
+        const b = (await post("/refunds", refundBody(order_id, 600))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        await post(`/refunds/${b}/execute`, { store_id: STORE_A })
+        executor.lookupNext = { kind: "unknown", code: "stripe_no_answer" }
+        expect(
+          (await post(`/refunds/${b}/retry`, { store_id: STORE_A })).data
+        ).toMatchObject({ code: "earlier_attempt_unchecked", attempt: 1 })
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_first_try",
+            status: "succeeded",
+            amount_minor: 600,
+            currency: "eur",
+          },
+        }
+        expect(
+          (await post(`/refunds/${b}/retry`, { store_id: STORE_A })).data
+        ).toMatchObject({ code: "earlier_attempt_found", attempt: 1 })
+        expect(executor.lookups.slice(-1)[0]).toMatchObject({
+          idempotency_key: `ac-refund:${b}:a1`,
+        })
+        expect(
+          exceptions.opened.find(
+            (e) => e.reason_code === "earlier_attempt_refund_found"
+          )
+        ).toMatchObject({
+          kind: "reconciliation_discrepancy",
+          severity: "critical",
+          subject_id: b,
+        })
+        // Never re-sent, no new governance attempt, still failed.
+        expect(executor.creates).toHaveLength(2)
+        expect(
+          governance.calls.filter((c) =>
+            c.idempotency_key.startsWith(`refund:${b}:`)
+          )
+        ).toHaveLength(1)
+        expect(
+          (await get(`/refunds/${b}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("failed")
+        // A refund that ended failed at Stripe moved no money: retry goes on.
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_first_try",
+            status: "failed",
+            amount_minor: 600,
+            currency: "eur",
+          },
+        }
+        executor.next = new FakeExecutor().next
+        expect(
+          (await post(`/refunds/${b}/retry`, { store_id: STORE_A })).data
+        ).toMatchObject({ attempt: 2, outcome: "succeeded" })
+      })
+
+      it("an allow followed by a refused submission releases the reservation (IR-W2-07 L1)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 3_000))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        // The failed refund freed its share; another request takes most of it.
+        expect(
+          (await post("/refunds", refundBody(order_id, 2_500))).status
+        ).toBe(201)
+        const retry = await post(`/refunds/${a}/retry`, { store_id: STORE_A })
+        expect(retry.data).toMatchObject({
+          code: "refund_exceeds_captured",
+          capacity_minor: 2_500,
+        })
+        expect(governance.confirms).toEqual([
+          { key: `refund:${a}:attempt:1`, status: "failed" },
+          { key: `refund:${a}:attempt:2`, status: "failed" },
+        ])
+        expect(executor.creates).toHaveLength(1)
+      })
+
       it("10 parallel refund requests over HTTP never exceed the captured amount", async () => {
         const { order_id } = await paidOrder(STORE_A, 50)
         const results = await Promise.all(
@@ -859,7 +981,7 @@ medusaIntegrationTestRunner({
               currency: "eur",
               status: "pending",
               canceled_at: null,
-              market: "NL",
+              market: "nl",
               delivered_at: null,
               lines: [],
               payments: ["pay_a", "pay_b"].map((payment_id) => ({
@@ -892,7 +1014,7 @@ medusaIntegrationTestRunner({
       it("uses the store's configured return policy", async () => {
         const { order_id, line_id } = await paidOrder(STORE_A, 20)
         process.env.POST_PURCHASE_RETURN_POLICIES = JSON.stringify({
-          [`${STORE_A}:NL`]: {
+          [`${STORE_A}:nl`]: {
             window_days: 30,
             accepted_reasons: ["damaged"],
             supplier_return_required: false,
@@ -912,7 +1034,7 @@ medusaIntegrationTestRunner({
             idempotency_key: key(),
           })
           expect(r.data.return_request).toMatchObject({
-            policy_source: `${STORE_A}:NL`,
+            policy_source: `${STORE_A}:nl`,
             supplier_return_required: false,
             evaluation: {
               reasons: ["delivery_unknown", "reason_not_accepted"],
@@ -939,7 +1061,7 @@ medusaIntegrationTestRunner({
         const r = created.data.return_request
         expect(r).toMatchObject({
           status: "under_review",
-          market: "NL",
+          market: "nl",
           policy_source: "default",
           // No delivery evidence in Medusa: review, never an automatic reject.
           evaluation: {

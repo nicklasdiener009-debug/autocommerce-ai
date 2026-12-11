@@ -209,7 +209,7 @@ const createReturnSchema = z.strictObject({
   order_id: id,
   market: z
     .string()
-    .regex(/^[A-Z]{2}$/)
+    .regex(/^[a-z]{2}$/)
     .nullable(),
   lines: z.array(lineSchema).min(1).max(100),
   reason_code: z.enum(RETURN_REASON_CODES),
@@ -621,7 +621,8 @@ class PostPurchaseModuleService extends MedusaService({
    * Starts submission attempt `attempt` with an allow Authorization:
    * (awaiting_approval ->) approved -> submitted, committed before the
    * provider call. Exactly one caller wins an attempt number; a concurrent
-   * caller gets 409 `submission_in_progress` and must not touch governance.
+   * caller (which got the same allow back for the same key) gets 409
+   * `submission_in_progress` and must not confirm that key.
    */
   @InjectManager()
   async beginRefundSubmission(
@@ -668,9 +669,9 @@ class PostPurchaseModuleService extends MedusaService({
       input.store_id
     )
     // A failed refund frees its share of the captured money, so resubmitting
-    // it re-checks the amount under the order lock (taken before the row
-    // lock, the same order as createRefundRequest).
-    if (peek.status === "failed") await this.lockOrder(sql, peek.order_id)
+    // it re-checks the amount under the order lock. Taken always (IR-W2-07
+    // L2), before the row lock, the same order as createRefundRequest.
+    await this.lockOrder(sql, peek.order_id)
     let r = await this.lockRefund(sql, peek.id, input.store_id)
     if (
       !Number.isSafeInteger(input.attempt) ||

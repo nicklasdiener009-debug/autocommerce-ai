@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { createRefund } from "../../../../../workflows/post-purchase/flows"
 import {
-  parse,
+  parseScoped,
   postPurchaseService,
   refundCreateBody,
   refundListQuery,
@@ -11,7 +11,7 @@ import {
 
 /** GET /admin/ac/post-purchase/refunds?store_id&order_id&status&limit&offset */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const q = parse(refundListQuery, req.query, res)
+  const q = await parseScoped(refundListQuery, req.query, req, res)
   if (!q) return
   try {
     res.json({ refunds: await postPurchaseService(req).listRefunds(q) })
@@ -29,7 +29,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
-  const body = parse(refundCreateBody, req.body, res)
+  const body = await parseScoped(refundCreateBody, req.body, req, res)
   if (!body) return
   try {
     const r = await createRefund(req.scope, {

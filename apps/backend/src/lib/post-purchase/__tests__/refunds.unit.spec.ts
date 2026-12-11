@@ -1,6 +1,7 @@
 import fc from "fast-check"
 import {
   PostPurchaseError,
+  checkEarlierAttempt,
   checkRefundAmount,
   classifyLookup,
   classifyProviderOutcome,
@@ -8,7 +9,9 @@ import {
   refundGovernanceKey,
   refundGovernanceParams,
   refundLedgerKey,
+  refundLedgerSourceRef,
   refundProviderKey,
+  REFUND_LEDGER_SOURCE,
   settleMsFromEnv,
   DEFAULT_RECONCILE_SETTLE_MS,
   MIN_RECONCILE_SETTLE_MS,
@@ -271,5 +274,25 @@ describe("settleMsFromEnv", () => {
     expect(
       settleMsFromEnv({ REFUND_RECONCILE_SETTLE_MS: String(8 * 86_400_000) })
     ).toBe(DEFAULT_RECONCILE_SETTLE_MS)
+  })
+})
+
+describe("retry guard and TEST ledger label", () => {
+  it("clears an earlier attempt only when it moved no money", () => {
+    expect(checkEarlierAttempt({ kind: "absent" })).toBe("clear")
+    expect(checkEarlierAttempt({ kind: "unknown", code: "x" })).toBe("unknown")
+    for (const status of ["failed", "canceled"] as const)
+      expect(
+        checkEarlierAttempt({ kind: "found", refund: refund({ status }) })
+      ).toBe("clear")
+    for (const status of ["pending", "requires_action", "succeeded"] as const)
+      expect(
+        checkEarlierAttempt({ kind: "found", refund: refund({ status }) })
+      ).toBe("money_may_have_moved")
+  })
+
+  it("labels refund ledger entries as Stripe TEST simulation", () => {
+    expect(REFUND_LEDGER_SOURCE).toBe("simulation")
+    expect(refundLedgerSourceRef("re_1")).toBe("stripe_test:re_1")
   })
 })

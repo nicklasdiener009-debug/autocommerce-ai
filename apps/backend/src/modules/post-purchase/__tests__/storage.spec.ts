@@ -805,6 +805,9 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
           ])
         ).rejects.toThrow(/append_only/)
         await expect(
+          sql(`truncate "post_purchase_transition"`)
+        ).rejects.toThrow(/append_only/)
+        await expect(
           sql(`update "refund_request" set "amount_minor" = 0 where "id" = ?`, [
             refund.id,
           ])
@@ -821,7 +824,7 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         service.createReturnRequest({
           store_id: STORE,
           order_id,
-          market: "NL",
+          market: "nl",
           lines: [
             { order_line_id: "line_2", quantity: 1 },
             { order_line_id: "line_1", quantity: 2 },
