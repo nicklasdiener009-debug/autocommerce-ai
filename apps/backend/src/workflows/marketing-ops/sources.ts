@@ -24,6 +24,12 @@ export const MARKETING_PRODUCT_FACTS_KEY = "acMarketingProductFacts"
 export const MARKETING_ORDER_FACTS_KEY = "acMarketingOrderFacts"
 export const MARKETING_ADAPTERS_KEY = "acMarketingAdapters"
 export const MARKETING_MAILER_KEY = "acMarketingMailer"
+export const MARKETING_CLOCK_KEY = "acMarketingClock"
+
+/** Clock of the marketing workflows (tests bind a fixed one); default: the system clock. */
+export function resolveClock(c: Resolver): { now(): Date } {
+  return tryResolve<{ now(): Date }>(c, MARKETING_CLOCK_KEY, "now") ?? { now: () => new Date() }
+}
 
 export interface ValidationFactsSource {
   read(link_id: string, store_id: string): Promise<ValidationFacts | null>

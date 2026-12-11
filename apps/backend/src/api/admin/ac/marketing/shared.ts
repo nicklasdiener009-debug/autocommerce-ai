@@ -16,6 +16,7 @@ import type MarketingOpsModuleService from "../../../../modules/marketing-ops/se
 import { MAX_DAILY_MINOR } from "../../../../modules/marketing-ops/rules"
 import type { Actor } from "../../../../modules/marketing-ops/rules"
 import type { FlowCtx } from "../../../../workflows/marketing-ops/flows"
+import { resolveClock } from "../../../../workflows/marketing-ops/sources"
 
 /**
  * Marketing admin API (commerce-operations.md 8.3 DRAFT, brief AG-013-02).
@@ -131,7 +132,10 @@ export async function run<T>(
     body = parsed
   }
   try {
-    const out = await fn({ container: req.scope, store_id, actor: actorOf(req) }, body)
+    const out = await fn(
+      { container: req.scope, store_id, actor: actorOf(req), now: resolveClock(req.scope).now() },
+      body
+    )
     res.status(opts.status ?? 200).json(out)
   } catch (e) {
     sendError(res, e)

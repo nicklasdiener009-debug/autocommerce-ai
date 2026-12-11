@@ -173,8 +173,9 @@ export function summariseAttribution(input: {
       const spendKind = spends.some((s) => s.kind === "live") ? "live" : "mock"
       let roas: number | null = null
       let reason: CampaignAttribution["verified_roas_reason"] = null
-      if (!spends.length || spendTotal === 0) reason = "no_spend"
+      if (!spends.length) reason = "no_spend"
       else if (!spendComplete) reason = "spend_pending"
+      else if (spendTotal === 0) reason = "no_spend"
       else {
         roas = roasBp(net, spendTotal)
         reason = "ok"

@@ -1,5 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { activateFlow } from "../../../../../../../workflows/marketing-ops/flows"
+import { resolveClock } from "../../../../../../../workflows/marketing-ops/sources"
 import {
   actorOf,
   approvalBody,
@@ -25,7 +26,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(approvalBody, req.body, res)
   if (!body) return
   try {
-    const r = await activateFlow({ container: req.scope, store_id, actor: actorOf(req) }, id, body)
+    const r = await activateFlow(
+      { container: req.scope, store_id, actor: actorOf(req), now: resolveClock(req.scope).now() },
+      id,
+      body
+    )
     const a = r.authorization
     if (r.outcome === "blocked" && a && a.decision !== "allow") {
       res.status(403).json({

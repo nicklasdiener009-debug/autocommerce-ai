@@ -71,6 +71,7 @@ import type { Actor } from "../../modules/marketing-ops/rules"
 import {
   defaultAdapterId,
   resolveAdapters,
+  resolveClock,
   resolveMailer,
   resolveOrderFacts,
   resolveProductFacts,
@@ -1223,7 +1224,7 @@ export async function recordClaimFlow(
 /** Sweep for the job: every campaign that may spend, oldest first, bounded. */
 export async function sweepCampaigns(
   container: Resolver,
-  now = new Date(),
+  now = resolveClock(container).now(),
   limit = 100
 ): Promise<SyncReport[]> {
   const svc = ops(container)
