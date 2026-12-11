@@ -765,6 +765,10 @@ moduleIntegrationTestRunner<SupportModuleService>({
         await expect(
           service.approveDraft(A, c.id, d4.id, "user_1")
         ).rejects.toMatchObject({ code: "case_closed" })
+        // F7: rejecting on a closed case is refused too.
+        await expect(
+          service.rejectDraft(A, c.id, d4.id, "other", "user_1")
+        ).rejects.toMatchObject({ code: "case_closed", status: 409 })
       })
     })
 

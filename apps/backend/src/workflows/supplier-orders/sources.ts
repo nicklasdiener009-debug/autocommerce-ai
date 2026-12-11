@@ -109,7 +109,8 @@ function cents(v: unknown): number {
 }
 
 /**
- * Payment precondition (contract 4.4): payments of our Stripe provider with
+ * Payment precondition (contract 4.4): a cancelled order is refused
+ * (`order_cancelled`); otherwise payments of our Stripe provider with
  * `captured_at` set, not cancelled; captured total minus refunded total must
  * be at least the order total. Medusa records refunds only once made, so a
  * refund in flight cannot be seen here; the refund package (wave 2) adds the
@@ -125,6 +126,8 @@ export function paymentVerdict(order: any): {
   } catch {
     return { verified: false, reason: "order_total_unreadable" }
   }
+  if (order?.status === "canceled" || order?.canceled_at)
+    return { verified: false, reason: "order_cancelled" }
   if (!(total > 0)) return { verified: false, reason: "order_total_missing" }
   let captured = 0
   let refunded = 0
@@ -160,6 +163,8 @@ export function medusaOrderFacts(container: Resolver): OrderFactsSource {
         entity: "order",
         fields: [
           "id",
+          "status",
+          "canceled_at",
           "currency_code",
           "sales_channel_id",
           "total",
