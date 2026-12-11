@@ -1,0 +1,303 @@
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from "@medusajs/framework/utils"
+import { formatLog } from "../../lib/log"
+import type { OpenExceptionInput } from "../../lib/ops/exception-port"
+import {
+  resolveGovernance,
+  type GovernancePort,
+} from "../../lib/ops/governance-port"
+import { mailOptionsFromEnv } from "../../modules/notifications/providers/email/options"
+import {
+  FULFILMENT_TEMPLATES,
+  fulfilmentLocale,
+  type FulfilmentEmailData,
+} from "../../modules/notifications/templates/fulfilment"
+import { ORDER_OPS_MODULE } from "../../modules/order-ops"
+import type OrderOpsModuleService from "../../modules/order-ops/service"
+import type { NoticeRow } from "../../modules/order-ops/service"
+import type SupplierOrderModuleService from "../../modules/supplier-order/service"
+import type { Actor } from "../../modules/supplier-order/service"
+import {
+  createSupplierOrdersForOrder,
+  submitSupplierOrder,
+  syncShipmentsFromSupplier,
+} from "../supplier-orders/flows"
+import {
+  resolveOrderFacts,
+  type OrderFactsSource,
+} from "../supplier-orders/sources"
+import { resolveExceptionPort, supplierOrders } from "../supplier-orders/steps"
+
+/**
+ * Everything the order operations flows reach, behind one object so unit
+ * tests can pass fakes and the app container wiring stays in one place.
+ * Built per call from the Medusa app container (routes, subscribers, jobs):
+ * module services cannot reach each other (contract 3).
+ */
+type Resolver = { resolve: (key: string) => unknown }
+
+export type PreparedNotice =
+  | {
+      kind: "ready"
+      to: string
+      template: string
+      data: FulfilmentEmailData
+      market: string | null
+    }
+  | { kind: "skip"; reason: string }
+
+export type OrderOpsDeps = {
+  store: OrderOpsModuleService
+  facts: OrderFactsSource
+  supplier: {
+    service: SupplierOrderModuleService
+    createForOrder(input: {
+      order_id: string
+      store_id: string
+      actor: Actor
+    }): ReturnType<typeof createSupplierOrdersForOrder>
+    submit(input: {
+      supplier_order_id: string
+      store_id: string
+      actor: Actor
+    }): Promise<unknown>
+    sync(input: {
+      supplier_order_id: string
+      store_id: string
+    }): Promise<unknown>
+  }
+  /** Opens through the ExceptionPort; false when no port is bound or it failed. */
+  openException(input: OpenExceptionInput): Promise<boolean>
+  governance: GovernancePort
+  mail: {
+    effectMode(): "live" | "simulation"
+    prepare(notice: NoticeRow): Promise<PreparedNotice>
+    send(input: {
+      to: string
+      template: string
+      data: Record<string, unknown>
+      idempotency_key: string
+    }): Promise<void>
+    /** Status of Medusa's notification record for that key, null when none exists. */
+    lookup(
+      idempotency_key: string
+    ): Promise<"success" | "failure" | "pending" | null>
+  }
+  /** Ids of Medusa orders created since `since` (newest first, bounded). */
+  recentOrderIds(since: Date, limit: number): Promise<string[]>
+  log(
+    level: "info" | "warn",
+    event: string,
+    fields: Record<string, unknown>
+  ): void
+  now(): Date
+  config: OrderOpsConfig
+}
+
+export type OrderOpsConfig = {
+  lease_ms: number
+  notice_lease_ms: number
+  sync_interval_ms: number
+  tracking_missing_after_ms: number
+  fulfilment_max_age_ms: number
+  discovery_window_ms: number
+}
+
+function int(
+  env: Record<string, string | undefined>,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number
+) {
+  const n = Number(env[name])
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback
+}
+
+const DAY_S = 86_400
+
+/** Tunables from the environment, all optional and bounded. */
+export function orderOpsConfig(
+  env: Record<string, string | undefined> = process.env
+): OrderOpsConfig {
+  return {
+    lease_ms: 120_000,
+    notice_lease_ms: 120_000,
+    sync_interval_ms:
+      int(env, "ORDER_OPS_SYNC_INTERVAL_S", 3_600, 60, DAY_S) * 1000,
+    tracking_missing_after_ms:
+      int(
+        env,
+        "ORDER_OPS_TRACKING_MISSING_AFTER_S",
+        5 * DAY_S,
+        3_600,
+        60 * DAY_S
+      ) * 1000,
+    fulfilment_max_age_ms:
+      int(env, "ORDER_OPS_FULFILMENT_MAX_DAYS", 45, 1, 365) * DAY_S * 1000,
+    discovery_window_ms:
+      int(env, "ORDER_OPS_DISCOVERY_WINDOW_S", 2 * DAY_S, 600, 30 * DAY_S) *
+      1000,
+  }
+}
+
+type Query = { graph(q: Record<string, unknown>): Promise<{ data: any[] }> }
+type Notifications = {
+  createNotifications(d: Record<string, unknown>): Promise<unknown>
+  listNotifications(
+    f: Record<string, unknown>,
+    c?: Record<string, unknown>
+  ): Promise<any[]>
+}
+
+const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
+const SHIPMENT_STATUSES_WITH_PARCEL = new Set(["partially_shipped", "delayed"])
+
+/** Reads the recipient and the minimal notice data from Medusa and the supplier trace at send time. */
+async function prepareNotice(
+  query: Query,
+  supplier: SupplierOrderModuleService,
+  n: NoticeRow
+): Promise<PreparedNotice> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      "id",
+      "display_id",
+      "email",
+      "locale",
+      "shipping_address.country_code",
+    ],
+    filters: { id: n.order_id },
+  })
+  const order = data[0]
+  if (!order) return { kind: "skip", reason: "order_not_found" }
+  if (typeof order.email !== "string" || !EMAIL.test(order.email))
+    return { kind: "skip", reason: "invalid_recipient" }
+  const trace = await supplier.getTrace(n.order_id, n.store_id)
+  const shipments = trace.supplier_orders
+    .flatMap((so) => so.shipments)
+    .filter(
+      (s) =>
+        !SHIPMENT_STATUSES_WITH_PARCEL.has(n.kind) || s.id === n.subject_ref
+    )
+  const country = order.shipping_address?.country_code
+  return {
+    kind: "ready",
+    to: order.email,
+    template: FULFILMENT_TEMPLATES[n.kind],
+    market:
+      typeof country === "string" && /^[a-z]{2}$/i.test(country)
+        ? country.toUpperCase()
+        : null,
+    data: {
+      locale: fulfilmentLocale(order.locale, country),
+      display_id: order.display_id ?? "",
+      parcels: shipments.map((s) => ({
+        carrier_code: s.carrier_code,
+        tracking_number: s.tracking_number,
+        tracking_url: s.tracking_url,
+        estimated_delivery: s.estimated_delivery
+          ? new Date(s.estimated_delivery).toISOString()
+          : null,
+      })),
+    },
+  }
+}
+
+export function orderOpsDeps(
+  container: Resolver,
+  over: Partial<OrderOpsDeps> = {}
+): OrderOpsDeps {
+  const resolve = <T>(key: string) => container.resolve(key) as T
+  const logger = (() => {
+    try {
+      return resolve<{ info(m: string): void; warn(m: string): void }>(
+        ContainerRegistrationKeys.LOGGER
+      )
+    } catch {
+      return null
+    }
+  })()
+  const supplierService = supplierOrders(container)
+  return {
+    store: resolve<OrderOpsModuleService>(ORDER_OPS_MODULE),
+    facts: resolveOrderFacts(container),
+    supplier: {
+      service: supplierService,
+      createForOrder: (i) => createSupplierOrdersForOrder(container, i),
+      submit: (i) => submitSupplierOrder(container, i),
+      sync: (i) => syncShipmentsFromSupplier(container, i),
+    },
+    async openException(input) {
+      const port = resolveExceptionPort(container)
+      if (!port) return false
+      try {
+        await port.open(input)
+        return true
+      } catch {
+        return false
+      }
+    },
+    governance: resolveGovernance(container),
+    mail: {
+      effectMode: () =>
+        mailOptionsFromEnv(process.env).transport === "smtp"
+          ? "live"
+          : "simulation",
+      prepare: (n) =>
+        prepareNotice(
+          resolve<Query>(ContainerRegistrationKeys.QUERY),
+          supplierService,
+          n
+        ),
+      async send(input) {
+        const created = (await resolve<Notifications>(
+          Modules.NOTIFICATION
+        ).createNotifications({
+          to: input.to,
+          channel: "email",
+          template: input.template,
+          data: input.data,
+          idempotency_key: input.idempotency_key,
+        })) as { status?: string } | undefined
+        if (created?.status !== "success")
+          throw new MedusaError(
+            MedusaError.Types.UNEXPECTED_STATE,
+            "ac-mail:not_confirmed"
+          )
+      },
+      async lookup(idempotency_key) {
+        const [n] = await resolve<Notifications>(
+          Modules.NOTIFICATION
+        ).listNotifications({ idempotency_key }, { take: 1 })
+        const s = n?.status
+        return s === "success" || s === "failure" || s === "pending"
+          ? s
+          : n
+            ? "pending"
+            : null
+      },
+    },
+    async recentOrderIds(since, limit) {
+      const { data } = await resolve<Query>(
+        ContainerRegistrationKeys.QUERY
+      ).graph({
+        entity: "order",
+        fields: ["id"],
+        filters: { created_at: { $gte: since } },
+        pagination: { take: limit, order: { created_at: "DESC" } },
+      })
+      return data.map((o) => String(o.id))
+    },
+    log(level, event, fields) {
+      logger?.[level](formatLog("order_ops", event, fields))
+    },
+    now: () => new Date(),
+    config: orderOpsConfig(),
+    ...over,
+  }
+}
