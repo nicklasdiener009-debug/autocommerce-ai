@@ -343,15 +343,19 @@ export async function submitSupplierOrder(
     outcome,
   })
   await settle(container, recorded)
+  // Confirm what was recorded, not the raw connector answer: an ack in the
+  // wrong currency is recorded as uncertain, and an answer that arrived after
+  // the lease expired is not applied at all.
+  const status = recorded.order.status
   await governance
     .confirm(
       ref,
-      outcome.kind === "accepted"
+      status === "accepted" && recorded.applied
         ? {
             status: "succeeded",
-            amount_minor: outcome.ack.confirmed_cost_minor,
+            amount_minor: recorded.order.confirmed_cost_minor ?? undefined,
           }
-        : outcome.kind === "uncertain"
+        : status === "submission_uncertain" || !recorded.applied
           ? { status: "uncertain" }
           : { status: "failed" }
     )
@@ -422,6 +426,17 @@ export async function reconcileSupplierOrder(
     result,
   })
   await settle(container, r)
+  if (r.governance) {
+    const g = r.governance
+    await resolveGovernance(container)
+      .confirm(
+        { idempotency_key: g.idempotency_key },
+        g.status === "succeeded"
+          ? { status: "succeeded", amount_minor: g.amount_minor ?? undefined }
+          : { status: "failed" }
+      )
+      .catch(() => undefined)
+  }
   return { supplier_order: r.order, result: result.kind }
 }
 

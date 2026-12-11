@@ -265,6 +265,32 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
           expect(e).toMatchObject({ code: "line_already_routed", status: 409 })
         })
 
+        it("refuses a repeat whose lines differ from the live supplier order", async () => {
+          await create()
+          const fewer = await failure(
+            create({ routing: routed([["sup_1", [["line_a", 2, 500]]]]) })
+          )
+          expect(fewer).toMatchObject({ code: "routing_changed", status: 409 })
+          const qty = await failure(
+            create({
+              routing: routed([
+                [
+                  "sup_1",
+                  [
+                    ["line_a", 1, 500],
+                    ["line_b", 1, 300],
+                  ],
+                ],
+              ]),
+            })
+          )
+          expect(qty).toMatchObject({ code: "routing_changed", status: 409 })
+          const [{ count }] = await sql(
+            `select count(*)::int as count from "supplier_order_item"`
+          )
+          expect(count).toBe(2)
+        })
+
         it("refuses blocked routing, unknown lines, bad money, a missing connector and bad input", async () => {
           expect(
             await failure(
@@ -775,6 +801,14 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             applied: true,
             order: { status: "accepted", external_order_ref: "LATE-1" },
           })
+          const [sub] = await sql(
+            `select "state", "outcome_code" from "supplier_order_submission" where "id" = ?`,
+            [c.submission.id]
+          )
+          expect(sub).toEqual({
+            state: "accepted",
+            outcome_code: "late_supplier_ack",
+          })
         })
 
         it("an expired claimed attempt is never reclaimed", async () => {
@@ -820,6 +854,79 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             payload: { reason_code: "not_received" },
           })
           expect((await create()).supplier_orders[0].generation).toBe(2)
+        })
+
+        it("found → accepted settles the uncertain attempt and returns what to confirm", async () => {
+          const so = await uncertain()
+          const r = await service.recordReconciliation({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            actor: ADMIN,
+            result: {
+              kind: "found",
+              snapshot: {
+                external_order_ref: "SIM-FOUND-1",
+                idempotency_key: so.idempotency_key,
+                status: "accepted",
+                confirmed_cost_minor: 1300,
+                currency: "eur",
+              },
+            },
+          })
+          expect(r.order.status).toBe("accepted")
+          expect(r.governance).toEqual({
+            idempotency_key: `so:${so.id}:attempt:1`,
+            status: "succeeded",
+            amount_minor: 1300,
+          })
+          const [sub] = await sql(
+            `select "state", "outcome_code" from "supplier_order_submission" where "supplier_order_id" = ?`,
+            [so.id]
+          )
+          expect(sub).toEqual({
+            state: "accepted",
+            outcome_code: "reconciled_found",
+          })
+        })
+
+        it("absent settles the attempt as failed for governance", async () => {
+          const so = await uncertain()
+          const r = await service.recordReconciliation({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            actor: ADMIN,
+            result: { kind: "absent" },
+          })
+          expect(r.governance).toEqual({
+            idempotency_key: `so:${so.id}:attempt:1`,
+            status: "failed",
+          })
+        })
+
+        it("a snapshot for another idempotency key is inconclusive", async () => {
+          const so = await uncertain()
+          const r = await service.recordReconciliation({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            actor: ADMIN,
+            result: {
+              kind: "found",
+              snapshot: {
+                external_order_ref: "SIM-OTHER-1",
+                idempotency_key: "so:suord_other:v1",
+                status: "accepted",
+                confirmed_cost_minor: 1300,
+                currency: "eur",
+              },
+            },
+          })
+          expect(r.order.status).toBe("manual_intervention")
+          expect(r.governance).toBeNull()
+          const [t] = await sql(
+            `select "evidence_ref" from "supplier_order_transition" where "supplier_order_id" = ? and "to_status" = 'manual_intervention'`,
+            [so.id]
+          )
+          expect(t.evidence_ref).toBe("idempotency_key_mismatch")
         })
 
         it("unknown → manual intervention with an exception", async () => {
@@ -1130,6 +1237,33 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
           expect(l.exceptions[0]).toMatchObject({
             reason_code: "shipment_returned_to_sender",
           })
+          // Later shipment facts are stored as evidence; leaving manual
+          // intervention stays an admin decision.
+          const rest = await ship(
+            full2,
+            [
+              { supplier_order_item_id: full2.items[0].id, quantity: 1 },
+              { supplier_order_item_id: full2.items[1].id, quantity: 1 },
+            ],
+            { external_shipment_ref: "SHIP-2", status: "in_transit" }
+          )
+          expect(rest.order.status).toBe("manual_intervention")
+          const done = await service.recordShipmentStatus({
+            store_id: "store_a",
+            shipment_id: rest.shipment.id,
+            status: "out_for_delivery",
+            source: "carrier",
+            observed_at: "2026-12-12T00:00:00Z",
+          })
+          expect(done.applied).toBe(true)
+          await service.recordShipmentStatus({
+            store_id: "store_a",
+            shipment_id: rest.shipment.id,
+            status: "delivered",
+            source: "carrier",
+            observed_at: "2026-12-13T00:00:00Z",
+          })
+          expect(await status(so2.id)).toBe("manual_intervention")
         })
 
         it("validates input and store scope", async () => {

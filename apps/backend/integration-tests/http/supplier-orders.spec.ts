@@ -527,6 +527,15 @@ medusaIntegrationTestRunner({
           result: "found",
           supplier_order: { status: "accepted" },
         })
+        // The reconciled attempt is confirmed to governance as well.
+        expect(governance.confirms).toEqual([
+          { key: `so:${so.id}:attempt:1`, status: "uncertain" },
+          {
+            key: `so:${so.id}:attempt:1`,
+            status: "succeeded",
+            amount_minor: rec.data.supplier_order.confirmed_cost_minor,
+          },
+        ])
         expect(connector.sendCount(so.idempotency_key)).toBe(1)
         expect(
           (await post(`/${so.id}/reconcile`, { store_id: STORE_A })).data.code
@@ -609,6 +618,20 @@ medusaIntegrationTestRunner({
           const r = await post(path, body)
           expect([path, r.status]).toEqual([path, 404])
         }
+        const shipped = await post(`/${so.id}/shipments`, {
+          store_id: STORE_A,
+          items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
+        })
+        expect(shipped.status).toBe(201)
+        const statusPath = `/${so.id}/shipments/${shipped.data.shipment.id}/status`
+        const foreign = await post(statusPath, {
+          store_id: STORE_B,
+          status: "in_transit",
+        })
+        expect(foreign.status).toBe(404)
+        const trace = (await get(`/orders/order_iso/trace?store_id=${STORE_A}`))
+          .data
+        expect(JSON.stringify(trace)).not.toContain('"in_transit"')
         // Creating for an order of store A from store B is a 404 as well.
         expect(
           (await post("", { store_id: STORE_B, order_id: "order_iso" })).status
@@ -616,7 +639,7 @@ medusaIntegrationTestRunner({
         expect(
           (await get(`/${so.id}?store_id=${STORE_A}`)).data.supplier_order
             .status
-        ).toBe("accepted")
+        ).toBe("partially_shipped")
       })
 
       it("validates input", async () => {

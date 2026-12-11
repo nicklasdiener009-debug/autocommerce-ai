@@ -452,6 +452,21 @@ class SupplierOrderModuleService extends MedusaService({
             409,
             "an order line is already in another live supplier order"
           )
+        // A repeat call must describe the same supplier order; a changed
+        // routing never silently drops or adds lines (cancel first).
+        const have = liveItems
+          .filter((i) => i.supplier_order_id === reuse.id)
+          .map((i) => `${i.order_line_id}:${i.quantity}`)
+          .sort()
+        const want = group.lines
+          .map((l) => `${l.order_line_id}:${l.quantity}`)
+          .sort()
+        if (have.length !== want.length || have.some((v, k) => v !== want[k]))
+          throw new Err(
+            "routing_changed",
+            409,
+            "the live supplier order for this supplier has different lines"
+          )
         result.push(reuse)
         continue
       }
@@ -548,6 +563,7 @@ class SupplierOrderModuleService extends MedusaService({
         null
       )
       const row = toOrder(rows[0])
+      for (const l of group.lines) lineOwner.set(l.order_line_id, row)
       result.push(row)
       created.push(row.id)
       events.push(
@@ -1160,12 +1176,10 @@ class SupplierOrderModuleService extends MedusaService({
       not_sent: "not_sent",
       uncertain: "uncertain",
     }[outcome.kind]
-    if (!lateAck) {
-      await sql.execute(
-        `update "supplier_order_submission" set "state" = ?, "outcome_code" = ?, "finished_at" = clock_timestamp(), "updated_at" = now() where "id" = ?`,
-        [state, code, submission.id]
-      )
-    }
+    await sql.execute(
+      `update "supplier_order_submission" set "state" = ?, "outcome_code" = ?, "finished_at" = coalesce("finished_at", clock_timestamp()), "updated_at" = now() where "id" = ?`,
+      [state, lateAck ? "late_supplier_ack" : code, submission.id]
+    )
     const events: AcEvent[] = []
     const exceptions: ExceptionRequest[] = []
     let next = order
@@ -1214,7 +1228,10 @@ class SupplierOrderModuleService extends MedusaService({
         if (outcome.retryable && Number(sent) < MAX_SEND_ATTEMPTS) {
           await sql.execute(
             `update "supplier_order" set "next_attempt_at" = clock_timestamp() + (? * interval '1 second'), "updated_at" = now() where "id" = ?`,
-            [RETRY_BACKOFF_BASE_S * 2 ** (submission.attempt - 1), order.id]
+            [
+              RETRY_BACKOFF_BASE_S * 2 ** Math.max(Number(sent) - 1, 0),
+              order.id,
+            ]
           )
           next = await transition(
             sql,
@@ -1283,16 +1300,17 @@ class SupplierOrderModuleService extends MedusaService({
     const sql = sharedContext.transactionManager as unknown as Sql
     const due = await sql.execute(
       `select distinct "supplier_order_id" from "supplier_order_submission"
-       where "state" in ('claimed', 'sent') and "lease_until" <= clock_timestamp() and "deleted_at" is null limit ?`,
+       where "state" in ('claimed', 'sent') and "lease_until" <= clock_timestamp() and "deleted_at" is null order by "supplier_order_id" limit ?`,
       [limit]
     )
     const swept: string[] = []
     const events: AcEvent[] = []
     for (const { supplier_order_id } of due) {
       const [row] = await sql.execute(
-        `select * from "supplier_order" where "id" = ? and "deleted_at" is null for update`,
+        `select * from "supplier_order" where "id" = ? and "deleted_at" is null for update skip locked`,
         [supplier_order_id]
       )
+      // A locked order is being worked on; its own claim or a later sweep handles it.
       if (!row) continue
       const r = await sweepOrder(sql, toOrder(row))
       if (r) {
@@ -1318,7 +1336,12 @@ class SupplierOrderModuleService extends MedusaService({
       actor: Actor
     },
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ order: SupplierOrderRow }>> {
+  ): Promise<
+    WithEvents<{
+      order: SupplierOrderRow
+      governance: ReconciledGovernance | null
+    }>
+  > {
     return this.recordReconciliation_(input, sharedContext)
   }
 
@@ -1326,7 +1349,12 @@ class SupplierOrderModuleService extends MedusaService({
   protected async recordReconciliation_(
     input: Parameters<SupplierOrderModuleService["recordReconciliation"]>[0],
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<WithEvents<{ order: SupplierOrderRow }>> {
+  ): Promise<
+    WithEvents<{
+      order: SupplierOrderRow
+      governance: ReconciledGovernance | null
+    }>
+  > {
     const actor = actorOf(input?.actor)
     const sql = sharedContext.transactionManager as unknown as Sql
     const order = await loadOrder(
@@ -1341,7 +1369,14 @@ class SupplierOrderModuleService extends MedusaService({
         409,
         "only an uncertain supplier order is reconciled"
       )
-    const r = input.result
+    const raw = input.result
+    // A snapshot for another idempotency key is not this order: inconclusive.
+    const r: ReconciliationResult | undefined =
+      raw?.kind === "found" &&
+      raw.snapshot.idempotency_key !== null &&
+      raw.snapshot.idempotency_key !== order.idempotency_key
+        ? { kind: "unknown", code: "idempotency_key_mismatch" }
+        : raw
     const events: AcEvent[] = []
     const exceptions: ExceptionRequest[] = []
     let next: SupplierOrderRow
@@ -1429,7 +1464,32 @@ class SupplierOrderModuleService extends MedusaService({
         )
       )
     }
-    return { order: next, events, exceptions }
+    // Resolve the latest uncertain attempt so the governance answer can be confirmed.
+    let governance: ReconciledGovernance | null = null
+    if (next.status === "accepted" || next.status === "rejected") {
+      const [sub] = await sql.execute(
+        `update "supplier_order_submission" set "state" = ?, "outcome_code" = ?, "updated_at" = now()
+         where "id" = (select "id" from "supplier_order_submission" where "supplier_order_id" = ? and "state" = 'uncertain' and "deleted_at" is null order by "attempt" desc limit 1)
+         returning "governance_key"`,
+        [
+          next.status,
+          next.status === "accepted"
+            ? "reconciled_found"
+            : "reconciled_rejected",
+          order.id,
+        ]
+      )
+      if (sub)
+        governance =
+          next.status === "accepted"
+            ? {
+                idempotency_key: sub.governance_key,
+                status: "succeeded",
+                amount_minor: next.confirmed_cost_minor,
+              }
+            : { idempotency_key: sub.governance_key, status: "failed" }
+    }
+    return { order: next, governance, events, exceptions }
   }
 
   /** Admin resets a policy-blocked supplier order to draft (contract 4.1, admin only). */
@@ -1677,13 +1737,13 @@ class SupplierOrderModuleService extends MedusaService({
     let next = order
     const actor = source === "admin" ? SYSTEM_ADMIN_SOURCE : SYSTEM
     const reason = full ? "shipment_complete" : "shipment_partial"
-    if (full && SUPPLIER_ORDER.canTransition(next.status, "shipped")) {
+    if (full && canMove(next.status, "shipped", actor)) {
       next = await transition(sql, next, "shipped", actor, reason, shId)
     } else if (!full) {
       if (next.status === "accepted")
         next = await transition(sql, next, "processing", actor, reason, shId)
       if (
-        SUPPLIER_ORDER.canTransition(next.status, "partially_shipped") &&
+        canMove(next.status, "partially_shipped", actor) &&
         next.status !== "partially_shipped"
       )
         next = await transition(
@@ -1886,6 +1946,15 @@ class SupplierOrderModuleService extends MedusaService({
 // ----- helpers (all inside the caller's transaction) -----------------------------------
 
 const SYSTEM: Actor = { type: "system", id: "supplier_order" }
+
+/** What the caller confirms to governance after a reconciliation settled an attempt. */
+export type ReconciledGovernance =
+  | {
+      idempotency_key: string
+      status: "succeeded"
+      amount_minor: number | null
+    }
+  | { idempotency_key: string; status: "failed" }
 /** Shipment facts an admin typed in move the order as the system, with the admin source on the event. */
 const SYSTEM_ADMIN_SOURCE: Actor = {
   type: "system",
@@ -2071,12 +2140,33 @@ async function sweepOrder(
   }
 }
 
+/**
+ * Shipment facts move the order only along transitions the actor may take.
+ * A transition that needs an admin (for example out of manual_intervention)
+ * is not taken: the shipment and its status event stay stored as evidence and
+ * an admin decides the order status.
+ */
+function canMove(
+  from: SupplierOrderRow["status"],
+  to: SupplierOrderRow["status"],
+  actor: Actor
+): boolean {
+  return (
+    SUPPLIER_ORDER.canTransition(from, to) &&
+    (actor.type === "admin" || !SUPPLIER_ORDER.requiresAdmin(from, to))
+  )
+}
+
 async function afterDelivered(sql: Sql, order: SupplierOrderRow, actor: Actor) {
   const [{ open }] = await sql.execute(
     `select count(*)::int as open from "shipment" where "supplier_order_id" = ? and "status" <> 'delivered' and "deleted_at" is null`,
     [order.id]
   )
-  if (Number(open) === 0 && order.status === "shipped") {
+  if (
+    Number(open) === 0 &&
+    order.status === "shipped" &&
+    canMove(order.status, "delivered", actor)
+  ) {
     return {
       order: await transition(
         sql,
@@ -2101,7 +2191,7 @@ async function afterLost(
     exceptionFor(order, "shipment_delayed", `shipment_${status}`),
   ]
   if (
-    SUPPLIER_ORDER.canTransition(order.status, "manual_intervention") &&
+    canMove(order.status, "manual_intervention", SYSTEM) &&
     order.status !== "submission_pending" &&
     order.status !== "submission_uncertain"
   ) {

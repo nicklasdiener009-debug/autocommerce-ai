@@ -96,7 +96,9 @@ const ACTION: Partial<Record<ExceptionKind, string>> = {
 /**
  * Opens the exceptions a module call asked for, through the ExceptionPort.
  * Fail closed: when no port is bound or it fails, the supplier order keeps a
- * `pending_exception` record for a sweep, and nothing else proceeds on it.
+ * `pending_exception` record and the failure is logged. Retrying that record
+ * needs a sweep job, which is not part of this package (open issue for the
+ * lead). An exception without a supplier order (order level) is only logged.
  */
 export async function openExceptions(
   container: Resolver,
