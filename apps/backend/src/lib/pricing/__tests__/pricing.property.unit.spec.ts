@@ -67,7 +67,17 @@ const scenario = fc
       freq: 3,
     }),
   })
-  .map((s) => {
+  .map((raw) => {
+    // Rounding "none" steps by 1 minor unit: smaller costs keep every searched
+    // range inside the brute-force cap, so no refusal check is ever skipped.
+    const k = raw.rounding === "none" ? 8 : 1
+    const s = {
+      ...raw,
+      supplier: Math.floor(raw.supplier / k),
+      ship: Math.floor(raw.ship / k),
+      packaging: Math.floor(raw.packaging / k),
+      allowance: Math.floor(raw.allowance / k),
+    }
     const unit =
       s.supplier + s.ship + s.packaging + s.allowance + s.fee_fixed + 100
     const current = Math.max(1, Math.floor((unit * s.price_pct) / 100))
@@ -94,7 +104,9 @@ function gridPoints(
   rounding: PricingRuleSet["rounding"]
 ): number[] | null {
   const step = gridStep(rounding)
-  if ((hi - lo) / step > 5_000) return null
+  // With rounding "none" costs are at most about 7,200 (generator scale 1/8),
+  // so a searched range is at most about 5.4 x 7,200 < 50,000 points.
+  if ((hi - lo) / step > 50_000) return null
   const out: number[] = []
   for (let p = Math.max(1, lo); p <= hi; p++) {
     if (onGrid(p, rounding)) {
@@ -143,7 +155,15 @@ function setup(s: Scenario) {
 
 describe("recommendPrice properties", () => {
   it("every proposal satisfies every rule; every refusal is true", () => {
-    const seen = { proposed: 0, required: 0, unreachable: 0, compliant: 0 }
+    const seen = {
+      proposed: 0,
+      required: 0,
+      unreachable: 0,
+      compliant: 0,
+      // Brute-force checks run and skipped (range above the grid cap).
+      checked: 0,
+      skipped: 0,
+    }
     fc.assert(
       fc.property(scenario, (s) => {
         const { model, r, ev, okAt, inBounds, withinStep } = setup(s)
@@ -188,6 +208,22 @@ describe("recommendPrice properties", () => {
           expect(onGrid(q, s.rounding)).toBe(true)
           expect(inBounds(q)).toBe(true)
           expect(withinStep(q)).toBe(false)
+          // Minimality: raising, no compliant grid price in [current + 1, q - 1]
+          // (within the price bounds); lowering, none in [q + 1, max_price].
+          const down = s.max_price !== undefined && s.current > s.max_price
+          const range = down
+            ? gridPoints(q + 1, s.max_price as number, s.rounding)
+            : gridPoints(
+                Math.max(s.current + 1, s.min_price ?? 1),
+                q - 1,
+                s.rounding
+              )
+          if (range === null) {
+            seen.skipped++
+          } else {
+            seen.checked++
+            for (const p of range) expect(okAt(p)).toBe(false)
+          }
         } else {
           expect(out.required_price_minor).toBeNull()
         }
@@ -206,7 +242,10 @@ describe("recommendPrice properties", () => {
           const hi = s.max_price as number
           expect(s.max_price).toBeDefined()
           const points = gridPoints(lo, hi, s.rounding)
-          if (points !== null) {
+          if (points === null) {
+            seen.skipped++
+          } else {
+            seen.checked++
             for (const p of points) expect(okAt(p)).toBe(false)
           }
         }
@@ -219,6 +258,9 @@ describe("recommendPrice properties", () => {
     expect(seen.required).toBeGreaterThan(10)
     expect(seen.unreachable).toBeGreaterThan(10)
     expect(seen.compliant).toBeGreaterThan(10)
+    // Every refusal check ran (the generator keeps ranges inside the cap).
+    expect(seen.skipped).toBe(0)
+    expect(seen.checked).toBeGreaterThan(100)
   })
 
   it("a raised price is the lowest compliant grid price within the window", () => {

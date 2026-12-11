@@ -194,7 +194,6 @@ export function marginLowerBound(
   )
 }
 
-/** Risk of a proposal from the size of the change: >= 10 % high, >= 3 % medium. */
 /**
  * Upper bound U (null = none): no price above U can reach margin m.
  * `margin >= m` needs `net * (10000 - m) >= 10000 * fee >= p * fee_bp`, and
@@ -216,6 +215,7 @@ export function marginUpperBound(
   return divFloor(mulMinor(10000 - min_margin_bp, d), mulMinor(2, big))
 }
 
+/** Risk of a proposal from the size of the change: >= 10 % high, >= 3 % medium. */
 function riskOf(change_bp: number): PriceRecommendation["risk"] {
   const a = Math.abs(change_bp)
   return a >= 1000 ? "high" : a >= 300 ? "medium" : "low"

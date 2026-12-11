@@ -299,7 +299,8 @@ export type ProductProfitability = {
   contribution_formula: "order-contribution-v1"
   product_id: string
   currency: string
-  gross_sales_minor: number
+  /** null only when an amount is beyond the safe-integer range. */
+  gross_sales_minor: number | null
   net_sales_minor: number | null
   cogs_minor: number | null
   gross_profit_minor: number | null
@@ -309,7 +310,7 @@ export type ProductProfitability = {
   contribution_minor: number | null
   contribution_margin_bp: number | null
   /** fx_cost, packaging, return, refund and chargeback allowances, other (present ones). */
-  allowances_minor: number
+  allowances_minor: number | null
   advertising_minor: number | null
   /** contribution - allowances - advertising (2.6a); not the contribution. */
   contribution_after_allowances_minor: number | null
@@ -359,17 +360,63 @@ const toMinor = (value: string | null): number | null =>
 export function productProfitability(
   input: ProductProfitabilityInput
 ): ProductProfitability {
+  try {
+    return computeProduct(input)
+  } catch (error) {
+    // An amount beyond the safe-integer range (2^53) never throws out of a
+    // report: the product is incomplete, like a malformed order line.
+    if (
+      !(error instanceof Error) ||
+      !error.message.startsWith("invalid_money")
+    ) {
+      throw error
+    }
+    const lines = input.lines.map(lineResult)
+    return {
+      formula: PROFITABILITY_FORMULA_ID,
+      contribution_formula: "order-contribution-v1",
+      product_id: input.product_id,
+      currency: input.currency,
+      gross_sales_minor: null,
+      net_sales_minor: null,
+      cogs_minor: null,
+      gross_profit_minor: null,
+      gross_margin_bp: null,
+      markup_bp: null,
+      contribution_minor: null,
+      contribution_margin_bp: null,
+      allowances_minor: null,
+      advertising_minor: input.advertising_minor,
+      contribution_after_allowances_minor: null,
+      contribution_after_allowances_margin_bp: null,
+      roas_bp: null,
+      cac_minor: null,
+      break_even_cac_minor: null,
+      break_even_roas_bp: null,
+      label: "incomplete",
+      reasons: ["amount_out_of_range"],
+      not_included: [],
+      lines,
+    }
+  }
+}
+
+function lineResult(l: ProductOrderLine): OrderLineResult {
+  return orderLineContribution(l.line, l.costs, l.fee_share, l.refunds, {
+    settled: l.settled,
+    customer_paid_shipping: l.customer_paid_shipping,
+  })
+}
+
+function computeProduct(
+  input: ProductProfitabilityInput
+): ProductProfitability {
   const reasons: string[] = []
   const notIncluded = new Set<string>()
   const labels: ProfitLabel[] = []
   if (input.currency !== "eur") reasons.push("currency_not_eur")
 
-  const results = input.lines.map((l) =>
-    orderLineContribution(l.line, l.costs, l.fee_share, l.refunds, {
-      settled: l.settled,
-      customer_paid_shipping: l.customer_paid_shipping,
-    })
-  )
+  const results = input.lines.map(lineResult)
 
   const net: number[] = []
   const cogsParts: number[] = []

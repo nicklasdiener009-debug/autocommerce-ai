@@ -429,6 +429,32 @@ describe("product and store profitability (order-contribution-v1 base)", () => {
     expect(noVat.net_sales_minor).toBeNull()
   })
 
+  it("never throws on an amount beyond the safe-integer range", () => {
+    const huge = productProfitability(
+      input({
+        lines: [line({ line: { ...line().line, total: "9007199254740993" } })],
+      })
+    )
+    expect(huge).toMatchObject({
+      gross_sales_minor: null,
+      net_sales_minor: null,
+      contribution_minor: null,
+      allowances_minor: null,
+      label: "incomplete",
+      reasons: ["amount_out_of_range"],
+    })
+    expect(huge.lines).toHaveLength(1)
+    expect(storeProfitability("acstore_test", "eur", [huge]).reasons).toEqual([
+      "incomplete:prod_test_1",
+    ])
+    // Other errors are not swallowed.
+    expect(() =>
+      productProfitability({
+        ...input(),
+        lines: [{ ...line(), extras: undefined as never }],
+      })
+    ).toThrow()
+  })
   it("labels pending, estimated and not-included cases", () => {
     expect(
       productProfitability(input({ lines: [line({ settled: false })] })).label
