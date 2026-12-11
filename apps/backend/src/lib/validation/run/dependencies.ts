@@ -18,7 +18,7 @@ export function buildDependencies(i: ValidationInputs): ValidationDependencies {
     catalogue_hash: i.catalogue_hash,
     price_hash: i.price_hash,
     cost_inputs_hash: costInputsHash(i.cost_inputs),
-    attestations_hash: attestationsHash(i.attestations),
+    attestations_hash: attestationsHash(i.attestations, i.catalogue_hash),
     // No score is not a clearance, so it counts as disqualified.
     research_disqualified:
       i.research === null || i.research.disqualifiers.length > 0,
@@ -95,8 +95,10 @@ export function dependencyChanges(
     stored.cost_inputs_hash !== current.cost_inputs_hash,
     "entered_costs_changed"
   )
+  // Other content has its own decisions; `catalogue_changed` already says so.
   check(
-    stored.attestations_hash !== current.attestations_hash,
+    stored.catalogue_hash === current.catalogue_hash &&
+      stored.attestations_hash !== current.attestations_hash,
     "attestations_changed"
   )
   check(

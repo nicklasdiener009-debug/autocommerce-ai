@@ -30,7 +30,7 @@ import {
   dependencyChanges,
   type DependencyChange,
 } from "./dependencies"
-import { inputHash } from "./hash"
+import { currentAttestations, inputHash } from "./hash"
 import { buildInputs, imageUrls } from "./inputs"
 import type { RawValidation, ValidationDeps } from "./ports"
 
@@ -263,6 +263,9 @@ export async function readEligibility(deps: ValidationDeps, link_id: string) {
   if (!raw) throw linkNotFound()
   const lifecycle_state = await deps.lifecycle.currentState(link_id)
   const inputs = buildInputs(raw, [])
+  const current = new Set(
+    currentAttestations(raw.attestations, inputs.catalogue_hash)
+  )
 
   const reasons: IneligibleReason[] = []
   if (!run) reasons.push("no_finished_run")
@@ -298,7 +301,7 @@ export async function readEligibility(deps: ValidationDeps, link_id: string) {
     },
     attestations: raw.attestations.map((a) => ({
       ...a,
-      current: a.catalogue_hash === inputs.catalogue_hash,
+      current: current.has(a),
     })),
     cost_inputs: raw.cost_inputs,
   }

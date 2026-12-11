@@ -39,11 +39,12 @@ process.env.SUPPLIER_ADMIN_RATE_LIMIT = "1000"
 process.env.VALIDATION_ADMIN_RATE_LIMIT = "1000"
 process.env.SUPPLIER_TEST_ALLOW_LOCALHOST = "1"
 process.env.CATALOGUE_IMAGE_HOSTS = "img.example.test"
-process.env.SUPPLIER_ACME_TEST__API_KEY = "fixture-only-secret"
+process.env.SUPPLIER_ACME_VALIDATION__API_KEY = "fixture-only-secret"
 jest.setTimeout(240 * 1000)
 
 const BASE = "/admin/ac/validation"
-const SUPPLIER_ID = "acme-test"
+/** Not shared: another spec's app can stop before it releases its Redis lock. */
+const SUPPLIER_ID = "acme-validation"
 const FEES = { payment_fee_bp: "200", payment_fee_fixed_minor: "25" }
 
 medusaIntegrationTestRunner({
@@ -251,6 +252,11 @@ medusaIntegrationTestRunner({
       const registry = container.resolve(SUPPLIER_MODULE) as any
       await registry.createSupplier({
         ...config,
+        id: SUPPLIER_ID,
+        auth: {
+          ...config.auth,
+          secret_ref: "SUPPLIER_ACME_VALIDATION__API_KEY",
+        },
         mapping: {
           ...config.mapping,
           fields: {

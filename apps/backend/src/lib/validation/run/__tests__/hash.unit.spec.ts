@@ -1,6 +1,11 @@
 import type { ValidationInputs } from "../../types"
 import { buildDependencies, dependencyChanges } from "../dependencies"
-import { canonicalJson, inputHash } from "../hash"
+import {
+  attestationsHash,
+  canonicalJson,
+  currentAttestations,
+  inputHash,
+} from "../hash"
 import { buildInputs } from "../inputs"
 import type { RawValidation } from "../ports"
 import { attested, price, validRaw } from "./fakes"
@@ -26,6 +31,45 @@ describe("canonicalJson", () => {
       '{"b":[{"c":null,"d":1}]}'
     )
     expect(canonicalJson([2, 1])).toBe("[2,1]")
+  })
+})
+
+describe("decisions per content version", () => {
+  const row = (
+    id: string,
+    decision: "confirmed" | "rejected",
+    catalogue_hash: string,
+    minute: number
+  ) => ({
+    ...FIXED[0],
+    id,
+    decision,
+    catalogue_hash,
+    decided_at: new Date(Date.UTC(2026, 11, 11, 10, minute)).toISOString(),
+  })
+  const rejected = row("vatt_1", "rejected", "now", 1)
+  const other = row("vatt_2", "confirmed", "old", 2)
+
+  it("keeps a rejection of the current content when other content is confirmed later", () => {
+    // Storage returning the latest row per kind and hash.
+    expect(currentAttestations([rejected, other], "now")).toEqual([rejected])
+    expect(currentAttestations([other, rejected], "now")).toEqual([rejected])
+    expect(attestationsHash([rejected, other], "now")).toBe(
+      attestationsHash([rejected], "now")
+    )
+    // Storage returning the latest row per kind: no decision, never a pass.
+    expect(currentAttestations([other], "now")).toEqual([])
+    expect(attestationsHash([other], "now")).not.toBe(
+      attestationsHash([rejected], "now")
+    )
+  })
+  it("takes the latest row per kind, and the highest ID at the same time", () => {
+    const confirmed = row("vatt_3", "confirmed", "now", 3)
+    const tie = row("vatt_4", "rejected", "now", 3)
+    expect(currentAttestations([confirmed, rejected], "now")).toEqual([
+      confirmed,
+    ])
+    expect(currentAttestations([tie, confirmed], "now")).toEqual([tie])
   })
 })
 

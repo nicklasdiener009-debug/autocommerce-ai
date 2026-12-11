@@ -73,11 +73,40 @@ export const costInputsHash = (rows: readonly CostInput[]): string =>
     )
   )
 
-/** Decisions only: the same decision on the same content changes nothing. */
-export const attestationsHash = (rows: readonly Attestation[]): string =>
+/**
+ * The decisions that count now: for the current content, the latest per kind
+ * (product-lifecycle.md section 7.1). A decision on other content is history;
+ * it neither replaces nor hides one on the current content.
+ */
+export function currentAttestations<
+  T extends Pick<Attestation, "id" | "kind" | "catalogue_hash"> & {
+    decided_at: string | Date
+  },
+>(rows: readonly T[], catalogue_hash: string): T[] {
+  const time = (r: T) => new Date(r.decided_at).getTime()
+  const latest = new Map<string, T>()
+  for (const r of rows) {
+    if (r.catalogue_hash !== catalogue_hash) continue
+    const seen = latest.get(r.kind)
+    // Same order as the storage: time, then ID.
+    if (
+      !seen ||
+      time(r) > time(seen) ||
+      (time(r) === time(seen) && r.id > seen.id)
+    )
+      latest.set(r.kind, r)
+  }
+  return [...latest.values()]
+}
+
+/** Decisions that count now only: repeating one changes nothing. */
+export const attestationsHash = (
+  rows: readonly Attestation[],
+  catalogue_hash: string
+): string =>
   hashOf(
     unordered(
-      rows.map((r) => ({
+      currentAttestations(rows, catalogue_hash).map((r) => ({
         kind: r.kind,
         decision: r.decision,
         catalogue_hash: r.catalogue_hash,

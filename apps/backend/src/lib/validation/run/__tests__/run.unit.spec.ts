@@ -1,5 +1,6 @@
 import { parseValidationArgs } from "../../../../scripts/validation-run"
 import { LockUnavailableError } from "../../../supplier/orchestrator/lock"
+import type { ValidationDependencies } from "../../types"
 import { buildInputs } from "../inputs"
 import {
   addAttestation,
@@ -132,6 +133,59 @@ describe("runValidation", () => {
       w.runs[0].results.find((x) => x.check_id === "images.valid")!.status
     ).toBe("failed")
     expect(r.run.dependencies).toMatchObject({ catalogue_hash: before })
+  })
+
+  it("stays failed when a later decision confirms other content", async () => {
+    const rows = w.raw!.attestations
+    rows[0].decision = "rejected"
+    rows.push({
+      ...rows[0],
+      id: "vatt_later",
+      decision: "confirmed",
+      catalogue_hash: "other-content",
+      decided_at: new Date(rows[0].decided_at.getTime() + 60_000),
+    })
+    expect((await run()).run.status).toBe("failed")
+    expect((await read()).attestations.map((a) => a.current)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ])
+  })
+
+  it("stores dependencies that can be trusted with every passing run", async () => {
+    // One variant out of stock is a warning, so the run still passes.
+    w.raw!.offers[1].stock_state = "out_of_stock"
+    const r = await run()
+    expect(r.eligible).toBe(true)
+    const d = r.run.dependencies as ValidationDependencies
+    expect(d.rule_version).toBe(r.run.rule_version)
+    expect(d.link_content_hash).toBe("c1")
+    expect(d.research_disqualified).toBe(false)
+    expect(d.sellable).toEqual({ ext_1: true, ext_2: false })
+    const cost = { currency: "EUR", amount_minor: "1500", includes_vat: false }
+    expect(d.costs).toEqual({ ext_1: cost, ext_2: cost })
+  })
+
+  it.each<[string, (w: FakeWorld) => void]>([
+    ["no supplier variants", (x) => (x.raw!.supplier_variants = [])],
+    [
+      "nothing in stock",
+      (x) => x.raw!.offers.forEach((o) => (o.stock_state = "out_of_stock")),
+    ],
+    ["no research score", (x) => (x.raw!.score = null)],
+    [
+      "a disqualifier",
+      (x) => (x.raw!.score!.disqualifiers = [{ code: "restricted" }]),
+    ],
+    ["no content hash", (x) => (x.raw!.link.content_hash = null)],
+    ["a missing cost", (x) => (x.raw!.offers[1].cost_amount_minor = null)],
+    ["a negative cost", (x) => (x.raw!.offers[1].cost_amount_minor = "-1")],
+    ["a cost in USD", (x) => (x.raw!.offers[1].cost_currency = "USD")],
+  ])("never passes with %s, which storage refuses", async (_, change) => {
+    change(w)
+    expect(await run()).toMatchObject({ eligible: false, transition: null })
   })
 
   describe("data that changes during the run", () => {
