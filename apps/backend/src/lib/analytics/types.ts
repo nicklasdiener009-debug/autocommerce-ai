@@ -53,6 +53,7 @@ export const MISSING_REASONS = [
   "payment_fee_missing",
   "tax_rate_missing",
   "customer_paid_shipping",
+  "invalid_line",
 ] as const
 export type MissingReason = (typeof MISSING_REASONS)[number]
 
@@ -118,15 +119,18 @@ export type ProductMeasurement = {
   settled_orders: number
   units: number
   revenue: string
-  /** Sum over complete lines only. */
-  contribution_complete_lines: string
+  /** Sum over complete lines only; null when no line is complete. */
+  contribution_complete_lines: string | null
   complete_lines: number
   total_lines: number
   /** Present only when every line is complete. */
   contribution_total: string | null
   /** Exact 95 % Poisson range of settled orders; null below `min_settled_orders`. */
   settled_orders_range: { low: number; high: number } | null
-  /** Set only from `min_settled_orders`; otherwise "not enough data". */
+  /**
+   * `loss_per_sale` from one complete line with a negative contribution;
+   * otherwise `review` from `min_settled_orders`, else `not_enough_data`.
+   */
   verdict: "not_enough_data" | "review" | "loss_per_sale"
   label: MeasurementLabel
   reasons: MissingReason[]

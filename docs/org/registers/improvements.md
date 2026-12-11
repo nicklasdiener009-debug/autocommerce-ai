@@ -22,6 +22,9 @@ Owner: CEO
 | A-007 | PROMPT-001 | A safe | Write record timestamps from `date -u`, never estimated | Two timestamps were written ahead of the clock and corrected | DONE (update-status.md) |
 | A-008 | PROMPT-001 | A safe | Move pnpm/action-setup to a release that runs on Node 24 | Stack CI logs a Node 20 deprecation warning for pnpm/action-setup@v4 (run 45733290890) | DONE 2026-11-26 (pnpm/action-setup v6.1.1, supersedes Dependabot PR #5) |
 | B-003 | PROMPT-001 | B owner | Owner turns on free repo settings: auto-delete head branches, Dependabot alerts and Dependabot security updates (security review L-8) | Settings API is blocked from this session (R-008) | DONE 2026-11-26 12:36 UTC (reported by the approvals thread; not CEO-verifiable, R-008) |
+| A-009 | RESTORATION | A safe | checklist_validate.py: escape control characters in the id part of each output line (review AG-RST-03 N1) | Keeps one line per problem | RECORDED |
+| A-010 | RESTORATION | A safe | checklist_validate.py: report each duplicate key once and look up the row id once per object (N2, quadratic on 32k duplicates) | Bounded output and time | RECORDED |
+| C-003 | RESTORATION | C future | Script that writes reconciliation changes to both the page database and the JSON file from one change list | One source for both copies | RECORDED |
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
@@ -32,3 +35,4 @@ Owner: CEO
 - 2026-11-26 CEO: B-002 decided (D-018).
 - 2026-11-26 CEO: A-005 and A-008 done.
 - 2026-11-26 12:36 UTC CEO: B-003 done (reported).
+- 2026-12-11 Restoration CEO: A-009, A-010, C-003.

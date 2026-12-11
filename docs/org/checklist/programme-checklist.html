@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoCommerce programme checklist</title>
+<meta name="claude:search" content="Interactive programme checklist for a software project. Each atomic requirement is a row with status, evidence, pull requests, reviewer and history, filterable by programme, stage, status and agent. An Update status button asks the project's Claude session to reconcile the checklist against the repository.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f3ee);--mute:light-dark(#5b5f66,#9fb2a8);--line:light-dark(#e3e6e8,#1d2e25);--band:light-dark(#00a862,#0b6b41);--mist:light-dark(#eafaf2,#0e2018);--warn:light-dark(#b42318,#ff8a80);--amber:light-dark(#9a6700,#f2c66d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk",system-ui,sans-serif}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px}
+h2{font-size:20px;margin:0 0 8px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header{background:var(--band);color:#fff;padding:22px 0 18px}
+header p{margin:0;opacity:.92}
+.kpis{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:14px;align-items:flex-end}
+.num{font-size:40px;line-height:1;font-weight:700}
+.kpis small{display:block;font-size:13px;opacity:.9}
+.bar{height:10px;background:rgba(255,255,255,.3);border-radius:5px;overflow:hidden;margin-top:12px;display:flex}
+.bar i{display:block;height:100%}
+.upd{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:16px}
+button,select,input{font:inherit;font-size:16px;min-height:44px;border-radius:8px}
+#upd{background:#fff;color:#064d2e;border:0;padding:0 22px;font-weight:600;cursor:pointer}
+#upd:disabled{opacity:.6;cursor:default}
+#updmsg{font-size:15px;max-width:70ch}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.views{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}
+.views button{background:var(--mist);color:var(--ink);border:1px solid var(--line);padding:0 14px;cursor:pointer}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px}
+select,input{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:0 10px;width:100%}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--mist)}
+.st{font-size:13px;font-weight:600;white-space:nowrap}
+.s-VERIFIED{color:var(--band)}.s-BLOCKED,.s-REVISION{color:var(--warn)}.s-AWAITING{color:var(--amber)}
+.tag{font-size:12px;color:var(--mute)}
+dialog{max-width:760px;width:calc(100% - 24px);border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:20px}
+dialog dl{display:grid;grid-template-columns:9em minmax(0,1fr);gap:6px 12px;margin:0}
+dialog dt{color:var(--mute);font-size:14px}dialog dd{margin:0;overflow-wrap:anywhere}
+.hist li{font-size:14px}
+.note{font-size:14px;color:var(--mute);margin:18px 0 30px}
+.recs li{font-size:14px;margin-bottom:6px}
+code{overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header><div class="wrap">
+<h1>AutoCommerce programme checklist</h1>
+<p id="sub">Loading the checklist…</p>
+<div class="kpis" id="kpis"></div>
+<div class="bar" id="bar" aria-hidden="true"></div>
+<div class="upd">
+<button id="upd" type="button" disabled>UPDATE STATUS</button>
+<span id="updmsg" role="status">Connecting…</span>
+</div>
+</div></header>
+<main class="wrap">
+<div class="views" id="views" role="group" aria-label="Views"></div>
+<div class="filters">
+<select id="fProg" aria-label="Programme"></select>
+<select id="fStage" aria-label="Stage"></select>
+<select id="fStatus" aria-label="Status"></select>
+<select id="fAgent" aria-label="Responsible agent"></select>
+<input id="fText" type="search" placeholder="Search id or text" aria-label="Search">
+</div>
+<p class="tag" id="count"></p>
+<table class="stack"><thead><tr><th>ID</th><th>Requirement</th><th>Stage</th><th>Status</th><th>Agent</th><th>PRs</th><th>Origin</th></tr></thead><tbody id="rows"></tbody></table>
+<h2 style="margin-top:28px">Reconciliations</h2>
+<ul class="recs" id="recs"><li>None recorded yet.</li></ul>
+<p class="note">Statuses change only when the CEO session reconciles them against the repository, pull requests and CI. This page never changes a status itself. Manual fallback, if the button cannot reach Claude: write "update status" in the AutoCommerce project thread "Restore the AutoCommerce dev organisation"; the same reconciliation runs. The repository copy of this checklist is <code>docs/org/checklist/programme-checklist.json</code>.</p>
+</main>
+<dialog id="dlg" aria-labelledby="dTitle"><h2 id="dTitle"></h2><dl id="dBody"></dl><h2 style="font-size:16px;margin-top:14px">History</h2><ul class="hist" id="dHist"></ul><button type="button" id="dClose" style="padding:0 18px;margin-top:10px">Close</button></dialog>
+<script>
+{
+const ST=["NOT STARTED","READY","IN PROGRESS","IMPLEMENTED","AWAITING REVIEW","REVISION REQUIRED","AWAITING VERIFICATION","VERIFIED","BLOCKED","DEFERRED BY OWNER","ACCEPTED RISK","NOT APPLICABLE"];
+const IMPL=new Set(["IMPLEMENTED","AWAITING REVIEW","AWAITING VERIFICATION","VERIFIED"]);
+const VIEWS=[["all","All"],["blocked","Blocked"],["review","Awaiting review"],["verify","Awaiting verification"],["verified","Verified"],["owner","Owner decisions"]];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let reqs=[],view="all",recs=[],latestReq=null,db=null,comments=null;
+const pick=()=>{try{return localStorage.getItem("ac-view")||"all"}catch(e){return "all"}};
+view=pick();
+$("views").innerHTML=VIEWS.map(([k,l])=>`<button type="button" data-v="${k}" aria-pressed="${k===view}">${l}</button>`).join("");
+$("views").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;view=b.dataset.v;try{localStorage.setItem("ac-view",view)}catch(x){};for(const x of $("views").children)x.setAttribute("aria-pressed",x.dataset.v===view);render()});
+for(const id of ["fProg","fStage","fStatus","fAgent","fText"])$(id).addEventListener("input",render);
+function opts(sel,label,vals){const cur=sel.value;sel.innerHTML=`<option value="">${label}</option>`+vals.map(v=>`<option${v===cur?" selected":""}>${esc(v)}</option>`).join("")}
+function metrics(rs){const ap=rs.filter(r=>r.status!=="NOT APPLICABLE");const v=ap.filter(r=>r.status==="VERIFIED").length;const im=ap.filter(r=>IMPL.has(r.status)).length;const p=n=>ap.length?Math.round(1000*n/ap.length)/10:0;return{ap:ap.length,v,im,vp:p(v),ip:p(im),bl:ap.filter(r=>r.status==="BLOCKED").length}}
+function cls(s){return "st s-"+s.split(" ")[0]}
+function inView(r){switch(view){case"blocked":return r.status==="BLOCKED";case"review":return r.status==="AWAITING REVIEW";case"verify":return r.status==="AWAITING VERIFICATION";case"verified":return r.status==="VERIFIED";case"owner":return r.agent==="Owner"||/owner/i.test(r.blocker||"");default:return true}}
+function render(){
+const uniq=k=>[...new Set(reqs.map(r=>r[k]).filter(Boolean))].sort();
+opts($("fProg"),"All programmes",uniq("programme"));opts($("fStage"),"All stages",uniq("stage"));opts($("fStatus"),"All statuses",ST);opts($("fAgent"),"All agents",uniq("agent"));
+const m=metrics(reqs);
+$("kpis").innerHTML=`<div><span class="num">${m.vp}%</span><small>verified (${m.v} of ${m.ap})</small></div><div><span class="num">${m.ip}%</span><small>implemented or better (${m.im})</small></div><div><span class="num">${m.bl}</span><small>blocked</small></div>`;
+$("bar").innerHTML=`<i style="width:${m.vp}%;background:#fff"></i><i style="width:${Math.max(0,m.ip-m.vp)}%;background:rgba(255,255,255,.6)"></i>`;
+const q=$("fText").value.trim().toLowerCase();
+const rs=reqs.filter(r=>inView(r)&&(!$("fProg").value||r.programme===$("fProg").value)&&(!$("fStage").value||r.stage===$("fStage").value)&&(!$("fStatus").value||r.status===$("fStatus").value)&&(!$("fAgent").value||r.agent===$("fAgent").value)&&(!q||(r.id+" "+r.title).toLowerCase().includes(q)));
+$("count").textContent=`${rs.length} of ${reqs.length} requirements shown. Percentages count every row except Not applicable.`;
+$("rows").innerHTML=rs.map(r=>`<tr data-id="${esc(r.id)}" tabindex="0"><td><b>${esc(r.id)}</b></td><td>${esc(r.title)}${r.blocker?`<div class="tag">Blocker: ${esc(r.blocker)}</div>`:""}</td><td class="tag">${esc(r.stage)}</td><td><span class="${cls(r.status)}">${esc(r.status)}</span></td><td class="tag">${esc(r.agent)}</td><td>${(r.prs||[]).map(p=>`<a href="https://github.com/nicklasdiener009-debug/autocommerce-ai/pull/${encodeURIComponent(p)}">#${esc(p)}</a>`).join(" ")}</td><td class="tag">${esc(r.origin)}</td></tr>`).join("");
+$("recs").innerHTML=recs.length?recs.map(x=>`<li><b>${esc(x.id)}</b> ${esc(x.finished_at||"")}: ${esc(x.summary||"")}</li>`).join(""):"<li>None recorded yet.</li>";
+}
+function show(id){const r=reqs.find(x=>x.id===id);if(!r)return;$("dTitle").textContent=r.id+" · "+r.title;
+const f=[["Programme",r.programme],["Stage",r.stage],["Priority",r.priority],["Status",r.status],["Depends on",(r.depends_on||[]).join(", ")],["Agent",r.agent],["Evidence class",r.evidence_class],["Evidence",r.evidence],["Files",(r.files||[]).join(", ")],["Commits",(r.commits||[]).join(", ")],["Pull requests",(r.prs||[]).map(p=>"#"+p).join(", ")],["Tests",r.tests],["Reviewer",r.reviewer],["Blocker",r.blocker],["Origin",r.origin],["Last reconciled",r.last_reconciled]];
+$("dBody").innerHTML=f.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)||"—"}</dd>`).join("");
+$("dHist").innerHTML=(r.history||[]).map(h=>`<li>${esc(h.at)}: ${esc(h.from||"new")} → ${esc(h.to)} (${esc(h.by)}) ${esc(h.note)}</li>`).join("");$("dlg").showModal()}
+$("rows").addEventListener("click",e=>{const t=e.target.closest("tr");if(t&&!e.target.closest("a"))show(t.dataset.id)});
+$("rows").addEventListener("keydown",e=>{if(e.key==="Enter"){const t=e.target.closest("tr");if(t)show(t.dataset.id)}});
+$("dClose").addEventListener("click",()=>$("dlg").close());
+function msg(t){$("updmsg").textContent=t}
+function showReq(){if(!latestReq)return;const d=latestReq;
+if(d.processed)msg(`Last request ${d.id}: finished ${d.processed_at||""}. ${d.summary||""}`);
+else if(d.state==="in_progress")msg(`Request ${d.id}: Claude is reconciling now (started ${d.started_at||""}).`);
+else if(d.state==="sent")msg(`Request ${d.id} sent to Claude at ${d.requested_at}. Waiting for the CEO session to pick it up.`);
+else if(d.state==="not_sent")msg(`Request ${d.id} is saved but did not reach Claude: ${d.wake_error||"unknown reason"}. Write "update status" in the project thread to run it now.`);
+else msg(`Request ${d.id} saved at ${d.requested_at}.`)}
+async function press(){
+const b=$("upd");b.disabled=true;
+const now=new Date();const id="REQ-"+now.toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+const doc={id,requested_at:now.toISOString().slice(0,19)+"Z",trigger:"button",state:"saved",processed:false};
+try{await db.doc("reconcile_requests/"+id).set(doc)}catch(e){msg("Could not save the request: "+(e&&e.code||e)+". Nothing was sent.");b.disabled=false;return}
+msg(`Request ${id} saved. Sending it to Claude…`);
+let state="not_sent",err="";
+try{
+if(!comments)throw{code:"comments unavailable in this view"};
+const can=await comments.canSendToClaude();
+if(can!=="available")throw{code:can};
+const anchor=await comments.anchorFor(b);
+const res=await comments.sendToClaude({anchor,text:`UPDATE STATUS ${id}: please reconcile the AutoCommerce checklist against the repository, pull requests and CI now, following docs/org/procedures/update-status.md.`});
+state="sent";doc.thread=res.threadId;
+}catch(e){err=String(e&&(e.code+(e.message?": "+e.message:""))||e)}
+try{await db.doc("reconcile_requests/"+id).set({...doc,state,wake_error:err})}catch(e){}
+b.disabled=false}
+$("upd").addEventListener("click",press);
+(async()=>{
+const timer=setTimeout(()=>{if(!reqs.length)$("sub").textContent="The checklist database did not answer within 10 seconds. Reload the page to try again."},10000);
+db=await claude.use("db");
+if(!db){clearTimeout(timer);$("sub").textContent="The checklist database is not available in this view (sign in on claude.ai).";msg("UPDATE STATUS needs the database.");return}
+db.collection("reqs").onSnapshot(s=>{clearTimeout(timer);reqs=s.docs.map(d=>d.data()).sort((a,b)=>a.id<b.id?-1:1);$("sub").textContent=`${reqs.length} atomic requirements across ${new Set(reqs.map(r=>r.programme)).size} programmes. Click a row for evidence and history.`;render()},e=>{$("sub").textContent="Could not read the checklist: "+(e&&e.code||e)});
+db.collection("reconciliations").onSnapshot(s=>{recs=s.docs.map(d=>d.data()).sort((a,b)=>a.id<b.id?1:-1);render()});
+db.collection("reconcile_requests").orderBy("requested_at","desc").limit(1).onSnapshot(s=>{latestReq=s.docs[0]?s.docs[0].data():null;showReq()});
+comments=await claude.use("comments");
+$("upd").disabled=false;
+if(!latestReq)msg(comments?"Press to ask the CEO session to reconcile every row against the repository now.":"Claude cannot be reached from this view; the button will still save a request. Write \"update status\" in the project thread to run it.");
+})();
+}
+</script>
+</body>
+</html>
