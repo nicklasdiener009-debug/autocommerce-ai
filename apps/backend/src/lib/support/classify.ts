@@ -80,10 +80,15 @@ const MIXED_SCRIPT = new RegExp(
  * (ä → a, ß → ss), whitespace collapsed.
  */
 export function normalise(text: string): string {
+  // Invisible characters, combining marks and runs of whitespace go before
+  // the cap, so padding cannot push a keyword past it (review of 759654d).
   return text
-    .slice(0, MAX_CLASSIFY_CHARS)
     .normalize("NFKC")
     .replace(INVISIBLE, "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ")
+    .slice(0, MAX_CLASSIFY_CHARS)
     .toLowerCase()
     .replace(CONFUSABLE_RE, (ch) => CONFUSABLES[ch] ?? ch)
     .replace(/ß/g, "ss")
@@ -95,12 +100,16 @@ export function normalise(text: string): string {
 }
 
 /**
- * True when the text hides characters inside it: invisible characters, or a
- * look-alike Cyrillic or Greek letter next to a Latin one in a word. Raises
- * the `obfuscated_text` signal so an admin reads the case early.
+ * Emoji sequences legitimately use format characters: zero-width joiners,
+ * variation selectors, skin-tone modifiers, keycaps and tag characters
+ * (subdivision flags). They are removed before looking for hidden text.
  */
+const EMOJI_SEQUENCE =
+  /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\ufe0f?\u20e3)(?:[\ufe0e\ufe0f\u20e3\p{Emoji_Modifier}\u{e0020}-\u{e007f}]|\u200d(?:\p{Extended_Pictographic}|\p{Regional_Indicator}))*/gu
+
 export function isObfuscated(text: string): boolean {
-  const t = text.slice(0, MAX_CLASSIFY_CHARS).normalize("NFKC")
+  // The whole text is checked: padding before the cap is itself a sign.
+  const t = text.replace(EMOJI_SEQUENCE, " ").normalize("NFKC")
   return INVISIBLE_TEST.test(t) || MIXED_SCRIPT.test(t.toLowerCase())
 }
 

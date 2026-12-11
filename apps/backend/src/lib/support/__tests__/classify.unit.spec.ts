@@ -2,6 +2,7 @@ import {
   classify,
   detectSignals,
   isObfuscated,
+  MAX_CLASSIFY_CHARS,
   normalise,
   scores,
 } from "../classify"
@@ -217,6 +218,44 @@ describe("classify", () => {
       signals: ["obfuscated_text"],
     })
     expect(classify("Where is my order?", "en").signals).toEqual([])
+  })
+
+  it("invisible padding, combining marks and whitespace cannot push a keyword past the cap", () => {
+    const tail = " I will file a chargeback."
+    for (const pad of [
+      "\u200b".repeat(MAX_CLASSIFY_CHARS + 5),
+      "\u00ad\u2060".repeat(MAX_CLASSIFY_CHARS),
+      "a" + "\u0301".repeat(MAX_CLASSIFY_CHARS + 5),
+      " \n\t".repeat(MAX_CLASSIFY_CHARS),
+    ]) {
+      const text = "Hello" + pad + tail
+      expect(normalise(text)).toContain("chargeback")
+      expect(detectSignals(text, "en")).toContain("chargeback")
+    }
+    expect(detectSignals("\u200b".repeat(30_000) + " hi", "en")).toContain(
+      "obfuscated_text"
+    )
+    // Visible text longer than the cap is still cut there.
+    expect(normalise("x".repeat(MAX_CLASSIFY_CHARS + 10)).length).toBe(
+      MAX_CLASSIFY_CHARS
+    )
+  })
+
+  it("ordinary emoji are not obfuscated text", () => {
+    for (const text of [
+      "Thanks! 👍🏽",
+      "Love it ❤️",
+      "Family 👨‍👩‍👧‍👦 photo frame",
+      "Greetings from 🇳🇱 and 🏴󠁧󠁢󠁳󠁣󠁴󠁿",
+      "Press 1️⃣ then #️⃣",
+      "Waar is mijn bestelling? 😊🙏",
+      "Wo bleibt mein Paket? 🤷‍♀️",
+      "©️ ™️ ↔️ ✔️",
+    ])
+      expect([text, isObfuscated(text)]).toEqual([text, false])
+    // but a zero-width character inside a word next to an emoji still counts
+    expect(isObfuscated("charge\u200bback 👍")).toBe(true)
+    expect(classify("Where is my order? 😊", "en").urgency).not.toBe("high")
   })
 
   it("a legal threat is a complaint too, in every language", () => {
