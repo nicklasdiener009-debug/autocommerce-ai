@@ -68,6 +68,8 @@ describe("normalizeReturnBase", () => {
     ["https://store.example/", "https://store.example"],
     ["https://store.example/shop//", "https://store.example/shop"],
     ["http://localhost:8001", "http://localhost:8001"],
+    ["http://127.0.0.1:8001/", "http://127.0.0.1:8001"],
+    ["https://Store.Example/Shop", "https://store.example/Shop"],
   ])("accepts %s", (input, out) => {
     expect(normalizeReturnBase(input)).toBe(out)
   })
@@ -75,6 +77,11 @@ describe("normalizeReturnBase", () => {
   it.each([
     "javascript:alert(1)",
     "ftp://store.example",
+    "http://store.example",
+    "https://evil.example\\@store.example",
+    "https://store.example\t/a",
+    "https://store.example/a b",
+    "https://store.example/\u0000",
     "https://user:pw@store.example",
     "https://store.example/?next=evil",
     "https://store.example/#x",

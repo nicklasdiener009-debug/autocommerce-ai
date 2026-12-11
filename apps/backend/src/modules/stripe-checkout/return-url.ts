@@ -15,12 +15,19 @@ export type ReturnBaseData = { return_base: string; return_sig: string }
 const URL_MAX = 2048
 
 /**
- * The URL without trailing slashes, or null when it is not an http(s) origin
- * plus optional path (no credentials, query or fragment: the provider appends
- * its own path and query).
+ * The parsed URL's origin and path without trailing slashes, or null unless it
+ * is https (or http on localhost) with no credentials, query or fragment (the
+ * provider appends its own path and query). Whitespace, control characters
+ * and backslashes are refused, because the URL parser would silently rewrite
+ * them and Stripe would get another URL than the one checked.
  */
 export function normalizeReturnBase(value: unknown): string | null {
-  if (typeof value !== "string" || !value || value.length > URL_MAX) {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > URL_MAX ||
+    /[\s\\\u0000-\u001f\u007f]/.test(value)
+  ) {
     return null
   }
   let url: URL
@@ -29,7 +36,10 @@ export function normalizeReturnBase(value: unknown): string | null {
   } catch {
     return null
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
+  const localHttp =
+    url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+  if (url.protocol !== "https:" && !localHttp) {
     return null
   }
   if (url.username || url.password || url.search || url.hash) {
@@ -38,7 +48,7 @@ export function normalizeReturnBase(value: unknown): string | null {
   if (value.includes("?") || value.includes("#")) {
     return null
   }
-  return value.replace(/\/+$/, "")
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`
 }
 
 function mac(secret: string, cartId: string, base: string): string {
