@@ -14,7 +14,7 @@ import validationExpiry, { EXPIRY_BATCH, config } from "../validation-expiry"
 describe("validation-expiry job", () => {
   beforeEach(() => jest.resetAllMocks())
   const run = () => validationExpiry({} as any)
-  const after = () => sweep.mock.calls.at(-1)![1].after
+  const after = () => sweep.mock.lastCall![1].after
 
   it("runs every 10 minutes under its own name", () => {
     expect(config).toEqual({
