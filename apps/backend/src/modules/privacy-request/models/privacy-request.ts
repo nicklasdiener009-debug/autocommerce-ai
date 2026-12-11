@@ -34,9 +34,6 @@ const PrivacyRequest = model
     decided_by: model.text().nullable(),
     decided_at: model.dateTime().nullable(),
   })
-  .indexes([
-    { on: ["store_id", "status", "due_at"] },
-    { on: ["contact_id"] },
-  ])
+  .indexes([{ on: ["store_id", "status", "due_at"] }, { on: ["contact_id"] }])
 
 export default PrivacyRequest

@@ -753,7 +753,10 @@ class PrivacyRequestModuleService extends MedusaService({
       `select * from "privacy_request" where ${cond} order by "due_at" asc, "id" asc limit ? offset ?`,
       [...params, limit, offset]
     )
-    return { requests: rows.map((r) => toRequest(r, now)), count: Number(count) }
+    return {
+      requests: rows.map((r) => toRequest(r, now)),
+      count: Number(count),
+    }
   }
 
   // ----- internals --------------------------------------------------------------

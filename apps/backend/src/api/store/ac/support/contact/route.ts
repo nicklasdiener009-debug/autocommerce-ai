@@ -92,9 +92,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     hash = emailHash(body.email)
   } catch (e) {
     if (e instanceof EmailHashKeyMissing) {
-      logger.error(
-        formatLog("support-intake", "contact.hash_key_missing", {})
-      )
+      logger.error(formatLog("support-intake", "contact.hash_key_missing", {}))
       res.status(503).json({
         code: "intake_unavailable",
         message: "the contact form is not available",

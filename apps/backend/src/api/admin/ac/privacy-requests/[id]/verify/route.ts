@@ -31,7 +31,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const request = await privacy(req).recordVerification(
       store,
       id,
-      r.verified ? { verified: true, order_id: r.order_id } : { verified: false },
+      r.verified
+        ? { verified: true, order_id: r.order_id }
+        : { verified: false },
       privacyActor(req)
     )
     res.json({ verified: r.verified, request })

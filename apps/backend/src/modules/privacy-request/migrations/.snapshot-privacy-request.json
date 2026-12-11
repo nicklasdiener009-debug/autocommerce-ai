@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -99,11 +97,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "nl",
-            "de",
-            "en"
-          ],
+          "enumItems": ["nl", "de", "en"],
           "mappedType": "enum"
         },
         "ack_status": {
@@ -119,11 +113,7 @@
           "scale": null,
           "default": "'pending'",
           "comment": null,
-          "enumItems": [
-            "pending",
-            "sent",
-            "not_sent"
-          ],
+          "enumItems": ["pending", "sent", "not_sent"],
           "mappedType": "enum"
         },
         "ack_reason": {
@@ -239,9 +229,7 @@
         },
         {
           "keyName": "intake_contact_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -299,11 +287,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "access",
-            "deletion",
-            "correction"
-          ],
+          "enumItems": ["access", "deletion", "correction"],
           "mappedType": "enum"
         },
         "status": {
@@ -373,11 +357,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "nl",
-            "de",
-            "en"
-          ],
+          "enumItems": ["nl", "de", "en"],
           "mappedType": "enum"
         },
         "details": {
@@ -409,11 +389,7 @@
           "scale": null,
           "default": "'none'",
           "comment": null,
-          "enumItems": [
-            "none",
-            "verified_order_token",
-            "failed"
-          ],
+          "enumItems": ["none", "verified_order_token", "failed"],
           "mappedType": "enum"
         },
         "verification_failures": {
@@ -667,9 +643,7 @@
         },
         {
           "keyName": "privacy_request_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -759,11 +733,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -870,9 +840,7 @@
         },
         {
           "keyName": "privacy_request_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

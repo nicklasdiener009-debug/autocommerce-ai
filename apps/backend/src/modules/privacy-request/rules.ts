@@ -94,7 +94,8 @@ export class PrivacyRequestError extends Error {
 export const ID = /^[A-Za-z0-9_-]{1,128}$/
 /** Lowercase hex SHA-256 HMAC of the normalised address. */
 export const EMAIL_HASH = /^[a-f0-9]{64}$/
-const EMAIL = /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,251}\.[a-z]{2,63}$/i
+const EMAIL =
+  /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,251}\.[a-z]{2,63}$/i
 
 export const bad = (field: string, why = "is invalid") =>
   new PrivacyRequestError("invalid_request", 400, `${field} ${why}`)
@@ -173,7 +174,9 @@ export function canMove(from: PrivacyStatus, to: PrivacyStatus): boolean {
 export function requireMove(from: PrivacyStatus, to: PrivacyStatus): void {
   if (!canMove(from, to))
     throw new PrivacyRequestError(
-      TERMINAL_STATUSES.includes(from) ? "request_closed" : "invalid_transition",
+      TERMINAL_STATUSES.includes(from)
+        ? "request_closed"
+        : "invalid_transition",
       409,
       `a ${from} privacy request cannot become ${to}`
     )

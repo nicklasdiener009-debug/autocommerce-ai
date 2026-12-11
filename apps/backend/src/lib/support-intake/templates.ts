@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 /**
  * Acknowledgement texts for storefront contact requests (AG-010-02), in
  * nl-NL, de-DE and en. Plain TypeScript, every value HTML-escaped. The text
@@ -87,18 +88,21 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;")
 }
 
+const invalid = (m: string) =>
+  new MedusaError(MedusaError.Types.INVALID_DATA, m)
+
 const REF = /^[A-Za-z0-9_-]{1,64}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 export function renderAck(data: AckData, opts: AckOptions): RenderedAck {
   const c = COPY[data.locale]
-  if (!c) throw new Error("unknown_locale")
-  if (!REF.test(data.reference)) throw new Error("invalid_reference")
-  if (!opts.envLabel) throw new Error("env_label_required")
+  if (!c) throw invalid("unknown_locale")
+  if (!REF.test(data.reference)) throw invalid("invalid_reference")
+  if (!opts.envLabel) throw invalid("env_label_required")
   let body: string
   if (data.kind === "privacy_request") {
     if (!data.due_date || !DAY.test(data.due_date))
-      throw new Error("due_date_required")
+      throw invalid("due_date_required")
     body = c.privacy(data.due_date)
   } else body = c.question
   const label = `[${opts.envLabel}]`

@@ -1,10 +1,6 @@
 import type { GovernancePort } from "../ops/governance-port"
 import { verifyOrderAccess, type IdentityDeps } from "../support/identity"
-import {
-  sendAcknowledgement,
-  type AckOutcome,
-  type AckTransport,
-} from "./ack"
+import { sendAcknowledgement, type AckOutcome, type AckTransport } from "./ack"
 import type { ContactBody } from "./schema"
 import { localeFor, type AckOptions } from "./templates"
 
@@ -22,7 +18,10 @@ import { localeFor, type AckOptions } from "./templates"
  * way whatever happened here (no enumeration).
  */
 
-export const INTAKE_ACTOR = { type: "system" as const, id: "storefront_contact" }
+export const INTAKE_ACTOR = {
+  type: "system" as const,
+  id: "storefront_contact",
+}
 
 type Actor = typeof INTAKE_ACTOR
 type VerifyResult = { verified: true; order_id: string } | { verified: false }
@@ -178,7 +177,8 @@ export async function handleContact(
     case_id: kase.id,
     contact_id: contact.id,
     request_id: request?.id ?? null,
-    identity: verify === null ? "not_given" : verify.verified ? "verified" : "failed",
+    identity:
+      verify === null ? "not_given" : verify.verified ? "verified" : "failed",
     ack,
   }
 }

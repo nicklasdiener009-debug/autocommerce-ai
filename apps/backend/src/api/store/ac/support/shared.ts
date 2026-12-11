@@ -13,8 +13,9 @@ export const RECEIVED = { status: "received" } as const
 
 /** The store of the publishable key: exactly one sales channel, else null. */
 export function keyStore(req: unknown): string | null {
-  const ids = (req as { publishable_key_context?: { sales_channel_ids?: unknown } })
-    ?.publishable_key_context?.sales_channel_ids
+  const ids = (
+    req as { publishable_key_context?: { sales_channel_ids?: unknown } }
+  )?.publishable_key_context?.sales_channel_ids
   return Array.isArray(ids) && ids.length === 1 && typeof ids[0] === "string"
     ? ids[0]
     : null

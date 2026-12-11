@@ -30,11 +30,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return notFound(res, "privacy request")
   if (!parse(emptyBody, req.body, res)) return
   try {
-    const { request, contacts } = await privacy(req).exportContacts(
-      store,
-      id,
-      { type: "admin", id: user }
-    )
+    const { request, contacts } = await privacy(req).exportContacts(store, id, {
+      type: "admin",
+      id: user,
+    })
     const support = req.scope.resolve<SupportModuleService>(SUPPORT_MODULE)
     const caseIds = [...new Set(contacts.map((c) => c.case_id))]
     const cases = []

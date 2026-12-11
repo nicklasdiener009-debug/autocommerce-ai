@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import type { GovernancePort } from "../ops/governance-port"
 import {
   ACK_TEMPLATE_ID,
@@ -63,12 +64,18 @@ export class TestAckTransport implements AckTransport {
   readonly kind = "test" as const
   constructor(env: Record<string, string | undefined> = process.env) {
     if (env.NODE_ENV !== "test")
-      throw new Error("the test acknowledgement transport runs only in tests")
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "the test acknowledgement transport runs only in tests"
+      )
   }
   async send(message: AckMessage): Promise<void> {
     if (state.failNext > 0) {
       state.failNext -= 1
-      throw new Error("test_transport_failure")
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        "test_transport_failure"
+      )
     }
     if (state.outbox.some((m) => m.idempotency_key === message.idempotency_key))
       return
