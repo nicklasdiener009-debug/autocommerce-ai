@@ -1,17 +1,17 @@
 # PROMPT-008 measurement: implementation plan
 
-Status: approved (owner, 2026-12-11, P8-01 to P8-08 accepted; D-number assigned in wave 0)
+Status: approved (owner, 2026-12-11, D-033)
 Owner: CEO (lead session)
 
 This plan covers lifecycle state 8: numbers per product and store, so that a person can review what sells and what it earns. It builds on the [measurement spike](measurement-spike.md), which holds the evidence for every claim below; this plan does not repeat it. The rules in [product-lifecycle.md](../../../architecture/product-lifecycle.md) section 8 are still a draft and win once frozen.
 
-**Documents only.** No code is written for PROMPT-008 until PROMPT-006 (PR 85) is merged, because wave 1 reuses `contribution-v1` from `src/lib/validation/commercial/`. Nothing collects visitor data before the owner decides on consent (P8-01 to P8-03).
+PROMPT-006 (PR 85) is merged, so wave 1 can reuse `contribution-v1` from `src/lib/validation/commercial/`. Nothing collects visitor data before the owner decides on consent (P8-01 to P8-03).
 
 ## 1. Outcome
 An admin can ask, for one store, one market and a period: how many paid orders, units and revenue each product had, what it contributed per order line, and how sure that number is. Every number carries `actual`, `estimated`, `incomplete` or `delayed`, and a reason when something is missing. A stored report can be read again later with the same result. Nothing in this stage publishes, reprices, stops or scales a product, or spends money.
 
 ## 2. Owner decisions (all recommendations accepted, 2026-12-11)
-Recommendations are the spike's (section 6). The owner accepted all eight on 2026-12-11. The lead records them under one D-number in the decision register in wave 0; it is not done now because other threads edit the register at the same time.
+Recommendations are the spike's (section 6). The owner accepted all eight on 2026-12-11. They are recorded as D-033; the frozen rules are in contract section 8.1.
 
 | ID | Question | Recommendation | If accepted |
 |---|---|---|---|
@@ -27,13 +27,13 @@ Recommendations are the spike's (section 6). The owner accepted all eight on 202
 A privacy adviser, not this plan, answers the five legal questions in spike section 2.6. No legal source was consulted.
 
 ## 3. Contract changes to freeze section 8
-These come from spike section 5.5. The lead writes them into section 8 in wave 0, after the owner's answers.
+These come from spike section 5.5. They are written into contract section 8.1 (v1.6).
 1. Replace `commerce_event` (a row per visit with `session_ref`) by the daily counter `product_counter_daily`; also in row 8 of section 2. State that PostHog, listed in ADR-0001, stays unused.
 2. Server numbers are read from Medusa records when a report runs, not collected by subscribers. One failed Redis subscriber run loses an event for good.
 3. Cart and checkout records count as allowed "existing records" only as P8-02 says.
-4. Definitions: day in `Europe/Amsterdam`; order date = payment capture time; store = sales channel ID until PROMPT-007 defines the store record; settled = 30 days after capture.
+4. Definitions: day in `Europe/Amsterdam`; order date = payment capture time; store = `store_profile.id`, one-to-one with `sales_channel_id`, which stands in until `store_profile` exists; settled = 30 days after capture.
 5. `order-contribution-v1` (section 5 below): shipping per unit, customer-paid shipping makes the line `incomplete`, refunds subtracted without VAT.
-6. The store switch for wave 2 and 3 lives on the store record PROMPT-007 creates, set only with an approved `policy` approval. An approval alone does not fit, because it expires after 30 days.
+6. The store switch for wave 2 and 3 is a field on `store_profile` (module `store_launch`, PROMPT-007), added by the PROMPT-007 owner of that model when wave 2 starts, set only with an approved `policy` approval. An approval alone does not fit, because it expires after 30 days.
 7. State 8 is per link: "measured in at least one store", matching the PROMPT-007 decision for state 7.
 8. Numbers are not compared between stores until the PROMPT-007 cart guard exists (spike 1.1).
 
@@ -76,7 +76,7 @@ At most three workers at once; each file has one owner. The lead owns `product-l
 
 | Wave | Task | Owner | Files | Starts when |
 |---|---|---|---|---|
-| 0 | Freeze section 8 (section 3), record decisions, shared types and fixtures | Lead | contract, decision register, `src/lib/analytics/types.ts`, `__fixtures__/` | Owner answers; PR 85 merged |
+| 0 | Freeze section 8 (section 3), record decisions, shared types | Lead | contract, decision register, `src/lib/analytics/types.ts` | Done 2026-12-11 (D-033, contract v1.6) |
 | 1 | A: module, migration, service | backend-worker | `src/modules/commerce-analytics/**` | Wave 0 |
 | 1 | B: `order-contribution-v1`, fee split, labels, small-number rules, property tests | backend-worker | `src/lib/analytics/rules/**` | Wave 0 |
 | 1 | C: order reads, report builder, admin routes | backend-worker | `src/lib/analytics/read/**`, `src/api/admin/ac/measurement/**` | A and B merged |
@@ -103,3 +103,4 @@ The twelve tests in spike section 5.4, mapped to waves: 1, 2, 4, 5, 6, 7, 8 and 
 ## Change log
 - 2026-12-11 CEO (lead session, PROMPT-008 thread 4): first draft for owner decision.
 - 2026-12-11 CEO (lead session, PROMPT-008 thread 4): owner accepted P8-01 to P8-08 as recommended.
+- 2026-12-11 CEO (PROMPT-008 thread): wave 0 done: D-033, contract section 8.1 (v1.6), `src/lib/analytics/types.ts`. Shared fixtures dropped: each wave 1 task keeps its own.
