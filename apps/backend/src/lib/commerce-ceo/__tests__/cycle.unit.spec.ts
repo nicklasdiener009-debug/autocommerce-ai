@@ -54,7 +54,7 @@ describe("bounded operating cycle (6.8)", () => {
     const r = await runCycleSteps(planCycle(), { max_steps: 2, max_runtime_ms: 60_000 }, STORE, 1_000, d)
     expect(r).toMatchObject({ status: "limit_reached", stop_reason: "max_steps", steps_done: 2 })
     expect(d.executed).toHaveLength(2)
-    expect(r.log.at(-1)).toMatchObject({ status: "stopped", code: "max_steps", step: "agent:support_triage" })
+    expect(r.log[r.log.length - 1]).toMatchObject({ status: "stopped", code: "max_steps", step: "agent:support_triage" })
   })
 
   it("stops at max_runtime before running the next step", async () => {
@@ -77,7 +77,7 @@ describe("bounded operating cycle (6.8)", () => {
     const scopes: unknown[] = []
     await runCycleSteps(planCycle(), cycleLimits({}), STORE, 1_000, deps({ isPaused: async (s) => (scopes.push(s), false) }))
     expect(scopes[0]).toEqual({ action: "supplier_order.cancel", store_id: STORE, agent_id: "fulfilment_monitor" })
-    expect(scopes.at(-1)).toEqual({ action: SYSTEM_PAUSE_ACTION, store_id: STORE, agent_id: null })
+    expect(scopes[scopes.length - 1]).toEqual({ action: SYSTEM_PAUSE_ACTION, store_id: STORE, agent_id: null })
     expect(pauseScopeFor({ kind: "agent", agent_id: "ghost" }, STORE).action).toBe("unknown.agent")
   })
 

@@ -16,7 +16,7 @@ function container(map: Record<string, unknown>) {
 
 describe("business state readers", () => {
   it("reads counts from every installed module, store-scoped", async () => {
-    const orders = { listAndCountOrders: jest.fn(async () => [[], 4]) }
+    const orders = { listAndCountOrders: jest.fn(async (..._a: unknown[]) => [[], 4]) }
     const so = { listScoped: counted(1) }
     const ex = { list: counted(2) }
     const ledger = { listEntries: counted(3) }
@@ -76,7 +76,7 @@ describe("business state readers", () => {
   })
 
   it("uses a sales channel id as the store key until store_profile exists (2.3)", async () => {
-    const orders = { listAndCountOrders: jest.fn(async () => [[], 2]) }
+    const orders = { listAndCountOrders: jest.fn(async (..._a: unknown[]) => [[], 2]) }
     const s = await readBusinessState(container({ [Modules.ORDER]: orders }), "sc_standin", NOW)
     expect(s.sources[0].status).toBe("available")
     expect((orders.listAndCountOrders.mock.calls[0] as any)[0].sales_channel_id).toBe("sc_standin")

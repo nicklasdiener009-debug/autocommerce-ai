@@ -51,7 +51,7 @@ type ListWithCount = (...args: any[]) => Promise<{ count: number }>
 async function total(fn: ListWithCount, ...args: unknown[]): Promise<number> {
   const r = await fn(...args)
   const n = Number(r?.count)
-  if (!Number.isSafeInteger(n) || n < 0) throw new Error("bad count")
+  if (!Number.isSafeInteger(n) || n < 0) throw Object.assign(new TypeError("bad count"), { reason: "source_error" })
   return n
 }
 

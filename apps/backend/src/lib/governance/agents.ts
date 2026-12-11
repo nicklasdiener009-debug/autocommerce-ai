@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import { lookupAction, type BudgetCategory } from "./catalogue"
 
 /**
@@ -102,27 +103,30 @@ function deepFreeze<T>(value: T): T {
   return value
 }
 
+const invalidAgent = (message: string) =>
+  new MedusaError(MedusaError.Types.INVALID_DATA, `invalid_agent_catalogue: ${message}`)
+
 /** Throws when an entry breaks a catalogue rule (run at module load and in tests). */
 export function assertAgentCatalogue(list: readonly AgentDefinition[]): void {
   const seen = new Set<string>()
   for (const a of list) {
-    if (!AGENT_ID.test(a.id)) throw new Error(`agent id ${a.id} is invalid`)
-    if (seen.has(a.id)) throw new Error(`agent id ${a.id} is duplicated`)
+    if (!AGENT_ID.test(a.id)) throw invalidAgent(`agent id ${a.id} is invalid`)
+    if (seen.has(a.id)) throw invalidAgent(`agent id ${a.id} is duplicated`)
     seen.add(a.id)
-    if (a.ai !== "off") throw new Error(`agent ${a.id} must have AI off`)
+    if (a.ai !== "off") throw invalidAgent(`agent ${a.id} must have AI off`)
     if (a.allowed_actions.length === 0) {
       // Pauses are checked per action (6.5); an agent with no action could
       // not be stopped by an action-category pause.
-      throw new Error(`agent ${a.id} needs at least one action`)
+      throw invalidAgent(`agent ${a.id} needs at least one action`)
     }
     for (const action of a.allowed_actions) {
       const entry = lookupAction(action)
-      if (!entry) throw new Error(`agent ${a.id}: unknown action ${action}`)
+      if (!entry) throw invalidAgent(`agent ${a.id}: unknown action ${action}`)
       if (entry.admin_only || action.startsWith("governance.")) {
-        throw new Error(`agent ${a.id} may not hold ${action}`)
+        throw invalidAgent(`agent ${a.id} may not hold ${action}`)
       }
       if (action === "ai.invoke") {
-        throw new Error(`agent ${a.id} may not hold ai.invoke (AI budget 0)`)
+        throw invalidAgent(`agent ${a.id} may not hold ai.invoke (AI budget 0)`)
       }
     }
     if (
@@ -130,7 +134,7 @@ export function assertAgentCatalogue(list: readonly AgentDefinition[]): void {
       a.max_runs_per_day < 1 ||
       a.max_runs_per_day > 288
     ) {
-      throw new Error(`agent ${a.id}: max_runs_per_day out of range`)
+      throw invalidAgent(`agent ${a.id}: max_runs_per_day out of range`)
     }
   }
 }
