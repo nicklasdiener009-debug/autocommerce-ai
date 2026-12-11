@@ -1,0 +1,567 @@
+import { orderLineContribution } from "../../rules"
+import type { OrderLineInput } from "../../types"
+import { SKIP_CODES } from "../map"
+import { REFUND_LOOKBACK_DAYS, syncStripeMeasurement } from "../sync"
+import type { RawOrder } from "../ports"
+import {
+  NOW,
+  STORE,
+  fakeEntries,
+  fakeLogger,
+  fakeOrders,
+  fakeStripe,
+  intent,
+  order,
+  refund,
+} from "./fakes"
+
+/** AG-008-04 acceptance criteria against in-memory fakes. */
+
+const THREE = [
+  { id: "ordli_a", total: "1000" },
+  { id: "ordli_b", total: "2000" },
+  { id: "ordli_c", total: "3000" },
+]
+
+function setup(
+  orders: RawOrder[],
+  stripeData: Parameters<typeof fakeStripe>[0],
+  seed: Parameters<typeof fakeEntries>[0] = []
+) {
+  const stripe = fakeStripe(stripeData)
+  const entries = fakeEntries(seed)
+  const source = fakeOrders(orders)
+  const logger = fakeLogger()
+  const run = (now = NOW) =>
+    syncStripeMeasurement(
+      { stripe: stripe.port, orders: source, entries: entries.store, logger },
+      now
+    )
+  return { stripe, entries, source, logger, run }
+}
+
+const fees = (w: any[]) =>
+  w.filter((e) => e.kind === "payment_fee_minor").map((e) => e.value)
+const checked = (w: any[]) =>
+  w.filter((e) => e.kind === "refunds_checked_until").map((e) => e.value)
+const refunds = (w: any[]) => w.filter((e) => e.kind === "refund_minor")
+
+/** Every log line: a fixed scope, an event, and only codes or counts. */
+const LOG_LINE =
+  /^\[measurement-stripe\] [a-z_.]+( (code=[a-z_]+|(stores|orders|written|skipped|stores_failed)=\d+))*$/
+
+describe("syncStripeMeasurement", () => {
+  it("AC1: a fee of 7 cents on 3 lines writes entries that add up to 7", async () => {
+    const t = setup([order("order_1", THREE)], {
+      intents: { pi_order1: intent(7) },
+    })
+    const r = await t.run()
+    expect(fees(t.entries.written)).toEqual(["1", "2", "4"])
+    expect(fees(t.entries.written).reduce((a, b) => a + Number(b), 0)).toBe(7)
+    // Every line has a fee entry, with the Stripe source and the line key.
+    expect(t.entries.written.slice(0, 3)).toEqual(
+      THREE.map((l, i) => ({
+        kind: "payment_fee_minor",
+        store_id: STORE,
+        order_id: "order_1",
+        order_line_id: l.id,
+        value: ["1", "2", "4"][i],
+      }))
+    )
+    // No refund: nothing written for refunds, the date moves to yesterday.
+    expect(refunds(t.entries.written)).toEqual([])
+    expect(checked(t.entries.written)).toEqual(["2026-12-10"])
+    expect(r).toEqual({
+      status: "done",
+      counts: {
+        stores: 1,
+        orders: 1,
+        written: 4,
+        skipped: 0,
+        stores_failed: 0,
+      },
+    })
+  })
+
+  it("AC2: a refund on a single-line order lowers its contribution by the refund without VAT", async () => {
+    const t = setup([order("order_1", [{ id: "ordli_a", total: "2499" }])], {
+      intents: { pi_order1: intent(62) },
+      refunds: { pi_order1: [refund(1210), refund(500, { status: "failed" })] },
+    })
+    await t.run()
+    const [entry] = refunds(t.entries.written)
+    // 1210 incl. 21 % VAT is 1000 without VAT; the failed refund is ignored.
+    expect(entry).toMatchObject({ order_line_id: "ordli_a", value: "1000" })
+    expect(checked(t.entries.written)).toEqual(["2026-12-10"])
+
+    const line: OrderLineInput = {
+      order_id: "order_1",
+      line_id: "ordli_a",
+      product_id: "prod_1",
+      variant_id: "variant_1",
+      store_id: STORE,
+      market: "nl",
+      captured_at: "2026-12-01T12:00:00.000Z",
+      quantity: 1,
+      total: "2499",
+      currency: "eur",
+      vat_bp: "2100",
+    }
+    const costs = {
+      unit_cost: "800",
+      unit_cost_reason: null,
+      unit_cost_label: "actual",
+      unit_shipping: "395",
+      unit_shipping_label: "actual",
+      fee_bp: "0",
+      fee_fixed: "62",
+      fee_label: "actual",
+    } as const
+    const c = (amount: string) =>
+      Number(
+        orderLineContribution(
+          line,
+          costs,
+          "62",
+          { status: "checked", amount_excl_vat: amount },
+          { settled: true }
+        ).contribution
+      )
+    expect(c("0") - c(entry.value)).toBe(1000)
+  })
+
+  it("AC2: a refund on a multi-line order writes no refund and holds the date before that day", async () => {
+    const t = setup(
+      [
+        order("order_1", THREE, { captured_at: "2026-12-05T08:00:00.000Z" }),
+        order("order_2", [{ id: "ordli_d", total: "500" }], {
+          captured_at: "2026-12-07T08:00:00.000Z",
+        }),
+      ],
+      {
+        intents: { pi_order1: intent(7), pi_order2: intent(3) },
+        refunds: { pi_order1: [refund(1000)] },
+      }
+    )
+    const r = await t.run()
+    expect(refunds(t.entries.written)).toEqual([])
+    // Fees are still written for every line.
+    expect(fees(t.entries.written)).toEqual(["1", "2", "4", "3"])
+    expect(checked(t.entries.written)).toEqual(["2026-12-04"])
+    expect(t.logger.lines).toContain(
+      "[measurement-stripe] order.skipped code=refund_needs_split"
+    )
+    expect(r).toMatchObject({ counts: { skipped: 1 } })
+  })
+
+  it("AC3: a rerun with unchanged Stripe data writes 0 rows; a changed fee writes one correction per line", async () => {
+    const data = {
+      intents: { pi_order1: intent(7) },
+      refunds: { pi_order1: [] },
+    }
+    const t = setup([order("order_1", THREE)], data)
+    await t.run()
+    const first = t.entries.written.length
+    expect(await t.run()).toMatchObject({ counts: { written: 0 } })
+    expect(t.entries.written.length).toBe(first)
+
+    data.intents.pi_order1 = intent(10)
+    expect(await t.run()).toMatchObject({ counts: { written: 3 } })
+    expect(fees(t.entries.written.slice(first))).toEqual(["2", "3", "5"])
+  })
+
+  it("AC3: a refund that grows or fails later writes the new total once", async () => {
+    const data: Parameters<typeof fakeStripe>[0] = {
+      intents: { pi_order1: intent(62) },
+      refunds: { pi_order1: [refund(1210)] },
+    }
+    const t = setup(
+      [order("order_1", [{ id: "ordli_a", total: "2499" }])],
+      data
+    )
+    await t.run()
+    data.refunds!.pi_order1 = [refund(1210), refund(1210)]
+    await t.run()
+    data.refunds!.pi_order1 = [refund(1210, { status: "failed" })]
+    await t.run()
+    await t.run()
+    expect(refunds(t.entries.written).map((e) => e.value)).toEqual([
+      "1000",
+      "2000",
+      "0",
+    ])
+  })
+
+  it("does not repeat a value an admin already entered, and corrects a different one", async () => {
+    const t = setup(
+      [order("order_1", THREE)],
+      { intents: { pi_order1: intent(7) } },
+      [
+        // Entered without a store: counts for this store.
+        {
+          kind: "payment_fee_minor",
+          store_id: null,
+          order_line_id: "ordli_a",
+          value: "1",
+        },
+        {
+          kind: "payment_fee_minor",
+          store_id: STORE,
+          order_line_id: "ordli_b",
+          value: "9",
+        },
+        // Another store's entry for the same line does not count.
+        {
+          kind: "payment_fee_minor",
+          store_id: "sc_other",
+          order_line_id: "ordli_c",
+          value: "4",
+        },
+      ]
+    )
+    await t.run()
+    expect(
+      t.entries.written.filter((e) => e.kind === "payment_fee_minor")
+    ).toEqual([
+      expect.objectContaining({ order_line_id: "ordli_b", value: "2" }),
+      expect.objectContaining({ order_line_id: "ordli_c", value: "4" }),
+    ])
+  })
+
+  describe("AC4: fails closed, writes nothing for the order and holds the date", () => {
+    const ORDER_DAY = "2026-12-05T08:00:00.000Z"
+    const failing = (over: Partial<RawOrder> = {}, data = {}) =>
+      setup(
+        [
+          order("order_1", [{ id: "ordli_a", total: "1000" }], {
+            captured_at: ORDER_DAY,
+            ...over,
+          }),
+        ],
+        data
+      )
+
+    async function expectClosed(t: ReturnType<typeof setup>, code: string) {
+      const r = await t.run()
+      expect(
+        t.entries.written.filter((e) => e.kind !== "refunds_checked_until")
+      ).toEqual([])
+      expect(checked(t.entries.written)).toEqual(["2026-12-04"])
+      expect(t.logger.lines).toContain(
+        `[measurement-stripe] order.skipped code=${code}`
+      )
+      expect(r).toMatchObject({ counts: { skipped: 1, written: 1 } })
+    }
+
+    it("Stripe error", async () => {
+      await expectClosed(
+        failing(
+          {},
+          {
+            intents: { pi_order1: new Error("api_connection_error pi_order1") },
+          }
+        ),
+        "stripe_error"
+      )
+    })
+
+    it("Stripe error while listing refunds", async () => {
+      await expectClosed(
+        failing(
+          {},
+          {
+            intents: { pi_order1: intent(5) },
+            refunds: { pi_order1: new Error("rate_limit") },
+          }
+        ),
+        "stripe_error"
+      )
+    })
+
+    it("live-mode PaymentIntent", async () => {
+      await expectClosed(
+        failing({}, { intents: { pi_order1: intent(5, { livemode: true }) } }),
+        "live_mode"
+      )
+    })
+
+    it("non-EUR payment", async () => {
+      await expectClosed(
+        failing({}, { intents: { pi_order1: intent(5, { currency: "usd" }) } }),
+        "not_eur"
+      )
+    })
+
+    it("non-EUR order", async () => {
+      await expectClosed(
+        failing(
+          { currency_code: "usd" },
+          { intents: { pi_order1: intent(5) } }
+        ),
+        "not_eur"
+      )
+    })
+
+    it("order without a currency", async () => {
+      await expectClosed(
+        failing({ currency_code: null }, { intents: { pi_order1: intent(5) } }),
+        "not_eur"
+      )
+    })
+
+    it("missing key: no Stripe read and no row at all", async () => {
+      const entries = fakeEntries()
+      const logger = fakeLogger()
+      const source = fakeOrders([order("order_1", THREE)])
+      const r = await syncStripeMeasurement(
+        { stripe: null, orders: source, entries: entries.store, logger },
+        NOW
+      )
+      expect(r).toEqual({ status: "no_key" })
+      expect(entries.written).toEqual([])
+      expect(source.froms).toEqual([])
+      expect(logger.lines).toEqual([
+        "[measurement-stripe] sync.skipped code=missing_key",
+      ])
+    })
+
+    it("no PaymentIntent reference on the payment", async () => {
+      const o = order("order_1", [{ id: "ordli_a", total: "1000" }], {
+        captured_at: ORDER_DAY,
+      })
+      o.payment_collections![0].payments![0].data = { checkout_url: "x" }
+      const t = setup([o], {})
+      await expectClosed(t, "no_payment_intent")
+    })
+
+    it("an invalid line total", async () => {
+      await expectClosed(
+        failing(
+          { items: [{ id: "ordli_a", total: "-5" }] },
+          { intents: { pi_order1: intent(5) } }
+        ),
+        "invalid_order"
+      )
+    })
+
+    it("a refund without a tax rate", async () => {
+      await expectClosed(
+        failing(
+          { items: [{ id: "ordli_a", total: "1000", tax_lines: [] }] },
+          {
+            intents: { pi_order1: intent(5) },
+            refunds: { pi_order1: [refund(100)] },
+          }
+        ),
+        "tax_rate_missing"
+      )
+    })
+
+    it("a storage error while writing", async () => {
+      const t = failing({}, { intents: { pi_order1: intent(5) } })
+      t.entries.store.fail = true
+      const r = await t.run()
+      expect(t.entries.written).toEqual([])
+      expect(t.logger.lines).toContain(
+        "[measurement-stripe] order.skipped code=storage_error"
+      )
+      // The date write fails too: the store is reported as failed.
+      expect(r).toMatchObject({ counts: { stores_failed: 1 } })
+    })
+  })
+
+  it("finds the PaymentIntent through the Checkout Session when it was not stored", async () => {
+    const o = order("order_1", THREE)
+    o.payment_collections![0].payments![0].data = {
+      checkout_session_id: "cs_test_abc",
+    }
+    const t = setup([o], {
+      sessions: {
+        cs_test_abc: { livemode: false, payment_intent: { id: "pi_x" } },
+      },
+      intents: { pi_x: intent(7) },
+    })
+    await t.run()
+    expect(fees(t.entries.written)).toEqual(["1", "2", "4"])
+  })
+
+  it.each([
+    [{ livemode: true, payment_intent: "pi_x" }, "live_mode"],
+    [{ livemode: false, payment_intent: null }, "no_payment_intent"],
+  ])("refuses a Checkout Session %j", async (session, code) => {
+    const o = order("order_1", THREE)
+    o.payment_collections![0].payments![0].data = {
+      checkout_session_id: "cs_test_abc",
+    }
+    const t = setup([o], {
+      sessions: { cs_test_abc: session },
+      intents: { pi_x: intent(7) },
+    })
+    await t.run()
+    expect(t.entries.written).toEqual([
+      { kind: "refunds_checked_until", store_id: STORE, value: "2026-11-30" },
+    ])
+    expect(t.logger.lines).toContain(
+      `[measurement-stripe] order.skipped code=${code}`
+    )
+  })
+
+  it("sums fees and refunds over several captured payments", async () => {
+    const o = order("order_1", [{ id: "ordli_a", total: "2499" }])
+    o.payment_collections![0].payments!.push({
+      ...o.payment_collections![0].payments![0],
+      data: { payment_intent_id: "pi_second" },
+    })
+    const t = setup([o], {
+      intents: { pi_order1: intent(30), pi_second: intent(32) },
+      refunds: { pi_order1: [refund(605)], pi_second: [refund(605)] },
+    })
+    await t.run()
+    expect(fees(t.entries.written)).toEqual(["62"])
+    expect(refunds(t.entries.written)[0].value).toBe("1000")
+  })
+
+  it("skips orders that are not ours or not captured, and orders of another store", async () => {
+    const unpaid = order("order_2", THREE)
+    unpaid.payment_collections![0].status = "not_paid"
+    const foreign = order("order_3", THREE, { sales_channel_id: "sc_other" })
+    const t = setup([unpaid], {})
+    // A source that returns another store's order anyway.
+    t.source.orders = async () => [unpaid, foreign]
+    await t.run()
+    expect(t.entries.written).toEqual([])
+    expect(t.stripe.calls).toEqual([])
+  })
+
+  it("holds the date entirely when a capture time is unreadable", async () => {
+    const t = setup(
+      [order("order_1", THREE, { captured_at: "not a date" })],
+      {}
+    )
+    await t.run()
+    expect(t.entries.written).toEqual([])
+    expect(t.logger.lines).toEqual(
+      expect.arrayContaining([
+        "[measurement-stripe] order.skipped code=not_captured",
+        "[measurement-stripe] checked_until.held code=not_captured",
+      ])
+    )
+  })
+
+  it("reads only recent orders once a date exists, and advances an existing date without orders", async () => {
+    const t = setup([], {}, [
+      {
+        kind: "refunds_checked_until",
+        store_id: STORE,
+        order_line_id: null,
+        value: "2026-12-01",
+      },
+    ])
+    await t.run()
+    expect(t.source.froms[0]?.toISOString()).toBe(
+      new Date(
+        Date.parse("2026-12-01T00:00:00Z") -
+          (REFUND_LOOKBACK_DAYS + 1) * 86400000
+      ).toISOString()
+    )
+    expect(checked(t.entries.written)).toEqual(["2026-12-10"])
+    // Same day again: the date is already there.
+    await t.run()
+    expect(checked(t.entries.written)).toEqual(["2026-12-10"])
+  })
+
+  it("writes no date for a store that never had an order", async () => {
+    const t = setup([], {})
+    await t.run()
+    expect(t.source.froms).toEqual([null])
+    expect(t.entries.written).toEqual([])
+  })
+
+  it("lowers the date when an older order's refund needs a person", async () => {
+    const t = setup(
+      [order("order_1", THREE, { captured_at: "2026-11-20T08:00:00.000Z" })],
+      {
+        intents: { pi_order1: intent(7) },
+        refunds: { pi_order1: [refund(1)] },
+      },
+      [
+        {
+          kind: "refunds_checked_until",
+          store_id: STORE,
+          order_line_id: null,
+          value: "2026-12-01",
+        },
+      ]
+    )
+    await t.run()
+    expect(checked(t.entries.written)).toEqual(["2026-11-19"])
+  })
+
+  it("logs a failing store and goes on with the next one", async () => {
+    const t = setup([order("order_1", THREE)], {
+      intents: { pi_order1: intent(7) },
+    })
+    t.source.storeIds = async () => ["sc_broken", STORE]
+    const orders = t.source.orders.bind(t.source)
+    t.source.orders = async (store, from) => {
+      if (store === "sc_broken") throw new Error("db sc_broken")
+      return orders(store, from)
+    }
+    const r = await t.run()
+    expect(r).toMatchObject({
+      counts: { stores: 2, stores_failed: 1, written: 4 },
+    })
+    expect(t.logger.lines).toContain(
+      "[measurement-stripe] store.failed code=unknown"
+    )
+  })
+
+  it("AC5: calls only retrieve and list on the Stripe client", async () => {
+    const o2 = order("order_2", [{ id: "ordli_d", total: "100" }])
+    o2.payment_collections![0].payments![0].data = {
+      checkout_session_id: "cs_test_1",
+    }
+    const t = setup([order("order_1", THREE), o2], {
+      intents: { pi_order1: intent(7), pi_2: intent(1) },
+      refunds: { pi_order1: [refund(100)] },
+      sessions: { cs_test_1: { livemode: false, payment_intent: "pi_2" } },
+    })
+    await t.run()
+    expect(t.stripe.calls.length).toBeGreaterThan(0)
+    expect(new Set(t.stripe.calls)).toEqual(
+      new Set([
+        "paymentIntents.retrieve",
+        "refunds.list",
+        "checkout.sessions.retrieve",
+      ])
+    )
+    for (const c of t.stripe.calls) expect(c).toMatch(/\.(retrieve|list)$/)
+  })
+
+  it("AC6: logs contain no IDs and no amounts, only codes and counts", async () => {
+    const t = setup(
+      [
+        order("order_1", THREE),
+        order("order_2", [{ id: "ordli_d", total: "1234" }], {
+          currency_code: "usd",
+        }),
+        order("order_3", [{ id: "ordli_e", total: "999" }]),
+      ],
+      {
+        intents: {
+          pi_order1: intent(7),
+          pi_order3: new Error("No such payment_intent: pi_order3 amount 999"),
+        },
+        refunds: { pi_order1: [refund(4321)] },
+      }
+    )
+    await t.run()
+    expect(t.logger.lines.length).toBeGreaterThan(2)
+    for (const l of t.logger.lines) {
+      expect(l).toMatch(LOG_LINE)
+      expect(l).not.toMatch(/order_|ordli_|pi_|cs_|sc_|1234|4321|999/)
+      const code = /code=([a-z_]+)/.exec(l)?.[1]
+      if (code) expect(SKIP_CODES).toContain(code)
+    }
+  })
+})
