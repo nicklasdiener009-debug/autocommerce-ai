@@ -59,6 +59,7 @@ import {
   guardProductCreate,
   guardProductUpdate,
   guardVariantCreate,
+  rejectManualWorkflowRuns,
   rejectMedusaProductImport,
 } from "./guards/store-channels"
 import { FINANCE_PATH, financeAdminRateLimit } from "./admin/ac/finance/shared"
@@ -289,6 +290,12 @@ export default defineMiddlewares({
       matcher,
       middlewares: [rejectMedusaProductImport],
     })),
+    // Running or completing workflows by hand would bypass every guard above.
+    {
+      method: ["POST"],
+      matcher: "/admin/workflows-executions/*",
+      middlewares: [rejectManualWorkflowRuns],
+    },
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],

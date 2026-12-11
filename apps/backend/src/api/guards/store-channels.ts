@@ -187,3 +187,18 @@ export function rejectMedusaProductImport(
 ) {
   refuse(res)
 }
+
+/**
+ * POST /admin/workflows-executions/:workflow_id/run and its steps/success
+ * and steps/failure routes run or complete any registered workflow with any
+ * input, for example linking products to a store channel or forcing a step
+ * of a publication. Nothing in AutoCommerce uses them; reading executions
+ * (GET) stays open.
+ */
+export function rejectManualWorkflowRuns(
+  _req: MedusaRequest,
+  res: MedusaResponse,
+  _next: MedusaNextFunction
+) {
+  refuse(res)
+}

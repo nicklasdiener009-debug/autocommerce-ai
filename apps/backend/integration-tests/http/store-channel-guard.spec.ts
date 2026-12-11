@@ -365,6 +365,27 @@ medusaIntegrationTestRunner({
         expect(allowed.status).toBe(200)
       })
 
+      it("cannot run or complete Medusa workflows by hand (lead review)", async () => {
+        refused(
+          await post(
+            "/admin/workflows-executions/link-products-to-sales-channel/run",
+            { input: { id: store.sales_channel_id, add: ["prod_guard_x"] } }
+          )
+        )
+        refused(
+          await post(
+            "/admin/workflows-executions/link-products-to-sales-channel/steps/success",
+            { transaction_id: "t", step_id: "s", response: {} }
+          )
+        )
+        refused(
+          await post(
+            "/admin/workflows-executions/link-products-to-sales-channel/steps/failure",
+            { transaction_id: "t", step_id: "s", response: {} }
+          )
+        )
+      })
+
       it("keeps normal admin behaviour for products outside every store", async () => {
         const p = await product()
         const linked = await post(
