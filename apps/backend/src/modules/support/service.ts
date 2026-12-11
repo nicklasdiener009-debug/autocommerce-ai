@@ -1034,6 +1034,8 @@ class SupportModuleService extends MedusaService({
     const code = requireOneOf(reason, DRAFT_REJECT_REASONS, "reason")
     const sql = sharedContext.transactionManager as unknown as Sql
     const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
     const rows = await sql.execute(
       `update "support_message" set "rejected_by" = ?, "rejected_at" = now(), "reject_reason" = ?, "updated_at" = now()
        where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null

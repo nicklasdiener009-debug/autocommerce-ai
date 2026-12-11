@@ -249,6 +249,10 @@ const PROHIBITED: Record<
     /\b(we'll|i'll) (refund|reimburse)/,
     /\byou( will|'ll) (get|receive) (a |your )?(full )?(refund|money back)\b/,
     /\brefund (has been|is|was) (approved|issued|processed|granted)\b/,
+    /\brefund (will be|is being|shall be) (issued|processed|paid|sent|transferred|approved)\b/,
+    /\byour (money|payment|refund) will be (returned|refunded|paid back|transferred|sent back)\b/,
+    /\bterugbetaling (wordt|zal worden) (uitgevoerd|verwerkt|overgemaakt|goedgekeurd)\b/,
+    /\b(erstattung|ruckzahlung) wird (veranlasst|bearbeitet|uberwiesen|ausgezahlt|genehmigt)\b/,
     /\bmoney[- ]back guarantee/,
     /\b(wij|we|ik) (zullen|gaan) .{0,30}(terugbetalen|terugstorten|vergoeden)\b/,
     /\b(je|u) (krijgt|ontvangt) (je |uw )?(volledige )?(geld|aankoopbedrag) terug\b/,
@@ -276,6 +280,7 @@ const PROHIBITED: Record<
     // second separator and never matches.
     /\b(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])[./](\d{4}|\d{2})?(?!\d)/,
     /\b\d{4}-\d{2}-\d{2}\b/,
+    /\b(0?[1-9]|[12]\d|3[01])-(0?[1-9]|1[0-2])-(\d{4}|\d{2})\b/,
     new RegExp(`\\b(${MONTHS})\\b`),
     new RegExp(`\\b(on|by|before|op|uiterlijk|voor|am|bis|vor) (${DAYS})\\b`),
     /\b(tomorrow|overmorgen|ubermorgen|next week|volgende week|nachste woche)\b/,
