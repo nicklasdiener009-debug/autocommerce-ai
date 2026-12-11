@@ -1,5 +1,4 @@
 import type { StoreProfile } from "../../launch/types"
-import type { MeasurementLabel } from "../types"
 
 /**
  * Cart and checkout counts per product (product-lifecycle.md section 8.1,
@@ -44,15 +43,18 @@ export type CartCountPorts = {
   /**
    * Carts of one sales channel created in the period that had a line of one
    * of these products. Lines include soft-deleted rows (`withDeleted`), so a
-   * removed line still counts. Every line of the cart may be returned.
+   * removed line still counts. Every line of the cart may be returned, and
+   * one cart may come back split over several rows with the same `id` (for
+   * example one row per page of lines): `cartCounts` merges their items.
    */
   carts(filter: CartFilter): Promise<RawCart[]>
   /**
-   * Carts of these IDs as they are now: lines without soft-deleted rows.
-   * A checkout start is split by the cart's current products.
+   * Carts of these IDs as they are now: live rows only, lines without
+   * soft-deleted rows. A checkout start is split by the cart's current
+   * products. Rows with the same `id` are merged like in `carts`.
    */
   currentCarts(cart_ids: string[]): Promise<RawCart[]>
-  /** Live `order_access` rows of these carts. */
+  /** Live `order_access` rows of these carts only (no soft-deleted rows). */
   orderAccess(cart_ids: string[]): Promise<RawOrderAccess[]>
 }
 
@@ -68,13 +70,12 @@ export type CartCountsInput = {
 export type CartCount = {
   /** Carts that contained the product, one per cart, removed lines included. */
   carts_with_product: number
+  /** A count read from records. */
+  carts_label: "actual"
   /** Started checkouts whose cart contains the product now. */
   checkout_starts: number
-  /**
-   * `estimated`: the product split of a checkout start uses the cart as it
-   * is now (spike 1.2). `carts_with_product` alone is an `actual` count.
-   */
-  label: MeasurementLabel
+  /** The product split uses the cart as it is now (spike 1.2). */
+  checkout_starts_label: "estimated"
 }
 
 export type CartCountsResult =
@@ -84,11 +85,24 @@ export type CartCountsResult =
 const time = (v: RawCart["created_at"]): number =>
   v == null ? NaN : new Date(v).getTime()
 
-/** Products of a cart from the requested set, once each. */
-function productsOf(cart: RawCart, wanted: Set<string>): Set<string> {
-  const out = new Set<string>()
-  for (const item of cart.items ?? [])
-    if (item.product_id && wanted.has(item.product_id)) out.add(item.product_id)
+/**
+ * Requested products per cart ID, merging the items of every accepted row
+ * that carries the same ID. Rows that fail `accept` add nothing.
+ */
+function productsByCart(
+  rows: RawCart[],
+  wanted: Set<string>,
+  accept: (cart: RawCart) => boolean
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  for (const cart of rows) {
+    if (!accept(cart)) continue
+    const found = out.get(cart.id) ?? new Set<string>()
+    out.set(cart.id, found)
+    for (const item of cart.items ?? [])
+      if (item.product_id && wanted.has(item.product_id))
+        found.add(item.product_id)
+  }
   return out
 }
 
@@ -107,8 +121,9 @@ export async function cartCounts(
   for (const id of product_ids)
     products[id] = {
       carts_with_product: 0,
+      carts_label: "actual",
       checkout_starts: 0,
-      label: "estimated",
+      checkout_starts_label: "estimated",
     }
   if (!product_ids.length) return { products }
 
@@ -117,23 +132,25 @@ export async function cartCounts(
   const channel = store.sales_channel_id
   // The port filters too; checking again keeps two stores from ever mixing.
   const inStore = (cart: RawCart) =>
+    channel != null &&
     cart.sales_channel_id === channel &&
     time(cart.created_at) >= from &&
     time(cart.created_at) < to
 
-  const seen = new Set<string>()
+  const cartProducts = productsByCart(
+    await ports.carts({
+      sales_channel_id: channel,
+      product_ids,
+      created_from: input.from,
+      created_to: input.to,
+    }),
+    wanted,
+    inStore
+  )
   const counted: string[] = []
-  for (const cart of await ports.carts({
-    sales_channel_id: channel,
-    product_ids,
-    created_from: input.from,
-    created_to: input.to,
-  })) {
-    if (seen.has(cart.id) || !inStore(cart)) continue
-    seen.add(cart.id)
-    const found = productsOf(cart, wanted)
+  for (const [cart_id, found] of cartProducts) {
     for (const id of found) products[id].carts_with_product++
-    if (found.size) counted.push(cart.id)
+    if (found.size) counted.push(cart_id)
   }
   if (!counted.length) return { products }
 
@@ -144,11 +161,12 @@ export async function cartCounts(
   if (!startedIds.length) return { products }
 
   const allowed = new Set(startedIds)
-  const done = new Set<string>()
-  for (const cart of await ports.currentCarts(startedIds)) {
-    if (!allowed.has(cart.id) || done.has(cart.id) || !inStore(cart)) continue
-    done.add(cart.id)
-    for (const id of productsOf(cart, wanted)) products[id].checkout_starts++
-  }
+  const current = productsByCart(
+    await ports.currentCarts(startedIds),
+    wanted,
+    (cart) => allowed.has(cart.id) && inStore(cart)
+  )
+  for (const found of current.values())
+    for (const id of found) products[id].checkout_starts++
   return { products }
 }

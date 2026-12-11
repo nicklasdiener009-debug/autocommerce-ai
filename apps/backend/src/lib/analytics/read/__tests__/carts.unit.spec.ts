@@ -154,13 +154,15 @@ describe("cartCounts switch", () => {
       products: {
         prod_1: {
           carts_with_product: 1,
+          carts_label: "actual",
           checkout_starts: 1,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
         prod_2: {
           carts_with_product: 0,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -179,13 +181,15 @@ describe("cartCounts carts_with_product", () => {
       products: {
         prod_1: {
           carts_with_product: 1,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
         prod_2: {
           carts_with_product: 0,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -204,13 +208,15 @@ describe("cartCounts carts_with_product", () => {
       products: {
         prod_1: {
           carts_with_product: 2,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
         prod_2: {
           carts_with_product: 1,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -233,8 +239,9 @@ describe("cartCounts carts_with_product", () => {
       products: {
         prod_9: {
           carts_with_product: 0,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -263,8 +270,9 @@ describe("cartCounts carts_with_product", () => {
       products: {
         prod_1: {
           carts_with_product: 0,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -291,8 +299,9 @@ describe("cartCounts stores and period", () => {
       products: {
         prod_1: {
           carts_with_product: 1,
+          carts_label: "actual",
           checkout_starts: 1,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -302,8 +311,9 @@ describe("cartCounts stores and period", () => {
       products: {
         prod_1: {
           carts_with_product: 2,
+          carts_label: "actual",
           checkout_starts: 2,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -331,8 +341,9 @@ describe("cartCounts stores and period", () => {
       products: {
         prod_1: {
           carts_with_product: 2,
+          carts_label: "actual",
           checkout_starts: 1,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -368,13 +379,15 @@ describe("cartCounts checkout_starts", () => {
       products: {
         prod_1: {
           carts_with_product: 2,
+          carts_label: "actual",
           checkout_starts: 2,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
         prod_2: {
           carts_with_product: 2,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -412,8 +425,9 @@ describe("cartCounts checkout_starts", () => {
       products: {
         prod_1: {
           carts_with_product: 1,
+          carts_label: "actual",
           checkout_starts: 1,
-          label: "estimated",
+          checkout_starts_label: "estimated",
         },
       },
     })
@@ -429,8 +443,91 @@ describe("cartCounts checkout_starts", () => {
       products: {
         prod_1: {
           carts_with_product: 1,
+          carts_label: "actual",
           checkout_starts: 0,
-          label: "estimated",
+          checkout_starts_label: "estimated",
+        },
+      },
+    })
+  })
+})
+
+describe("cartCounts rows split by cart", () => {
+  const row = (products: string[], over: Partial<RawCart> = {}) =>
+    cart("cart_1", products, over)
+
+  it("merges one cart split over several rows instead of dropping later rows", async () => {
+    const { ports, calls } = fakePorts({
+      leaky: true,
+      withDeleted: [row(["prod_1"]), row(["prod_2"]), row(["prod_1"])],
+      current: [row([]), row(["prod_2"]), row(["prod_1"])],
+      access: ["cart_1"],
+    })
+    expect(await run(ports)).toEqual({
+      products: {
+        prod_1: {
+          carts_with_product: 1,
+          carts_label: "actual",
+          checkout_starts: 1,
+          checkout_starts_label: "estimated",
+        },
+        prod_2: {
+          carts_with_product: 1,
+          carts_label: "actual",
+          checkout_starts: 1,
+          checkout_starts_label: "estimated",
+        },
+      },
+    })
+    expect(calls.find((c) => c.port === "orderAccess")?.arg).toEqual(["cart_1"])
+  })
+
+  it("a row of the same cart from another store or period adds nothing", async () => {
+    const { ports } = fakePorts({
+      leaky: true,
+      withDeleted: [
+        row(["prod_1"]),
+        row(["prod_2"], { sales_channel_id: "sc_2" }),
+        row(["prod_2"], { created_at: TO }),
+      ],
+      current: [row(["prod_1"]), row(["prod_2"], { sales_channel_id: "sc_2" })],
+      access: ["cart_1"],
+    })
+    expect(await run(ports)).toEqual({
+      products: {
+        prod_1: {
+          carts_with_product: 1,
+          carts_label: "actual",
+          checkout_starts: 1,
+          checkout_starts_label: "estimated",
+        },
+        prod_2: {
+          carts_with_product: 0,
+          carts_label: "actual",
+          checkout_starts: 0,
+          checkout_starts_label: "estimated",
+        },
+      },
+    })
+  })
+})
+
+describe("cartCounts store without a sales channel", () => {
+  it("counts nothing, even rows without a channel", async () => {
+    const stores = { sp_1: { ...STORES.sp_1, sales_channel_id: null as any } }
+    const { ports } = fakePorts({
+      leaky: true,
+      stores,
+      withDeleted: [cart("cart_1", ["prod_1"], { sales_channel_id: null })],
+      access: ["cart_1"],
+    })
+    expect(await run(ports, { product_ids: ["prod_1"] })).toEqual({
+      products: {
+        prod_1: {
+          carts_with_product: 0,
+          carts_label: "actual",
+          checkout_starts: 0,
+          checkout_starts_label: "estimated",
         },
       },
     })
