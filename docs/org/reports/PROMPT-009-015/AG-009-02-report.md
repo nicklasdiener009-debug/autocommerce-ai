@@ -98,7 +98,13 @@ Owner: CEO
 - **L7:** idempotency keys are global, so callers put the store and the source object in the key, for example `<store_id>:supplier_cost:<supplier_order_id>:v1`. This is documented on the ledger service.
 - **L8:** a correction of an entry whose net is already zero (for example an estimate replaced by a confirmed successor) is refused with 409 `entry_superseded`. Record a new entry instead. Tested.
 - **L9:** a `BEFORE TRUNCATE` statement trigger is added on the three ledger tables. Tested at module level; the HTTP spec still passes, so the runner's teardown does not truncate these tables.
+- **Re-review fixes:**
+  - The L6 bound is now tested: three forced null re-reads give 409 `dedupe_retry_exhausted` and still one row.
+  - `ops_exception_event` gets a `BEFORE TRUNCATE` trigger too. Tested.
+  - `open_` passes plain values to its helpers, so lint shows no warnings in my files.
+  - Lint shows 0 errors overall; the 5 warnings that remain are in files I don't own.
 
 ## Change log
 - 2026-12-11 AG-009-02 worker: created.
 - 2026-12-11 AG-009-02 worker: review fixes M1-M3, L4-L9.
+- 2026-12-11 AG-009-02 worker: re-review fixes (L6 test, events TRUNCATE trigger, lint).
