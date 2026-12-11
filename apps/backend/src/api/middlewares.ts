@@ -54,6 +54,10 @@ import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import {
+  POST_PURCHASE_PATH,
+  postPurchaseAdminRateLimit,
+} from "./admin/ac/post-purchase/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -117,6 +121,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${SUPPLIER_ORDERS_PATH}/*`,
       middlewares: [supplierOrdersAdminRateLimit],
+    },
+    // Post-purchase API: risk, returns, refunds (commerce-operations.md 4.8):
+    // admin-only, shared limiter; every POST checks for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${POST_PURCHASE_PATH}/*`,
+      middlewares: [postPurchaseAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.

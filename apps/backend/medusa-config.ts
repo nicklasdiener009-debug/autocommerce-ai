@@ -189,5 +189,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
       resolve: "./src/modules/supplier-order",
     },
+    {
+      // Risk assessments, returns and governed TEST refund requests
+      // (docs/architecture/commerce-operations.md sections 4.1 and 4.8)
+      resolve: "./src/modules/post-purchase",
+    },
   ],
 })
