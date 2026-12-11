@@ -252,74 +252,101 @@ function checkStatusSupported(
   }
 }
 
-type Shape =
-  | "string"
-  | "string_or_null"
-  | "boolean"
-  | "number"
-  | "boolean_map"
-  | "cost_map"
+type Shape = "string" | "false" | "number" | "sellable_map" | "cost_map"
 
 /**
- * Every key of ValidationDependencies and its basic type. `Record<keyof ...>`
- * makes this fail typecheck when the type gains or loses a key.
+ * Every key of ValidationDependencies and what a passing run must hold there.
+ * `Record<keyof ...>` makes this fail typecheck when the type gains or loses a
+ * key.
  */
 const DEPENDENCY_SHAPES: Record<keyof ValidationDependencies, Shape> = {
   rule_version: "string",
-  link_content_hash: "string_or_null",
+  link_content_hash: "string",
   catalogue_hash: "string",
   price_hash: "string",
   cost_inputs_hash: "string",
   attestations_hash: "string",
-  research_disqualified: "boolean",
+  research_disqualified: "false",
   cost_threshold_bp: "number",
-  sellable: "boolean_map",
+  sellable: "sellable_map",
   costs: "cost_map",
 }
 
+/** Same form as lib/validation/commercial accepts for a supplier cost. */
+const COST_AMOUNT = /^(0|[1-9][0-9]{0,17})$/
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v)
+
+/** A map with at least one entry, all of which satisfy `ok`. */
+const filledMap = (v: unknown, ok: (entry: unknown) => boolean) =>
+  isObject(v) && Object.keys(v).length > 0 && Object.values(v).every(ok)
+
+/** The commercial checks block any cost that is not EUR and excluding VAT. */
+const costCanPass = (c: unknown) =>
+  isObject(c) &&
+  c.currency === "EUR" &&
+  typeof c.amount_minor === "string" &&
+  COST_AMOUNT.test(c.amount_minor) &&
+  c.includes_vat === false
 
 const shapeOk = (shape: Shape, v: unknown): boolean => {
   switch (shape) {
     case "string":
       return typeof v === "string" && v.length > 0
-    case "string_or_null":
-      return v === null || typeof v === "string"
-    case "boolean":
-      return typeof v === "boolean"
+    case "false":
+      return v === false
     case "number":
       return Number.isSafeInteger(v) && (v as number) >= 0
-    case "boolean_map":
+    case "sellable_map":
+      // `inventory.available` passes with a warning while one variant sells.
       return (
-        isObject(v) && Object.values(v).every((x) => typeof x === "boolean")
+        filledMap(v, (x) => typeof x === "boolean") &&
+        Object.values(v as object).includes(true)
       )
     case "cost_map":
-      return (
-        isObject(v) &&
-        Object.values(v).every(
-          (c) =>
-            c === null ||
-            (isObject(c) &&
-              typeof c.currency === "string" &&
-              typeof c.amount_minor === "string" &&
-              (c.includes_vat === null || typeof c.includes_vat === "boolean"))
-        )
-      )
+      return filledMap(v, costCanPass)
   }
 }
 
-/** A passing run must store every dependency, so it can be expired later. */
+const invalidDependencies = (message: string) =>
+  new ProductValidationError("invalid_dependencies", 400, message)
+
+/**
+ * A passing run must store every dependency, so it can be expired later, and
+ * none of them may contradict the pass.
+ */
 function checkDependencies(deps: Record<string, unknown>) {
-  const invalid = (message: string) =>
-    new ProductValidationError("invalid_dependencies", 400, message)
   for (const key of Object.keys(deps))
     if (!Object.prototype.hasOwnProperty.call(DEPENDENCY_SHAPES, key))
-      throw invalid(`dependencies.${key} is not a known key`)
+      throw invalidDependencies(`dependencies.${key} is not a known key`)
   for (const [key, shape] of Object.entries(DEPENDENCY_SHAPES))
     if (
       !Object.prototype.hasOwnProperty.call(deps, key) ||
       !shapeOk(shape, deps[key])
     )
-      throw invalid(`dependencies.${key} is missing or invalid`)
+      throw invalidDependencies(
+        `dependencies.${key} is missing, invalid or cannot support a passing run`
+      )
+  const sellable = Object.keys(deps.sellable as object).sort()
+  const costs = Object.keys(deps.costs as object).sort()
+  if (
+    sellable.length !== costs.length ||
+    sellable.some((key, i) => key !== costs[i])
+  )
+    throw invalidDependencies(
+      "dependencies.sellable and dependencies.costs name different variants"
+    )
+}
+
+/** A passing run must depend on the rule version its own row was started with. */
+export function checkRuleVersion(
+  status: FinishStatus,
+  dependencies: Record<string, unknown>,
+  rule_version: string
+) {
+  if (PASSING.includes(status) && dependencies.rule_version !== rule_version)
+    throw invalidDependencies(
+      "dependencies.rule_version differs from the run's rule version"
+    )
 }
