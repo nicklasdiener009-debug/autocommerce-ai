@@ -870,6 +870,69 @@ medusaIntegrationTestRunner({
         expect((await start(cartId)).status).toBe(200)
       })
 
+      it("accepts the price of the customer's group", async () => {
+        const customers = container.resolve(Modules.CUSTOMER)
+        // The guest customer Medusa finds by email when the cart gets it.
+        const customer = await customers.createCustomers({ email: TEST_EMAIL })
+        const group = await customers.createCustomerGroups({ name: "Test" })
+        await customers.addCustomerToGroup({
+          customer_id: customer.id,
+          customer_group_id: group.id,
+        })
+        const { createPriceListsWorkflow } =
+          await import("@medusajs/medusa/core-flows")
+        await createPriceListsWorkflow(container).run({
+          input: {
+            price_lists_data: [
+              {
+                title: "Group price",
+                description: "Test",
+                status: "active",
+                type: "override",
+                rules: { "customer.groups.id": [group.id] },
+                prices: [
+                  {
+                    variant_id: await variantId("DEMO-MUG-STD"),
+                    currency_code: "eur",
+                    amount: 10,
+                  },
+                ],
+              },
+            ],
+          } as never,
+        })
+        const cartId = await readyCart()
+        expect(await cartLines(cartId)).toEqual({ "DEMO-MUG-STD": 10 })
+        expect((await start(cartId)).status).toBe(200)
+      })
+
+      async function changeLine(cartId: string, data: object) {
+        const { items } = (await get(`/store/carts/${cartId}`)).data.cart
+        await container
+          .resolve(Modules.CART)
+          .updateLineItems(items[0].id, data as never)
+      }
+
+      it("refuses a custom-price line as item_unavailable", async () => {
+        const cartId = await readyCart()
+        await changeLine(cartId, { unit_price: 1, is_custom_price: true })
+        const res = await start(cartId)
+        expect(res.status).toBe(400)
+        expect(res.data.code).toBe("item_unavailable")
+        expect(sessionCreates()).toHaveLength(0)
+      })
+
+      it("refuses an outdated VAT basis once, then starts", async () => {
+        const cartId = await readyCart()
+        await changeLine(cartId, { is_tax_inclusive: false })
+        expect((await start(cartId)).data.code).toBe("price_changed")
+        expect((await start(cartId)).status).toBe(200)
+        const ps = await currentSession(cartId)
+        expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
+          2590
+        )
+      })
+
       it("accepts a price list price that only this sales channel has", async () => {
         const { createPriceListsWorkflow } =
           await import("@medusajs/medusa/core-flows")

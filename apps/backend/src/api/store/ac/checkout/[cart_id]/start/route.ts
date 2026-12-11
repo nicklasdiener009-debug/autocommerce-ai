@@ -97,6 +97,7 @@ async function loadCart(query: Query, cartId: string) {
         "items.quantity",
         "items.variant_id",
         "items.unit_price",
+        "items.is_custom_price",
         "shipping_methods.id",
         "shipping_methods.shipping_option_id",
         "payment_collection.id",
@@ -120,7 +121,8 @@ async function loadCart(query: Query, cartId: string) {
 async function validateCart(
   query: Query,
   cart: any,
-  salesChannelIds: string[]
+  salesChannelIds: string[],
+  logger: { warn(m: string): void }
 ) {
   if (
     !cart ||
@@ -188,6 +190,19 @@ async function validateCart(
     }
     if (item.unit_price === null || item.unit_price === undefined) {
       throw new CheckoutError("item_unavailable", "An item has no price")
+    }
+    // Our shop never sets one, and a refresh keeps it, so the line could never
+    // pass the current-price check.
+    if (item.is_custom_price) {
+      logger.warn(
+        formatLog("checkout", "start.custom_price_refused", {
+          cart_id: cart.id,
+        })
+      )
+      throw new CheckoutError(
+        "item_unavailable",
+        "An item is no longer available"
+      )
     }
   }
   const uniqueIds = [...new Set(variantIds)]
@@ -317,7 +332,17 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
     (ps: any) => ps.id
   )
   if (ids.length) {
-    await deletePaymentSessionsWorkflow(scope).run({ input: { ids } })
+    try {
+      await deletePaymentSessionsWorkflow(scope).run({ input: { ids } })
+    } catch (e) {
+      // Medusa hides why a session was kept. If the customer just paid, say so.
+      await assertNoPaymentInFlight(cart).catch((again) => {
+        if (isPaymentPendingError(again)) {
+          throw again
+        }
+      })
+      throw e
+    }
   }
   await refreshCartItemsWorkflow(scope).run({
     input: { cart_id: cart.id, force_refresh: true },
@@ -359,7 +384,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         const { regionCountry, priceChanged } = await validateCart(
           query,
           cart,
-          salesChannelIds
+          salesChannelIds,
+          logger
         )
         const locale = MARKET_LOCALE[regionCountry]
         // AG6-03 / S3-05: bind exactly the snapshot that validateCart checked.
@@ -386,6 +412,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           logger.info(
             formatLog("checkout", "start.price_changed", { cart_id: cartId })
           )
+          // A price rule on the cart total can undo itself with every reprice
+          // (market-and-checkout-rules.md section 4). Only logged.
+          const repriced = await loadCart(query, cartId)
+          if ((await checkLinePrices(query, repriced)) === "changed") {
+            logger.warn(
+              formatLog("checkout", "start.price_unstable", { cart_id: cartId })
+            )
+          }
           throw new PriceChangedError()
         }
 

@@ -18,6 +18,18 @@ export function readMoney(
 }
 
 /**
+ * An amount in whole cents, rounded as `formatMoney` shows it. Only to compare
+ * the total a customer saw with the current one, never to compute an amount.
+ */
+export function shownCents(
+  amount: number | string | null | undefined,
+  currencyCode: string | null | undefined
+): number | null {
+  const money = readMoney(amount, currencyCode)
+  return money ? Number(money.amount.toFixed(2).replace(".", "")) : null
+}
+
+/**
  * Format a backend amount for display. Display only: never use the result, or
  * this function, to compute a payable amount (contract section 1.2).
  * Medusa v2 Store API amounts are major units (e.g. 19.99 EUR).

@@ -21,7 +21,7 @@ This file separates what is technically configured for the PROMPT-002 test store
 | Markets / regions | Regions `Nederland` (nl) and `Deutschland` (de), EUR | Market direction yes (D-014) | Store legal entity and seller details |
 | Currency | EUR only, Medusa BigNumber amounts, cents to Stripe | Yes (D-014) | none |
 | Price display | Prices include VAT: regions created with `automatic_taxes: true, is_tax_inclusive: true` (Medusa price preference on `region_id`) | Test only (D-021) | Owner confirms B2C tax-inclusive display |
-| Price at checkout | Checkout start compares every line price with the current price in cents; on a difference it expires the open Checkout Session, reprices the cart and answers `409 price_changed`, and the customer starts again | No | Owner review with the live checkout |
+| Price at checkout | The checkout page sends the total it showed; when the total differs after address and shipping are stored, the customer sees the new total and confirms it. Checkout start then compares every line price (in cents) and its VAT basis with the current price; on a difference it expires the open Checkout Session, reprices the cart and answers `409 price_changed`. Lines with a custom price are refused. Limits: section 4 | No | Owner review with the live checkout |
 | VAT | Tax regions nl 21%, de 19% (standard rates, provider `tp_system`), labelled `TEST CONFIGURATION` | No | Tax adviser review: OSS registration, reduced rates per product category, thresholds, invoices |
 | Shipping | One option per region "Demo shipping (test only)", EUR 0.00, manual fulfilment provider, no delivery promise | No | Carrier, prices, delivery times, free-shipping rules |
 | Delivery estimates | None shown | No | Real carrier data |
@@ -39,6 +39,11 @@ Every item in the last column is an owner or professional decision. None is deci
 - **Tax region** per country holds the test VAT rate; Medusa computes tax lines on the cart; the storefront only displays them.
 - **Shipping**: one stock location `Demo warehouse (virtual)`, one fulfilment set with service zones NL and DE, one shipping option per zone at EUR 0.00 using the manual provider.
 - **Product availability**: published status + sales channel + price in the region + inventory level at the demo location.
+
+## 4. Known limits of the price check
+- **Price rules on `item_total` or `total` are not supported.** Repricing changes the total, which can switch the rule back, so such a cart can get `price_changed` every time. Checkout start logs `start.price_unstable` when a cart it just repriced already has another price. Do not create these rules.
+- **Prices below one cent:** line prices are compared after rounding to cents. A difference that disappears in the rounding is not detected, although it can change the total of a line with a higher quantity.
+- **A page already open at Stripe stays payable at the old price** until it expires, up to 31 minutes after checkout start. A price change alone does not expire it; a new checkout start or a cart change that alters the total does.
 
 ## Change log
 - 2026-11-26 PROMPT-002 CEO: created; records D-020 and D-021.

@@ -20,9 +20,10 @@ export class PriceChangedError extends Error {
 }
 
 /**
- * Cart fields Medusa prices a line with: core-flows `fieldsForPricingContext`
- * (2.23.0, not exported) plus `customer_id`. Keep in step on a Medusa upgrade;
- * a missing field can refuse a valid cart.
+ * Cart fields the check needs. The pricing ones are those of Medusa's forced
+ * refresh (core-flows 2.23.0 `cartFieldsForRefreshSteps`, not exported): if the
+ * two disagree, a cart is refused and repriced forever. Keep in step on a
+ * Medusa upgrade.
  */
 export const PRICING_CART_FIELDS = [
   "id",
@@ -36,15 +37,19 @@ export const PRICING_CART_FIELDS = [
   "item_total",
   "total",
   "locale",
-  "customer_id",
-  "customer.id",
   "email",
-  "customer.groups.id",
+  "region.*",
+  "customer.*",
+  "customer.groups.*",
+  "items.is_tax_inclusive",
 ]
 
 /** The context of core-flows `getVariantsAndItemsWithPrices` for one quantity. */
 function pricingContext(cart: any, quantity: number) {
   const address = cart.shipping_address
+  // The start route also loads the countries; a forced refresh does not.
+  const region = { ...cart.region }
+  delete region.countries
   return {
     id: cart.id,
     sales_channel_id: cart.sales_channel_id,
@@ -64,7 +69,7 @@ function pricingContext(cart: any, quantity: number) {
     customer: cart.customer,
     // With more than 10 values Medusa drops rule names it has not cached. The
     // region keeps this context above 10, like the one of a forced refresh.
-    region: cart.region,
+    region,
     quantity,
   }
 }
@@ -74,8 +79,8 @@ type Query = {
 }
 
 /**
- * Compares every line's unit price with the price Medusa calculates now, in
- * cents. `unpriced`: a line has no EUR price in the cart's own context.
+ * Compares every line's unit price (in cents) and VAT basis with the price
+ * Medusa calculates now. `unpriced`: a line has no EUR price in the cart's own context.
  */
 export async function checkLinePrices(
   query: Query,
@@ -95,6 +100,7 @@ export async function checkLinePrices(
         "id",
         "calculated_price.calculated_amount",
         "calculated_price.currency_code",
+        "calculated_price.is_calculated_price_tax_inclusive",
       ],
       filters: { id: [...new Set(items.map((i) => i.variant_id))] },
       context: {
@@ -112,7 +118,10 @@ export async function checkLinePrices(
       ) {
         return "unpriced"
       }
-      if (toCents(item.unit_price) !== toCents(amount)) {
+      if (
+        toCents(item.unit_price) !== toCents(amount) ||
+        !!item.is_tax_inclusive !== !!price.is_calculated_price_tax_inclusive
+      ) {
         changed = true
       }
     }
