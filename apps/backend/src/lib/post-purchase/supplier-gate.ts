@@ -1,0 +1,30 @@
+/**
+ * The post-purchase precondition for a supplier submission (brief AG-009-03
+ * item 5): never buy from a supplier for an order that is cancelled or that
+ * has a refund in progress. Pure; the lead wires it into the supplier order
+ * submission step together with `hasPendingRefund` of the post_purchase
+ * module.
+ */
+export type SupplierGateReason =
+  "order_cancelled" | "order_status_unknown" | "refund_pending"
+
+export function supplierSubmissionBlockers(input: {
+  /** Medusa order status ("pending", "completed", "canceled", ...); null when unread. */
+  order_status: string | null | undefined
+  order_canceled_at?: unknown
+  has_pending_refund: boolean
+}): SupplierGateReason[] {
+  const out: SupplierGateReason[] = []
+  const status = input.order_status
+  if (typeof status !== "string" || status === "") {
+    out.push("order_status_unknown")
+  } else if (
+    status === "canceled" ||
+    status === "cancelled" ||
+    (input.order_canceled_at !== null && input.order_canceled_at !== undefined)
+  ) {
+    out.push("order_cancelled")
+  }
+  if (input.has_pending_refund) out.push("refund_pending")
+  return out
+}
