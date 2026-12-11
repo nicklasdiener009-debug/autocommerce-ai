@@ -29,6 +29,10 @@ import {
   RESEARCH_PATH,
   researchAdminRateLimit,
 } from "./admin/ac/research/shared"
+import {
+  addStoreToPricingContext,
+  rejectSalesChannelChange,
+} from "../lib/store-pricing"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -96,6 +100,18 @@ export default defineMiddlewares({
       bodyParser: { preserveRawBody: true },
       middlewares: [stripeWebhookGuard],
     },
+    // Product pages show the price of the key's store (PROMPT-007 experiment).
+    // Same matchers as Medusa's own, so these run after its setPricingContext.
+    ...[
+      "/store/products",
+      "/store/products/:id",
+      "/store/product-variants",
+      "/store/product-variants/:id",
+    ].map((matcher) => ({
+      method: ["GET" as const],
+      matcher,
+      middlewares: [addStoreToPricingContext],
+    })),
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],
@@ -120,6 +136,12 @@ export default defineMiddlewares({
       method: ["POST", "DELETE"],
       matcher: "/store/carts/:id/*",
       middlewares: [rejectMetadata],
+    },
+    // A cart cannot move to another store (PROMPT-007 experiment).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [rejectSalesChannelChange],
     },
     // A completed cart is gone for store clients (it holds guest PII).
     {
