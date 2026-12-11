@@ -23,7 +23,12 @@ describe("GET /admin/ac/order-ops/status", () => {
   it("returns the store's counts", async () => {
     const r = await run({ store_id: "sc_1" })
     expect(r.status).toBe(200)
-    expect(r.body).toEqual({ store_id: "sc_1", total: 2, by_status: { received: 2 } })
+    expect(r.body).toEqual({
+      store_id: "sc_1",
+      total: 2,
+      by_status: { received: 2 },
+      statuses: [{ status: "received", count: 2 }],
+    })
     expect(r.svc.statusSummary).toHaveBeenCalledWith("sc_1")
   })
   it("400 without or with an invalid store_id or extra keys", async () => {

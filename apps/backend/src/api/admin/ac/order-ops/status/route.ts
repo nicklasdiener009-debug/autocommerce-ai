@@ -12,7 +12,14 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     const r = await req.scope
       .resolve<OrderOpsModuleService>(ORDER_OPS_MODULE)
       .statusSummary(q.store_id)
-    res.json({ store_id: q.store_id, ...r })
+    res.json({
+      store_id: q.store_id,
+      ...r,
+      statuses: Object.entries(r.by_status).map(([status, count]) => ({
+        status,
+        count,
+      })),
+    })
   } catch (e) {
     sendError(res, e)
   }
