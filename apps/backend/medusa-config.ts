@@ -2,6 +2,7 @@ import { loadEnv, defineConfig } from "@medusajs/framework/utils"
 import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
+import { agentActionsMap } from "./src/lib/governance/agents"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -178,6 +179,7 @@ module.exports = defineConfig({
       // implements GovernancePort under the key "governance"
       // (docs/architecture/commerce-operations.md section 6)
       resolve: "./src/modules/governance",
+      options: { agent_actions: agentActionsMap() },
     },
     {
       // Support cases, messages, case history, versioned knowledge

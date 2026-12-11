@@ -20,7 +20,8 @@ import { csvText } from "../../../src/lib/finance/csv"
  */
 
 describe("SEC-0915-02 unknown AC_ENVIRONMENT value is treated as production", () => {
-  it.failing.each(["Staging", "prod", "stage", "PRODUCTION "])(
+  // Fixed by PR 101 (unknown value -> misconfigured): now a plain test.
+  it.each(["Staging", "prod", "stage", "PRODUCTION "])(
     "AC_ENVIRONMENT=%j must not resolve to production (the only environment that allows live effects)",
     (value) => {
       expect(acEnvironment({ AC_ENVIRONMENT: value })).not.toBe("production")

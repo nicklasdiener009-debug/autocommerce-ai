@@ -183,7 +183,8 @@ medusaIntegrationTestRunner({
     })
 
     describe("SEC-0915-07 two maximal admin adjustments make the order's entry listing fail", () => {
-      it.failing(
+      // Fixed in wave 2 (AG-009-02b): now a plain test.
+      it(
         "GET entries for the order still answers 200 with its entries",
         async () => {
           const order_id = `order_sec_${Date.now()}`
@@ -210,7 +211,8 @@ medusaIntegrationTestRunner({
     })
 
     describe("SEC-0915-08 an exception marked approval_required is dismissed without any approval", () => {
-      it.failing("dismiss answers 403 approval_required", async () => {
+      // Fixed in wave 2 (AG-009-02b): now a plain test.
+      it("dismiss answers 403 approval_required", async () => {
         const svc = container.resolve(OPS_EXCEPTION_MODULE) as any
         const x = await svc.open({
           kind: "tracking_missing",
