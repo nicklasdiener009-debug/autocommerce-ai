@@ -140,11 +140,16 @@ describe("inverted default (round 5)", () => {
     // How-to questions about cancelling, returning or a late parcel (round 6).
     expect(reasonsOf("How do I send back a pair of shoes?", "en")).toEqual([])
     expect(reasonsOf("Kan ik een bestelling nog annuleren?", "nl")).toEqual([])
-    // Round 4 (AG-010-16, every clause): a statement next to the question
-    // is not itself a safe how-to, so the mail goes to a person.
+    // Round 4 (AG-010-16, every clause) as refined by AG-010-20: a calm
+    // late-parcel fact next to a how-to question about it is context (the
+    // round 6 late-parcel how-to; order facts still need identity), but a
+    // statement that asks for an action is not.
     expect(reasonsOf("Wann kommt mein Paket an?", "de")).toEqual([])
     expect(
       reasonsOf("Mein Paket sollte gestern kommen. Wann kommt es an?", "de")
+    ).toEqual([])
+    expect(
+      reasonsOf("Wann kommt mein Paket an? Bitte stornieren Sie es.", "de")
     ).toEqual(["outside_auto_scope"])
     // A how-to question with a complaint still goes to a person.
     expect(

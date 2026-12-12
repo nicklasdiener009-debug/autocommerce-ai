@@ -312,7 +312,9 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   // must not escalate
   c("en", "outside_auto_scope", "The discount code doesn't work at checkout."),
   c("en", null, "I recall seeing this in blue, do you have it?"),
-  c("en", "outside_auto_scope", "It arrived in brand new condition, thanks!"),
+  // A calm thank-you note is answered alone wherever the thanks stands
+  // (B36 opening thanks; AG-010-20 thanks at the end, blind set 13).
+  c("en", null, "It arrived in brand new condition, thanks!"),
   c("en", null, "Is this jacket waterproof?"),
   c("nl", null, "Ik heb een cadeau voor mijn vrouw besteld, wanneer komt het?"),
   c("nl", "outside_auto_scope", "De kortingscode werkt niet."),

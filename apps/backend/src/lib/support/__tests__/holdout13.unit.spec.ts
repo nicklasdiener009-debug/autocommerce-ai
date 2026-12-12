@@ -1,7 +1,7 @@
 import { HOLDOUT_13 } from "../eval/holdout13"
 
-// Blind set 13 is measured by the lead, not run by default (AG-010-19).
-describe.skip("support holdout 13 (blind, not run by default)", () => {
+// Blind set 13 was measured once by the lead on 2d754fb, then merged as SEEN.
+describe("support holdout 13 (SEEN after one blind run on 2d754fb, AG-010-20)", () => {
   it("has 90 unique cases across nl, de and en", () => {
     expect(HOLDOUT_13).toHaveLength(90)
     expect(new Set(HOLDOUT_13.map((c) => c.id)).size).toBe(90)

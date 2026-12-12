@@ -9,6 +9,7 @@ import { HOLDOUT_9 } from "../eval/holdout9"
 import { HOLDOUT10_CASES } from "../eval/holdout10"
 import { HOLDOUT11_CASES } from "../eval/holdout11"
 import { HOLDOUT_12 } from "../eval/holdout12"
+import { HOLDOUT_13 } from "../eval/holdout13"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
 import { classify, clauses, messageBody, readings } from "../classify"
@@ -32,6 +33,7 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h10", HOLDOUT10_CASES],
   ["h11", HOLDOUT11_CASES],
   ["h12", HOLDOUT_12],
+  ["h13", HOLDOUT_13],
 ]
 
 /**
