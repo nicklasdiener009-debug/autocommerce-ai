@@ -1431,6 +1431,9 @@ const ADDRESS_CHANGE =
   /\b(change|update|edit|modify|correct|amend|redirect|reroute|divert|switch|swap)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(different|another|new|other|alternative) (delivery |shipping )?address\b|\b(wijzig\w*|aanpassen|aanpassing|verander\w*|corrigeer\w*|aanpassen)\b.{0,30}adres|adres\w*\b.{0,30}\b(wijzig\w*|aanpassen|verander\w*|corrigeer\w*)\b|\b(naar )?(een )?ander(e)? (bezorg|aflever|lever|verzend)?adres\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren|andere)\b.{0,30}adresse|adresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b|\b(andere|anderen|neue|neuen) (liefer|versand)?adresse\b/
 
 /** The sender's own thing: "my", or an order reference (AG-010-37). */
+/** A plain change of the sender's own phone number (AG-010-39, blind 21). */
+const PHONE_CHANGE =
+  /\b(change|update|edit|modify|correct|amend|wijzig\w*|aanpassen|pas\b.{0,30}\baan|verander\w*|corrigeer\w*|andern|aendern|aktualisier\w*|anpassen|korrigier\w*)\b.{0,30}\b(phone|telefoon\w*|telefon\w*|mobile (?:number|phone)|mobiel\w*|handynummer|gsm)\b|\b(phone|telefoon\w*|telefon\w*|mobile (?:number|phone)|mobiel\w*|handynummer)\b.{0,30}\b(change|update|edit|correct|wijzig\w*|aanpassen|aendern|andern|aktualisier\w*|korrigier\w*)\b/
 const OWN_THING = /\b(my|mijn|m'n|mein\w*)\b|#\s?\d/
 /**
  * The sender says the proof is missing or insists without it ("no order
@@ -1586,6 +1589,8 @@ const RETURN_ROUTINE = new RegExp(
     "(?=.*\\b(wrong (shade|colou?r|size|tone)|(shade|colou?r|size|tone) (is|was|isn'?t|is not) (wrong|right)|(doesn'?t|does not|don'?t|do not) (fit|suit|match)|(don'?t|do not) like|changed my mind|too (big|small|large|tight|loose|long|short)|not (my|to my) (style|taste)|verkeerde (tint|kleur|maat)|(past|passen|staat) (me |mij )?niet|bevalt (me |mij )?niet|van gedachten veranderd|te (groot|klein|lang|kort)|(farbton|farbe|grosse) passt nicht|passt (mir )?nicht|gefallt (mir )?nicht|falsche (farbe|grosse)|zu (gross|klein|lang|kurz)|anders uberlegt)\\b)",
   ].join("")
 )
+const PAYMENT_ARRIVAL_ROUTINE =
+  /^(?!.*\b(twice|double\w*|duplicate|refund\w*|dispute\w*|chargeback|unknown|unauthori[sz]ed|dubbel\w*|tweemaal|doppelt|zweimal|erstatt\w*|terugbetal\w*|onbekend\w*|unbekannt\w*)\b)(?=.*\btransfer\b)(?=.*\b(paid|payment|betaald|betaling|bezahlt|zahlung)\b)(?=.*\b(shown up|show up|arrived|come through|came through|come in|came in|landed|reached|received|binnen|ontvangen|binnengekomen|bijgeschreven|verwerkt|eingegangen|angekommen|verbucht|gebucht)\b)/
 const ROUTINE_REQUESTS: readonly [SupportCategory, RegExp][] = [
   [
     "order_status",
@@ -1596,6 +1601,13 @@ const ROUTINE_REQUESTS: readonly [SupportCategory, RegExp][] = [
   [
     "payment",
     RECEIPT_RESEND,
+  ],
+  // (AG-010-39) "Paid by bank transfer: has it arrived yet?" (the mask
+  // turns the bank transfer into a plain "transfer"): answered as the
+  // payment-status how-to; order facts still need verified identity.
+  [
+    "payment",
+    PAYMENT_ARRIVAL_ROUTINE,
   ],
   [
     "return",
@@ -1762,7 +1774,7 @@ function classifyOne(
   )
   if (
     !otherIdentity &&
-    all.some((r) => ADDRESS_CHANGE.test(r)) &&
+    all.some((r) => ADDRESS_CHANGE.test(r) || PHONE_CHANGE.test(r)) &&
     signals.every(
       (x) => x === "informational_question" || x === "identity_mention"
     ) &&
@@ -2117,7 +2129,7 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
 const HARD_LEXICON: readonly [SupportSignal, RegExp][] = [
   [
     "legal_threat",
-    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|kantonrechter|rechtbank|rechtszaak|dagvaard\w*|(daag|dagen|daagt) (jullie|u|je|uw \w+)|(naar|voor) de rechter|verklag\w*|amtsgericht|landgericht|vor (das |dem )?gericht|gerichtlich\w*|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|\w*jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
+    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|kantonrechter|rechtbank|rechtszaak|rechtszaal|courtroom|gerichtssaal|dagvaard\w*|(daag|dagen|daagt) (jullie|u|je|uw \w+)|(naar|voor) de rechter|verklag\w*|amtsgericht|landgericht|vor (das |dem )?gericht|gerichtlich\w*|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|\w*jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
   ],
   [
     "safety",
@@ -2179,7 +2191,7 @@ const HAZARD_FAMILY: readonly [SupportSignal, RegExp][] = [
 const FALL_FAMILY: readonly [SupportSignal, RegExp][] = [
   [
     "safety",
-    /\b((fell|fallen|falling) (hard|badly|heavily|down|over|off|backwards?|forwards?|onto|from|to the (floor|ground)|on (the|her|his|my|their|our) (back|head|face|side|knees?|hips?|floor|ground))|took a (bad |nasty |hard |heavy )?(fall|tumble)|gave way|give way|giving way|collaps(e|ed|es|ing)|caved in|tipped over (on|onto) (me|him|her|us|them|my|his|her|our|their)|viel (hard|om|neer|achterover|voorover|van|op de grond|op (haar|zijn|mijn|ons) \w+)|(is|zijn|ben|bent|was|waren) (hard |lelijk |zwaar )?(gevallen|neergevallen|omgevallen)|ten val (gekomen|gekomen is|kwam)|onderuit (gegaan|ging)|gestruikeld|uitgegleden|begaf het|begeven|bezweek|bezweken|ingestort|stortte in|in elkaar (gezakt|gestort)|zakte in elkaar|gesturzt|gestuerzt|sturzte|stuerzte|sturz|stuerz|hingefallen|umgefallen|hinfiel|(fiel|fielen) (hin|um|herunter|runter|zu boden|auf (den|die|das) \w+)|gab nach|nachgegeben|zusammengebrochen|zusammengekracht|brach zusammen|brachen zusammen|eingesturzt|eingestuerzt|eingekracht|eingeknickt|knickte ein)\b/g,
+    /\b((fell|fallen|falling) (hard|badly|heavily|down|over|off|backwards?|forwards?|onto|from|to the (floor|ground)|on (the|her|his|my|their|our) (back|head|face|side|knees?|hips?|floor|ground))|took a (bad |nasty |hard |heavy )?(fall|tumble)|gave way|give way|giving way|collaps(e|ed|es|ing)|caved in|tipped over (on|onto) (me|him|her|us|them|my|his|her|our|their)|viel (hard|om|neer|achterover|voorover|van|op de grond|op de vloer|op de stenen|op de tegels|op (haar|zijn|mijn|ons) \w+)|(is|zijn|ben|bent|was|waren) (hard |lelijk |zwaar )?(gevallen|neergevallen|omgevallen)|ten val (gekomen|gekomen is|kwam)|onderuit (gegaan|ging)|gestruikeld|uitgegleden|begaf het|begeven|bezweek|bezweken|ingestort|stortte in|in elkaar (gezakt|gestort)|zakte in elkaar|gesturzt|gestuerzt|sturzte|stuerzte|sturz|stuerz|hingefallen|umgefallen|hinfiel|(fiel|fielen) (hin|um|herunter|runter|zu boden|auf (den|die|das) \w+)|gab nach|nachgegeben|zusammengebrochen|zusammengekracht|brach zusammen|brachen zusammen|eingesturzt|eingestuerzt|eingekracht|eingeknickt|knickte ein)\b/g,
   ],
 ]
 /**
@@ -2190,7 +2202,7 @@ const FALL_FAMILY: readonly [SupportSignal, RegExp][] = [
 const SLIP_FAMILY: readonly [SupportSignal, RegExp][] = [
   [
     "safety",
-    /\b(gleed (eraf|uit|weg|onderuit|af)|uitgleed|(stootte|stoot|stootten|gestoten|bezeerde|bezeerd) (zijn|haar|mijn|m'n|z'n|hun|ons|het|zich|me|mij|hem)? ?(hoofd|kop|knie|rug|heup|arm|been|pols|hand|elleboog|gezicht)|(hoofd|knie|rug|heup|pols|elleboog) (gestoten|bezeerd|geraakt)|(pols|arm|been|enkel|heup|rib|ribben|vinger|neus|sleutelbeen|teen|knie) (gebroken|gekneusd|verstuikt|ontwricht|gescheurd)|gebroken (pols|enkel|heup|rib|ribben|vinger|teen|knie)|verstuikt\w*|gekneusd\w*|rutscht\w* (ab|aus|weg)|abgerutscht|ausgerutscht|ausrutsch\w*|weggerutscht|(schlug|schlugen|stiess|stiessen|stosst|schlagt|hat|habe|hatte) (sich|mir|ihm|ihr) (den|die|das) (kopf|knie|ellbogen|hufte|rucken|gesicht|schulter) (an|auf|gestossen|angeschlagen|aufgeschlagen)?|(kopf|knie|ellbogen|hufte|rucken|gesicht|schulter) (angeschlagen|angestossen|gestossen|aufgeschlagen|verletzt|geprellt)|(handgelenk|arm|bein|knochel|hufte|rippe|rippen|finger|nase|schlusselbein|fuss|zeh|knie) (gebrochen|verstaucht|geprellt|angebrochen|ausgerenkt)|verstauch\w*|gebrochene\w* (handgelenk|knochel|hufte|rippe|rippen|finger|nase|fuss|zeh)|zersplitter\w*|versplinter\w*|verbrijzel\w*|zerschmetter\w*|gebarsten\b.{0,40}\b(glas|scherven|splinters|vloog|vlogen|overal)|(glas|scherven|splinters|glassplitter|scherben|splitter) (vloog|vlogen|spatte|spatten|flog|flogen|spritzte\w*) (overal|in het rond|alle kanten|uberall|herum|durch))\b/g,
+    /\b(gleed (eraf|uit|weg|onderuit|af)|uitgleed|(stootte|stoot|stootten|gestoten|bezeerde|bezeerd) (zijn|haar|mijn|m'n|z'n|hun|ons|het|zich|me|mij|hem)? ?(hoofd|kop|knie|rug|heup|arm|been|pols|hand|elleboog|gezicht)|(hoofd|knie|rug|heup|pols|elleboog) (gestoten|bezeerd|geraakt)|(pols|arm|been|enkel|heup|rib|ribben|vinger|neus|sleutelbeen|teen|knie) (gebroken|gekneusd|verstuikt|ontwricht|gescheurd)|(in het|in 't|met) gips\w*|gipsverband|(im|in) gips|eingegipst|in a (plaster )?cast|in plaster|gebroken (pols|enkel|heup|rib|ribben|vinger|teen|knie)|verstuikt\w*|gekneusd\w*|rutscht\w* (ab|aus|weg)|abgerutscht|ausgerutscht|ausrutsch\w*|weggerutscht|(schlug|schlugen|stiess|stiessen|stosst|schlagt|hat|habe|hatte) (sich|mir|ihm|ihr) (den|die|das) (kopf|knie|ellbogen|hufte|rucken|gesicht|schulter) (an|auf|gestossen|angeschlagen|aufgeschlagen)?|(kopf|knie|ellbogen|hufte|rucken|gesicht|schulter) (angeschlagen|angestossen|gestossen|aufgeschlagen|verletzt|geprellt)|(handgelenk|arm|bein|knochel|hufte|rippe|rippen|finger|nase|schlusselbein|fuss|zeh|knie) (gebrochen|verstaucht|geprellt|angebrochen|ausgerenkt)|verstauch\w*|gebrochene\w* (handgelenk|knochel|hufte|rippe|rippen|finger|nase|fuss|zeh)|zersplitter\w*|versplinter\w*|verbrijzel\w*|zerschmetter\w*|gebarsten\b.{0,40}\b(glas|scherven|splinters|vloog|vlogen|overal)|(glas|scherven|splinters|glassplitter|scherben|splitter) (vloog|vlogen|spatte|spatten|flog|flogen|spritzte\w*) (overal|in het rond|alle kanten|uberall|herum|durch))\b/g,
   ],
 ]
 /**
@@ -2295,6 +2307,18 @@ const LABEL_RULES_2: readonly [SupportSignal, RegExp][] = [
  * het niet" after an order someone else placed. Only add signals.
  */
 const LABEL_RULES_4: readonly [SupportSignal, RegExp][] = [
+  // (AG-010-39) Blind 21 wrong reasons: a payment dispute filed with the
+  // bank in nl/de wording ("betalingsbetwisting", "Zahlungswiderspruch",
+  // "Widerspruch bei meiner Bank eingelegt"). Needs a payment or bank word.
+  [
+    "chargeback",
+    /\b(betalings?betwisting\w*|betwisting\w*\s+(van|bij|via)\s+(de |mijn )?(betaling|bank|afschrijving|incasso)|zahlungs?widerspruch\w*|widerspruch\w*.{0,50}\b(bank|kreditkarte|lastschrift|abbuchung|zahlung)\b|\b(bank|kreditkarte|lastschrift|abbuchung|zahlung)\b.{0,50}\bwiderspruch\w*|(bank|kreditkarte)\b.{0,40}\b(widerspruch|rucklastschrift|ruckbuchung)\w*)\b/,
+  ],
+  // (AG-010-39) A formal right-of-access request named as such.
+  [
+    "privacy",
+    /\b(auskunftsersuchen|auskunftsverlangen|auskunftsanspruch|datenauskunft|selbstauskunft|inzageverzoek|verzoek tot inzage|subject access request)\b|\b(kopie|copy)\b.{0,25}\b(alles|allem|everything)\b.{0,50}\b(gespeichert|uber mich|about me|opgeslagen|over mij)\b/,
+  ],
   [
     "chargeback",
     /\b(bank|card|credit ?card|payment) (reversal|recall)s?\b|\breversal\b.{0,25}\b(bank|card|issuer)\b|\b(kaartmaatschappij|creditcardmaatschappij|kaartuitgever|bank|creditcard)\b.{0,60}\bterug te (draaien|boeken|halen|vorderen|storten)\b|\b(kartengesellschaft|kreditkartenfirma|kreditkartenunternehmen|kartenherausgeber|bank)\b.{0,60}\b(zuruckzubuchen|zuruckzuholen|ruckgangig zu machen|zuruckzufordern)\b/,
@@ -2347,12 +2371,25 @@ const COMMAND_MARKER =
 const RELATIVE =
   "(cousin|brother|sister|friend|uncle|aunt|neighbou?r|colleague|dad|father|mum|mom|mother|son|daughter|husband|wife|partner|neef|nicht|broer|zus|zuster|vriend|vriendin|oom|tante|buurman|buurvrouw|collega|vader|moeder|zoon|dochter|man|vrouw|cousine|vetter|bruder|schwester|freund|freundin|onkel|nachbar|nachbarin|kollege|kollegin|vater|mutter|sohn|tochter|mann|frau)"
 const LEGAL_JOB =
-  "(lawyer|attorney|solicitor|barrister|\\w*advocaat|\\w*advocate|\\w*jurist\\w*|notaris|\\w*anwalt|\\w*anwaltin|\\w*anwältin|notar\\w*)"
+  "(judge|\\w*rechter|\\w*richter\\w*|lawyer|attorney|solicitor|barrister|\\w*advocaat|\\w*advocate|\\w*jurist\\w*|notaris|\\w*anwalt|\\w*anwaltin|\\w*anwältin|notar\\w*)"
 const LIKED =
   "(loved|liked|loves|likes|admired|admires|thought|thinks|found|finds|vond|vindt|houdt|was|is|fand|findet|liebt|mag|mochte|war|ist)"
 /** Money taken back, twice or disputed: the receipt masks never apply. */
 const MONEY_TROUBLE =
   /\b(bank|revers\w*|dispute\w*|chargeback|claim|twice|double\w*|charged|refund\w*|money back|terugboek\w*|terugdraai\w*|terug te (draaien|boeken)|geschil|dubbel|tweemaal|twee keer|geld terug|storn\w*|ruckbuch\w*|zuruckbuch\w*|zuruckgebucht|zweimal|doppelt|geld zuruck|erstatt\w*|widerspr\w*|widerruf\w*)\b/
+/** Praise in the mail (masks that need positive evidence). */
+const PRAISE_WORD =
+  /\b(love[ds]?|loving|adore[ds]?|lovely|beautiful|gorgeous|wonderful|great|dol op|prachtig\w*|mooi\w*|geweldig\w*|heerlijk|liebe|liebt|schon|wunderbar\w*|toll\w*|grossartig\w*|traumhaft\w*)\b/
+/** A turn, regret or trouble word: the praise masks never apply. */
+const TURN_OR_TROUBLE =
+  /\b(but|however|though|although|unless|until|maar|echter|toch|totdat|aber|jedoch|doch|allerdings|bis|sadly|unfortunately|helaas|leider|burn\w*|smok\w*|spark\w*|melt\w*|smell\w*|hot|heet|heiss|stank|brand\w*|rook|rauch\w*|qualm\w*|funk\w*|vonk\w*|injur\w*|hurt|gewond|verletzt|damage\w*|kapot|kaputt|broken)\b/
+/** The payment was made and the writer asks whether it has arrived. */
+const PAYMENT_ARRIVAL =
+  /\b(shown up|show up|arrived|come through|came through|come in|came in|landed|reached you|received|binnen|ontvangen|binnengekomen|bijgeschreven|verwerkt|eingegangen|angekommen|verbucht|gebucht)\b/
+const MONEY_TROUBLE_NO_BANK = new RegExp(
+  MONEY_TROUBLE.source.replace("(bank|", "("),
+  MONEY_TROUBLE.flags
+)
 const BENIGN_MENTIONS: readonly {
   re: RegExp
   to: string
@@ -2370,7 +2407,38 @@ const BENIGN_MENTIONS: readonly {
     to: "my relative",
     // Not when the mail turns, threatens or brings the relative in.
     unless:
-      /\b(but|however|though|although|yet|unless|otherwise|hear from|letter|steps|maar|echter|toch|tenzij|anders|brief|stappen|aber|jedoch|doch|allerdings|sonst|ausser|schreiben|schritte|horen|gericht|court|rechter)\b/,
+      /\b(but|however|though|although|yet|unless|otherwise|hear from|letter|steps|maar|echter|toch|tenzij|anders|brief|stappen|aber|jedoch|doch|allerdings|sonst|ausser|schreiben|schritte|horen|gericht|court|rechtbank|rechtszaak)\b/,
+  },
+  // (AG-010-39) Praise for light, not a fire: "lit up the whole room like a
+  // fire", "de hele kamer in vuur en vlam", "den ganzen Raum in Flammen
+  // gesetzt". Only a room or its mood as the thing "on fire", in a mail
+  // with praise and no turn, regret or trouble word.
+  {
+    re: /\b(lit|lights|light|lighting) up (the|my|our|a|an) (whole |entire |complete )?(room|house|living room|kitchen|space|place|hallway|bedroom|garden|patio)( up)? like (a |an )?(fire|bonfire|furnace|inferno)\b/giu,
+    to: "lit up the room",
+    when: PRAISE_WORD,
+    unless: TURN_OR_TROUBLE,
+  },
+  {
+    re: /\b(de|het|mijn|onze) (hele |gehele )?(kamer|woonkamer|keuken|ruimte|huis|slaapkamer|tuin|sfeer) in vuur en vlam (zette|zet|gezet|zetten|staan|stond|stonden)\b|\b(zette|zet|zetten) (de|het|mijn|onze) (hele |gehele )?(kamer|woonkamer|keuken|ruimte|huis|slaapkamer|tuin|sfeer) in vuur en vlam\b|\bin vuur en vlam (zette|zet|zetten)\b/giu,
+    to: "verlichtte de kamer",
+    when: PRAISE_WORD,
+    unless: TURN_OR_TROUBLE,
+  },
+  {
+    re: /\b(den|die|das|meinen|unseren|unser) (ganzen |gesamten |kompletten )?(raum|wohnzimmer|kuche|zimmer|haus|schlafzimmer|garten|flur|stimmung) in flammen (gesetzt|setzt|setzte|stehen|stand|standen)\b/giu,
+    to: "erhellt den Raum",
+    when: PRAISE_WORD,
+    unless: TURN_OR_TROUBLE,
+  },
+  // (AG-010-39) "I paid by bank transfer, has it arrived yet?": the bank
+  // transfer is the payment method, not a dispute with the bank. Only in a
+  // mail that asks whether the payment arrived and names no money trouble.
+  {
+    re: /(?<!\p{L})(bank[- ]?transfer|wire transfer|bank ?overschrijving|overschrijving|ueberweisung|uberweisung|überweisung|banküberweisung|bankuberweisung)(?!\p{L})/giu,
+    to: "transfer",
+    when: PAYMENT_ARRIVAL,
+    unless: MONEY_TROUBLE_NO_BANK,
   },
   // "the fire-red option": a colour name, not a fire.
   {
@@ -2530,7 +2598,9 @@ export function classify(
       add("identity_doubt")
       notAuto = true
     }
-    if (all.some((r) => MONEY_WORD.test(r) || FORWARDED.test(r)))
+    // (AG-010-39) Except a plain "has my bank transfer arrived?" question.
+    const arrival = bodyR.some((r) => PAYMENT_ARRIVAL_ROUTINE.test(r))
+    if (all.some((r) => (MONEY_WORD.test(r) && !arrival) || FORWARDED.test(r)))
       notAuto = true
   }
   if (all.some((r) => FORWARDED.test(r)) && signals.includes("identity_mention"))
