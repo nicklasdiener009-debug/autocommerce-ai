@@ -17,13 +17,20 @@ export const REFUND_REASON_CODES = [
 ] as const
 export type RefundReasonCode = (typeof REFUND_REASON_CODES)[number]
 
-/** Statuses whose amount is committed against the captured money. */
+/**
+ * Statuses whose amount is committed against the captured money. `failed`
+ * counts (SEC-0915-56): a failed attempt's Stripe refund may still exist, so
+ * its amount stays reserved until an admin cancels it after every attempt
+ * was looked up at the provider (`cancelRefund` flow), or retries it (the
+ * retry excludes its own row).
+ */
 export const COMMITTED_REFUND_STATUSES: readonly RefundStatus[] = [
   "requested",
   "awaiting_approval",
   "approved",
   "submitted",
   "succeeded",
+  "failed",
 ]
 
 /**
@@ -87,15 +94,33 @@ export function checkRefundAmount(amount_minor: number, capacity: number) {
     )
 }
 
+/**
+ * Outcome codes of an attempt the executor refused before any request to
+ * Stripe (StripeRefundRefused): nothing can exist at the provider for it,
+ * so it needs no lookup (IR-W2-31 L3).
+ */
+export const LOCAL_REFUSAL_CODES: readonly string[] = [
+  "stripe_not_configured",
+  "stripe_key_not_test",
+]
+
 /** Provider idempotency key of one submission attempt (new per attempt, contract 4.1). */
 export const refundProviderKey = (refund_request_id: string, attempt: number) =>
   `ac-refund:${refund_request_id}:a${attempt}`
 
-/** Governance idempotency key of one submission attempt. */
+/**
+ * Governance idempotency key of one authorize call. `seq` is a per-call
+ * counter claimed from the refund row before every authorize (SEC-0915-57,
+ * as AG-012-02 HIGH-1): a refused or crashed submission leaves `attempt`
+ * where it was, so a key of `attempt` alone would replay the stored allow
+ * after its reservation was released, skipping pauses, approval expiry and
+ * budget. Every call is evaluated afresh.
+ */
 export const refundGovernanceKey = (
   refund_request_id: string,
-  attempt: number
-) => `refund:${refund_request_id}:attempt:${attempt}`
+  attempt: number,
+  seq: number
+) => `refund:${refund_request_id}:attempt:${attempt}:g${seq}`
 
 /** Ledger idempotency key: one customer_refund_ref entry per succeeded refund. */
 export const refundLedgerKey = (store_id: string, refund_request_id: string) =>

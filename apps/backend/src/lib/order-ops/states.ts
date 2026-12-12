@@ -392,7 +392,9 @@ export type RefundStatus = (typeof REFUND_STATUSES)[number]
 /**
  * failed -> approved is admin only (new submission, new idempotency key).
  * No submitted -> submitted; `succeeded` only from the provider's refund state
- * (a caller rule, not expressible in the table).
+ * (a caller rule, not expressible in the table). failed -> succeeded
+ * (AG-009-03c, IR-W2-31 M2): a lookup found the Stripe refund of one of the
+ * attempts succeeded after the request was recorded failed.
  */
 export const REFUND_REQUEST: Machine<RefundStatus> = define<RefundStatus>({
   name: "refund_request",
@@ -403,7 +405,7 @@ export const REFUND_REQUEST: Machine<RefundStatus> = define<RefundStatus>({
     approved: ["submitted"],
     submitted: ["succeeded", "failed"],
     succeeded: [],
-    failed: ["approved", "cancelled"],
+    failed: ["approved", "cancelled", "succeeded"],
     cancelled: [],
   },
   terminal: ["succeeded", "cancelled"],
