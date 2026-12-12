@@ -5,6 +5,7 @@ import { formatLog } from "../../lib/log"
 import { pauseCheck } from "../../lib/ops/pause-guard"
 import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
 import { AC_NOTIFICATIONS_MODULE } from "."
+import { prepareCustomer } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { enqueueAndAttempt } from "./dispatch"
 import type AcNotificationsModuleService from "./service"
@@ -252,7 +253,10 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
         case OPS_PAYMENT_UNRECONCILED:
           return prepareOpsUnreconciled(query, subjectId)
         default:
-          return { kind: "skip", reason: "unknown_template" }
+          return (
+            prepareCustomer(container, isCapturedOrder, template, subjectId) ??
+            ({ kind: "skip", reason: "unknown_template" } as Prepared)
+          )
       }
     },
     send: async ({ to, template, data, idempotency_key }) => {
@@ -274,6 +278,16 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
     logger,
   }
 }
+
+export {
+  AC_PRIVACY_COMPLETED,
+  AC_REFUND_SUCCEEDED,
+  AC_RETURN_STATE_CHANGED,
+  emitCustomerEvent,
+  returnTemplateFor,
+  scopedSubject,
+  sendNewsletterConfirm,
+} from "./customer-container"
 
 /** Entry point for the paid-order subscriber. Never throws. */
 export async function sendOrderConfirmation(
@@ -310,4 +324,13 @@ export async function alertUnreconciled(
     )
   }
   return result
+}
+
+/** Entry point for the customer-mail subscribers (AG-013-12). Never throws. */
+export async function sendCustomerMail(
+  container: MedusaContainer,
+  template: string,
+  subjectId: string
+) {
+  return enqueueAndAttempt(dispatchDeps(container), template, subjectId)
 }

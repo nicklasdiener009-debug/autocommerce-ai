@@ -1,3 +1,7 @@
+import {
+  AC_PRIVACY_COMPLETED,
+  emitCustomerEvent,
+} from "../../../../../../modules/notifications/customer-container"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { notFound, parse } from "../../../lifecycle/shared"
 import {
@@ -32,22 +36,25 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (!corrected_email_hash) return
   }
   try {
-    res.json({
-      request: await privacy(req).completeRequest(
-        store,
-        id,
-        {
-          resolution: body.resolution,
-          ...(body.corrected_email
-            ? {
-                corrected_email: body.corrected_email,
-                corrected_email_hash,
-              }
-            : {}),
-        },
-        { type: "admin", id: user }
-      ),
+    const request = await privacy(req).completeRequest(
+      store,
+      id,
+      {
+        resolution: body.resolution,
+        ...(body.corrected_email
+          ? {
+              corrected_email: body.corrected_email,
+              corrected_email_hash,
+            }
+          : {}),
+      },
+      { type: "admin", id: user }
+    )
+    await emitCustomerEvent(req.scope, AC_PRIVACY_COMPLETED, {
+      store_id: store,
+      request_id: id,
     })
+    res.json({ request })
   } catch (e) {
     sendError(res, e)
   }

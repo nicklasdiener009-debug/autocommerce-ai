@@ -1,0 +1,467 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { formatLog } from "../../lib/log"
+import { pauseCheck } from "../../lib/ops/pause-guard"
+import { POST_PURCHASE_MODULE } from "../post-purchase"
+import { PRIVACY_REQUEST_MODULE } from "../privacy-request"
+import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
+import type { DispatchDeps, Prepared } from "./dispatch"
+import { enqueueAndAttempt } from "./dispatch"
+import { emailLocale, type EmailLocale } from "./templates"
+import {
+  NEWSLETTER_CONFIRM,
+  ORDER_CANCELLED,
+  ORDER_SHIPPED,
+  PRIVACY_COMPLETED,
+  REFUND_ISSUED,
+  RETURN_APPROVED,
+  RETURN_RECEIVED,
+  RETURN_REJECTED,
+  type CustomerEmailData,
+} from "./templates/customer"
+
+/**
+ * AG-013-12: send paths for the customer e-mails of AG-013-11. Every message
+ * is a dispatch row keyed (template, subject id), so a replayed event sends
+ * once; recipient and content are read from stored records at send time (the
+ * event carries identifiers only) and every message is checked against the
+ * governance pause by dispatch.ts (action customer_message.send).
+ */
+
+type Query = {
+  graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
+type Resolver = { resolve: (key: string) => unknown }
+
+/** Governance action of every message to a customer (catalogue 6.6). */
+const ACTION = "customer_message.send"
+
+const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
+const ID = /^[A-Za-z0-9_-]{1,128}$/
+const SUBJECT_KEY = /^msub_[0-9a-f]{64}$/
+
+/** Event names this module listens to (emitted by the post-purchase, privacy and marketing flows). */
+export const AC_REFUND_SUCCEEDED = "ac.refund.succeeded"
+export const AC_RETURN_STATE_CHANGED = "ac.return.state_changed"
+export const AC_PRIVACY_COMPLETED = "ac.privacy.completed"
+
+const RETURN_TEMPLATE: Record<string, string> = {
+  authorised: RETURN_APPROVED,
+  rejected: RETURN_REJECTED,
+  received: RETURN_RECEIVED,
+}
+
+/** `store:entity` subject ids for records that are read per store. */
+export function scopedSubject(storeId: string, id: string): string {
+  return `${storeId}:${id}`
+}
+function splitSubject(s: string): [string, string] | null {
+  const i = s.indexOf(":")
+  if (i < 1) return null
+  const a = s.slice(0, i)
+  const b = s.slice(i + 1)
+  return ID.test(a) && ID.test(b) ? [a, b] : null
+}
+
+function num(v: unknown): number {
+  const n =
+    typeof v === "object" && v !== null && "numeric" in v
+      ? (v as any).numeric
+      : Number(v)
+  return Number.isFinite(n) ? n : 0
+}
+
+function minorDigits(currency: string): number {
+  try {
+    return (
+      new Intl.NumberFormat("en", {
+        style: "currency",
+        currency: currency.toUpperCase(),
+      }).resolvedOptions().maximumFractionDigits ?? 2
+    )
+  } catch {
+    return 2
+  }
+}
+
+/** https only; anything else is dropped so a mail never carries it. */
+export function httpsBase(v: unknown): string | null {
+  if (typeof v !== "string") return null
+  try {
+    const u = new URL(v)
+    if (u.protocol !== "https:" || u.username || u.password) return null
+    return u.origin
+  } catch {
+    return null
+  }
+}
+
+type StoreView = {
+  id: string
+  storefront_url?: string | null
+}
+
+async function storeOf(
+  c: Resolver,
+  salesChannelId: string | null
+): Promise<StoreView | null> {
+  if (!salesChannelId) return null
+  try {
+    const svc = c.resolve(STORE_LAUNCH_MODULE) as {
+      findStoreByChannel(id: string): Promise<StoreView | null>
+    }
+    return await svc.findStoreByChannel(salesChannelId)
+  } catch {
+    return null
+  }
+}
+
+/** The store profile has no display name yet: the template falls back to its placeholder. */
+const storeName = (): string | null => null
+
+const pause = (sales_channel_id: string | null) => ({
+  action: ACTION,
+  sales_channel_id,
+})
+
+const ORDER_FIELDS = [
+  "id",
+  "display_id",
+  "email",
+  "locale",
+  "currency_code",
+  "sales_channel_id",
+  "shipping_address.country_code",
+  "payment_collections.status",
+  "payment_collections.payments.captured_at",
+  "payment_collections.payments.provider_id",
+]
+
+async function loadOrder(
+  query: Query,
+  orderId: string,
+  extra: string[] = []
+): Promise<any | null> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [...ORDER_FIELDS, ...extra],
+    filters: { id: orderId },
+  })
+  return data[0] ?? null
+}
+
+function base(order: any): CustomerEmailData {
+  return {
+    locale: emailLocale(order.locale, order.shipping_address?.country_code),
+    store_name: storeName(),
+    display_id: order.display_id,
+    currency_code: String(order.currency_code ?? "eur"),
+  }
+}
+
+function ready(
+  to: unknown,
+  data: CustomerEmailData,
+  p: ReturnType<typeof pause>
+): Prepared {
+  if (typeof to !== "string" || !EMAIL.test(to)) {
+    return { kind: "skip", reason: "invalid_recipient" }
+  }
+  return {
+    kind: "ready",
+    to,
+    data: data as unknown as Record<string, unknown>,
+    pause: p,
+  }
+}
+
+/** Shipment created: subject id = Medusa fulfillment id. */
+export async function prepareOrderShipped(
+  query: Query,
+  isCaptured: (o: any) => boolean,
+  fulfillmentId: string
+): Promise<Prepared> {
+  const { data: links } = await query.graph({
+    entity: "order_fulfillment",
+    fields: ["order_id"],
+    filters: { fulfillment_id: fulfillmentId },
+  })
+  const orderId = links[0]?.order_id
+  if (!orderId) return { kind: "not_ready", reason: "order_link_missing" }
+  const order = await loadOrder(query, orderId, [
+    "fulfillments.id",
+    "fulfillments.shipped_at",
+    "fulfillments.labels.tracking_number",
+    "fulfillments.labels.tracking_url",
+  ])
+  if (!order) return { kind: "skip", reason: "order_not_found" }
+  if (!isCaptured(order)) return { kind: "skip", reason: "not_paid" }
+  const f = (order.fulfillments ?? []).find((x: any) => x?.id === fulfillmentId)
+  if (!f) return { kind: "not_ready", reason: "fulfillment_missing" }
+  const label = (f.labels ?? [])[0]
+  const data = {
+    ...base(order),
+    carrier: null,
+    tracking_url: httpsBase(label?.tracking_url)
+      ? String(label.tracking_url)
+      : null,
+  }
+  return ready(order.email, data, pause(order.sales_channel_id ?? null))
+}
+
+/** Order cancelled: subject id = order id. */
+export async function prepareOrderCancelled(
+  query: Query,
+  isCaptured: (o: any) => boolean,
+  orderId: string
+): Promise<Prepared> {
+  const order = await loadOrder(query, orderId)
+  if (!order) return { kind: "skip", reason: "order_not_found" }
+  // An order that was never paid through the verified path never got a
+  // confirmation, so it gets no cancellation either.
+  if (!isCaptured(order)) return { kind: "skip", reason: "not_paid" }
+  return ready(order.email, base(order), pause(order.sales_channel_id ?? null))
+}
+
+/** Refund succeeded: subject id = `store:refund_request_id`. */
+export async function prepareRefundIssued(
+  query: Query,
+  c: Resolver,
+  subject: string
+): Promise<Prepared> {
+  const ids = splitSubject(subject)
+  if (!ids) return { kind: "skip", reason: "bad_subject" }
+  let refund: any
+  try {
+    const svc = c.resolve(POST_PURCHASE_MODULE) as any
+    refund = await svc.getRefund(ids[1], ids[0])
+  } catch {
+    return { kind: "skip", reason: "refund_not_found" }
+  }
+  if (refund.status !== "succeeded") {
+    return { kind: "not_ready", reason: "refund_not_final" }
+  }
+  const order = await loadOrder(query, refund.order_id)
+  if (!order) return { kind: "skip", reason: "order_not_found" }
+  const currency = String(refund.currency ?? order.currency_code ?? "eur")
+  const data = {
+    ...base(order),
+    currency_code: currency,
+    amount: num(refund.amount_minor) / 10 ** minorDigits(currency),
+  }
+  return ready(order.email, data, pause(order.sales_channel_id ?? null))
+}
+
+/**
+ * Return approved, rejected or received: subject id = `store:return_id`; the
+ * template says which. The message is sent only while the return still is in
+ * the state the template announces (or past it for approved).
+ */
+export async function prepareReturnNotice(
+  query: Query,
+  c: Resolver,
+  template: string,
+  subject: string
+): Promise<Prepared> {
+  const ids = splitSubject(subject)
+  if (!ids) return { kind: "skip", reason: "bad_subject" }
+  let ret: any
+  try {
+    const svc = c.resolve(POST_PURCHASE_MODULE) as any
+    ret = await svc.getReturn(ids[1], ids[0])
+  } catch {
+    return { kind: "skip", reason: "return_not_found" }
+  }
+  const allowed: Record<string, string[]> = {
+    [RETURN_APPROVED]: ["authorised", "in_transit", "received", "closed"],
+    [RETURN_REJECTED]: ["rejected"],
+    [RETURN_RECEIVED]: ["received", "closed"],
+  }
+  if (!(allowed[template] ?? []).includes(ret.status)) {
+    return { kind: "skip", reason: "state_changed" }
+  }
+  const order = await loadOrder(query, ret.order_id)
+  if (!order) return { kind: "skip", reason: "order_not_found" }
+  return ready(order.email, base(order), pause(order.sales_channel_id ?? null))
+}
+
+/** Privacy request completed: subject id = `store:request_id`. */
+export async function preparePrivacyCompleted(
+  c: Resolver,
+  subject: string
+): Promise<Prepared> {
+  const ids = splitSubject(subject)
+  if (!ids) return { kind: "skip", reason: "bad_subject" }
+  let req: any
+  try {
+    const svc = c.resolve(PRIVACY_REQUEST_MODULE) as any
+    req = await svc.getRequest(ids[0], ids[1])
+  } catch {
+    return { kind: "skip", reason: "request_not_found" }
+  }
+  if (req.status !== "completed") {
+    return { kind: "not_ready", reason: "not_completed" }
+  }
+  // After erasure the address is gone: nothing to send to.
+  const to = req.contact?.email
+  if (!to) return { kind: "skip", reason: "no_recipient" }
+  const locale: EmailLocale = req.language === "de" ? "de-DE" : "nl-NL"
+  const data: CustomerEmailData = {
+    locale,
+    store_name: storeName(),
+    reference: String(req.id),
+  }
+  return ready(to, data, pause(req.store_id))
+}
+
+/** Dispatcher `prepare` for the customer templates; null when not one of ours. */
+export function prepareCustomer(
+  container: MedusaContainer,
+  isCaptured: (o: any) => boolean,
+  template: string,
+  subjectId: string
+): Promise<Prepared> | null {
+  const query = container.resolve(
+    ContainerRegistrationKeys.QUERY
+  ) as unknown as Query
+  switch (template) {
+    case ORDER_SHIPPED:
+      return prepareOrderShipped(query, isCaptured, subjectId)
+    case ORDER_CANCELLED:
+      return prepareOrderCancelled(query, isCaptured, subjectId)
+    case REFUND_ISSUED:
+      return prepareRefundIssued(query, container, subjectId)
+    case RETURN_APPROVED:
+    case RETURN_REJECTED:
+    case RETURN_RECEIVED:
+      return prepareReturnNotice(query, container, template, subjectId)
+    case PRIVACY_COMPLETED:
+      return preparePrivacyCompleted(container, subjectId)
+    default:
+      return null
+  }
+}
+
+/** Template for a return status, or null when that state sends nothing. */
+export function returnTemplateFor(status: unknown): string | null {
+  return typeof status === "string" ? (RETURN_TEMPLATE[status] ?? null) : null
+}
+
+/** Entry point for a subscriber. Never throws. */
+export async function sendCustomerEmail(
+  deps: DispatchDeps,
+  template: string,
+  subjectId: string
+) {
+  return enqueueAndAttempt(deps, template, subjectId)
+}
+
+/**
+ * Fire-and-forget event emit for the AG flows (refund, return, privacy). The
+ * event holds identifiers only. A missing bus or a failed emit is logged and
+ * never reaches the caller: the flow's own state is already written.
+ */
+export async function emitCustomerEvent(
+  c: Resolver,
+  name: string,
+  data: Record<string, string>
+): Promise<void> {
+  try {
+    const bus = c.resolve(Modules.EVENT_BUS) as {
+      emit(m: { name: string; data: unknown }): Promise<unknown>
+    }
+    await bus.emit({ name, data })
+  } catch {
+    try {
+      const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as {
+        warn(m: string): void
+      }
+      logger.warn(formatLog("notifications", "event.emit_failed", { name }))
+    } catch {
+      // no logger either
+    }
+  }
+}
+
+export type NewsletterConfirmInput = {
+  store_id: string
+  subject_key: string
+  token: string
+  address: string
+  locale?: EmailLocale
+}
+
+/**
+ * Newsletter double opt-in (AG-013-04 confirm page). The address and token
+ * exist only in this call: neither is stored by the marketing module, so the
+ * message cannot go through a retried dispatch row. One send per written
+ * signup request (the caller sends only when the request was written), the
+ * link is https only, and a pause drops the send (the person can sign up
+ * again). Never throws.
+ */
+export async function sendNewsletterConfirm(
+  container: MedusaContainer,
+  input: NewsletterConfirmInput,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<"sent" | "paused" | "skipped" | "failed"> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
+    warn(m: string): void
+  }
+  const fail = (event: string) => {
+    logger.warn(
+      formatLog("notifications", event, { subject_key: input.subject_key })
+    )
+  }
+  if (
+    !ID.test(input.store_id) ||
+    !SUBJECT_KEY.test(input.subject_key) ||
+    input.token.length < 16 ||
+    input.token.length > 200 ||
+    !EMAIL.test(input.address)
+  ) {
+    return "skipped"
+  }
+  const store = await storeOf(container, input.store_id)
+  const origin =
+    httpsBase(store?.storefront_url) ?? httpsBase(env.STOREFRONT_URL)
+  if (!origin) {
+    fail("newsletter.no_https_storefront")
+    return "skipped"
+  }
+  const locale = input.locale ?? "nl-NL"
+  const url = new URL(`/${locale.slice(0, 2)}/newsletter/confirm`, origin)
+  url.searchParams.set("store", input.store_id)
+  url.searchParams.set("subject", input.subject_key)
+  url.searchParams.set("token", input.token)
+  try {
+    const paused = await pauseCheck(container)({
+      action: ACTION,
+      store_id: store?.id ?? null,
+    })
+    if (paused) {
+      fail("newsletter.paused")
+      return "paused"
+    }
+    const data: CustomerEmailData = {
+      locale,
+      store_name: storeName(),
+      confirm_url: url.toString(),
+    }
+    const notifications = container.resolve(Modules.NOTIFICATION) as any
+    const created = await notifications.createNotifications({
+      to: input.address,
+      channel: "email",
+      template: NEWSLETTER_CONFIRM,
+      data,
+      idempotency_key: `${NEWSLETTER_CONFIRM}:${input.subject_key}:${input.token.slice(0, 12)}`,
+    })
+    if (created?.status !== "success") {
+      fail("newsletter.not_confirmed")
+      return "failed"
+    }
+    return "sent"
+  } catch {
+    fail("newsletter.send_failed")
+    return "failed"
+  }
+}
