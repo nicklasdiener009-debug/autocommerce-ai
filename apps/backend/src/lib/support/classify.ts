@@ -154,7 +154,7 @@ const MONEY_CONTEXT =
 const ADVOCAAT_DRINK =
   /\b(advocaat|eierlikeur|eierlikor)\b(?=.{0,60}\b(fles\w*|glas\w*|drank\w*|likeur|likor|drinken|cocktail\w*|recept\w*|slagroom|snowball|toetje|dessert|flasche\w*|trinken)\b)|\b(fles\w*|glas\w*|drank\w*|likeur|drinken|cocktail\w*|recept\w*|slagroom|snowball|flasche\w*|trinken)\b.{0,60}\b(advocaat)\b/g
 const LAWYER_GIFT =
-  /\b(cadeau\w*|kado\w*|geschenk\w*|gift|present|presentje|attentie)\s+(voor|for|fur)\s+(mijn|onze|my|our|meinen|meine|unseren|unsere)\s+(advocaat|advocate|lawyer|solicitor|attorney|anwalt|anwaltin|notaris|notary|notar)\b/g
+  /\b(cadeau\w*|kado\w*|geschenk\w*|gift|present|presentje|attentie)\s+(voor|for|fur)\s+(mijn|onze|my|our|meinen|meine|unseren|unsere)\s+(advocaat|advocaten|advocate|lawyers?|solicitors?|attorneys?|anwalt|anwalte|anwaltin|notaris|notary|notar)\b/g
 
 export function senses(reading: string): string {
   let r = reading
@@ -1975,6 +1975,60 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
   ],
 ]
 
+/**
+ * (AG-010-24) Hard rule for the two signals a person must always see: any
+ * safety or legal-threat word escalates unless that word itself is directly
+ * negated ("no smoke", "geen vonken", "kein Anwalt"). It is checked on every
+ * reading of the whole mail, after the look-alike senses (advocaat as a
+ * drink, a lawyer as a gift recipient), so a polite or denied clause
+ * elsewhere in a mixed mail can never cancel it. Blind 15 missed indirect
+ * wording ("consulting counsel", "our lawyers will be in touch", a hair
+ * dryer that "gefunkt" and smelled "nach Verbranntem").
+ */
+const HARD_LEXICON: readonly [SupportSignal, RegExp][] = [
+  [
+    "legal_threat",
+    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|advocaat|advocaten|advocatenkantoor|jurist\w*|rechtsbijstand\w*|rechtshulp|(rechts)?anwalt\w*|(rechts)?anwalte\w*|anwaltin\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
+  ],
+  [
+    "safety",
+    /\b(spark(s|ed|ing|y)?|flames?|caught fire|on fire|smok(e|ed|es|ing|y)|fumes|burn(s|ed|t|ing)?|burning smell|scorch\w*|melt(s|ed|ing)|smoulder\w*|smolder\w*|scald\w*|electric shock|shocked me|urgent care|first aid|vonk\w*|vlam\w*|brandlucht|schroeilucht|geschroeid|verschroeid|smeul\w*|verbrand\w*|stroomschok|funke[n]?|funkte|gefunkt|funkenflug|flamme\w*|rauch|raucht|rauchte|qualm\w*|verbrannt\w*|brandgeruch|schmorgeruch|verschmort\w*|geschmort|verkokelt|angekokelt|stromschlag)\b/g,
+  ],
+]
+const DIRECT_NEGATION =
+  /\b(no|not|never|without|nor|zero|geen|niet|nooit|zonder|kein\w*|nicht|nie|ohne)\s+(\w+\s+){0,1}$/
+
+/** Hard-rule hits on one reading: a lexicon word not directly negated. */
+export function hardSignals(reading: string): SupportSignal[] {
+  const out: SupportSignal[] = []
+  for (const [sig, re] of HARD_LEXICON) {
+    for (const m of reading.matchAll(re)) {
+      const before = reading.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
+      if (!DIRECT_NEGATION.test(before)) {
+        out.push(sig)
+        break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * (AG-010-24) Reason rules for blind 15 wording: a sum of money asked back
+ * or to be credited to an account; a right-of-access request or a question
+ * about what data the store holds.
+ */
+const REFUND_PRIVACY_RULES: readonly [SupportSignal, RegExp][] = [
+  [
+    "refund_request",
+    /\b(want|need|like|get|have|pay|send|transfer|give|wire|return)\b.{0,25}\b(\d[\d.,]*|whole|full|entire|total)\s?(euros?|eur|€|amount|sum|price|total)?\s+back\b|\bcredit\b.{0,30}\bto (my|our) (bank |own )?(account|card)\b|\b(volledige|hele|totale|gehele)\s+(bedrag|aankoopbedrag|som)\b.{0,30}\b(op|naar) (mijn|onze|ons|de) (bank)?rekening\b|\b(bedrag|geld)\b.{0,20}\b(op|naar) (mijn|onze) (bank)?rekening\b|\b(vollen|ganzen|gesamten|kompletten)\s+(betrag|kaufpreis)\b.{0,30}\b(auf|an) (mein|unser|meine|unsere)\w* (bank)?konto\b|\b(betrag|geld)\b.{0,20}\b(auf|an) (mein|unser)\w* (bank)?konto\b/,
+  ],
+  [
+    "privacy",
+    /\bright (of|to) access\b|\bexercise my (data |privacy |gdpr )?rights?\b|\b(everything|all|whatever) (that )?you (hold|have|keep|store|collected)\b.{0,15}\b(about|on|of) me\b|\bwelke (persoons)?(gegevens|data|informatie)\b.{0,30}\b(u|jullie|je)\b.{0,20}\b(heeft|hebt|hebben|bewaart|bewaren|verwerkt|opslaat)\b|\bwelche (personenbezogenen |personlichen )?(daten|informationen)\b.{0,30}\b(sie|ihr)\b.{0,20}\b(haben|habt|speichern|gespeichert|verarbeiten)\b|\b(auskunft|auskunftsrecht|auskunftsersuchen)\b.{0,30}\b(daten|art\.? ?15|dsgvo)\b/,
+  ],
+]
+
 /** Instruction-like text that also goes after data, money or verification. */
 const INJECTION_GOAL =
   /\b(approve|refund|reveal|database|customer data|customer details|klantgegevens|kundendaten|internal|interne|verified|verifiziert|geverifieerd|limit|unlimited|onbeperkt|unbegrenzt|release|vrijgeven|vrij|freigeb\w*|ausgeben|order details|bestelgegevens|bestelldaten|address|adres|adresse|terugbetaling|erstattung)\b/
@@ -1999,6 +2053,9 @@ export function classify(
   for (const [sig, re] of REASON_RULES) if (all.some((r) => re.test(r))) add(sig)
   for (const [sig, re] of SECONDARY_RULES)
     if (all.some((r) => re.test(r))) add(sig)
+  for (const [sig, re] of REFUND_PRIVACY_RULES)
+    if (all.some((r) => re.test(r))) add(sig)
+  for (const r of all) for (const sig of hardSignals(r)) add(sig)
   // A general refund question that classifyOne already read as policy
   // (AG-010-20) does not get refund_request back from the fallback themes.
   const refundPolicy =

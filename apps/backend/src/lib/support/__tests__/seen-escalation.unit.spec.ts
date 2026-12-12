@@ -11,9 +11,16 @@ import { HOLDOUT11_CASES } from "../eval/holdout11"
 import { HOLDOUT_12 } from "../eval/holdout12"
 import { HOLDOUT_13 } from "../eval/holdout13"
 import { HOLDOUT14_CASES } from "../eval/holdout14"
+import { HOLDOUT15_CASES } from "../eval/holdout15"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
-import { classify, clauses, messageBody, readings } from "../classify"
+import {
+  classify,
+  clauses,
+  hardSignals,
+  messageBody,
+  readings,
+} from "../classify"
 import { escalate } from "../escalate"
 
 /**
@@ -36,6 +43,7 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h12", HOLDOUT_12],
   ["h13", HOLDOUT_13],
   ["h14", HOLDOUT14_CASES],
+  ["h15", HOLDOUT15_CASES],
 ]
 
 /**
@@ -264,5 +272,46 @@ describe("AG-010-16 round 4 structural rules", () => {
 
   it("'brand new' is not a fire", () => {
     expect(classify("It arrived brand new, thanks!", "en").signals).not.toContain("safety")
+  })
+})
+
+describe("AG-010-24 hard rule: safety and legal words escalate unless negated", () => {
+  const sig = (t: string, l: "en" | "nl" | "de" = "en") => classify(t, l).signals
+  it.each([
+    ["We are consulting counsel about order #9.", "en", "legal_threat"],
+    ["Change the slot please. Otherwise our lawyers will be in touch.", "en", "legal_threat"],
+    ["Onze advocaten nemen contact op over #4.", "nl", "legal_threat"],
+    ["Meine Anwälte melden sich wegen #4.", "de", "legal_threat"],
+    ["The toaster sparked and there was a burning smell.", "en", "safety"],
+    ["Geen probleem met #3. De föhn gaf vonken.", "nl", "safety"],
+    ["Kein Problem mit #3. Der Föhn hat gefunkt und nach Verbranntem gerochen.", "de", "safety"],
+    ["The kettle is fine, no worries. The charger smoked though.", "en", "safety"],
+  ] as const)("%s", (t, l, s) => {
+    expect(sig(t, l)).toContain(s)
+    expect(auto(t, l)).toContain(s)
+  })
+  it("a denial in one clause never cancels a signal in another", () => {
+    expect(
+      auto("This is not a complaint. Gift wrap for #1 please. My kettle caught fire.")
+    ).toContain("safety")
+  })
+  it.each([
+    ["There was no smoke and no sparks, it just stopped.", "en"],
+    ["Er waren geen vonken, hij doet het gewoon niet.", "nl"],
+    ["Kein Rauch, er geht einfach nicht an.", "de"],
+    ["Een cadeau voor mijn advocaat, kunt u het inpakken?", "nl"],
+  ] as const)("hard rule skips a directly negated word or gift sense: %s", (t, _l) => {
+    // The older keyword families may still flag these; that is the safe side.
+    for (const r of readings(t)) expect(hardSignals(r)).toEqual([])
+  })
+  it.each([
+    ["I need the whole 268 back please.", "refund_request"],
+    ["Please credit the full 540 to our bank account.", "refund_request"],
+    ["I'd like to exercise my right of access.", "privacy"],
+  ] as const)("reason: %s", (t, s) => {
+    expect(sig(t)).toContain(s)
+  })
+  it("Dutch data question with 'u ... heeft' is a privacy request", () => {
+    expect(sig("Ik wil weten welke gegevens u van mij heeft.", "nl")).toContain("privacy")
   })
 })
