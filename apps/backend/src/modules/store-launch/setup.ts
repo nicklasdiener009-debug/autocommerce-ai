@@ -9,17 +9,25 @@ import {
   linkSalesChannelsToStockLocationWorkflow,
 } from "@medusajs/medusa/core-flows"
 import type { StoreProfile } from "../../lib/launch/types"
-import { StoreLaunchError, invalidRequest, storeMisconfigured } from "./errors"
+import {
+  StoreLaunchError,
+  invalidRequest,
+  priceChanged,
+  storeMisconfigured,
+} from "./errors"
 import {
   CHANNEL_RULE,
   apiKeyTitle,
   evaluateStoreSetup,
+  minorToMajorString,
   planPriceWrite,
   priceListTitle,
   ruleValues,
   validateCreateInput,
+  toMinorString,
   validatePrices,
   type ExistingListPrice,
+  type NormalisedPrice,
   type SetupProblem,
   type StoreSetupSnapshot,
 } from "./rules"
@@ -248,62 +256,7 @@ export class StoreSetup {
     const rows = validatePrices(prices)
     return this.locked(`store-launch:prices:${store_id}`, async () => {
       const store = await this.checkStore(store_id)
-      const query = this.container.resolve(ContainerRegistrationKeys.QUERY)
-      const pricing = this.container.resolve(Modules.PRICING)
-      const regions = this.container.resolve(Modules.REGION)
-
-      const variantIds = [...new Set(rows.map((r) => r.variant_id))]
-      const { data: variants } = await query.graph({
-        entity: "variant",
-        fields: ["id", "price_set.id"],
-        filters: { id: variantIds },
-      })
-      const priceSets = new Map<string, string>()
-      for (const v of variants as any[])
-        if (v?.price_set?.id) priceSets.set(v.id, v.price_set.id)
-      const missing = variantIds.filter(
-        (id) => !(variants as any[]).some((v) => v.id === id)
-      )
-      if (missing.length)
-        throw new StoreLaunchError(
-          "variant_not_found",
-          404,
-          `unknown variant: ${missing[0]}`
-        )
-
-      const regionIds = [
-        ...new Set(rows.map((r) => r.region_id).filter(Boolean)),
-      ] as string[]
-      if (regionIds.length) {
-        const found = await regions.listRegions({ id: regionIds })
-        const unknown = regionIds.find((id) => !found.some((r) => r.id === id))
-        if (unknown)
-          throw new StoreLaunchError(
-            "region_not_found",
-            404,
-            `unknown region: ${unknown}`
-          )
-        if (found.some((r) => r.currency_code?.toLowerCase() !== "eur"))
-          throw invalidRequest("every region of a store price must use eur")
-      }
-
-      const current = await pricing.listPrices(
-        { price_list_id: [store.price_list_id] } as any,
-        { relations: ["price_rules"], take: null } as any
-      )
-      const existing: ExistingListPrice[] = (current as any[]).map((p) => ({
-        id: p.id,
-        price_set_id: p.price_set_id ?? p.price_set?.id,
-        currency_code: String(p.currency_code),
-        min_quantity: p.min_quantity == null ? null : Number(p.min_quantity),
-        max_quantity: p.max_quantity == null ? null : Number(p.max_quantity),
-        rules: Object.fromEntries(
-          (p.price_rules ?? []).map((r: any) => [r.attribute, String(r.value)])
-        ),
-      }))
-      const plan = planPriceWrite(rows, existing, priceSets)
-      if (plan.foreign_row_ids.length)
-        throw storeMisconfigured(["price_row_not_allowed"])
+      const { plan, existing } = await this.planPrices(store, rows)
 
       await batchPriceListPricesWorkflow(this.container).run({
         input: {
@@ -325,6 +278,126 @@ export class StoreSetup {
         updated: plan.update.length,
       }
     })
+  }
+
+  /**
+   * Compare-and-set of one existing store price (commerce-operations.md 7.3,
+   * AG-012-02d). The store's row for the variant (and region rule) is
+   * updated only if its amount still equals `expected_amount` (minor units),
+   * in one conditional UPDATE, so the check and the write are atomic against
+   * every writer, including ones that do not take the store lock (Medusa's
+   * own price-list routes). A missing row or another amount answers 409
+   * `price_changed_since_proposal` and nothing is written.
+   */
+  async setStorePriceIfUnchanged(
+    store_id: string,
+    price: unknown,
+    expected_amount: unknown
+  ): Promise<StorePricesResult> {
+    const rows = validatePrices([price])
+    const expected = toMinorString(expected_amount)
+    if (expected === null || expected === "0")
+      throw invalidRequest(
+        "expected_amount must be a positive integer in minor units"
+      )
+    return this.locked(`store-launch:prices:${store_id}`, async () => {
+      const store = await this.checkStore(store_id)
+      const { plan } = await this.planPrices(store, rows)
+      const row = plan.update[0]
+      if (!row) throw priceChanged()
+      const major = minorToMajorString(rows[0].amount_minor)
+      // Medusa stores raw_amount without trailing zeros ("25", not "25.00").
+      const rawValue = major.includes(".")
+        ? major.replace(/0+$/, "").replace(/\.$/, "")
+        : major
+      const db = this.container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      // NOTE (IR-W2-26): this raw UPDATE bypasses Medusa module events and
+      // workflow hooks. If the caching or index module is ever enabled, it
+      // must be invalidated or re-indexed here.
+      const result = await db.raw(
+        `update price
+            set amount = ?::numeric,
+                raw_amount = ?::jsonb,
+                updated_at = now()
+          where id = ?
+            and price_list_id = ?
+            and deleted_at is null
+            and amount = ?::numeric
+        returning id`,
+        [
+          major,
+          JSON.stringify({ value: rawValue, precision: 20 }),
+          row.id,
+          store.price_list_id,
+          minorToMajorString(expected),
+        ]
+      )
+      if ((result?.rows ?? []).length !== 1) throw priceChanged()
+      return { store, created: 0, updated: 1 }
+    })
+  }
+
+  /** Medusa lookups and the write plan of `rows` in the store's own list. */
+  private async planPrices(store: StoreProfile, rows: NormalisedPrice[]) {
+    const query = this.container.resolve(ContainerRegistrationKeys.QUERY)
+    const pricing = this.container.resolve(Modules.PRICING)
+    const regions = this.container.resolve(Modules.REGION)
+
+    const variantIds = [...new Set(rows.map((r) => r.variant_id))]
+    const { data: variants } = await query.graph({
+      entity: "variant",
+      fields: ["id", "price_set.id"],
+      filters: { id: variantIds },
+    })
+    const priceSets = new Map<string, string>()
+    for (const v of variants as any[])
+      if (v?.price_set?.id) priceSets.set(v.id, v.price_set.id)
+    const missing = variantIds.filter(
+      (id) => !(variants as any[]).some((v) => v.id === id)
+    )
+    if (missing.length)
+      throw new StoreLaunchError(
+        "variant_not_found",
+        404,
+        `unknown variant: ${missing[0]}`
+      )
+
+    const regionIds = [
+      ...new Set(rows.map((r) => r.region_id).filter(Boolean)),
+    ] as string[]
+    if (regionIds.length) {
+      const found = await regions.listRegions({ id: regionIds })
+      const unknown = regionIds.find((id) => !found.some((r) => r.id === id))
+      if (unknown)
+        throw new StoreLaunchError(
+          "region_not_found",
+          404,
+          `unknown region: ${unknown}`
+        )
+      if (found.some((r) => r.currency_code?.toLowerCase() !== "eur"))
+        throw invalidRequest("every region of a store price must use eur")
+    }
+
+    const current = await pricing.listPrices(
+      { price_list_id: [store.price_list_id] } as any,
+      { relations: ["price_rules"], take: null } as any
+    )
+    const existing: ExistingListPrice[] = (current as any[]).map((p) => ({
+      id: p.id,
+      price_set_id: p.price_set_id ?? p.price_set?.id,
+      currency_code: String(p.currency_code),
+      min_quantity: p.min_quantity == null ? null : Number(p.min_quantity),
+      max_quantity: p.max_quantity == null ? null : Number(p.max_quantity),
+      rules: Object.fromEntries(
+        (p.price_rules ?? []).map((r: any) => [r.attribute, String(r.value)])
+      ),
+    }))
+    const plan = planPriceWrite(rows, existing, priceSets)
+    if (plan.foreign_row_ids.length)
+      throw storeMisconfigured(["price_row_not_allowed"])
+    return { plan, existing }
   }
 
   setPublicationEnabled(
