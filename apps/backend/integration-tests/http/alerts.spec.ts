@@ -4,6 +4,8 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { GOVERNANCE_MODULE } from "../../src/modules/governance"
 import acAlerts from "../../src/jobs/ac-alerts"
+import { recordJobFailure } from "../../src/lib/alerts/medusa"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
   memoryOutbox,
   resetOutbox,
@@ -98,6 +100,52 @@ medusaIntegrationTestRunner({
         )
       await acAlerts(container)
       expect(await banner()).toEqual([])
+    })
+    it("job failures alert once, state is in the database, recovery clears it (AG-015-23)", async () => {
+      const knex = container.resolve<any>(ContainerRegistrationKeys.PG_CONNECTION)
+      resetOutbox()
+      for (let i = 0; i < 3; i++) await recordJobFailure(container, "ac-test-job")
+      await acAlerts(container)
+      expect(await banner()).toEqual([
+        expect.objectContaining({ rule: "job_failures", key: "ac-test-job" }),
+      ])
+      expect(alertMail()).toHaveLength(1)
+      // dedupe lives in Postgres, not in the cache module
+      const row = await knex.raw(`select value from ops_alert_kv where id = 'state'`)
+      expect(Object.keys(row.rows[0].value)).toContain("job_failures:ac-test-job")
+      await acAlerts(container)
+      expect(alertMail()).toHaveLength(1)
+      // the failures age out of the one-hour window: recovery notice, banner clears
+      await knex.raw(`update ops_job_failure set at = now() - interval '2 hours'`)
+      await acAlerts(container)
+      expect(await banner()).toEqual([])
+      // recovery is SEV3: banner only, no extra e-mail (observability.md)
+      expect(alertMail()).toHaveLength(1)
+      const st = await knex.raw(`select value from ops_alert_kv where id = 'state'`)
+      expect(Object.keys(st.rows[0].value)).not.toContain("job_failures:ac-test-job")
+    })
+
+    it("parallel failures and parallel passes alert once (AG-015-23)", async () => {
+      const knex = container.resolve<any>(ContainerRegistrationKeys.PG_CONNECTION)
+      resetOutbox()
+      await Promise.all(
+        Array.from({ length: 4 }, () => recordJobFailure(container, "ac-race-job"))
+      )
+      await Promise.all([acAlerts(container), acAlerts(container), acAlerts(container)])
+      const mails = alertMail().filter((m) => m.text?.includes("ac-race-job"))
+      expect(mails).toHaveLength(1)
+      expect((await banner()).filter((a) => a.key === "ac-race-job")).toHaveLength(1)
+      await knex.raw(`delete from ops_job_failure`)
+      await acAlerts(container)
+    })
+
+    it("job failure rows are bounded per job on write (AG-015-23)", async () => {
+      const knex = container.resolve<any>(ContainerRegistrationKeys.PG_CONNECTION)
+      await knex.raw(`delete from ops_job_failure`)
+      for (let i = 0; i < 130; i++) await recordJobFailure(container, "ac-flood-job")
+      const n = await knex.raw(`select count(*)::int as n from ops_job_failure where job = 'ac-flood-job'`)
+      expect(n.rows[0].n).toBeLessThanOrEqual(100)
+      await knex.raw(`delete from ops_job_failure`)
     })
   },
 })

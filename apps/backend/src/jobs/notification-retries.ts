@@ -1,6 +1,8 @@
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { runDueDispatches } from "../modules/notifications/dispatch"
 import { dispatchDeps } from "../modules/notifications/container"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Retries due notification dispatches with backoff and picks up rows whose
@@ -8,7 +10,15 @@ import { dispatchDeps } from "../modules/notifications/container"
  * Runs in the worker process.
  */
 export default async function notificationRetries(container: MedusaContainer) {
-  await runDueDispatches(dispatchDeps(container))
+  try {
+    await runDueDispatches(dispatchDeps(container))
+  } catch (e) {
+    container.resolve(ContainerRegistrationKeys.LOGGER).error(
+      `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
+    )
+    await recordJobFailure(container, config.name)
+    throw e
+  }
 }
 
 export const config = {

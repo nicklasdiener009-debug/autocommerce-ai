@@ -1,5 +1,7 @@
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { runStripeSync } from "../lib/analytics/stripe"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Daily read of payment fees and refunds from Stripe (AG-008-04, D-033 (8)).
@@ -9,7 +11,15 @@ import { runStripeSync } from "../lib/analytics/stripe"
 export default async function measurementStripeSync(
   container: MedusaContainer
 ) {
-  await runStripeSync(container)
+  try {
+    await runStripeSync(container)
+  } catch (e) {
+    container.resolve(ContainerRegistrationKeys.LOGGER).error(
+      `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
+    )
+    await recordJobFailure(container, config.name)
+    throw e
+  }
 }
 
 export const config = {
