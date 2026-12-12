@@ -18,7 +18,8 @@
       "pricing": "Preise",
       "marketing": "Marketing",
       "stores": "Shops",
-      "commerceCeo": "Commerce-CEO"
+      "commerceCeo": "Commerce-CEO",
+      "chargebacks": "Rückbuchungen und Erstattungen"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -34,7 +35,8 @@
       "pricing": "Preisvorschläge, Verlauf und Warnungen.",
       "marketing": "Marketingpläne und Kampagnen.",
       "stores": "Shop-Register und Einrichtung.",
-      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen."
+      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
+      "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen."
     },
     "store": {
       "label": "Shop",
@@ -260,6 +262,50 @@
       "readOnly": "Nur lesend, bis eine eigene Ansicht für diesen Bereich gebaut ist; hier gibt es keine Bedienelemente.",
       "guess": "Prüfpfad ist eine Annahme, bis die Route vorliegt",
       "unknown": "Unbekannter Bereich"
+    },
+    "chargebacks": {
+      "report": "Bericht: Rückbuchungen pro Shop",
+      "market": "Markt",
+      "from": "Von (Tag)",
+      "to": "Bis (Tag, einschließlich)",
+      "generate": "Bericht erstellen",
+      "periodNeeded": "Wählen Sie zuerst einen Markt und einen Zeitraum.",
+      "note": "Der Bericht wird vom Backend berechnet und gespeichert (Vertrag 4.7.1). Rückbuchungen stammen aus dem Finanzbuch, nur bestätigte EUR-Einträge, inklusive MwSt. Sie werden nie auf Produkte verteilt.",
+      "reportId": "Bericht {{id}} ({{rule}})",
+      "line": "Zeile Rückbuchungen",
+      "item": "Position",
+      "value": "Wert",
+      "orders": "Bestellungen mit Rückbuchungen",
+      "chargebacks": "Rückbuchungen (Geld raus)",
+      "reversals": "Rücknahmen (gewonnene Streitfälle)",
+      "net": "Netto-Rückbuchungen",
+      "revenue": "Umsatz",
+      "afterChargebacks": "Umsatz nach Rückbuchungen",
+      "unconfirmed": "Nicht gezählt: noch nicht bestätigt",
+      "otherCurrency": "Nicht gezählt: nicht in EUR",
+      "unreadable": "Der Bericht enthält keine lesbare Zeile für Rückbuchungen.",
+      "providers": "Zahlungsanbieter",
+      "providersNote": "Bestellungen mit einer eingezogenen Zahlung eines nicht gezählten Anbieters stehen in keinem Produkt und keiner Summe. Sie werden hier gelistet und nie stillschweigend übersprungen.",
+      "noReport": "Erstellen Sie zuerst einen Bericht.",
+      "uncounted": "Nicht gezählte Anbieter: {{count}}",
+      "counted": "Gezählte Anbieter",
+      "provider": "Anbieter",
+      "uncountedOrders": "Nicht gezählte Bestellungen",
+      "paidOrders": "Bezahlte Bestellungen",
+      "flags": "Abstimmungs-Flags",
+      "flagsNote": "Startet eine Abstimmung (recon-v1) für den obigen Zeitraum und zeigt nur die Codes zu Rückbuchungen und Erstattungen.",
+      "flagCount": "Flags: {{count}}",
+      "refund": "MwSt.-Aufteilung der Erstattung",
+      "refundNote": "Geben Sie die kumulierte Erstattung der Bestellung in Euro ein, inklusive MwSt. Der Server verteilt sie mit refund-split-v1 auf die Bestellpositionen und speichert einen Eintrag pro Position.",
+      "orderId": "Bestell-ID",
+      "gross": "Brutto-Erstattung (EUR)",
+      "sourceNote": "Quelle",
+      "record": "Erstattung erfassen",
+      "refundNeeded": "Geben Sie eine Bestell-ID und einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
+      "splitResult": "Aufgeteilt mit {{rule}}",
+      "grossShare": "Bruttoanteil",
+      "exclVat": "Ohne MwSt.",
+      "vat": "MwSt."
     }
   }
 }
