@@ -92,6 +92,25 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 
 **Proposed service objectives** (single VM, first stores, GUESS until real traffic): backend availability 99 % per month measured by the probe; checkout start p95 under 1.5 s (the [performance baseline](performance-baseline.md) measures CI numbers well below that); webhook-to-order under 60 s for card payments; nightly backup success 100 % with a restore drill every month.
 
+## 4. Alerting module (AG-015-21)
+Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts). Pure domain code (rules, engine, sinks) with ports; **not yet wired** to a job or route: a job must collect a `Signals` snapshot (ready probe, job failures, open exceptions, reconciliation, support queue, active pauses) and call `runAlerts`. Evidence: 12 unit tests in `src/lib/alerts/__tests__`; nothing sent to a real address.
+
+| Rule | Fires when | Severity |
+|---|---|---|
+| `backend_down` | `/ready` failed 2 or more times in a row | SEV1 |
+| `job_failures` (per job) | 3 or more failures in the window | SEV2 |
+| `payment_refund_exceptions` (payment, refund) | any open high/critical exception of that group | SEV1 |
+| `reconciliation_mismatch` | any open discrepancy | SEV2 |
+| `support_backlog` | 20 or more open tickets, or the oldest open 24 h or more | SEV3 |
+| `governance_pause` (per scope) | a pause is active | SEV2 |
+
+**Dedupe and rate limit.** One alert per rule and key when it starts firing, a repeat at most every 6 h while it persists, one "recovered" when it clears. Alert state sits behind `AlertStateStore` (in-memory implementation provided; a persistent one is needed before the job runs in more than one process). A sink that throws never blocks the others; if all sinks fail, state is not advanced and the next pass retries.
+
+**Sinks.** `BannerSink` (control centre reads `active()`), `OwnerEmailSink` (SEV1 and SEV2 only, through the existing notification sender; template `ops-alert` still has to be added to the notifications templates, test mode uses the mock outbox), `WebhookSink` (disabled unless `ALERT_WEBHOOK_ENABLED=true` and an `https://` `ALERT_WEBHOOK_URL`). Owner address: `OWNER_ALERT_EMAIL`. Alerts carry rule ids, counts and opaque ids only, no personal data.
+
+**Open follow-ups.** Wire the collector job; add the `ops-alert` template; persistent state store; show the banner in the admin control centre; the `/ready` route (gap G1).
+
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
+- 2026-12-12 AG-015-21: alerting module (rules, dedupe, sinks) and section 4.
