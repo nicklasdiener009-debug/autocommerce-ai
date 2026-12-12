@@ -25,6 +25,7 @@ import {
   validateCartCreateItems,
 } from "./guards/public-abuse"
 import {
+  STRIPE_WEBHOOK_BODY_LIMIT,
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
 } from "./guards/stripe-webhook"
@@ -392,7 +393,11 @@ export default defineMiddlewares({
     {
       method: ["POST"],
       matcher: STRIPE_WEBHOOK_PATH,
-      bodyParser: { preserveRawBody: true },
+      // The signature is checked on the raw bytes; explicit limit (B115-05).
+      bodyParser: {
+        preserveRawBody: true,
+        sizeLimit: STRIPE_WEBHOOK_BODY_LIMIT,
+      },
       middlewares: [stripeWebhookGuard],
     },
     // Product pages show the price of the key's store (product-lifecycle.md
