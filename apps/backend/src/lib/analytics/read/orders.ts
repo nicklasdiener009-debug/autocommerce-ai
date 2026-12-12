@@ -1,5 +1,6 @@
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../checkout/constants"
 import { MARKETS } from "../../validation/types"
+import type { ShippingMethodInput } from "../rules/shipping-revenue"
 import type { Market, OrderLineInput } from "../types"
 import { MAX_ORDER_LINES, periodTooLarge } from "./errors"
 import type { MeasurementSource, RawOrder, RawRegion } from "./ports"
@@ -31,6 +32,12 @@ export type OrderFacts = {
   /** What the customer paid (captured Stripe amount), shipping included; null when unreadable. */
   order_total: string | null
   customer_paid_shipping: boolean
+  /**
+   * order-contribution-v2: the order's shipping methods (total with VAT and
+   * charged rate); null when any is unreadable or their totals do not add
+   * up to the order's shipping total.
+   */
+  shipping_methods: ShippingMethodInput[] | null
 }
 
 export type OrderRead = {
@@ -140,6 +147,55 @@ export function vatBpOf(
     bp += Math.round(rate * 100)
   }
   return String(bp)
+}
+
+/**
+ * A line's or shipping method's VAT rate in basis points, or null when its
+ * tax data is inconsistent (4.7.1). With no tax line it is untaxed (0 %)
+ * only when its tax lines were read (an array) and its tax total reads as
+ * exactly 0. An explicit 0 % tax line is 0 % too, refused only when a tax
+ * total is given and is not 0. Pure.
+ */
+export function chargedVatBp(i: {
+  tax_total?: unknown
+  tax_lines?: { rate?: unknown }[] | null
+}): string | null {
+  if (!Array.isArray(i.tax_lines)) return null
+  const bp = vatBpOf(i.tax_lines)
+  if (bp === INVALID) return null
+  if (bp === null) return minorOf(i.tax_total) === "0" ? "0" : null
+  if (bp === "0" && i.tax_total !== undefined && i.tax_total !== null)
+    return minorOf(i.tax_total) === "0" ? "0" : null
+  return bp
+}
+
+/**
+ * An order's shipping methods for the shipping refund and income, or null
+ * when they cannot be read: not an array, a method without an id or a
+ * readable total, or inconsistent tax data (`chargedVatBp`). With
+ * `shipping_total` given, the totals must add up to it. Pure.
+ */
+export function shippingMethodsOf(order: {
+  shipping_total?: unknown
+  shipping_methods?: RawOrder["shipping_methods"]
+}): ShippingMethodInput[] | null {
+  if (!Array.isArray(order.shipping_methods)) return null
+  const out: ShippingMethodInput[] = []
+  let sum = 0n
+  for (const m of order.shipping_methods) {
+    const total = minorOf(m?.total)
+    const vat_bp = m ? chargedVatBp(m) : null
+    if (!m?.id || total === null || vat_bp === null) return null
+    sum += BigInt(total)
+    out.push({ method_id: m.id, total, vat_bp })
+  }
+  if (order.shipping_total !== undefined) {
+    const st = minorOf(order.shipping_total)
+    if (st === null || BigInt(st) !== sum) return null
+  }
+  return out.sort((a, b) =>
+    a.method_id < b.method_id ? -1 : a.method_id > b.method_id ? 1 : 0
+  )
 }
 
 /**
@@ -254,6 +310,7 @@ export function orderLinesFrom(
       order_total: total === null ? null : String(total),
       // An unreadable shipping total is treated as paid: the line is incomplete.
       customer_paid_shipping: shipping === null || shipping !== "0",
+      shipping_methods: shippingMethodsOf(order),
     })
 
     for (const item of order.items ?? []) {

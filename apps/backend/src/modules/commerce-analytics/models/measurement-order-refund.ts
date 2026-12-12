@@ -7,7 +7,8 @@ import { SOURCE_NOTE_CODES } from "../rules"
  * per-line `refund_minor` entries written with it are the values the report
  * reads; this row keeps the order total for the precondition and the
  * idempotency key (unique per store), so a replay or a late retry never
- * writes again. Append-only.
+ * writes again. Append-only. Shipping refunds (4.7.2) are kept on the
+ * same row, with one `refund_minor` entry per shipping method.
  */
 const MeasurementOrderRefund = model
   .define("measurement_order_refund", {
@@ -15,6 +16,11 @@ const MeasurementOrderRefund = model
     store_id: model.text(),
     order_id: model.text(),
     gross_refund_minor: model.text(),
+    /**
+     * 4.7.2 (PROPOSED): the order's cumulative shipping refund, VAT
+     * included; null when this request left it unchanged.
+     */
+    shipping_refund_minor: model.text().nullable(),
     idempotency_key: model.text(),
     /** sha256 of the request fields, to tell a replay from a reused key. */
     request_hash: model.text(),

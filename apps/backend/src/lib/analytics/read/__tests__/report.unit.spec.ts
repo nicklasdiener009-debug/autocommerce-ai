@@ -1,6 +1,12 @@
 import { contribution } from "../../../validation/commercial"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../checkout/constants"
-import { buildMeasurement, feeShares } from "../report"
+import {
+  buildMeasurement,
+  feeShares,
+  orderShippingNet,
+  shippingShares,
+} from "../report"
+import type { RawOrder } from "../ports"
 import { INVALID } from "../orders"
 import type { LineCosts } from "../costs"
 import type { OrderLineInput } from "../../types"
@@ -49,7 +55,7 @@ describe("buildMeasurement", () => {
       period_start: "2026-09-30T22:00:00.000Z",
       period_end: "2026-10-31T23:00:00.000Z",
       rule_version: "measurement-v1",
-      formula_id: "order-contribution-v1",
+      formula_id: "order-contribution-v2",
       generated_at: NOW.toISOString(),
       test_data: true,
       skipped_lines: 0,
@@ -421,6 +427,7 @@ describe("feeShares", () => {
     captured_at: "2026-10-01T10:00:00Z",
     order_total,
     customer_paid_shipping: false,
+    shipping_methods: [],
   })
 
   it("shares always add up to the order fee", () => {
@@ -733,6 +740,7 @@ describe("buildMeasurement: providers and chargebacks (AG-008-06, 4.7.1)", () =>
       orders_gross_minor: "2799",
       chargebacks_net_minor: "-2199",
       orders_gross_after_chargebacks_minor: "600",
+      shipping_revenue_excl_vat_minor: null,
       flags: [],
     })
   })
@@ -781,5 +789,133 @@ describe("buildMeasurement: providers and chargebacks (AG-008-06, 4.7.1)", () =>
     expect(calls.some((c) => c.startsWith("chargebackEntries"))).toBe(false)
     expect(m.chargebacks.net_minor).toBe("0")
     expect(m.store_totals.orders_gross_after_chargebacks_minor).toBe("0")
+  })
+})
+
+describe("buildMeasurement: customer-paid shipping (order-contribution-v2, 4.7.2)", () => {
+  /** € 24.99 line + € 4.95 shipping at 21 %, captured 29.94. */
+  const shipped = (methods: RawOrder["shipping_methods"]) =>
+    order({
+      shipping_total: 4.95,
+      ...(methods === undefined ? {} : { shipping_methods: methods }),
+      payment_collections: [
+        {
+          status: "completed",
+          payments: [
+            {
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              captured_at: "2026-10-01T10:00:00Z",
+              amount: 29.94,
+            },
+          ],
+        },
+      ],
+    })
+  const METHOD = { id: "osm_1", total: 4.95, tax_lines: [{ rate: 21 }] }
+  // fee ceil(1.5 % of 29.94) + 0.25 = 0.70; shipping 495 / 1.21 = 409.
+  const V1 = Number(
+    contribution({
+      gross_price: 2499n,
+      vat_bp: 2100n,
+      net_cost: 800n,
+      shipping_cost: 395n,
+      fee_bp: 0n,
+      fee_fixed: 70n,
+    }).contribution
+  )
+
+  it("counts shipping without VAT as income and keeps supplier shipping deducted", async () => {
+    const m = await buildMeasurement(
+      fakeSource({ checked: CHECKED, orders: [shipped([METHOD])] }).source,
+      OCT,
+      NOW
+    )
+    expect(m.products[0].reasons).toEqual([])
+    expect(m.products[0].contribution_total).toBe(String(V1 + 409))
+    expect(m.products[0].revenue).toBe("2499")
+    expect(m.store_totals.shipping_revenue_excl_vat_minor).toBe("409")
+  })
+
+  it("takes the shipping refund (keyed by the method) off the income", async () => {
+    const m = await buildMeasurement(
+      fakeSource({
+        checked: CHECKED,
+        orders: [shipped([METHOD])],
+        entries: [
+          entry({
+            id: "ment_s",
+            order_line_id: "osm_1",
+            value: "409",
+            entered_at: new Date("2026-11-02T00:00:00Z"),
+          }),
+        ],
+      }).source,
+      OCT,
+      NOW
+    )
+    expect(m.products[0].contribution_total).toBe(String(V1))
+    expect(m.store_totals.shipping_revenue_excl_vat_minor).toBe("0")
+  })
+
+  it("a refund entered after the report time does not count yet", async () => {
+    const m = await buildMeasurement(
+      fakeSource({
+        checked: CHECKED,
+        orders: [shipped([METHOD])],
+        entries: [
+          entry({
+            id: "ment_s",
+            order_line_id: "osm_1",
+            value: "409",
+            entered_at: new Date("2026-12-06T00:00:00Z"),
+          }),
+        ],
+      }).source,
+      OCT,
+      NOW
+    )
+    expect(m.store_totals.shipping_revenue_excl_vat_minor).toBe("409")
+  })
+
+  it("unreadable shipping methods keep the line incomplete (never overstated)", async () => {
+    for (const methods of [
+      undefined,
+      [{ id: "osm_1", total: 4.95 }],
+      [{ ...METHOD, total: 3.95 }],
+      [{ ...METHOD, tax_lines: [{ rate: -1 }] }],
+    ] as RawOrder["shipping_methods"][]) {
+      const m = await buildMeasurement(
+        fakeSource({ checked: CHECKED, orders: [shipped(methods)] }).source,
+        OCT,
+        NOW
+      )
+      expect(m.products[0].reasons).toEqual(["customer_paid_shipping"])
+      expect(m.products[0].contribution_total).toBeNull()
+      expect(m.store_totals.shipping_revenue_excl_vat_minor).toBeNull()
+    }
+  })
+
+  it("a refund above the method's income makes the order unreadable", async () => {
+    const m = await buildMeasurement(
+      fakeSource({
+        checked: CHECKED,
+        orders: [shipped([METHOD])],
+        entries: [entry({ id: "ment_s", order_line_id: "osm_1", value: "410" })],
+      }).source,
+      OCT,
+      NOW
+    )
+    expect(m.products[0].reasons).toEqual(["customer_paid_shipping"])
+  })
+
+  it("splits shipping over the lines by value; shares add up to the income", () => {
+    const lines = [
+      { line_id: "a", total: "1000" },
+      { line_id: "b", total: "3000" },
+    ] as OrderLineInput[]
+    const s = shippingShares(409n, lines)
+    expect([...s.values()]).toEqual(["102", "307"])
+    expect(shippingShares(null, lines).get("a")).toBeNull()
+    expect(orderShippingNet(undefined, new Map())).toBeNull()
   })
 })

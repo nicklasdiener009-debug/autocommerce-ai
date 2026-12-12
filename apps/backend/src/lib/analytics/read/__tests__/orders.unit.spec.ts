@@ -99,6 +99,7 @@ describe("orderLinesFrom", () => {
       captured_at: "2026-10-01T10:00:00.000Z",
       order_total: "2499",
       customer_paid_shipping: false,
+      shipping_methods: null,
     })
   })
 

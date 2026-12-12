@@ -10,7 +10,11 @@ import type { Market } from "../validation/types"
 export type { Market }
 
 export const MEASUREMENT_RULES_VERSION = "measurement-v1"
-export const ORDER_CONTRIBUTION_FORMULA_ID = "order-contribution-v1"
+/**
+ * v2 (commerce-operations.md 4.7.2, PROPOSED): v1 plus customer-paid
+ * shipping without VAT, after shipping refunds, split over the order's lines.
+ */
+export const ORDER_CONTRIBUTION_FORMULA_ID = "order-contribution-v2"
 
 /** Calendar days are counted in this zone; order date = capture time. */
 export const MEASUREMENT_TIME_ZONE = "Europe/Amsterdam"
@@ -104,6 +108,11 @@ export type OrderLineResult = {
   revenue: string
   fee_share: string | null
   refunds: string | null
+  /**
+   * order-contribution-v2 only: the line's share of customer-paid shipping
+   * without VAT, after shipping refunds; null when unreadable.
+   */
+  shipping_revenue?: string | null
   /** null when any input is missing; never 0 for "unknown". */
   contribution: string | null
   label: MeasurementLabel
