@@ -806,6 +806,39 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
           ).toBe("rejected")
         })
 
+        it("a confirm follows its request row's flag, whatever flag the confirm call carries (AG-013-20)", async () => {
+          for (const [reqSim, confSim] of [
+            [false, true],
+            [true, false],
+          ] as const) {
+            const s = subjectKey(A, `follow-${reqSim}@example.test`)
+            await service.consentStep(
+              A,
+              s,
+              "marketing_email",
+              { kind: "request", token_hash: tokenHash("t") },
+              system,
+              null,
+              reqSim
+            )
+            expect(
+              await service.consentStep(
+                A,
+                s,
+                "marketing_email",
+                { kind: "confirm", token: "t" },
+                customer,
+                null,
+                confSim
+              )
+            ).toEqual({ status: "confirmed", written: true })
+            // Real request -> real confirm (live read sees it); simulated -> invisible to live reads.
+            expect(
+              (await service.consentStatuses(A, [s], "marketing_email")).has(s)
+            ).toBe(!reqSim)
+          }
+        })
+
         it("marks mock consent simulated; live reads and live steps ignore it, withdrawals are real", async () => {
           const s = subjectKey(A, "sim@example.test")
           await service.consentStep(

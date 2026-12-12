@@ -36,6 +36,7 @@ import {
 
 const subjectKey = (store: string, address: string) =>
   hmacKey(store, address, consentHashKey()!)
+import { setBootMailIsLiveForTest } from "../../src/lib/marketing-ops/mail-boot"
 import { MARKETING_OPS_MODULE } from "../../src/modules/marketing-ops"
 import marketingOpsSync from "../../src/jobs/marketing-ops-sync"
 import {
@@ -906,6 +907,55 @@ medusaIntegrationTestRunner({
     })
 
     describe("consent and e-mail", () => {
+      it("AG-013-20: with the live-send switch on, signup and confirm rows are real (simulated=false); off, simulated", async () => {
+        const rowsOf = (key: string) =>
+          container
+            .resolve<any>(MARKETING_OPS_MODULE)
+            .consentStatuses(A, [key], "marketing_email", false)
+        try {
+          // Boot snapshot says live: the boot-time provider stays noop, so nothing leaves the process.
+          setBootMailIsLiveForTest(true)
+          const live = await post("/consent/signups", {
+            address: "live-consent@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          })
+          expect(live.status).toBe(201)
+          expect(live.data.simulated).toBe(false)
+          const token = outbox.sent.find(
+            (m) =>
+              m.subject_key === live.data.subject_key &&
+              m.template === "double_opt_in"
+          )?.confirmation_token
+          const ok1 = await confirmLink(live.data.subject_key, token)
+          expect(ok1.data).toMatchObject({ status: "confirmed" })
+          // A real (non-simulated) confirmed row is visible to live reads.
+          expect(
+            (await rowsOf(live.data.subject_key)).get(live.data.subject_key)
+          ).toBe("confirmed")
+          // Switch off: rows are simulated and invisible to live reads.
+          setBootMailIsLiveForTest(false)
+          const sim = await post("/consent/signups", {
+            address: "sim-consent@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          })
+          expect(sim.data.simulated).toBe(true)
+          const token2 = outbox.sent.find(
+            (m) =>
+              m.subject_key === sim.data.subject_key &&
+              m.template === "double_opt_in"
+          )?.confirmation_token
+          expect(
+            (await confirmLink(sim.data.subject_key, token2)).data
+          ).toMatchObject({ status: "confirmed" })
+          expect(
+            (await rowsOf(sim.data.subject_key)).has(sim.data.subject_key)
+          ).toBe(false)
+        } finally {
+          setBootMailIsLiveForTest(false)
+        }
+      })
       it("double opt-in, suppression and unsubscribe are checked before a mock send", async () => {
         const order = await post("/consent/signups", {
           address: "buyer@example.test",
