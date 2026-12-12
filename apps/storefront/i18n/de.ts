@@ -151,6 +151,7 @@ export const de: Dictionary = {
     heading: "Hilfe zu dieser Bestellung?",
     cancel: "Stornierung beantragen",
     returnOrder: "Rücksendung beantragen",
+    invoice: "Rechnung herunterladen (Entwurf)",
   },
   states: {
     loading: "Wird geladen …",

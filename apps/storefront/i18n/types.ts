@@ -133,6 +133,7 @@ export interface Dictionary {
     heading: string
     cancel: string
     returnOrder: string
+    invoice: string
   }
   states: {
     loading: string

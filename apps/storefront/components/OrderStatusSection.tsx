@@ -52,6 +52,14 @@ export function OrderStatusSection({
           <p>{dict.statusLinks.heading}</p>
           <ul>
             <li>
+              <a
+                href={`/${locale}/order/${data.ref}/invoice`}
+                data-testid="invoice-link"
+              >
+                {dict.statusLinks.invoice}
+              </a>
+            </li>
+            <li>
               <Link href={`/${locale}/service/cancel?order=${data.ref}`}>
                 {dict.statusLinks.cancel}
               </Link>

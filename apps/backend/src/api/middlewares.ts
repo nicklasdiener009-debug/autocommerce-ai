@@ -262,6 +262,17 @@ export default defineMiddlewares({
       matcher: `${ORDER_OPS_PATH}/*`,
       middlewares: [orderOpsAdminRateLimit],
     },
+    // Invoices and credit notes (AG-009-10): admin-only, order-ops limiter.
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/invoices",
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/invoices/*",
+      middlewares: [orderOpsAdminRateLimit],
+    },
     // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
     // limiter; decision routes check for a signed-in admin user.
     {

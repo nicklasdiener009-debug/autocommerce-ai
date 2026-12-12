@@ -221,6 +221,10 @@ module.exports = defineConfig({
       resolve: "./src/modules/marketing-ops",
     },
     {
+      // Sequential gap-free VAT invoices and credit notes (AG-009-10)
+      resolve: "./src/modules/invoicing",
+    },
+    {
       // Risk assessments, returns and governed TEST refund requests
       // (docs/architecture/commerce-operations.md sections 4.1 and 4.8)
       resolve: "./src/modules/post-purchase",
