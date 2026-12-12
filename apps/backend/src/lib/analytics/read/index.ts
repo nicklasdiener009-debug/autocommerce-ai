@@ -8,6 +8,7 @@ export {
 } from "./carts"
 export { readCosts, costsFrom, type LineCosts } from "./costs"
 export { containerMeasurementSource } from "./medusa"
+export { cartCountsWiring, containerCartCountPorts } from "./carts-medusa"
 export {
   marketRegionIds,
   minorOf,

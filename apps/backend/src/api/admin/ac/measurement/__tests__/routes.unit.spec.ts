@@ -24,6 +24,8 @@ jest.mock("../../../../../lib/analytics/read", () => {
   return {
     ...actual,
     buildMeasurement: (...a: unknown[]) => (build as any)(...a),
+    cartCountsWiring: async (_c: unknown, id: string) =>
+      id === "sc_1" ? { store: "store_1", ports: {} } : undefined,
     containerMeasurementSource: () => ({
       storeExists: async (id: string) => id === "sc_1",
     }),
@@ -133,7 +135,8 @@ describe("GET products", () => {
     expect(build).toHaveBeenCalledWith(
       expect.anything(),
       PERIOD,
-      expect.any(Date)
+      expect.any(Date),
+      { store: "store_1", ports: {} }
     )
   })
   it("answers 422 period_too_large without a partial result", async () => {
