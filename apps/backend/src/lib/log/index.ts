@@ -4,11 +4,32 @@
  * Checkout Session IDs and short reason codes. Values that do not look like
  * such identifiers are dropped, so a payload, email or secret can never be
  * logged by mistake.
+ *
+ * B120-04 hardening: some secrets and personal data DO look like
+ * identifiers (a signed order-link token `l1.…`, a Stripe client secret
+ * `pi_…_secret_…`, a JWT, a national phone number `0176…`, a first name).
+ * They are redacted by value pattern, and any field whose key names
+ * personal data or a credential (email, phone, address, name, token,
+ * secret, password, …) is redacted whatever its value.
  */
 import { currentRequestId } from "../request-context"
 
 const SAFE_VALUE = /^[A-Za-z0-9_.:-]{1,120}$/
-const SECRET_LIKE = /^(sk|rk|pk)_(live|test)_|^whsec_/
+const SECRET_LIKE = new RegExp(
+  [
+    "^(sk|rk|pk)_(live|test)_", // Stripe API keys
+    "^whsec_", // Stripe webhook secret
+    "_secret_", // Stripe client secret (pi_…_secret_…, seti_…_secret_…)
+    "^l1\\.", // signed order-link token (lib/order-link.ts)
+    "^eyJ[A-Za-z0-9_-]*\\.", // JWT
+    "^bearer", // auth header value
+    "^0\\d{6,}$", // national phone number (counts never start with 0)
+  ].join("|"),
+  "i"
+)
+/** Field names whose value is personal data or a credential, whatever it looks like. */
+const SENSITIVE_KEY =
+  /(^|_)(e?mail|email_address|phone|tel|mobile|token|secret|password|passwd|pwd|address|street|city|postcode|postal_code|zip|first_name|last_name|full_name|customer_name|recipient|authorization|cookie|api_key|apikey|iban|card|ip)($|_)/i
 
 export function formatLog(
   scope: string,
@@ -22,7 +43,7 @@ export function formatLog(
       continue
     }
     const s = String(v)
-    if (!SAFE_VALUE.test(s) || SECRET_LIKE.test(s)) {
+    if (SENSITIVE_KEY.test(k) || !SAFE_VALUE.test(s) || SECRET_LIKE.test(s)) {
       parts.push(`${k}=[redacted]`)
       continue
     }
