@@ -398,6 +398,49 @@ describe("shipping refunds (4.7.2, PROPOSED)", () => {
     ])
   })
 
+  it("splits a partial shipping refund over methods at mixed VAT rates, per rate (B105-09)", async () => {
+    // Lines at 21 % and 9 %; NL 4.95 at 21 % plus a 3.00 method at 9 %.
+    const MIXED = {
+      ...ORDER,
+      items: [
+        { id: "ordli_b", total: 10.02, tax_lines: [{ rate: 21 }] },
+        { id: "ordli_a", total: "3.33", tax_lines: [{ rate: 9 }] },
+      ],
+      shipping_total: 7.95,
+      shipping_methods: [
+        { id: "osm_b", total: 3, tax_lines: [{ rate: 9 }] },
+        { id: "osm_a", total: 4.95, tax_lines: [{ rate: 21 }] },
+      ],
+    }
+    const r = await call({ ...SHIP_BODY, shipping_refund_minor: "400" }, MIXED)
+    expect(r.status).toBe(201)
+    // 400 over 495:300 by largest remainder = 249 + 151 (leftover cent to
+    // osm_b, remainder 750 > 45); each net of its own rate, half up:
+    // 249 / 1.21 = 205.79 -> 206, 151 / 1.09 = 138.53 -> 139.
+    expect(r.body.shipping).toEqual([
+      {
+        line_id: "osm_a",
+        gross_minor: "249",
+        excl_vat_minor: "206",
+        vat_minor: "43",
+      },
+      {
+        line_id: "osm_b",
+        gross_minor: "151",
+        excl_vat_minor: "139",
+        vat_minor: "12",
+      },
+    ])
+    const call0 = (r.addOrderRefund.mock.calls[0] as any[])[0]
+    const ship = call0.entries.filter((e: any) =>
+      e.order_line_id.startsWith("osm_")
+    )
+    expect(ship.map((e: any) => [e.order_line_id, e.value])).toEqual([
+      ["osm_a", "206"],
+      ["osm_b", "139"],
+    ])
+  })
+
   it("needs both expected_previous values with a shipping refund (400, IR-W2-86 L1)", async () => {
     const { expected_previous_shipping_minor: _s, ...noShip } = SHIP_BODY
     const { expected_previous_gross_minor: _g, ...noGross } = SHIP_BODY
