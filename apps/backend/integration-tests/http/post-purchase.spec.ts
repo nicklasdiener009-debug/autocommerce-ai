@@ -487,8 +487,8 @@ medusaIntegrationTestRunner({
           kind: "customer_refund_ref",
           amount_minor: -1_250,
           refund_request_id: id,
-          // Stripe TEST is labelled simulated, never read as real money.
-          source: "simulation",
+          // Stripe TEST money carries the stripe_test ledger source (contract 13).
+          source: "stripe_test",
           source_ref: expect.stringMatching(/^stripe_test:re_/),
           status: "confirmed",
         })

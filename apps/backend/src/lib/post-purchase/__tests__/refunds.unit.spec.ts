@@ -293,8 +293,8 @@ describe("retry guard and TEST ledger label", () => {
       ).toBe("money_may_have_moved")
   })
 
-  it("labels refund ledger entries as Stripe TEST simulation", () => {
-    expect(REFUND_LEDGER_SOURCE).toBe("simulation")
+  it("labels refund ledger entries with the Stripe TEST ledger source", () => {
+    expect(REFUND_LEDGER_SOURCE).toBe("stripe_test")
     expect(refundLedgerSourceRef("re_1")).toBe("stripe_test:re_1")
   })
 })

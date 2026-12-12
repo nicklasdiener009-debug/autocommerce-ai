@@ -814,7 +814,7 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
       amount_minor: -r.amount_minor,
       currency: r.currency,
       status: "confirmed",
-      // Stripe TEST, governed as simulation: labelled so (contract principle 3).
+      // Stripe TEST (governed as simulation): ledger source stripe_test (contract 13).
       source: REFUND_LEDGER_SOURCE,
       source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
       idempotency_key: refundLedgerKey(r.store_id, r.id),

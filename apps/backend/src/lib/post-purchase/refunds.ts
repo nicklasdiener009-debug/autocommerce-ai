@@ -129,10 +129,11 @@ export const refundLedgerKey = (store_id: string, refund_request_id: string) =>
 /**
  * Ledger labelling of a refund made through the Stripe TEST method. Every
  * refund this package sends is Stripe TEST (the executor refuses other keys)
- * and governed as `simulation`, so its ledger entry is labelled simulated
- * (contract principle 3): source `simulation`, reference `stripe_test:<re_...>`.
+ * and governed as `simulation`. Its ledger entry carries the Stripe TEST
+ * ledger source (contract 13, from AG-009-02c on): source `stripe_test`,
+ * reference `stripe_test:<re_...>` (the Stripe refund id).
  */
-export const REFUND_LEDGER_SOURCE = "simulation" as const
+export const REFUND_LEDGER_SOURCE = "stripe_test" as const
 export const refundLedgerSourceRef = (provider_ref: string) =>
   `stripe_test:${provider_ref}`
 
