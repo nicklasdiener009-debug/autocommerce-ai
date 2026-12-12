@@ -108,6 +108,7 @@ const KNOWN_CODES: readonly CheckoutErrorCode[] = [
   "price_changed",
   "below_store_price",
   "rate_limited",
+  "store_not_active",
 ]
 
 /** Map a backend `{ code }` to the message key and, if any, the field it marks. */

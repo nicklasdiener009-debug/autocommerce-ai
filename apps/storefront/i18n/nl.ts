@@ -166,6 +166,8 @@ export const nl: Dictionary = {
         "Er is geen verzendmethode beschikbaar. Probeer het later opnieuw.",
       rate_limited:
         "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
+      store_not_active:
+        "Deze winkel is op dit moment niet open voor bestellingen. Probeer het later opnieuw.",
       payment_pending:
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       price_changed:
