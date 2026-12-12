@@ -21,6 +21,11 @@ const OrderOps = model
     next_attempt_at: model.dateTime().nullable(),
     lease_owner: model.text().nullable(),
     lease_until: model.dateTime().nullable(),
+    /**
+     * Set by an event's wake-up, cleared when a worker takes the lease: a
+     * release that finds it set keeps the order due now (B115-03).
+     */
+    wake_requested_at: model.dateTime().nullable(),
     /** Short reason code of the last wait or refusal. */
     last_reason: model.text().nullable(),
     status_changed_at: model.dateTime(),

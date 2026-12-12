@@ -255,16 +255,18 @@ async function stepEligibility(
 
 /**
  * Manual fulfilment (B111-03, launch F-06): an order with no supplier order
- * at all (none was ever created, e.g. routing found no offer) that an
- * operator shipped by hand in Medusa. Null when the order has supplier
- * orders (the supplier path owns it) or the deployment reads no shipments.
+ * row in any status (rejected and cancelled ones count: such an order stays
+ * on the supplier path, conservative) that an operator shipped by hand in
+ * Medusa. Null when the order has supplier orders or the deployment reads
+ * no shipments. `sos` is the caller's list when it already has one.
  */
 async function manualProgress(
   deps: OrderOpsDeps,
-  row: OrderOpsRow
+  row: OrderOpsRow,
+  sos?: SupplierOrderRow[]
 ): Promise<FulfilmentProgress | null> {
   if (!deps.manualShipment) return null
-  if ((await liveSupplierOrders(deps, row)).length > 0) return null
+  if ((sos ?? (await liveSupplierOrders(deps, row))).length > 0) return null
   const m = await deps.manualShipment(row.order_id)
   if (!m) return null
   const ordered = Math.max(0, m.ordered)
@@ -278,6 +280,9 @@ async function manualProgress(
     all_delivered: false,
   }
 }
+
+/** Evidence of a manual move: Medusa's own shipment records (IR-W2-97 L2). */
+const MANUAL_EVIDENCE = "medusa_shipment"
 
 const manualReason = (path: OrderOpsStatus[]) =>
   path.includes("fulfilled") ? "manual_shipment" : "manual_partial_shipment"
@@ -293,7 +298,7 @@ async function stepRouting(
       "in_fulfilment",
       ...(fulfilmentPath("in_fulfilment", manual) ?? []),
     ]
-    return move(path, manualReason(path))
+    return move(path, manualReason(path), MANUAL_EVIDENCE)
   }
   try {
     const r = await deps.supplier.createForOrder({
@@ -438,16 +443,16 @@ async function stepFulfilment(
   deps: OrderOpsDeps,
   row: OrderOpsRow
 ): Promise<StepResult> {
-  const manual = await manualProgress(deps, row)
+  const sos = await liveSupplierOrders(deps, row)
+  const manual = await manualProgress(deps, row, sos)
   if (manual) {
     // Medusa's own fulfilments are the only evidence; no supplier to poll,
     // so no tracking/overdue exceptions. Delivery is not tracked: a manual
     // order stays fulfilled until an admin completes it.
     const path = fulfilmentPath(row.status, manual)
-    if (path) return move(path, manualReason(path))
+    if (path) return move(path, manualReason(path), MANUAL_EVIDENCE)
     return wait("manual_fulfilment", null, false)
   }
-  const sos = await liveSupplierOrders(deps, row)
   for (const so of sos) {
     if (!SO_SYNCABLE.has(so.status) || !so.external_order_ref) continue
     try {
