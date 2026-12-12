@@ -127,18 +127,15 @@ describe("approval decisions", () => {
     expect(svc.decideActionApproval).not.toHaveBeenCalled()
   })
 
-  it("decides as the admin, scoping to store only when the body names one", async () => {
+  it("decides as the admin, only with a store scope (AG-015-08b)", async () => {
     svc.decideActionApproval.mockResolvedValue({ id: "x_1" })
+    const none = res()
+    await approvalDecide(req({ body }), none)
+    expect([none.statusCode, none.body.code]).toEqual([400, "store_required"])
+    expect(svc.decideActionApproval).not.toHaveBeenCalled()
     const r = res()
-    await approvalDecide(req({ body }), r)
-    expect(svc.decideActionApproval).toHaveBeenLastCalledWith(
-      "x_1",
-      body,
-      admin,
-      {}
-    )
+    await approvalDecide(req({ body: { ...body, store_id: "global" } }), r)
     expect(r.body).toEqual({ approval: { id: "x_1" } })
-    await approvalDecide(req({ body: { ...body, store_id: "global" } }), res())
     expect(svc.decideActionApproval).toHaveBeenLastCalledWith(
       "x_1",
       body,
@@ -146,7 +143,7 @@ describe("approval decisions", () => {
       { store_id: null }
     )
     await approvalDecide(req({ body: { ...body, store_id: "s1" } }), res())
-    expect(svc.decideActionApproval.mock.calls[2][3]).toEqual({
+    expect(svc.decideActionApproval.mock.calls[1][3]).toEqual({
       store_id: "s1",
     })
   })
@@ -156,13 +153,17 @@ describe("approval decisions", () => {
       new GovernanceError("approval_not_pending", 409, "no longer pending")
     )
     const r = res()
-    await approvalDecide(req({ body }), r)
+    await approvalDecide(req({ body: { ...body, store_id: "s1" } }), r)
     expect([r.statusCode, r.body.code]).toEqual([409, "approval_not_pending"])
     svc.decideActionApproval.mockRejectedValueOnce(new Error("db"))
-    await expect(approvalDecide(req({ body }), res())).rejects.toThrow("db")
+    await expect(
+      approvalDecide(req({ body: { ...body, store_id: "s1" } }), res())
+    ).rejects.toThrow("db")
     // A plain object with a status is NOT trusted as a governance error.
     svc.decideActionApproval.mockRejectedValueOnce({ code: "x", status: 409 })
-    await expect(approvalDecide(req({ body }), res())).rejects.toBeDefined()
+    await expect(
+      approvalDecide(req({ body: { ...body, store_id: "s1" } }), res())
+    ).rejects.toBeDefined()
   })
 
   it("cancel validates id and body and passes the scope", async () => {
@@ -179,8 +180,9 @@ describe("approval decisions", () => {
       store_id: "s1",
     })
     expect(r.body.approval.decision).toBe("cancelled")
-    await approvalCancel(req(), res())
-    expect(svc.cancelApproval).toHaveBeenLastCalledWith("x_1", admin, {})
+    const none = res()
+    await approvalCancel(req(), none)
+    expect([none.statusCode, none.body.code]).toEqual([400, "store_required"])
   })
 })
 
@@ -228,7 +230,10 @@ describe("reservation resolve", () => {
       new GovernanceError("reservation_not_found", 404, "nope")
     )
     const r = res()
-    await reservationResolve(req({ body: { state: "released" } }), r)
+    await reservationResolve(
+      req({ body: { state: "released", store_id: "s2" } }),
+      r
+    )
     expect([r.statusCode, r.body.code]).toEqual([404, "reservation_not_found"])
   })
 })
@@ -373,13 +378,14 @@ describe("read routes", () => {
       const ok = res()
       await h(req({ query: { store_id: "s1" } }), ok)
       expect((svc as any)[key]).toHaveBeenCalledWith("x_1", { store_id: "s1" })
-      await h(req(), res())
-      expect((svc as any)[key]).toHaveBeenLastCalledWith("x_1", {})
+      const none = res()
+      await h(req(), none)
+      expect([none.statusCode, none.body.code]).toEqual([400, "store_required"])
       ;(svc as any)[key].mockRejectedValueOnce(
         new GovernanceError("not_found", 404, "other store")
       )
       const gone = res()
-      await h(req(), gone)
+      await h(req({ query: { store_id: "s2" } }), gone)
       expect(gone.statusCode).toBe(404)
     }
   })
