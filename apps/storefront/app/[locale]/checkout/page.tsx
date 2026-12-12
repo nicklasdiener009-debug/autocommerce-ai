@@ -11,10 +11,14 @@ import { loadCart, type CartPageData } from "@/lib/cart-page"
 import { BackendUnavailableError } from "@/lib/medusa/client"
 import { formatMoney, shownCents } from "@/lib/money"
 import { pageLocale } from "@/lib/page-locale"
+import { privateRobots } from "@/lib/seo"
 import styles from "./checkout.module.css"
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: getDictionary(await pageLocale()).meta.checkoutTitle }
+  return {
+    title: getDictionary(await pageLocale()).meta.checkoutTitle,
+    robots: privateRobots,
+  }
 }
 
 async function Checkout({ locale }: { locale: Locale }) {
