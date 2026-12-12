@@ -86,7 +86,7 @@ for (const store of STORES) {
         await expect(page).toHaveURL(new RegExp(`/${locale}/checkout$`))
         await expect(tid(page, T.cartTotal)).toContainText("€")
         const m = MARKETS[locale]
-        await page.locator('[name="email"]').fill("not-an-email")
+        await page.locator('main').locator('[name="email"]').fill("not-an-email")
         await page.locator('[name="first_name"]').fill("Test")
         await page.locator('[name="last_name"]').fill("Klant")
         await page.locator('[name="address_1"]').fill("Teststraat 1")
@@ -152,7 +152,7 @@ for (const [kind, name] of SERVICE)
           /noindex/
         )
         await page.locator('input[name="display_id"]').fill("987654321")
-        await page.locator('input[name="email"]').fill("nobody@example.com")
+        await page.locator('main').locator('input[name="email"]').fill("nobody@example.com")
         await tid(page, T.serviceSubmit).click()
         const outcome = tid(page, T.serviceOutcome)
         await expect(outcome).toBeVisible()
@@ -191,7 +191,7 @@ for (const locale of LOCALES) {
     const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
     try {
       await page.goto(`/${locale}/service/privacy`)
-      await page.locator('input[name="email"]').fill("privacy-e2e@example.com")
+      await page.locator('main').locator('input[name="email"]').fill("privacy-e2e@example.com")
       await page.locator('input[name="kind"][value="access"]').check()
       await tid(page, T.serviceSubmit).click()
       await expect(
