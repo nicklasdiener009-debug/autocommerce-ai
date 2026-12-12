@@ -2,6 +2,7 @@ import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   buildCreditNoteDocument,
   buildInvoiceDocument,
+  remainingGroups,
   InvoiceError,
   type OrderFacts,
 } from "../../../lib/invoicing/document"
@@ -106,7 +107,9 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
 
     it("the same order issued 10 times at once makes one invoice and no gap", async () => {
       const o = orderId()
-      const results = await Promise.all(Array.from({ length: 10 }, () => issue(o)))
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () => issue(o))
+      )
       expect(new Set(results.map((r) => r.invoice.id)).size).toBe(1)
       expect(results.filter((r) => r.created)).toHaveLength(1)
       expect((await issue()).invoice.number).toBe(2)
@@ -121,7 +124,10 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
 
     it("a failed issue rolls the counter back (no number is burnt)", async () => {
       const bad = issue(orderId(), {
-        document: { ...buildInvoiceDocument(facts(), SELLER), gross_minor: 2 ** 40 },
+        document: {
+          ...buildInvoiceDocument(facts(), SELLER),
+          gross_minor: 2 ** 40,
+        },
       })
       await expect(bad).rejects.toThrow()
       expect((await issue()).invoice.number).toBe(1)
@@ -151,11 +157,19 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
           seller_key: SELLER.key,
           original_invoice_id: invoice.id,
           refund_request_id: refund,
-          document: buildCreditNoteDocument(
-            invoice.document,
-            { number_text: invoice.number_text, issued_at: invoice.issued_at },
-            amount
-          ),
+          build: ({ original, prior }) =>
+            buildCreditNoteDocument(
+              original.document,
+              {
+                number_text: original.number_text,
+                issued_at: original.issued_at,
+              },
+              amount,
+              remainingGroups(
+                original.document,
+                prior.map((p) => p.document)
+              )
+            ),
           ...over,
         })
 
@@ -165,7 +179,9 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
         expect(a.invoice.number_text).toBe("CN-000001")
         expect(a.invoice.original_invoice_id).toBe(invoice.id)
         expect(a.invoice.gross_minor).toBe(-5_000)
-        expect(a.invoice.document.original?.number_text).toBe(invoice.number_text)
+        expect(a.invoice.document.original?.number_text).toBe(
+          invoice.number_text
+        )
         const again = await credit(o, invoice, "pprfd_1", 5_000)
         expect(again.created).toBe(false)
         expect(again.invoice.id).toBe(a.invoice.id)
@@ -184,7 +200,11 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
           (await failure(credit(o, other.invoice, "pprfd_3", 100))).code
         ).toBe("not_found")
         expect(
-          (await failure(credit(o, invoice, "pprfd_4", 100, { store_id: "sc_b" }))).code
+          (
+            await failure(
+              credit(o, invoice, "pprfd_4", 100, { store_id: "sc_b" })
+            )
+          ).code
         ).toBe("not_found")
         expect(
           (
@@ -193,7 +213,7 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
                 store_id: STORE,
                 order_id: o,
                 seller_key: SELLER.key,
-                document: invoice.document,
+                build: () => invoice.document,
               })
             )
           ).code
@@ -220,11 +240,17 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
       it("lists an order's documents and scopes by store", async () => {
         const o = orderId()
         const { invoice } = await issue(o)
-        expect((await service.listForOrder(STORE, o)).map((r) => r.id)).toEqual([invoice.id])
+        expect((await service.listForOrder(STORE, o)).map((r) => r.id)).toEqual(
+          [invoice.id]
+        )
         expect(await service.listForOrder("sc_b", o)).toEqual([])
-        expect((await service.getDocument(invoice.id, STORE))?.id).toBe(invoice.id)
+        expect((await service.getDocument(invoice.id, STORE))?.id).toBe(
+          invoice.id
+        )
         expect(await service.getDocument(invoice.id, "sc_b")).toBeNull()
-        expect((await service.getDocument(invoice.id, null))?.id).toBe(invoice.id)
+        expect((await service.getDocument(invoice.id, null))?.id).toBe(
+          invoice.id
+        )
       })
     })
 
@@ -232,12 +258,16 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
       it("invoices are append-only", async () => {
         const { invoice } = await issue()
         await expect(
-          sql(`update "ac_invoice" set "gross_minor" = 1 where "id" = ?`, [invoice.id])
+          sql(`update "ac_invoice" set "gross_minor" = 1 where "id" = ?`, [
+            invoice.id,
+          ])
         ).rejects.toThrow(/append_only/)
         await expect(
           sql(`delete from "ac_invoice" where "id" = ?`, [invoice.id])
         ).rejects.toThrow(/append_only/)
-        await expect(sql(`truncate "ac_invoice"`)).rejects.toThrow(/append_only/)
+        await expect(sql(`truncate "ac_invoice"`)).rejects.toThrow(
+          /append_only/
+        )
       })
 
       it("an invoice cannot be inserted with a number other than the counter's", async () => {
@@ -256,11 +286,17 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
         await expect(
           sql(`update "ac_invoice_counter" set "last_number" = 9`)
         ).rejects.toThrow(/counter_guard/)
-        await expect(sql(`delete from "ac_invoice_counter"`)).rejects.toThrow(/counter_guard/)
-        await expect(sql(`truncate "ac_invoice_counter"`)).rejects.toThrow(/counter_guard/)
+        await expect(sql(`delete from "ac_invoice_counter"`)).rejects.toThrow(
+          /counter_guard/
+        )
+        await expect(sql(`truncate "ac_invoice_counter"`)).rejects.toThrow(
+          /counter_guard/
+        )
         // +1 without an invoice: refused when the transaction commits.
         await expect(
-          sql(`update "ac_invoice_counter" set "last_number" = "last_number" + 1`)
+          sql(
+            `update "ac_invoice_counter" set "last_number" = "last_number" + 1`
+          )
         ).rejects.toThrow(/has_invoice/)
       })
     })

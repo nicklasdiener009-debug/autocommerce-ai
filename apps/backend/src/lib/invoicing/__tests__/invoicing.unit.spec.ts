@@ -1,5 +1,6 @@
 import {
   allocateRefund,
+  exponentOf,
   groupByRate,
   rateToBp,
   splitGross,
@@ -10,6 +11,8 @@ import {
   InvoiceError,
   buildCreditNoteDocument,
   buildInvoiceDocument,
+  remainingGroups,
+  returnedByRate,
   type OrderFacts,
 } from "../document"
 import { COPY, layoutOf, renderPdf } from "../pdf"
@@ -60,10 +63,16 @@ describe("money maths", () => {
   })
 
   it("splits gross into net and vat so they add up", () => {
-    expect(splitGross(12_100, 2100)).toEqual({ net_minor: 10_000, vat_minor: 2_100 })
+    expect(splitGross(12_100, 2100)).toEqual({
+      net_minor: 10_000,
+      vat_minor: 2_100,
+    })
     expect(splitGross(1_000, 1900)).toEqual({ net_minor: 840, vat_minor: 160 })
     expect(splitGross(500, 0)).toEqual({ net_minor: 500, vat_minor: 0 })
-    expect(splitGross(-12_100, 2100)).toEqual({ net_minor: -10_000, vat_minor: -2_100 })
+    expect(splitGross(-12_100, 2100)).toEqual({
+      net_minor: -10_000,
+      vat_minor: -2_100,
+    })
   })
 
   it("net + vat === gross for every amount and rate", () => {
@@ -78,9 +87,30 @@ describe("money maths", () => {
 
   it("groups per rate and totals them", () => {
     const g = groupByRate([
-      { description: "a", quantity: 1, unit_gross_minor: 1190, gross_minor: 1190, rate_bp: 1900, kind: "item" },
-      { description: "b", quantity: 1, unit_gross_minor: 1210, gross_minor: 1210, rate_bp: 2100, kind: "item" },
-      { description: "c", quantity: 1, unit_gross_minor: 1190, gross_minor: 1190, rate_bp: 1900, kind: "item" },
+      {
+        description: "a",
+        quantity: 1,
+        unit_gross_minor: 1190,
+        gross_minor: 1190,
+        rate_bp: 1900,
+        kind: "item",
+      },
+      {
+        description: "b",
+        quantity: 1,
+        unit_gross_minor: 1210,
+        gross_minor: 1210,
+        rate_bp: 2100,
+        kind: "item",
+      },
+      {
+        description: "c",
+        quantity: 1,
+        unit_gross_minor: 1190,
+        gross_minor: 1190,
+        rate_bp: 1900,
+        kind: "item",
+      },
     ])
     expect(g.map((x) => x.rate_bp)).toEqual([2100, 1900])
     expect(g[1].gross_minor).toBe(2380)
@@ -89,15 +119,32 @@ describe("money maths", () => {
 
   it("allocates a partial refund exactly across rate groups", () => {
     const groups = groupByRate([
-      { description: "a", quantity: 1, unit_gross_minor: 3333, gross_minor: 3333, rate_bp: 1900, kind: "item" },
-      { description: "b", quantity: 1, unit_gross_minor: 6667, gross_minor: 6667, rate_bp: 2100, kind: "item" },
+      {
+        description: "a",
+        quantity: 1,
+        unit_gross_minor: 3333,
+        gross_minor: 3333,
+        rate_bp: 1900,
+        kind: "item",
+      },
+      {
+        description: "b",
+        quantity: 1,
+        unit_gross_minor: 6667,
+        gross_minor: 6667,
+        rate_bp: 2100,
+        kind: "item",
+      },
     ])
     for (const refund of [1, 2, 3, 999, 5000, 9999, 10_000]) {
       const parts = allocateRefund(groups, refund)
       expect(parts.reduce((s, p) => s + p.gross_minor, 0)).toBe(refund)
-      for (const p of parts) expect(p.net_minor + p.vat_minor).toBe(p.gross_minor)
+      for (const p of parts)
+        expect(p.net_minor + p.vat_minor).toBe(p.gross_minor)
     }
-    expect(allocateRefund(groups, 10_000).map((p) => p.gross_minor)).toEqual([6667, 3333])
+    expect(allocateRefund(groups, 10_000).map((p) => p.gross_minor)).toEqual([
+      6667, 3333,
+    ])
     expect(() => allocateRefund(groups, 10_001)).toThrow()
     expect(() => allocateRefund(groups, 0)).toThrow()
   })
@@ -112,7 +159,12 @@ describe("invoice document", () => {
     expect(d.lines.map((l) => l.kind)).toEqual(["item", "shipping"])
     expect(d.lines[0].description).toBe("Mok (Wit)")
     expect(d.vat).toEqual([
-      { rate_bp: 2100, gross_minor: 13_095, net_minor: 10_822, vat_minor: 2_273 },
+      {
+        rate_bp: 2100,
+        gross_minor: 13_095,
+        net_minor: 10_822,
+        vat_minor: 2_273,
+      },
     ])
     expect(d.gross_minor).toBe(13_095)
     expect(d.net_minor + d.vat_minor).toBe(d.gross_minor)
@@ -123,8 +175,22 @@ describe("invoice document", () => {
       facts({
         total_minor: 1190 + 107 + 595,
         items: [
-          { title: "A", variant_title: null, quantity: 1, unit_gross_minor: 1190, gross_minor: 1190, rate_bp: 1900 },
-          { title: "B", variant_title: null, quantity: 1, unit_gross_minor: 107, gross_minor: 107, rate_bp: 700 },
+          {
+            title: "A",
+            variant_title: null,
+            quantity: 1,
+            unit_gross_minor: 1190,
+            gross_minor: 1190,
+            rate_bp: 1900,
+          },
+          {
+            title: "B",
+            variant_title: null,
+            quantity: 1,
+            unit_gross_minor: 107,
+            gross_minor: 107,
+            rate_bp: 700,
+          },
         ],
         shipping: [{ name: "Versand", gross_minor: 595, rate_bp: 1900 }],
       }),
@@ -132,16 +198,25 @@ describe("invoice document", () => {
     )
     expect(d.vat.map((g) => g.rate_bp)).toEqual([1900, 700])
     expect(d.vat[0].gross_minor).toBe(1785)
-    expect(d.vat[1]).toMatchObject({ gross_minor: 107, net_minor: 100, vat_minor: 7 })
+    expect(d.vat[1]).toMatchObject({
+      gross_minor: 107,
+      net_minor: 100,
+      vat_minor: 7,
+    })
   })
 
   it("omits a free shipping line and refuses lines that miss the order total", () => {
     const free = buildInvoiceDocument(
-      facts({ total_minor: 12_100, shipping: [{ name: "Gratis", gross_minor: 0, rate_bp: 2100 }] }),
+      facts({
+        total_minor: 12_100,
+        shipping: [{ name: "Gratis", gross_minor: 0, rate_bp: 2100 }],
+      }),
       SELLER
     )
     expect(free.lines.some((l) => l.kind === "shipping")).toBe(false)
-    expect(() => buildInvoiceDocument(facts({ total_minor: 1 }), SELLER)).toThrow(InvoiceError)
+    expect(() =>
+      buildInvoiceDocument(facts({ total_minor: 1 }), SELLER)
+    ).toThrow(InvoiceError)
   })
 
   it("builds a credit note that references the invoice and is negative", () => {
@@ -152,7 +227,10 @@ describe("invoice document", () => {
       5_000
     )
     expect(part.kind).toBe("credit_note")
-    expect(part.original).toEqual({ number_text: "INV-000007", issued_on: "2026-12-11" })
+    expect(part.original).toEqual({
+      number_text: "INV-000007",
+      issued_on: "2026-12-11",
+    })
     expect(part.gross_minor).toBe(-5_000)
     expect(part.net_minor + part.vat_minor).toBe(-5_000)
     const full = buildCreditNoteDocument(
@@ -181,12 +259,17 @@ describe("seller", () => {
   it("reads LEGAL_SELLER_* and refuses an unsafe key", () => {
     expect(SELLER.complete).toBe(true)
     expect(SELLER.address_lines).toEqual(["Teststraat 1", "1011 AA Amsterdam"])
-    expect(() => sellerFromEnv({ LEGAL_SELLER_KEY: "a b" } as NodeJS.ProcessEnv)).toThrow()
+    expect(() =>
+      sellerFromEnv({ LEGAL_SELLER_KEY: "a b" } as NodeJS.ProcessEnv)
+    ).toThrow()
   })
 })
 
 describe("pdf", () => {
-  const head = { number_text: "INV-000001", issued_at: "2026-12-11T09:00:00.000Z" }
+  const head = {
+    number_text: "INV-000001",
+    issued_at: "2026-12-11T09:00:00.000Z",
+  }
 
   it("marks the draft in nl and de and shows seller, buyer, rates and totals", () => {
     const nl = layoutOf(buildInvoiceDocument(facts(), SELLER), head)
@@ -215,9 +298,16 @@ describe("pdf", () => {
       { number_text: "INV-000001", issued_at: head.issued_at },
       1_000
     )
-    const l = layoutOf(cn, { number_text: "CN-000001", issued_at: head.issued_at })
+    const l = layoutOf(cn, {
+      number_text: "CN-000001",
+      issued_at: head.issued_at,
+    })
     expect(l.title).toBe("Gutschrift")
-    expect(l.meta.some(([k, v]) => k === "Zur Rechnung" && v.startsWith("INV-000001"))).toBe(true)
+    expect(
+      l.meta.some(
+        ([k, v]) => k === "Zur Rechnung" && v.startsWith("INV-000001")
+      )
+    ).toBe(true)
     expect(l.lines[0][0]).toMatch(/^Erstattung/)
   })
 
@@ -245,6 +335,136 @@ describe("pdf", () => {
     }
     const opts = { envLabel: "TEST", supportContact: "x" }
     expect(renderOrderConfirmation(data, opts).text).toMatch(/factuur/i)
-    expect(renderOrderConfirmation({ ...data, locale: "de-DE" }, opts).text).toMatch(/Rechnung/)
+    expect(
+      renderOrderConfirmation({ ...data, locale: "de-DE" }, opts).text
+    ).toMatch(/Rechnung/)
+  })
+})
+
+describe("refunds over remaining rate groups (M2)", () => {
+  const mixed = () =>
+    buildInvoiceDocument(
+      facts({
+        total_minor: 10_000 + 1_090,
+        items: [
+          {
+            order_line_id: "l21",
+            title: "A",
+            variant_title: null,
+            quantity: 1,
+            unit_gross_minor: 10_000,
+            gross_minor: 10_000,
+            rate_bp: 2100,
+          },
+          {
+            order_line_id: "l9",
+            title: "B",
+            variant_title: null,
+            quantity: 2,
+            unit_gross_minor: 545,
+            gross_minor: 1_090,
+            rate_bp: 900,
+          },
+        ],
+        shipping: [],
+      }),
+      SELLER
+    )
+  const ref = {
+    number_text: "INV-000001",
+    issued_at: "2026-12-11T09:00:00.000Z",
+  }
+
+  it("returning only the 9 % item credits only 9 % VAT", () => {
+    const inv = mixed()
+    const returned = returnedByRate(inv, [{ order_line_id: "l9", quantity: 2 }])
+    expect(returned).toEqual([{ rate_bp: 900, gross_minor: 1_090 }])
+    const cn = buildCreditNoteDocument(inv, ref, 1_090, inv.vat, returned)
+    expect(cn.vat).toHaveLength(1)
+    expect(cn.vat[0]).toMatchObject({ rate_bp: 900, gross_minor: -1_090 })
+  })
+
+  it("a returned item plus shipping/goodwill spills over the remainder only", () => {
+    const inv = mixed()
+    const returned = returnedByRate(inv, [{ order_line_id: "l9", quantity: 1 }])
+    const cn = buildCreditNoteDocument(inv, ref, 1_000, inv.vat, returned)
+    const by = Object.fromEntries(
+      cn.vat.map((g) => [g.rate_bp, -g.gross_minor])
+    )
+    expect(by[900]).toBeGreaterThanOrEqual(545)
+    expect(-cn.gross_minor).toBe(1_000)
+    expect(cn.vat.reduce((s, g) => s + g.net_minor + g.vat_minor, 0)).toBe(
+      cn.gross_minor
+    )
+  })
+
+  it("repeated small refunds never push a group above its own remainder", () => {
+    const base = buildInvoiceDocument(
+      facts({
+        total_minor: 2,
+        items: [
+          {
+            title: "A",
+            variant_title: null,
+            quantity: 1,
+            unit_gross_minor: 1,
+            gross_minor: 1,
+            rate_bp: 2100,
+          },
+          {
+            title: "B",
+            variant_title: null,
+            quantity: 1,
+            unit_gross_minor: 1,
+            gross_minor: 1,
+            rate_bp: 900,
+          },
+        ],
+        shipping: [],
+      }),
+      SELLER
+    )
+    const credits = []
+    for (let i = 0; i < 2; i++) {
+      const rem = remainingGroups(base, credits)
+      credits.push(buildCreditNoteDocument(base, ref, 1, rem))
+    }
+    const rem = remainingGroups(base, credits)
+    expect(rem.map((g) => g.gross_minor)).toEqual([0, 0])
+    for (const c of credits)
+      for (const g of c.vat) expect(g.gross_minor).toBeGreaterThanOrEqual(-1)
+    expect(() => buildCreditNoteDocument(base, ref, 1, rem)).toThrow(/exceed/)
+  })
+
+  it("randomised partial refunds stay within every group and add up", () => {
+    const inv = mixed()
+    let seed = 7
+    const rnd = (n: number) => ((seed = (seed * 48271) % 2147483647) % n) + 1
+    const credits: ReturnType<typeof buildCreditNoteDocument>[] = []
+    for (let i = 0; i < 40; i++) {
+      const rem = remainingGroups(inv, credits)
+      const left = rem.reduce((s, g) => s + g.gross_minor, 0)
+      if (left === 0) break
+      const amount = Math.min(left, rnd(900))
+      credits.push(buildCreditNoteDocument(inv, ref, amount, rem))
+      for (const g of remainingGroups(inv, credits))
+        expect(g.gross_minor).toBeGreaterThanOrEqual(0)
+    }
+    const credited = credits.reduce((s, c) => s - c.gross_minor, 0)
+    expect(credited).toBeLessThanOrEqual(inv.gross_minor)
+  })
+})
+
+describe("currency (L2)", () => {
+  it("knows EUR only and prints the invoice currency", () => {
+    expect(exponentOf("eur")).toBe(2)
+    expect(() => exponentOf("jpy")).toThrow()
+    const d = buildInvoiceDocument(facts(), SELLER)
+    expect(
+      layoutOf(d, {
+        number_text: "INV-000001",
+        issued_at: "2026-12-11T09:00:00.000Z",
+      }).notes[0]
+    ).toContain("EUR")
   })
 })

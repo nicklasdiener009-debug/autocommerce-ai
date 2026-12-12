@@ -12,9 +12,12 @@ import {
   InvoiceError,
   buildCreditNoteDocument,
   buildInvoiceDocument,
+  remainingGroups,
+  returnedByRate,
   type OrderFacts,
   type Party,
 } from "./document"
+import { formatLog } from "../log"
 import { sellerFromEnv } from "./seller"
 
 type Query = {
@@ -30,6 +33,7 @@ const ORDER_FIELDS = [
   "currency_code",
   "total",
   "sales_channel_id",
+  "items.id",
   "items.title",
   "items.variant_title",
   "items.quantity",
@@ -62,7 +66,10 @@ const ORDER_FIELDS = [
 function partyOf(a: any): Party {
   const s = (v: unknown) => (typeof v === "string" ? v.trim() : "")
   return {
-    name: [s(a?.company), [s(a?.first_name), s(a?.last_name)].filter(Boolean).join(" ")]
+    name: [
+      s(a?.company),
+      [s(a?.first_name), s(a?.last_name)].filter(Boolean).join(" "),
+    ]
       .filter(Boolean)
       .join(", "),
     address_lines: [
@@ -74,44 +81,71 @@ function partyOf(a: any): Party {
   }
 }
 
-/** One rate per line: the sum of its tax line rates (Medusa lines carry one). */
-function rateOf(taxLines: any[] | undefined): number {
-  return (taxLines ?? []).reduce((s, t) => s + rateToBp(t?.rate ?? 0), 0)
+/**
+ * One rate per line: the sum of its tax line rates (Medusa lines carry one).
+ * A line without tax lines fails loudly: a 0 % invoice must be an explicit
+ * decision, never a silent default.
+ */
+function rateOf(taxLines: any[] | undefined, what: string): number {
+  if (!taxLines?.length) {
+    throw new InvoiceError(
+      "missing_tax_line",
+      409,
+      `${what} has no tax line, the VAT rate is unknown`
+    )
+  }
+  return taxLines.reduce((s, t) => s + rateToBp(t?.rate), 0)
 }
 
 export function orderFactsOf(order: any): OrderFacts {
+  const currency = String(order.currency_code ?? "eur")
+  if (currency.toLowerCase() !== "eur") {
+    throw new InvoiceError(
+      "currency_unsupported",
+      409,
+      "invoices are issued in EUR only"
+    )
+  }
   const locale = emailLocale(order.locale, order.shipping_address?.country_code)
   const items = (order.items ?? []).map((i: any) => {
     const qty = Math.max(1, Math.round(Number(i.quantity) || 1))
-    const gross = toMinor(i.total)
+    const gross = toMinor(i.total, currency)
     return {
+      order_line_id: typeof i.id === "string" ? i.id : undefined,
       title: String(i.title ?? ""),
       variant_title: i.variant_title ? String(i.variant_title) : null,
       quantity: qty,
       unit_gross_minor: Math.round(gross / qty),
       gross_minor: gross,
-      rate_bp: rateOf(i.tax_lines),
+      rate_bp: rateOf(i.tax_lines, `item ${i.title ?? ""}`),
     }
   })
   const shipping = (order.shipping_methods ?? []).map((m: any) => ({
     name: String(m.name ?? "Shipping"),
-    gross_minor: toMinor(m.total),
-    rate_bp: rateOf(m.tax_lines),
+    gross_minor: toMinor(m.total, currency),
+    rate_bp:
+      toMinor(m.total, currency) === 0 ? 0 : rateOf(m.tax_lines, "shipping"),
   }))
   return {
     display_id: order.display_id,
     created_at: new Date(order.created_at).toISOString(),
-    currency_code: String(order.currency_code ?? "eur"),
+    currency_code: currency,
     locale,
-    buyer: partyOf(order.billing_address?.address_1 ? order.billing_address : order.shipping_address),
-    total_minor: toMinor(order.total),
+    buyer: partyOf(
+      order.billing_address?.address_1
+        ? order.billing_address
+        : order.shipping_address
+    ),
+    total_minor: toMinor(order.total, currency),
     items,
     shipping,
   }
 }
 
 async function loadOrder(container: MedusaContainer, order_id: string) {
-  const query = container.resolve(ContainerRegistrationKeys.QUERY) as unknown as Query
+  const query = container.resolve(
+    ContainerRegistrationKeys.QUERY
+  ) as unknown as Query
   const { data } = await query.graph({
     entity: "order",
     fields: ORDER_FIELDS,
@@ -135,10 +169,18 @@ export async function ensureInvoice(
   if (typeof order.sales_channel_id !== "string")
     throw new InvoiceError("no_store", 409, "the order has no store")
   const seller = sellerFromEnv()
+  if (!seller.complete) {
+    // A numbered invoice is immutable: never burn a number on placeholders.
+    throw new InvoiceError(
+      "seller_not_configured",
+      409,
+      "LEGAL_SELLER_* is incomplete, no invoice is issued"
+    )
+  }
   const svc = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
-  const existing = (await svc.listForOrder(order.sales_channel_id, order_id)).find(
-    (r) => r.series === "invoice"
-  )
+  const existing = (
+    await svc.listForOrder(order.sales_channel_id, order_id)
+  ).find((r) => r.series === "invoice")
   if (existing) return { invoice: existing, created: false }
   const document = buildInvoiceDocument(orderFactsOf(order), seller)
   return svc.issueInvoice({
@@ -156,25 +198,94 @@ export async function ensureCreditNote(
   store_id: string,
   refund_request_id: string
 ): Promise<{ invoice: InvoiceRow; created: boolean }> {
-  const refund = await container
-    .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
-    .getRefund(refund_request_id, store_id)
+  const post =
+    container.resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
+  const refund = await post.getRefund(refund_request_id, store_id)
   if (refund.status !== "succeeded")
-    throw new InvoiceError("refund_not_succeeded", 409, "the refund has not succeeded")
+    throw new InvoiceError(
+      "refund_not_succeeded",
+      409,
+      "the refund has not succeeded"
+    )
   const { invoice: original } = await ensureInvoice(container, refund.order_id)
+  if (
+    String(refund.currency).toUpperCase() !== original.currency.toUpperCase()
+  ) {
+    throw new InvoiceError(
+      "currency_mismatch",
+      409,
+      "the refund currency differs from the invoice currency"
+    )
+  }
+  let returned: { rate_bp: number; gross_minor: number }[] = []
+  if (refund.return_request_id) {
+    const ret = await post
+      .getReturn(refund.return_request_id, store_id)
+      .catch(() => null)
+    if (ret) returned = returnedByRate(original.document, ret.lines)
+  }
   const svc = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
-  const document = buildCreditNoteDocument(
-    original.document,
-    { number_text: original.number_text, issued_at: original.issued_at },
-    refund.amount_minor
-  )
   return svc.issueCreditNote({
     store_id,
     order_id: refund.order_id,
     seller_key: original.seller_key,
-    document,
     original_invoice_id: original.id,
     refund_request_id,
+    build: ({ original: o, prior }) =>
+      buildCreditNoteDocument(
+        o.document,
+        { number_text: o.number_text, issued_at: o.issued_at },
+        refund.amount_minor,
+        remainingGroups(
+          o.document,
+          prior.map((p) => p.document)
+        ),
+        returned
+      ),
     issued_at: new Date(),
   })
+}
+
+export type ReconcileResult = {
+  issued: string[]
+  failed: { refund_request_id: string; code: string }[]
+}
+
+/**
+ * Issues the credit notes still missing for the order's succeeded refunds
+ * (the refund event is emitted once, so this is the recovery path). Each
+ * failure is logged and reported, never thrown.
+ */
+export async function ensureCreditNotesForOrder(
+  container: MedusaContainer,
+  store_id: string,
+  order_id: string
+): Promise<ReconcileResult> {
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as any
+  const refunds = await container
+    .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
+    .listRefunds({ store_id, order_id, status: "succeeded", limit: 100 })
+  const out: ReconcileResult = { issued: [], failed: [] }
+  // Oldest first, so credit numbers follow the order of the refunds.
+  for (const r of [...refunds].reverse()) {
+    try {
+      const { invoice, created } = await ensureCreditNote(
+        container,
+        store_id,
+        r.id
+      )
+      if (created) out.issued.push(invoice.id)
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? "error"
+      logger.error(
+        formatLog("invoicing", "credit_note.failed", {
+          refund_request_id: r.id,
+          order_id,
+          code,
+        })
+      )
+      out.failed.push({ refund_request_id: r.id, code })
+    }
+  }
+  return out
 }

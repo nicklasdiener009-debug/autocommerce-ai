@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit"
+import { exponentOf } from "./calc"
 import type { InvoiceDocument, InvoiceLocale } from "./document"
 
 /** What the PDF needs besides the frozen document: the stored identity. */
@@ -32,7 +33,7 @@ type Copy = {
   corrects: string
   reason: string
   total: string
-  inclVat: string
+  inclVat: (currency: string) => string
   note: string
   pricesIncl: string
 }
@@ -66,7 +67,7 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     corrects: "Betreft factuur",
     reason: "Reden",
     total: "Totaal",
-    inclVat: "Alle bedragen in EUR, prijzen inclusief btw.",
+    inclVat: (c) => `Alle bedragen in ${c}, prijzen inclusief btw.`,
     note: "Dit document is een concept en nog niet door een boekhouder gecontroleerd.",
     pricesIncl: "",
   },
@@ -95,7 +96,7 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     corrects: "Zur Rechnung",
     reason: "Grund",
     total: "Gesamt",
-    inclVat: "Alle Beträge in EUR, Preise inklusive MwSt.",
+    inclVat: (c) => `Alle Beträge in ${c}, Preise inklusive MwSt.`,
     note: "Dieses Dokument ist ein Entwurf und noch nicht von einem Steuerberater geprüft.",
     pricesIncl: "",
   },
@@ -103,7 +104,7 @@ export const COPY: Record<InvoiceLocale, Copy> = {
 
 export function money(minor: number, currency: string, l: InvoiceLocale) {
   return new Intl.NumberFormat(l, { style: "currency", currency }).format(
-    minor / 100
+    minor / 10 ** exponentOf(currency)
   )
 }
 
@@ -143,7 +144,11 @@ export function layoutOf(
     [c.supplyDate, d.supply_date],
     [c.order, `#${d.order_display_id}`],
   ]
-  if (d.original) meta.push([c.corrects, `${d.original.number_text} (${d.original.issued_on})`])
+  if (d.original)
+    meta.push([
+      c.corrects,
+      `${d.original.number_text} (${d.original.issued_on})`,
+    ])
   if (d.reason) meta.push([c.reason, d.reason])
   const s = d.seller
   const seller = [
@@ -159,7 +164,11 @@ export function layoutOf(
     draft: draft ? c.draft : "",
     meta,
     seller,
-    buyer: [d.buyer.name, ...d.buyer.address_lines, d.buyer.country_code.toUpperCase()].filter(Boolean),
+    buyer: [
+      d.buyer.name,
+      ...d.buyer.address_lines,
+      d.buyer.country_code.toUpperCase(),
+    ].filter(Boolean),
     head: [c.description, c.qty, c.unit, c.rate, c.amount],
     lines: d.lines.map((l) => [
       l.kind === "credit"
@@ -178,7 +187,7 @@ export function layoutOf(
       m(g.gross_minor),
     ]),
     totalRow: [c.total, m(d.net_minor), m(d.vat_minor), m(d.gross_minor)],
-    notes: [c.inclVat, ...(draft ? [c.note] : [])],
+    notes: [c.inclVat(d.currency), ...(draft ? [c.note] : [])],
   }
 }
 
@@ -208,7 +217,11 @@ export async function renderPdf(
   const left = 48
   const right = doc.page.width - 48
   if (lay.draft) {
-    doc.font("Helvetica-Bold").fontSize(9).fillColor("#b45309").text(lay.draft, left, 40)
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(9)
+      .fillColor("#b45309")
+      .text(lay.draft, left, 40)
     doc.fillColor("#000000")
   }
   doc.font("Helvetica-Bold").fontSize(20).text(lay.title, left, 62)
@@ -220,9 +233,13 @@ export async function renderPdf(
   }
   const topParties = y + 10
   doc.font("Helvetica-Bold").text(COPY[d.locale].seller, left, topParties)
-  doc.font("Helvetica").text(lay.seller.join("\n"), left, topParties + 13, { width: 230 })
+  doc
+    .font("Helvetica")
+    .text(lay.seller.join("\n"), left, topParties + 13, { width: 230 })
   doc.font("Helvetica-Bold").text(COPY[d.locale].buyer, left + 270, topParties)
-  doc.font("Helvetica").text(lay.buyer.join("\n"), left + 270, topParties + 13, { width: 230 })
+  doc
+    .font("Helvetica")
+    .text(lay.buyer.join("\n"), left + 270, topParties + 13, { width: 230 })
   y = topParties + 13 + Math.max(lay.seller.length, lay.buyer.length) * 12 + 20
 
   const cols = [left, left + 230, left + 275, left + 365, left + 410]
@@ -237,10 +254,17 @@ export async function renderPdf(
       y = 48
     }
     cells.forEach((t, i) =>
-      doc.text(t, cols[i], y, { width: widths[i], align: i === 0 ? "left" : "right" })
+      doc.text(t, cols[i], y, {
+        width: widths[i],
+        align: i === 0 ? "left" : "right",
+      })
     )
     y += h0 + 4
-    doc.moveTo(left, y - 2).lineTo(right, y - 2).strokeColor("#cccccc").stroke()
+    doc
+      .moveTo(left, y - 2)
+      .lineTo(right, y - 2)
+      .strokeColor("#cccccc")
+      .stroke()
   }
   row(lay.head, true)
   for (const r of lay.lines) row(r)

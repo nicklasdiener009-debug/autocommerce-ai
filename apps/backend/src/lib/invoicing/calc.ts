@@ -15,6 +15,8 @@ export type InvoiceLine = {
   /** VAT rate in basis points. */
   rate_bp: number
   kind: "item" | "shipping" | "credit"
+  /** Medusa order line id (items only), to match returned lines. */
+  order_line_id?: string
 }
 
 export type VatGroup = {
@@ -31,11 +33,22 @@ export function assertInt(n: unknown, what: string): number {
   return n
 }
 
+/** Minor-unit exponent per supported currency (EUR only, D-014). */
+const EXPONENT: Record<string, number> = { EUR: 2 }
+
+export function exponentOf(currency: string): number {
+  const e = EXPONENT[String(currency).toUpperCase()]
+  if (e === undefined) {
+    throw new Error(`invoice: currency ${currency} is not supported`)
+  }
+  return e
+}
+
 /** Decimal major units (Medusa order fields) to integer minor units. */
-export function toMinor(major: unknown): number {
+export function toMinor(major: unknown, currency = "EUR"): number {
   const n = Number(major)
   if (!Number.isFinite(n)) throw new Error("invoice: amount is not a number")
-  return Math.round(n * 100)
+  return Math.round(n * 10 ** exponentOf(currency))
 }
 
 /** Percent from Medusa tax lines (e.g. 21 or 19.5) to basis points. */
@@ -65,7 +78,10 @@ export function splitGross(
 export function groupByRate(lines: InvoiceLine[]): VatGroup[] {
   const sums = new Map<number, number>()
   for (const l of lines) {
-    sums.set(l.rate_bp, (sums.get(l.rate_bp) ?? 0) + assertInt(l.gross_minor, "line"))
+    sums.set(
+      l.rate_bp,
+      (sums.get(l.rate_bp) ?? 0) + assertInt(l.gross_minor, "line")
+    )
   }
   return [...sums.entries()]
     .sort((a, b) => b[0] - a[0])
@@ -88,36 +104,77 @@ export function totalsOf(groups: VatGroup[]) {
 }
 
 /**
- * Spreads a refund (gross, positive) over the invoice's rate groups in
- * proportion to their gross, largest remainder, so the parts add up exactly.
- * A refund of the whole invoice returns every group unchanged.
+ * Spreads `amount` over capacities in proportion to them (largest
+ * remainder); no share exceeds its capacity. Needs amount <= sum(capacity).
+ */
+export function spread(capacity: number[], amount: number): number[] {
+  const total = capacity.reduce((s, c) => s + c, 0)
+  if (amount < 0 || amount > total) {
+    throw new Error("invoice: amount outside the remaining capacity")
+  }
+  if (total === 0) return capacity.map(() => 0)
+  const parts = capacity.map((c, i) => ({
+    i,
+    share: Math.floor((c * amount) / total),
+    rem: (c * amount) % total,
+  }))
+  let left = amount - parts.reduce((s, p) => s + p.share, 0)
+  const order = [...parts].sort(
+    (a, b) =>
+      b.rem - a.rem ||
+      capacity[b.i] - b.share - (capacity[a.i] - a.share) ||
+      a.i - b.i
+  )
+  for (const p of order) {
+    if (left <= 0) break
+    if (p.share < capacity[p.i]) {
+      p.share += 1
+      left -= 1
+    }
+  }
+  return parts.map((p) => p.share)
+}
+
+/**
+ * Splits a refund (gross, positive) over the invoice's REMAINING rate groups
+ * (original minus earlier credit notes). `preferred` is the gross value of
+ * the returned lines per rate: those rates are credited first, each capped at
+ * its remainder; what is left over (shipping, goodwill) is spread over what
+ * remains. No group is ever credited above its own remainder.
  */
 export function allocateRefund(
-  groups: VatGroup[],
-  refund_minor: number
+  remaining: VatGroup[],
+  refund_minor: number,
+  preferred: { rate_bp: number; gross_minor: number }[] = []
 ): VatGroup[] {
   assertInt(refund_minor, "refund")
-  const total = groups.reduce((s, g) => s + g.gross_minor, 0)
+  const cap = remaining.map((g) => g.gross_minor)
+  const total = cap.reduce((s, c) => s + c, 0)
   if (refund_minor <= 0 || refund_minor > total) {
     throw new Error("invoice: refund amount outside the invoice total")
   }
-  const parts = groups.map((g, i) => {
-    const exact = g.gross_minor * refund_minor
+  const want = remaining.map((g) =>
+    Math.min(
+      g.gross_minor,
+      preferred
+        .filter((p) => p.rate_bp === g.rate_bp)
+        .reduce((s, p) => s + p.gross_minor, 0)
+    )
+  )
+  const wantTotal = want.reduce((s, c) => s + c, 0)
+  // Returned lines worth more than the refund: scale them down to it.
+  const first = spread(want, Math.min(refund_minor, wantTotal))
+  const left = refund_minor - first.reduce((s, c) => s + c, 0)
+  const second = spread(
+    cap.map((c, i) => c - first[i]),
+    left
+  )
+  return remaining.map((g, i) => {
+    const gross = first[i] + second[i]
     return {
-      i,
-      floor: Math.floor(exact / total),
-      rem: exact % total,
+      rate_bp: g.rate_bp,
+      gross_minor: gross,
+      ...splitGross(gross, g.rate_bp),
     }
-  })
-  let left = refund_minor - parts.reduce((s, p) => s + p.floor, 0)
-  const order = [...parts].sort((a, b) => b.rem - a.rem || a.i - b.i)
-  for (const p of order) {
-    if (left <= 0) break
-    p.floor += 1
-    left -= 1
-  }
-  return groups.map((g, i) => {
-    const gross = parts[i].floor
-    return { rate_bp: g.rate_bp, gross_minor: gross, ...splitGross(gross, g.rate_bp) }
   })
 }

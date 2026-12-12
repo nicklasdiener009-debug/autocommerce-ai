@@ -38,11 +38,15 @@ export class Migration20261212141500 extends Migration {
     this.addSql(
       `create or replace function "ac_invoice_append_only"() returns trigger language plpgsql as $$ begin raise exception 'ac_invoice_append_only: % is not allowed', TG_OP; end $$;`
     )
-    this.addSql(`drop trigger if exists "ac_invoice_append_only" on "ac_invoice";`)
+    this.addSql(
+      `drop trigger if exists "ac_invoice_append_only" on "ac_invoice";`
+    )
     this.addSql(
       `create trigger "ac_invoice_append_only" before update or delete on "ac_invoice" for each row execute function "ac_invoice_append_only"();`
     )
-    this.addSql(`drop trigger if exists "ac_invoice_no_truncate" on "ac_invoice";`)
+    this.addSql(
+      `drop trigger if exists "ac_invoice_no_truncate" on "ac_invoice";`
+    )
     this.addSql(
       `create trigger "ac_invoice_no_truncate" before truncate on "ac_invoice" for each statement execute function "ac_invoice_append_only"();`
     )
@@ -51,7 +55,9 @@ export class Migration20261212141500 extends Migration {
     this.addSql(
       `create or replace function "ac_invoice_number_check"() returns trigger language plpgsql as $$ declare c integer; begin select "last_number" into c from "ac_invoice_counter" where "seller_key" = NEW."seller_key" and "series" = NEW."series" and "deleted_at" is null; if c is null or c <> NEW."number" then raise exception 'ac_invoice_number_check: number % is not the counter value', NEW."number"; end if; return NEW; end $$;`
     )
-    this.addSql(`drop trigger if exists "ac_invoice_number_check" on "ac_invoice";`)
+    this.addSql(
+      `drop trigger if exists "ac_invoice_number_check" on "ac_invoice";`
+    )
     this.addSql(
       `create trigger "ac_invoice_number_check" before insert on "ac_invoice" for each row execute function "ac_invoice_number_check"();`
     )
@@ -61,18 +67,24 @@ export class Migration20261212141500 extends Migration {
     this.addSql(
       `create or replace function "ac_invoice_counter_guard"() returns trigger language plpgsql as $$ begin if TG_OP = 'DELETE' or TG_OP = 'TRUNCATE' then raise exception 'ac_invoice_counter_guard: % is not allowed', TG_OP; end if; if TG_OP = 'INSERT' and NEW."last_number" <> 1 then raise exception 'ac_invoice_counter_guard: a counter starts at 1'; end if; if TG_OP = 'UPDATE' and (NEW."last_number" <> OLD."last_number" + 1 or NEW."seller_key" <> OLD."seller_key" or NEW."series" <> OLD."series") then raise exception 'ac_invoice_counter_guard: the counter moves by +1 only'; end if; return NEW; end $$;`
     )
-    this.addSql(`drop trigger if exists "ac_invoice_counter_guard" on "ac_invoice_counter";`)
+    this.addSql(
+      `drop trigger if exists "ac_invoice_counter_guard" on "ac_invoice_counter";`
+    )
     this.addSql(
       `create trigger "ac_invoice_counter_guard" before insert or update or delete on "ac_invoice_counter" for each row execute function "ac_invoice_counter_guard"();`
     )
-    this.addSql(`drop trigger if exists "ac_invoice_counter_no_truncate" on "ac_invoice_counter";`)
+    this.addSql(
+      `drop trigger if exists "ac_invoice_counter_no_truncate" on "ac_invoice_counter";`
+    )
     this.addSql(
       `create trigger "ac_invoice_counter_no_truncate" before truncate on "ac_invoice_counter" for each statement execute function "ac_invoice_counter_guard"();`
     )
     this.addSql(
       `create or replace function "ac_invoice_counter_has_invoice"() returns trigger language plpgsql as $$ begin if not exists (select 1 from "ac_invoice" where "seller_key" = NEW."seller_key" and "series" = NEW."series" and "number" = NEW."last_number") then raise exception 'ac_invoice_counter_has_invoice: number % has no invoice', NEW."last_number"; end if; return NULL; end $$;`
     )
-    this.addSql(`drop trigger if exists "ac_invoice_counter_has_invoice" on "ac_invoice_counter";`)
+    this.addSql(
+      `drop trigger if exists "ac_invoice_counter_has_invoice" on "ac_invoice_counter";`
+    )
     this.addSql(
       `create constraint trigger "ac_invoice_counter_has_invoice" after insert or update on "ac_invoice_counter" deferrable initially deferred for each row execute function "ac_invoice_counter_has_invoice"();`
     )

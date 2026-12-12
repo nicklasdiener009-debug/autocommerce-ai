@@ -29,7 +29,11 @@ export async function orderIdForRequest(
   if (!cartId) {
     const decisions = await Promise.all([
       checkLimit(statusFailIpLimiter, clientIpKey(req), logger),
-      checkLimit(statusFailRefLimiter, String(req.params.order_ref ?? ""), logger),
+      checkLimit(
+        statusFailRefLimiter,
+        String(req.params.order_ref ?? ""),
+        logger
+      ),
     ])
     const refused = decisions.filter((d) => !d.allowed)
     if (refused.length) {

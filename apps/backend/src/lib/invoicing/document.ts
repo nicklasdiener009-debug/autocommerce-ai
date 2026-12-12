@@ -1,6 +1,7 @@
 import {
   allocateRefund,
   groupByRate,
+  splitGross,
   totalsOf,
   type InvoiceLine,
   type VatGroup,
@@ -45,6 +46,7 @@ export type OrderFacts = {
   /** Order total (gross) in minor units, to cross-check the lines. */
   total_minor: number
   items: {
+    order_line_id?: string
     title: string
     variant_title: string | null
     quantity: number
@@ -73,12 +75,15 @@ export function buildInvoiceDocument(
 ): InvoiceDocument {
   const lines: InvoiceLine[] = [
     ...f.items.map((i) => ({
-      description: i.variant_title ? `${i.title} (${i.variant_title})` : i.title,
+      description: i.variant_title
+        ? `${i.title} (${i.variant_title})`
+        : i.title,
       quantity: i.quantity,
       unit_gross_minor: i.unit_gross_minor,
       gross_minor: i.gross_minor,
       rate_bp: i.rate_bp,
       kind: "item" as const,
+      order_line_id: i.order_line_id,
     })),
     ...f.shipping
       .filter((s) => s.gross_minor !== 0)
@@ -114,14 +119,69 @@ export function buildInvoiceDocument(
   }
 }
 
-/** Credit note for `refund_minor` (gross, positive) against an invoice. */
+/** Per rate: the invoice's gross minus what earlier credit notes already took. */
+export function remainingGroups(
+  original: InvoiceDocument,
+  priorCredits: InvoiceDocument[]
+): VatGroup[] {
+  return original.vat.map((g) => {
+    const credited = priorCredits
+      .flatMap((c) => c.vat)
+      .filter((x) => x.rate_bp === g.rate_bp)
+      .reduce((s, x) => s - x.gross_minor, 0)
+    const gross = g.gross_minor - credited
+    return {
+      rate_bp: g.rate_bp,
+      gross_minor: gross,
+      ...splitGross(gross, g.rate_bp),
+    }
+  })
+}
+
+/** Gross value per rate of returned order lines (quantity share of the line). */
+export function returnedByRate(
+  original: InvoiceDocument,
+  lines: { order_line_id: string; quantity: number }[]
+): { rate_bp: number; gross_minor: number }[] {
+  const out: { rate_bp: number; gross_minor: number }[] = []
+  for (const r of lines) {
+    const l = original.lines.find(
+      (x) => x.kind === "item" && x.order_line_id === r.order_line_id
+    )
+    if (!l || l.quantity <= 0) continue
+    const q = Math.min(r.quantity, l.quantity)
+    out.push({
+      rate_bp: l.rate_bp,
+      gross_minor: Math.round((l.gross_minor * q) / l.quantity),
+    })
+  }
+  return out
+}
+
+/**
+ * Credit note for `refund_minor` (gross, positive) against an invoice,
+ * allocated over the remaining per-rate amounts; `returned` (rates of the
+ * returned lines) are credited first.
+ */
 export function buildCreditNoteDocument(
   original: InvoiceDocument,
   ref: { number_text: string; issued_at: string },
   refund_minor: number,
+  remaining: VatGroup[] = original.vat,
+  returned: { rate_bp: number; gross_minor: number }[] = [],
   reason?: string
 ): InvoiceDocument {
-  const groups = allocateRefund(original.vat, refund_minor)
+  let groups: VatGroup[]
+  try {
+    groups = allocateRefund(remaining, refund_minor, returned)
+  } catch {
+    throw new InvoiceError(
+      "credit_exceeds_invoice",
+      409,
+      "credit notes would exceed the invoice total"
+    )
+  }
+  groups = groups.filter((g) => g.gross_minor !== 0)
   // The description stays empty: the renderer words credit lines per locale.
   const lines: InvoiceLine[] = groups.map((g) => ({
     description: "",

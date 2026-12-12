@@ -62,7 +62,15 @@ export type IssueInput = {
   store_id: string
   order_id: string
   seller_key: string
-  document: InvoiceDocument
+  document?: InvoiceDocument
+  /**
+   * Credit notes: builds the document inside the order lock, from the
+   * original invoice and the credit notes already issued against it.
+   */
+  build?: (ctx: {
+    original: InvoiceRow
+    prior: InvoiceRow[]
+  }) => InvoiceDocument
   /** Credit notes only. */
   original_invoice_id?: string
   refund_request_id?: string
@@ -98,7 +106,11 @@ class InvoicingModuleService extends MedusaService({
     input: IssueInput,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ invoice: InvoiceRow; created: boolean }> {
-    if (!input.original_invoice_id || !input.refund_request_id) {
+    if (
+      !input.original_invoice_id ||
+      !input.refund_request_id ||
+      !input.build
+    ) {
       throw new InvoiceError(
         "invalid_credit_note",
         400,
@@ -133,20 +145,23 @@ class InvoicingModuleService extends MedusaService({
       if (row.store_id !== input.store_id) throw notFound()
       return { invoice: row, created: false }
     }
-    const doc = input.document
+    let doc = input.document as InvoiceDocument
     if (series === "credit_note") {
       const orig = await sql.execute(
         `select * from "ac_invoice" where "id" = ? and "store_id" = ? and "order_id" = ? and "series" = 'invoice' and "deleted_at" is null`,
         [input.original_invoice_id, input.store_id, input.order_id]
       )
       if (!orig[0]) throw notFound()
-      const credited = await sql.execute(
-        `select coalesce(sum(-"gross_minor"), 0)::bigint as "sum" from "ac_invoice" where "original_invoice_id" = ? and "deleted_at" is null`,
+      const prior = await sql.execute(
+        `select * from "ac_invoice" where "original_invoice_id" = ? and "deleted_at" is null order by "number"`,
         [input.original_invoice_id]
       )
-      if (
-        Number(credited[0].sum) - doc.gross_minor > Number(orig[0].gross_minor)
-      ) {
+      if (!input.build) {
+        throw new InvoiceError("invalid_credit_note", 400, "no builder")
+      }
+      doc = input.build({ original: toRow(orig[0]), prior: prior.map(toRow) })
+      const credited = prior.reduce((s, r) => s - Number(r.gross_minor), 0)
+      if (credited - doc.gross_minor > Number(orig[0].gross_minor)) {
         throw new InvoiceError(
           "credit_exceeds_invoice",
           409,

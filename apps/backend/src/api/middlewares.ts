@@ -269,6 +269,11 @@ export default defineMiddlewares({
       middlewares: [orderOpsAdminRateLimit],
     },
     {
+      method: ["POST"],
+      matcher: "/admin/ac/invoices/reconcile",
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
       method: ["GET"],
       matcher: "/admin/ac/invoices/*",
       middlewares: [orderOpsAdminRateLimit],
