@@ -534,6 +534,7 @@ class PostPurchaseModuleService extends MedusaService({
         const r0 = toReturn(ret[0])
         const earlier = await this.refundedReturnLines(sql, r0)
         const cap = returnRefundCap({
+          other_refunds_minor: await this.committedMinor(sql, x.order_id, null),
           ordered: x.return_value.ordered,
           shipping_total_minor: x.return_value.shipping_total_minor,
           earlier,

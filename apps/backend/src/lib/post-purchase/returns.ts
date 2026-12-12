@@ -217,6 +217,14 @@ export function returnRefundCap(input: {
    */
   earlier: readonly (readonly QtyLine[])[]
   lines: readonly QtyLine[]
+  /**
+   * Committed refunds of the order other than this one (any reason,
+   * goodwill included). Shipping refunds across the order never exceed the
+   * shipping paid: refunds are attributed to lines first, and whatever
+   * they took beyond the order's line totals counts as shipping already
+   * refunded (coordinator rule on IR-W2-109 L3). The service always passes it.
+   */
+  other_refunds_minor?: number
 }): { lines_minor: number; shipping_minor: number; max_minor: number } {
   const unreadable = () =>
     new PostPurchaseError(
@@ -252,6 +260,18 @@ export function returnRefundCap(input: {
     const s = input.shipping_total_minor
     if (s === null || !Number.isSafeInteger(s) || s < 0) throw unreadable()
     shipping_minor = s
+    const other = input.other_refunds_minor
+    if (other !== undefined) {
+      if (!Number.isSafeInteger(other) || other < 0) throw unreadable()
+      let order_total = s
+      for (const o of input.ordered) order_total += value(o, o.quantity)
+      // Room left in the order once earlier refunds and this return's lines
+      // are taken; shipping gets at most that.
+      shipping_minor = Math.min(
+        s,
+        Math.max(order_total - other - lines_minor, 0)
+      )
+    }
   }
   return {
     lines_minor,

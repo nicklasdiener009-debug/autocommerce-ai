@@ -134,3 +134,33 @@ describe("refund cap of a return (B119-08 D1)", () => {
     ).toBe(2420)
   })
 })
+
+describe("shipping across the order (IR-W2-109 L3)", () => {
+  const full = [
+    { order_line_id: "a", quantity: 3 },
+    { order_line_id: "b", quantity: 1 },
+  ]
+  const cap = (other_refunds_minor: number) =>
+    returnRefundCap({
+      ordered,
+      shipping_total_minor: 495,
+      earlier: [],
+      lines: full,
+      other_refunds_minor,
+    })
+  it("no earlier refunds: the whole shipping", () => {
+    expect(cap(0)).toEqual({
+      lines_minor: 3420,
+      shipping_minor: 495,
+      max_minor: 3915,
+    })
+  })
+  it("a goodwill refund reduces the shipping left, never below 0", () => {
+    expect(cap(495).shipping_minor).toBe(0)
+    expect(cap(200).shipping_minor).toBe(295)
+    expect(cap(5000).shipping_minor).toBe(0)
+  })
+  it("an unreadable amount fails closed", () => {
+    expect(() => cap(-1)).toThrow("could not be read")
+  })
+})
