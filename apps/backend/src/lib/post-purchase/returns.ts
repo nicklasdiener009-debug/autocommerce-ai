@@ -203,12 +203,18 @@ export function assertReturnable(
  * `shipping_total_minor`) is added once, by the return that completes the
  * withdrawal of every unit of the order (EU withdrawal: standard delivery
  * is refunded on a full withdrawal; a partial return refunds no shipping).
+ * "Every unit" counts only returns already refunded plus this one, so
+ * shipping waits until the goods of every return are back (IR-W2-109 M1).
  * Unreadable totals answer 409 `return_value_unreadable` (fail closed).
  */
 export function returnRefundCap(input: {
   ordered: readonly ValuedLine[]
   shipping_total_minor: number | null
-  /** Live returns of the order created before this one. */
+  /**
+   * The order's other returns that already have a linked refund (goods
+   * back and refunded; IR-W2-109). Not pending returns: those can still be
+   * rejected or cancelled.
+   */
   earlier: readonly (readonly QtyLine[])[]
   lines: readonly QtyLine[]
 }): { lines_minor: number; shipping_minor: number; max_minor: number } {

@@ -522,9 +522,17 @@ class PostPurchaseModuleService extends MedusaService({
         throw invalidState("a return is refunded only once it is received")
       if (ret[0].refund_request_id)
         throw invalidState("this return already has a refund request")
-      if (x.return_value) {
+      // IR-W2-109 L2: a return-linked refund is always capped; a caller
+      // that does not send the order's values is refused (fail closed).
+      if (!x.return_value)
+        throw new PostPurchaseError(
+          "return_value_required",
+          409,
+          "a refund linked to a return needs the order's line and shipping totals"
+        )
+      {
         const r0 = toReturn(ret[0])
-        const earlier = await this.earlierLiveReturnLines(sql, r0)
+        const earlier = await this.refundedReturnLines(sql, r0)
         const cap = returnRefundCap({
           ordered: x.return_value.ordered,
           shipping_total_minor: x.return_value.shipping_total_minor,
@@ -1268,7 +1276,14 @@ class PostPurchaseModuleService extends MedusaService({
       if (!same) throw conflict()
       return { return_request: e, created: false }
     }
-    if (x.ordered) {
+    // IR-W2-109 L2: the quantity check always runs (fail closed).
+    if (!x.ordered)
+      throw new PostPurchaseError(
+        "ordered_required",
+        409,
+        "a return needs the order's line quantities"
+      )
+    {
       // One return decision per order at a time: concurrent returns of the
       // same line cannot both pass the quantity check.
       await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
@@ -1700,23 +1715,23 @@ class PostPurchaseModuleService extends MedusaService({
   }
 
   /**
-   * Lines of the order's live returns created before `r` (created_at, id
-   * order), excluding `r` itself (B119-08).
+   * Lines of the order's other returns that already have a linked refund
+   * (B119-08, IR-W2-109 M1/L1). Only those count as "earlier" for the cap:
+   * a linked refund needs the return `received`, so these goods are back,
+   * and the link is never removed, so the set only grows. Refunds are
+   * created one at a time under the order lock, so successive refunds of
+   * a line telescope to its total exactly and exactly one refund (the one
+   * that makes every unit back and refunded) gets the shipping. A return
+   * still pending (requested .. in_transit) can be rejected or cancelled,
+   * so it no longer completes the order or shifts the line base.
    */
-  private async earlierLiveReturnLines(
+  private async refundedReturnLines(
     sql: Sql,
-    r: { id: string; order_id: string; store_id: string; created_at: Date }
+    r: { id: string; order_id: string; store_id: string }
   ): Promise<{ order_line_id: string; quantity: number }[][]> {
     const rows = await sql.execute(
-      `select "id", "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "id" <> ? and "deleted_at" is null and "status" in (${LIVE_RETURN_STATUSES.map(() => "?").join(", ")}) and ("created_at", "id") < (?, ?) order by "created_at", "id"`,
-      [
-        r.order_id,
-        r.store_id,
-        r.id,
-        ...LIVE_RETURN_STATUSES,
-        r.created_at,
-        r.id,
-      ]
+      `select "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "id" <> ? and "deleted_at" is null and "refund_request_id" is not null order by "created_at", "id"`,
+      [r.order_id, r.store_id, r.id]
     )
     return rows.map((x: any) => json(x.lines))
   }
