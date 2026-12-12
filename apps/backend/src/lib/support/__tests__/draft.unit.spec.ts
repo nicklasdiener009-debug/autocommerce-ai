@@ -302,3 +302,25 @@ describe("evaluation checks catch real failures", () => {
     expect(EVAL_STORE).toBeTruthy()
   })
 })
+
+describe("register (informal address, same as storefront and emails)", () => {
+  const formal = {
+    de: /\b(Sie|Ihr\w*|Ihnen|Guten Tag|Vielen Dank)\b/,
+    nl: /\b(uw|u)\b/,
+  }
+
+  it("de and nl drafts never use the formal form", async () => {
+    for (const language of ["de", "nl"] as const) {
+      for (const category of SUPPORT_CATEGORIES) {
+        const d = await composeDraft({
+          case: { ...baseCase, language, category },
+          knowledge: [],
+          orderFacts: noPort,
+          escalated: true,
+          now: NOW,
+        })
+        expect(formal[language].test(d.body)).toBe(false)
+      }
+    }
+  })
+})

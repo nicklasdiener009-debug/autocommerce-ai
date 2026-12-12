@@ -21,6 +21,22 @@ export interface Dictionary {
   banner: {
     text: string
   }
+  /**
+   * EU legal wording. PLACEHOLDERS ONLY (market-and-checkout-rules.md): the
+   * real texts come from counsel before any live launch. Every `*Body` value
+   * must start with the placeholder marker; nothing here is legal advice.
+   */
+  legal: {
+    imprint: string
+    privacy: string
+    terms: string
+    withdrawal: string
+    orderWithObligation: string
+    imprintBody: string
+    privacyBody: string
+    termsBody: string
+    withdrawalBody: string
+  }
   nav: {
     skipToContent: string
     primary: string
