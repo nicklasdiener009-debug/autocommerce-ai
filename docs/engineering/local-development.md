@@ -38,6 +38,26 @@ Run both before every commit that touches docs or scripts. They are exactly what
 ## Environment and secrets
 Each app has a committed `.env.example` with **placeholders only**: `apps/backend/.env.example` and `apps/storefront/.env.example`. Copy it to `.env` (backend) or `.env.local` (storefront); real env files are git-ignored. The Postgres password in `docker-compose.yml` and the backend example (`local-dev-only`) is a throwaway value for a container bound to 127.0.0.1. It must never be reused anywhere else. Generate `JWT_SECRET`, `COOKIE_SECRET` and `AUTH_MFA_ENCRYPTION_KEY` locally (commands below). Never paste secrets into commands, issues or logs.
 
+### Secrets and switches from PROMPT-009..015
+Names and purpose only. Never commit or paste values; generate each on the machine that uses it with `openssl rand -hex 32` (64 hex characters).
+
+| Name | Purpose | Required |
+|---|---|---|
+| `CHECKOUT_RETURN_SECRET` | Signs the checkout return link so the return page can trust it. | Outside development and test (production start check). |
+| `CHECKOUT_RETURN_SECRET_PREVIOUS` | The old signing secret, accepted for verification only while a rotation runs. | Only during rotation. |
+| `LOG_HASH_SECRET` | Keys the hashes that replace identifiers in access logs (log privacy). | Production, at server start (not for migrate, build or seed). |
+| `PII_HASH_SECRET` | Keys hashes of personal data kept for matching or audit. | Outside development and test. |
+| `MARKETING_CONSENT_HASH_KEY` | HMAC key for marketing consent subject keys, 32 or more characters. | Outside development and test; without it consent routes answer 503 `hash_key_missing`. |
+| `SUPPORT_EMAIL_HASH_KEY` | Keys the hash of customer email addresses in support records. | Outside development and test. |
+
+Switches (sweeps and schedules are off unless the value is `on`): `ORDER_OPS_SCHEDULE`, `POST_PURCHASE_SCHEDULE`, `FINANCE_LEDGER_BACKFILL` and its window `FINANCE_LEDGER_BACKFILL_DAYS` (number of days to backfill).
+
+Rotating `CHECKOUT_RETURN_SECRET`:
+1. Copy the current value of `CHECKOUT_RETURN_SECRET` into `CHECKOUT_RETURN_SECRET_PREVIOUS`.
+2. Generate a new value for `CHECKOUT_RETURN_SECRET`.
+3. Restart the backend and worker. Links signed with the old secret still verify; new links use the new one.
+4. After the longest lifetime of a return link has passed, remove `CHECKOUT_RETURN_SECRET_PREVIOUS` and restart.
+
 ## Troubleshooting
 - `python3: command not found` or version < 3.11: install Python 3.11+.
 - `check_docs.py` link errors: fix the relative link or add the missing document; do not delete the check.
@@ -190,3 +210,4 @@ From the code review (AG-002-06): `POST /store/carts/:id/complete` is blocked fo
 - 2026-11-26 PROMPT-002 AG-002-01: first shopping journey backend: Stripe env names, seed and reset, local webhook testing with signed fixtures, integration tests, status rate limit, health.
 - 2026-11-26 PROMPT-002 AG-002-01: security review B-01..B-05: rate limits (failed status lookups, per-cart start), `removeOnFail`, token rotation order.
 - 2026-11-26 PROMPT-002 AG-002-01: code review AG6-01/02/05/06: cart completion blocked, `payment_pending` pre-check, `needs_attention`, `PAYMENT_UNRECONCILED_MINUTES`.
+- 2026-12-12 B34: documented PROMPT-009..015 secrets (checkout return with rotation, log, PII, marketing consent, support email hash keys) and schedule switches.

@@ -69,7 +69,7 @@ The owner asked on 2026-12-11 (PROMPT-009..015 programme) to "find a way to opti
 
 Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read tokens used, "optimise that in every way possible"). Cache reads grow with context size times the number of turns, so every rule below cuts one of the two.
 
-51. **Lead rotation:** a lead hands over to a fresh lead thread at about 100k tokens of context or every 2 hours, whichever comes first, with a handover file of at most 80 lines in `/mnt/project-files/handover/`.
+51. **Lead rotation:** a lead hands over to a fresh lead thread at about 40k tokens of context (owner, 12 Dec 14:18Z; was 100k) or every 2 hours, whichever comes first, with a handover file of at most 80 lines in `/mnt/project-files/handover/`.
 52. **No status-only turns:** never check CI, PRs or threads in a turn that does nothing else. Use a PR subscription or one one-shot wake-up, never polling.
 53. **Short-lived threads:** one brief, one thread. Reuse a worker only for a fix round on its own change while its context is small; otherwise start a fresh thread with a 10-line handover.
 54. **Self-contained short briefs:** a message carries only its own brief section (at most about 40 lines), never a whole multi-brief file to read.
@@ -81,6 +81,26 @@ Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read toke
 60. **Fewer, larger briefs:** each new thread pays to load the context pack, so prefer well-scoped larger work units over many tiny ones.
 61. **Terse relays:** coordinator, lead and worker messages carry only results, blockers and decisions; no acknowledgements, no status-only round trips, no repeated context the reader already has.
 62. **Small memory:** memory files and handovers hold current state only; prune superseded lines when writing, so every session that loads them pays less.
+63. **Logs to files:** test, build and merge output goes to a file; the chat gets only the summary line and the failures (`> /tmp/x.log 2>&1; tail -n 30`, grep for FAIL).
+64. **Report = file + one line:** the worker writes its report to `/mnt/project-files/reports-0915/<TASK-ID>.md` and sends ONE line: head sha, gates run (pass/fail), report path.
+65. **Noisy work in subagents:** test runs, reviews and merges with conflict resolution run in subagents that return at most 10 lines.
+66. **Blocking CI watch:** wait for CI with one blocking watch command or a PR subscription, never repeated status calls.
+67. **Scripts for repeat work:** merges of worker heads, middleware rebuilds and setup run from scripts in `scripts/org/`, not hand-typed each time.
+68. **Batch reviews:** the lead reviews reports in batches (several heads per review subagent), not one review per report as it arrives; full capacity is kept by queueing briefs ahead.
+69. **Setup named in every brief:** every brief names `scripts/org/cloud_setup.py` and `docs/org/CONTEXT-PACK.md`.
+70. **Review by risk:** independent review only for money, security, data-loss and concurrency changes; docs, copy, tests and UI polish get CI only.
+71. **Batch low findings:** one batched worker per group of low-severity findings, never one thread per finding.
+72. **Priority = launch path:** staging blockers, the wave 2c merge, unit-test green, lawyer and accountant items and money paths come first; admin polish and extras wait.
+73. **No support-set churn:** no new support blind sets and no benign-over-escalation tuning until a real classifier change lands.
+74. **No filler work:** idle slots stay idle and are reported, not filled with low-value work.
+75. **Model by role:** coordinator and leads run on Sonnet, briefs default to sonnet, opus only for payments, security and concurrency.
+76. **Quiet output:** run noisy gates through `scripts/org/quiet.sh` (full log to a file, short summary in chat; AG-015-49).
+77. **Files and commands in the brief:** every brief lists the exact files to touch and the exact test commands; workers do not explore the repo (exploring is the largest unmeasured cost). If a brief cannot name files, the lead greps first and puts the paths in.
+78. **End at push + report:** a worker session ends as soon as it has pushed and reported. No waiting for acknowledgements, no CI polling: one blocking watch command, then stop. Follow-ups are new short sessions.
+79. **Fewer, larger packages:** merge small related briefs into one worker per module area (context is loaded once). Target 8 to 10 cloud sessions at once unless that many launch-path items exist.
+80. **Report/review/measurement jobs are subagents:** report-only, review-only and measurement-only jobs run as subagents inside the lead session, not as threads, unless the report must be long-lived.
+81. **Mac one-shot runs:** short context (context pack only), several tasks batched in one run (cache writes dominated cost on 11 Dec).
+82. **Touched spec only:** never re-run a full suite to confirm a one-line fix; run only the touched spec.
 
 Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
 
@@ -268,6 +288,7 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
+- 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity"); rules 69-76 from the lead (AG-015-49).
 
 ## CI speed (AG-015-07)
 

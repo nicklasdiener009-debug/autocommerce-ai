@@ -14,5 +14,29 @@
       "Read(**/*.pem)",
       "Read(**/*.key)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/org/quiet_hook.py\"; [ -f \"$f\" ] && python3 -I \"$f\"; exit 0"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/org/rtk_setup.py\"; [ -f \"$f\" ] && python3 -I \"$f\"; exit 0",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
   }
 }
