@@ -74,3 +74,7 @@ New finding **F-16 (M)**: no admin route sets image alt text, so a product witho
 
 ## Repeating the rehearsal
 Re-run steps 1 to 5 of "How it was run". The fixture server and Playwright scripts used here were scratch tooling and are not committed; if the owner wants this repeatable, a follow-up should add a `--fixture-stripe` mode to `staging_smoke.sh` (F-04) and a browser walk to the CI e2e job.
+
+## Order rehearsal without Stripe (B111-04)
+`scripts/ops/rehearse_order.py` plus the exec script `apps/backend/src/scripts/staging-order-fixture.js` create a paid order through Medusa's system payment provider (re-labelled as the Stripe provider id so the supplier-order payment check accepts it) and walk supplier order, submit (simulation), admin shipment, mail catcher. Staging only: the fixture needs `AC_ENVIRONMENT=staging` (now in `staging.env.example`; unset in a production-mode container resolves to `misconfigured` and denies governed actions) and `AC_STAGING_FIXTURES=1`, and refuses any live Stripe key. Refund stays BLOCKED without a Stripe TEST key. Known results: the shipped-notice mail is parked (`live_not_enabled`, governance), and the finance ledger producer skips (`stripe_not_configured`).
+
