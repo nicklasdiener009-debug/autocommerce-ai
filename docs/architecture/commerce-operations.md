@@ -84,6 +84,11 @@ Separate machines, because the meanings differ. Each is a `const` transition tab
 
 **Refund** (`refund_request.status`, wave 2 storage, states frozen now): `requested → awaiting_approval → approved → submitted → (succeeded | failed)`, `requested | awaiting_approval → cancelled`, `failed → approved` (a new submission with a new idempotency key, admin only), `failed → succeeded` (only when a provider lookup finds a succeeded refund of the exact amount and currency; lead decision 2026-12-12, IR-W2-31 M2), `failed → cancelled`, `submitted → submitted` never (an unclear provider answer stays `submitted` until the provider's refund state is read). Terminal: `succeeded`, `cancelled`. `succeeded` only from the provider's authoritative refund state, never from the submission response alone.
 
+### 4.1.1 Manual fulfilment (F-06; B111-03, review IR-W2-97; lead decision M1)
+An order for which no supplier order exists (in any status, rejected and cancelled included) may leave `ready_for_routing` for `in_fulfilment` when, and only when, Medusa records shipped quantity for at least one of its lines (a manual fulfilment shipped by an operator). The orchestration takes this edge as the system actor, with reason `manual_shipment` (all lines shipped) or `manual_partial_shipment` and evidence ref `medusa_shipment`, on Medusa's `shipment.created` event (deduplicated per fulfilment id) or on any later advance. It then continues through `partially_fulfilled` to `fulfilled` from Medusa's shipped quantities alone. It never routes such an order to a supplier again, and it never moves an order out of `cancellation_requested`, `cancelled`, `manual_intervention` or a terminal state on this evidence. An event's wake-up survives a worker that held the lease meanwhile (`order_ops.wake_requested_at`, B115-03).
+
+A manually fulfilled order has no supplier or carrier tracking. It raises no `tracking_missing` or `fulfilment_overdue` exceptions, it stays `fulfilled` until an admin completes it, and the customer gets the shipment mail from the Medusa shipment only (order operations sends none). A customer cancellation is still accepted before `fulfilled` and decided by an admin under the refund-first rule; from `fulfilled` it is refused (409 `invalid_transition`). An order that reached `manual_intervention` before it was shipped is resumed by an admin (`manual_intervention → in_fulfilment`), after which the rules above apply. Ship by hand only orders that routing has blocked: an order routing can still route may otherwise be fulfilled twice.
+
 ### 4.2 Routing (`src/lib/order-ops/routing.ts`, pure, frozen v1)
 `routeOrder(input) → RoutingResult`, no I/O:
 ```ts
@@ -346,6 +351,7 @@ Guest checkout only (D-016), so there is no customer account. These store routes
 - **Logs** carry the store, ids and codes only, never the address, display id, token or message.
 
 ## Change log
+- 2026-12-12 (B111-03/B115-03, review IR-W2-97, lead decision M1): section 4.1.1 manual fulfilment: `ready_for_routing → in_fulfilment` on Medusa shipped quantities for orders without supplier orders; event wake-ups survive a held lease.
 - 2026-12-12 v1.9: 4.7.2 shipping refund and contribution v2 accepted
 - 2026-12-12 v1.8 (D-044, added at INT-W2-C): section 15 accepted and integrated (AG-016-01/02 @d290b39, IR-W2-70); the consent confirm bullet follows main's SEC-0915-21 route (400 `confirmation_failed`, IP failure limit).
 - 2026-12-12 v1.8 (AG-016-05, review IR-W2-79, added at INT-W2-C): section 15 adds the signed order-status link, shipments and allowed requests on the status route, and the storefront order page and request pages.

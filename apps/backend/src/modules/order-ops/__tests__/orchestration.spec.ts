@@ -473,10 +473,12 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
         ).status
       ).toBe("fulfilled")
       const h = (await service.history("order_m1", STORE)).transitions
-      expect(h.slice(-3).map((t) => [t.to, t.reason_code])).toEqual([
-        ["in_fulfilment", "manual_partial_shipment"],
-        ["partially_fulfilled", "manual_partial_shipment"],
-        ["fulfilled", "manual_shipment"],
+      expect(
+        h.slice(-3).map((t) => [t.to, t.reason_code, t.evidence_ref])
+      ).toEqual([
+        ["in_fulfilment", "manual_partial_shipment", "medusa_shipment"],
+        ["partially_fulfilled", "manual_partial_shipment", "medusa_shipment"],
+        ["fulfilled", "manual_shipment", "medusa_shipment"],
       ])
 
       // Later advances: no supplier polling exceptions, no move, fulfilled stays.
@@ -503,6 +505,96 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       ).rejects.toMatchObject({ status: 409 })
       expect(await statusOf("order_m1")).toBe("fulfilled")
       expect(sends).toEqual([])
+    })
+
+    it("keeps an event's wake-up when a worker holding the lease releases with a backoff (IR-W2-97 M1)", async () => {
+      facts.set("order_w1", fact("order_w1"))
+      supplier.routing = "blocked"
+      await ingestOrder(deps, { order_id: "order_w1" })
+      // Storage level: event while A holds the lease, then A releases with a 6 h wait.
+      await service.acquire({
+        order_id: "order_w1",
+        owner: "A",
+        lease_ms: 60_000,
+      })
+      expect(
+        await service.scheduleFromEvent({
+          order_id: "order_w1",
+          event_id: "evt_w1",
+          consumer: "order_ops",
+        })
+      ).toEqual({ found: true, duplicate: false })
+      const later = new Date(Date.now() + 6 * 3_600_000)
+      const rel = await service.release({
+        order_id: "order_w1",
+        owner: "A",
+        wait: {
+          reason: "routing_blocked:out_of_stock",
+          next_attempt_at: later,
+          count: true,
+          status: "ready_for_routing",
+        },
+      })
+      expect(rel!.next_attempt_at!.getTime()).toBeLessThanOrEqual(Date.now())
+      expect(rel!.attempts).toBe(2)
+      // Without an event the backoff stands (the marker was cleared).
+      await service.acquire({
+        order_id: "order_w1",
+        owner: "B",
+        lease_ms: 60_000,
+      })
+      const rel2 = await service.release({
+        order_id: "order_w1",
+        owner: "B",
+        wait: {
+          reason: "routing_blocked:out_of_stock",
+          next_attempt_at: later,
+          count: false,
+          status: "ready_for_routing",
+        },
+      })
+      expect(rel2!.next_attempt_at!.getTime()).toBe(later.getTime())
+    })
+
+    it("does not lose a manual shipment that lands while routing holds the lease (IR-W2-97 M1)", async () => {
+      const shipped = new Map<string, { ordered: number; shipped: number }>()
+      let inner: unknown = null
+      deps = build({
+        manualShipment: async (id) => shipped.get(id) ?? null,
+      })
+      const base = deps
+      deps = {
+        ...base,
+        supplier: {
+          ...base.supplier,
+          // The operator ships, and the shipment event arrives, after the
+          // routing step read "not shipped" and while it holds the lease.
+          createForOrder: async (i) => {
+            const r = await base.supplier.createForOrder(i)
+            if (i.order_id === "order_w2" && inner === null) {
+              shipped.set("order_w2", { ordered: 2, shipped: 2 })
+              inner = await onManualShipment(base, {
+                order_id: "order_w2",
+                fulfillment_id: "ful_w2",
+              })
+            }
+            return r
+          },
+        },
+      }
+      facts.set("order_w2", fact("order_w2"))
+      supplier.routing = "blocked"
+      expect((await ingestOrder(deps, { order_id: "order_w2" })).status).toBe(
+        "ready_for_routing"
+      )
+      expect(inner).toMatchObject({ status: "busy" })
+      // Still due now (not pushed to the routing backoff): the sweep moves it.
+      const row = await service.get("order_w2", STORE)
+      expect(row.next_attempt_at!.getTime()).toBeLessThanOrEqual(Date.now())
+      const swept = await runOrderOpsSweep(deps, { limit: 50 })
+      expect(swept.advanced).toBeGreaterThanOrEqual(1)
+      expect(await statusOf("order_w2")).toBe("fulfilled")
+      expect(supplier.creates).toBe(1)
     })
 
     it("ships a manual order in one go straight from ready_for_routing, and ignores orders with supplier orders (B111-03)", async () => {
