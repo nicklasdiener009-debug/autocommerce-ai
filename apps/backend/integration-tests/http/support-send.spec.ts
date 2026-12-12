@@ -236,12 +236,7 @@ medusaIntegrationTestRunner({
     it("refuses a case whose identity check failed", async () => {
       useGovernance(allowAll)
       const r = await approvedReply(storeA)
-      await support().recordIdentity(
-        storeA,
-        r.caseId,
-        { verified: false },
-        SYS
-      )
+      await support().recordIdentity(storeA, r.caseId, { verified: false }, SYS)
       const res = await sendReply(r)
       expect(res.status).toBe(409)
       expect(res.data.code).toBe("identity_unverified")

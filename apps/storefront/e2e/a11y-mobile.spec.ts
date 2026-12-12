@@ -12,7 +12,10 @@ const PAGES = [
   "/nl/checkout/cancelled",
 ]
 
-for (const [name, width] of [["mobile", 375], ["desktop", 1280]] as const) {
+for (const [name, width] of [
+  ["mobile", 375],
+  ["desktop", 1280],
+] as const) {
   test(`axe target-size and contrast: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     for (const path of PAGES) {
