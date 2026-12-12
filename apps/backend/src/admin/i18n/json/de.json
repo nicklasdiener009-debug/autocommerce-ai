@@ -386,6 +386,29 @@
         "approve": "Genehmigen",
         "decline": "Ablehnen"
       }
+    },
+    "contentGate": {
+      "title_missing": "Der Titel fehlt in {{field}}.",
+      "description_missing": "Die Beschreibung fehlt in {{field}}.",
+      "title_too_short": "Der Titel ist zu kurz in {{field}} (mindestens 10 Zeichen).",
+      "description_too_short": "Die Beschreibung ist zu kurz in {{field}} (mindestens 60 Zeichen).",
+      "text_in_english": "{{field}} ist noch auf Englisch.",
+      "text_too_long": "{{field}} ist zu lang für die Prüfung.",
+      "supplier_boilerplate": "{{field}} enthält Lieferantentext oder Platzhalter.",
+      "description_same_in_both_locales": "Die niederländische und deutsche Beschreibung sind identisch.",
+      "claim_health": "{{field}} enthält eine Gesundheits- oder medizinische Aussage.",
+      "claim_best_price": "{{field}} wirbt mit dem besten oder niedrigsten Preis.",
+      "claim_discount": "{{field}} verwendet Rabattformulierungen.",
+      "no_images": "Das Produkt hat kein Bild.",
+      "image_alt_missing": "Ein Bild hat keinen Alt-Text ({{field}}).",
+      "no_variants": "Das Produkt hat keine Varianten.",
+      "price_missing": "Kein Preis für diesen Shop ({{field}}).",
+      "weight_missing": "Das Gewicht fehlt ({{field}}).",
+      "dimensions_missing": "Länge, Breite oder Höhe fehlt ({{field}}).",
+      "gtin_invalid": "Die GTIN ist ungültig ({{field}}).",
+      "product_facts_unavailable": "Die Bild- und Versanddaten des Produkts konnten nicht gelesen werden.",
+      "content_gate_unavailable": "Die Inhaltsprüfung konnte nicht laufen, daher wird die Veröffentlichung abgelehnt.",
+      "content_gate_failed": "Der Inhalt ist noch nicht veröffentlichungsbereit:"
     }
   }
 }

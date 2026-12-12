@@ -386,6 +386,29 @@
         "approve": "Goedkeuren",
         "decline": "Afwijzen"
       }
+    },
+    "contentGate": {
+      "title_missing": "De titel ontbreekt in {{field}}.",
+      "description_missing": "De beschrijving ontbreekt in {{field}}.",
+      "title_too_short": "De titel is te kort in {{field}} (minimaal 10 tekens).",
+      "description_too_short": "De beschrijving is te kort in {{field}} (minimaal 60 tekens).",
+      "text_in_english": "{{field}} lijkt nog Engels.",
+      "text_too_long": "{{field}} is te lang om te controleren.",
+      "supplier_boilerplate": "{{field}} bevat leverancierstekst of plaatshouders.",
+      "description_same_in_both_locales": "De Nederlandse en Duitse beschrijving zijn identiek.",
+      "claim_health": "{{field}} bevat een gezondheids- of medische claim.",
+      "claim_best_price": "{{field}} claimt de beste of laagste prijs.",
+      "claim_discount": "{{field}} gebruikt kortingstaal.",
+      "no_images": "Het product heeft geen afbeelding.",
+      "image_alt_missing": "Een afbeelding heeft geen alt-tekst ({{field}}).",
+      "no_variants": "Het product heeft geen varianten.",
+      "price_missing": "Geen prijs voor deze winkel ({{field}}).",
+      "weight_missing": "Het gewicht ontbreekt ({{field}}).",
+      "dimensions_missing": "Lengte, breedte of hoogte ontbreekt ({{field}}).",
+      "gtin_invalid": "De GTIN is ongeldig ({{field}}).",
+      "product_facts_unavailable": "De afbeeldings- en verzendgegevens van het product konden niet worden gelezen.",
+      "content_gate_unavailable": "De inhoudscontrole kon niet draaien, daarom is publiceren geweigerd.",
+      "content_gate_failed": "De inhoud is nog niet klaar om te publiceren:"
     }
   }
 }
