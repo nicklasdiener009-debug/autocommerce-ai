@@ -42,6 +42,13 @@ describe("order link token", () => {
     }
   })
 
+  it("refuses a validly signed link whose expiry exceeds the TTL cap", () => {
+    const t = signOrderLink(REF, NOW, env(NEW), LINK_TTL_SECONDS + 10)
+    expect(verifyOrderLink(REF, t, NOW, env(NEW))).toBe(false)
+    const ok = signOrderLink(REF, NOW, env(NEW), LINK_TTL_SECONDS)
+    expect(verifyOrderLink(REF, ok, NOW, env(NEW))).toBe(true)
+  })
+
   it("fails closed without a usable secret", () => {
     expect(signOrderLink(REF, NOW, env("short"))).toBeNull()
     const t = signOrderLink(REF, NOW, env(NEW))!

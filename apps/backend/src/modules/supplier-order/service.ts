@@ -1162,6 +1162,9 @@ class SupplierOrderModuleService extends MedusaService({
       input?.store_id
     )
     let outcome = input.outcome
+    // Keep the supplier's own answer: a currency-mismatch rewrite to `uncertain`
+    // must not hide a late accepted ack from the late_ack_not_applied check (IR-W2-123 L2).
+    const original = input.outcome
     if (
       !outcome ||
       !["accepted", "rejected", "not_sent", "uncertain"].includes(outcome.kind)
@@ -1183,15 +1186,15 @@ class SupplierOrderModuleService extends MedusaService({
       // track: never drop it silently (B127-03). A repeat of the ack that
       // was already applied asks for nothing.
       const sameAck =
-        outcome.kind === "accepted" &&
+        original.kind === "accepted" &&
         order.status !== "submission_uncertain" &&
-        order.external_order_ref === outcome.ack.external_order_ref
+        order.external_order_ref === original.ack.external_order_ref
       return {
         order,
         applied: false,
         events: [],
         exceptions:
-          outcome.kind === "accepted" && !sameAck
+          original.kind === "accepted" && !sameAck
             ? [
                 exceptionFor(
                   order,
@@ -1610,7 +1613,12 @@ class SupplierOrderModuleService extends MedusaService({
     return transition(sql, order, "draft", actor, "admin_reset", null)
   }
 
-  /** Records that an exception could not be opened (no port or it failed), so a sweep can retry it. */
+  /**
+   * Records that an exception could not be opened (no port or it failed), so a
+   * sweep can retry it. One slot per supplier order: a second reason while the
+   * first is still pending overwrites it (IR-W2-123 L1, accepted; the order-level
+   * order-ops exception still names the order).
+   */
   @InjectManager()
   async recordPendingException(
     input: {

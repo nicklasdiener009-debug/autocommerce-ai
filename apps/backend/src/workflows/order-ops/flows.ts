@@ -409,7 +409,9 @@ async function stepSubmission(
     LIMITS.submission
   )
   // Bounded retries ran out: the dead-letter must be visible (B127-03).
-  if (w.next_in_ms === null)
+  // Only on the step that exhausts the limit (IR-W2-123 L3): later wakes of an
+  // exhausted row must not reopen an exception an admin already resolved.
+  if (w.next_in_ms === null && row.attempts + 1 === LIMITS.submission.max)
     await exception(
       deps,
       row,

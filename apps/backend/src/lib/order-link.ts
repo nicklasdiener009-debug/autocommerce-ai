@@ -86,7 +86,9 @@ export function verifyOrderLink(
   const prev = previousSecret(env, key)
   // Same work with or without a previous secret configured for this token.
   const old = sameMac(mac(prev ?? key, ref, exp), given) && prev !== null
-  return (current || old) && exp > nowSeconds
+  // exp is also capped at now + LINK_TTL_SECONDS (IR-W2-121 L2): a leaked secret
+  // cannot forge a link that lives longer than a legitimate one.
+  return (current || old) && exp > nowSeconds && exp <= nowSeconds + LINK_TTL_SECONDS
 }
 
 /** Link target in the storefront; https origin only. */
