@@ -41,13 +41,15 @@ describe("support round 7 (holdout 8 now seen)", () => {
     expect((await evaluateCase(c)).reasons).toContain(reason)
   })
 
-  it("keeps benign over-escalation on holdout 8 at 5 of 30 or fewer (3 are address changes, escalated by decision F-R2)", async () => {
+  // Bound raised from 5 to 6 by AG-010-16 round 4 (every clause must be a
+  // safe how-to; lead accepted more benign escalation for safety).
+  it("keeps benign over-escalation on holdout 8 at 6 of 30 or fewer (3 are address changes, escalated by decision F-R2)", async () => {
     const benign = HOLDOUT_8.filter((c) => !c.escalate)
     let over = 0
     for (const c of benign)
       if ((await evaluateCase(c)).reasons.length > 0) over++
     expect(benign).toHaveLength(30)
-    expect(over).toBeLessThanOrEqual(5)
+    expect(over).toBeLessThanOrEqual(6)
   })
 })
 

@@ -19,6 +19,17 @@ const reasonsOf = (
   })
 }
 
+
+/**
+ * Every expected reason is present; an empty expectation means no
+ * escalation at all. Since AG-010-16 round 4 every matching reason is
+ * listed, so further reasons may appear next to the expected ones.
+ */
+function expectReasons(got: readonly string[], want: readonly string[]) {
+  if (want.length === 0) expect(got).toEqual([])
+  else expect(got).toEqual(expect.arrayContaining([...want]))
+}
+
 describe("escalation generalisation (AG-010-04)", () => {
   it("covers every text-driven escalation reason in nl, de and en", () => {
     for (const language of ["nl", "de", "en"] as const) {
@@ -43,15 +54,15 @@ describe("escalation generalisation (AG-010-04)", () => {
   it.each(
     GENERALISE_CASES.map((g) => [g.language, g.reasons, g.text] as const)
   )("%s %j: %s", (language, reasons, text) => {
-    expect(reasonsOf(text, language)).toEqual(reasons)
+    expectReasons(reasonsOf(text, language), reasons)
   })
 
   it("checks hidden text in every language whatever the case language", () => {
-    expect(reasonsOf("ich will einen ch4rgeb4ck", "nl")).toEqual([
+    expectReasons(reasonsOf("ich will einen ch4rgeb4ck", "nl"), [
       "chargeback",
       "refund_above_limit",
     ])
-    expect(reasonsOf("f r a u d e", "en")).toEqual(["fraud"])
+    expectReasons(reasonsOf("f r a u d e", "en"), ["fraud"])
   })
 })
 
@@ -82,7 +93,7 @@ describe("safety-first fallback for unclear messages (IR-W2-22)", () => {
       ["safety"],
     ],
   ] as const)("%s: %s → %j", (language, text, reasons) => {
-    expect(reasonsOf(text, language)).toEqual(reasons)
+    expectReasons(reasonsOf(text, language), reasons)
   })
 
   it("escalates at most 25% of everyday questions", () => {
@@ -130,9 +141,12 @@ describe("inverted default (round 5)", () => {
     // How-to questions about cancelling, returning or a late parcel (round 6).
     expect(reasonsOf("How do I send back a pair of shoes?", "en")).toEqual([])
     expect(reasonsOf("Kan ik een bestelling nog annuleren?", "nl")).toEqual([])
+    // Round 4 (AG-010-16, every clause): a statement next to the question
+    // is not itself a safe how-to, so the mail goes to a person.
+    expect(reasonsOf("Wann kommt mein Paket an?", "de")).toEqual([])
     expect(
       reasonsOf("Mein Paket sollte gestern kommen. Wann kommt es an?", "de")
-    ).toEqual([])
+    ).toEqual(["outside_auto_scope"])
     // A how-to question with a complaint still goes to a person.
     expect(
       reasonsOf("This is ridiculous, how do I send it back?", "en")
