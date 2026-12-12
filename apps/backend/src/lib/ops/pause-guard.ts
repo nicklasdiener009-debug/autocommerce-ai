@@ -15,15 +15,36 @@ type Resolver = { resolve: (key: string) => unknown }
 
 export type PauseCheck = (scope: PauseScope) => Promise<boolean>
 
-export function pauseCheck(container: Resolver): PauseCheck {
+/**
+ * `paused`: a definite pause (or no governance module bound: deny-all).
+ * `clear`: governance answered "not paused". `unknown`: governance threw or
+ * gave a malformed answer. Callers that undo work (the publication recovery
+ * job) act only on `paused` and retry later on `unknown` (IR-W2-55 M1).
+ */
+export type PauseStatus = "paused" | "clear" | "unknown"
+export type PauseStatusCheck = (scope: PauseScope) => Promise<PauseStatus>
+
+export function pauseStatus(container: Resolver): PauseStatusCheck {
   return async (scope) => {
     try {
       const paused = await resolveGovernance(container).isPaused(scope)
-      return paused !== false
+      if (paused === true) return "paused"
+      if (paused === false) return "clear"
+      return "unknown"
     } catch {
-      return true
+      return "unknown"
     }
   }
+}
+
+/**
+ * Fail-closed boolean: anything but a definite "not paused" counts as
+ * paused. Enforcement latency is the governance pause cache
+ * (`pause_cache_ms`, default 1 s, capped at 5 s by the module).
+ */
+export function pauseCheck(container: Resolver): PauseCheck {
+  const status = pauseStatus(container)
+  return async (scope) => (await status(scope)) !== "clear"
 }
 
 /** Body of the 409 every pause-guarded route answers. */

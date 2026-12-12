@@ -1638,6 +1638,84 @@ medusaIntegrationTestRunner({
         expect(budget.status).toBe(403)
       })
     })
+    describe("governance pauses with the real governance module (AG-015-09)", () => {
+      const actor = () => ({ type: "admin", id: adminId })
+
+      it("an advertising pause denies activation and nothing reaches the channel; lifted, the request goes on to approval", async () => {
+        const { campaign } = await scheduled("google_ads", A, 1000, 5)
+        container.register(GOVERNANCE_PORT_KEY, asValue(realGovernance))
+        await realGovernance.setPause(
+          { scope: "advertising", reason: "incident" },
+          actor()
+        )
+        try {
+          const r = await post(`/campaigns/${campaign.id}/activate`)
+          expect(r.status).toBe(403)
+          expect(r.data).toMatchObject({
+            code: "governance_denied",
+            reasons: ["paused"],
+            campaign: { status: "scheduled" },
+          })
+          expect(adapters.mock_google_ads.providerCampaignCount).toBe(0)
+          // A pause for another store does not stop this one.
+          await realGovernance.liftPause(
+            { scope: "advertising", reason: "resolved" },
+            actor()
+          )
+          await realGovernance.setPause(
+            { scope: "store", target: B, reason: "incident" },
+            actor()
+          )
+          const next = await post(`/campaigns/${campaign.id}/activate`)
+          expect(next.status).toBe(403)
+          expect(next.data.code).toBe("approval_required")
+          expect(adapters.mock_google_ads.providerCampaignCount).toBe(0)
+        } finally {
+          await realGovernance.liftPause(
+            { scope: "store", target: B, reason: "cleanup" },
+            actor()
+          )
+        }
+      })
+
+      it("a customer_messages pause refuses the double opt-in signup before anything is written or mailed", async () => {
+        container.register(GOVERNANCE_PORT_KEY, asValue(realGovernance))
+        const signup = () =>
+          post("/consent/signups", {
+            address: "paused@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          })
+        await realGovernance.setPause(
+          { scope: "customer_messages", reason: "incident" },
+          actor()
+        )
+        try {
+          const r = await signup()
+          expect([r.status, r.data.code]).toEqual([409, "paused"])
+          expect(outbox.sent).toHaveLength(0)
+          // Other domains' pauses do not stop it.
+          await realGovernance.liftPause(
+            { scope: "customer_messages", reason: "resolved" },
+            actor()
+          )
+          await realGovernance.setPause(
+            { scope: "advertising", reason: "incident" },
+            actor()
+          )
+          const ok = await signup()
+          expect(ok.status).toBe(201)
+          expect(ok.data.status).toBe("pending")
+          expect(outbox.sent).toHaveLength(1)
+          expect(outbox.sent[0]).toMatchObject({ template: "double_opt_in" })
+        } finally {
+          await realGovernance.liftPause(
+            { scope: "advertising", reason: "cleanup" },
+            actor()
+          )
+        }
+      })
+    })
     describe("attribution, recommendations, experiments", () => {
       it("keeps provider claims apart from verified paid orders, dedupes by order, never causal", async () => {
         const one = await scheduled("google_ads", A, 1000, 3)

@@ -79,6 +79,11 @@ export type DispatchStore = {
 
 /** A paused message is looked at again after this many seconds. */
 export const PAUSE_DEFER_SECONDS = 60
+/**
+ * A message still paused this long after it was recorded is dropped instead
+ * of sent late, and an operational exception is opened (IR-W2-55 L2).
+ */
+export const PAUSE_MAX_AGE_SECONDS = 72 * 3600
 
 export type DispatchDeps = {
   store: DispatchStore
@@ -95,6 +100,12 @@ export type DispatchDeps = {
    * paused (fail closed).
    */
   isPaused?(subject: PauseSubject): Promise<boolean>
+  /**
+   * Opens the operational exception for a message dropped after
+   * PAUSE_MAX_AGE_SECONDS. Missing or throwing: the message keeps waiting,
+   * it is never dropped silently.
+   */
+  onPauseExpired?(row: DispatchRow, subject: PauseSubject): Promise<void>
   logger: {
     info(m: string): void
     warn(m: string): void
@@ -251,6 +262,38 @@ export async function attemptDispatch(
         paused = true
       }
       if (paused) {
+        const created = row.created_at?.getTime()
+        if (
+          created !== undefined &&
+          now() - created >= PAUSE_MAX_AGE_SECONDS * 1000 &&
+          deps.onPauseExpired
+        ) {
+          let opened = false
+          try {
+            await deps.onPauseExpired(row, prepared.pause)
+            opened = true
+          } catch {
+            log(deps, "error", "notification.paused_expiry_failed", fields)
+          }
+          if (opened) {
+            if (
+              !held(
+                await deps.store.markFinal(
+                  row.id,
+                  attempt,
+                  "skipped",
+                  "paused_expired"
+                )
+              )
+            )
+              return "busy"
+            log(deps, "warn", "notification.paused_expired", {
+              ...fields,
+              action: prepared.pause.action,
+            })
+            return "skipped"
+          }
+        }
         const at = new Date(now() + PAUSE_DEFER_SECONDS * 1000)
         if (!held(await deps.store.markDeferred(row.id, attempt, "paused", at)))
           return "busy"

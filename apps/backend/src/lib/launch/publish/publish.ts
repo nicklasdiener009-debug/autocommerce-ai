@@ -499,7 +499,10 @@ export const PUBLISH_ACTION = "publication.publish"
 
 /** 409 `paused` while a pause stops `publication.publish` in this store. */
 export async function requireNotPaused(deps: LaunchDeps, store_id: string) {
-  if (await deps.isPaused({ action: PUBLISH_ACTION, store_id }))
+  // Fail closed: an unknown status refuses too.
+  if (
+    (await deps.pauseStatus({ action: PUBLISH_ACTION, store_id })) !== "clear"
+  )
     throw conflict(
       "paused",
       `${PUBLISH_ACTION} is paused by an active governance pause`,

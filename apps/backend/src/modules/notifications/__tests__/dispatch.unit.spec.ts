@@ -4,6 +4,7 @@ import {
   enqueueAndAttempt,
   MAX_ATTEMPTS,
   PAUSE_DEFER_SECONDS,
+  PAUSE_MAX_AGE_SECONDS,
   reasonFromError,
   runDueDispatches,
   type DispatchDeps,
@@ -39,6 +40,7 @@ class FakeStore {
       status: "pending",
       attempts: 0,
       next: this.clock.t,
+      created_at: new Date(this.clock.t),
       lockedUntil: null,
       last_error: null,
       external_id: null,
@@ -134,6 +136,7 @@ function setup(
     prepared?: () => Prepared
     send?: () => Promise<any>
     isPaused?: DispatchDeps["isPaused"]
+    onPauseExpired?: DispatchDeps["onPauseExpired"]
   } = {}
 ) {
   const clock = { t: 1_000_000 }
@@ -160,6 +163,7 @@ function setup(
     },
     now: () => clock.t,
     isPaused: opts.isPaused,
+    onPauseExpired: opts.onPauseExpired,
   }
   return { clock, store, logs, sends, deps }
 }
@@ -632,5 +636,73 @@ describe("governance pause (AG-015-09)", () => {
       await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
     ).toBe("busy")
     expect(s.sends).toHaveLength(0)
+  })
+})
+
+describe("paused message age limit (IR-W2-55 L2)", () => {
+  const customer = (): Prepared => ({
+    kind: "ready",
+    to: "guest@example.com",
+    data: { display_id: 1 },
+    pause: { action: "customer_message.send", sales_channel_id: "sc_1" },
+  })
+  async function aged(opts: {
+    onPauseExpired?: DispatchDeps["onPauseExpired"]
+  }) {
+    const s = setup({ prepared: customer, isPaused: async () => true, ...opts })
+    expect(
+      await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    ).toBe("paused")
+    const row = [...s.store.rows.values()][0]
+    s.clock.t += PAUSE_MAX_AGE_SECONDS * 1000
+    return { s, row }
+  }
+
+  it("is dropped with an exception once held past the limit, never sent late", async () => {
+    const expired = jest.fn(async () => undefined)
+    const { s, row } = await aged({ onPauseExpired: expired })
+    expect(await runDueDispatches(s.deps)).toMatchObject({ skipped: 1 })
+    expect(row).toMatchObject({
+      status: "skipped",
+      last_error: "paused_expired",
+    })
+    expect(expired).toHaveBeenCalledWith(
+      expect.objectContaining({ id: row.id, template: "order-confirmation" }),
+      { action: "customer_message.send", sales_channel_id: "sc_1" }
+    )
+    expect(s.sends).toHaveLength(0)
+    expect(s.logs.join("\n")).toContain("notification.paused_expired")
+  })
+
+  it("keeps waiting when the exception cannot be opened, or nobody opens it", async () => {
+    const failing = await aged({
+      onPauseExpired: async () => {
+        throw new Error("exceptions down")
+      },
+    })
+    expect(await runDueDispatches(failing.s.deps)).toMatchObject({ paused: 1 })
+    expect(failing.row.status).toBe("retry")
+    expect(failing.s.logs.join("\n")).toContain(
+      "notification.paused_expiry_failed"
+    )
+    const none = await aged({})
+    expect(await runDueDispatches(none.s.deps)).toMatchObject({ paused: 1 })
+    expect(none.row.status).toBe("retry")
+  })
+
+  it("younger than the limit it is deferred, and a lost lease while dropping reports busy", async () => {
+    const expired = jest.fn(async () => undefined)
+    const s = setup({
+      prepared: customer,
+      isPaused: async () => true,
+      onPauseExpired: expired,
+    })
+    await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    s.clock.t += PAUSE_MAX_AGE_SECONDS * 1000 - 1000
+    expect(await runDueDispatches(s.deps)).toMatchObject({ paused: 1 })
+    expect(expired).not.toHaveBeenCalled()
+    s.clock.t += PAUSE_DEFER_SECONDS * 1000
+    s.store.markFinal = async () => false
+    expect(await runDueDispatches(s.deps)).toMatchObject({ busy: 1 })
   })
 })

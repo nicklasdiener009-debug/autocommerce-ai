@@ -211,6 +211,24 @@ describe("claim and listDueIds", () => {
     expect(db.calls[0].sql).toMatch(/"locked_until" < now\(\)/)
   })
 
+  it("claim returns created_at as a Date when the row has one", async () => {
+    const db = sql([
+      {
+        id: "ndsp_1",
+        template: "t",
+        subject_id: "s",
+        status: "sending",
+        attempts: 1,
+        created_at: "2026-12-01T00:00:00.000Z",
+      },
+    ])
+    const row = await bare().claim("ndsp_1", 120, {
+      manager: db.manager,
+    } as any)
+    expect(row?.created_at).toEqual(new Date("2026-12-01T00:00:00.000Z"))
+    expect(db.calls[0].sql).toMatch(/"created_at"/)
+  })
+
   it.each([[[]], [undefined]])(
     "claim returns null when another sender holds the row (%p)",
     async (rows) => {

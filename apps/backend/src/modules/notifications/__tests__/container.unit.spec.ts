@@ -3,12 +3,14 @@ import { AC_NOTIFICATIONS_MODULE } from ".."
 import {
   alertUnreconciled,
   dispatchDeps,
+  pauseExpiredException,
   isCapturedOrder,
   prepareOpsUnreconciled,
   prepareOrderConfirmation,
   sendOrderConfirmation,
 } from "../container"
 import { OPS_PAYMENT_UNRECONCILED, ORDER_CONFIRMATION } from "../templates"
+import { RecordingExceptionPort } from "../../../lib/ops/exception-port"
 
 /**
  * R-032 (PROMPT-004 AG-004-02): the Medusa wiring of the notification
@@ -301,6 +303,7 @@ function fakeContainer(
     paused?: boolean
     governance?: unknown
     storeLaunch?: unknown
+    exceptions?: unknown
   } = {}
 ) {
   const q = fakeQuery(over.tables ?? {})
@@ -354,6 +357,7 @@ function fakeContainer(
               return over.paused ?? false
             },
           },
+    ops_exception: over.exceptions,
     store_launch:
       "storeLaunch" in over
         ? over.storeLaunch
@@ -578,5 +582,69 @@ describe("customer message pause (AG-015-09)", () => {
       { action: "customer_message.send", store_id: null },
       { action: "customer_message.send", store_id: null },
     ])
+  })
+})
+
+describe("pauseExpiredException (IR-W2-55 L2)", () => {
+  const row = {
+    id: "ndsp_1",
+    template: ORDER_CONFIRMATION,
+    subject_id: "order_1",
+    created_at: new Date("2026-12-01T00:00:00.000Z"),
+  }
+  it("opens one governance_denied exception with identifiers only, under the order's store", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    await pauseExpiredException(c.container)(row, {
+      action: "customer_message.send",
+      sales_channel_id: "sc_store",
+    })
+    expect(exceptions.opened).toEqual([
+      expect.objectContaining({
+        kind: "governance_denied",
+        store_id: "store_1",
+        order_id: "order_1",
+        subject_type: "notification_dispatch",
+        subject_id: "ndsp_1",
+        dedupe_key: "notification-paused-expired:ndsp_1",
+        reason_code: "customer_message_paused_expired",
+        evidence: {
+          dispatch_id: "ndsp_1",
+          template: ORDER_CONFIRMATION,
+          action: "customer_message.send",
+          recorded_at: "2026-12-01T00:00:00.000Z",
+        },
+        retry_eligible: false,
+        approval_required: false,
+      }),
+    ])
+  })
+
+  it("files it under global without a store, and no order id for other templates", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    await pauseExpiredException(c.container)(
+      { id: "ndsp_2", template: "other", subject_id: "x" },
+      { action: "customer_message.send", sales_channel_id: null }
+    )
+    await pauseExpiredException(c.container)(
+      { ...row, id: "ndsp_3" },
+      { action: "customer_message.send", sales_channel_id: "sc_none" }
+    )
+    expect(exceptions.opened.map((e) => [e.store_id, e.order_id])).toEqual([
+      ["global", null],
+      ["global", "order_1"],
+    ])
+    expect(exceptions.opened[0].evidence.recorded_at).toBeNull()
+  })
+
+  it("throws when no exception port is bound, so the message keeps waiting", async () => {
+    const c = fakeContainer({})
+    await expect(
+      pauseExpiredException(c.container)(row, {
+        action: "customer_message.send",
+        sales_channel_id: null,
+      })
+    ).rejects.toThrow()
   })
 })

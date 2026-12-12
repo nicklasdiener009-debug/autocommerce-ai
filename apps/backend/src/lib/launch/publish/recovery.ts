@@ -47,9 +47,6 @@ async function publishMayFinish(
   store: StoreProfile
 ): Promise<boolean> {
   if (!store.publication_enabled || store.restart_required) return false
-  // A pause stops finishing a publication too: undo it instead (6.5).
-  if (await deps.isPaused({ action: PUBLISH_ACTION, store_id: store.id }))
-    return false
   if ((await deps.inspectStore(store.id)).length) return false
   const e = await readEligibility(deps.validation, event.link_id, store.id)
   return e.eligible
@@ -75,7 +72,20 @@ async function recoverOne(
         await deps.stores.finishPublicationEvent(ev.id, "failed", now)
         return "failed"
       }
-      if (!(await publishMayFinish(deps, ev, store))) {
+      // A pause stops finishing a publication: undo it (6.5). Only a definite
+      // pause undoes; when governance cannot answer, the event stays pending
+      // and the next run tries again (IR-W2-55 M1).
+      const pause = await deps.pauseStatus({
+        action: PUBLISH_ACTION,
+        store_id: store.id,
+      })
+      if (pause === "unknown") {
+        deps.logger.warn("publication.recovery_pause_unknown", {
+          event_id: ev.id,
+        })
+        return "skipped"
+      }
+      if (pause === "paused" || !(await publishMayFinish(deps, ev, store))) {
         await undoEvent(deps, ev, store)
         return "failed"
       }

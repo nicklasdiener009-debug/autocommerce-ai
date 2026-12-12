@@ -70,6 +70,7 @@ import {
   MARKETING_OPS_MODULE,
   MarketingOpsError,
 } from "../../modules/marketing-ops"
+import { pauseCheck } from "../../lib/ops/pause-guard"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -106,6 +107,8 @@ export type FlowCtx = {
 }
 
 export const CAMPAIGN_ACTION = "campaign.activate"
+/** Governance action of the double opt-in confirmation mail (catalogue 6.6). */
+export const CUSTOMER_MESSAGE_ACTION = "customer_message.send"
 /** An in-flight claim older than this is treated as possibly sent (reconciled, never resent). */
 export const STALE_IN_FLIGHT_MS = 10 * 60 * 1000
 const RESOURCE = "marketing_campaign"
@@ -1512,6 +1515,21 @@ export async function signupFlow(
   } catch (e) {
     throw ruleError(e)
   }
+  // The confirmation mail is a customer message: a customer_messages (or
+  // global, store, restricted-category) pause refuses the signup before
+  // anything is written, so nothing waits on a mail that was never sent
+  // (commerce-operations.md 6.5, AG-015-09). Fails closed.
+  if (
+    await pauseCheck(ctx.container)({
+      action: CUSTOMER_MESSAGE_ACTION,
+      store_id: ctx.store_id,
+    })
+  )
+    throw fail(
+      "paused",
+      409,
+      `${CUSTOMER_MESSAGE_ACTION} is paused by an active governance pause`
+    )
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
   const mailer = resolveMailer(ctx.container)

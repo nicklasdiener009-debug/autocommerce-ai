@@ -30,6 +30,7 @@ import { medusaLock } from "../../src/lib/supplier/orchestrator/lock"
 import { recoverPublications } from "../../src/lib/launch/publish/recovery"
 import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
 import { messagePauseCheck } from "../../src/modules/notifications/container"
+import { pauseStatus } from "../../src/lib/ops/pause-guard"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
 import {
@@ -1298,7 +1299,7 @@ medusaIntegrationTestRunner({
       expect(await shopperPrice(storeA, "nl")).toBe(PRICE_A / 100)
     })
 
-    it("the recovery job undoes, not finishes, a stopped publication while publication is paused (AG-015-09)", async () => {
+    it("the recovery job undoes, not finishes, a stopped publication while publication is paused, and skips it while governance cannot answer (AG-015-09)", async () => {
       await validate(storeA)
       const a = await launch(storeA)
       const real = containerLaunchDeps(container)
@@ -1347,11 +1348,34 @@ medusaIntegrationTestRunner({
         (await lifecycle().getApproval(a.publication)).consumed_at
       ).toBeTruthy()
 
-      await pause("publication")
       const later = (): LaunchDeps => ({
         ...containerLaunchDeps(container),
         now: () => new Date(Date.now() + 6 * 60 * 1000),
       })
+      // Governance cannot answer (IR-W2-55 M1): the event is neither undone
+      // nor finished; it stays pending for the next run.
+      const broken = {
+        resolve: () => ({
+          authorize: async () => ({ decision: "deny" }),
+          confirm: async () => undefined,
+          isPaused: async () => {
+            throw new Error("governance unavailable")
+          },
+        }),
+      }
+      expect(
+        await recoverPublications({
+          ...later(),
+          pauseStatus: pauseStatus(broken),
+        })
+      ).toEqual({ checked: 1, applied: 0, failed: 0, skipped: 1 })
+      expect((await real.stores.getPublicationEvent(pending.id))?.status).toBe(
+        "pending"
+      )
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+
+      // A definite pause undoes it.
+      await pause("publication")
       expect(await recoverPublications(later())).toEqual({
         checked: 1,
         applied: 0,
