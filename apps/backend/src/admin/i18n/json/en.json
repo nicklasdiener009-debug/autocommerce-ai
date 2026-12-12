@@ -319,9 +319,10 @@
         "idempotency_key_reused": "This submit was already used for a different amount. Change a field and send again.",
         "refund_precondition_failed": "The order's recorded refund is not the amount you entered as recorded so far. Someone changed it in the meantime; check it and try again.",
         "order_not_found": "This order was not found in the selected store.",
-        "order_not_measurable": "This order cannot be split: it is not in EUR, or a line has no readable total or VAT rate.",
+        "order_not_measurable": "This order cannot be split: it is not in EUR, or a line has no readable total or inconsistent VAT data (a line without VAT counts as 0 %).",
         "refund_exceeds_lines": "The refund is larger than the order's line totals (shipping is not a line)."
-      }
+      },
+      "orderLine": "Order line"
     }
   }
 }
