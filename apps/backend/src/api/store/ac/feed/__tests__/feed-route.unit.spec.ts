@@ -22,6 +22,7 @@ let w: {
   rows?: any[]
   listStatus?: string
   headers?: Record<string, string>
+  graph?: (cfg: any) => any[]
 }
 
 const prod = (id: string, channel: string, status = "published") => ({
@@ -41,12 +42,14 @@ const prod = (id: string, channel: string, status = "published") => ({
 const run = async (channels: string[] | undefined, query: any = {}) => {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: {
-      graph: async () => ({
-        data: [
-          prod("p1", "sc_a"),
-          prod("p2", "sc_b"),
-          prod("p3", "sc_a", "draft"),
-        ],
+      graph: async (cfg: any) => ({
+        data: w.graph
+          ? w.graph(cfg)
+          : [
+              prod("p1", "sc_a"),
+              prod("p2", "sc_b"),
+              prod("p3", "sc_a", "draft"),
+            ],
       }),
     },
     [STORE_LAUNCH_MODULE]: { findStoreByChannel: async () => w.store },
@@ -151,6 +154,56 @@ describe("GET /store/ac/feed", () => {
     const res = await run(["sc_a"])
     expect(res.body).toContain("9.99 EUR")
     expect(res.body).not.toMatch(/(^|>)(1|2|3)\.00 EUR/)
+  })
+  it("skips rows with a max quantity and reads the price set from the nested relation", async () => {
+    w.rows = [
+      {
+        price_set_id: "ps_p1",
+        currency_code: "eur",
+        amount: 4,
+        max_quantity: 10,
+      },
+      { price_set_id: "ps_p1", currency_code: "usd", amount: 6 },
+      {
+        price_set: { id: "ps_p1" },
+        currency_code: "eur",
+        amount: 8.5,
+        min_quantity: 0,
+      },
+    ]
+    const res = await run(["sc_a"])
+    expect(res.body).toContain("8.50 EUR")
+    expect(res.body).not.toContain("4.00 EUR")
+    expect(res.body).not.toContain("6.00")
+  })
+  it("tolerates products without channels, variants or a price set", async () => {
+    w.graph = () => [
+      { ...prod("p1", "sc_a"), sales_channels: undefined },
+      { ...prod("p4", "sc_a"), variants: undefined },
+      {
+        ...prod("p5", "sc_a"),
+        variants: [{ id: "v_p5", sku: "SKU-p5" }],
+      },
+      prod("p1", "sc_a"),
+    ]
+    const res = await run(["sc_a"])
+    expect(res.code).toBe(200)
+    expect(res.body).toContain("9.99 EUR")
+    expect(res.body).not.toContain("SKU-p5")
+  })
+  it("reads the next page while a full page came back, and stops at a short one", async () => {
+    const pages: number[] = []
+    w.rows = [{ price_set_id: "ps_last", currency_code: "eur", amount: 7 }]
+    w.graph = (cfg: any) => {
+      pages.push(cfg.pagination.skip)
+      return cfg.pagination.skip === 0
+        ? Array.from({ length: 500 }, (_, i) => prod(`q${i}`, "sc_a"))
+        : [prod("last", "sc_a")]
+    }
+    const res = await run(["sc_a"])
+    expect(pages).toEqual([0, 500])
+    expect(res.code).toBe(200)
+    expect(res.body).toContain("SKU-last")
   })
   it("lists nothing when the store price list is not active", async () => {
     w.listStatus = "draft"

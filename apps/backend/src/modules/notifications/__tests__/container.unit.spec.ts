@@ -5,8 +5,10 @@ import {
   dispatchDeps,
   pauseExpiredException,
   isCapturedOrder,
+  messagePauseCheck,
   prepareOpsUnreconciled,
   prepareOrderConfirmation,
+  sendCustomerMail,
   sendOrderConfirmation,
 } from "../container"
 import { OPS_PAYMENT_UNRECONCILED, ORDER_CONFIRMATION } from "../templates"
@@ -646,5 +648,186 @@ describe("pauseExpiredException (IR-W2-55 L2)", () => {
         sales_channel_id: null,
       })
     ).rejects.toThrow()
+  })
+})
+
+describe("order status link in the confirmation (AG-016-05)", () => {
+  const q = () =>
+    fakeQuery({ order: [{ ...paidOrder(), sales_channel_id: "sc_1" }] })
+  it("passes id, sales channel and locale to the link builder and adds status_url", async () => {
+    const link = jest.fn(async () => "https://shop.example/nl/status/abc")
+    const p: any = await prepareOrderConfirmation(q(), "order_1", link)
+    expect(link).toHaveBeenCalledWith("order_1", "sc_1", "de-DE")
+    expect(p.data.status_url).toBe("https://shop.example/nl/status/abc")
+  })
+  it("passes a null sales channel when the order has none or a non-string one", async () => {
+    const link = jest.fn(async () => null)
+    const none = fakeQuery({ order: [{ ...paidOrder(), sales_channel_id: 7 }] })
+    const p: any = await prepareOrderConfirmation(none, "order_1", link)
+    expect(link).toHaveBeenCalledWith("order_1", null, "de-DE")
+    expect(p.data).not.toHaveProperty("status_url")
+  })
+})
+
+describe("status_url never stays in the stored notification row (IR-W2-79 L1)", () => {
+  const data = { status_url: "https://shop.example/s/secret" }
+  const mail = (k = "order-confirmation:order_1:1") => ({
+    to: "g@example.com",
+    template: ORDER_CONFIRMATION,
+    data,
+    idempotency_key: k,
+  })
+  function withPg(
+    raw: jest.Mock,
+    over: Parameters<typeof fakeContainer>[0] = {}
+  ) {
+    const c = fakeContainer(over)
+    const resolve = c.container.resolve
+    c.container.resolve = (k: string) =>
+      k === ContainerRegistrationKeys.PG_CONNECTION ? { raw } : resolve(k)
+    return c
+  }
+  it("removes status_url from the row of this attempt after sending", async () => {
+    const raw = jest.fn(async (..._a: unknown[]) => undefined)
+    const c = withPg(raw)
+    await dispatchDeps(c.container).send(mail())
+    expect(raw).toHaveBeenCalledTimes(1)
+    expect(raw.mock.calls[0][0]).toContain(`"data" - 'status_url'`)
+    expect(raw.mock.calls[0][1]).toEqual(["order-confirmation:order_1:1"])
+  })
+  it("also removes it when the provider failed, and still reports the failure", async () => {
+    const raw = jest.fn(async (..._a: unknown[]) => undefined)
+    const c = withPg(raw, { createThrows: true })
+    await expect(dispatchDeps(c.container).send(mail())).rejects.toThrow(
+      "ETIMEDOUT"
+    )
+    expect(raw).toHaveBeenCalledTimes(1)
+  })
+  it("a failing cleanup never fails the send", async () => {
+    const raw = jest.fn(async () => {
+      throw new Error("db down")
+    })
+    const c = withPg(raw)
+    await expect(dispatchDeps(c.container).send(mail())).resolves.toEqual({
+      external_id: "<m@test>",
+    })
+  })
+  it("a missing pg connection never fails the send either", async () => {
+    const c = fakeContainer()
+    await expect(dispatchDeps(c.container).send(mail())).resolves.toEqual({
+      external_id: "<m@test>",
+    })
+  })
+  it("does no cleanup when the mail carries no status_url", async () => {
+    const raw = jest.fn()
+    const c = withPg(raw)
+    await dispatchDeps(c.container).send({ ...mail(), data: { a: 1 } })
+    expect(raw).not.toHaveBeenCalled()
+  })
+})
+
+describe("messagePauseCheck store lookup", () => {
+  const run = (storeLaunch: unknown, channel: string | null = "sc_x") => {
+    const scopes: unknown[] = []
+    const container = {
+      resolve: (k: string) =>
+        k === "governance"
+          ? {
+              authorize: async () => ({ decision: "deny" }),
+              confirm: async () => undefined,
+              isPaused: async (s: unknown) => {
+                scopes.push(s)
+                return false
+              },
+            }
+          : storeLaunch,
+    }
+    return { check: messagePauseCheck(container), scopes, channel }
+  }
+  it("falls back to the store profile id when the id is not a sales channel", async () => {
+    const { check, scopes } = run({
+      findStoreByChannel: async () => null,
+      getStore: async (id: string) => ({ id: `profile_${id}` }),
+    })!
+    await check({ action: "customer_message.send", sales_channel_id: "sc_x" })
+    expect(scopes).toEqual([
+      { action: "customer_message.send", store_id: "profile_sc_x" },
+    ])
+  })
+  it("uses store_id null when the profile lookup rejects or is not available", async () => {
+    const a = run({
+      findStoreByChannel: async () => null,
+      getStore: async () => {
+        throw new Error("nope")
+      },
+    })!
+    await a.check({ action: "x", sales_channel_id: "sc_x" })
+    const b = run({ findStoreByChannel: async () => null })!
+    await b.check({ action: "x", sales_channel_id: "sc_x" })
+    expect(a.scopes).toEqual([{ action: "x", store_id: null }])
+    expect(b.scopes).toEqual([{ action: "x", store_id: null }])
+  })
+  it("skips the lookup without a sales channel", async () => {
+    const find = jest.fn()
+    const { check, scopes } = run({ findStoreByChannel: find })!
+    await check({ action: "x", sales_channel_id: null })
+    expect(find).not.toHaveBeenCalled()
+    expect(scopes).toEqual([{ action: "x", store_id: null }])
+  })
+})
+
+describe("entry points when the container is broken (AG-015-18)", () => {
+  const broken = (logger?: unknown) =>
+    ({
+      resolve: (k: string) => {
+        if (k === ContainerRegistrationKeys.LOGGER && logger) return logger
+        throw new Error(`not registered: ${k}`)
+      },
+    }) as any
+  it("sendOrderConfirmation reports busy and logs a code only", async () => {
+    const error = jest.fn()
+    await expect(
+      sendOrderConfirmation(broken({ error }), "order_1")
+    ).resolves.toBe("busy")
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(String(error.mock.calls[0][0])).toContain(
+      "notification.container_unavailable"
+    )
+  })
+  it("alertUnreconciled reports busy and stays silent when there is no logger either", async () => {
+    await expect(
+      alertUnreconciled(broken(), "payses_abc", "detection")
+    ).resolves.toBe("busy")
+  })
+  it("alertUnreconciled skips an id that is not a payment session", async () => {
+    await expect(
+      alertUnreconciled(broken(), "order_1", "detection")
+    ).resolves.toBe("skipped")
+  })
+})
+
+describe("sendCustomerMail", () => {
+  it("enqueues the dispatch row and attempts it once", async () => {
+    const c = fakeContainer({ tables: { order: [paidOrder()] } })
+    const r = await sendCustomerMail(c.container, ORDER_CONFIRMATION, "order_1")
+    expect(r).toBe("sent")
+    expect(c.store.ensureDispatch).toHaveBeenCalledWith(
+      ORDER_CONFIRMATION,
+      "order_1"
+    )
+    expect(c.notifications).toHaveLength(1)
+    // the flow already wrote the row: a second call finds it sent, not pending
+    expect(
+      await sendCustomerMail(c.container, ORDER_CONFIRMATION, "order_1")
+    ).not.toBe("sent")
+    expect(c.notifications).toHaveLength(1)
+  })
+  it("never throws: a store failure reports busy", async () => {
+    const c = fakeContainer()
+    c.store.ensureDispatch.mockRejectedValueOnce(new Error("db down"))
+    await expect(
+      sendCustomerMail(c.container, ORDER_CONFIRMATION, "order_1")
+    ).resolves.toBe("busy")
+    expect(c.notifications).toHaveLength(0)
   })
 })

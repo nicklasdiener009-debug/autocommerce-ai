@@ -95,6 +95,43 @@ describe("data retention job", () => {
     expect(warned).not.toContain("secret@example.test")
   })
 
+  it("a failing support redaction is counted, the audit row still written, and only the error name is logged", async () => {
+    support.redactExpiredInbound.mockRejectedValue(new Error("secret@example.test"))
+    const counts = await runRetention(container, new Date(), ON)
+    expect(counts?.contacts_erased).toBe(2)
+    expect(counts?.support_messages_redacted).toBe(0)
+    expect(privacy.recordRetentionRun).toHaveBeenCalledWith(
+      expect.objectContaining({ failed_steps: 1 })
+    )
+    const warned = logger.warn.mock.calls.map((c) => c[0]).join(" ")
+    expect(warned).toContain("support_redact_failed error=Error")
+    expect(warned).not.toContain("secret@example.test")
+  })
+
+  it("a failing audit row is warned about by name and the sweep still returns its counts", async () => {
+    privacy.recordRetentionRun.mockRejectedValue(new TypeError("db down"))
+    const counts = await runRetention(container, new Date(), ON)
+    expect(counts?.contacts_erased).toBe(2)
+    const warned = logger.warn.mock.calls.map((c) => c[0]).join(" ")
+    expect(warned).toContain("audit_row_failed error=TypeError")
+    expect(warned).not.toContain("db down")
+  })
+
+  it("logs error=unknown when a step rejects with a non-Error value", async () => {
+    privacy.purgeExpired.mockRejectedValue("boom")
+    support.redactExpiredInbound.mockRejectedValue("boom")
+    privacy.recordRetentionRun.mockRejectedValue("boom")
+    await runRetention(container, new Date(), ON)
+    const warned = logger.warn.mock.calls.map((c) => c[0])
+    expect(warned).toEqual(
+      expect.arrayContaining([
+        "[retention] privacy_purge_failed error=unknown",
+        "[retention] support_redact_failed error=unknown",
+        "[retention] audit_row_failed error=unknown",
+      ])
+    )
+  })
+
   it("default export is a no-op without the switch", async () => {
     await expect(dataRetention(container)).resolves.toBeUndefined()
   })

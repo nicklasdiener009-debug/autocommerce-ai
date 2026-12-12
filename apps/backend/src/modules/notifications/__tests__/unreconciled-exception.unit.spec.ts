@@ -154,4 +154,23 @@ describe("openUnreconciledException (AG-015-12b)", () => {
       ])
     }
   )
+
+  it("opens nothing when the session has no cart, so no store can be named", async () => {
+    const f = fake({
+      tables: {
+        payment_session: [
+          {
+            id: "payses_1",
+            payment_collection_id: "pc_1",
+            amount: 5,
+            currency_code: "eur",
+          },
+        ],
+        cart_payment_collection: [],
+      },
+    })
+    await openUnreconciledException(f.container, "payses_1", "job")
+    expect(f.port.opened).toHaveLength(0)
+    expect(f.warns.join(" ")).toContain("store_unknown")
+  })
 })
