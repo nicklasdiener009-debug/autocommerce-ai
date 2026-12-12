@@ -42,7 +42,7 @@ export function NewsletterFormView({
       noValidate
       className={styles.field}
       aria-labelledby="newsletter-heading"
-      data-testid="newsletter-form"
+      data-testid="newsletter-signup-form"
     >
       <h2 id="newsletter-heading" style={{ fontSize: "1rem", margin: 0 }}>
         {text.heading}
@@ -54,7 +54,7 @@ export function NewsletterFormView({
       </p>
       <input
         id="newsletter-email"
-        name="email"
+        name="newsletter_email"
         type="email"
         inputMode="email"
         autoComplete="email"
@@ -71,7 +71,7 @@ export function NewsletterFormView({
         type="submit"
         className="button"
         disabled={pending}
-        data-testid="newsletter-submit"
+        data-testid="newsletter-signup-submit"
       >
         {pending ? text.submitting : text.submit}
       </button>
@@ -79,7 +79,7 @@ export function NewsletterFormView({
         {message ? (
           <StatusMessage
             tone={outcome === "received" ? "success" : "error"}
-            testId="newsletter-outcome"
+            testId="newsletter-signup-outcome"
           >
             <p data-outcome={outcome}>{message}</p>
           </StatusMessage>

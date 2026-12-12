@@ -99,7 +99,7 @@ export async function newsletterSignupAction(
   formData: FormData
 ): Promise<NewsletterState> {
   const locale = readLocale(formData)
-  const raw = formData.get("email")
+  const raw = formData.get("newsletter_email")
   const email = typeof raw === "string" ? raw.trim().toLowerCase() : ""
   if (!email || email.length > 254 || !EMAIL.test(email)) {
     return { outcome: "invalid" }

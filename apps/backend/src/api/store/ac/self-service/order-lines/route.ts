@@ -2,19 +2,18 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import {
   NOT_FOUND,
   orderLinesBody,
-  returnableLines,
+  remainingUnits,
 } from "../../../../../lib/self-service"
-import { begin, parseBody, proven, readReturnState } from "../shared"
+import { POST_PURCHASE_MODULE } from "../../../../../modules/post-purchase"
+import type PostPurchaseModuleService from "../../../../../modules/post-purchase/service"
+import { resolveOrderPayments } from "../../../../../workflows/post-purchase/sources"
+import { begin, parseBody, proven } from "../shared"
 
 /**
- * POST /store/ac/self-service/order-lines {order} (commerce-operations.md
- * 15, AG-016-02). Answers the lines a return can name: id, title, variant
- * title, ordered quantity and the quantity still returnable. Order facts
- * need the order's reference and token (`order_token`): an e-mail-only
- * proof answers the same 404 as an unknown order, because display ids are
- * sequential and `order_email` never grants order facts (IR-W2-70 High).
- * Reads only; nothing is recorded. The return request re-checks the open
- * quantity under the order's lock, so this answer is advisory.
+ * POST /store/ac/self-service/order-lines (commerce-operations.md 15).
+ * Same order proof as the other order routes. Answers the lines a return can
+ * name: id, ordered quantity and the quantity still returnable (AG-016-03,
+ * ported onto the round-2 return rules). Reads only; nothing is recorded.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const ctx = await begin(req, res)
@@ -23,14 +22,23 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   const order = await proven(req, res, ctx.store, ctx.logger, body.order)
   if (!order) return
+  // Line ids and quantities are order facts: only a proof with the order's
+  // token may read them (IR-W2-83 H1). Same body as a failed proof.
   if (order.identity !== "order_token") {
     res.status(404).json(NOT_FOUND)
     return
   }
-  const { items, returns } = await readReturnState(
-    req.scope,
-    ctx.store,
-    order.order_id
-  )
-  res.status(200).json({ lines: returnableLines(items, returns) })
+  const facts = await resolveOrderPayments(req.scope).read(order.order_id)
+  const ordered = (facts?.lines ?? []).filter((l) => l.quantity > 0)
+  const returns = await req.scope
+    .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
+    .listReturns({ store_id: ctx.store, order_id: order.order_id, limit: 200 })
+  const left = remainingUnits(ordered, returns)
+  res.status(200).json({
+    lines: ordered.map((l) => ({
+      order_line_id: l.order_line_id,
+      quantity: l.quantity,
+      returnable_quantity: Math.max(0, left.get(l.order_line_id) ?? 0),
+    })),
+  })
 }
