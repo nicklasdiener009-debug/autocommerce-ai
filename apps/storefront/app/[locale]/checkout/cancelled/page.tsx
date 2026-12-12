@@ -2,10 +2,14 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { StatusMessage } from "@/components/StatusMessage"
 import { getDictionary } from "@/i18n"
+import { noindexRobots } from "@/lib/seo"
 import { pageLocale } from "@/lib/page-locale"
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: getDictionary(await pageLocale()).cancelled.title }
+  return {
+    title: getDictionary(await pageLocale()).cancelled.title,
+    robots: noindexRobots,
+  }
 }
 
 /** Stripe cancel URL: nothing was charged and the cart cookie is kept. */

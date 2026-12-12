@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
@@ -9,8 +10,29 @@ import { fill, getDictionary } from "@/i18n"
 import { toProductView, type ProductView } from "@/lib/catalogue"
 import { BackendUnavailableError } from "@/lib/medusa/client"
 import { pageLocale } from "@/lib/page-locale"
+import { alternatesFor, jsonLdString, productJsonLd } from "@/lib/seo"
 import { getProductByHandle } from "@/lib/store"
 import styles from "./product.module.css"
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/[locale]/products/[handle]">): Promise<Metadata> {
+  const locale = await pageLocale()
+  const { handle } = await params
+  try {
+    const raw = await getProductByHandle(locale, handle)
+    const product = raw ? toProductView(raw) : null
+    if (!product) return {}
+    return {
+      title: product.title,
+      description: product.description.slice(0, 160),
+      alternates: alternatesFor(locale, `/products/${product.handle}`),
+    }
+  } catch (error) {
+    if (error instanceof BackendUnavailableError) return {}
+    throw error
+  }
+}
 
 async function ProductDetail({
   locale,
@@ -39,8 +61,15 @@ async function ProductDetail({
   }
   if (!product) notFound()
 
+  const jsonLd = productJsonLd(product, locale)
   return (
     <article className={styles.product} data-testid="product-detail">
+      {jsonLd ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }}
+        />
+      ) : null}
       <div className={styles.gallery}>
         {product.images.map((src, index) => (
           <CatalogueImage
