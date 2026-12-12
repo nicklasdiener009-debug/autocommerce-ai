@@ -198,6 +198,9 @@ jobs:
       E2E_STOREFRONT_URL: http://localhost:8000
       # PROMPT-007 (AG-007-10): second store build for the two-store spec.
       E2E_STOREFRONT_B_URL: http://localhost:8001
+      # AG-015-38: the e2e journeys create many carts from one IP.
+      STORE_CART_CREATE_RATE_LIMIT: "1000"
+      STORE_CART_WRITE_RATE_LIMIT: "5000"
       E2E_ADMIN_EMAIL: ci-admin@example.test
       E2E_STRIPE: "1"
       # A listed host that is never fetched: the image test reads the markup only.
