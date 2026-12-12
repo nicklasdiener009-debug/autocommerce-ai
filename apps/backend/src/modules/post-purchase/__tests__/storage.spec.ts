@@ -1243,6 +1243,28 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         await refundOf(o, r3.id, 67, value)
       })
 
+      it("IR-W2-109 L3: shipping refunds across the order never exceed the shipping paid (goodwill counted)", async () => {
+        const o = order()
+        // Goodwill refund of 2.00 (no return link) before the full return.
+        await create(o, { amount_minor: 200, reason_code: "goodwill" })
+        const { return_request: r } = await createReturn(o, {
+          idempotency_key: `full-${o}`,
+        })
+        await receive(r.id)
+        expect(
+          (await failure(refundOf(o, r.id, 3_500))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: {
+            lines_minor: 3_000,
+            shipping_minor: 300,
+            max_minor: 3_300,
+          },
+        })
+        const { refund } = await refundOf(o, r.id, 3_300)
+        expect(refund.amount_minor).toBe(3_300)
+      })
+
       it("IR-W2-109 L2: a return without the order's quantities is refused", async () => {
         expect(
           (await failure(createReturn(order(), { ordered: undefined }))).code
