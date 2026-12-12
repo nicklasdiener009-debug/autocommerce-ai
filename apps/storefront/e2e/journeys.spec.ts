@@ -120,17 +120,17 @@ for (const store of STORES) {
   }
 }
 
-// Missing on main (checked 2026-12-12): each needs a backend route and
+// Missing on main and claude/prompt-009-015-wave-2c (checked 2026-12-12): each needs a backend route and
 // storefront page first. Keep one fixme per journey so the gap stays listed.
 for (const [name, missing] of [
   [
     "checkout with the system payment provider and order confirmation",
     "checkout/start creates Stripe sessions only; no pp_system path",
   ],
-  ["newsletter sign-up and confirm", "no newsletter route or page"],
-  ["cancel request for an order", "no cancel-request route or page"],
-  ["return request for an order", "no return-request route or page"],
-  ["privacy request (export / erasure)", "no privacy-request route or page"],
+  ["newsletter sign-up and confirm", "no store route POST /store/ac/marketing/consent (sign-up) and no page /[locale]/newsletter/confirm on main or wave-2c; confirm route and page exist only on task/AG-013-04-confirm-page"],
+  ["cancel request for an order", "no store route /store/ac/orders/[order_ref]/cancel-request and no storefront page"],
+  ["return request for an order", "no store route /store/ac/orders/[order_ref]/return-request and no storefront page"],
+  ["privacy request (export / erasure)", "no store route /store/ac/privacy/requests and no storefront page"],
 ] as const)
   for (const locale of LOCALES)
     test.fixme(`${name} (${locale}): ${missing}`, () => {})
