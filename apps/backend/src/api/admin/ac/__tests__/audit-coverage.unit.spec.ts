@@ -2,11 +2,7 @@ import fs from "fs"
 import path from "path"
 import middlewares from "../../../middlewares"
 import { ADMIN_AC_PATH } from "../live-actor"
-import {
-  AUDITED_METHODS,
-  adminMutationAudit,
-  routePattern,
-} from "../audit"
+import { AUDITED_METHODS, adminMutationAudit, routePattern } from "../audit"
 
 const ADMIN_DIR = path.resolve(__dirname, "../..")
 
@@ -18,7 +14,8 @@ function routeFiles(dir: string): string[] {
   })
 }
 
-const MUTATION = /export\s+(?:async\s+function|const)\s+(POST|PUT|PATCH|DELETE)\b/g
+const MUTATION =
+  /export\s+(?:async\s+function|const)\s+(POST|PUT|PATCH|DELETE)\b/g
 
 describe("admin mutation audit coverage (B128-03)", () => {
   const mutations = routeFiles(ADMIN_DIR).flatMap((f) =>

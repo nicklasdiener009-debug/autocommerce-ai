@@ -186,6 +186,10 @@ module.exports = defineConfig({
       resolve: "./src/modules/ops-exception",
     },
     {
+      // Durable, insert-only admin mutation audit (B130-01)
+      resolve: "./src/modules/admin-audit",
+    },
+    {
       // Finance ledger and reconciliation runs (commerce-operations.md 4.7, D-041)
       resolve: "./src/modules/finance-ledger",
     },

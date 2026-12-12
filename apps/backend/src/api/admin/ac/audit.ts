@@ -5,6 +5,10 @@ import type {
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../../../lib/log"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionPort,
+} from "../../../lib/ops/exception-port"
 
 /**
  * Admin audit trail (B128-03). One structured `admin.mutation` line for every
@@ -15,6 +19,9 @@ import { formatLog } from "../../../lib/log"
  * ADMIN_AC_PATH in middlewares.ts, so a new admin mutation is covered by
  * construction (route enumeration test: __tests__/audit-coverage.unit.spec.ts).
  * Domain records (governance audit, support cases, ledger...) stay as they are.
+ * B130-01: the same record is also written to the insert-only `admin_audit`
+ * table (module admin_audit). That write never fails the request; if it fails
+ * an owner exception is opened (dedupe key admin_audit_write_failed).
  */
 export const AUDITED_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const
 
@@ -67,27 +74,80 @@ export function adminMutationAudit(
       }
     ).auth_context
     res.once("finish", () => {
+      const record = {
+        actor_type: auth?.actor_type ?? "unknown",
+        actor_id: auth?.actor_id ?? "unknown",
+        method: req.method,
+        route: routePattern(url),
+        ids: pathIds(url),
+        store_id: storeOf(req),
+        status: res.statusCode,
+      }
       try {
         const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER) as {
           info(m: string): void
         }
-        logger.info(
-          formatLog("admin", "admin.mutation", {
-            actor_type: auth?.actor_type ?? "unknown",
-            actor_id: auth?.actor_id ?? "unknown",
-            method: req.method,
-            route: routePattern(url),
-            ids: pathIds(url),
-            store_id: storeOf(req),
-            status: res.statusCode,
-          })
-        )
+        logger.info(formatLog("admin", "admin.mutation", record))
       } catch {
         // an audit line must never affect the response
       }
+      void persistAudit(req, record)
     })
   } catch {
     // never block the request
   }
   next()
+}
+
+export type AuditRecord = {
+  actor_type: string
+  actor_id: string
+  method: string
+  route: string
+  ids: string
+  store_id: string | null
+  status: number
+}
+
+/** Writes the durable row; on failure opens an owner exception. Never throws. */
+export async function persistAudit(
+  req: MedusaRequest,
+  r: AuditRecord
+): Promise<void> {
+  try {
+    const svc = req.scope.resolve("admin_audit") as {
+      createAdminAudits(d: Record<string, unknown>): Promise<unknown>
+    }
+    await svc.createAdminAudits({
+      actor_type: r.actor_type,
+      actor_id: r.actor_id,
+      method: r.method,
+      route: r.route,
+      path_ids: r.ids,
+      store_id: r.store_id,
+      status: r.status,
+      occurred_at: new Date(),
+    })
+  } catch {
+    try {
+      const port = req.scope.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+      await port.open({
+        kind: "risk_review",
+        severity: "high",
+        store_id: r.store_id ?? "platform",
+        subject_type: "admin_audit",
+        subject_id: "write",
+        dedupe_key: "admin_audit_write_failed",
+        reason_code: "admin_audit_write_failed",
+        evidence: { route: r.route, method: r.method },
+        responsible_role: "owner",
+        recommended_action:
+          "Check the database and the admin_audit table; an admin action was not recorded durably (it is in the log line).",
+        retry_eligible: false,
+        approval_required: false,
+      })
+    } catch {
+      // nothing more can be done; the log line still exists
+    }
+  }
 }
