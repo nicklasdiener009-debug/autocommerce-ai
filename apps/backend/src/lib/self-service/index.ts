@@ -3,7 +3,7 @@ import { z } from "@medusajs/framework/zod"
 import { RETURN_REASON_CODES } from "../post-purchase/returns"
 import { createLimiter, envInt } from "../rate-limit"
 import { normaliseEmail } from "../support-intake/email"
-import { MAX_EMAIL_CHARS } from "../support-intake/schema"
+import { cleanMessage, MAX_EMAIL_CHARS, VISIBLE } from "../support-intake/schema"
 
 /**
  * Customer self-service requests (AG-016-01, commerce-operations.md section
@@ -165,7 +165,22 @@ export const privacyBody = z
       .string()
       .regex(/^[a-z]{2}$/)
       .optional(),
-    message: z.string().trim().max(5_000).optional(),
+    // Same text hardening as the contact form (B119-09, B125-09). Blank is
+    // allowed (a default text is used); non-blank but invisible-only is not.
+    message: z
+      .string()
+      .max(10_000)
+      .transform((raw, ctx) => {
+        const v = cleanMessage(raw)
+        if (v === "" && raw.trim() === "") return ""
+        if (!VISIBLE.test(v)) {
+          ctx.addIssue({ code: "custom", message: "message has no visible text" })
+          return z.NEVER
+        }
+        return v
+      })
+      .pipe(z.string().max(5_000))
+      .optional(),
     order_ref: z.string().min(1).max(64).optional(),
     token: z.string().min(1).max(256).optional(),
   })

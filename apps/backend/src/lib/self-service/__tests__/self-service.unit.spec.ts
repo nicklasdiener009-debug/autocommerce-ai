@@ -3,6 +3,7 @@ import {
   cancelCaseText,
   emailLimitKey,
   planReturn,
+  privacyBody,
   returnableLines,
   proveOrder,
   tokenOrder,
@@ -356,5 +357,37 @@ describe("returnableLines", () => {
     expect(
       returnableLines(items, returns).map((l) => l.returnable_quantity)
     ).toEqual([1, 0])
+  })
+})
+
+describe("privacy request message hardening (B125-09)", () => {
+  const base = { kind: "access", email: "a@example.test", language: "en" }
+  const parse = (message?: string) =>
+    privacyBody.safeParse(message === undefined ? base : { ...base, message })
+
+  it("strips NUL, controls, bidi and BOM, and normalises line breaks", () => {
+    const r = parse("hi\u0000 th\u202eere\u0007\ufeff\r\nbye")
+    expect(r.success && r.data.message).toBe("hi there\nbye")
+  })
+
+  it("replaces lone surrogates with U+FFFD", () => {
+    const r = parse("a\ud800b\udc00c")
+    expect(r.success && r.data.message).toBe("a\ufffdb\ufffdc")
+  })
+
+  it("keeps a valid surrogate pair and NFC-normalises", () => {
+    const r = parse("e\u0301 \u{1F600}")
+    expect(r.success && r.data.message).toBe("\u00e9 \u{1F600}")
+  })
+
+  it("refuses invisible-only text but allows blank or absent", () => {
+    expect(parse("\u0000\u202e\u200b ").success).toBe(false)
+    expect(parse("\u0000\u202e").success).toBe(false)
+    expect(parse("   ").success).toBe(true)
+    expect(parse().success).toBe(true)
+  })
+
+  it("refuses an over-long cleaned message", () => {
+    expect(parse("x".repeat(5_001)).success).toBe(false)
   })
 })

@@ -43,7 +43,7 @@ export function cleanMessage(raw: string): string {
 }
 
 /** At least one letter, digit, punctuation mark or symbol. */
-const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
+export const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
 
 const EMAIL =
   /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,251}\.[a-z]{2,63}$/i
