@@ -68,6 +68,20 @@ describe("link route", () => {
     expect(cookie).toContain("SameSite=Lax")
   })
 
+  it("adds the ref to the ac_orders index and evicts the oldest", async () => {
+    const old = [
+      "aaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbb",
+      "cccccccccccccccccccccc",
+      "dddddddddddddddddddddd",
+      "eeeeeeeeeeeeeeeeeeeeee",
+    ]
+    const r = await call("nl", REF, TOKEN, `ac_orders=${old.join(".")}`)
+    const all = r.headers.getSetCookie().join("\n")
+    expect(all).toContain(`ac_orders=${old.slice(1).join(".")}.${REF}`)
+    expect(all).toContain(`ac_order_${old[0]}=; Max-Age=0`)
+  })
+
   it("sets no cookie for a malformed token, and keeps a checkout token", async () => {
     expect(
       (await call("de", REF, "garbage")).headers.get("set-cookie")

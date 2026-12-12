@@ -1,8 +1,10 @@
 import { isLocale } from "@/i18n/config"
 import {
+  ORDER_INDEX_COOKIE,
   isValidOrderRef,
   orderCookieName,
   orderCookieOptions,
+  rememberOrderRef,
 } from "@/lib/cookies"
 import { orderPath, readLinkToken } from "@/lib/order-link"
 
@@ -46,17 +48,27 @@ export async function GET(
   )
   if (token && !(existing && !existing.startsWith("l1."))) {
     const o = orderCookieOptions()
-    headers.append(
-      "Set-Cookie",
-      [
-        `${orderCookieName(ref)}=${token}`,
-        `Max-Age=${o.maxAge}`,
-        `Path=${o.path}`,
-        "HttpOnly",
-        `SameSite=Lax`,
-        ...(o.secure ? ["Secure"] : []),
-      ].join("; ")
+    const set = (name: string, value: string, maxAge: number) =>
+      headers.append(
+        "Set-Cookie",
+        [
+          `${name}=${value}`,
+          `Max-Age=${maxAge}`,
+          `Path=${o.path}`,
+          "HttpOnly",
+          `SameSite=Lax`,
+          ...(o.secure ? ["Secure"] : []),
+        ].join("; ")
+      )
+    set(orderCookieName(ref), token, o.maxAge)
+    // Keep the order index in step so the eviction limit still holds.
+    const { index, evict } = rememberOrderRef(
+      cookieValue(request.headers.get("cookie"), ORDER_INDEX_COOKIE) ??
+        undefined,
+      ref
     )
+    for (const old of evict) set(orderCookieName(old), "", 0)
+    set(ORDER_INDEX_COOKIE, index, o.maxAge)
   }
   return new Response(null, { status: 303, headers })
 }
