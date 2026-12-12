@@ -273,7 +273,7 @@ describe("checkout form", () => {
         "imprint",
       ])
         expect(html).toContain(`href="/${loc}/legal/${page}"`)
-      expect(html).toContain("https://ec.europa.eu/consumers/odr")
+      expect(html).not.toContain("ec.europa.eu")
     }
   )
 

@@ -11,7 +11,7 @@ import {
   type CheckoutField,
   type CheckoutFormState,
 } from "@/lib/checkout-form"
-import { ODR_URL, legalHref } from "@/lib/legal"
+import { legalHref } from "@/lib/legal"
 import { StatusMessage } from "./StatusMessage"
 import styles from "./CheckoutForm.module.css"
 
@@ -203,11 +203,6 @@ export function CheckoutFormView({
           </li>
           <li>
             <a href={legalHref(locale, "imprint")}>{legal.imprint}</a>
-          </li>
-          <li>
-            <a href={ODR_URL} target="_blank" rel="noopener noreferrer">
-              {legal.odrLink}
-            </a>
           </li>
         </ul>
       </section>

@@ -24,14 +24,13 @@ for (const loc of ["nl", "de"] as const) {
       "imprint",
     ])
       await expect(legal.locator(`a[href="/${loc}/legal/${p}"]`)).toBeVisible()
-    await expect(
-      legal.locator('a[href*="ec.europa.eu/consumers/odr"]')
-    ).toBeVisible()
   })
 
   test(`${loc}: legal pages render a marked placeholder`, async ({ page }) => {
     await page.goto(`/${loc}/legal/withdrawal`)
     await expect(page.getByTestId("legal-body")).toContainText(/\[PLA(CE|TZ)/)
-    expect((await page.goto(`/${loc}/legal/unknown`))?.status()).toBe(404)
+    // Streamed 404: status is 200 once the shell is sent, so assert the content.
+    await page.goto(`/${loc}/legal/unknown`)
+    await expect(page.getByTestId("legal-body")).toHaveCount(0)
   })
 }

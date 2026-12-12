@@ -37,9 +37,6 @@ export const de: Dictionary = {
     withdrawalFormLink: "Muster-Widerrufsformular",
     withdrawalFormBody:
       "[PLATZHALTER] Das Muster-Widerrufsformular folgt vor dem Livegang.",
-    odrLink: "EU-Plattform zur Online-Streitbeilegung",
-    odrNote:
-      "Die EU-Kommission stellt eine Plattform zur Online-Streitbeilegung bereit (Stand der Verlinkung vor dem Livegang prüfen).",
     checkoutIntro: "Bitte lies vor deiner Bestellung:",
     checkoutPricesNote:
       "Alle Preise inklusive MwSt. Die Versandkosten siehst du in der Zusammenfassung, bevor du bestellst.",

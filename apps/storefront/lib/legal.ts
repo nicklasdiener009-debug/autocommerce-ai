@@ -14,8 +14,8 @@ export function isLegalPage(value: string): value is LegalPage {
   return (legalPages as readonly string[]).includes(value)
 }
 
-/** EU online dispute resolution platform. Verify the link is still live before launch. */
-export const ODR_URL = "https://ec.europa.eu/consumers/odr"
+// No ODR platform link: the EU platform closed in July 2025 and the linking
+// duty was repealed. Counsel to confirm (see docs/i18n/native-speaker-review.md).
 
 export function legalHref(locale: string, page: LegalPage): string {
   return `/${locale}/legal/${page}`
