@@ -43,6 +43,14 @@ import {
   rejectBody,
   STORE_HEADER,
 } from "../../../api/admin/ac/support/shared"
+import {
+  cancelDecisionBody,
+  listQuery as orderOpsListQuery,
+} from "../../../api/admin/ac/order-ops/shared"
+import {
+  returnDecideBody,
+  returnListQuery,
+} from "../../../api/admin/ac/post-purchase/shared"
 import { ACTION_CATEGORIES } from "../../../lib/governance/catalogue"
 import { PAUSE_SCOPES } from "../../../lib/governance/policy"
 import { CASE_STATUSES, DRAFT_REJECT_REASONS } from "../../../lib/support/types"
@@ -160,6 +168,15 @@ describe("control centre requests match the wave 1 routes", () => {
       [reads.ledgerCsv(S), exportQuery],
       [reads.reconciliationRun(S, ID), financeStoreQuery],
       [reads.supportCases(S, { status: "escalated", limit: 1 }), casesQuery],
+      [reads.returns(S, { status: "requested", limit: 100 }), returnListQuery],
+      ...R.RETURN_STATUS_FILTERS.map(
+        (st) =>
+          [reads.returns(S, { status: st }), returnListQuery] as [
+            AcRequest,
+            Schema,
+          ]
+      ),
+      [reads.cancelRequests(S), orderOpsListQuery],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("GET")
@@ -220,6 +237,32 @@ describe("control centre requests match the wave 1 routes", () => {
             actions.refundSplit(S, ID, "250", c, "refund:abc-123", "0"),
             orderRefundBody,
           ] as [AcRequest, Schema]
+      ),
+      ...R.RETURN_DECISIONS.flatMap((d) =>
+        R.RETURN_DECISION_REASONS[d].map(
+          (r) =>
+            [actions.decideReturn(S, ID, d, r), returnDecideBody] as [
+              AcRequest,
+              Schema,
+            ]
+        )
+      ),
+      [
+        actions.decideReturn(S, ID, "authorise", "within_policy", "apr_1"),
+        returnDecideBody,
+      ],
+      [
+        actions.decideCancel(S, ID, "approve", "customer_request", "apr_1"),
+        cancelDecisionBody,
+      ],
+      ...R.CANCEL_DECISIONS.flatMap((d) =>
+        R.CANCEL_DECISION_REASONS[d].map(
+          (r) =>
+            [actions.decideCancel(S, ID, d, r), cancelDecisionBody] as [
+              AcRequest,
+              Schema,
+            ]
+        )
       ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],

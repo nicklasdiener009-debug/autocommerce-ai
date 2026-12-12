@@ -69,6 +69,12 @@ const entries: CatalogueEntry[] = [
     default_level: 4,
   },
   {
+    action: "order.cancel",
+    category: "controlled",
+    effect: "internal",
+    default_level: 3,
+  },
+  {
     action: "return.authorise",
     category: "controlled",
     effect: "internal",

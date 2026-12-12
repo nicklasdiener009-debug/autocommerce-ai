@@ -13,6 +13,7 @@
       "supplierOrders": "Leveranciersorders",
       "finance": "Financiën",
       "support": "Klantenservice",
+      "selfService": "Klantverzoeken",
       "postPurchase": "Retouren en terugbetalingen",
       "orderOps": "Orderafhandeling",
       "pricing": "Prijzen",
@@ -38,7 +39,8 @@
       "stores": "Winkelregister en inrichting.",
       "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli.",
       "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
-      "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd."
+      "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd.",
+      "selfService": "Retour- en annuleringsverzoeken van klanten die op een beslissing wachten. Hier wordt niets naar klanten verstuurd."
     },
     "store": {
       "label": "Winkel",
@@ -359,6 +361,31 @@
       "more": "Volgende pagina",
       "prev": "Vorige pagina",
       "note": "Alleen id's, uitvoerders, acties en redencodes worden getoond. Parameters en bewijs staan nooit in deze lijst. Winkelweergaven laten globale pauzes weg; de publicatieschakelaar toont alleen de laatste wijziging; uitvoerders van grootboekregels hebben geen type."
+    },
+    "selfService": {
+      "returns": "Retourverzoeken ({{count}})",
+      "cancels": "Annuleringsverzoeken ({{count}})",
+      "order": "Bestelling",
+      "reason": "Reden",
+      "lines": "Regels",
+      "status": "Status",
+      "decision": "Beslissing",
+      "decisionReason": "Redencode",
+      "approvalId": "Goedkeurings-id (als governance er een vraagt)",
+      "authorise": "Retour goedkeuren",
+      "reject": "Retour afwijzen",
+      "escalate": "Retour escaleren",
+      "approve": "Annulering goedkeuren",
+      "decline": "Annulering afwijzen",
+      "note": "Een retour goedkeuren loopt via governance en kan de goedkeuring van een tweede persoon vragen. Een annulering goedkeuren stopt alleen de verwerking van de bestelling; er wordt niets terugbetaald. Een annulering goedkeuren wordt geweigerd zolang ontvangen betalingen niet zijn terugbetaald, en loopt net als retouren via governance (order.cancel). Er wordt nooit zelf terugbetaald.",
+      "fulfilmentNote": "De verzending is on hold zolang een annuleringsverzoek openstaat.",
+      "decisions": {
+        "authorise": "Goedkeuren",
+        "reject": "Afwijzen",
+        "escalate": "Escaleren",
+        "approve": "Goedkeuren",
+        "decline": "Afwijzen"
+      }
     }
   }
 }

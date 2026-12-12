@@ -90,6 +90,28 @@ export const PAUSE_SCOPES = [
 export type PauseScope = (typeof PAUSE_SCOPES)[number]
 export const ACTION_CATEGORIES = ["read", "controlled", "restricted"] as const
 
+export const RETURN_DECISIONS = ["authorise", "reject", "escalate"] as const
+export type ReturnDecision = (typeof RETURN_DECISIONS)[number]
+/** Reason codes offered per return decision (route accepts any code-shaped value). */
+export const RETURN_DECISION_REASONS = {
+  authorise: ["within_policy", "evidence_reviewed"],
+  reject: ["outside_policy", "insufficient_evidence"],
+  escalate: ["needs_owner_decision"],
+} as const satisfies Record<ReturnDecision, readonly string[]>
+export const RETURN_STATUS_FILTERS = [
+  "requested",
+  "under_review",
+  "escalated",
+  "authorised",
+  "rejected",
+] as const
+export const CANCEL_DECISIONS = ["approve", "decline"] as const
+export type CancelDecision = (typeof CANCEL_DECISIONS)[number]
+export const CANCEL_DECISION_REASONS = {
+  approve: ["customer_request"],
+  decline: ["already_shipped", "outside_policy"],
+} as const satisfies Record<CancelDecision, readonly string[]>
+
 export const DRAFT_REJECT_REASONS = [
   "inaccurate",
   "incomplete",
@@ -276,6 +298,27 @@ export const reads = {
     path: `/admin/ac/finance/reconciliations/${seg(id)}`,
     query: { store_id },
   }),
+  returns: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/post-purchase/returns",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  /** Customer cancellation requests: order_ops rows in `cancellation_requested`. */
+  cancelRequests: (
+    store_id: string,
+    f: { limit?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/order-ops",
+    query: {
+      store_id,
+      status: "cancellation_requested",
+      ...page(f.limit ?? 100),
+    },
+  }),
   supportCases: (
     store_id: string,
     f: { status?: string; limit?: number; offset?: number } = {}
@@ -337,6 +380,32 @@ export const actions = {
     method: "POST",
     path: `/admin/ac/governance/approvals/${seg(id)}/decide`,
     body: { decision, reason_code, store_id },
+  }),
+  decideReturn: (
+    store_id: string,
+    id: string,
+    decision: ReturnDecision,
+    reason_code: string,
+    approval_id?: string
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/post-purchase/returns/${seg(id)}/decide`,
+    body: approval_id
+      ? { store_id, decision, reason_code, approval_id }
+      : { store_id, decision, reason_code },
+  }),
+  decideCancel: (
+    store_id: string,
+    order_id: string,
+    decision: CancelDecision,
+    reason_code: string,
+    approval_id?: string
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/order-ops/${seg(order_id)}/cancel-decision`,
+    body: approval_id
+      ? { store_id, decision, reason_code, approval_id }
+      : { store_id, decision, reason_code },
   }),
   setPause: (
     scope: PauseScope,
