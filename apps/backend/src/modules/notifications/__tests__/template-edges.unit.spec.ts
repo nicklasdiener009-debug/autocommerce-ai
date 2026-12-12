@@ -32,7 +32,7 @@ describe("ops-alert template", () => {
       "count: 3",
       "oldest: 2026-12-12",
     ])
-    expect(r.html).toContain("<pre>")
+    expect(r.html).toContain("<pre")
   })
   it("says Recovered for a recovered alert and escapes html", () => {
     const r = render(
@@ -220,7 +220,7 @@ describe("customer email edge cases", () => {
       opts
     )
     expect(r.text).toContain("https://t.example/x")
-    expect(r.html).toContain('<a href="https://t.example/x">')
+    expect(r.html).toContain('<a href="https://t.example/x"')
   })
   it("uses the store fallback and TEST label when the profile has neither, and Dutch for unknown locales", () => {
     const r = renderCustomerEmail(

@@ -1,3 +1,4 @@
+import { htmlShell, mailLink, MAIL_BANNER_STYLE } from "../html-shell"
 import type { RenderOptions, Rendered } from "../index"
 
 /**
@@ -206,10 +207,7 @@ export function renderFulfilment(
       if (p.tracking_number)
         rows.push(`${esc(c.tracking)}: ${esc(oneLine(p.tracking_number))}`)
       const url = safeUrl(p.tracking_url)
-      if (url)
-        rows.push(
-          `<a href="${esc(url)}" rel="noopener noreferrer">${esc(c.trackingLink)}</a>`
-        )
+      if (url) rows.push(mailLink(url, c.trackingLink))
       if (p.estimated_delivery)
         rows.push(
           `${esc(c.estimate)}: ${esc(oneLine(p.estimated_delivery).slice(0, 10))}`
@@ -217,12 +215,11 @@ export function renderFulfilment(
       return `<p>${rows.join("<br>")}</p>`
     })
     .join("")
-  const html = `<!doctype html><html lang="${locale.slice(0, 2)}"><body style="font-family:sans-serif;color:#111">
-<p style="background:#fde68a;padding:8px;font-weight:bold">[${esc(env)}] ${esc(c.testNotice)}</p>
+  const body = `<p style="${MAIL_BANNER_STYLE}">[${esc(env)}] ${esc(c.testNotice)}</p>
 <p>${esc(c.body[kind])}</p>
 <p>${esc(c.orderNumber)}: <strong>${esc(ref)}</strong></p>
 ${htmlBlocks}
-<p>${esc(c.support)} ${esc(opts.supportContact)}</p>
-</body></html>`
+<p>${esc(c.support)} ${esc(opts.supportContact)}</p>`
+  const html = htmlShell({ lang: locale.slice(0, 2), title: subject, body })
   return { subject, text, html }
 }

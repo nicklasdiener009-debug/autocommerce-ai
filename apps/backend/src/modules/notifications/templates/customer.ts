@@ -1,3 +1,4 @@
+import { htmlShell, mailLink } from "./html-shell"
 import {
   escapeHtml,
   formatMoney,
@@ -275,13 +276,13 @@ export function renderCustomerEmail(
   ].join("\n")
 
   const e = escapeHtml
-  const html = `<!doctype html><html lang="${l.slice(0, 2)}"><body style="font-family:sans-serif;color:#111">
-<h1>${e(c.heading)}</h1>
+  const body = `<h1>${e(c.heading)}</h1>
 ${lines.map((x) => `<p>${e(x)}</p>`).join("\n")}
-${c.action && url ? `<p><a href="${e(url)}">${e(c.action)}</a></p>` : ""}
-${statusUrl ? `<p><a href="${e(statusUrl)}">${e(statusLabel)}</a></p>` : ""}
+${c.action && url ? `<p>${mailLink(url, c.action)}</p>` : ""}
+${statusUrl ? `<p>${mailLink(statusUrl, statusLabel)}</p>` : ""}
 <p>${e(support)} ${e(opts.supportContact)}</p>
-<p>${e(store)}</p>
-</body></html>`
-  return { subject: oneLine(`[${env}] ${c.subject}`), text, html }
+<p>${e(store)}</p>`
+  const subject = oneLine(`[${env}] ${c.subject}`)
+  const html = htmlShell({ lang: l.slice(0, 2), title: subject, body })
+  return { subject, text, html }
 }

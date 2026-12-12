@@ -1,4 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { htmlShell, mailLink, MAIL_BANNER_STYLE } from "./html-shell"
 import { renderOwnerDigest } from "./owner-digest"
 import { renderFulfilment } from "./fulfilment"
 import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
@@ -227,18 +228,21 @@ export function renderOrderConfirmation(
         `<tr><td>${e(itemName(i))}</td><td style="text-align:right">${e(String(i.quantity))}</td><td style="text-align:right">${e(money(i.unit_price))}</td><td style="text-align:right">${e(money(i.total))}</td></tr>`
     )
     .join("")
-  const html = `<!doctype html><html lang="${data.locale.slice(0, 2)}"><body style="font-family:sans-serif;color:#111">
-<p style="background:#fde68a;padding:8px;font-weight:bold">[${e(env)}] ${e(c.testNotice)}</p>
+  const body = `<p style="${MAIL_BANNER_STYLE}">[${e(env)}] ${e(c.testNotice)}</p>
 <h1>${e(c.heading)}</h1>
 <p>${e(c.intro)}</p>
 <p>${e(c.orderNumber)}: <strong>${e(ref)}</strong><br>${e(c.status)}: ${e(c.paid)}</p>
 <table cellpadding="4" style="border-collapse:collapse">
-<thead><tr><th style="text-align:left">${e(c.item)}</th><th>${e(c.quantity)}</th><th>${e(c.price)}</th><th>${e(c.lineTotal)}</th></tr></thead>
+<thead><tr><th scope="col" style="text-align:left">${e(c.item)}</th><th scope="col">${e(c.quantity)}</th><th scope="col">${e(c.price)}</th><th scope="col">${e(c.lineTotal)}</th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
 <p>${e(c.subtotal)}: ${e(money(data.subtotal))}<br>${e(c.shipping)}: ${e(money(data.shipping_total))}<br>${e(c.tax)}: ${e(money(data.tax_total))}<br><strong>${e(c.total)}: ${e(money(data.total))}</strong></p>
-${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.support)} ${e(opts.supportContact)}</p>
-</body></html>`
+${statusUrl ? `<p>${mailLink(statusUrl, c.statusLink)}</p>\n` : ""}<p>${e(c.support)} ${e(opts.supportContact)}</p>`
+  const html = htmlShell({
+    lang: data.locale.slice(0, 2),
+    title: subject,
+    body,
+  })
   return { subject, text, html }
 }
 
@@ -259,10 +263,15 @@ export function renderOpsUnreconciled(
     `detected_by: ${data.source}`,
   ]
   const text = lines.map(oneLine).join("\n")
+  const subject = oneLine(`[${env}] Payment captured without an order`)
   return {
-    subject: oneLine(`[${env}] Payment captured without an order`),
+    subject,
     text,
-    html: `<!doctype html><html><body><pre>${escapeHtml(text)}</pre></body></html>`,
+    html: htmlShell({
+      lang: "en",
+      title: subject,
+      body: `<pre style="white-space:pre-wrap">${escapeHtml(text)}</pre>`,
+    }),
   }
 }
 
@@ -282,12 +291,17 @@ export function renderOpsAlert(
     ...Object.entries(d).map(([k, v]) => `${k}: ${String(v)}`),
   ]
   const text = lines.map(oneLine).join("\n")
+  const subject = oneLine(
+    `[${env}] ${data.kind === "recovered" ? "Recovered" : "Alert"} ${String(data.severity ?? "")}: ${String(data.rule ?? "")}`
+  )
   return {
-    subject: oneLine(
-      `[${env}] ${data.kind === "recovered" ? "Recovered" : "Alert"} ${String(data.severity ?? "")}: ${String(data.rule ?? "")}`
-    ),
+    subject,
     text,
-    html: `<!doctype html><html><body><pre>${escapeHtml(text)}</pre></body></html>`,
+    html: htmlShell({
+      lang: "en",
+      title: subject,
+      body: `<pre style="white-space:pre-wrap">${escapeHtml(text)}</pre>`,
+    }),
   }
 }
 

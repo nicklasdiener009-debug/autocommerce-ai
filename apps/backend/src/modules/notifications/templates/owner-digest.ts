@@ -1,4 +1,5 @@
 import type { OwnerDigest } from "../../../lib/owner-digest/types"
+import { htmlShell } from "./html-shell"
 import type { RenderOptions, Rendered } from "./index"
 
 /**
@@ -71,11 +72,16 @@ export function renderOwnerDigest(
   if (data.unavailable.length)
     L.push(`Unavailable: ${data.unavailable.join(", ")}`)
   const text = L.map(one).join("\n")
+  const subject = one(
+    `[${env}] Weekly business digest ${data.period.from} to ${data.period.to}`
+  )
   return {
-    subject: one(
-      `[${env}] Weekly business digest ${data.period.from} to ${data.period.to}`
-    ),
+    subject,
     text,
-    html: `<!doctype html><html><body><pre>${esc(text)}</pre></body></html>`,
+    html: htmlShell({
+      lang: "en",
+      title: subject,
+      body: `<pre style="white-space:pre-wrap">${esc(text)}</pre>`,
+    }),
   }
 }
