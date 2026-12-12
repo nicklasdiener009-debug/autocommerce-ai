@@ -125,6 +125,10 @@ const page = (limit = 50, offset = 0) => ({ limit, offset })
 // ----- reads ----------------------------------------------------------------
 
 export const reads = {
+  alerts: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/alerts",
+  }),
   salesChannels: (): AcRequest => ({
     method: "GET",
     path: "/admin/sales-channels",

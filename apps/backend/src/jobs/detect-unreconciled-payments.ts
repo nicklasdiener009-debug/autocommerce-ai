@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { detectUnreconciledPayments } from "../modules/notifications/detection"
+import { recordJobFailure } from "../lib/alerts/medusa"
 import { formatLog } from "../lib/log"
 
 /**
@@ -13,6 +14,7 @@ export default async function detectUnreconciled(container: MedusaContainer) {
   try {
     await detectUnreconciledPayments(container)
   } catch (e) {
+    await recordJobFailure(container, config.name)
     container.resolve(ContainerRegistrationKeys.LOGGER).error(
       formatLog("notifications", "detection.failed", {
         code: (e as { code?: string })?.code ?? "unknown",

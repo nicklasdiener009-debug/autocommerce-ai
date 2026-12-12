@@ -92,6 +92,29 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 
 **Proposed service objectives** (single VM, first stores, GUESS until real traffic): backend availability 99 % per month measured by the probe; checkout start p95 under 1.5 s (the [performance baseline](performance-baseline.md) measures CI numbers well below that); webhook-to-order under 60 s for card payments; nightly backup success 100 % with a restore drill every month.
 
+## 4. Alerting module (AG-015-21)
+Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) (pure rules, engine, sinks), `medusa.ts` (signal collection and cache-backed state), job `ac-alerts` (every 5 min), route `GET /admin/ac/alerts` and the "Active alerts" section on the control-centre overview. Evidence: 12 unit tests and the HTTP integration test `integration-tests/http/alerts.spec.ts` (a governance pause reaches the banner route and the mock owner outbox once, and clears when lifted); nothing is sent to a real address.
+
+| Rule | Fires when | Severity |
+|---|---|---|
+| `backend_down` | `/ready` failed 2 or more times in a row | SEV1 |
+| `job_failures` (per job) | 3 or more failures in the window | SEV2 |
+| `payment_refund_exceptions` (payment, refund) | any open high/critical exception of that group | SEV1 |
+| `reconciliation_mismatch` | any open discrepancy | SEV2 |
+| `support_backlog` | 20 or more open tickets, or the oldest open 24 h or more | SEV3 |
+| `governance_pause` (per scope) | a pause is active | SEV2 |
+
+**Dedupe and rate limit.** One alert per rule and key when it starts firing, a repeat at most every 6 h while it persists, one "recovered" when it clears. Alert state sits behind `AlertStateStore` (in-memory implementation provided; a persistent one is needed before the job runs in more than one process). A sink that throws never blocks the others; if all sinks fail, state is not advanced and the next pass retries.
+
+**Signals.** The job reads: a database `select 1` (consecutive failures counted; a fully dead process cannot report itself, so the external probe in section 3 stays the real "backend down" check), job failures (recorded by `recordJobFailure`, wired so far only into `ac-detect-unreconciled-payments`), open `payment_uncertain`, `refund_failed` and `reconciliation_discrepancy` exceptions per store, open support cases (new, open, escalated, waiting_internal) with the age of the oldest, and active governance pauses.
+
+**Sinks.** Banner (cache), owner e-mail (SEV1 and SEV2 only, template `ops-alert`, through Medusa's notification module, so test mode uses the mock outbox) when `OWNER_ALERT_EMAIL` is set, and `WebhookSink`, disabled unless `ALERT_WEBHOOK_ENABLED=true` and an `https://` `ALERT_WEBHOOK_URL`. Alerts carry rule ids, counts and opaque ids only, no personal data.
+
+**State.** Alert state and the banner list sit in Medusa's cache module: shared between server and worker only with a Redis cache (not configured today; the staging VM runs shared mode). Losing it is safe: still-failing rules fire again and the banner refills within 5 minutes.
+
+**Open follow-ups.** Record job failures from the other jobs; a Redis cache module or a table for state; the `/ready` route (gap G1); the external outbound probe.
+
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
+- 2026-12-12 AG-015-21: alerting module (rules, dedupe, sinks), job, banner route and control-centre section, section 4.

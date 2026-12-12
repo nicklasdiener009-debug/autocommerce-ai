@@ -86,6 +86,9 @@ const OverviewPage = () => {
     store ? reads.approvals(store, { decision: "pending", limit: 100 }) : null
   )
   const pauses = useAcQuery<{ current: PauseLike[] }>(reads.pauses())
+  const alerts = useAcQuery<{
+    alerts: { rule: string; key: string; severity: string; summary: string }[]
+  }>(reads.alerts(), { refetchMs: 60_000 })
   const budgets = useAcQuery<{ budgets: BudgetLike[] }>(
     store ? reads.budgets(store) : null
   )
@@ -123,6 +126,25 @@ const OverviewPage = () => {
 
   return (
     <CcShell page="overview" allowGlobal>
+      <Section title={t("acControl.overview.alerts")}>
+        <QueryState query={alerts}>
+          {(alerts.data?.alerts ?? []).length === 0 ? (
+            <Text role="status" size="small">
+              {t("acControl.overview.noAlerts")}
+            </Text>
+          ) : (
+            <ul role="alert" className="list-disc pl-5">
+              {(alerts.data?.alerts ?? []).map((a) => (
+                <li key={`${a.rule}:${a.key}`}>
+                  <Text size="small" className="text-ui-fg-error" weight="plus">
+                    {a.severity}: {a.summary}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+          )}
+        </QueryState>
+      </Section>
       <Section title={t("acControl.overview.pauses")}>
         <QueryState query={pauses}>
           {globalPaused(activePauses) ? (

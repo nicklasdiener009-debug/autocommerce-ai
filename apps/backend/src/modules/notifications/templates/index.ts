@@ -11,6 +11,7 @@ import { renderFulfilment } from "./fulfilment"
 
 export const ORDER_CONFIRMATION = "order-confirmation"
 export const OPS_PAYMENT_UNRECONCILED = "ops-payment-unreconciled"
+export const OPS_ALERT = "ops-alert"
 
 export type EmailLocale = "nl-NL" | "de-DE"
 
@@ -242,6 +243,31 @@ export function renderOpsUnreconciled(
   }
 }
 
+/** Operator alert (AG-015-21): rule id, severity, counts and opaque ids only. */
+export function renderOpsAlert(
+  data: Record<string, unknown>,
+  opts: RenderOptions
+): Rendered {
+  const env = label(opts)
+  const d = (data.details ?? {}) as Record<string, unknown>
+  const lines = [
+    String(data.summary ?? ""),
+    "",
+    `state: ${String(data.kind ?? "")}`,
+    `rule: ${String(data.rule ?? "")}`,
+    `severity: ${String(data.severity ?? "")}`,
+    ...Object.entries(d).map(([k, v]) => `${k}: ${String(v)}`),
+  ]
+  const text = lines.map(oneLine).join("\n")
+  return {
+    subject: oneLine(
+      `[${env}] ${data.kind === "recovered" ? "Recovered" : "Alert"} ${String(data.severity ?? "")}: ${String(data.rule ?? "")}`
+    ),
+    text,
+    html: `<!doctype html><html><body><pre>${escapeHtml(text)}</pre></body></html>`,
+  }
+}
+
 export function render(
   template: string,
   data: Record<string, unknown>,
@@ -252,6 +278,8 @@ export function render(
       return renderOrderConfirmation(data as unknown as OrderEmailData, opts)
     case OPS_PAYMENT_UNRECONCILED:
       return renderOpsUnreconciled(data as unknown as OpsUnreconciledData, opts)
+    case OPS_ALERT:
+      return renderOpsAlert(data, opts)
     default: {
       const f = renderFulfilment(template, data, opts)
       if (f) return f
