@@ -378,6 +378,11 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id",
       middlewares: [rejectSalesChannelChange],
     },
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [guestCustomerLock],
+    },
     // Parallel first use of one guest e-mail would make Medusa answer 400
     // "customer already exists" (AG-007-21).
     {

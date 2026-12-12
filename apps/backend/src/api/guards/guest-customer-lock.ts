@@ -20,10 +20,11 @@ import { formatLog } from "../../lib/log"
  * one created. Nothing in node_modules is patched.
  *
  * - Requests without an e-mail in the body run unlocked.
- * - Lock not free within GUEST_CUSTOMER_LOCK_WAIT_SECONDS (10): 409
+ * - Lock not free within GUEST_CUSTOMER_LOCK_WAIT_SECONDS (3): 409
  *   `customer_busy`, nothing runs; the shopper retries. Another locking error
- *   (Redis down): 503.
- * - The lock is held until the route ends its response, at most
+ *   (Redis down): the route runs unlocked (fail open).
+ * - The lock (lease max hold + 10 s; Medusa's lock release is owner-safe,
+ *   per-call id) is held until the route ends its response, at most
  *   GUEST_CUSTOMER_LOCK_MAX_HOLD_SECONDS (60).
  * - Across instances only with Redis locking (REDIS_URL, a production
  *   requirement); otherwise Medusa's in-memory provider locks per process.
@@ -36,6 +37,9 @@ type Locking = {
     args?: { timeout?: number; expire?: number }
   ): Promise<T>
 }
+
+const maxHoldSeconds = () => envInt("GUEST_CUSTOMER_LOCK_MAX_HOLD_SECONDS", 60)
+const lockWaitSeconds = () => envInt("GUEST_CUSTOMER_LOCK_WAIT_SECONDS", 3)
 
 export const CUSTOMER_BUSY_CODE = "customer_busy"
 
@@ -68,15 +72,12 @@ export async function guestCustomerLock(
             resolve()
             return
           }
-          const timer = setTimeout(
-            () => {
-              logger.warn(
-                formatLog("guest-customer-lock", "max_hold_reached", {})
-              )
-              done()
-            },
-            envInt("GUEST_CUSTOMER_LOCK_MAX_HOLD_SECONDS", 60) * 1000
-          )
+          const timer = setTimeout(() => {
+            logger.warn(
+              formatLog("guest-customer-lock", "max_hold_reached", {})
+            )
+            done()
+          }, maxHoldSeconds() * 1000)
           const done = () => {
             clearTimeout(timer)
             resolve()
@@ -87,11 +88,14 @@ export async function guestCustomerLock(
             done()
             return (end as (...a: unknown[]) => unknown).apply(this, args)
           } as typeof res.end
-          finished(res, () => done())
+          finished(res, () => {
+            // Not on a client abort: Medusa keeps running the route.
+            if (res.writableFinished) done()
+          })
           started = true
           next()
         }),
-      { timeout: envInt("GUEST_CUSTOMER_LOCK_WAIT_SECONDS", 10) }
+      { timeout: lockWaitSeconds(), expire: maxHoldSeconds() + 10 }
     )
   } catch (e) {
     if (started) return // the route ran; its own answer stands
@@ -103,7 +107,9 @@ export async function guestCustomerLock(
       })
       return
     }
+    // Fail open: the lock only spares shoppers a rare 400; the customer
+    // e-mail unique index keeps the data right without it.
     logger.warn(formatLog("guest-customer-lock", "unavailable", {}))
-    res.status(503).json({ code: "unavailable", message: "Try again later" })
+    next()
   }
 }

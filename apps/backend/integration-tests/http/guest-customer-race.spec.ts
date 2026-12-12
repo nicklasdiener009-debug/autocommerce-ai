@@ -68,6 +68,20 @@ medusaIntegrationTestRunner({
       ).toHaveLength(0)
     })
 
+    it("parallel cart creates with one e-mail all succeed, one customer", async () => {
+      const email = "create-race@example.com"
+      const res = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          post("/store/carts", { region_id: seed.region_ids.nl, email })
+        )
+      )
+      expect(res.map((r) => r.status)).toEqual(Array(6).fill(200))
+      const customers = await container
+        .resolve(Modules.CUSTOMER)
+        .listCustomers({ email })
+      expect(customers).toHaveLength(1)
+    })
+
     it("updates without an e-mail are not locked", async () => {
       const [id] = await carts(1)
       const r = await post(`/store/carts/${id}`, {
