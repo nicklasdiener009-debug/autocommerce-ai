@@ -184,12 +184,14 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${ORDER_OPS_PATH}/*`,
       middlewares: [orderOpsAdminRateLimit],
+    },
     // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
     // limiter; decision routes check for a signed-in admin user.
     {
       method: ["GET", "POST"],
       matcher: `${PRICING_PATH}/*`,
       middlewares: [pricingAdminRateLimit],
+    },
     // Store registry API (commerce-operations.md 9.2): admin-only, shared
     // limiter.
     {

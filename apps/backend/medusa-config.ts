@@ -214,9 +214,13 @@ module.exports = defineConfig({
       // Order operations state, transitions, event dedupe, fulfilment notices
       // (docs/architecture/commerce-operations.md sections 4.1, 2.4 and 4.8)
       resolve: "./src/modules/order-ops",
+    },
+    {
       // Price proposals, history, alerts, competitor observations, experiment
       // designs (docs/architecture/commerce-operations.md section 7.3)
       resolve: "./src/modules/pricing",
+    },
+    {
       // Store registry, provisioning and localisation status; extends
       // store_launch's store_profile (commerce-operations.md section 9.2)
       resolve: "./src/modules/store-registry",
