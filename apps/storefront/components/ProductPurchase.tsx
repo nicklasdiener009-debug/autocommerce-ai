@@ -119,6 +119,11 @@ export function ProductPurchase({
           <p>{text.addError}</p>
         </StatusMessage>
       ) : null}
+      {state.status === "unavailable" && !pending ? (
+        <StatusMessage tone="error" testId="add-to-cart-unavailable">
+          <p>{text.addUnavailable}</p>
+        </StatusMessage>
+      ) : null}
       {state.status === "limit" && !pending ? (
         <StatusMessage tone="error" testId="add-to-cart-limit">
           <p>

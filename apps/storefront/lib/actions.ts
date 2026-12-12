@@ -51,7 +51,7 @@ async function currentCartId(): Promise<string | undefined> {
 }
 
 export type AddToCartState = {
-  status: "idle" | "added" | "error" | "limit"
+  status: "idle" | "added" | "error" | "limit" | "unavailable"
 }
 
 export async function addToCartAction(
@@ -76,12 +76,11 @@ export async function addToCartAction(
     }
     const res = await addLineItem(cartId, variantId, quantity)
     if (!res.ok) {
-      return {
-        status:
-          res.status === 400 && res.code === "invalid_quantity"
-            ? "limit"
-            : "error",
-      }
+      if (res.status === 400 && res.code === "invalid_quantity")
+        return { status: "limit" }
+      if (res.status === 409 && res.code === "product_not_available")
+        return { status: "unavailable" }
+      return { status: "error" }
     }
   } catch (error) {
     if (error instanceof BackendUnavailableError) return { status: "error" }

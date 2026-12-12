@@ -107,6 +107,9 @@ export type CheckoutErrorCode =
   | "price_changed"
   | "below_store_price"
   | "rate_limited"
+  | "store_not_active"
+  | "store_misconfigured"
+  | "product_not_available"
 
 export interface CheckoutStartResponse {
   checkout_url: string

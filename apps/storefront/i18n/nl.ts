@@ -89,6 +89,7 @@ export const nl: Dictionary = {
     backToCatalogue: "Terug naar alle producten",
     imageAlt: "Afbeelding van {title}",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
+    addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
     quantityLimitReached:
       "Je kunt maximaal {max} stuks van deze variant in je winkelwagen hebben.",
   },
@@ -166,6 +167,12 @@ export const nl: Dictionary = {
         "Er is geen verzendmethode beschikbaar. Probeer het later opnieuw.",
       rate_limited:
         "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
+      store_not_active:
+        "Deze winkel is op dit moment niet open voor bestellingen. Probeer het later opnieuw.",
+      store_misconfigured:
+        "Deze winkel kan op dit moment geen betalingen aannemen. Probeer het later opnieuw.",
+      product_not_available:
+        "Een of meer producten zijn niet beschikbaar in deze winkel. Pas je winkelwagen aan.",
       payment_pending:
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       price_changed:

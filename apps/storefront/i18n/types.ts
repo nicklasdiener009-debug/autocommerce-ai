@@ -86,6 +86,7 @@ export interface Dictionary {
     backToCatalogue: string
     imageAlt: string
     addError: string
+    addUnavailable: string
     quantityLimitReached: string
   }
   cart: {
@@ -155,6 +156,9 @@ export interface Dictionary {
       price_changed: string
       below_store_price: string
       rate_limited: string
+      store_not_active: string
+      store_misconfigured: string
+      product_not_available: string
       generic: string
       backend_unavailable: string
     }
