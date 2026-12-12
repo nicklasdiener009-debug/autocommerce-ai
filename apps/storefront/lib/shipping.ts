@@ -12,12 +12,29 @@ export const FREE_SHIPPING_FROM_MINOR: Readonly<Record<Locale, number>> = {
   de: 5000,
 }
 
-/** The threshold as the hint shows it: "50", or "49,50" / "49.50" with cents. */
-export function freeShippingAmount(locale: Locale): string {
-  const minor = FREE_SHIPPING_FROM_MINOR[locale]
+/**
+ * Flat shipping fee per market in cents, VAT included (D-045). A copy of the
+ * backend's `SHIPPING_RATES[*].amount_minor`; the drift test covers it too.
+ */
+export const SHIPPING_FEE_MINOR: Readonly<Record<Locale, number>> = {
+  nl: 495,
+  de: 595,
+}
+
+function amountText(minor: number, locale: Locale): string {
   if (minor % 100 === 0) return String(minor / 100)
   const text = (minor / 100).toFixed(2)
   return locale === "nl" || locale === "de" ? text.replace(".", ",") : text
+}
+
+/** The threshold as the hint shows it: "50", or "49,50" / "49.50" with cents. */
+export function freeShippingAmount(locale: Locale): string {
+  return amountText(FREE_SHIPPING_FROM_MINOR[locale], locale)
+}
+
+/** The flat fee as help pages show it: "4,95". */
+export function shippingFeeAmount(locale: Locale): string {
+  return amountText(SHIPPING_FEE_MINOR[locale], locale)
 }
 
 /**

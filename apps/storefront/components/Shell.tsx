@@ -127,6 +127,8 @@ export function SiteFooter({
           <Link href={legalHref(locale, "shipping")}>
             {dict.legal.shipping}
           </Link>{" "}
+          <Link href={legalHref(locale, "faq")}>{dict.legal.faq}</Link>{" "}
+          <Link href={legalHref(locale, "returns")}>{dict.legal.returns}</Link>{" "}
           <Link href={legalHref(locale, "cookies")}>{dict.legal.cookies}</Link>{" "}
           <Link href={legalHref(locale, "imprint")}>{dict.legal.imprint}</Link>
         </nav>

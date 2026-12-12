@@ -38,6 +38,8 @@ export interface Dictionary {
     withdrawalFormLink: string
     shipping: string
     cookies: string
+    faq: string
+    returns: string
     draftNote: string
     sellerIncompleteNote: string
     checkoutIntro: string

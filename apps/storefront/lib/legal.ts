@@ -14,6 +14,8 @@ export const legalPages = [
   "withdrawal-form",
   "shipping",
   "cookies",
+  "faq",
+  "returns",
 ] as const
 export type LegalPage = (typeof legalPages)[number]
 
@@ -46,5 +48,7 @@ export function legalTitle(dict: Dictionary, page: LegalPage): string {
     "withdrawal-form": l.withdrawalFormLink,
     shipping: l.shipping,
     cookies: l.cookies,
+    faq: l.faq,
+    returns: l.returns,
   }[page]
 }

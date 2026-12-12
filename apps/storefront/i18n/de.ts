@@ -33,6 +33,8 @@ export const de: Dictionary = {
     orderWithObligation: "Zahlungspflichtig bestellen",
     shipping: "Versand und Rückgabe",
     cookies: "Cookies",
+    faq: "Häufige Fragen",
+    returns: "Rückgaberichtlinie",
     draftNote:
       "[PLATZHALTER] Entwurf: Dieser Text wurde noch nicht anwaltlich geprüft und gilt nicht für echte Verkäufe.",
     sellerIncompleteNote:

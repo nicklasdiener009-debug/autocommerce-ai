@@ -7,6 +7,7 @@ import {
   legalPages as LEGAL_SLUGS,
   legalTitle,
 } from "@/lib/legal"
+import { freeShippingAmount, shippingFeeAmount } from "@/lib/shipping"
 import { PLACEHOLDER, readSeller } from "@/lib/legal-content/seller"
 
 const full = readSeller({
@@ -90,5 +91,46 @@ describe("legal content facts", () => {
   })
   it("links by locale", () => {
     expect(legalHref("de", "cookies")).toBe("/de/legal/cookies")
+  })
+})
+
+describe("help pages (B119-05)", () => {
+  const pages = ["faq", "returns"] as const
+  const body = (locale: "nl" | "de", slug: (typeof pages)[number], seller = full) =>
+    legalDoc(locale, slug, seller)
+      .sections.flatMap((s) => [s.heading, ...s.paragraphs, ...(s.items ?? [])])
+      .join("\n")
+
+  it("exist in both locales with the same section count and a title key", () => {
+    for (const slug of pages) {
+      expect(legalDoc("nl", slug, full).sections.length).toBe(
+        legalDoc("de", slug, full).sections.length
+      )
+      expect(legalTitle(nl, slug)).toBeTruthy()
+      expect(legalTitle(de, slug)).toBeTruthy()
+    }
+    expect(Object.keys(nl.legal).sort()).toEqual(Object.keys(de.legal).sort())
+  })
+  it("take amounts from the shipping constants (D-045)", () => {
+    expect(body("nl", "faq")).toContain(`EUR ${shippingFeeAmount("nl")}`)
+    expect(body("nl", "faq")).toContain(`EUR ${freeShippingAmount("nl")}`)
+    expect(body("de", "returns")).toContain(`EUR ${shippingFeeAmount("de")}`)
+    expect(body("de", "faq")).toContain(`EUR ${freeShippingAmount("de")}`)
+    expect(shippingFeeAmount("nl")).toBe("4,95")
+    expect(shippingFeeAmount("de")).toBe("5,95")
+  })
+  it("use the LEGAL_* seller values and placeholders when unset", () => {
+    expect(body("nl", "faq")).toContain("info@example.invalid")
+    expect(body("de", "returns")).toContain(full.returnAddress)
+    const empty = readSeller({})
+    expect(body("nl", "faq", empty)).toContain(PLACEHOLDER)
+    expect(body("de", "faq", empty)).not.toMatch(/undefined|NaN|\bnull\b/)
+  })
+  it("state the 14 day period and address German readers with du", () => {
+    expect(body("nl", "returns")).toMatch(/14 dagen/)
+    expect(body("de", "returns")).toMatch(/14 Tage/)
+    expect(body("de", "faq") + body("de", "returns")).not.toMatch(
+      /\bSie\b|\bIhre?[mnrs]?\b/
+    )
   })
 })
