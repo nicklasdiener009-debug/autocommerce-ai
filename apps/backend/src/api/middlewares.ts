@@ -62,6 +62,7 @@ import {
   MARKETING_PATH,
   marketingAdminRateLimit,
 } from "./admin/ac/marketing/shared"
+import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -132,6 +133,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${MARKETING_PATH}/*`,
       middlewares: [marketingAdminRateLimit],
+    },
+    // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
+    // limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRICING_PATH}/*`,
+      middlewares: [pricingAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
