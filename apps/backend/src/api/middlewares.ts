@@ -1,4 +1,5 @@
 import { authenticate, defineMiddlewares } from "@medusajs/framework/http"
+import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -126,6 +127,12 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // Actor before validation on every custom admin route (AG-015-27): a
+    // deleted user's token gets 403 before any scope, query or body check.
+    {
+      matcher: ADMIN_AC_PATH,
+      middlewares: [liveAdminActor as never],
     },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.

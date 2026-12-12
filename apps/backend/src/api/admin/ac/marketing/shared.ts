@@ -164,9 +164,11 @@ export async function run<T>(
   opts: { user?: boolean; body?: z.ZodType<T>; status?: number },
   fn: (ctx: FlowCtx, body: T) => Promise<unknown>
 ) {
+  // Actor first (AG-015-27): a decision route answers 403 to an API key or a
+  // deleted user before the store scope or the body is read.
+  if (opts.user && !(await requireUser(req, res))) return
   const store_id = await storeScope(req, res)
   if (!store_id) return
-  if (opts.user && !(await requireUser(req, res))) return
   let body = undefined as T
   if (opts.body) {
     const parsed = parse(opts.body, req.body, res)
