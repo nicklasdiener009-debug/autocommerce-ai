@@ -28,6 +28,7 @@ import {
 import { BackendUnavailableError } from "./medusa/client"
 import { confirmNewsletter, readConfirmParams } from "./newsletter-confirm"
 import { shownCents } from "./money"
+import { pickShippingOption } from "./shipping"
 import {
   addLineItem,
   addShippingMethod,
@@ -201,8 +202,9 @@ export async function startCheckoutAction(
     if (!details.ok) return fail(details.code ?? "invalid_address")
 
     const options = await listShippingOptions(cartId)
-    if (options.length === 0) return fail("no_shipping_method")
-    const method = await addShippingMethod(cartId, options[0].id)
+    const option = pickShippingOption(options)
+    if (!option) return fail("no_shipping_method")
+    const method = await addShippingMethod(cartId, option.id)
     if (!method.ok) return fail("no_shipping_method")
 
     // Storing the address or shipping can change the total. The customer must
