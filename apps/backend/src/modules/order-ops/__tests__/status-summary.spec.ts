@@ -68,9 +68,9 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       expect(a.by_status.received).toBe(1)
       expect(a.by_status.payment_pending).toBe(2)
       expect(Object.keys(a.by_status)).toEqual([...ORDER_OPS_STATUSES])
-      expect(
-        Object.entries(a.by_status).reduce((s, [, n]) => s + n, 0)
-      ).toBe(a.total)
+      expect(Object.entries(a.by_status).reduce((s, [, n]) => s + n, 0)).toBe(
+        a.total
+      )
 
       // the route's statuses row list is the same data, one row per status
       const rows = Object.entries(a.by_status).map(([status, count]) => ({
