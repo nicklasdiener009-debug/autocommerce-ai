@@ -16,42 +16,104 @@ import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
 
+/**
+ * Raw-body limit for the Stripe webhook route (B115-05, B112-04 O1). Without
+ * it Express's 100 KB JSON default applies, and a larger Stripe event would
+ * get 413 and be retried until Stripe gives up. Checkout events are a few KB;
+ * 1 MB leaves room for large events (GUESS: Stripe publishes no hard maximum)
+ * while still bounding memory. Over the limit: 413 before the guard runs.
+ * It sits on a STATIC entry for STRIPE_WEBHOOK_PATH (middlewares.ts): Medusa
+ * core registers its own `/hooks/payment/:provider` body parser, and the
+ * body-parser lookup takes the first match with static paths before params,
+ * so a limit on the params entry would lose to core's (IR-W2-113 M2).
+ */
+export const STRIPE_WEBHOOK_BODY_LIMIT = "1mb"
+
 /** Matcher of Medusa's own payment webhook route (all providers). */
 export const PAYMENT_WEBHOOK_MATCHER = "/hooks/payment/:provider"
 
-const PROVIDER_SEGMENT = /^\/hooks\/payment\/([^/?#]+)\/?(?:[?#].*)?$/
+const OUR_PROVIDER_ID = STRIPE_WEBHOOK_PATH.slice("/hooks/payment/".length)
+
+/**
+ * Express routes match case-insensitively (IR-W2-113 M1), so the prefix is
+ * matched without case too.
+ */
+const PROVIDER_SEGMENT = /^\/hooks\/payment\/([^/?#]+)\/?(?:[?#].*)?$/i
+
+/**
+ * True when a decoded `:provider` value names our Stripe provider. Medusa
+ * adds `pp_` when it is missing and looks the id up exactly; this check is
+ * case-insensitive on purpose (fail closed: a guarded look-alike costs
+ * nothing, an unguarded one skips the checks).
+ */
+export function isStripeProviderId(raw: unknown): boolean {
+  if (typeof raw !== "string") return false
+  let id = raw.toLowerCase()
+  if (id.startsWith("pp_")) id = id.slice(3)
+  return id === OUR_PROVIDER_ID
+}
 
 /**
  * True when a request URL reaches Medusa's webhook route for our Stripe
- * provider (B123-05). Medusa decodes the `:provider` segment and adds `pp_`
- * when it is missing, so `pp_stripe-checkout_stripe-checkout` and a
- * percent-encoded id resolve to the same provider as the literal path; a
- * guard bound to the literal path alone was skipped for them.
+ * provider (B123-05): any case, `pp_` prefix, percent-encoding, one
+ * trailing slash.
  */
 export function isStripeWebhookUrl(url: string | undefined): boolean {
   const m = PROVIDER_SEGMENT.exec(String(url ?? ""))
   if (!m) return false
-  let id: string
   try {
-    id = decodeURIComponent(m[1])
+    return isStripeProviderId(decodeURIComponent(m[1]))
   } catch {
     return false
   }
-  if (id.startsWith("pp_")) id = id.slice(3)
-  return id === STRIPE_WEBHOOK_PATH.slice("/hooks/payment/".length)
 }
 
 /**
- * Runs the guard for every URL of our provider on Medusa's payment webhook
- * route, and passes other providers through unchanged. Registered once, on
- * PAYMENT_WEBHOOK_MATCHER, so the guard never runs twice for one request.
+ * Our provider, by Express's own decoded `:provider` param (what the route
+ * will use) or, when params are missing, by the URL; either one is enough.
+ */
+export function isStripeWebhookRequest(req: {
+  params?: Record<string, unknown>
+  originalUrl?: string
+  url?: string
+}): boolean {
+  return (
+    isStripeProviderId(req.params?.provider) ||
+    isStripeWebhookUrl(req.originalUrl ?? req.url)
+  )
+}
+
+/** Path of the request URL without query or fragment. */
+const pathOf = (req: { originalUrl?: string; url?: string }) =>
+  String(req.originalUrl ?? req.url ?? "").split(/[?#]/)[0]
+
+/**
+ * Runs on Medusa's payment webhook route for every provider. Other providers
+ * pass through unchanged. For ours, only the exact canonical path is served
+ * (IR-W2-113 M1): Stripe only ever calls STRIPE_WEBHOOK_PATH, so any other
+ * spelling (case, `pp_`, percent-encoding, trailing slash) gets 404
+ * `non_canonical_webhook_url` before any handler, and the canonical path runs
+ * the full guard. Registered once, so the guard never runs twice.
  */
 export async function stripeWebhookRouteGuard(
   req: MedusaRequest,
   res: MedusaResponse,
   next: MedusaNextFunction
 ) {
-  if (!isStripeWebhookUrl(req.originalUrl ?? req.url)) return next()
+  if (!isStripeWebhookRequest(req as any)) return next()
+  if (pathOf(req as any) !== STRIPE_WEBHOOK_PATH) {
+    const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER) as Logger
+    logger.warn(
+      formatLog("stripe-webhook", "webhook.rejected", {
+        reason: "non_canonical_webhook_url",
+      })
+    )
+    res.status(404).json({
+      code: "non_canonical_webhook_url",
+      message: "Not found",
+    })
+    return
+  }
   return stripeWebhookGuard(req, res, next)
 }
 
