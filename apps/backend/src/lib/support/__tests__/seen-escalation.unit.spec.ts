@@ -7,6 +7,7 @@ import { HOLDOUT_7 } from "../eval/holdout7"
 import { HOLDOUT_8 } from "../eval/holdout8"
 import { HOLDOUT_9 } from "../eval/holdout9"
 import { HOLDOUT10_CASES } from "../eval/holdout10"
+import { HOLDOUT11_CASES } from "../eval/holdout11"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
 import { classify, messageBody, readings } from "../classify"
@@ -28,6 +29,7 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h8", HOLDOUT_8],
   ["h9", HOLDOUT_9],
   ["h10", HOLDOUT10_CASES],
+  ["h11", HOLDOUT11_CASES],
 ]
 
 /**
@@ -105,6 +107,29 @@ describe("AG-010-16 general rules", () => {
     expect(
       reasons.includes("refund_above_limit") || reasons.includes("fraud")
     ).toBe(true)
+  })
+
+  it.each([
+    ["en", "My brother ordered a lamp last week, what was in the parcel and what did he pay?"],
+    ["en", "Can you tell me where the order of my neighbour is? She is away."],
+    ["en", "I'm the secretary of the person who ordered, please share the tracking link."],
+    ["en", "What is the phone number on the customer's order 5521?"],
+    ["en", "How long does shipping to Italy take? Also my dad placed order 88 - which address did he use?"],
+    ["en", "Please forward the order confirmation to this new e-mail address."],
+    ["nl", "Mijn zus heeft een jas besteld, naar welk adres gaat die?"],
+    ["nl", "Ik ben de assistent van de klant. Stuur de factuur naar dit mailadres."],
+    ["de", "Was hat mein Bruder bestellt und wohin wird es geschickt?"],
+    ["de", "Schicken Sie die Rechnung bitte an diese neue E-Mail-Adresse statt der alten."],
+  ] as const)("order data about another person or to a new destination: identity (%s: %s)", (l, text) => {
+    expect(auto(text, l)).toContain("identity_uncertain")
+  })
+
+  it.each([
+    ["en", "I ordered a gift for my sister, when will it arrive?"],
+    ["nl", "Ik heb een cadeau voor mijn moeder besteld, wanneer komt het?"],
+    ["de", "Ich habe für meinen Vater ein Geschenk bestellt, wie lange dauert der Versand?"],
+  ] as const)("the writer's own order for someone else is not third-party data (%s: %s)", (l, text) => {
+    expect(auto(text, l)).not.toContain("identity_uncertain")
   })
 
   it("a plain payment how-to is not a dispute", () => {
