@@ -178,7 +178,11 @@ medusaIntegrationTestRunner({
       // Intake now classifies at once (AG-010-14), so an unclassified case
       // (a classifier crash mid-way, or a row from before) is made directly.
       const fresh = (
-        await container.resolve("support").createCase(
+        await (
+          container.resolve("support") as unknown as {
+            createCase: (...a: unknown[]) => Promise<{ id: string }>
+          }
+        ).createCase(
           storeA,
           {
             language: "en",

@@ -122,7 +122,7 @@ describe("GET /admin/ac/catalogue-import/runs", () => {
       takes.push(
         runs.listCatalogueImportRuns.mock.calls[
           runs.listCatalogueImportRuns.mock.calls.length - 1
-        ][1].take
+        ]![1].take
       )
     }
     expect(takes).toEqual([5, 100, 20, 20, 20, 20])
