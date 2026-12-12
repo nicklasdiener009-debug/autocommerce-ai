@@ -1,3 +1,4 @@
+import { canonicaliseEmail } from "../../../../lib/email/canonical"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
@@ -56,7 +57,13 @@ export const privacyActor = (req: MedusaRequest): PrivacyActor => actorOf(req)
 
 const EMAIL =
   /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,251}\.[a-z]{2,63}$/i
-const email = z.string().trim().toLowerCase().max(254).regex(EMAIL)
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .regex(EMAIL)
+  .refine((v) => canonicaliseEmail(v) !== null, "email is invalid")
 const page = {
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),

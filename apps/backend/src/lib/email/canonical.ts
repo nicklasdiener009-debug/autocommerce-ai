@@ -1,28 +1,48 @@
+import { domainToASCII } from "node:url"
+
 /**
  * Shared email canonicalisation (SEC-0915-65/66, AG-015-08d).
  *
  * Folds an address to one form so look-alike twins cannot dodge per-address
- * limits or consent subject keys: trim, strip invisible format characters
- * (zero-width, soft hyphen, bidi marks: \p{Cf}), NFKC (full-width letters
- * become plain), lower-case. Anything still outside printable ASCII
- * (Cyrillic or Greek look-alikes, other scripts) is refused rather than
- * mapped, so no address can have a confusable twin. Returns null when refused.
+ * limits, consent subject keys or privacy-request matching: strip invisible
+ * format characters (\p{Cf}), NFKC (full-width letters become plain), trim,
+ * lower-case. The local part may use ASCII and Latin-script letters with
+ * diacritics (jürgen@); the domain is converted to its punycode form
+ * (müller-bau.de -> xn--mller-bau-... ). Any other script (Cyrillic, Greek,
+ * ...) is refused, so mixed-script look-alikes cannot exist. Returns null
+ * when refused.
  *
  * Hashes and subject keys derived before this change are not migrated: the
  * product has no launched data (pre-launch), so keys simply start fresh.
  */
-export function canonicaliseEmail(raw: unknown): string | null {
-  if (typeof raw !== "string") return null
-  const folded = raw
-    .replace(/\p{Cf}/gu, "")
-    .normalize("NFKC")
-    .trim()
-    .toLowerCase()
-  return /^[\x21-\x7e]+$/.test(folded) ? folded : null
+const LOCAL_OK = /^(?:[\x21-\x7e]|\p{Script=Latin})+$/u
+const DOMAIN_OK = /^(?:[\x21-\x7e]|\p{Script=Latin})+$/u
+
+function fold(raw: string): string {
+  return raw.replace(/\p{Cf}/gu, "").normalize("NFKC").trim().toLowerCase()
 }
 
-/** True when the address differs from its canonical form beyond case and outer spaces. */
+export function canonicaliseEmail(raw: unknown): string | null {
+  if (typeof raw !== "string") return null
+  const folded = fold(raw)
+  const at = folded.lastIndexOf("@")
+  if (at < 1) return null
+  const local = folded.slice(0, at)
+  const domain = folded.slice(at + 1)
+  if (!LOCAL_OK.test(local) || !DOMAIN_OK.test(domain)) return null
+  const ascii = domainToASCII(domain)
+  return ascii && /^[\x21-\x7e]+$/.test(ascii) ? `${local}@${ascii}` : null
+}
+
+/**
+ * True when the address differs from its canonical form beyond case, outer
+ * spaces and the domain's punycode spelling (so umlaut addresses are not twins).
+ */
 export function isEmailTwin(raw: string): boolean {
   const canonical = canonicaliseEmail(raw)
-  return canonical === null || canonical !== raw.trim().toLowerCase()
+  if (canonical === null) return true
+  const plain = raw.trim().toLowerCase().normalize("NFC")
+  const at = plain.lastIndexOf("@")
+  const asciiDomain = domainToASCII(plain.slice(at + 1))
+  return canonical !== `${plain.slice(0, at)}@${asciiDomain}`
 }

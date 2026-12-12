@@ -20,8 +20,18 @@ export class EmailHashKeyMissing extends Error {
   }
 }
 
+export class EmailNotCanonical extends Error {
+  constructor() {
+    super("email cannot be canonicalised")
+    this.name = "EmailNotCanonical"
+  }
+}
+
+/** Canonical address; fails closed (throws) rather than hash a weaker form. */
 export function normaliseEmail(email: string): string {
-  return canonicaliseEmail(email) ?? email.trim().toLowerCase()
+  const c = canonicaliseEmail(email)
+  if (c === null) throw new EmailNotCanonical()
+  return c
 }
 
 /** The HMAC key; throws outside development/test when it is unset or short. */
