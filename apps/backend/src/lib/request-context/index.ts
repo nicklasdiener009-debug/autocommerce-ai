@@ -26,7 +26,7 @@ export function runWithRequestId<T>(requestId: string, fn: () => T): T {
   return store.run({ requestId }, fn)
 }
 
-type Req = { headers: Record<string, unknown> }
+type Req = { headers: Record<string, unknown>; requestId?: string }
 type Res = { setHeader(name: string, value: string): unknown }
 
 /** Express-style middleware; wired for every route in api/middlewares.ts. */
@@ -37,5 +37,9 @@ export function requestIdMiddleware(
 ): void {
   const id = resolveRequestId(req.headers[REQUEST_ID_HEADER])
   res.setHeader("X-Request-Id", id)
+  // Medusa's production access log (morgan JSON in @medusajs/framework
+  // express-loader) and its audit log read `req.requestId`; morgan formats the
+  // line when the response finishes, so setting it here is early enough.
+  req.requestId = id
   runWithRequestId(id, () => next())
 }

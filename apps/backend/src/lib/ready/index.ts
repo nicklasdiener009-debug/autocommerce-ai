@@ -17,8 +17,14 @@ export type ReadyPorts = {
 }
 
 export const READY_TIMEOUT_MS = 2000
-/** Bull key of the Medusa event-bus-redis queue (GUESS: confirm on staging). */
-export const QUEUE_WAIT_KEY = "bull:events-queue:wait"
+/**
+ * BullMQ wait list of the Medusa event-bus-redis queue. Read from
+ * @medusajs/event-bus-redis 2.23.1 (dist/services/event-bus-redis.js): the
+ * queue is `new Queue(queueName ?? "events-queue", { prefix: this.constructor.name })`
+ * and the class is RedisEventBusService, so the key is `<prefix>:<queue>:wait`.
+ * Not the default `bull:` prefix. Re-check when upgrading Medusa.
+ */
+export const QUEUE_WAIT_KEY = "RedisEventBusService:events-queue:wait"
 export const DEFAULT_QUEUE_MAX_WAITING = 1000
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
