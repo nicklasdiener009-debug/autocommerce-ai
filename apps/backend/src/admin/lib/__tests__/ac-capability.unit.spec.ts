@@ -57,9 +57,7 @@ describe("capability check", () => {
       path: "/admin/ac/pricing/proposals",
       query: { limit: 20 },
     })
-    expect(probeRequest(wave2Area("stores")!, "sc_1").query).toEqual({
-      limit: 20,
-    })
+    expect(probeRequest(wave2Area("stores")!, "sc_1").query).toEqual({})
   })
 
   it("before merge: HTML 404 gives unavailable", async () => {

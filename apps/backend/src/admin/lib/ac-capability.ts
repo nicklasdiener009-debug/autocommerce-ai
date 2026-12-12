@@ -82,7 +82,8 @@ export function probeRequest(area: Wave2Area, storeId?: string): AcRequest {
     method: "GET",
     path: area.probe,
     query: {
-      limit: 20,
+      // GET /admin/ac/stores takes no query at all (strict schema, 400 otherwise).
+      ...(area.key === "stores" ? {} : { limit: 20 }),
       ...(area.storeScope === "query" && storeId ? { store_id: storeId } : {}),
     },
   }

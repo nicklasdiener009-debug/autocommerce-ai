@@ -187,8 +187,7 @@ jobs:
       DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
       REDIS_URL: redis://localhost:6379
       MEDUSA_WORKER_MODE: shared
-      # The E2E run needs no admin UI; the Admin API still works.
-      DISABLE_MEDUSA_ADMIN: "true"
+      # The admin UI is served: apps/storefront/e2e/admin-smoke.spec.ts (AG-015-34).
       STORE_CORS: http://localhost:8000,http://localhost:8001
       ADMIN_CORS: http://localhost:9000
       AUTH_CORS: http://localhost:9000,http://localhost:8000,http://localhost:8001
@@ -268,6 +267,9 @@ jobs:
 
       - name: Build backend
         run: pnpm --dir apps/backend run build
+
+      - name: Serve the built admin UI (medusa start looks in ./public/admin)
+        run: ln -sfn .medusa/server/public apps/backend/public
 
       - name: Start backend and measure startup time
         env:

@@ -117,7 +117,8 @@ const OverviewPage = () => {
       : null
   )
   const ceoArea = wave2Area("commerce-ceo")!
-  const ceo = useCapability(ceoArea, storeId ?? undefined)
+  // The state read needs a store (400 store_id otherwise): no call in the global view.
+  const ceo = useCapability(ceoArea, storeId ?? undefined, !!storeId)
 
   const activePauses = (pauses.data?.current ?? []).filter((p) => p.active)
   const budgetRows = budgets.data?.budgets ?? []
