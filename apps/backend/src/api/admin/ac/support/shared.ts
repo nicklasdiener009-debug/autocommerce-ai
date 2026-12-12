@@ -195,6 +195,10 @@ export const analyticsQuery = z
     return { from, to }
   })
 export const noteBody = z.strictObject({ body })
+export const manualDraftBody = z.strictObject({
+  body,
+  dry_run: z.boolean().optional(),
+})
 export const emptyBody = z.strictObject({})
 /** Guest order reference and token (order_access formats); never stored. */
 export const identityBody = z.strictObject({

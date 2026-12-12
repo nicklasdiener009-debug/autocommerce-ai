@@ -126,6 +126,27 @@ export const CASE_STATUSES = [
   "closed",
 ] as const
 
+/** Escalation reasons of the hand-off queue (contract 5.4); mirrors lib/support/types. */
+export const ESCALATION_REASONS = [
+  "identity_uncertain",
+  "complaint",
+  "safety",
+  "fraud",
+  "legal_threat",
+  "chargeback",
+  "privacy_request",
+  "refund_above_limit",
+  "conflicting_knowledge",
+  "repeated_failure",
+  "outside_auto_scope",
+] as const
+
+/** Classifier signals that mean the customer text tries to steer the system. */
+export const INJECTION_SIGNALS = [
+  "instruction_like_text",
+  "obfuscated_text",
+] as const
+
 const CODE = /^[a-z][a-z0-9_]{0,63}$/
 
 /** A reason code the governance routes accept (snake_case). */
@@ -285,6 +306,15 @@ export const reads = {
     query: { status: f.status, ...page(f.limit, f.offset) },
     headers: { [STORE_HEADER]: store_id },
   }),
+  supportQueue: (
+    store_id: string,
+    f: { reason?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/support/queue",
+    query: { reason: f.reason, ...page(f.limit, f.offset) },
+    headers: { [STORE_HEADER]: store_id },
+  }),
   supportCase: (store_id: string, id: string): AcRequest => ({
     method: "GET",
     path: `/admin/ac/support/cases/${seg(id)}`,
@@ -428,6 +458,37 @@ export const actions = {
   ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/support/cases/${seg(case_id)}/drafts/${seg(message_id)}/approve`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  /** Composes a draft from approved knowledge and verified order facts. */
+  generateDraft: (store_id: string, case_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/drafts`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  /** A staff-written or edited draft; `dry_run` only runs the copy check. */
+  manualDraft: (
+    store_id: string,
+    case_id: string,
+    body: string,
+    dry_run = false
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/drafts/manual`,
+    body: dry_run ? { body, dry_run: true } : { body },
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  resolveCase: (store_id: string, case_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/resolve`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  closeCase: (store_id: string, case_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/close`,
     body: {},
     headers: { [STORE_HEADER]: store_id },
   }),

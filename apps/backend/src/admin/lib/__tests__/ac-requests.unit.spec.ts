@@ -40,12 +40,19 @@ import {
 import {
   casesQuery,
   emptyBody,
+  manualDraftBody,
+  queueQuery,
   rejectBody,
   STORE_HEADER,
 } from "../../../api/admin/ac/support/shared"
 import { ACTION_CATEGORIES } from "../../../lib/governance/catalogue"
 import { PAUSE_SCOPES } from "../../../lib/governance/policy"
-import { CASE_STATUSES, DRAFT_REJECT_REASONS } from "../../../lib/support/types"
+import {
+  CASE_STATUSES,
+  DRAFT_REJECT_REASONS,
+  ESCALATION_REASONS,
+  SUPPORT_SIGNALS,
+} from "../../../lib/support/types"
 import { SUPPLIER_ORDER_STATUSES } from "../../../lib/order-ops/states"
 import {
   EXCEPTION_SEVERITIES,
@@ -160,6 +167,8 @@ describe("control centre requests match the wave 1 routes", () => {
       [reads.ledgerCsv(S), exportQuery],
       [reads.reconciliationRun(S, ID), financeStoreQuery],
       [reads.supportCases(S, { status: "escalated", limit: 1 }), casesQuery],
+      [reads.supportQueue(S, { reason: "safety", limit: 50 }), queueQuery],
+      [reads.supportQueue(S), queueQuery],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("GET")
@@ -222,6 +231,11 @@ describe("control centre requests match the wave 1 routes", () => {
           ] as [AcRequest, Schema]
       ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
+      [actions.generateDraft(S, ID), emptyBody],
+      [actions.resolveCase(S, ID), emptyBody],
+      [actions.closeCase(S, ID), emptyBody],
+      [actions.manualDraft(S, ID, "Hello"), manualDraftBody],
+      [actions.manualDraft(S, ID, "Hello", true), manualDraftBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
     ]
     for (const [req, schema] of cases) {
@@ -236,6 +250,12 @@ describe("control centre requests match the wave 1 routes", () => {
       store_id: S,
       note_code: "investigated",
     })
+  })
+
+  it("support lists match the backend's", () => {
+    expect([...R.ESCALATION_REASONS]).toEqual([...ESCALATION_REASONS])
+    for (const s of R.INJECTION_SIGNALS)
+      expect(SUPPORT_SIGNALS as readonly string[]).toContain(s)
   })
 
   it("the measurement lists match the backend's", () => {
