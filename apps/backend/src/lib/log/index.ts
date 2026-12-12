@@ -24,6 +24,7 @@ const SECRET_LIKE = new RegExp(
     "^eyJ[A-Za-z0-9_-]*\\.", // JWT
     "^bearer", // auth header value
     "^0\\d{6,}$", // national phone number (counts never start with 0)
+    "^\\d{10,15}$", // international phone without + or 0 (no id or count has 10+ digits)
   ].join("|"),
   "i"
 )

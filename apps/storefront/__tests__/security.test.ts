@@ -40,7 +40,7 @@ describe("S-01 security headers", () => {
       expect(ro).toContain(d)
     expect(ro).not.toMatch(/script-src[^;]*\*/)
     expect(byKey["Permissions-Policy"]).toContain("camera=()")
-    expect(HSTS).toMatch(/^max-age=31536000; includeSubDomains$/)
+    expect(HSTS).toMatch(/^max-age=31536000$/)
     // Under test NODE_ENV is "test": HSTS must be absent outside production.
     expect(byKey["Strict-Transport-Security"]).toBeUndefined()
   })

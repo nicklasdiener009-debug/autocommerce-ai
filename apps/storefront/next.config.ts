@@ -20,8 +20,8 @@ export const CSP_REPORT_ONLY = [
   "form-action 'self' https://checkout.stripe.com",
 ].join("; ")
 
-/** One year, subdomains; no preload (a preload entry is hard to undo). Ignored by browsers over plain http. */
-export const HSTS = "max-age=31536000; includeSubDomains"
+/** One year; no includeSubDomains and no preload until the owner confirms every subdomain is https (B130-02). Ignored by browsers over plain http. */
+export const HSTS = "max-age=31536000"
 
 /** Security headers for every response (security review S-01, B119-02). HSTS only in production builds so local http dev never pins; the TLS proxy may also set it. */
 export const securityHeaders = [

@@ -87,7 +87,7 @@
 # pinning localhost to HTTPS would break the tunnel. A public TLS mode (owner
 # decision P3-02/P3-03) adds the hsts snippet to its sites. Unused until then.
 (hsts) {
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header Strict-Transport-Security "max-age=31536000"
 }
 
 # Never cached by browsers or shared caches (API, admin, mail UI). The ">"

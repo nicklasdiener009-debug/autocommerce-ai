@@ -16,6 +16,7 @@ describe("formatLog redacts PII and credentials", () => {
     ["email in an id field", "ref", "jane@example.test"],
     ["international phone", "ref", "+49 176 1234567"],
     ["national phone", "ref", "01761234567"],
+    ["international phone without plus (B120-04 L2)", "ref", "31612345678"],
     ["address with spaces", "ref", "Hauptstrasse 1, 10115 Berlin"],
     [
       "signed order-link token",
@@ -120,6 +121,29 @@ describe("log callers", () => {
 
   it("found the source tree", () => {
     expect(files.length).toBeGreaterThan(100)
+  })
+
+  it("no formatLog call passes a token or secret generator result (B120-04 L1)", () => {
+    const TOKENISH =
+      /\b(?:rotateToken|issue[A-Z]\w*|accessToken|access_token|signOrderLink|randomBytes|createHmac)\b/
+    const bad: string[] = []
+    for (const f of files) {
+      const rel = relative(SRC, f)
+      if (rel.startsWith("scripts")) continue
+      const src = readFileSync(f, "utf8")
+      for (const m of src.matchAll(/\bformatLog\(/g)) {
+        let i = (m.index ?? 0) + m[0].length
+        let depth = 1
+        while (depth && i < src.length) {
+          const c = src[i++]
+          if (c === "(") depth++
+          else if (c === ")") depth--
+        }
+        const call = src.slice(m.index, i)
+        if (TOKENISH.test(call)) bad.push(`${rel}: ${call.slice(0, 120)}`)
+      }
+    }
+    expect(bad).toEqual([])
   })
 
   it("no raw log call carries personal data, secrets or error messages", () => {
