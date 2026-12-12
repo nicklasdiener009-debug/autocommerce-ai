@@ -829,7 +829,10 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
     it("stops discovery at the per-run limit and at the page cap", async () => {
       const pages: number[] = []
       const logs: unknown[][] = []
-      // Every id is unknown: the limit bounds the ingests of one run.
+      // Five paid orders among unknown ids: the limit bounds the real ingests
+      // of one run, and skipped (unknown) ids do not use it up.
+      for (const i of [3, 5, 7, 9, 11])
+        facts.set(`order_x${i}`, fact(`order_x${i}`))
       const r = await runOrderOpsSweep(
         build({
           recentOrderIds: async (_since, page) => {
@@ -843,8 +846,10 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
         }),
         { limit: 3 }
       )
-      expect(r.discovered).toBe(0)
+      expect(r.discovered).toBe(3)
       expect(pages).toEqual([0])
+      expect(await statusOf("order_x7")).toBe("in_fulfilment")
+      expect(await service.missingOrderIds(["order_x9"])).toEqual(["order_x9"])
       // With nothing missing, the scan stops at the page cap and says so.
       const known = build({
         recentOrderIds: async () =>

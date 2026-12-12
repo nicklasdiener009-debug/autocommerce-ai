@@ -14,9 +14,8 @@ import { backoffMs, noticeSuperseded, reasonCode } from "./rules"
  * governance `customer_message.send` (act only on allow) → the existing
  * mail path (Medusa Notification module, `email` channel, ac-email
  * provider) with idempotency key `<template>:<notice>:<attempt>` → record →
- * confirm. A send error that is not a permanent rejection is settled from
- * the notification record first (success → sent, failure or no record →
- * retry with the next key, pending or unreadable → uncertain). A crashed sender's `sending` row is resolved from Medusa's
+ * confirm. A send error is retried with the next key only when it failed
+ * before the server accepted the message; any other error is uncertain. A crashed sender's `sending` row is resolved from Medusa's
  * notification record, never re-sent blindly: success → sent, explicit
  * failure or no record → retry, pending → uncertain (an admin decides).
  */
@@ -25,6 +24,17 @@ export const NOTICE_MAX_ATTEMPTS = 4
 const BACKOFF = { base_ms: 60_000, cap_ms: 3_600_000 }
 /** Provider codes that retrying cannot fix. */
 const PERMANENT = new Set(["smtp_5xx", "unknown_template", "invalid_recipient"])
+/** Transport codes that fail before the server accepts the message: safe to retry with a new key. */
+const BEFORE_ACCEPT = new Set([
+  "smtp_4xx",
+  "econnrefused",
+  "econnection",
+  "enotfound",
+  "edns",
+  "eauth",
+  "etls",
+  "eenvelope",
+])
 
 export type NoticeResult =
   | "sent"
@@ -107,10 +117,10 @@ export async function sendNotice(
           kind: "governance_denied",
           severity: "medium",
           store_id: notice.store_id,
-          order_id: notice.order_id,
-          subject_type: "order_notice",
-          subject_id: notice.id,
-          dedupe_key: `governance_denied:${notice.id}:governance_unavailable`,
+          order_id: null,
+          subject_type: "store",
+          subject_id: notice.store_id,
+          dedupe_key: `governance_unavailable:${notice.store_id}`,
           reason_code: "governance_unavailable",
           evidence: { notice_kind: notice.kind, attempts: attempt },
           responsible_role: "operations",
@@ -239,31 +249,17 @@ export async function sendNotice(
       })
     } catch (e) {
       const code = mailCode(e)
-      // A permanent provider rejection is a definite failure. Any other error
-      // is ambiguous (the provider may have accepted the message before it):
-      // settle it from Medusa's notification record before a retry, never
-      // with a new key blindly.
-      // `not_confirmed`: the provider ran but its record was not marked
-      // success, so the mail may have gone out: uncertain, never retried.
-      const outcome = PERMANENT.has(code)
-        ? "failure"
-        : code === "not_confirmed"
-          ? "pending"
-          : await deps.mail.lookup(noticeKey(notice)).catch(() => "pending")
-      if (outcome === "success") {
-        await finish("sent", "sent_after_error", { effect_mode })
-        await deps.governance
-          .confirm(ref, { status: "succeeded" })
-          .catch(() => undefined)
-        deps.log("info", "notice.sent", { ...fields, effect_mode })
-        return "sent"
-      }
-      if (outcome === "pending") {
+      // Retry only what failed before the server accepted the message
+      // (SMTP 4xx, refused connection, DNS, auth, TLS) or was rejected for
+      // good (permanent codes end as failed). Every other error (timeouts,
+      // resets, socket errors, not_confirmed, unknown) may come after DATA
+      // was accepted: uncertain, never re-sent automatically (review R2-M1).
+      if (!PERMANENT.has(code) && !BEFORE_ACCEPT.has(code)) {
         await finish("uncertain", "send_outcome_unknown", { effect_mode })
         await deps.governance
           .confirm(ref, { status: "uncertain" })
           .catch(() => undefined)
-        deps.log("warn", "notice.uncertain", fields)
+        deps.log("warn", "notice.uncertain", { ...fields, reason: code })
         return "uncertain"
       }
       await deps.governance

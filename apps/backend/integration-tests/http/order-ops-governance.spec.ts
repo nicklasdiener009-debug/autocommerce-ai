@@ -28,26 +28,22 @@ import {
  * real module's authorize reject (a spy on the resolved instance), because a
  * real outage cannot be produced inside the test database.
  *
- * Runs once the governance module is in the tree (wave integration); skipped
- * with a warning otherwise.
+ * Fails when the governance module is missing from the tree.
  */
 
-const HAS_GOVERNANCE = existsSync(
-  join(__dirname, "../../src/modules/governance/index.ts")
-)
-if (!HAS_GOVERNANCE) {
-  console.warn(
-    "order-ops-governance.spec: src/modules/governance is not in this tree; suite skipped"
+// The governance module is on main since wave 1: a missing module is a
+// failure, never a silent skip (review R2-L3).
+if (!existsSync(join(__dirname, "../../src/modules/governance/index.ts")))
+  throw new Error(
+    "order-ops-governance.spec: src/modules/governance is missing from this tree"
   )
-}
 
 applyTestEnv()
 jest.setTimeout(240 * 1000)
 
 const STORE = "sc_store_ops_gov"
-const suite = HAS_GOVERNANCE ? describe : describe.skip
 
-suite("fulfilment notices with the real governance module", () => {
+describe("fulfilment notices with the real governance module", () => {
   medusaIntegrationTestRunner({
     testSuite: ({ getContainer }) => {
       let container: MedusaContainer
@@ -151,8 +147,9 @@ suite("fulfilment notices with the real governance module", () => {
           expect.objectContaining({
             kind: "governance_denied",
             reason_code: "governance_unavailable",
-            subject_type: "order_notice",
-            subject_id: id,
+            subject_type: "store",
+            subject_id: STORE,
+            dedupe_key: `governance_unavailable:${STORE}`,
             store_id: STORE,
           }),
         ])

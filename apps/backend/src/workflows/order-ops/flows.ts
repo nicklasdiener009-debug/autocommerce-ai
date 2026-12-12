@@ -653,9 +653,13 @@ export async function runOrderOpsSweep(
     })
     for (const order_id of await deps.store.missingOrderIds(ids)) {
       if (ingested >= limit) break
-      ingested++
       const r = await ingestOrder(deps, { order_id })
-      if (r.status !== "skipped") discovered++
+      // Only real ingests count toward the limit: an order that is skipped
+      // (not found, no store) must not starve later lost orders (R2-L2).
+      if (r.status !== "skipped") {
+        ingested++
+        discovered++
+      }
     }
     if (ids.length < DISCOVERY.page) break
   }

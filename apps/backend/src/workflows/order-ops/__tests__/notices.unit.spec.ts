@@ -221,9 +221,10 @@ describe("sendNotice", () => {
       expect.objectContaining({
         kind: "governance_denied",
         reason_code: "governance_unavailable",
-        subject_type: "order_notice",
-        subject_id: "ordntc_1",
-        dedupe_key: "governance_denied:ordntc_1:governance_unavailable",
+        subject_type: "store",
+        subject_id: "sc_a",
+        order_id: null,
+        dedupe_key: "governance_unavailable:sc_a",
         retry_eligible: true,
       })
     )
@@ -265,48 +266,42 @@ describe("sendNotice", () => {
     t.set.sendError(new Error("ac-mail:smtp_5xx"))
     expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
     t.rows.set("ordntc_1", notice())
-    t.set.sendError(new Error("no code"))
+    t.set.sendError(new Error("ac-mail:smtp_4xx"))
     expect(await sendNotice(t.deps, "ordntc_1")).toBe("retry")
-    expect(last(t.finishes).reason).toBe("send_failed")
+    expect(last(t.finishes).reason).toBe("smtp_4xx")
   })
 
-  it("settles an ambiguous send error from Medusa's record before any retry", async () => {
-    const t = setup()
-    t.set.sendError(new Error("ac-mail:ETIMEDOUT"))
-    t.set.lookup("success")
-    expect(await sendNotice(t.deps, "ordntc_1")).toBe("sent")
-    expect(t.deps.mail.lookup).toHaveBeenCalledWith(
-      "fulfilment-shipped:ordntc_1:1"
-    )
-    expect(last(t.finishes)).toMatchObject({
-      status: "sent",
-      reason: "sent_after_error",
-    })
-    expect(last(t.confirms)[1]).toEqual({ status: "succeeded" })
-    expect(t.rows.get("ordntc_1")!.status).toBe("sent")
-
-    t.rows.set("ordntc_1", notice())
-    t.set.lookup("pending")
-    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
-    expect(last(t.finishes)).toMatchObject({
-      status: "uncertain",
-      reason: "send_outcome_unknown",
-    })
-    expect(last(t.confirms)[1]).toEqual({ status: "uncertain" })
-    // An uncertain notice is never picked up for another attempt.
-    expect(await t.deps.store.listDueNotices({ limit: 10 })).toEqual([])
-
-    t.rows.set("ordntc_1", notice())
-    t.deps.mail.lookup = jest.fn(async () => {
-      throw new Error("db down")
-    })
-    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
-
-    // A permanent rejection is a definite failure: no lookup needed.
-    t.rows.set("ordntc_1", notice())
-    t.set.sendError(new Error("ac-mail:smtp_5xx"))
-    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
-    expect(t.deps.mail.lookup).toHaveBeenCalledTimes(1)
+  it("never re-sends after an error that may follow acceptance: uncertain, no lookup, no retry", async () => {
+    // With the real provider Medusa marks the record `failure` after any
+    // transport error, even when the server accepted DATA before the socket
+    // dropped, so neither the record nor the code proves non-delivery.
+    for (const raw of [
+      "ac-mail:ETIMEDOUT",
+      "ac-mail:ECONNRESET",
+      "ac-mail:ESOCKET",
+      "ac-mail:send_failed",
+      "ac-mail:not_confirmed",
+      "no code",
+    ]) {
+      const t = setup()
+      t.set.lookup("failure")
+      t.set.sendError(new Error(raw))
+      expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
+      expect(last(t.finishes)).toMatchObject({
+        status: "uncertain",
+        reason: "send_outcome_unknown",
+      })
+      expect(last(t.confirms)[1]).toEqual({ status: "uncertain" })
+      expect(t.deps.mail.lookup).not.toHaveBeenCalled()
+      // An uncertain notice is never picked up for another attempt.
+      expect(await t.deps.store.listDueNotices({ limit: 10 })).toEqual([])
+    }
+    // Errors before acceptance are retried with the next key.
+    for (const code of ["ECONNREFUSED", "EDNS", "EAUTH", "smtp_4xx"]) {
+      const t = setup()
+      t.set.sendError(new Error(`ac-mail:${code}`))
+      expect(await sendNotice(t.deps, "ordntc_1")).toBe("retry")
+    }
   })
 
   it("never sends a notice that later events made untrue", async () => {
