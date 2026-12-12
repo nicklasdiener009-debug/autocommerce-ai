@@ -1,19 +1,25 @@
 import {
   FinanceError,
   captureRefKey,
-  paymentMode,
+  isStripeProvider,
   paymentRefEntries,
+  stripeKeyMode,
   refundRefKey,
   supplierCostEntry,
   supplierCostKey,
   type EntryInput,
 } from "../../../lib/finance"
 import { acceptedSupplierOrders, collectReconInput } from "../logic"
+import { supplierOrderReads } from "../reconcile"
 import {
+  BACKFILL_MAX_ORDERS,
+  backfillLedgerRefs,
   recordOrderPaymentRefs,
   recordPaymentRefs,
   recordSupplierCost,
 } from "../producers"
+
+const TEST_ENV = { STRIPE_TEST_SECRET_KEY: "sk_test_fixture" }
 
 const NOW = new Date("2026-12-11T12:00:00Z")
 
@@ -44,7 +50,7 @@ const order = (over: Record<string, unknown> = {}) => ({
 
 describe("paymentRefEntries", () => {
   it("writes one confirmed reference per capture and refund, keyed per source id", () => {
-    const { entries, skipped } = paymentRefEntries(order(), NOW)
+    const { entries, skipped } = paymentRefEntries(order(), NOW, "test")
     expect(skipped).toEqual([])
     expect(entries.map((e) => [e.kind, e.amount_minor, e.source_ref])).toEqual([
       ["customer_capture_ref", 1250, "capt_1"],
@@ -56,9 +62,9 @@ describe("paymentRefEntries", () => {
       order_id: "order_1",
       currency: "eur",
       status: "confirmed",
-      source: "medusa",
+      source: "stripe_test",
       idempotency_key: captureRefKey("sc_a", "capt_1"),
-      recorded_by: "ac_ledger_producer:TEST",
+      recorded_by: "ac_ledger_producer",
       occurred_at: new Date("2026-12-10T10:00:00Z"),
     })
     expect(entries[1].occurred_at).toEqual(NOW)
@@ -67,19 +73,65 @@ describe("paymentRefEntries", () => {
   })
 
   it("is deterministic, so a replay builds the same keys and content", () => {
-    expect(paymentRefEntries(order(), NOW)).toEqual(
-      paymentRefEntries(order(), NOW)
+    expect(paymentRefEntries(order(), NOW, "test")).toEqual(
+      paymentRefEntries(order(), NOW, "test")
     )
   })
 
-  it("labels Stripe payments TEST and other providers system", () => {
-    expect(paymentMode("pp_stripe_stripe")).toBe("TEST")
-    expect(paymentMode("pp_system_default")).toBe("system")
-    expect(paymentMode(null)).toBe("system")
+  it("decides test or live from the configured key, never from the provider id", () => {
+    expect(stripeKeyMode(TEST_ENV)).toBe("test")
+    expect(stripeKeyMode({ STRIPE_API_KEY: " rk_test_x " })).toBe("test")
+    expect(stripeKeyMode({})).toBe("unconfigured")
+    expect(stripeKeyMode({ STRIPE_TEST_SECRET_KEY: "  " })).toBe("unconfigured")
+    expect(stripeKeyMode({ STRIPE_TEST_SECRET_KEY: "sk_live_x" })).toBe("live")
+    // Any live key wins, even next to a test key.
+    expect(stripeKeyMode({ ...TEST_ENV, STRIPE_SECRET_KEY: "sk_live_x" })).toBe(
+      "live"
+    )
+    expect(stripeKeyMode({ STRIPE_SECRET_KEY: "garbage" })).toBe("live")
+    expect(isStripeProvider("pp_stripe_stripe")).toBe(true)
+    expect(isStripeProvider("pp_system_default")).toBe(false)
+    expect(isStripeProvider(undefined)).toBe(false)
+  })
+
+  it("never labels Stripe money test with a live or missing key: it is skipped", () => {
+    for (const [mode, reason] of [
+      ["live", "stripe_live_mode"],
+      ["unconfigured", "stripe_not_configured"],
+    ] as const) {
+      const r = paymentRefEntries(order(), NOW, mode)
+      expect(r.entries).toEqual([])
+      expect(r.skipped).toEqual(
+        ["capt_1", "capt_2", "ref_1"].map((ref) => ({ ref, reason }))
+      )
+    }
+  })
+
+  it("other providers use source medusa whatever the Stripe key", () => {
+    const sys = order({
+      payment_collections: [
+        {
+          payments: [
+            {
+              id: "pay_s",
+              currency_code: "eur",
+              provider_id: "pp_system_default",
+              captures: [{ id: "capt_s", amount: 1 }],
+            },
+          ],
+        },
+      ],
+    })
+    for (const mode of ["test", "live", "unconfigured"] as const)
+      expect(
+        paymentRefEntries(sys, NOW, mode).entries.map((e) => e.source)
+      ).toEqual(["medusa"])
   })
 
   it("skips orders without a store and rows it cannot convert exactly", () => {
-    expect(paymentRefEntries(order({ sales_channel_id: null }), NOW)).toEqual({
+    expect(
+      paymentRefEntries(order({ sales_channel_id: null }), NOW, "test")
+    ).toEqual({
       entries: [],
       skipped: [{ ref: "order_1", reason: "no_store" }],
     })
@@ -108,7 +160,7 @@ describe("paymentRefEntries", () => {
         null,
       ],
     })
-    const r = paymentRefEntries(bad, NOW)
+    const r = paymentRefEntries(bad, NOW, "test")
     expect(r.entries).toEqual([])
     expect(r.skipped).toEqual([
       { ref: "capt_x", reason: "unconvertible_amount" },
@@ -144,7 +196,7 @@ describe("supplierCostEntry", () => {
         source_ref: "supord_1",
         idempotency_key: supplierCostKey("sc_a", "supord_1"),
         occurred_at: NOW,
-        recorded_by: "ac_ledger_producer:simulation",
+        recorded_by: "ac_ledger_producer",
       },
     })
     const live = supplierCostEntry(
@@ -221,14 +273,15 @@ describe("producers in the app container", () => {
           }
     )
     const c = container({ query: { graph }, finance_ledger: ledger })
-    const first = await recordOrderPaymentRefs(
-      c,
-      "order_1",
-      "order.placed",
-      NOW
-    )
+    const first = await recordOrderPaymentRefs(c, "order_1", "order.placed", {
+      now: NOW,
+      env: TEST_ENV,
+    })
     expect(first.created).toHaveLength(3)
-    const again = await recordPaymentRefs(c, "pay_1", "payment.refunded", NOW)
+    const again = await recordPaymentRefs(c, "pay_1", "payment.refunded", {
+      now: NOW,
+      env: TEST_ENV,
+    })
     expect(again.created).toEqual([])
     expect(again.existing).toHaveLength(3)
     expect(ledger.rows.size).toBe(3)
@@ -244,7 +297,10 @@ describe("producers in the app container", () => {
       query: { graph: async () => ({ data: [order()] }) },
       finance_ledger: ledger,
     })
-    const r = await recordOrderPaymentRefs(c, "order_1", "order.placed", NOW)
+    const r = await recordOrderPaymentRefs(c, "order_1", "order.placed", {
+      now: NOW,
+      env: TEST_ENV,
+    })
     expect(r.failed).toEqual([
       { key: captureRefKey("sc_a", "capt_1"), code: "idempotency_conflict" },
     ])
@@ -263,8 +319,8 @@ describe("producers in the app container", () => {
       },
       finance_ledger: ledger,
     })
-    const r = await recordPaymentRefs(c, "pay_9", "payment.captured", NOW)
-    expect(r.skipped).toEqual([{ ref: "pay_9", reason: "no_store" }])
+    const r = await recordPaymentRefs(c, "pay_9", "payment.captured")
+    expect(r.skipped).toEqual([{ ref: "pay_9", reason: "no_order" }])
     expect(ledger.rows.size).toBe(0)
     const none = await recordOrderPaymentRefs(
       container({
@@ -274,7 +330,7 @@ describe("producers in the app container", () => {
       "order_x",
       "order.placed"
     )
-    expect(none.created).toEqual([])
+    expect(none.skipped).toEqual([{ ref: "order_x", reason: "no_order" }])
   })
 
   it("records supplier cost from the module's state, in the event's store, once", async () => {
@@ -297,18 +353,14 @@ describe("producers in the app container", () => {
       store_id: "sc_a",
       occurred_at: "2026-12-10T09:00:00Z",
     }
-    const a = await recordSupplierCost(
-      c,
-      input,
-      "ac.supplier_order.accepted",
-      NOW
-    )
-    const b = await recordSupplierCost(
-      c,
-      input,
-      "ac.supplier_order.accepted",
-      NOW
-    )
+    const a = await recordSupplierCost(c, input, "ac.supplier_order.accepted", {
+      now: NOW,
+      env: TEST_ENV,
+    })
+    const b = await recordSupplierCost(c, input, "ac.supplier_order.accepted", {
+      now: NOW,
+      env: TEST_ENV,
+    })
     expect(get).toHaveBeenCalledWith("supord_1", "sc_a")
     expect(a.created).toEqual([supplierCostKey("sc_a", "supord_1")])
     expect(b.existing).toEqual(a.created)
@@ -321,7 +373,7 @@ describe("producers in the app container", () => {
       c,
       { ...input, occurred_at: "not a date" },
       "t",
-      NOW
+      { now: NOW }
     )
     expect(bad.existing).toHaveLength(1)
   })
@@ -346,7 +398,7 @@ describe("producers in the app container", () => {
       c,
       { supplier_order_id: "supord_2", store_id: "sc_a" },
       "t",
-      NOW
+      { now: NOW, env: TEST_ENV }
     )
     expect(r.skipped).toEqual([
       { ref: "supord_2", reason: "no_confirmed_cost" },
@@ -365,6 +417,7 @@ describe("reconciliation source for accepted supplier orders", () => {
         { id: "supord_c", status: "rejected", currency: "eur" },
         { id: "supord_d", status: "submission_uncertain", currency: "eur" },
       ],
+      count: 4,
     })),
   }
   it("keeps supplier orders at or after acceptance, sorted", async () => {
@@ -412,5 +465,197 @@ describe("reconciliation source for accepted supplier orders", () => {
     expect(withReader.supplier_orders).toHaveLength(2)
     const [without] = await collectReconInput(query, ledger, input, 10)
     expect(without.supplier_orders).toBeNull()
+  })
+  it("reports the check as not run for an order with more supplier orders than one page", async () => {
+    const many = {
+      listScoped: async () => ({
+        supplier_orders: [
+          { id: "supord_a", status: "accepted", currency: "eur" },
+        ],
+        count: 101,
+      }),
+    }
+    expect(await acceptedSupplierOrders(many, "sc_a", "order_1")).toBeNull()
+  })
+  it("recon runs without the supplier_order module (check not run)", () => {
+    expect(
+      supplierOrderReads({
+        resolve: () => {
+          throw new Error("not registered")
+        },
+      })
+    ).toBeNull()
+    const mod = { listScoped: jest.fn() }
+    expect(supplierOrderReads({ resolve: () => mod })).toBe(mod)
+  })
+})
+
+describe("read failures never throw out of a producer", () => {
+  const boom = () => {
+    throw Object.assign(new Error("db down"), { code: "ECONNREFUSED" })
+  }
+  it("order and payment reads", async () => {
+    const c = container({
+      query: { graph: boom },
+      finance_ledger: fakeLedger(),
+    })
+    expect(
+      (await recordOrderPaymentRefs(c, "order_1", "order.placed")).skipped
+    ).toEqual([{ ref: "order_1", reason: "read_failed" }])
+    expect(
+      (await recordPaymentRefs(c, "pay_1", "payment.captured")).skipped
+    ).toEqual([{ ref: "pay_1", reason: "read_failed" }])
+    const log = c.warnings.join("\n")
+    expect(log).toContain("producer.read_failed")
+    expect(log).toContain("code=ECONNREFUSED")
+    expect(log).not.toContain("producer.skipped")
+  })
+  it("a supplier order of another store (not found) is a read failure", async () => {
+    const c = container({
+      supplier_order: {
+        getSupplierOrder: async () => {
+          throw { type: "not_found" }
+        },
+      },
+      finance_ledger: fakeLedger(),
+    })
+    const r = await recordSupplierCost(
+      c,
+      { supplier_order_id: "supord_1", store_id: "sc_b" },
+      "t"
+    )
+    expect(r.skipped).toEqual([{ ref: "supord_1", reason: "read_failed" }])
+    expect(c.warnings.join("\n")).toContain("code=not_found")
+  })
+  it("unknown errors and a missing logger", async () => {
+    const c = {
+      resolve: (k: string) => {
+        if (k === "query")
+          return {
+            graph: async () => {
+              throw null
+            },
+          }
+        throw new Error("no logger")
+      },
+    }
+    expect((await recordOrderPaymentRefs(c, "order_1", "t")).skipped).toEqual([
+      { ref: "order_1", reason: "read_failed" },
+    ])
+    const f = fakeLedger()
+    f.record = async () => {
+      throw new Error("plain")
+    }
+    const c2 = container({
+      query: { graph: async () => ({ data: [order()] }) },
+      finance_ledger: f,
+    })
+    const r = await recordOrderPaymentRefs(c2, "order_1", "t", {
+      env: TEST_ENV,
+    })
+    expect(r.failed.map((x) => x.code)).toEqual([
+      "unknown",
+      "unknown",
+      "unknown",
+    ])
+  })
+})
+
+describe("backfill", () => {
+  const so = (id: string, status: string, cost: number | null) => ({
+    id,
+    order_id: "order_1",
+    store_id: "sc_a",
+    status,
+    connector_kind: "live",
+    currency: "eur",
+    confirmed_cost_minor: cost,
+  })
+  function setup(orders: any[], supplier: any) {
+    const ledger = fakeLedger()
+    const graph = jest.fn(async ({ entity, filters }: any) =>
+      entity === "order" && filters.created_at
+        ? { data: orders }
+        : { data: [order({ id: filters.id })] }
+    )
+    const deps: Record<string, unknown> = {
+      query: { graph },
+      finance_ledger: ledger,
+    }
+    if (supplier) deps.supplier_order = supplier
+    return { ledger, graph, c: container(deps) }
+  }
+  const supplier = {
+    listScoped: async () => ({
+      supplier_orders: [
+        so("supord_1", "accepted", 700),
+        so("supord_2", "accepted", null),
+        so("supord_3", "rejected", 100),
+      ],
+      count: 3,
+    }),
+    getSupplierOrder: async (id: string) =>
+      so(id, "accepted", id === "supord_1" ? 700 : null),
+  }
+
+  it("replays payment refs and accepted supplier costs; a second run creates nothing", async () => {
+    const { ledger, graph, c } = setup(
+      [{ id: "order_1", sales_channel_id: "sc_a" }],
+      supplier
+    )
+    const since = new Date("2026-12-04T00:00:00Z")
+    const first = await backfillLedgerRefs(
+      c,
+      { since },
+      { now: NOW, env: TEST_ENV }
+    )
+    expect(first).toEqual({
+      orders: 1,
+      created: 4,
+      existing: 0,
+      failed: 0,
+      skipped: 0,
+    })
+    expect([...ledger.rows.keys()]).toContain(
+      supplierCostKey("sc_a", "supord_1")
+    )
+    expect(graph).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filters: { created_at: { $gte: since.toISOString() } },
+        pagination: { take: BACKFILL_MAX_ORDERS + 1 },
+      })
+    )
+    const second = await backfillLedgerRefs(
+      c,
+      { since },
+      { now: NOW, env: TEST_ENV }
+    )
+    expect(second).toMatchObject({ created: 0, existing: 4 })
+  })
+
+  it("is capped, skips orders without a store and works without the supplier module", async () => {
+    const many = Array.from({ length: BACKFILL_MAX_ORDERS + 1 }, (_, i) => ({
+      id: `order_${i}`,
+      sales_channel_id: i === 0 ? null : "sc_a",
+    }))
+    const { c } = setup(many, null)
+    const r = await backfillLedgerRefs(
+      c,
+      { since: NOW },
+      { now: NOW, env: TEST_ENV }
+    )
+    expect(r.orders).toBe(BACKFILL_MAX_ORDERS)
+    expect(c.warnings.join("\n")).toContain("backfill.capped")
+  })
+
+  it("a failing supplier list is counted and logged, the run goes on", async () => {
+    const { c } = setup([{ id: "order_1", sales_channel_id: "sc_a" }], {
+      listScoped: async () => {
+        throw { code: "boom" }
+      },
+    })
+    const r = await backfillLedgerRefs(c, { since: NOW }, { env: TEST_ENV })
+    expect(r).toMatchObject({ orders: 1, created: 3, skipped: 1 })
+    expect(c.warnings.join("\n")).toContain("code=boom")
   })
 })

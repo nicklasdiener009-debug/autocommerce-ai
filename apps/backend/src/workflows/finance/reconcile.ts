@@ -25,6 +25,7 @@ import {
   collectReconInput,
   openDiscrepancyExceptions,
   type ReconcileInput,
+  type SupplierOrderReads,
 } from "./logic"
 
 /**
@@ -34,6 +35,17 @@ import {
  * through ExceptionPort. No compensation: the run is an audit record, and a
  * repeated run reuses the open exceptions (dedupe key).
  */
+/** The supplier_order module, or null when it is not registered (check not run). */
+export function supplierOrderReads(container: {
+  resolve: (key: string) => unknown
+}): SupplierOrderReads | null {
+  try {
+    return container.resolve(SUPPLIER_ORDER_MODULE) as SupplierOrderReads
+  } catch {
+    return null
+  }
+}
+
 export const collectReconInputStep = createStep(
   "collect-recon-input",
   async (input: ReconcileInput, { container }) => {
@@ -46,7 +58,7 @@ export const collectReconInputStep = createStep(
       ledger as never,
       input,
       RECON_MAX_ORDERS,
-      container.resolve(SUPPLIER_ORDER_MODULE) as never
+      supplierOrderReads(container)
     )
     return new StepResponse(orders)
   }

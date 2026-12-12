@@ -1,5 +1,7 @@
 import { majorToMinor } from "./medusa-facts"
 import type { EntryInput } from "./entries"
+import type { EntrySource } from "./types"
+import { STRIPE_KEY_ENV_NAMES } from "../../modules/stripe-checkout/guard"
 
 /**
  * Ledger producers (commerce-operations.md 4.7, finding F-03), pure part.
@@ -10,13 +12,14 @@ import type { EntryInput } from "./entries"
  * `created: false`).
  *
  * - Customer money stays Medusa's (1.1): capture and refund entries are
- *   `*_ref` references with `source: medusa`, one per Medusa capture or
- *   refund. A refund reference's `source_ref` is the Medusa refund id,
- *   because `recon-v1` matches refunds on it.
- * - Mode label: the store runs Stripe in TEST mode only (D-020, the
- *   stripe-checkout guard refuses live keys), so references of a Stripe
- *   payment are recorded by `ac_ledger_producer:TEST`; other providers
- *   (the system provider used in tests) by `ac_ledger_producer:system`.
+ *   `*_ref` references, one per Medusa capture or refund. A refund
+ *   reference's `source_ref` is the Medusa refund id, because `recon-v1`
+ *   matches refunds on it.
+ * - Source (lead decision IR-W2-24 F1): a Stripe payment's references use
+ *   source `stripe_test`, and only while the Stripe key actually configured
+ *   is a test key (F3: decided from the key, not the provider id). With a
+ *   live key, or none, a Stripe reference is skipped and logged, never
+ *   labelled test. Other providers (the system provider) use `medusa`.
  * - A supplier cost is recorded only from a confirmed cost; without one
  *   nothing is written and `recon-v1` keeps reporting `supplier_cost_missing`.
  */
@@ -63,6 +66,10 @@ export type ProducerOrder = {
 
 export type SkipReason =
   | "no_store"
+  | "no_order"
+  | "read_failed"
+  | "stripe_live_mode"
+  | "stripe_not_configured"
   | "missing_id"
   | "invalid_currency"
   | "unconvertible_amount"
@@ -71,10 +78,26 @@ export type SkipReason =
 
 export type Skipped = { ref: string; reason: SkipReason }
 
-/** `TEST` for Stripe (TEST mode only, D-020), otherwise `system`. */
-export function paymentMode(provider_id: string | null | undefined): string {
-  return /stripe/i.test(provider_id ?? "") ? "TEST" : "system"
+/** The mode of the Stripe secret key actually configured. */
+export type StripeKeyMode = "test" | "live" | "unconfigured"
+
+/**
+ * Reads the Stripe key mode from the environment (the variables the D-020
+ * guard checks). Any live key anywhere wins, so a live key is never taken
+ * for test; a test key alone is `test`; nothing usable is `unconfigured`.
+ */
+export function stripeKeyMode(
+  env: Record<string, string | undefined> = process.env
+): StripeKeyMode {
+  const keys = STRIPE_KEY_ENV_NAMES.map((n) => env[n]?.trim()).filter(
+    (v): v is string => !!v
+  )
+  if (keys.some((k) => !/^(sk|rk)_test_/.test(k))) return "live"
+  return keys.length > 0 ? "test" : "unconfigured"
 }
+
+export const isStripeProvider = (provider_id: string | null | undefined) =>
+  /stripe/i.test(provider_id ?? "")
 
 export const captureRefKey = (store_id: string, capture_id: string) =>
   `${store_id}:customer_capture_ref:${capture_id}:${KEY_VERSION}`
@@ -96,7 +119,8 @@ const when = (v: Date | string | null | undefined, fallback: Date) =>
  */
 export function paymentRefEntries(
   order: ProducerOrder,
-  now: Date
+  now: Date,
+  stripeMode: StripeKeyMode
 ): { entries: EntryInput[]; skipped: Skipped[] } {
   const entries: EntryInput[] = []
   const skipped: Skipped[] = []
@@ -112,7 +136,15 @@ export function paymentRefEntries(
     const currency = String(
       p.currency_code ?? order.currency_code ?? ""
     ).toLowerCase()
-    const recorded_by = `${PRODUCER}:${paymentMode(p.provider_id)}`
+    const stripe = isStripeProvider(p.provider_id)
+    const source: EntrySource = stripe ? "stripe_test" : "medusa"
+    const refused: SkipReason | null = !stripe
+      ? null
+      : stripeMode === "live"
+        ? "stripe_live_mode"
+        : stripeMode === "unconfigured"
+          ? "stripe_not_configured"
+          : null
     const rows: [MoneyRow[], "capture" | "refund"][] = [
       [p.captures ?? [], "capture"],
       [p.refunds ?? [], "refund"],
@@ -121,6 +153,10 @@ export function paymentRefEntries(
       for (const r of list) {
         if (!r?.id) {
           skipped.push({ ref: p.id ?? order.id, reason: "missing_id" })
+          continue
+        }
+        if (refused) {
+          skipped.push({ ref: r.id, reason: refused })
           continue
         }
         if (!/^[a-z]{3}$/.test(currency)) {
@@ -140,14 +176,14 @@ export function paymentRefEntries(
           amount_minor: what === "capture" ? minor : -minor,
           currency,
           status: "confirmed",
-          source: "medusa",
+          source,
           source_ref: r.id,
           idempotency_key:
             what === "capture"
               ? captureRefKey(store_id, r.id)
               : refundRefKey(store_id, r.id),
           occurred_at: when(r.created_at, now),
-          recorded_by,
+          recorded_by: PRODUCER,
         })
       }
     }
@@ -208,7 +244,7 @@ export function supplierCostEntry(
       source_ref: so.id,
       idempotency_key: supplierCostKey(so.store_id, so.id),
       occurred_at,
-      recorded_by: `${PRODUCER}:${source}`,
+      recorded_by: PRODUCER,
     },
   }
 }

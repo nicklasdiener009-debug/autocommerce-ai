@@ -59,19 +59,29 @@ export type SupplierOrderReads = {
     page: { limit: number }
   ): Promise<{
     supplier_orders: { id: string; status: string; currency: string }[]
+    count: number
   }>
 }
 
-/** Supplier orders a confirmed cost must exist for (statuses at or after acceptance). */
+/** Most supplier orders read per customer order; more = check not run for it. */
+export const RECON_MAX_SUPPLIER_ORDERS = 100
+
+/**
+ * Supplier orders a confirmed cost must exist for (statuses at or after
+ * acceptance), or null when the order has more than one page of supplier
+ * orders: the check is then reported as not run for it (summary `partial`)
+ * instead of silently using a truncated list.
+ */
 export async function acceptedSupplierOrders(
   reads: SupplierOrderReads,
   store_id: string,
   order_id: string
-): Promise<AcceptedSupplierOrder[]> {
-  const { supplier_orders } = await reads.listScoped(
+): Promise<AcceptedSupplierOrder[] | null> {
+  const { supplier_orders, count } = await reads.listScoped(
     { store_id, order_id },
-    { limit: 100 }
+    { limit: RECON_MAX_SUPPLIER_ORDERS }
   )
+  if (count > supplier_orders.length) return null
   return supplier_orders
     .filter((so) =>
       (COST_BEARING_STATUSES as readonly string[]).includes(so.status)
@@ -168,7 +178,7 @@ export async function collectReconInput(
   const byId = new Map<string, MedusaOrderPayments>(
     data.map((o: any) => [o.id, o])
   )
-  const accepted = new Map<string, AcceptedSupplierOrder[]>()
+  const accepted = new Map<string, AcceptedSupplierOrder[] | null>()
   if (supplierOrders)
     for (const id of mine)
       accepted.set(
@@ -193,7 +203,11 @@ export async function collectReconInput(
       order_id,
       facts: result.facts,
       facts_reason: result.reason,
-      supplier_orders: supplierOrders ? (accepted.get(order_id) ?? []) : null,
+      supplier_orders: !supplierOrders
+        ? null
+        : accepted.has(order_id)
+          ? (accepted.get(order_id) as AcceptedSupplierOrder[] | null)
+          : [],
     }
   })
 }

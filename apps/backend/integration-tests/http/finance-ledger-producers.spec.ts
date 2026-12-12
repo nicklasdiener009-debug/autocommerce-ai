@@ -11,7 +11,10 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
-import { recordOrderPaymentRefs } from "../../src/workflows/finance/producers"
+import {
+  backfillLedgerRefs,
+  recordOrderPaymentRefs,
+} from "../../src/workflows/finance/producers"
 
 /**
  * Ledger producers (commerce-operations.md 4.7, finding F-03) against a real
@@ -121,7 +124,7 @@ medusaIntegrationTestRunner({
         currency: "eur",
         status: "confirmed",
         source: "medusa",
-        recorded_by: "ac_ledger_producer:system",
+        recorded_by: "ac_ledger_producer",
       })
 
       await refundPaymentWorkflow(container).run({
@@ -249,6 +252,46 @@ medusaIntegrationTestRunner({
       expect(found.map((d) => [d.code, d.ref])).toEqual([
         ["supplier_cost_missing", "supord_prod_2"],
       ])
+    })
+
+    it("the backfill replays refs whose events were lost, once", async () => {
+      const o = await authorizedOrder(9)
+      // Module calls emit no events: the capture and the acceptance are "lost".
+      await container
+        .resolve(Modules.PAYMENT)
+        .capturePayment({ payment_id: o.payment_id, amount: 9 })
+      const pg = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      await pg("supplier_order").insert({
+        id: "supord_backfill_1",
+        order_id: o.order_id,
+        store_id: STORE,
+        supplier_id: "sup_backfill",
+        connector_id: "conn_sim",
+        connector_kind: "simulation",
+        status: "shipped",
+        idempotency_key: "key_backfill_1",
+        external_order_ref: "ext_backfill_1",
+        currency: "eur",
+        destination_country: "nl",
+        expected_cost_minor: 500,
+        confirmed_cost_minor: 450,
+      })
+      await settle()
+      expect(await entriesOf(o.order_id)).toHaveLength(0)
+      const since = new Date(Date.now() - 3_600_000)
+      const first = await backfillLedgerRefs(container, { since })
+      expect(first.failed).toBe(0)
+      const e = await entriesOf(o.order_id)
+      expect(e.map((x) => [x.kind, x.amount_minor, x.source]).sort()).toEqual([
+        ["customer_capture_ref", 900, "medusa"],
+        ["supplier_cost", -450, "simulation"],
+      ])
+      const second = await backfillLedgerRefs(container, { since })
+      expect(second.created).toBe(0)
+      expect(await entriesOf(o.order_id)).toHaveLength(2)
+      expect(await recon(o.order_id)).toEqual([])
     })
   },
 })
