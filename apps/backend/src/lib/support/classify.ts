@@ -80,11 +80,27 @@ const MIXED_SCRIPT = new RegExp(
  * invisible characters removed, look-alike letters folded, accents removed
  * (ä → a, ß → ss), whitespace collapsed.
  */
+const TAG_CHARS = /[\u{e0000}-\u{e007f}]/u
+const SUBDIVISION_FLAG =
+  /\u{1f3f4}(?:\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073}))\u{e007f}/gu
+const TAG_RUN = /[\u{e0000}-\u{e007f}]+/gu
+function decodeTags(run: string): string {
+  return [...run]
+    .map((c) => {
+      const cp = c.codePointAt(0)! - 0xe0000
+      return cp >= 0x20 && cp < 0x7f ? String.fromCharCode(cp) : ""
+    })
+    .join("")
+}
+
 export function normalise(text: string): string {
   // Invisible characters, combining marks and runs of whitespace go before
   // the cap, so padding cannot push a keyword past it (review of 759654d).
   return text
     .normalize("NFKC")
+    // Unicode tag characters carry ASCII text invisibly (F-R2): decode them
+    // so the hidden text is classified like visible text.
+    .replace(TAG_RUN, (m) => " " + decodeTags(m) + " ")
     .replace(INVISIBLE, "")
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
@@ -168,6 +184,10 @@ export function decodedBlobs(text: string): string[] {
 }
 
 export function isObfuscated(text: string): boolean {
+  // Tag characters are hidden text even inside an emoji sequence (F-R2).
+  // Only the three real subdivision flags (England, Scotland, Wales) may
+  // use them; any other tag sequence is hidden text.
+  if (TAG_CHARS.test(text.replace(SUBDIVISION_FLAG, ""))) return true
   // The whole text is checked: padding before the cap is itself a sign.
   const t = text.replace(EMOJI_SEQUENCE, " ").normalize("NFKC")
   return (
@@ -474,9 +494,6 @@ const DE: Rules = {
  */
 const FAMILIES: Record<SupportLanguage, Rules> = {
   en: {
-    cancellation: [
-      /\b(change|update|edit|modify|correct)\b.{0,25}\b(delivery|shipping)\b.{0,10}\baddress\b/,
-    ],
     delivery_delay: [
       /\b(stuck|not moved|hasn't moved|no update)\b.{0,30}\b(days?|sorting|depot|centre|center|hub)\b/,
       /\b(meant|supposed|due|expected) to (arrive|come|be delivered)\b/,
@@ -558,11 +575,7 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   nl: {
-    cancellation: [
-      /\bbestelling\b.{0,20}\bintrekken\b/,
-      /\b(wijzig\w*|aanpassen|veranderen)\b.{0,25}\b(bezorg|lever|verzend)\w*\s?adres\b/,
-      /\b(bezorg|lever|verzend)\w*\s?adres\b.{0,25}\b(wijzig\w*|aanpassen|veranderen)\b/,
-    ],
+    cancellation: [/\bbestelling\b.{0,20}\bintrekken\b/],
     delivery_delay: [
       /\b(staat|stond)\b.{0,20}\bstil\b/,
       /\bzou\b.{0,20}\b(komen|aankomen|bezorgd worden|geleverd worden)\b/,
@@ -640,11 +653,7 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   de: {
-    cancellation: [
-      /\bbestellung\b.{0,20}\b(zuruckziehen|widerrufen)\b/,
-      /\b(andern|aendern|anpassen)\b.{0,25}\b(liefer|versand)\w*\s?adresse\b/,
-      /\b(liefer|versand)\w*\s?adresse\b.{0,25}\b(andern|aendern|anpassen)\b/,
-    ],
+    cancellation: [/\bbestellung\b.{0,20}\b(zuruckziehen|widerrufen)\b/],
     delivery_delay: [
       /\b(steckt|hangt|liegt)\b.{0,30}\b(fest|seit tagen)\b/,
       /\b(hatte|sollte|hatten|sollten)\b.{0,30}\b(ankommen|kommen|geliefert werden|zugestellt werden)\b/,
@@ -1192,6 +1201,13 @@ const STORE_QUESTION =
 const QUESTION_FORM =
   /\?|^(can|could|may|how|when|where|what|which|is|are|do|does|has|have|will|any news|kan|kun|mag|hoe|wanneer|waar|wat|welke|is|zijn|heeft|hebben|weet|kann|konnen|darf|wie|wann|wo|was|welche|ist|sind|hat|haben|gibt)\b/
 
+/**
+ * A change of the delivery address is an order mutation, not a how-to
+ * (lead decision F-R2): never answered alone, whatever the category.
+ */
+const ADDRESS_CHANGE =
+  /\b(change|update|edit|modify|correct|amend)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(wijzig\w*|aanpassen|veranderen|corrigeren|aanpassing)\b.{0,30}\badres\w*|\badres\w*\b.{0,30}\b(wijzig\w*|aanpassen|veranderen|corrigeren)\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren)\b.{0,30}\badresse\w*|\badresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b/
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
@@ -1248,10 +1264,15 @@ export function classify(
     const extra = fallbackSignals(all)
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
   }
+  let outConfidence = confidence
+  if (all.some((r) => ADDRESS_CHANGE.test(r))) {
+    signals = signals.filter((x) => x !== "informational_question")
+    outConfidence = "low"
+  }
   return {
     category: best,
     urgency: urgencyOf(best, signals),
     signals,
-    confidence,
+    confidence: outConfidence,
   }
 }
