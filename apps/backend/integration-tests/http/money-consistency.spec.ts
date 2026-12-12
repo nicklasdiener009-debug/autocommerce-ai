@@ -1,0 +1,726 @@
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { createSalesChannelsWorkflow } from "@medusajs/medusa/core-flows"
+import { applyTestEnv, TEST_ENV } from "../helpers"
+import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+import { dayOf } from "../../src/lib/analytics/read"
+import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../src/lib/checkout/constants"
+
+/**
+ * AG-009-07: one set of seeded orders must give the same money in every
+ * view, to the cent, per store and overall:
+ *   Medusa (truth for customer money) -> finance ledger -> reconciliation
+ *   run -> commerce_analytics measurement report -> control-centre reads
+ *   (ledger entry list, per-order totals and the CSV export).
+ * Medusa payments use the built-in system provider (no Stripe, no network):
+ * SIMULATED customer money that is real Medusa payment data. Only for the
+ * measurement report the payments are relabelled to our Stripe provider id
+ * at the very end, because the report counts only captured Stripe payments.
+ * Every expected number below is computed by the test from the scenario
+ * table, never read back from the code under test.
+ */
+
+applyTestEnv()
+process.env.FINANCE_ADMIN_RATE_LIMIT = "1000"
+process.env.EXCEPTIONS_ADMIN_RATE_LIMIT = "1000"
+process.env.MEASUREMENT_ADMIN_RATE_LIMIT = "1000"
+jest.setTimeout(300 * 1000)
+
+const SKU = "DEMO-MUG-STD"
+const VAT_BP = { nl: 2100, de: 1900 } as const
+const UNIT_COST = 350 // supplier cost per unit, excluding VAT
+const UNIT_SHIP = 295 // supplier shipping per unit
+const FEE_BP = 150
+const FEE_FIXED = 25
+
+type Market = "nl" | "de"
+type Scenario = {
+  key: string
+  store: "A" | "B"
+  market: Market
+  lines: { qty: number; unit: number }[]
+  /** Customer-paid shipping in cents (the order's contribution is then incomplete). */
+  ship: number
+  /** Partial or full refunds made in Medusa, in cents. */
+  refunds?: number[]
+  cancel?: boolean
+  /** Chargeback booked in the ledger only (Medusa has no refund for it). */
+  chargeback?: number
+  /** Gross refund per line entered for the report (shipping-free orders). */
+  lineRefunds?: number[]
+}
+
+const SCENARIOS: Scenario[] = [
+  {
+    key: "a1",
+    store: "A",
+    market: "nl",
+    lines: [{ qty: 2, unit: 1295 }],
+    ship: 0,
+  },
+  {
+    key: "a2",
+    store: "A",
+    market: "nl",
+    lines: [{ qty: 3, unit: 999 }],
+    ship: 250,
+    refunds: [500, 233],
+  },
+  {
+    key: "a3",
+    store: "A",
+    market: "nl",
+    lines: [{ qty: 1, unit: 1999 }],
+    ship: 0,
+    refunds: [1999],
+    cancel: true,
+    lineRefunds: [1999],
+  },
+  {
+    key: "a4",
+    store: "A",
+    market: "de",
+    lines: [{ qty: 4, unit: 777 }],
+    ship: 0,
+    refunds: [777],
+    lineRefunds: [777],
+  },
+  {
+    key: "a5",
+    store: "A",
+    market: "nl",
+    lines: [{ qty: 2, unit: 2450 }],
+    ship: 0,
+    chargeback: 4900,
+  },
+  {
+    key: "a6",
+    store: "A",
+    market: "nl",
+    lines: [
+      { qty: 1, unit: 333 },
+      { qty: 2, unit: 501 },
+    ],
+    ship: 0,
+    refunds: [250],
+    lineRefunds: [100, 150],
+  },
+  {
+    key: "b1",
+    store: "B",
+    market: "nl",
+    lines: [{ qty: 5, unit: 333 }],
+    ship: 495,
+    refunds: [111],
+  },
+  {
+    key: "b2",
+    store: "B",
+    market: "nl",
+    lines: [{ qty: 1, unit: 99 }],
+    ship: 0,
+  },
+  {
+    key: "b3",
+    store: "B",
+    market: "de",
+    lines: [{ qty: 3, unit: 3333 }],
+    ship: 0,
+    refunds: [3333],
+    lineRefunds: [3333],
+  },
+]
+
+/** Negation without -0. */
+const neg = (n: number) => 0 - n
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
+const gross = (s: Scenario) => sum(s.lines.map((l) => l.qty * l.unit))
+const captured = (s: Scenario) => gross(s) + s.ship
+const refunded = (s: Scenario) => sum(s.refunds ?? [])
+const units = (s: Scenario) => sum(s.lines.map((l) => l.qty))
+/** order-contribution-v1: ceil(total * bp / 10000) + fixed, once per order. */
+const fee = (s: Scenario) =>
+  Math.ceil((captured(s) * FEE_BP) / 10000) + FEE_FIXED
+/** Net price of a gross amount, half up (contribution-v1). */
+const netOf = (g: number, bp: number) => {
+  const d = 10000 + bp
+  return Math.floor((2 * g * 10000 + d) / (2 * d))
+}
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let seed: SeedResult
+    let admin: { headers: Record<string, string> }
+    let variant_id = ""
+    let product_id = ""
+    const stores = { A: "", B: "" }
+    const orderId: Record<string, string> = {}
+    const lineIds: Record<string, string[]> = {}
+    const ok = { validateStatus: () => true }
+    const get = (p: string) => api.get(p, { ...ok, ...admin })
+    const post = (p: string, b: unknown) => api.post(p, b, { ...ok, ...admin })
+    const today = dayOf(new Date())
+    const query = () =>
+      container.resolve(ContainerRegistrationKeys.QUERY) as any
+    const pg = () =>
+      container.resolve(ContainerRegistrationKeys.PG_CONNECTION) as any
+    const ledger = () => container.resolve(FINANCE_LEDGER_MODULE) as any
+    const major = (cents: number) => cents / 100
+    const ofStore = (s: "A" | "B") => SCENARIOS.filter((x) => x.store === s)
+    const ALL_STORES = ["A", "B"] as const
+    const period = () => ({
+      from: new Date(Date.now() - 2 * 86400_000).toISOString(),
+      to: new Date(Date.now() + 2 * 86400_000).toISOString(),
+    })
+
+    async function placeOrder(s: Scenario) {
+      const sales_channel_id = stores[s.store]
+      const order = await container.resolve(Modules.ORDER).createOrders({
+        currency_code: "eur",
+        sales_channel_id,
+        region_id: seed.region_ids[s.market],
+        items: s.lines.map((l) => ({
+          title: "Mug",
+          quantity: l.qty,
+          unit_price: major(l.unit),
+          is_tax_inclusive: true,
+          product_id,
+          variant_id,
+          tax_lines: [
+            {
+              code: "vat",
+              rate: VAT_BP[s.market] / 100,
+              description: "VAT",
+              provider_id: "system",
+            },
+          ],
+        })),
+        ...(s.ship > 0
+          ? { shipping_methods: [{ name: "Ship", amount: major(s.ship) }] }
+          : {}),
+      } as any)
+      const payments = container.resolve(Modules.PAYMENT)
+      const total = major(captured(s))
+      const [pc] = await payments.createPaymentCollections([
+        { currency_code: "eur", amount: total },
+      ])
+      await container.resolve(ContainerRegistrationKeys.LINK).create({
+        [Modules.ORDER]: { order_id: order.id },
+        [Modules.PAYMENT]: { payment_collection_id: pc.id },
+      })
+      const session = await payments.createPaymentSession(pc.id, {
+        provider_id: "pp_system_default",
+        amount: total,
+        currency_code: "eur",
+        data: {},
+      })
+      const payment = (await payments.authorizePaymentSession(session.id, {}))!
+      await payments.capturePayment({ payment_id: payment.id, amount: total })
+      for (const r of s.refunds ?? [])
+        await payments.refundPayment({
+          payment_id: payment.id,
+          amount: major(r),
+        })
+      if (s.cancel)
+        await container
+          .resolve(Modules.ORDER)
+          .updateOrders([{ id: order.id, status: "canceled" }] as any)
+      const { data } = await query().graph({
+        entity: "order",
+        fields: [
+          "id",
+          "items.id",
+          "payment_collections.payments.refunds.id",
+          "payment_collections.payments.refunds.amount",
+        ],
+        filters: { id: order.id },
+      })
+      orderId[s.key] = order.id
+      lineIds[s.key] = data[0].items.map((i: any) => i.id)
+      const refs = data[0].payment_collections
+        .flatMap((c: any) => c.payments)
+        .flatMap((p: any) => p.refunds)
+        .map((r: any) => ({
+          id: r.id as string,
+          cents: Math.round(r.amount * 100),
+        }))
+      return refs as { id: string; cents: number }[]
+    }
+
+    const record = (
+      s: Scenario,
+      kind: string,
+      amount_minor: number,
+      n: string,
+      source: string,
+      source_ref: string,
+      extra: Record<string, unknown> = {}
+    ) =>
+      ledger().record({
+        store_id: stores[s.store],
+        order_id: orderId[s.key],
+        kind,
+        amount_minor,
+        currency: "eur",
+        status: "confirmed",
+        source,
+        source_ref,
+        idempotency_key: `${stores[s.store]}:${kind}:${source}:${s.key}:${n}:v1`,
+        occurred_at: new Date().toISOString(),
+        recorded_by: "system_test",
+        ...extra,
+      })
+
+    const enter = (body: Record<string, unknown>) =>
+      post("/admin/ac/measurement/entries", {
+        source_note_code: "stripe_dashboard",
+        ...body,
+      })
+
+    beforeAll(async () => {
+      container = getContainer()
+      seed = await seedDemo(container)
+      const { data: v } = await query().graph({
+        entity: "product_variant",
+        fields: ["id", "product_id"],
+        filters: { sku: SKU },
+      })
+      variant_id = v[0].id
+      product_id = v[0].product_id
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "money-consistency@example.test" })
+      admin = {
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            {
+              actor_id: user.id,
+              actor_type: "user",
+              auth_identity_id: "authid_test",
+              app_metadata: { user_id: user.id },
+            },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      }
+      stores.A = seed.sales_channel_id
+      const { result } = await createSalesChannelsWorkflow(container).run({
+        input: { salesChannelsData: [{ name: "Money consistency store B" }] },
+      })
+      stores.B = result[0].id
+
+      // Supplier cost, shipping and payment fee inputs, all from before the orders.
+      const past = new Date(Date.now() - 60 * 60 * 1000)
+      await pg()("supplier_offer").insert({
+        id: "soffer_mc",
+        supplier_id: "sup_mc",
+        external_variant_id: "ext_mc",
+        variant_id,
+        product_id,
+        cost_currency: "EUR",
+        cost_amount_minor: String(UNIT_COST),
+        cost_includes_vat: false,
+        stock_stale: false,
+      })
+      await pg()("supplier_variant_link").insert({
+        id: "spvar_mc",
+        supplier_id: "sup_mc",
+        external_variant_id: "ext_mc",
+        link_id: "splink_mc",
+        external_product_id: "extp_mc",
+        product_id,
+        variant_id,
+      })
+      await pg()("supplier_cost_history").insert({
+        id: "scost_mc",
+        supplier_id: "sup_mc",
+        offer_id: "soffer_mc",
+        external_variant_id: "ext_mc",
+        new_currency: "EUR",
+        new_amount_minor: String(UNIT_COST),
+        cost_includes_vat: false,
+        run_id: "srun_mc",
+        reason: "run",
+        created_at: past,
+        updated_at: past,
+      })
+      const cost = (
+        link_id: string | null,
+        market: string,
+        kind: string,
+        value: string
+      ) => ({
+        id: `vcost_${market}_${kind}`,
+        link_id,
+        market,
+        kind,
+        value,
+        entered_by: user.id,
+        entered_at: past,
+      })
+      await pg()("validation_cost_input").insert(
+        ["nl", "de"].flatMap((m) => [
+          cost("splink_mc", m, "shipping_cost_minor", String(UNIT_SHIP)),
+          cost(null, m, "payment_fee_bp", String(FEE_BP)),
+          cost(null, m, "payment_fee_fixed_minor", String(FEE_FIXED)),
+        ])
+      )
+
+      // Orders (Medusa) and the ledger references and costs of each.
+      for (const s of SCENARIOS) {
+        const refs = await placeOrder(s)
+        expect(refs.map((r) => r.cents).sort()).toEqual(
+          [...(s.refunds ?? [])].sort()
+        )
+        await record(
+          s,
+          "customer_capture_ref",
+          captured(s),
+          "1",
+          "medusa",
+          `cap_${s.key}`
+        )
+        for (const r of refs)
+          await record(s, "customer_refund_ref", -r.cents, r.id, "medusa", r.id)
+        await record(
+          s,
+          "payment_fee",
+          -fee(s),
+          "1",
+          "simulation",
+          `fee_${s.key}`
+        )
+        await record(
+          s,
+          "supplier_cost",
+          -UNIT_COST * units(s),
+          "1",
+          "simulation",
+          `cost_${s.key}`,
+          {
+            supplier_order_id: `so_${s.key}`,
+          }
+        )
+        await record(
+          s,
+          "supplier_shipping",
+          -UNIT_SHIP * units(s),
+          "1",
+          "simulation",
+          `ship_${s.key}`,
+          {
+            supplier_order_id: `so_${s.key}`,
+          }
+        )
+        if (s.chargeback)
+          await record(
+            s,
+            "chargeback",
+            -s.chargeback,
+            "1",
+            "stripe",
+            `cb_${s.key}`
+          )
+      }
+
+      // Measurement inputs: refunds are checked until today; refund entries
+      // are the gross refund of each line without VAT (rounded half up).
+      expect(
+        (
+          await enter({
+            kind: "refunds_checked_until",
+            store_id: stores.A,
+            value: today,
+          })
+        ).status
+      ).toBe(201)
+      expect(
+        (
+          await enter({
+            kind: "refunds_checked_until",
+            store_id: stores.B,
+            value: today,
+          })
+        ).status
+      ).toBe(201)
+      for (const s of SCENARIOS)
+        for (const [i, g] of (s.lineRefunds ?? []).entries()) {
+          const r = await enter({
+            kind: "refund_minor",
+            store_id: stores[s.store],
+            order_id: orderId[s.key],
+            order_line_id: lineIds[s.key][i],
+            value: String(netOf(g, VAT_BP[s.market])),
+          })
+          expect(r.status).toBe(201)
+        }
+      // The report counts only captured payments of our Stripe provider.
+      await pg()("payment").update({ provider_id: STRIPE_CHECKOUT_PROVIDER_ID })
+    })
+
+    /** Medusa payment truth for a store, read back through Query. */
+    async function medusaTotals(store: "A" | "B") {
+      const { data } = await query().graph({
+        entity: "order",
+        fields: [
+          "id",
+          "payment_collections.payments.captures.amount",
+          "payment_collections.payments.refunds.amount",
+        ],
+        filters: { sales_channel_id: stores[store] },
+      })
+      let cap = 0
+      let ref = 0
+      for (const o of data)
+        for (const pc of o.payment_collections)
+          for (const p of pc.payments) {
+            for (const c of p.captures) cap += Math.round(c.amount * 100)
+            for (const r of p.refunds) ref += Math.round(r.amount * 100)
+          }
+      return { captured: cap, refunded: ref, orders: data.length }
+    }
+
+    const expected = (store: "A" | "B") => {
+      const list = ofStore(store)
+      const e = {
+        orders: list.length,
+        captured: sum(list.map(captured)),
+        refunded: sum(list.map(refunded)),
+        chargebacks: sum(list.map((s) => s.chargeback ?? 0)),
+        fees: sum(list.map(fee)),
+        supplier_cost: sum(list.map((s) => UNIT_COST * units(s))),
+        supplier_shipping: sum(list.map((s) => UNIT_SHIP * units(s))),
+      }
+      return {
+        ...e,
+        net:
+          e.captured -
+          e.refunded -
+          e.chargebacks -
+          e.fees -
+          e.supplier_cost -
+          e.supplier_shipping,
+      }
+    }
+
+    it("Medusa payments equal the scenario table", async () => {
+      for (const st of ALL_STORES) {
+        const m = await medusaTotals(st)
+        const e = expected(st)
+        expect(m).toEqual({
+          captured: e.captured,
+          refunded: e.refunded,
+          orders: e.orders,
+        })
+      }
+    })
+
+    it("ledger totals per store equal Medusa and the scenario table", async () => {
+      let overall = 0
+      for (const st of ALL_STORES) {
+        const e = expected(st)
+        const m = await medusaTotals(st)
+        const { entries } = await ledger().listEntries({
+          store_id: stores[st],
+          limit: 1000,
+        })
+        const by = (k: string) =>
+          sum(
+            entries
+              .filter((x: any) => x.kind === k)
+              .map((x: any) => x.amount_minor)
+          )
+        expect(by("customer_capture_ref")).toBe(m.captured)
+        expect(neg(by("customer_refund_ref"))).toBe(m.refunded)
+        expect(neg(by("chargeback"))).toBe(e.chargebacks)
+        expect(neg(by("payment_fee"))).toBe(e.fees)
+        expect(neg(by("supplier_cost"))).toBe(e.supplier_cost)
+        expect(neg(by("supplier_shipping"))).toBe(e.supplier_shipping)
+        const net = sum(entries.map((x: any) => x.amount_minor))
+        expect(net).toBe(e.net)
+        overall += net
+      }
+      expect(overall).toBe(expected("A").net + expected("B").net)
+    })
+
+    it("a reconciliation run per store finds no discrepancy and covers every order", async () => {
+      for (const st of ALL_STORES) {
+        const r = await post("/admin/ac/finance/reconciliations", {
+          store_id: stores[st],
+          ...period(),
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.discrepancies).toEqual([])
+        expect(r.data.run.summary).toMatchObject({
+          orders: expected(st).orders,
+          discrepancies: 0,
+        })
+        const view = await get(
+          `/admin/ac/finance/reconciliations/${r.data.run.id}?store_id=${stores[st]}`
+        )
+        expect(view.status).toBe(200)
+        expect(view.data.run?.summary ?? view.data.summary).toMatchObject({
+          orders: expected(st).orders,
+        })
+      }
+    })
+
+    it("a one-cent difference in the ledger is reported with its exact amounts", async () => {
+      const s = SCENARIOS[0]
+      await ledger().record({
+        store_id: stores.A,
+        order_id: orderId[s.key],
+        kind: "customer_refund_ref",
+        amount_minor: -1,
+        currency: "eur",
+        status: "confirmed",
+        source: "medusa",
+        source_ref: "refund_not_in_medusa",
+        idempotency_key: `${stores.A}:stray:1`,
+        occurred_at: new Date().toISOString(),
+        recorded_by: "system_test",
+      })
+      const r = await post("/admin/ac/finance/reconciliations", {
+        store_id: stores.A,
+        ...period(),
+      })
+      expect(r.status).toBe(201)
+      expect(
+        r.data.discrepancies.map((d: any) => [
+          d.order_id,
+          d.code,
+          d.expected_minor,
+          d.actual_minor,
+        ])
+      ).toEqual([[orderId[s.key], "refund_ref_unmatched", 0, 1]])
+    })
+
+    it("the measurement report agrees with Medusa, the ledger and the scenario table", async () => {
+      for (const st of ALL_STORES) {
+        for (const market of ["nl", "de"] as const) {
+          const list = ofStore(st).filter((s) => s.market === market)
+          const r = await get(
+            `/admin/ac/measurement/products?store_id=${stores[st]}&market=${market}&from=${today}&to=${today}`
+          )
+          expect(r.status).toBe(200)
+          const products = r.data.measurement.products as any[]
+          if (list.length === 0) {
+            expect(products).toEqual([])
+            continue
+          }
+          expect(products).toHaveLength(1)
+          const p = products[0]
+          // Revenue = line totals with VAT = captured money without shipping.
+          expect(p.revenue).toBe(String(sum(list.map(gross))))
+          expect(Number(p.revenue)).toBe(
+            sum(list.map(captured)) - sum(list.map((s) => s.ship))
+          )
+          expect(p.paid_orders).toBe(list.length)
+          expect(p.units).toBe(sum(list.map(units)))
+          expect(p.total_lines).toBe(sum(list.map((s) => s.lines.length)))
+          // Contribution of the complete lines (no customer-paid shipping),
+          // worked out from the ledger entries of those orders.
+          const complete = list.filter((s) => s.ship === 0)
+          const fromLedger = sum(
+            await Promise.all(
+              complete.map(async (s) => {
+                const { entries } = await ledger().listEntries({
+                  store_id: stores[st],
+                  order_id: orderId[s.key],
+                  limit: 100,
+                })
+                const by = (k: string) =>
+                  neg(
+                    sum(
+                      entries
+                        .filter((x: any) => x.kind === k)
+                        .map((x: any) => x.amount_minor)
+                    )
+                  )
+                const refundsEx = sum(
+                  (s.lineRefunds ?? []).map((g) => netOf(g, VAT_BP[market]))
+                )
+                return (
+                  sum(
+                    s.lines.map((l) => netOf(l.qty * l.unit, VAT_BP[market]))
+                  ) -
+                  by("supplier_cost") -
+                  by("supplier_shipping") -
+                  by("payment_fee") -
+                  refundsEx
+                )
+              })
+            )
+          )
+          expect(p.complete_lines).toBe(
+            sum(complete.map((s) => s.lines.length))
+          )
+          expect(p.contribution_complete_lines).toBe(
+            complete.length ? String(fromLedger) : null
+          )
+          if (complete.length === list.length)
+            expect(p.contribution_total).toBe(String(fromLedger))
+          else expect(p.contribution_total).toBeNull()
+        }
+      }
+    })
+
+    it("the control-centre reads (entry list, per-order totals, CSV) agree per store and overall", async () => {
+      let overall = 0
+      let overallCsv = 0
+      for (const st of ALL_STORES) {
+        const e = expected(st)
+        const listed = await get(
+          `/admin/ac/finance/entries?store_id=${stores[st]}&limit=200`
+        )
+        expect(listed.status).toBe(200)
+        expect(listed.data.count).toBe(listed.data.entries.length)
+        const listNet = sum(listed.data.entries.map((x: any) => x.amount_minor))
+        expect(listNet).toBe(e.net)
+
+        let perOrder = 0
+        for (const s of ofStore(st)) {
+          const o = await get(
+            `/admin/ac/finance/entries?store_id=${stores[st]}&order_id=${orderId[s.key]}&limit=200`
+          )
+          expect(o.status).toBe(200)
+          const [t] = o.data.totals
+          const want =
+            captured(s) -
+            refunded(s) -
+            (s.chargeback ?? 0) -
+            fee(s) -
+            (UNIT_COST + UNIT_SHIP) * units(s)
+          expect(t.confirmed.net).toBe(want)
+          expect(t.confirmed.customer_capture_ref).toBe(captured(s))
+          expect(t.confirmed.customer_refund_ref).toBe(neg(refunded(s)))
+          expect(t.estimated.net).toBe(0)
+          expect(t.pending.net).toBe(0)
+          perOrder += t.confirmed.net
+        }
+        expect(perOrder).toBe(e.net)
+
+        const csv = await api.get(
+          `/admin/ac/finance/entries.csv?store_id=${stores[st]}`,
+          { ...ok, ...admin }
+        )
+        expect(csv.status).toBe(200)
+        const [head, ...rows] = String(csv.data).trim().split("\r\n")
+        const col = head.split(",").indexOf("amount_minor")
+        const csvNet = sum(rows.map((r) => Number(r.split(",")[col])))
+        expect(csvNet).toBe(e.net)
+        overall += listNet
+        overallCsv += csvNet
+      }
+      expect(overall).toBe(expected("A").net + expected("B").net)
+      expect(overallCsv).toBe(overall)
+    })
+  },
+})
