@@ -24,6 +24,9 @@ export const STAND_INS = [
   "stripe-fixture",
   "simulation-supplier",
   "memory-mail",
+  "scripted-governance",
+  "scripted-stripe-refund",
+  "mock-ad-channel",
   "synthetic-data",
 ] as const
 export type StandIn = (typeof STAND_INS)[number]
