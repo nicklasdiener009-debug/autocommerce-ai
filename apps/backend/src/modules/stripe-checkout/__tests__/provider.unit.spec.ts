@@ -819,3 +819,10 @@ describe("read-only surface (public.ts)", () => {
     expect(checkoutPaidAtMs(null)).toBeNull()
   })
 })
+
+describe("stripeOptionsFromEnv default environment (B121-06)", () => {
+  it("reads process.env when no env is passed", () => {
+    const { stripeOptionsFromEnv } = jest.requireActual("../client")
+    expect(() => stripeOptionsFromEnv()).not.toThrow()
+  })
+})

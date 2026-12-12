@@ -19,6 +19,8 @@ const mockEnv = {
   returnSecret: undefined as string | undefined,
   /** Real stripeOptionsFromEnv throws LiveStripeKeyError for a refused key. */
   throwLive: false,
+  /** Any other failure while reading the Stripe options. */
+  throwOther: false,
 }
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
@@ -27,6 +29,9 @@ jest.mock("../../../../../lib/checkout/store-active", () => ({
 }))
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
   stripeOptionsFromEnv: () => {
+    if (mockEnv.throwOther) {
+      throw new Error("env unreadable")
+    }
     if (mockEnv.throwLive) {
       const { LiveStripeKeyError } = jest.requireActual(
         "../../../../../modules/stripe-checkout/guard"
@@ -336,6 +341,16 @@ describe("resolveReturnBase with a live key (B115-02)", () => {
 
   afterEach(() => {
     mockEnv.throwLive = false
+    mockEnv.throwOther = false
+  })
+
+  it("B121-06: any other error is rethrown unchanged, never turned into a 409", async () => {
+    mockEnv.throwOther = true
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toThrow("env unreadable")
+    const line = log.warn.mock.calls.flat().join("\n")
+    expect(line).not.toContain("start.live_payments_refused")
   })
 
   it("B119-10: even a listed store with the full policy is refused while payment paths are TEST-only", async () => {

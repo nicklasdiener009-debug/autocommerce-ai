@@ -145,7 +145,8 @@ export function livePaymentsDecision(
 export function assertStripeKeyAllowed(
   key: string | undefined | null,
   name = "STRIPE_TEST_SECRET_KEY",
-  env: Env = process.env
+  env: Env = process.env,
+  pathsReady: boolean = LIVE_PAYMENT_PATHS_READY
 ): void {
   if (key === undefined || key === null || key === "") {
     return
@@ -155,7 +156,7 @@ export function assertStripeKeyAllowed(
     return
   }
   if (LIVE_SECRET.test(trimmed)) {
-    const decision = livePaymentsDecision(env)
+    const decision = livePaymentsDecision(env, pathsReady)
     if (decision.allowed) {
       return
     }
@@ -202,7 +203,8 @@ type BootLogger = { error(m: string): void; warn(m: string): void }
  */
 export function assertStripeKeysForBoot(
   env: Env = process.env,
-  logger: BootLogger = console
+  logger: BootLogger = console,
+  pathsReady: boolean = LIVE_PAYMENT_PATHS_READY
 ): "test" | "live" {
   const liveNames = Object.entries(env)
     .filter(([, value]) => isLiveStripeKey(value))
@@ -210,11 +212,11 @@ export function assertStripeKeysForBoot(
     .sort()
   if (liveNames.length === 0) {
     for (const name of STRIPE_KEY_ENV_NAMES) {
-      assertStripeKeyAllowed(env[name], name, env)
+      assertStripeKeyAllowed(env[name], name, env, pathsReady)
     }
     return "test"
   }
-  const decision = livePaymentsDecision(env)
+  const decision = livePaymentsDecision(env, pathsReady)
   if (!decision.allowed) {
     logger.error(
       formatLog("stripe-guard", "boot.live_key_refused", {
@@ -225,7 +227,7 @@ export function assertStripeKeysForBoot(
     throw new LiveStripeKeyError(liveNames[0], decision.reasons)
   }
   for (const name of STRIPE_KEY_ENV_NAMES) {
-    assertStripeKeyAllowed(env[name], name, env)
+    assertStripeKeyAllowed(env[name], name, env, pathsReady)
   }
   logger.warn(
     formatLog("stripe-guard", "boot.LIVE_PAYMENTS_ENABLED", {

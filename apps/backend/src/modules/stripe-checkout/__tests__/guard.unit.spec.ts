@@ -290,3 +290,78 @@ describe("formatLog", () => {
     )
   })
 })
+
+describe("live-key guard: open code gate (B121-06, test-only seam)", () => {
+  it("the code gate is closed in this build", () => {
+    expect(LIVE_PAYMENT_PATHS_READY).toBe(false)
+  })
+  it("assertStripeKeyAllowed accepts a live secret only with the full policy and an open gate", () => {
+    expect(() =>
+      assertStripeKeyAllowed(SK_LIVE, "STRIPE_SECRET_KEY", POLICY, true)
+    ).not.toThrow()
+    expect(() =>
+      assertStripeKeyAllowed(SK_LIVE, "STRIPE_SECRET_KEY", POLICY)
+    ).toThrow(/live_paths_not_ready/)
+    expect(() =>
+      assertStripeKeyAllowed(SK_LIVE, "STRIPE_SECRET_KEY", {}, true)
+    ).toThrow(/refusing to start/)
+    expect(() =>
+      assertStripeKeyAllowed(PK_LIVE, "STRIPE_SECRET_KEY", POLICY, true)
+    ).toThrow(/refusing to start/)
+  })
+  it("boot starts in live mode with one loud warning when policy and gate allow it", () => {
+    const log = quiet()
+    expect(
+      assertStripeKeysForBoot(
+        {
+          ...POLICY,
+          STRIPE_SECRET_KEY: SK_LIVE,
+          STRIPE_TEST_SECRET_KEY: SK_TEST,
+        },
+        log,
+        true
+      )
+    ).toBe("live")
+    expect(log.error).not.toHaveBeenCalled()
+    expect(log.warn).toHaveBeenCalledTimes(1)
+    const line = log.warn.mock.calls[0][0] as string
+    expect(line).toContain("boot.LIVE_PAYMENTS_ENABLED")
+    expect(line).toContain("STRIPE_SECRET_KEY")
+    expect(line).not.toContain(SK_LIVE)
+  })
+  it("boot with an open gate still refuses a live publishable key in a secret variable", () => {
+    expect(() =>
+      assertStripeKeysForBoot(
+        { ...POLICY, STRIPE_SECRET_KEY: PK_LIVE },
+        quiet(),
+        true
+      )
+    ).toThrow(/refusing to start/)
+  })
+  it("the same live boot env is refused while the gate is closed", () => {
+    const log = quiet()
+    expect(() =>
+      assertStripeKeysForBoot({ ...POLICY, STRIPE_SECRET_KEY: RK_LIVE }, log)
+    ).toThrow(/live_paths_not_ready/)
+    expect(log.error).toHaveBeenCalledTimes(1)
+    expect(log.warn).not.toHaveBeenCalled()
+  })
+})
+
+describe("default environment (process.env, no live keys in tests)", () => {
+  it("every guard reads process.env when no env is passed", () => {
+    expect(Object.values(process.env).some((v) => /_live_/.test(v ?? ""))).toBe(
+      false
+    )
+    expect(livePolicyDecision().allowed).toBe(false)
+    expect(livePaymentsDecision().allowed).toBe(false)
+    expect(() => assertNoLiveStripeKeys()).not.toThrow()
+    expect(assertStripeKeysForBoot(undefined, quiet())).toBe("test")
+    expect(() =>
+      assertLivePaymentsForStore("acstore_01ABC", SK_TEST)
+    ).not.toThrow()
+    expect(() => assertLivePaymentsForStore("acstore_01ABC", SK_LIVE)).toThrow(
+      LivePaymentsStoreError
+    )
+  })
+})
