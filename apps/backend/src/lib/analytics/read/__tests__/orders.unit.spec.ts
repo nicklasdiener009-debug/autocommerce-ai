@@ -109,8 +109,10 @@ describe("orderLinesFrom", () => {
   })
 
   it("never counts an unpaid, failed, uncaptured or foreign-provider order (test 1)", () => {
+    let n = 0
     const pay = (status: string, p: Record<string, unknown>) =>
       order({
+        id: `order_x${++n}`,
         payment_collections: [
           {
             status,
@@ -131,12 +133,157 @@ describe("orderLinesFrom", () => {
       pay("authorized", {}),
       pay("canceled", {}),
       pay("completed", { captured_at: null }),
-      pay("completed", { provider_id: "pp_system_default" }),
+      pay("completed", { provider_id: "pp_paypal_paypal" }),
       pay("completed", { captured_at: "not a time" }),
-      order({ payment_collections: [] }),
-      order({ payment_collections: undefined }),
+      order({ id: "order_y1", payment_collections: [] }),
+      order({ id: "order_y2", payment_collections: undefined }),
     ]
-    expect(orderLinesFrom(orders, OCT).lines).toEqual([])
+    const r = orderLinesFrom(orders, OCT)
+    expect(r.lines).toEqual([])
+    // The foreign provider's order is flagged, not silently skipped (4.7.1).
+    expect(r.unknown_providers).toEqual(new Map([["pp_paypal_paypal", 1]]))
+    expect(r.providers).toEqual(new Map())
+    // A captured payment with an unreadable time is flagged, not dropped.
+    expect(r.unreadable_capture_orders).toBe(1)
+  })
+
+  it("checks the provider before the capture time, and sums captured money per provider", () => {
+    const pay = (id: string, payments: Record<string, unknown>[]) =>
+      order({
+        id,
+        items: [{ ...order().items![0], id: `line_${id}` }],
+        payment_collections: [
+          { status: "completed", payments: payments as any },
+        ],
+      })
+    const r = orderLinesFrom(
+      [
+        pay("order_u", [
+          { provider_id: "pp_odd", captured_at: "garbage", amount: 1 },
+        ]),
+        pay("order_s1", [
+          {
+            provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+            captured_at: "2026-10-01T10:00:00Z",
+            amount: 10,
+          },
+        ]),
+        pay("order_s2", [
+          {
+            provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+            captured_at: "2026-10-02T10:00:00Z",
+            amount: "2.50",
+          },
+        ]),
+        pay("order_m", [
+          {
+            provider_id: "pp_system_default",
+            captured_at: "2026-10-02T10:00:00Z",
+            amount: "1.005",
+          },
+        ]),
+      ],
+      OCT
+    )
+    expect(r.unknown_providers).toEqual(new Map([["pp_odd", 1]]))
+    expect(r.provider_captured).toEqual(
+      new Map<string, bigint | null>([
+        [STRIPE_CHECKOUT_PROVIDER_ID, 1250n],
+        ["pp_system_default", null],
+      ])
+    )
+  })
+
+  it("counts Stripe Checkout and Medusa system payments and names them (4.7.1)", () => {
+    const via = (id: string, provider_id: string) =>
+      order({
+        id,
+        items: [{ ...order().items![0], id: `line_${id}` }],
+        payment_collections: [
+          {
+            status: "completed",
+            payments: [
+              {
+                provider_id,
+                captured_at: "2026-10-01T10:00:00Z",
+                amount: 24.99,
+              },
+            ],
+          },
+        ],
+      })
+    const r = orderLinesFrom(
+      [
+        via("order_s", STRIPE_CHECKOUT_PROVIDER_ID),
+        via("order_m", "pp_system_default"),
+        via("order_m2", "pp_system_default"),
+      ],
+      OCT
+    )
+    expect(r.lines.map((l) => l.order_id).sort()).toEqual([
+      "order_m",
+      "order_m2",
+      "order_s",
+    ])
+    expect(r.providers).toEqual(
+      new Map([
+        [STRIPE_CHECKOUT_PROVIDER_ID, 1],
+        ["pp_system_default", 2],
+      ])
+    )
+    expect(r.unknown_providers.size).toBe(0)
+  })
+
+  it("refuses a whole order when one captured payment is of an unknown provider", () => {
+    const mixed = order({
+      payment_collections: [
+        {
+          status: "completed",
+          payments: [
+            {
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              captured_at: "2026-10-01T10:00:00Z",
+              amount: 20,
+            },
+            {
+              provider_id: "pp_giftcard_x",
+              captured_at: "2026-10-01T10:05:00Z",
+              amount: 4.99,
+            },
+          ],
+        },
+      ],
+    })
+    const r = orderLinesFrom([mixed], OCT)
+    expect(r.lines).toEqual([])
+    expect(r.orders.size).toBe(0)
+    expect(r.unknown_providers).toEqual(new Map([["pp_giftcard_x", 1]]))
+  })
+
+  it("flags only orders of the scope and period, and never shows an ID-like provider", () => {
+    const foreign = (id: string, provider_id: string, captured_at: string) =>
+      order({
+        id,
+        payment_collections: [
+          {
+            status: "completed",
+            payments: [{ provider_id, captured_at, amount: 24.99 }],
+          },
+        ],
+      })
+    const r = orderLinesFrom(
+      [
+        foreign("order_a", "pp_x", "2026-11-05T10:00:00Z"), // after the period
+        foreign("order_b", "order_01ABCDEF", "2026-10-02T10:00:00Z"),
+        foreign("order_c", "bad provider!", "2026-10-02T10:00:00Z"),
+        {
+          ...foreign("order_d", "pp_x", "2026-10-02T10:00:00Z"),
+          sales_channel_id: "sc_2",
+        },
+      ],
+      OCT
+    )
+    expect(r.unknown_providers).toEqual(new Map([["unreadable", 2]]))
   })
 
   it("keeps counting a cancelled order with a captured payment", () => {
@@ -372,7 +519,15 @@ describe("readOrderLines", () => {
       from: "2026-10-01",
       to: "2026-10-31",
     })
-    expect(r).toEqual({ lines: [], orders: new Map(), skipped_lines: 0 })
+    expect(r).toEqual({
+      lines: [],
+      orders: new Map(),
+      skipped_lines: 0,
+      providers: new Map(),
+      provider_captured: new Map(),
+      unreadable_capture_orders: 0,
+      unknown_providers: new Map(),
+    })
     expect(calls).toEqual([])
   })
 })

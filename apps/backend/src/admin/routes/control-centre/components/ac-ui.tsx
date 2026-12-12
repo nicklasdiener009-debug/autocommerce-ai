@@ -349,6 +349,7 @@ export function ConfirmButton({
   disabled = false,
   disabledReason,
   onDone,
+  errorText,
 }: {
   label: string
   request: AcRequest | null
@@ -356,6 +357,8 @@ export function ConfirmButton({
   disabled?: boolean
   disabledReason?: string
   onDone?: (data: unknown) => void
+  /** A clear message for a known error code; the generic text otherwise. */
+  errorText?: (code: string | undefined, status: number) => string | undefined
 }) {
   const { t } = useTranslation()
   const action = useAcAction()
@@ -407,11 +410,13 @@ export function ConfirmButton({
                   toast.success(t("acControl.confirm.done"))
                   onDone?.(r.data)
                 } else {
-                  const msg = t("acControl.confirm.failed", {
-                    status: r.status,
-                    code: r.code,
-                    message: r.message,
-                  })
+                  const msg =
+                    errorText?.(r.code, r.status) ??
+                    t("acControl.confirm.failed", {
+                      status: r.status,
+                      code: r.code,
+                      message: r.message,
+                    })
                   setResult(msg)
                   toast.error(msg)
                 }

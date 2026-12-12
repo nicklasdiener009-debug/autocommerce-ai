@@ -12,6 +12,8 @@ export const ENTRY_KINDS = [
   "supplier_shipping",
   "supplier_refund",
   "chargeback",
+  // AG-008-06: a won dispute (money back in); see commerce-operations.md 4.7.1.
+  "chargeback_reversal",
   "adjustment",
   "correction",
 ] as const
@@ -87,6 +89,9 @@ export const DISCREPANCY_CODES = [
   "refund_ref_unmatched",
   "supplier_cost_missing",
   "supplier_cost_currency_mismatch",
+  // AG-008-06: chargebacks take part in recon-v1 (commerce-operations.md 4.7.1).
+  "chargebacks_exceed_captures",
+  "chargeback_reversal_unmatched",
 ] as const
 export type DiscrepancyCode = (typeof DISCREPANCY_CODES)[number]
 

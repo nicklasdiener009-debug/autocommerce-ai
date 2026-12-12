@@ -9,7 +9,7 @@ import type {
 } from "./types"
 
 /**
- * Reconciliation rules `recon-v1` (commerce-operations.md 4.7), pure.
+ * Reconciliation rules `recon-v1` (commerce-operations.md 4.7 and 4.7.1), pure.
  * Medusa is the truth for customer money (1.1): a difference is reported as
  * a discrepancy, never corrected here. Only confirmed entries that still
  * count (net not zero after corrections) take part; estimated and pending
@@ -79,20 +79,26 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
   const out: Discrepancy[] = []
   const captures = confirmedRoots(entries, "customer_capture_ref")
   const refunds = confirmedRoots(entries, "customer_refund_ref")
+  // Chargebacks and reversals (4.7.1): ledger-only customer money.
+  const chargebacks = [
+    ...confirmedRoots(entries, "chargeback"),
+    ...confirmedRoots(entries, "chargeback_reversal"),
+  ]
+  const references = captures.length + refunds.length + chargebacks.length
 
   if (!facts) {
     const reason = input.facts_reason ?? "no_payments"
-    if (captures.length + refunds.length > 0 || reason !== "no_payments") {
+    if (references > 0 || reason !== "no_payments") {
       out.push(
         d(order_id, "medusa_facts_missing", "facts", null, null, null, {
-          references: captures.length + refunds.length,
+          references,
           reason,
         })
       )
     }
   } else {
     const cur = facts.currency
-    for (const r of [...captures, ...refunds]) {
+    for (const r of [...captures, ...refunds, ...chargebacks]) {
       if (r.entry.currency !== cur) {
         out.push(
           d(
@@ -142,6 +148,54 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
           {
             medusa_refunded_minor: toSafe(medusaRefunded),
             ledger_refunded_minor: toSafe(ledgerRefunded),
+          }
+        )
+      )
+    }
+    // Chargebacks: a reversal never exceeds the chargebacks of the order,
+    // and refunds plus net chargebacks never exceed the captured money.
+    const cbs = chargebacks.filter((r) => r.entry.currency === cur)
+    const cbOut = -bigSum(
+      cbs.filter((r) => r.entry.kind === "chargeback").map((r) => r.net)
+    )
+    const cbIn = bigSum(
+      cbs
+        .filter((r) => r.entry.kind === "chargeback_reversal")
+        .map((r) => r.net)
+    )
+    if (cbIn > cbOut) {
+      out.push(
+        d(
+          order_id,
+          "chargeback_reversal_unmatched",
+          "chargebacks",
+          cbOut,
+          cbIn,
+          cur,
+          {
+            chargebacks_minor: toSafe(cbOut),
+            reversals_minor: toSafe(cbIn),
+          }
+        )
+      )
+    }
+    const charged = cbOut > cbIn ? cbOut - cbIn : 0n
+    if (
+      charged > 0n &&
+      worst <= BigInt(facts.captured_minor) &&
+      worst + charged > BigInt(facts.captured_minor)
+    ) {
+      out.push(
+        d(
+          order_id,
+          "chargebacks_exceed_captures",
+          "chargebacks",
+          facts.captured_minor,
+          worst + charged,
+          cur,
+          {
+            refunded_minor: toSafe(worst),
+            chargebacks_net_minor: toSafe(charged),
           }
         )
       )
@@ -266,5 +320,7 @@ const SEVERITY: Record<Discrepancy["code"], "medium" | "high" | "critical"> = {
   refund_ref_unmatched: "high",
   supplier_cost_missing: "medium",
   supplier_cost_currency_mismatch: "medium",
+  chargebacks_exceed_captures: "critical",
+  chargeback_reversal_unmatched: "high",
 }
 export const discrepancySeverity = (code: Discrepancy["code"]) => SEVERITY[code]

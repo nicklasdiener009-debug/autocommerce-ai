@@ -10,7 +10,6 @@ import { applyTestEnv, TEST_ENV } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { dayOf } from "../../src/lib/analytics/read"
 import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
-import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../src/lib/checkout/constants"
 
 /**
  * AG-009-07: one set of seeded orders must give the same money in every
@@ -19,9 +18,11 @@ import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../src/lib/checkout/constants"
  *   run -> commerce_analytics measurement report -> control-centre reads
  *   (ledger entry list, per-order totals and the CSV export).
  * Medusa payments use the built-in system provider (no Stripe, no network):
- * SIMULATED customer money that is real Medusa payment data. Only for the
- * measurement report the payments are relabelled to our Stripe provider id
- * at the very end, because the report counts only captured Stripe payments.
+ * SIMULATED customer money that is real Medusa payment data. The report
+ * counts that provider and says so (AG-008-06, commerce-operations.md
+ * 4.7.1); no payment is relabelled. Chargebacks and reversals live in the
+ * ledger only and must show in reconciliation and the report; refunds for
+ * the report are entered once per order and split by refund-split-v1.
  * Every expected number below is computed by the test from the scenario
  * table, never read back from the code under test.
  */
@@ -52,8 +53,15 @@ type Scenario = {
   cancel?: boolean
   /** Chargeback booked in the ledger only (Medusa has no refund for it). */
   chargeback?: number
-  /** Gross refund per line entered for the report (shipping-free orders). */
-  lineRefunds?: number[]
+  /** Chargeback reversal (won dispute), ledger only, money back in. */
+  reversal?: number
+  /** Order refund on the lines, VAT included, entered once (refund-split-v1). */
+  orderRefund?: number
+  /**
+   * Expected split per line, worked out by hand (4.7.1 worked example), as
+   * [line total, gross share, share without VAT].
+   */
+  split?: [number, number, number][]
 }
 
 const SCENARIOS: Scenario[] = [
@@ -80,7 +88,8 @@ const SCENARIOS: Scenario[] = [
     ship: 0,
     refunds: [1999],
     cancel: true,
-    lineRefunds: [1999],
+    orderRefund: 1999,
+    split: [[1999, 1999, 1652]],
   },
   {
     key: "a4",
@@ -89,7 +98,8 @@ const SCENARIOS: Scenario[] = [
     lines: [{ qty: 4, unit: 777 }],
     ship: 0,
     refunds: [777],
-    lineRefunds: [777],
+    orderRefund: 777,
+    split: [[3108, 777, 653]],
   },
   {
     key: "a5",
@@ -109,7 +119,11 @@ const SCENARIOS: Scenario[] = [
     ],
     ship: 0,
     refunds: [250],
-    lineRefunds: [100, 150],
+    orderRefund: 250,
+    split: [
+      [333, 62, 51],
+      [1002, 188, 156],
+    ],
   },
   {
     key: "b1",
@@ -133,7 +147,17 @@ const SCENARIOS: Scenario[] = [
     lines: [{ qty: 3, unit: 3333 }],
     ship: 0,
     refunds: [3333],
-    lineRefunds: [3333],
+    orderRefund: 3333,
+    split: [[9999, 3333, 2801]],
+  },
+  {
+    key: "b4",
+    store: "B",
+    market: "de",
+    lines: [{ qty: 1, unit: 2000 }],
+    ship: 0,
+    chargeback: 2000,
+    reversal: 2000,
   },
 ]
 
@@ -144,6 +168,8 @@ const gross = (s: Scenario) => sum(s.lines.map((l) => l.qty * l.unit))
 const captured = (s: Scenario) => gross(s) + s.ship
 const refunded = (s: Scenario) => sum(s.refunds ?? [])
 const units = (s: Scenario) => sum(s.lines.map((l) => l.qty))
+/** Net chargebacks (money out positive here): chargeback minus reversal. */
+const charged = (s: Scenario) => (s.chargeback ?? 0) - (s.reversal ?? 0)
 /** order-contribution-v1: ceil(total * bp / 10000) + fixed, once per order. */
 const fee = (s: Scenario) =>
   Math.ceil((captured(s) * FEE_BP) / 10000) + FEE_FIXED
@@ -163,6 +189,8 @@ medusaIntegrationTestRunner({
     const stores = { A: "", B: "" }
     const orderId: Record<string, string> = {}
     const lineIds: Record<string, string[]> = {}
+    const lineTotals: Record<string, number[]> = {}
+    const refundSplit: Record<string, any[]> = {}
     const ok = { validateStatus: () => true }
     const get = (p: string) => api.get(p, { ...ok, ...admin })
     const post = (p: string, b: unknown) => api.post(p, b, { ...ok, ...admin })
@@ -236,7 +264,9 @@ medusaIntegrationTestRunner({
         entity: "order",
         fields: [
           "id",
+          "total",
           "items.id",
+          "items.total",
           "payment_collections.payments.refunds.id",
           "payment_collections.payments.refunds.amount",
         ],
@@ -244,6 +274,9 @@ medusaIntegrationTestRunner({
       })
       orderId[s.key] = order.id
       lineIds[s.key] = data[0].items.map((i: any) => i.id)
+      lineTotals[s.key] = data[0].items.map((i: any) =>
+        Math.round(Number(i.total) * 100)
+      )
       const refs = data[0].payment_collections
         .flatMap((c: any) => c.payments)
         .flatMap((p: any) => p.refunds)
@@ -428,10 +461,19 @@ medusaIntegrationTestRunner({
             "stripe",
             `cb_${s.key}`
           )
+        if (s.reversal)
+          await record(
+            s,
+            "chargeback_reversal",
+            s.reversal,
+            "2",
+            "stripe",
+            `cbr_${s.key}`
+          )
       }
 
-      // Measurement inputs: refunds are checked until today; refund entries
-      // are the gross refund of each line without VAT (rounded half up).
+      // Measurement inputs: refunds are checked until today; each order's
+      // refund is entered once, VAT included, and split over its lines.
       expect(
         (
           await enter({
@@ -450,19 +492,19 @@ medusaIntegrationTestRunner({
           })
         ).status
       ).toBe(201)
-      for (const s of SCENARIOS)
-        for (const [i, g] of (s.lineRefunds ?? []).entries()) {
-          const r = await enter({
-            kind: "refund_minor",
-            store_id: stores[s.store],
-            order_id: orderId[s.key],
-            order_line_id: lineIds[s.key][i],
-            value: String(netOf(g, VAT_BP[s.market])),
-          })
-          expect(r.status).toBe(201)
-        }
-      // The report counts only captured payments of our Stripe provider.
-      await pg()("payment").update({ provider_id: STRIPE_CHECKOUT_PROVIDER_ID })
+      for (const s of SCENARIOS) {
+        if (s.orderRefund === undefined) continue
+        const r = await post("/admin/ac/measurement/order-refunds", {
+          store_id: stores[s.store],
+          order_id: orderId[s.key],
+          gross_refund_minor: String(s.orderRefund),
+          expected_previous_gross_minor: "0",
+          idempotency_key: `refund:${s.key}:1`,
+          source_note_code: "stripe_dashboard",
+        })
+        expect(r.status).toBe(201)
+        refundSplit[s.key] = r.data.lines
+      }
     })
 
     /** Medusa payment truth for a store, read back through Query. */
@@ -493,7 +535,7 @@ medusaIntegrationTestRunner({
         orders: list.length,
         captured: sum(list.map(captured)),
         refunded: sum(list.map(refunded)),
-        chargebacks: sum(list.map((s) => s.chargeback ?? 0)),
+        chargebacks: sum(list.map(charged)),
         fees: sum(list.map(fee)),
         supplier_cost: sum(list.map((s) => UNIT_COST * units(s))),
         supplier_shipping: sum(list.map((s) => UNIT_SHIP * units(s))),
@@ -539,7 +581,9 @@ medusaIntegrationTestRunner({
           )
         expect(by("customer_capture_ref")).toBe(m.captured)
         expect(neg(by("customer_refund_ref"))).toBe(m.refunded)
-        expect(neg(by("chargeback"))).toBe(e.chargebacks)
+        expect(neg(by("chargeback") + by("chargeback_reversal"))).toBe(
+          e.chargebacks
+        )
         expect(neg(by("payment_fee"))).toBe(e.fees)
         expect(neg(by("supplier_cost"))).toBe(e.supplier_cost)
         expect(neg(by("supplier_shipping"))).toBe(e.supplier_shipping)
@@ -610,7 +654,46 @@ medusaIntegrationTestRunner({
             `/admin/ac/measurement/products?store_id=${stores[st]}&market=${market}&from=${today}&to=${today}`
           )
           expect(r.status).toBe(200)
-          const products = r.data.measurement.products as any[]
+          const m = r.data.measurement
+          const products = m.products as any[]
+          // Which providers were counted is stated; nothing was left out.
+          expect(m.payment_providers.unknown).toEqual([])
+          expect(
+            m.payment_providers.counted.find(
+              (c: any) => c.provider_id === "pp_system_default"
+            )
+          ).toEqual({
+            provider_id: "pp_system_default",
+            label: "medusa_system",
+            paid_orders: list.length,
+            // Captured money, shipping included: what rests on "marked as paid".
+            captured_minor: String(sum(list.map(captured))),
+          })
+          // Chargebacks and reversals: a store line from the ledger.
+          const cbOut = sum(list.map((s) => s.chargeback ?? 0))
+          const cbIn = sum(list.map((s) => s.reversal ?? 0))
+          expect(m.chargebacks).toEqual({
+            source: "finance_ledger",
+            currency: "eur",
+            orders_with_chargebacks: list.filter(
+              (s) => s.chargeback || s.reversal
+            ).length,
+            chargebacks_minor: String(neg(cbOut)),
+            reversals_minor: String(cbIn),
+            net_minor: String(cbIn - cbOut),
+            unconfirmed_entries: 0,
+            other_currency_entries: 0,
+          })
+          // Chargebacks against the orders' captured money (shipping included).
+          expect(m.store_totals).toEqual({
+            revenue: String(sum(list.map(gross))),
+            orders_gross_minor: String(sum(list.map(captured))),
+            chargebacks_net_minor: String(cbIn - cbOut),
+            orders_gross_after_chargebacks_minor: String(
+              sum(list.map(captured)) - sum(list.map(charged))
+            ),
+            flags: [],
+          })
           if (list.length === 0) {
             expect(products).toEqual([])
             continue
@@ -644,9 +727,7 @@ medusaIntegrationTestRunner({
                         .map((x: any) => x.amount_minor)
                     )
                   )
-                const refundsEx = sum(
-                  (s.lineRefunds ?? []).map((g) => netOf(g, VAT_BP[market]))
-                )
+                const refundsEx = sum((s.split ?? []).map(([, , ex]) => ex))
                 return (
                   sum(
                     s.lines.map((l) => netOf(l.qty * l.unit, VAT_BP[market]))
@@ -672,6 +753,236 @@ medusaIntegrationTestRunner({
       }
     })
 
+    it("an order refund is split over its lines to the cent (refund-split-v1)", async () => {
+      for (const s of SCENARIOS.filter((x) => x.split)) {
+        const got = refundSplit[s.key]
+        // Same lines, each identified by its total (line order is by ID).
+        const byTotal = new Map(
+          lineIds[s.key].map((id, i) => [id, lineTotals[s.key][i]])
+        )
+        expect(
+          got
+            .map((l: any) => [
+              byTotal.get(l.line_id) as number,
+              Number(l.gross_minor),
+              Number(l.excl_vat_minor),
+            ])
+            .sort((a: number[], b: number[]) => a[0] - b[0])
+        ).toEqual(s.split)
+        expect(sum(got.map((l: any) => Number(l.gross_minor)))).toBe(
+          s.orderRefund
+        )
+        // One rate per order here: the lines add up to the credit note.
+        expect(sum(got.map((l: any) => Number(l.excl_vat_minor)))).toBe(
+          netOf(s.orderRefund as number, VAT_BP[s.market])
+        )
+      }
+      // A refund above the line totals (shipping is not a line) is refused.
+      const a2 = SCENARIOS.find((x) => x.key === "a2") as Scenario
+      const over = await post("/admin/ac/measurement/order-refunds", {
+        store_id: stores.A,
+        order_id: orderId.a2,
+        gross_refund_minor: String(gross(a2) + 1),
+        idempotency_key: "refund:a2:over",
+        source_note_code: "stripe_dashboard",
+      })
+      expect([over.status, over.data.code]).toEqual([
+        400,
+        "refund_exceeds_lines",
+      ])
+      // Another store's order is not found.
+      const other = await post("/admin/ac/measurement/order-refunds", {
+        store_id: stores.B,
+        order_id: orderId.a2,
+        gross_refund_minor: "1",
+        idempotency_key: "refund:a2:other",
+        source_note_code: "stripe_dashboard",
+      })
+      expect([other.status, other.data.code]).toEqual([404, "order_not_found"])
+    })
+
+    it("an order refund replay writes nothing and a late retry cannot lower the refund", async () => {
+      const a6 = SCENARIOS.find((x) => x.key === "a6") as Scenario
+      const refundRows = async () =>
+        (
+          await pg()("measurement_entry")
+            .where({ kind: "refund_minor", order_id: orderId.a6 })
+            .count("* as n")
+        )[0].n
+      const before = Number(await refundRows())
+      const body = {
+        store_id: stores.A,
+        order_id: orderId.a6,
+        gross_refund_minor: String(a6.orderRefund),
+        expected_previous_gross_minor: "0",
+        idempotency_key: "refund:a6:1",
+        source_note_code: "stripe_dashboard",
+      }
+      // Same key, same request: a replay.
+      const replay = await post("/admin/ac/measurement/order-refunds", body)
+      expect([replay.status, replay.data.replayed]).toEqual([200, true])
+      expect(replay.data.refund.gross_refund_minor).toBe(String(a6.orderRefund))
+      // Same key, another amount: refused.
+      const reused = await post("/admin/ac/measurement/order-refunds", {
+        ...body,
+        gross_refund_minor: "100",
+      })
+      expect([reused.status, reused.data.code]).toEqual([
+        409,
+        "idempotency_key_reused",
+      ])
+      // A late retry of an older request (it saw no refund yet) is refused.
+      const late = await post("/admin/ac/measurement/order-refunds", {
+        ...body,
+        gross_refund_minor: "100",
+        idempotency_key: "refund:a6:late",
+      })
+      expect([late.status, late.data.code]).toEqual([
+        409,
+        "refund_precondition_failed",
+      ])
+      expect(Number(await refundRows())).toBe(before)
+      // With the order's current refund as the precondition it is recorded.
+      const next = await post("/admin/ac/measurement/order-refunds", {
+        ...body,
+        gross_refund_minor: String((a6.orderRefund as number) + 50),
+        expected_previous_gross_minor: String(a6.orderRefund),
+        idempotency_key: "refund:a6:2",
+      })
+      expect([next.status, next.data.replayed]).toEqual([201, false])
+      expect(sum(next.data.lines.map((l: any) => Number(l.gross_minor)))).toBe(
+        (a6.orderRefund as number) + 50
+      )
+      expect(Number(await refundRows())).toBe(before + a6.lines.length)
+    })
+
+    it("splits a refund over a taxed and an untaxed line (0 % bucket, AG-008-08)", async () => {
+      // Own store, so no other expectation in this suite sees the order.
+      const { result } = await createSalesChannelsWorkflow(container).run({
+        input: { salesChannelsData: [{ name: "Money consistency store C" }] },
+      })
+      const storeC = result[0].id
+      const line = (unit: number, rate?: number) => ({
+        title: "Mug",
+        quantity: 1,
+        unit_price: major(unit),
+        is_tax_inclusive: true,
+        product_id,
+        variant_id,
+        tax_lines:
+          rate === undefined
+            ? []
+            : [
+                {
+                  code: "vat",
+                  rate,
+                  description: "VAT",
+                  provider_id: "system",
+                },
+              ],
+      })
+      const order = (await container.resolve(Modules.ORDER).createOrders({
+        currency_code: "eur",
+        sales_channel_id: storeC,
+        region_id: seed.region_ids.nl,
+        items: [line(1210, 21), line(500)],
+      } as any)) as unknown as { id: string }
+      const r = await post("/admin/ac/measurement/order-refunds", {
+        store_id: storeC,
+        order_id: order.id,
+        gross_refund_minor: "1000",
+        expected_previous_gross_minor: "0",
+        idempotency_key: "refund:untaxed:1",
+        source_note_code: "stripe_dashboard",
+      })
+      expect(r.status).toBe(201)
+      const lines = r.data.lines as any[]
+      expect(sum(lines.map((l) => Number(l.gross_minor)))).toBe(1000)
+      const byTotal = (g: number) => netOf(g, 2100)
+      const taxed = lines.find((l) => Number(l.vat_minor) > 0)
+      const untaxed = lines.find((l) => l !== taxed)
+      // 1000 over 1210 and 500: 708 and 292 by largest remainder.
+      expect(lines.map((l) => Number(l.gross_minor)).sort()).toEqual([292, 708])
+      expect(Number(taxed.excl_vat_minor)).toBe(
+        byTotal(Number(taxed.gross_minor))
+      )
+      expect([
+        untaxed.gross_minor,
+        untaxed.excl_vat_minor,
+        untaxed.vat_minor,
+      ]).toEqual(["292", "292", "0"])
+      const rows = await pg()("measurement_entry")
+        .where({ kind: "refund_minor", order_id: order.id })
+        .select("value")
+      expect(
+        rows
+          .map((x: any) => Number(x.value))
+          .sort((a: number, b: number) => a - b)
+      ).toEqual([292, byTotal(708)].sort((a, b) => a - b))
+    })
+
+    it("chargebacks above the captured money are reported by recon-v1 with exact amounts", async () => {
+      // a2: captured 3247, refunded 733 in Medusa; a chargeback of the rest
+      // plus one cent goes one cent over.
+      const a2 = SCENARIOS.find((x) => x.key === "a2") as Scenario
+      const over = captured(a2) - refunded(a2) + 1
+      await record(a2, "chargeback", -over, "9", "stripe", "cb_over")
+      // A reversal without its chargeback on a1.
+      const a1 = SCENARIOS.find((x) => x.key === "a1") as Scenario
+      await record(a1, "chargeback_reversal", 300, "9", "stripe", "cbr_orphan")
+      const r = await post("/admin/ac/finance/reconciliations", {
+        store_id: stores.A,
+        ...period(),
+      })
+      expect(r.status).toBe(201)
+      expect(
+        r.data.discrepancies
+          .map((d: any) => [
+            d.order_id,
+            d.code,
+            d.expected_minor,
+            d.actual_minor,
+          ])
+          .sort()
+      ).toEqual(
+        [
+          [
+            orderId.a2,
+            "chargebacks_exceed_captures",
+            captured(a2),
+            captured(a2) + 1,
+          ],
+          [orderId.a1, "chargeback_reversal_unmatched", 0, 300],
+        ].sort()
+      )
+    })
+
+    it("an order paid through an unknown provider is flagged in the report, never counted", async () => {
+      const b2 = SCENARIOS.find((x) => x.key === "b2") as Scenario
+      const { data } = await query().graph({
+        entity: "order",
+        fields: ["payment_collections.payments.id"],
+        filters: { id: orderId.b2 },
+      })
+      const ids = data[0].payment_collections
+        .flatMap((c: any) => c.payments)
+        .map((p: any) => p.id)
+      await pg()("payment")
+        .whereIn("id", ids)
+        .update({ provider_id: "pp_unknown_test" })
+      const r = await get(
+        `/admin/ac/measurement/products?store_id=${stores.B}&market=nl&from=${today}&to=${today}`
+      )
+      expect(r.status).toBe(200)
+      const m = r.data.measurement
+      expect(m.payment_providers.unknown).toEqual([
+        { provider_id: "pp_unknown_test", uncounted_orders: 1 },
+      ])
+      const list = ofStore("B").filter((s) => s.market === "nl" && s !== b2)
+      expect(m.products[0].paid_orders).toBe(list.length)
+      expect(m.store_totals.revenue).toBe(String(sum(list.map(gross))))
+    })
+
     it("the control-centre reads (entry list, per-order totals, CSV) agree per store and overall", async () => {
       let overall = 0
       let overallCsv = 0
@@ -695,7 +1006,7 @@ medusaIntegrationTestRunner({
           const want =
             captured(s) -
             refunded(s) -
-            (s.chargeback ?? 0) -
+            charged(s) -
             fee(s) -
             (UNIT_COST + UNIT_SHIP) * units(s)
           expect(t.confirmed.net).toBe(want)

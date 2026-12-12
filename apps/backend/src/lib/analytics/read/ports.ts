@@ -1,4 +1,5 @@
 import type { MeasurementEntryRow } from "../../../modules/commerce-analytics"
+import type { LedgerEntry } from "../../finance/types"
 import type { EntryKind, Market } from "../types"
 
 /**
@@ -107,4 +108,12 @@ export type MeasurementSource = {
   ): Promise<MeasurementEntryRow[]>
   refundsCheckedUntil(store_id: string): Promise<string | null>
   refundsForLines(order_line_ids: string[]): Promise<MeasurementEntryRow[]>
+  /**
+   * Finance ledger `chargeback` entries of these orders of the store, with
+   * the corrections of those orders (commerce-operations.md 4.7.1).
+   */
+  chargebackEntries(
+    store_id: string,
+    order_ids: string[]
+  ): Promise<LedgerEntry[]>
 }

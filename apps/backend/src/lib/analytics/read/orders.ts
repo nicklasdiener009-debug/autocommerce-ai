@@ -1,5 +1,4 @@
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../checkout/constants"
-import { isCapturedOrder } from "../../../modules/notifications/container"
 import { MARKETS } from "../../validation/types"
 import type { Market, OrderLineInput } from "../types"
 import { MAX_ORDER_LINES, periodTooLarge } from "./errors"
@@ -7,10 +6,12 @@ import type { MeasurementSource, RawOrder, RawRegion } from "./ports"
 import { periodRange } from "./time"
 
 /**
- * Captured order lines of one store, market and period (contract 8.1).
- * Paid = `isCapturedOrder` (a completed payment collection with a captured
- * payment of our Stripe provider); the order date is the earliest such
- * capture. Records are read when a report runs, so a repeated webhook cannot
+ * Captured order lines of one store, market and period (contract 8.1, as
+ * amended by commerce-operations.md 4.7.1). Paid = a completed payment
+ * collection with a captured payment of a counted provider
+ * (`COUNTED_PAYMENT_PROVIDERS`); the order date is the earliest such
+ * capture. An order with a captured payment of any other provider is never
+ * counted, and never silently skipped: the report lists it per provider. Records are read when a report runs, so a repeated webhook cannot
  * count an order twice. Nothing about the customer is read.
  */
 
@@ -37,7 +38,52 @@ export type OrderRead = {
   orders: Map<string, OrderFacts>
   /** Captured lines without a product or variant; never in any product. */
   skipped_lines: number
+  /** Counted orders per counted provider id. */
+  providers: Map<string, number>
+  /** Captured money of counted orders per counted provider; null when any amount is unreadable. */
+  provider_captured: Map<string, bigint | null>
+  /** Orders of the scope with a captured payment whose capture time cannot be read (not counted). */
+  unreadable_capture_orders: number
+  /** Orders not counted because a captured payment is of an unknown provider, per provider id. */
+  unknown_providers: Map<string, number>
 }
+
+/**
+ * Payment providers whose captured payments the report counts, with the
+ * label the report shows (4.7.1). Our Stripe Checkout provider (TEST mode
+ * only, D-020) and Medusa's built-in system provider, which records payments
+ * an admin marks as paid (manual payments, and the provider the HTTP specs
+ * use). Any other provider is unknown: its orders are flagged, not counted.
+ */
+export const COUNTED_PAYMENT_PROVIDERS: Readonly<Record<string, string>> =
+  Object.freeze({
+    [STRIPE_CHECKOUT_PROVIDER_ID]: "stripe_checkout",
+    pp_system_default: "medusa_system",
+  })
+
+const isCounted = (provider_id: unknown) =>
+  typeof provider_id === "string" &&
+  Object.prototype.hasOwnProperty.call(COUNTED_PAYMENT_PROVIDERS, provider_id)
+
+/** A provider id as the report may show it (bounded, plain characters). */
+function providerKey(provider_id: unknown): string {
+  const s = typeof provider_id === "string" ? provider_id : ""
+  // Never a value a stored report would refuse as an order, cart or customer ID.
+  return /^[A-Za-z0-9_.:-]{1,64}$/.test(s) &&
+    !/(?:^|[^A-Za-z0-9])(?:order|ord|cart|cus|ordli)_?[0-9]/i.test(s)
+    ? s
+    : "unreadable"
+}
+
+const empty = (): OrderRead => ({
+  lines: [],
+  orders: new Map(),
+  skipped_lines: 0,
+  providers: new Map(),
+  provider_captured: new Map(),
+  unreadable_capture_orders: 0,
+  unknown_providers: new Map(),
+})
 
 /** Marker for a value Medusa returned that is not a usable amount. */
 export const INVALID = "invalid"
@@ -118,15 +164,18 @@ export function marketRegionIds(
     .map((r) => r.id)
 }
 
-/** Our captured Stripe payments of an order (the `isCapturedOrder` rule). */
+/** Payments of completed payment collections marked captured, any provider, readable time or not. */
 function captures(order: RawOrder) {
   return (order.payment_collections ?? [])
     .filter((pc) => pc?.status === "completed")
     .flatMap((pc) => pc.payments ?? [])
-    .filter(
-      (p) => p?.provider_id === STRIPE_CHECKOUT_PROVIDER_ID && p?.captured_at
-    )
+    .filter((p) => !!p?.captured_at)
 }
+const timeOf = (p: { captured_at?: string | Date | null }) =>
+  new Date(p.captured_at as string | Date).getTime()
+
+const bump = (m: Map<string, number>, k: string) =>
+  m.set(k, (m.get(k) ?? 0) + 1)
 
 /**
  * Pure: the lines of captured orders of one store and market regions with a
@@ -146,7 +195,7 @@ export function orderLinesFrom(
     end: Date
   }
 ): OrderRead {
-  const out: OrderRead = { lines: [], orders: new Map(), skipped_lines: 0 }
+  const out = empty()
   const seen = new Set<string>()
   for (const order of orders) {
     if (!order || seen.has(order.id)) continue
@@ -154,27 +203,49 @@ export function orderLinesFrom(
     if (
       order.sales_channel_id !== scope.store_id ||
       !scope.region_ids.includes(order.region_id ?? "") ||
-      String(order.currency_code ?? "").toLowerCase() !== "eur" ||
-      !isCapturedOrder(order)
+      String(order.currency_code ?? "").toLowerCase() !== "eur"
     )
       continue
-    const paid = captures(order)
-    const times = paid
-      .map((p) => new Date(p.captured_at as string | Date).getTime())
-      .filter((t) => !Number.isNaN(t))
-    if (times.length === 0) continue
-    const captured_ms = Math.min(...times)
-    if (
-      captured_ms < scope.start.getTime() ||
-      captured_ms >= scope.end.getTime()
-    )
+    const all = captures(order)
+    if (all.length === 0) continue
+    const times = all.map(timeOf).filter((t) => !Number.isNaN(t))
+    const captured_ms = times.length ? Math.min(...times) : null
+    // An order whose capture time is unreadable may belong to this period:
+    // it is flagged, never silently left out.
+    const maybeHere =
+      captured_ms === null ||
+      (captured_ms >= scope.start.getTime() &&
+        captured_ms < scope.end.getTime())
+    if (!maybeHere) continue
+    // Provider first: an unknown provider is flagged whatever its time.
+    const unknown = all.filter((p) => !isCounted(p.provider_id))
+    if (unknown.length > 0) {
+      // Refused, not skipped: a part of the order's money cannot be read.
+      for (const k of new Set(unknown.map((p) => providerKey(p.provider_id))))
+        bump(out.unknown_providers, k)
       continue
+    }
+    if (captured_ms === null || times.length < all.length) {
+      out.unreadable_capture_orders += 1
+      continue
+    }
+    const paid = all
+    for (const k of new Set(paid.map((p) => String(p.provider_id))))
+      bump(out.providers, k)
     const captured_at = new Date(captured_ms).toISOString()
 
     let total: bigint | null = 0n
     for (const p of paid) {
       const m = minorOf(p.amount)
       total = m === null || total === null ? null : total + BigInt(m)
+      const k = String(p.provider_id)
+      const before = out.provider_captured.has(k)
+        ? (out.provider_captured.get(k) as bigint | null)
+        : 0n
+      out.provider_captured.set(
+        k,
+        m === null || before === null ? null : before + BigInt(m)
+      )
     }
     const shipping = minorOf(order.shipping_total)
     out.orders.set(order.id, {
@@ -226,8 +297,7 @@ export async function readOrderLines(
 ): Promise<OrderRead> {
   const { start, end } = periodRange(q.from, q.to)
   const region_ids = marketRegionIds(await source.regions(), q.market)
-  if (region_ids.length === 0)
-    return { lines: [], orders: new Map(), skipped_lines: 0 }
+  if (region_ids.length === 0) return empty()
   const orders = await source.orders({
     store_id: q.store_id,
     region_ids,

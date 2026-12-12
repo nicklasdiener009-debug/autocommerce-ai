@@ -80,6 +80,24 @@ export const entryBody = z.strictObject({
   source_note_code: z.enum(SOURCE_NOTE_CODES),
 })
 
+/**
+ * An order's cumulative refund on its lines, VAT included, split over the
+ * lines by `refund-split-v1` (4.7.1).
+ */
+export const orderRefundBody = z.strictObject({
+  store_id: id,
+  order_id: id,
+  gross_refund_minor: z.string().regex(/^(0|[1-9][0-9]{0,11})$/),
+  /** The order's refund the caller saw before; 409 when it changed since. */
+  expected_previous_gross_minor: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,11})$/)
+    .optional(),
+  /** Unique per store; a replay with the same key writes nothing. */
+  idempotency_key: z.string().regex(/^[A-Za-z0-9_:.-]{8,128}$/),
+  source_note_code: z.enum(SOURCE_NOTE_CODES),
+})
+
 /** 404 unless the store exists (a sales channel until `store_profile`). */
 export async function requireStore(
   req: MedusaRequest,

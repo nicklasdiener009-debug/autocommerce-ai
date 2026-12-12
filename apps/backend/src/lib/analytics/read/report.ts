@@ -14,8 +14,14 @@ import {
   type ProductMeasurement,
 } from "../types"
 import { cartCounts, type CartCountPorts, type CartCountsResult } from "./carts"
+import { chargebackTotals } from "../../finance/chargebacks"
 import { readCosts, type LineCosts } from "./costs"
-import { INVALID, readOrderLines, type OrderFacts } from "./orders"
+import {
+  COUNTED_PAYMENT_PROVIDERS,
+  INVALID,
+  readOrderLines,
+  type OrderFacts,
+} from "./orders"
 import type { MeasurementSource } from "./ports"
 import { readRefunds } from "./refunds"
 import { periodRange } from "./time"
@@ -65,6 +71,71 @@ export type MeasurementResult = {
    * "cart_counts_disabled" }` while the store's switch is off.
    */
   cart_counts?: CartCountsResult | { error: "cart_counts_unavailable" }
+  /**
+   * Which payment providers were counted (4.7.1). `unknown` lists orders of
+   * the period with a captured payment of any other provider: they are in
+   * no product and no total.
+   */
+  payment_providers: {
+    /**
+     * `captured_minor`: captured money of the counted orders through this
+     * provider, VAT and shipping included (null when an amount is
+     * unreadable), so revenue resting on an admin's "marked as paid" shows.
+     */
+    counted: {
+      provider_id: string
+      label: string
+      paid_orders: number
+      captured_minor: string | null
+    }[]
+    unknown: { provider_id: string; uncounted_orders: number }[]
+    /** Orders of the scope with a captured payment whose time is unreadable (not counted). */
+    unreadable_capture_orders: number
+  }
+  /**
+   * Chargebacks and reversals of the counted orders, from the finance
+   * ledger (confirmed entries at their net after corrections), VAT included
+   * like `revenue`. They are a store line: never split over products and
+   * never part of a product's contribution.
+   */
+  chargebacks: {
+    source: "finance_ledger"
+    currency: "eur"
+    orders_with_chargebacks: number
+    /** Money out, zero or negative. */
+    chargebacks_minor: string
+    /** Won disputes, zero or positive. */
+    reversals_minor: string
+    net_minor: string
+    /** Entries not counted: not confirmed yet, or not in EUR. */
+    unconfirmed_entries: number
+    other_currency_entries: number
+  }
+  /**
+   * Store lines, all VAT included. `revenue` is the products' revenue
+   * (lines with a product, no shipping). `orders_gross_minor` is the counted
+   * orders' captured money (shipping and skipped lines included), the same
+   * basis as a chargeback; null when an amount is unreadable. Chargebacks
+   * count in the period the order was captured in (cohort view), not the
+   * dispute date. A negative result is flagged.
+   */
+  store_totals: {
+    revenue: string
+    orders_gross_minor: string | null
+    chargebacks_net_minor: string
+    orders_gross_after_chargebacks_minor: string | null
+    flags: "chargebacks_exceed_orders_gross"[]
+  }
+}
+
+/** A counted provider's captured money as text; "0" without orders, null when unreadable. */
+function capturedOf(
+  m: Map<string, bigint | null>,
+  provider_id: string
+): string | null {
+  if (!m.has(provider_id)) return "0"
+  const v = m.get(provider_id)
+  return v === null || v === undefined ? null : String(v)
 }
 
 /** Turns the cart counts on for one report: store profile ID plus read ports. */
@@ -128,10 +199,26 @@ export async function buildMeasurement(
 ): Promise<MeasurementResult> {
   const { start, end } = periodRange(q.from, q.to)
   const read = await readOrderLines(source, q)
-  const [costs, refunds] = await Promise.all([
+  const order_ids = [...read.orders.keys()].sort()
+  const [costs, refunds, ledger] = await Promise.all([
     readCosts(source, read.lines, now),
     readRefunds(source, q.store_id, read.lines, now),
+    order_ids.length
+      ? source.chargebackEntries(q.store_id, order_ids)
+      : Promise.resolve([]),
   ])
+  // Entries recorded after the report time do not count yet (reads the same later).
+  const counted = new Set(order_ids)
+  const cb = chargebackTotals(
+    ledger.filter(
+      (e) =>
+        e.store_id === q.store_id &&
+        e.order_id !== null &&
+        counted.has(e.order_id) &&
+        new Date(e.recorded_at).getTime() <= now.getTime()
+    ),
+    "eur"
+  )
 
   const by_order = new Map<string, OrderLineInput[]>()
   for (const l of read.lines)
@@ -187,6 +274,15 @@ export async function buildMeasurement(
     }
   }
 
+  const revenue = products.reduce((a, p) => a + BigInt(p.revenue), 0n)
+  // Counted orders' captured money: the basis a chargeback is on.
+  let gross: bigint | null = 0n
+  for (const o of read.orders.values())
+    gross =
+      gross === null || o.order_total === null || !/^\d+$/.test(o.order_total)
+        ? null
+        : gross + BigInt(o.order_total)
+
   return {
     store_id: q.store_id,
     market: q.market,
@@ -202,5 +298,41 @@ export async function buildMeasurement(
     skipped_lines: read.skipped_lines,
     products,
     ...(cart_counts ? { cart_counts } : {}),
+    payment_providers: {
+      counted: Object.keys(COUNTED_PAYMENT_PROVIDERS)
+        .sort()
+        .map((provider_id) => ({
+          provider_id,
+          label: COUNTED_PAYMENT_PROVIDERS[provider_id],
+          paid_orders: read.providers.get(provider_id) ?? 0,
+          captured_minor: capturedOf(read.provider_captured, provider_id),
+        })),
+      unknown: [...read.unknown_providers.keys()].sort().map((provider_id) => ({
+        provider_id,
+        uncounted_orders: read.unknown_providers.get(provider_id) as number,
+      })),
+      unreadable_capture_orders: read.unreadable_capture_orders,
+    },
+    chargebacks: {
+      source: "finance_ledger",
+      currency: "eur",
+      orders_with_chargebacks: cb.orders,
+      chargebacks_minor: String(cb.chargebacks_minor),
+      reversals_minor: String(cb.reversals_minor),
+      net_minor: String(cb.net_minor),
+      unconfirmed_entries: cb.unconfirmed_entries,
+      other_currency_entries: cb.other_currency_entries,
+    },
+    store_totals: {
+      revenue: String(revenue),
+      orders_gross_minor: gross === null ? null : String(gross),
+      chargebacks_net_minor: String(cb.net_minor),
+      orders_gross_after_chargebacks_minor:
+        gross === null ? null : String(gross + cb.net_minor),
+      flags:
+        gross !== null && gross + cb.net_minor < 0n
+          ? ["chargebacks_exceed_orders_gross"]
+          : [],
+    },
   }
 }

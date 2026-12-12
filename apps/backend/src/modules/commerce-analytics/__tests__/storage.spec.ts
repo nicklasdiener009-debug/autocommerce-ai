@@ -3,6 +3,7 @@ import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { Migration20261211155329 } from "../migrations/Migration20261211155329"
 import MeasurementEntry from "../models/measurement-entry"
 import MeasurementReport from "../models/measurement-report"
+import MeasurementOrderRefund from "../models/measurement-order-refund"
 import type CommerceAnalyticsModuleService from "../service"
 
 jest.setTimeout(120000)
@@ -27,12 +28,17 @@ const WRITERS = [
   "deleteMeasurementReports",
   "softDeleteMeasurementReports",
   "restoreMeasurementReports",
+  "createMeasurementOrderRefunds",
+  "updateMeasurementOrderRefunds",
+  "deleteMeasurementOrderRefunds",
+  "softDeleteMeasurementOrderRefunds",
+  "restoreMeasurementOrderRefunds",
 ]
 
 moduleIntegrationTestRunner<CommerceAnalyticsModuleService>({
   moduleName: "commerce_analytics",
   resolve: "./src/modules/commerce-analytics",
-  moduleModels: [MeasurementEntry, MeasurementReport],
+  moduleModels: [MeasurementEntry, MeasurementReport, MeasurementOrderRefund],
   testSuite: ({ service, MikroOrmWrapper }) => {
     const sql = (q: string, params: unknown[] = []) =>
       MikroOrmWrapper.forkManager().execute(q, params)
@@ -71,7 +77,11 @@ moduleIntegrationTestRunner<CommerceAnalyticsModuleService>({
       describe("disabled writers", () => {
         it.each(WRITERS)("%s throws write_forbidden", async (name) => {
           // The name must be a writer MedusaService really generates.
-          const base = MedusaService({ MeasurementEntry, MeasurementReport })
+          const base = MedusaService({
+            MeasurementEntry,
+            MeasurementReport,
+            MeasurementOrderRefund,
+          })
           expect(typeof (base.prototype as any)[name]).toBe("function")
           const e = await failure((service as any)[name]({}))
           expect(e).toMatchObject({ code: "write_forbidden", status: 403 })
@@ -88,6 +98,160 @@ moduleIntegrationTestRunner<CommerceAnalyticsModuleService>({
       })
 
       describe("entries", () => {
+        it("addOrderRefund is idempotent and refuses a stale precondition (AG-008-06)", async () => {
+          const line = (id: string, value: string) => ({
+            kind: "refund_minor",
+            store_id: "store_1",
+            order_id: "order_1",
+            order_line_id: id,
+            value,
+            source_note_code: "stripe_dashboard",
+            entered_by: "user_1",
+          })
+          const req = (over: Record<string, unknown> = {}) =>
+            ({
+              store_id: "store_1",
+              order_id: "order_1",
+              gross_refund_minor: "250",
+              expected_previous_gross_minor: "0",
+              idempotency_key: "refund:order_1:a",
+              source_note_code: "stripe_dashboard",
+              entered_by: "user_1",
+              entries: [line("line_a", "51"), line("line_b", "156")],
+              ...over,
+            }) as never
+          const first = await service.addOrderRefund(req())
+          expect(first.replayed).toBe(false)
+          expect(first.entries).toHaveLength(2)
+          // Replaying the same request writes nothing.
+          const again = await service.addOrderRefund(req())
+          expect(again).toMatchObject({ replayed: true, entries: [] })
+          expect(again.refund.id).toBe(first.refund.id)
+          const count = async () =>
+            Number(
+              (
+                await sql(
+                  `select count(*)::int as n from measurement_entry where order_id = 'order_1'`
+                )
+              )[0].n
+            )
+          expect(await count()).toBe(2)
+          // The same key with another request is refused.
+          expect(
+            await failure(
+              service.addOrderRefund(req({ gross_refund_minor: "100" }))
+            )
+          ).toMatchObject({ code: "idempotency_key_reused", status: 409 })
+          // A late retry of an older request (it saw 0) cannot lower 2.50.
+          expect(
+            await failure(
+              service.addOrderRefund(
+                req({
+                  gross_refund_minor: "100",
+                  idempotency_key: "refund:order_1:old",
+                  entries: [line("line_a", "20"), line("line_b", "63")],
+                })
+              )
+            )
+          ).toMatchObject({ code: "refund_precondition_failed", status: 409 })
+          expect(await count()).toBe(2)
+          // With the right previous total it is recorded.
+          const next = await service.addOrderRefund(
+            req({
+              gross_refund_minor: "300",
+              expected_previous_gross_minor: "250",
+              idempotency_key: "refund:order_1:b",
+              entries: [line("line_a", "62"), line("line_b", "186")],
+            })
+          )
+          expect(next.refund.gross_refund_minor).toBe("300")
+          expect(await count()).toBe(4)
+          // Inputs are checked before anything is written.
+          expect(
+            await failure(
+              service.addOrderRefund(
+                req({
+                  idempotency_key: "refund:order_1:c",
+                  expected_previous_gross_minor: null,
+                  entries: [line("line_a", "-1")],
+                })
+              )
+            )
+          ).toMatchObject({ code: "invalid_data" })
+          expect(
+            await failure(
+              service.addOrderRefund(
+                req({
+                  idempotency_key: "refund:order_1:d",
+                  expected_previous_gross_minor: null,
+                  entries: [{ ...line("line_a", "1"), order_id: "order_2" }],
+                })
+              )
+            )
+          ).toMatchObject({ code: "invalid_data" })
+          expect(
+            await failure(service.addOrderRefund(req({ idempotency_key: "x" })))
+          ).toMatchObject({ code: "invalid_data" })
+          expect(await count()).toBe(4)
+        })
+
+        it("addEntries stores all entries in one transaction, or none", async () => {
+          const rows = await service.addEntries([
+            {
+              kind: "refund_minor",
+              store_id: "store_1",
+              order_id: "order_1",
+              order_line_id: "line_a",
+              value: "51",
+              source_note_code: "stripe_dashboard",
+              entered_by: "user_1",
+            },
+            {
+              kind: "refund_minor",
+              store_id: "store_1",
+              order_id: "order_1",
+              order_line_id: "line_b",
+              value: "156",
+              source_note_code: "stripe_dashboard",
+              entered_by: "user_1",
+            },
+          ] as never)
+          expect(rows.map((r) => [r.order_line_id, r.value])).toEqual([
+            ["line_a", "51"],
+            ["line_b", "156"],
+          ])
+          expect(
+            (
+              await failure(
+                service.addEntries([
+                  {
+                    kind: "refund_minor",
+                    store_id: "store_1",
+                    order_id: "order_1",
+                    order_line_id: "line_c",
+                    value: "1",
+                    source_note_code: "stripe_dashboard",
+                    entered_by: "user_1",
+                  },
+                  {
+                    kind: "refund_minor",
+                    store_id: "store_1",
+                    order_id: "order_1",
+                    order_line_id: "line_d",
+                    value: "-1",
+                    source_note_code: "stripe_dashboard",
+                    entered_by: "user_1",
+                  },
+                ] as never)
+              )
+            ).code
+          ).toBe("invalid_data")
+          const [{ n }] = await sql(
+            `select count(*)::int as n from measurement_entry where order_line_id in ('line_c', 'line_d')`
+          )
+          expect(n).toBe(0)
+        })
+
         it("stores an entry", async () => {
           const e = await cost()
           expect(e).toMatchObject({

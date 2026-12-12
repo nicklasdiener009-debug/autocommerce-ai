@@ -107,6 +107,7 @@
             "supplier_shipping",
             "supplier_refund",
             "chargeback",
+            "chargeback_reversal",
             "adjustment",
             "correction"
           ],
@@ -508,7 +509,9 @@
             "refund_ref_mismatch",
             "refund_ref_unmatched",
             "supplier_cost_missing",
-            "supplier_cost_currency_mismatch"
+            "supplier_cost_currency_mismatch",
+            "chargebacks_exceed_captures",
+            "chargeback_reversal_unmatched"
           ],
           "mappedType": "enum"
         },

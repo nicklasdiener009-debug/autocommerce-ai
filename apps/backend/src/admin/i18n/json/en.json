@@ -18,7 +18,8 @@
       "pricing": "Pricing",
       "marketing": "Marketing",
       "stores": "Stores",
-      "commerceCeo": "Commerce CEO"
+      "commerceCeo": "Commerce CEO",
+      "chargebacks": "Chargebacks and refunds"
     },
     "intro": {
       "overview": "Business state, freshness and labels at a glance.",
@@ -34,7 +35,8 @@
       "pricing": "Price proposals, history and alerts.",
       "marketing": "Marketing plans and campaigns.",
       "stores": "Store registry and provisioning.",
-      "commerceCeo": "Business state, decisions and operating cycles."
+      "commerceCeo": "Business state, decisions and operating cycles.",
+      "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split."
     },
     "store": {
       "label": "Store",
@@ -281,6 +283,66 @@
       "revision_requested": "Revision requested",
       "cancelled": "Cancelled",
       "expired": "Expired"
+    },
+    "chargebacks": {
+      "report": "Report: chargebacks per store",
+      "market": "Market",
+      "from": "From (day)",
+      "to": "To (day, included)",
+      "generate": "Generate report",
+      "periodNeeded": "Choose a market and a period first.",
+      "note": "The report is computed and stored by the backend (rule recon and measurement v1, contract 4.7.1). Chargebacks come from the finance ledger, confirmed EUR entries only, VAT included. They are never split over products.",
+      "reportId": "Report {{id}} ({{rule}})",
+      "line": "Chargebacks line",
+      "item": "Item",
+      "value": "Value",
+      "orders": "Orders with chargebacks",
+      "chargebacks": "Chargebacks (money out)",
+      "reversals": "Reversals (won disputes, chargeback_reversal entries)",
+      "net": "Net chargebacks",
+      "revenue": "Revenue",
+      "afterChargebacks": "Orders gross after chargebacks",
+      "unconfirmed": "Entries not counted: not confirmed yet",
+      "otherCurrency": "Entries not counted: not in EUR",
+      "unreadable": "The report has no readable chargebacks line.",
+      "providers": "Payment providers",
+      "providersNote": "Orders with a captured payment of a provider that is not counted are in no product and no total. They are listed here, never skipped silently.",
+      "noReport": "Generate a report first.",
+      "uncounted": "Uncounted providers: {{count}}",
+      "counted": "Counted providers",
+      "provider": "Provider",
+      "uncountedOrders": "Uncounted orders",
+      "paidOrders": "Paid orders",
+      "flags": "Reconciliation flags",
+      "flagsNote": "Runs a reconciliation (recon-v1) for the period above and shows only the codes that concern chargebacks and refunds.",
+      "flagCount": "Flags: {{count}}",
+      "refund": "Refund VAT split",
+      "refundNote": "Enter the order's cumulative refund, VAT included, in euro. The server splits it over the order lines by refund-split-v1 and stores one entry per line.",
+      "orderId": "Order id",
+      "gross": "Gross refund (EUR)",
+      "sourceNote": "Source",
+      "record": "Record refund",
+      "refundNeeded": "Enter an order id and an amount above zero with at most two decimals.",
+      "splitResult": "Split by {{rule}}",
+      "grossShare": "Gross share",
+      "exclVat": "Without VAT",
+      "vat": "VAT",
+      "ordersGross": "Orders gross (captured money, shipping included)",
+      "notReadable": "not readable",
+      "exceedsGross": "Chargebacks exceed the orders' captured money in this period. Check the ledger and the reconciliation flags.",
+      "cohortNote": "Chargebacks count in the period the order was captured in, not the dispute date.",
+      "unreadableCaptures": "Orders not counted because the capture time cannot be read: {{count}}",
+      "captured": "Captured money",
+      "previous": "Refund recorded so far (EUR, optional)",
+      "previousNote": "Enter the order's refund as you last saw it (0 if none). If it changed in the meantime, the server refuses the new amount instead of overwriting it. After a success this field shows the new total.",
+      "replayed": "This submit was already recorded; nothing was written again.",
+      "errors": {
+        "idempotency_key_reused": "This submit was already used for a different amount. Change a field and send again.",
+        "refund_precondition_failed": "The order's recorded refund is not the amount you entered as recorded so far. Someone changed it in the meantime; check it and try again.",
+        "order_not_found": "This order was not found in the selected store.",
+        "order_not_measurable": "This order cannot be split: it is not in EUR, or a line has no readable total or VAT rate.",
+        "refund_exceeds_lines": "The refund is larger than the order's line totals (shipping is not a line)."
+      }
     }
   }
 }
