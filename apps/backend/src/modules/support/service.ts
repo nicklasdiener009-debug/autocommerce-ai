@@ -869,7 +869,8 @@ class SupportModuleService extends MedusaService({
     const c = await this.lockCase(sql, store_id, case_id)
     if (TERMINAL.includes(c.status))
       throw new SupportError("case_closed", 409, "support case is closed")
-    if (c.escalation_reasons.includes("identity_uncertain"))
+    // Locked only after repeated failures (IR-W2-27 M3).
+    if (c.identity_failures >= MAX_IDENTITY_FAILURES)
       throw new SupportError(
         "identity_locked",
         409,
@@ -900,8 +901,9 @@ class SupportModuleService extends MedusaService({
         })
       else await this.event(sql, c, "identity_verified", a, { order_id })
       const verified = toCase(rows[0])
-      // A sender who is not the order's customer goes to a person, and the
-      // case locks like after repeated failures (no order facts).
+      // A sender who is not the order's customer goes to a person; order
+      // facts stay withheld (identity_uncertain), but the case is not locked
+      // (IR-W2-27 M3): a person decides.
       return verified.sender_matches_order === false
         ? this.escalateLocked(sql, verified, ["identity_uncertain"], a)
         : verified

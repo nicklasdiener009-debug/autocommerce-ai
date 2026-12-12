@@ -357,6 +357,13 @@ medusaIntegrationTestRunner({
         "identity_uncertain",
       ])
       expect(JSON.stringify(mismatch.data)).not.toContain("sender_email_hash")
+      // IR-W2-27 M3: a mismatch escalates but does not lock identity checks.
+      const retry = await post(`/cases/${other}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(retry.status).toBe(200)
+      expect(retry.data.case.sender_matches_order).toBe(false)
 
       const same = await open("  Guest@Example.test ")
       const match = await post(`/cases/${same}/identity`, {

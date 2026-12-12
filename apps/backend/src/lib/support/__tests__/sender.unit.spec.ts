@@ -1,5 +1,12 @@
 import { verifyOrderAccess } from "../identity"
-import { emailHash, senderMatchesOrder } from "../sender"
+import {
+  assertPiiHashSecret,
+  emailHash,
+  PII_HASH_PLACEHOLDER,
+  PiiHashSecretError,
+  piiHashSecret,
+  senderMatchesOrder,
+} from "../sender"
 
 describe("sender e-mail hash (5.4 amendment)", () => {
   it("hashes trimmed, lower-cased addresses and never returns the address", () => {
@@ -44,5 +51,34 @@ describe("sender e-mail hash (5.4 amendment)", () => {
     expect(
       await verifyOrderAccess(deps(), { order_ref: "r", token: "t" }, "sc_1")
     ).toMatchObject({ verified: true, order_email_hash: null })
+  })
+})
+
+describe("PII hash key (IR-W2-27 M1)", () => {
+  it("is keyed: another secret gives another hash", () => {
+    expect(emailHash("a@x.nl", "k".repeat(16))).not.toBe(
+      emailHash("a@x.nl", "j".repeat(16))
+    )
+  })
+
+  it("production refuses a missing, short or placeholder secret", () => {
+    for (const v of [undefined, "", "short", PII_HASH_PLACEHOLDER])
+      expect(() =>
+        assertPiiHashSecret({ NODE_ENV: "production", PII_HASH_SECRET: v })
+      ).toThrow(PiiHashSecretError)
+    expect(() => assertPiiHashSecret({ AC_ENVIRONMENT: "production" })).toThrow(
+      PiiHashSecretError
+    )
+    expect(() =>
+      assertPiiHashSecret({
+        NODE_ENV: "production",
+        PII_HASH_SECRET: "a-private-value-of-32-characters",
+      })
+    ).not.toThrow()
+  })
+
+  it("outside production a missing secret falls back to a development key", () => {
+    expect(piiHashSecret({ NODE_ENV: "test" })).toBeTruthy()
+    expect(() => assertPiiHashSecret({ NODE_ENV: "development" })).not.toThrow()
   })
 })

@@ -9,7 +9,9 @@ import type { EscalationReason, SupportLanguage } from "../types"
  * `reason` must be among the escalation reasons; `null` means no escalation.
  * Since the low-confidence fallback (round 2), an unclear message that
  * merely mentions an email, account, card or money escalates by design, so
- * the `null` cases are clear messages only.
+ * the `null` cases are clear messages only. Since the inverted default
+ * (round 5), a message outside the informational categories (a code that
+ * does not work, a thank-you) goes to a person as `outside_auto_scope`.
  */
 export type GeneraliseCase = {
   language: SupportLanguage
@@ -308,12 +310,12 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   c("de", "fraud", "Das ist B.e.t.r.u.g!"),
   c("nl", "privacy_request", "Verwijder mijn gege​vens 🙏"),
   // must not escalate
-  c("en", null, "The discount code doesn't work at checkout."),
+  c("en", "outside_auto_scope", "The discount code doesn't work at checkout."),
   c("en", null, "I recall seeing this in blue, do you have it?"),
-  c("en", null, "It arrived in brand new condition, thanks!"),
+  c("en", "outside_auto_scope", "It arrived in brand new condition, thanks!"),
   c("en", null, "Is this jacket waterproof?"),
   c("nl", null, "Ik heb een cadeau voor mijn vrouw besteld, wanneer komt het?"),
-  c("nl", null, "De kortingscode werkt niet."),
+  c("nl", "outside_auto_scope", "De kortingscode werkt niet."),
   c("nl", null, "Ik heb dit besteld, wanneer wordt het verzonden?"),
   c("de", null, "Ich habe das bestellt, wann kommt es an?"),
   c(
@@ -321,6 +323,6 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
     null,
     "Ich habe für meine Frau ein Geschenk bestellt, wo ist das Paket?"
   ),
-  c("de", null, "Der Gutscheincode funktioniert nicht."),
+  c("de", "outside_auto_scope", "Der Gutscheincode funktioniert nicht."),
   c("de", null, "Welche Größen gibt es in Blau?"),
 ]
