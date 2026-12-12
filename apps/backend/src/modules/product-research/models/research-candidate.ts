@@ -16,6 +16,9 @@ const ResearchCandidate = model
       .default("candidate"),
     duplicate_of: model.text().nullable(),
     created_from_run_id: model.text().nullable(),
+    // Who created or last changed the candidate (RS-L3).
+    actor_type: model.text().nullable(),
+    actor_id: model.text().nullable(),
   })
   .indexes([
     { on: ["link_id"], unique: true },

@@ -32,7 +32,9 @@ export function parseReportArgs(args: string[] = []): { out?: string } {
 export default async function researchReport({ container, args }: ExecArgs) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const opts = parseReportArgs(args)
-  const report = await createReport(containerResearchDeps(container))
+  const report = await createReport(containerResearchDeps(container), {
+    actor: { actor_type: "system", actor_id: "research_report_cli" },
+  })
   const text = renderReportText(report.body_json as unknown as ReportBody)
   if (opts.out) {
     writeFileSync(opts.out, text + "\n", "utf8")

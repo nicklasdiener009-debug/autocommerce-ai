@@ -47,6 +47,8 @@ const candidateOf = (r: any): CandidateRow => ({
   status: r.status,
   duplicate_of: r.duplicate_of ?? null,
   created_from_run_id: r.created_from_run_id ?? null,
+  actor_type: r.actor_type ?? null,
+  actor_id: r.actor_id ?? null,
   created_at: iso(r.created_at),
 })
 
@@ -63,6 +65,8 @@ const scoreOf = (r: any): ScoreRow => ({
   disqualifiers: r.disqualifiers,
   reasons: r.reasons,
   computed_at: iso(r.computed_at),
+  actor_type: r.actor_type ?? null,
+  actor_id: r.actor_id ?? null,
 })
 
 const assumptionOf = (r: any): AssumptionRow => ({
@@ -82,7 +86,18 @@ const reportOf = (r: any): ReportRowStored => ({
   generated_at: iso(r.generated_at),
   candidate_ids: r.candidate_ids,
   body_json: r.body_json,
+  actor_type: r.actor_type ?? null,
+  actor_id: r.actor_id ?? null,
 })
+
+function isUniqueViolation(e: unknown): boolean {
+  const x = e as { code?: unknown; type?: string; message?: string }
+  return (
+    x?.code === "23505" ||
+    x?.type === "duplicate_error" ||
+    /already exists|duplicate key|unique/i.test(String(x?.message ?? ""))
+  )
+}
 
 export function moduleStore(svc: any): ResearchStore {
   return {
@@ -110,6 +125,8 @@ export function moduleStore(svc: any): ResearchStore {
     async addScore(row) {
       return scoreOf(
         await svc.createResearchScores({
+          actor_type: null,
+          actor_id: null,
           ...row,
           computed_at: new Date(row.computed_at),
         })
@@ -175,6 +192,33 @@ export function moduleStore(svc: any): ResearchStore {
         ...reportOf(r),
         body_json: undefined as any,
       }))
+    },
+    async acquireRunLock(key, ttlMs) {
+      const holder = `run_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const row = await svc.createResearchRunLocks({
+            lock_key: key,
+            holder,
+            expires_at: new Date(Date.now() + ttlMs),
+          })
+          return row.id as string
+        } catch (e) {
+          if (!isUniqueViolation(e)) throw e
+          // Free a lock whose run died (past its expiry), then try once more.
+          const [cur] = await svc.listResearchRunLocks(
+            { lock_key: key },
+            { take: 1 }
+          )
+          if (!cur || new Date(cur.expires_at).getTime() > Date.now())
+            return null
+          await svc.deleteResearchRunLocks(cur.id)
+        }
+      }
+      return null
+    },
+    async releaseRunLock(token) {
+      await svc.deleteResearchRunLocks(token)
     },
   }
 }
