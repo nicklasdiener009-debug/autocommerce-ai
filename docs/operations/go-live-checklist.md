@@ -42,6 +42,7 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 | `ORDER_LINK_SECRET` (AG-016-05) | signs order-status links in mails | 32+ chars; also needed in `staging.env` |
 | `MAIL_TRANSPORT`, `MAIL_FROM`, `MAIL_SUPPORT_CONTACT` | mail | `noop` sends nothing; real mail needs `smtp` plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and TLS (`SMTP_SECURE` or `SMTP_REQUIRE_TLS`) |
 | `NOTIFY_OPERATOR_EMAIL` | operator alerts | |
+| `AC_E2E_FIXTURES`, `MARKETING_MAIL_CATCHER_FILE` | E2E/CI only (test fixtures, mail catcher) | must be unset in staging and production; the preflight ignores them, so check by hand |
 
 ### Backend: schedule switches (all off unless exactly `on`)
 Order and evidence: [activation-checklist step 4](activation-checklist.md#4-scheduled-job-switches). `FINANCE_LEDGER_BACKFILL`, `ORDER_OPS_SCHEDULE`, `POST_PURCHASE_SCHEDULE`, `COMMERCE_CEO_SCHEDULE`, `DATA_RETENTION` (`off`, `dry` or `on`; use `dry` first), `OWNER_DIGEST_SCHEDULE`, `SUPPORT_INTAKE_SWEEP` (**stays off**, section F). Alerting: `OWNER_ALERT_EMAIL`, optional `OWNER_DIGEST_EMAIL`, optional `ALERT_WEBHOOK_ENABLED` plus https `ALERT_WEBHOOK_URL`.
