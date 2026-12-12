@@ -91,12 +91,14 @@ cp "$REPO/docker-compose.staging.yml" "$REPO/Caddyfile.staging" "$SMOKE_DIR/"
   sed -e "s/REPLACE_POSTGRES_PASSWORD/$(cat secrets/postgres_password)/" \
       -e "s/REPLACE_REDIS_PASSWORD/$(cat secrets/redis_password)/" \
       "$REPO/docs/operations/staging/staging.env.example" > staging.env
-  for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY PII_HASH_SECRET ORDER_LINK_SECRET; do
+  # Every random-value placeholder gets its own throwaway value.
+  for v in $(sed -n 's/^\([A-Z0-9_]*\)=REPLACE_RANDOM_64_HEX$/\1/p' staging.env | sort -u); do
     sed -i "s/^$v=.*/$v=$(openssl rand -hex 32)/" staging.env
   done
   # No Stripe at all in the smoke run (checkout is out of scope here).
   sed -i '/^STRIPE_TEST_SECRET_KEY=/d; /^STRIPE_WEBHOOK_SECRET=/d' staging.env
   cp "$REPO/docs/operations/staging/storefront.env.example" storefront.env
+  cp storefront.env storefront-de.env   # key set after the seed (step 3/4)
   printf 'STRIPE_API_KEY=sk_test_smoke_placeholder\n' > stripe-cli.env
 )
 check "compose file parses (default and all profiles)" dc --profile mail --profile stripe config -q
@@ -122,7 +124,7 @@ grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q "$PK2" "$SMOKE_DIR/seed2.log" &&
 step "4. Storefront image (Next.js inlines the key at build time)"
 sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK/" "$SMOKE_DIR/storefront.env"
 # Second store's shop: same image, its own key (read at run time, F-03).
-sed "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK2/" "$SMOKE_DIR/storefront.env" > "$SMOKE_DIR/storefront-de.env"
+sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK2/" "$SMOKE_DIR/storefront-de.env"
 chmod 600 "$SMOKE_DIR/storefront-de.env"
 docker build ${SECRET_ARGS[@]+"${SECRET_ARGS[@]}"} -f "$REPO/apps/storefront/Dockerfile" \
   --build-arg NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://backend:9000 \
