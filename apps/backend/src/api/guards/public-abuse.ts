@@ -4,7 +4,16 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { clientIpKey, envInt, rateLimit } from "../../lib/rate-limit"
+import {
+  checkLimit,
+  clientIpKey,
+  createLimiter,
+  envInt,
+  peekLimit,
+  rateLimit,
+  sendRateLimited,
+  windowSeconds,
+} from "../../lib/rate-limit"
 import { MAX_LINE_QUANTITY } from "../store/ac/validation"
 
 /**
@@ -176,20 +185,71 @@ export const authIpRateLimit = rateLimit({
   key: (req) => (req.params?.actor_type === "token" ? null : clientIpKey(req)),
 })
 
-/**
- * The same per account identifier (`email` for emailpass, `identifier` for a
- * reset), so a password guess spread over many IPs is still counted. The
- * limiter hashes the identifier; it is never stored or logged.
- */
-export const authIdentifierRateLimit = rateLimit({
-  name: "auth_identifier",
-  limit: () => envInt("AUTH_IDENTIFIER_RATE_LIMIT", 10),
+function authIdentifier(req: MedusaRequest): string | null {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const raw = body.email ?? body.identifier
+  if (typeof raw !== "string" || !raw.trim()) return null
+  const actor = String(req.params?.actor_type ?? "")
+  return `${actor}:${raw.trim().toLowerCase()}`
+}
+
+/** Failed attempts per account identifier from one client IP. */
+export const authFailIdentifierIpLimiter = createLimiter(() => ({
+  name: "auth_fail_identifier_ip",
+  limit: envInt("AUTH_IDENTIFIER_IP_RATE_LIMIT", 10),
+  windowSeconds: windowSeconds(),
   failMode: "closed",
-  key: (req) => {
-    const body = (req.body ?? {}) as Record<string, unknown>
-    const raw = body.email ?? body.identifier
-    if (typeof raw !== "string" || !raw.trim()) return null
-    const actor = String(req.params?.actor_type ?? "")
-    return `${actor}:${raw.trim().toLowerCase()}`
-  },
-})
+}))
+
+/** Failed attempts per account identifier from all IPs together. */
+export const authFailIdentifierLimiter = createLimiter(() => ({
+  name: "auth_fail_identifier",
+  limit: envInt("AUTH_IDENTIFIER_RATE_LIMIT", 50),
+  windowSeconds: windowSeconds(),
+  failMode: "closed",
+}))
+
+/**
+ * Password guessing per account (IR-W2-72): only failed attempts count
+ * (any 4xx answer but our own 429), so a correct login never uses up the
+ * limit. A client already over a limit gets 429 before the password is
+ * checked. Two counters: per identifier and IP (tight), so one attacker
+ * cannot lock the owner out from the owner's own address; and per
+ * identifier alone (loose), against guessing spread over many IPs. The
+ * identifier is hashed by the limiter, never stored or logged.
+ */
+export async function authFailureLimit(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const id = authIdentifier(req)
+  if (!id) {
+    next()
+    return
+  }
+  let logger: { warn(m: string): void } | undefined
+  try {
+    logger = req.scope?.resolve(ContainerRegistrationKeys.LOGGER) as never
+  } catch {
+    logger = undefined
+  }
+  const pairs = [
+    [authFailIdentifierIpLimiter, `${id}|${clientIpKey(req)}`],
+    [authFailIdentifierLimiter, id],
+  ] as const
+  for (const [limiter, key] of pairs) {
+    const d = await peekLimit(limiter, key, logger)
+    if (!d.allowed) {
+      sendRateLimited(res, d.retryAfterSeconds)
+      return
+    }
+  }
+  res.on("finish", () => {
+    if (res.statusCode < 400 || res.statusCode >= 500 || res.statusCode === 429)
+      return
+    for (const [limiter, key] of pairs)
+      void checkLimit(limiter, key, logger).catch(() => undefined)
+  })
+  next()
+}

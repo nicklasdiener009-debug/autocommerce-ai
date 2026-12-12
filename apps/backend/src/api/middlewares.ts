@@ -8,7 +8,7 @@ import {
 } from "./guards/store-hardening"
 import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
-  authIdentifierRateLimit,
+  authFailureLimit,
   authIpRateLimit,
   capCartLines,
   capStorePagination,
@@ -425,7 +425,7 @@ export default defineMiddlewares({
     },
     // Public abuse limits (AG-015-38): bounded store pages, cart and
     // promotion write limits per client IP, a line cap per cart, and login,
-    // register and reset limits per IP and per account identifier. All fail
+    // register and reset limits per IP, and failed attempts per account. All fail
     // closed. Registered before the cart guards, so a refused call costs no
     // database read.
     {
@@ -460,7 +460,7 @@ export default defineMiddlewares({
     ].map((matcher) => ({
       method: ["POST" as const],
       matcher,
-      middlewares: [authIpRateLimit, authIdentifierRateLimit],
+      middlewares: [authIpRateLimit, authFailureLimit],
     })),
     // No metadata in any store cart or line-item body.
     {

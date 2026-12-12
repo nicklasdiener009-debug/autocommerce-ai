@@ -22,6 +22,7 @@ const LIMIT_ENV = [
   "STORE_MAX_CART_LINES",
   "AUTH_IP_RATE_LIMIT",
   "AUTH_IDENTIFIER_RATE_LIMIT",
+  "AUTH_IDENTIFIER_IP_RATE_LIMIT",
   "SUPPORT_CONTACT_STORE_RATE_LIMIT",
   "SUPPORT_CONTACT_IP_RATE_LIMIT",
   "SUPPORT_CONTACT_EMAIL_RATE_LIMIT",
@@ -183,24 +184,31 @@ medusaIntegrationTestRunner({
       expect((await login(`c-${Date.now()}@example.test`, ip)).status).toBe(429)
     })
 
-    it("limits customer registration and password reset requests", async () => {
-      process.env.AUTH_IDENTIFIER_RATE_LIMIT = "1"
+    it("limits password reset requests per IP and failed registrations per account", async () => {
+      process.env.AUTH_IP_RATE_LIMIT = "1"
+      const ip = nextIp()
       const email = `guest-${Date.now()}@example.test`
       const reset = () =>
         api.post(
           "/auth/customer/emailpass/reset-password",
           { identifier: email },
-          { ...ok, headers: { "x-forwarded-for": nextIp() } }
+          { ...ok, headers: { "x-forwarded-for": ip } }
         )
       expect((await reset()).status).not.toBe(429)
       expect((await reset()).status).toBe(429)
+      delete process.env.AUTH_IP_RATE_LIMIT
+
+      process.env.AUTH_IDENTIFIER_RATE_LIMIT = "1"
       const register = () =>
         api.post(
           "/auth/customer/emailpass/register",
           { email: `r-${email}`, password: "pw-" + ipSeq },
           { ...ok, headers: { "x-forwarded-for": nextIp() } }
         )
-      expect((await register()).status).not.toBe(429)
+      // The first creates the identity (not a failure); the second fails
+      // (address taken) and counts; the third is refused.
+      expect((await register()).status).toBe(200)
+      expect((await register()).status).toBe(401)
       expect((await register()).status).toBe(429)
     })
 

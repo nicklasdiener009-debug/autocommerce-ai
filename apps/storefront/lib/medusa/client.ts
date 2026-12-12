@@ -64,8 +64,12 @@ export function forwardedClientIp(
   return isIP(ip) ? ip.toLowerCase() : null
 }
 
-/** Backend routes with per-IP rate limits: they get the customer's IP. */
-const FORWARD_CLIENT_IP = /^\/store\/ac\//
+/**
+ * Backend routes with per-IP rate limits: they get the customer's IP. Carts
+ * too (AG-015-38: cart create, write and promotion limits), else every
+ * shopper would share the storefront's own IP.
+ */
+const FORWARD_CLIENT_IP = /^\/store\/(ac\/|carts(?:[/?]|$))/
 
 async function clientIpForBackend(): Promise<string | null> {
   const hops = trustedProxyHops()

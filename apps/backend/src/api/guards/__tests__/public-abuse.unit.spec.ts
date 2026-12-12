@@ -1,6 +1,6 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
-  authIdentifierRateLimit,
+  authFailureLimit,
   authIpRateLimit,
   capCartLines,
   capStorePagination,
@@ -146,6 +146,22 @@ describe("capCartLines", () => {
   })
 })
 
+/** Runs authFailureLimit; the "route" answers `status` if it gets through. */
+async function runAuth(r: any, status: number): Promise<number> {
+  const out = res()
+  const listeners: (() => void)[] = []
+  out.on = (ev: string, fn: () => void) => ev === "finish" && listeners.push(fn)
+  let passed = false
+  await authFailureLimit(r, out, () => {
+    passed = true
+  })
+  if (!passed) return out.statusCode
+  out.statusCode = status
+  listeners.forEach((fn) => fn())
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  return status
+}
+
 describe("public limiters", () => {
   it("counts IPv6 clients by /64 (rotating inside the /64 does not reset)", async () => {
     process.env.STORE_CART_CREATE_RATE_LIMIT = "2"
@@ -166,34 +182,36 @@ describe("public limiters", () => {
     expect((await run(storePromotionRateLimit, r())).out.statusCode).toBe(429)
   })
 
-  it("counts login attempts per account across IPs, case-insensitively", async () => {
-    process.env.AUTH_IDENTIFIER_RATE_LIMIT = "2"
-    const login = (email: string) =>
-      req({
+  it("counts only failed logins, per account and IP and per account", async () => {
+    process.env.AUTH_IDENTIFIER_IP_RATE_LIMIT = "2"
+    process.env.AUTH_IDENTIFIER_RATE_LIMIT = "3"
+    const login = (email: string, ip: string, status: number) => {
+      const r = req({
         params: { actor_type: "user", auth_provider: "emailpass" },
         body: { email, password: "x" },
+        socket: { remoteAddress: ip },
       })
-    expect((await run(authIdentifierRateLimit, login("a@x.test"))).passed).toBe(
-      true
-    )
-    expect(
-      (await run(authIdentifierRateLimit, login(" A@X.test"))).passed
-    ).toBe(true)
-    expect(
-      (await run(authIdentifierRateLimit, login("a@x.test"))).out.statusCode
-    ).toBe(429)
+      return runAuth(r, status)
+    }
+    // Successes never count.
+    for (let i = 0; i < 5; i++)
+      expect(await login("owner@x.test", "192.0.2.10", 200)).toBe(200)
+    // Two failures from one IP lock that IP for this account only.
+    expect(await login("owner@x.test", "192.0.2.11", 401)).toBe(401)
+    expect(await login(" OWNER@x.test", "192.0.2.11", 401)).toBe(401)
+    expect(await login("owner@x.test", "192.0.2.11", 200)).toBe(429)
+    // The owner's own IP is unaffected...
+    expect(await login("owner@x.test", "192.0.2.10", 200)).toBe(200)
+    // ...until failures from many IPs pass the per-account ceiling.
+    expect(await login("owner@x.test", "192.0.2.12", 401)).toBe(401)
+    expect(await login("owner@x.test", "192.0.2.10", 200)).toBe(429)
     // Another actor type is another account.
     const other = req({
       params: { actor_type: "customer", auth_provider: "emailpass" },
-      body: { email: "a@x.test" },
+      body: { email: "owner@x.test" },
+      socket: { remoteAddress: "192.0.2.11" },
     })
-    expect((await run(authIdentifierRateLimit, other)).passed).toBe(true)
-    // A reset names the account as `identifier`.
-    const reset = req({
-      params: { actor_type: "user", auth_provider: "emailpass" },
-      body: { identifier: "a@x.test" },
-    })
-    expect((await run(authIdentifierRateLimit, reset)).out.statusCode).toBe(429)
+    expect(await runAuth(other, 200)).toBe(200)
   })
 
   it("never counts a token refresh against the auth IP limit", async () => {
@@ -212,6 +230,11 @@ describe("public limiters", () => {
 
   it("fails closed when Redis is down", async () => {
     process.env.REDIS_URL = "redis://127.0.0.1:1"
+    const login = req({
+      params: { actor_type: "user" },
+      body: { email: "owner@x.test" },
+    })
+    expect(await runAuth(login, 200)).toBe(429)
     for (const mw of [storeCartCreateRateLimit, authIpRateLimit]) {
       const { passed, out } = await run(
         mw,
