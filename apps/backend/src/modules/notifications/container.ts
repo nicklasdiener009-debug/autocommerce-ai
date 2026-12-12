@@ -12,6 +12,8 @@ import { AC_NOTIFICATIONS_MODULE } from "."
 import { prepareCustomer } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
+import { enqueueAndAttempt } from "./dispatch"
+import { openUnreconciledException } from "./unreconciled-exception"
 import type AcNotificationsModuleService from "./service"
 import {
   emailLocale,
@@ -381,7 +383,8 @@ export async function sendOrderConfirmation(
 
 /**
  * Entry point for an unreconciled payment (event subscriber and detection
- * job). Deduplicated per Medusa payment session. Never throws.
+ * job): the operator alert and an ops exception (payment_uncertain).
+ * Deduplicated per Medusa payment session. Never throws.
  */
 export async function alertUnreconciled(
   container: MedusaContainer,
@@ -398,6 +401,9 @@ export async function alertUnreconciled(
     OPS_PAYMENT_UNRECONCILED,
     paymentSessionId
   )
+  // AG-015-12b: also an operational exception for the control centre,
+  // deduplicated per payment session like the alert.
+  await openUnreconciledException(container, paymentSessionId, source)
   if (result !== "duplicate") {
     deps.logger.warn(
       formatLog("notifications", "payment.unreconciled", {

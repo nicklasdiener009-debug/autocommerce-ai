@@ -972,7 +972,7 @@ medusaIntegrationTestRunner({
       )
     })
 
-    it("AG-015-12b: a webhook that exhausts its retries on the cart lock raises the unreconciled-payment alert", async () => {
+    it("AG-015-12b: a webhook that exhausts its retries on the cart lock raises the unreconciled-payment alert and one ops exception", async () => {
       // Held past all 3 attempts (5 s + 3 x 30 s): Stripe has the money,
       // Medusa has neither capture nor order. Nothing is lost silently: the
       // detection job finds the paid Checkout Session and alerts once.
@@ -1003,6 +1003,20 @@ medusaIntegrationTestRunner({
       expect(
         logs.some((l) => l.includes("payment.unreconciled") && l.includes(psId))
       ).toBe(true)
+      // And one ops exception for the control centre (idempotent).
+      const stores = container.resolve("store_launch") as any
+      const storeId =
+        (await stores.findStoreByChannel(seed.sales_channel_id))?.id ??
+        seed.sales_channel_id
+      const ops = container.resolve("ops_exception") as any
+      const { exceptions } = await ops.list({ store_id: storeId })
+      const mine = exceptions.filter((e: any) => e.subject_id === psId)
+      expect(mine).toHaveLength(1)
+      expect(mine[0]).toMatchObject({
+        kind: "payment_uncertain",
+        subject_type: "payment_session",
+        reason_code: "payment_unreconciled",
+      })
     })
 
     it("parallel cancels of an unpaid order release its stock exactly once", async () => {
