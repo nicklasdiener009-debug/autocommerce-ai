@@ -227,7 +227,7 @@ medusaIntegrationTestRunner({
       variantId = data[0].id
       for (const store of stores) {
         await linkProductsToSalesChannelWorkflow(container).run({
-          input: { id: store.channel, add: [data[0].product_id] },
+          input: { id: store.channel, add: [data[0].product_id!] },
         })
       }
 
