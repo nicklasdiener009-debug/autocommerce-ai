@@ -400,10 +400,10 @@ moduleIntegrationTestRunner<SupportModuleService>({
         const c = await newCase()
         const note = await service.addInternalNote(A, c.id, "n", admin)
         await expect(
-          service.approveDraft(A, c.id, note.id, "user_1")
+          service.approveDraft(A, c.id, note.id, "user_9")
         ).rejects.toMatchObject({ code: "message_not_found", status: 404 })
         await expect(
-          service.approveDraft(A, c.id, "smsg_missing", "user_1")
+          service.approveDraft(A, c.id, "smsg_missing", "user_9")
         ).rejects.toMatchObject({ status: 404 })
         const other = await newCase()
         const { message } = await service.addDraft(
@@ -414,7 +414,7 @@ moduleIntegrationTestRunner<SupportModuleService>({
           admin
         )
         await expect(
-          service.approveDraft(A, c.id, message.id, "user_1")
+          service.approveDraft(A, c.id, message.id, "user_9")
         ).rejects.toMatchObject({ status: 404 })
       })
 
@@ -432,7 +432,7 @@ moduleIntegrationTestRunner<SupportModuleService>({
         expect(r1.case.status).toBe("new")
         expect(r1.message.reject_reason).toBe("inaccurate")
         await expect(
-          service.approveDraft(A, c.id, d1.id, "user_1")
+          service.approveDraft(A, c.id, d1.id, "user_9")
         ).rejects.toMatchObject({ code: "draft_already_decided" })
         const d2 = (await service.addDraft(A, c.id, draft("t2"), [], admin))
           .message
@@ -481,7 +481,7 @@ moduleIntegrationTestRunner<SupportModuleService>({
         const c = await newCase()
         const { message } = await service.addDraft(A, c.id, draft(), [], admin)
         const results = await Promise.allSettled([
-          service.approveDraft(A, c.id, message.id, "user_1"),
+          service.approveDraft(A, c.id, message.id, "user_9"),
           service.approveDraft(A, c.id, message.id, "user_2"),
           service.rejectDraft(A, c.id, message.id, "other", "user_3"),
         ])
@@ -725,11 +725,11 @@ moduleIntegrationTestRunner<SupportModuleService>({
           )
         ).message
         await expect(
-          service.approveDraft(A, c.id, d2.id, "user_1")
+          service.approveDraft(A, c.id, d2.id, "user_9")
         ).rejects.toMatchObject({ code: "evidence_stale", status: 409 })
         await service.retireKnowledge(A, item.id, "user_1")
         await expect(
-          service.approveDraft(A, c.id, d1.id, "user_1")
+          service.approveDraft(A, c.id, d1.id, "user_9")
         ).rejects.toMatchObject({ code: "evidence_stale" })
         const item2 = await service.createKnowledgeDraft(
           knowledge({ key: "shipping_policy" })
@@ -749,7 +749,7 @@ moduleIntegrationTestRunner<SupportModuleService>({
           [item2.id]
         )
         await expect(
-          service.approveDraft(A, c.id, d3.id, "user_1")
+          service.approveDraft(A, c.id, d3.id, "user_9")
         ).rejects.toMatchObject({ code: "evidence_stale" })
         await sql(
           `update "knowledge_item" set "review_by" = null where "id" = ?`,
@@ -762,10 +762,10 @@ moduleIntegrationTestRunner<SupportModuleService>({
           admin
         )
         expect(
-          (await service.approveDraft(A, c.id, d2.id, "user_1")).direction
+          (await service.approveDraft(A, c.id, d2.id, "user_9")).direction
         ).toBe("outbound_approved")
         await expect(
-          service.approveDraft(A, c.id, d3.id, "user_1")
+          service.approveDraft(A, c.id, d3.id, "user_9")
         ).resolves.toMatchObject({ direction: "outbound_approved" })
         const d4 = (await service.addDraft(A, c.id, draft("t4"), [], admin))
           .message
@@ -774,7 +774,7 @@ moduleIntegrationTestRunner<SupportModuleService>({
           [c.id]
         )
         await expect(
-          service.approveDraft(A, c.id, d4.id, "user_1")
+          service.approveDraft(A, c.id, d4.id, "user_9")
         ).rejects.toMatchObject({ code: "case_closed" })
         // F7: rejecting on a closed case is refused too.
         await expect(
@@ -801,7 +801,7 @@ moduleIntegrationTestRunner<SupportModuleService>({
         ).message
         await service.escalateCase(A, c.id, ["identity_uncertain"], admin)
         await expect(
-          service.approveDraft(A, c.id, d.id, "user_1")
+          service.approveDraft(A, c.id, d.id, "user_9")
         ).rejects.toMatchObject({ code: "evidence_stale", status: 409 })
       })
 
