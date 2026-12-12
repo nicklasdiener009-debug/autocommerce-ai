@@ -2138,8 +2138,10 @@ const REFUND_PRIVACY_RULES: readonly [SupportSignal, RegExp][] = [
  * personal data. General wording per language; these only add reasons to
  * a mail, they never take one away.
  */
-const WHO = "stranger|someone else|somebody else|unknown (person|party)|third party|vreemde|vreemden|onbekende|iemand anders|fremde[rn]?|jemand anderes|dritte[rn]?"
-const MINE = "(my|mijn|meine[rn]?|unsere[rn]?|onze)\\s+(card|credit card|kaart|creditcard|pas|karte|kreditkarte|account|konto|name|naam|namen|identity|identiteit|identitat)"
+const WHO =
+  "stranger|someone else|somebody else|unknown (person|party)|third party|vreemde|vreemden|onbekende|iemand anders|fremde[rn]?|jemand anderes|dritte[rn]?"
+const MINE =
+  "(my|mijn|meine[rn]?|unsere[rn]?|onze)\\s+(card|credit card|kaart|creditcard|pas|karte|kreditkarte|account|konto|name|naam|namen|identity|identiteit|identitat)"
 const LABEL_RULES: readonly [SupportSignal, RegExp][] = [
   [
     "fraud",

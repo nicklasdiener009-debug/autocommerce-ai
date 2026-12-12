@@ -256,7 +256,7 @@ medusaIntegrationTestRunner({
     it("checkout pays through the stripe-checkout provider and records the PaymentIntent", async () => {
       const { payment, pi, amount } = await stripePaidOrder()
       expect(payment.provider_id).toBe("pp_stripe-checkout_stripe-checkout")
-      expect(payment.data.payment_intent_id).toBe(pi)
+      expect(payment.data!.payment_intent_id).toBe(pi)
       expect(Math.round(Number(payment.amount) * 100)).toBe(amount)
       // A wrongly signed event (secret built by concatenation, never a literal).
       const wrong = signedEvent(

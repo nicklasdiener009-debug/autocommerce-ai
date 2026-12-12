@@ -85,11 +85,17 @@ describe("POST /admin/ac/stores", () => {
   })
 
   it("201 when created, 200 when completing an existing store", async () => {
-    setup.createStore.mockResolvedValueOnce({ store: { id: "s" }, created: true })
+    setup.createStore.mockResolvedValueOnce({
+      store: { id: "s" },
+      created: true,
+    })
     let r = res()
     await createStore(req({ body: ok }), r)
     expect(r.statusCode).toBe(201)
-    setup.createStore.mockResolvedValueOnce({ store: { id: "s" }, created: false })
+    setup.createStore.mockResolvedValueOnce({
+      store: { id: "s" },
+      created: false,
+    })
     r = res()
     await createStore(req({ body: ok }), r)
     expect(r.statusCode).toBe(200)
@@ -97,7 +103,9 @@ describe("POST /admin/ac/stores", () => {
   })
 
   it("maps a StoreLaunchError", async () => {
-    setup.createStore.mockRejectedValue(new StoreLaunchError("bad_url", 400, "bad url"))
+    setup.createStore.mockRejectedValue(
+      new StoreLaunchError("bad_url", 400, "bad url")
+    )
     const r = res()
     await createStore(req({ body: ok }), r)
     expect(r.statusCode).toBe(400)
@@ -138,7 +146,11 @@ describe("GET stores", () => {
     setup.inspectStore.mockResolvedValueOnce(["no_key"])
     r = res()
     await setupCheck(req(), r)
-    expect(r.body).toEqual({ store_id: "store_1", ok: false, problems: ["no_key"] })
+    expect(r.body).toEqual({
+      store_id: "store_1",
+      ok: false,
+      problems: ["no_key"],
+    })
   })
 })
 
@@ -178,7 +190,10 @@ describe("POST stores/:id/switch", () => {
     const r = res()
     await switchRoute(
       req({
-        body: { publication_enabled: true, measurement_cart_counts_enabled: true },
+        body: {
+          publication_enabled: true,
+          measurement_cart_counts_enabled: true,
+        },
       }),
       r
     )
@@ -207,8 +222,14 @@ describe("POST stores/:id/prices", () => {
     { variant_id: "var_a", amount: 500, currency: "eur" },
     { variant_id: "var_c", amount: 700, currency: "eur" },
   ]
-  const wire = (productsByVariant: Record<string, string>, channels: string[][]) => {
-    stores.getStore.mockResolvedValue({ id: "store_1", sales_channel_id: "sc_1" })
+  const wire = (
+    productsByVariant: Record<string, string>,
+    channels: string[][]
+  ) => {
+    stores.getStore.mockResolvedValue({
+      id: "store_1",
+      sales_channel_id: "sc_1",
+    })
     query.graph.mockImplementation(async ({ entity, filters }: any) => {
       if (entity === "variant")
         return {
@@ -274,7 +295,9 @@ describe("POST stores/:id/prices", () => {
   })
 
   it("409 price_approval_required when the product is linked to the store's channel", async () => {
-    wire({ var_a: "prod_a", var_b: "prod_a", var_c: "prod_a" }, [["sc_other", "sc_1"]])
+    wire({ var_a: "prod_a", var_b: "prod_a", var_c: "prod_a" }, [
+      ["sc_other", "sc_1"],
+    ])
     const r = res()
     await pricesRoute(req({ body: { prices } }), r)
     expect(r.statusCode).toBe(409)
@@ -314,8 +337,12 @@ describe("POST stores/:id/prices", () => {
 
   it("a held lock answers 423 through the shared error mapping", async () => {
     wire({ var_a: "prod_a", var_b: "prod_a", var_c: "prod_a" }, [[]])
-    const { LaunchError } = jest.requireActual("../../../../../lib/launch/publish/errors")
-    setup.setStorePrices.mockRejectedValue(new LaunchError("publication_busy", 423, "busy"))
+    const { LaunchError } = jest.requireActual(
+      "../../../../../lib/launch/publish/errors"
+    )
+    setup.setStorePrices.mockRejectedValue(
+      new LaunchError("publication_busy", 423, "busy")
+    )
     const r = res()
     await pricesRoute(req({ body: { prices } }), r)
     expect(r.statusCode).toBe(423)

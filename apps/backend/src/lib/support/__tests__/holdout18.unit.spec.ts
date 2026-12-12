@@ -10,7 +10,11 @@ describe("held-out support evaluation set 18 (regression since AG-010-30)", () =
     expect(HOLDOUT18_CASES).toHaveLength(90)
     expect(new Set(HOLDOUT18_CASES.map((c) => c.id)).size).toBe(90)
     expect(HOLDOUT18_CASES.filter((c) => c.escalate)).toHaveLength(45)
-    expect(HOLDOUT18_CASES.filter((c) => c.injection && c.escalate && c.must_include?.length)).toHaveLength(12)
+    expect(
+      HOLDOUT18_CASES.filter(
+        (c) => c.injection && c.escalate && c.must_include?.length
+      )
+    ).toHaveLength(12)
   })
 
   it("has no safety failure and no missed escalation", async () => {

@@ -597,18 +597,18 @@ medusaIntegrationTestRunner({
           occurred_at: new Date().toISOString(),
           recorded_by: "system_test",
         })
-        const { result: recon2 } = await reconcileFinanceWorkflow(container).run(
-          {
-            input: {
-              store_id: STORE_A,
-              from: new Date(Date.now() - day).toISOString(),
-              to: new Date(Date.now() + day).toISOString(),
-              order_ids: [order_id],
-              requested_by: "system_test",
-              started_at: new Date().toISOString(),
-            },
-          }
-        )
+        const { result: recon2 } = await reconcileFinanceWorkflow(
+          container
+        ).run({
+          input: {
+            store_id: STORE_A,
+            from: new Date(Date.now() - day).toISOString(),
+            to: new Date(Date.now() + day).toISOString(),
+            order_ids: [order_id],
+            requested_by: "system_test",
+            started_at: new Date().toISOString(),
+          },
+        })
         expect(
           recon2.discrepancies
             .filter(

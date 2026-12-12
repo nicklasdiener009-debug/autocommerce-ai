@@ -51,7 +51,8 @@ vi.mock("@/lib/store", () => store)
 const cart = { ...cartFixture, id: CART }
 const form = (fields: Record<string, string | undefined>) => {
   const f = new FormData()
-  for (const [k, v] of Object.entries(fields)) if (v !== undefined) f.set(k, v as string)
+  for (const [k, v] of Object.entries(fields))
+    if (v !== undefined) f.set(k, v as string)
   return f
 }
 const down = () => {
@@ -124,11 +125,21 @@ describe("addToCartAction", () => {
         form({ variant_id: "variant_1", quantity: "1" })
       )
     }
-    expect(await add({ ok: false, status: 400, code: "invalid_quantity" })).toEqual({ status: "limit" })
-    expect(await add({ ok: false, status: 400, code: "other" })).toEqual({ status: "error" })
-    expect(await add({ ok: false, status: 409, code: "invalid_quantity" })).toEqual({ status: "error" })
-    expect(await add({ ok: false, status: 409, code: "product_not_available" })).toEqual({ status: "unavailable" })
-    expect(await add({ ok: false, status: 400, code: "product_not_available" })).toEqual({ status: "error" })
+    expect(
+      await add({ ok: false, status: 400, code: "invalid_quantity" })
+    ).toEqual({ status: "limit" })
+    expect(await add({ ok: false, status: 400, code: "other" })).toEqual({
+      status: "error",
+    })
+    expect(
+      await add({ ok: false, status: 409, code: "invalid_quantity" })
+    ).toEqual({ status: "error" })
+    expect(
+      await add({ ok: false, status: 409, code: "product_not_available" })
+    ).toEqual({ status: "unavailable" })
+    expect(
+      await add({ ok: false, status: 400, code: "product_not_available" })
+    ).toEqual({ status: "error" })
     store.addLineItem.mockImplementation(down)
     expect(
       await addToCartAction(
@@ -200,7 +211,10 @@ describe("updateLineAction and removeLineAction", () => {
   it("treats an unchanged over-limit quantity as success", async () => {
     store.retrieveCart.mockResolvedValue({
       status: "ok",
-      cart: { ...cart, items: [{ ...cart.items![0], id: "item_1", quantity: 12 }] },
+      cart: {
+        ...cart,
+        items: [{ ...cart.items![0], id: "item_1", quantity: 12 }],
+      },
     })
     await updateLineAction(form({ line_id: "item_1", quantity: "12" }))
     expect(store.updateLineItem).not.toHaveBeenCalled()
@@ -240,7 +254,10 @@ describe("startCheckoutAction steps", () => {
   const total = (c: unknown) => ({ ok: true, data: { cart: c } })
   beforeEach(() => {
     store.updateCartDetails.mockResolvedValue({ ok: true })
-    store.listShippingOptions.mockResolvedValue([{ id: "so_1" }, { id: "so_2" }])
+    store.listShippingOptions.mockResolvedValue([
+      { id: "so_1" },
+      { id: "so_2" },
+    ])
     store.addShippingMethod.mockResolvedValue(
       total({ ...cart, total: 25.01, currency_code: "eur" })
     )
@@ -270,7 +287,9 @@ describe("startCheckoutAction steps", () => {
 
   it("sends the German market country and uses the first shipping option", async () => {
     await expect(run()).rejects.toThrow("redirect https://checkout.stripe.com")
-    expect(store.updateCartDetails.mock.calls[0][1].shipping_address.country_code).toBe("de")
+    expect(
+      store.updateCartDetails.mock.calls[0][1].shipping_address.country_code
+    ).toBe("de")
     expect(store.addShippingMethod).toHaveBeenCalledWith(CART, "so_1")
   })
 
@@ -284,10 +303,16 @@ describe("startCheckoutAction steps", () => {
   it("maps cart and address failures", async () => {
     store.retrieveCart.mockResolvedValue({ status: "missing" })
     expect((await run()).formError).toBe("invalid_cart")
-    store.retrieveCart.mockResolvedValue({ status: "ok", cart: { ...cart, items: [] } })
+    store.retrieveCart.mockResolvedValue({
+      status: "ok",
+      cart: { ...cart, items: [] },
+    })
     expect((await run()).formError).toBe("invalid_cart")
     store.retrieveCart.mockResolvedValue({ status: "ok", cart })
-    store.updateCartDetails.mockResolvedValue({ ok: false, code: "unsupported_country" })
+    store.updateCartDetails.mockResolvedValue({
+      ok: false,
+      code: "unsupported_country",
+    })
     expect((await run()).formError).toBe("unsupported_country")
     store.updateCartDetails.mockResolvedValue({ ok: false })
     expect((await run()).formError).toBe("invalid_address")
@@ -326,7 +351,11 @@ describe("startCheckoutAction steps", () => {
     expect((await run()).formError).toBe("generic")
     store.startCheckout.mockResolvedValue({
       ok: true,
-      data: { ...data, checkout_url: "https://checkout.stripe.com/x", order_ref: "../x" },
+      data: {
+        ...data,
+        checkout_url: "https://checkout.stripe.com/x",
+        order_ref: "../x",
+      },
     })
     expect((await run()).formError).toBe("generic")
     expect(jar.set).not.toHaveBeenCalled()
@@ -344,4 +373,3 @@ describe("startCheckoutAction steps", () => {
     await expect(run()).rejects.toThrow("boom")
   })
 })
-

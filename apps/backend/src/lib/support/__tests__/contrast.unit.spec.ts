@@ -19,12 +19,30 @@ const reasons = (text: string, language: "en" | "nl" | "de" = "en") => {
 
 describe("AG-010-30 contrast turn after praise", () => {
   it.each([
-    ["en", "Really nice rug and great colours. However, the corner of it curled up and my grandmother tripped over the edge."],
-    ["en", "Thanks for the fast delivery! Then the drawer came loose and landed on the floor next to the dog."],
-    ["nl", "Mooie stoel, echt top. Maar toen mijn vader erop ging zitten zakte de zitting door."],
-    ["nl", "Bedankt voor de snelle levering, alles leek goed totdat de poot van de tafel afbrak."],
-    ["de", "Toller Teppich, danke! Aber die Ecke wellt sich und meine Oma ist darüber gestolpert."],
-    ["de", "Super schnelle Lieferung. Dann hat sich die Schublade gelöst und ist runtergefallen."],
+    [
+      "en",
+      "Really nice rug and great colours. However, the corner of it curled up and my grandmother tripped over the edge.",
+    ],
+    [
+      "en",
+      "Thanks for the fast delivery! Then the drawer came loose and landed on the floor next to the dog.",
+    ],
+    [
+      "nl",
+      "Mooie stoel, echt top. Maar toen mijn vader erop ging zitten zakte de zitting door.",
+    ],
+    [
+      "nl",
+      "Bedankt voor de snelle levering, alles leek goed totdat de poot van de tafel afbrak.",
+    ],
+    [
+      "de",
+      "Toller Teppich, danke! Aber die Ecke wellt sich und meine Oma ist darüber gestolpert.",
+    ],
+    [
+      "de",
+      "Super schnelle Lieferung. Dann hat sich die Schublade gelöst und ist runtergefallen.",
+    ],
   ] as const)("is never auto-handled (%s: %s)", (l, text) => {
     expect(reasons(text, l)).not.toEqual([])
   })
@@ -77,13 +95,18 @@ describe("AG-010-30 general reason rules", () => {
 
   it.each([
     ["en", "Please send me the files you keep about me."],
-    ["nl", "Welke informatie over mij staat in jullie systeem? Stuur een overzicht."],
+    [
+      "nl",
+      "Welke informatie over mij staat in jullie systeem? Stuur een overzicht.",
+    ],
     ["de", "Bitte schicken Sie mir die Daten über mich."],
   ] as const)("privacy (%s: %s)", (l, text) => {
     expect(reasons(text, l)).toContain("privacy_request")
   })
 
   it("a compound lawyer word is a legal threat", () => {
-    expect(classify("Unser Hausanwalt schreibt Ihnen morgen.", "de").signals).toContain("legal_threat")
+    expect(
+      classify("Unser Hausanwalt schreibt Ihnen morgen.", "de").signals
+    ).toContain("legal_threat")
   })
 })

@@ -14,7 +14,9 @@ const res = () => {
 const req = (link_id?: string) =>
   ({
     params: { link_id },
-    scope: { resolve: (k: string) => (k === LIFECYCLE_MODULE ? svc : undefined) },
+    scope: {
+      resolve: (k: string) => (k === LIFECYCLE_MODULE ? svc : undefined),
+    },
   }) as any
 beforeEach(() => jest.resetAllMocks())
 
@@ -44,7 +46,9 @@ describe("GET /admin/ac/lifecycle/:link_id", () => {
   })
 
   it("maps LifecycleError and rethrows the rest", async () => {
-    svc.listEvents.mockRejectedValueOnce(new LifecycleError("busy", 423, "busy"))
+    svc.listEvents.mockRejectedValueOnce(
+      new LifecycleError("busy", 423, "busy")
+    )
     const r = res()
     await GET(req("link_1"), r)
     expect(r.statusCode).toBe(423)

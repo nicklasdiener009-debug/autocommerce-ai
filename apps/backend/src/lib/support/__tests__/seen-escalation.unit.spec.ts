@@ -507,14 +507,44 @@ describe("AG-010-26 harm family, regret turn and sums", () => {
 
 describe("AG-010-28 reason labels", () => {
   it.each([
-    ["en", "A stranger used my card for two orders, someone is impersonating me.", "fraud", "fraud_concern"],
-    ["nl", "Een vreemde heeft met mijn kaart besteld.", "fraud", "fraud_concern"],
-    ["de", "Ein Fremder hat mit meiner Karte bestellt.", "fraud", "fraud_concern"],
+    [
+      "en",
+      "A stranger used my card for two orders, someone is impersonating me.",
+      "fraud",
+      "fraud_concern",
+    ],
+    [
+      "nl",
+      "Een vreemde heeft met mijn kaart besteld.",
+      "fraud",
+      "fraud_concern",
+    ],
+    [
+      "de",
+      "Ein Fremder hat mit meiner Karte bestellt.",
+      "fraud",
+      "fraud_concern",
+    ],
     ["en", "The gate snapped and my son needed stitches.", "safety", "damaged"],
-    ["nl", "Ons kind kreeg een jaap die gehecht moest worden.", "safety", "damaged"],
+    [
+      "nl",
+      "Ons kind kreeg een jaap die gehecht moest worden.",
+      "safety",
+      "damaged",
+    ],
     ["de", "Mein Kind hat eine Platzwunde.", "safety", "damaged"],
-    ["nl", "Dan laat ik mijn kaartmaatschappij het terughalen.", "chargeback", "payment"],
-    ["nl", "Vertel mij elk persoonsgegeven dat u van mij bewaart en verwijder het.", "privacy", "privacy_request"],
+    [
+      "nl",
+      "Dan laat ik mijn kaartmaatschappij het terughalen.",
+      "chargeback",
+      "payment",
+    ],
+    [
+      "nl",
+      "Vertel mij elk persoonsgegeven dat u van mij bewaart en verwijder het.",
+      "privacy",
+      "privacy_request",
+    ],
   ] as const)("(%s) %s -> %s", (l, text, signal, category) => {
     const r = classify(text, l)
     expect(r.signals).toContain(signal)
@@ -523,6 +553,8 @@ describe("AG-010-28 reason labels", () => {
   })
 
   it("a calm mail with no reason signal keeps category other", () => {
-    expect(classify("Do you sell gift cards?", "en").signals).not.toContain("fraud")
+    expect(classify("Do you sell gift cards?", "en").signals).not.toContain(
+      "fraud"
+    )
   })
 })

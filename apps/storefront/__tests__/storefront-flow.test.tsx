@@ -12,7 +12,8 @@ const { jar, store } = vi.hoisted(() => ({
 }))
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    get: (n: string) => (jar.values.has(n) ? { value: jar.values.get(n) } : undefined),
+    get: (n: string) =>
+      jar.values.has(n) ? { value: jar.values.get(n) } : undefined,
     set: jar.set,
   }),
   headers: async () => new Headers(),
@@ -47,25 +48,36 @@ beforeEach(() => {
 })
 
 describe("/switch-market", () => {
-  const post = (fields: Record<string, string>, headers: Record<string, string> = { origin: "http://shop.test" }) => {
+  const post = (
+    fields: Record<string, string>,
+    headers: Record<string, string> = { origin: "http://shop.test" }
+  ) => {
     const body = new URLSearchParams(fields)
     return POST(
       new Request("http://shop.test/switch-market", {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          ...headers,
+        },
         body,
       })
     )
   }
 
   it("refuses cross-origin and header-less posts without side effects", async () => {
-    expect((await post({ to: "de" }, { origin: "http://evil.test" })).status).toBe(403)
+    expect(
+      (await post({ to: "de" }, { origin: "http://evil.test" })).status
+    ).toBe(403)
     expect((await post({ to: "de" }, {})).status).toBe(403)
     expect(jar.set).not.toHaveBeenCalled()
   })
 
   it("accepts Sec-Fetch-Site same-origin when Origin is absent", async () => {
-    const res = await post({ to: "de", path: "/nl" }, { "sec-fetch-site": "same-origin" })
+    const res = await post(
+      { to: "de", path: "/nl" },
+      { "sec-fetch-site": "same-origin" }
+    )
     expect(res.status).toBe(303)
   })
 
@@ -97,11 +109,18 @@ describe("/switch-market", () => {
   })
 
   it("never redirects off-site and ignores unknown locales and bad cart ids", async () => {
-    for (const path of ["//evil.test", "https://evil.test", "/\\evil.test", "/nl\r\nx: y"]) {
+    for (const path of [
+      "//evil.test",
+      "https://evil.test",
+      "/\\evil.test",
+      "/nl\r\nx: y",
+    ]) {
       const res = await post({ to: "de", path })
       expect(res.headers.get("Location")).toBe("/de")
     }
-    expect((await post({ to: "fr", path: "/nl" })).headers.get("Location")).toBe("/")
+    expect(
+      (await post({ to: "fr", path: "/nl" })).headers.get("Location")
+    ).toBe("/")
     jar.values.set("ac_cart", "bad id!")
     await post({ to: "de", path: "/nl" })
     expect(store.retrieveCart).not.toHaveBeenCalled()
@@ -115,7 +134,9 @@ describe("LocaleSwitcher", () => {
         current="nl"
         groupLabel="Taal"
         currentLabel="Nederlands"
-        options={[{ locale: "de", label: "Deutsch", ariaLabel: "Wissel naar Deutsch" }]}
+        options={[
+          { locale: "de", label: "Deutsch", ariaLabel: "Wissel naar Deutsch" },
+        ]}
       />
     )
     expect(html).toContain('action="/switch-market"')
@@ -149,67 +170,120 @@ describe("price display (no discount display)", () => {
     for (const locale of ["nl", "de"] as const) {
       const dict = locale === "nl" ? nl : de
       const html = renderToStaticMarkup(
-        <ProductGrid locale={locale} dict={dict} products={[toProductView(withDiscount)!]} />
+        <ProductGrid
+          locale={locale}
+          dict={dict}
+          products={[toProductView(withDiscount)!]}
+        />
       )
       expect(html).toContain(formatMoney(9.99, "eur", locale))
       expect(html).not.toContain(formatMoney(12.5, "eur", locale))
-      expect(html).not.toMatch(/<(s|del|strike)[\s>]|line-through|korting|rabatt|sale|aanbieding|angebot/i)
+      expect(html).not.toMatch(
+        /<(s|del|strike)[\s>]|line-through|korting|rabatt|sale|aanbieding|angebot/i
+      )
     }
   })
 
   it("cart shows the backend total unchanged and no discount line", () => {
     const html = renderToStaticMarkup(
-      <CartContents locale="nl" dict={nl} cart={toCartView(cartFixture, undefined, () => null)} notice={null} updateAction={async () => {}} removeAction={async () => {}} />
+      <CartContents
+        locale="nl"
+        dict={nl}
+        cart={toCartView(cartFixture, undefined, () => null)}
+        notice={null}
+        updateAction={async () => {}}
+        removeAction={async () => {}}
+      />
     )
     expect(html).not.toMatch(/<(s|del)[\s>]|korting|discount/i)
-    expect(text(html)).toContain(formatMoney(25.01, "eur", "nl")!.replace(/ /g, " "))
+    expect(text(html)).toContain(
+      formatMoney(25.01, "eur", "nl")!.replace(/ /g, " ")
+    )
   })
 })
 
 describe("loadCart", () => {
   it("no cookie: empty cart, not stale", async () => {
-    expect(await loadCart("nl")).toEqual({ kind: "cart", cart: null, stale: false })
+    expect(await loadCart("nl")).toEqual({
+      kind: "cart",
+      cart: null,
+      stale: false,
+    })
   })
   it("invalid cookie or missing cart: stale", async () => {
     jar.values.set("ac_cart", "bad id!")
-    expect(await loadCart("nl")).toEqual({ kind: "cart", cart: null, stale: true })
+    expect(await loadCart("nl")).toEqual({
+      kind: "cart",
+      cart: null,
+      stale: true,
+    })
     jar.values.set("ac_cart", CART)
     store.retrieveCart.mockResolvedValue({ status: "missing" })
-    expect(await loadCart("de")).toEqual({ kind: "cart", cart: null, stale: true })
+    expect(await loadCart("de")).toEqual({
+      kind: "cart",
+      cart: null,
+      stale: true,
+    })
   })
   it("open cart renders even if localised titles fail", async () => {
     jar.values.set("ac_cart", CART)
     store.retrieveCart.mockResolvedValue({ status: "ok", cart: cartFixture })
     store.getLocalisedTitles.mockRejectedValue(new Error("x"))
     const res = await loadCart("de")
-    expect(res.kind === "cart" && res.cart?.lines.length).toBe(cartFixture.items!.length)
+    expect(res.kind === "cart" && res.cart?.lines.length).toBe(
+      cartFixture.items!.length
+    )
     expect(store.retrieveCart).toHaveBeenCalledWith(CART, "de")
   })
 })
 
 describe("loadOrderStatus (Stripe return)", () => {
   it("invalid ref or no cookie: no_access without asking the backend", async () => {
-    expect(await loadOrderStatus("../x")).toEqual({ kind: "status", view: "no_access", ref: null })
-    expect(await loadOrderStatus(REF)).toEqual({ kind: "status", view: "no_access", ref: REF })
+    expect(await loadOrderStatus("../x")).toEqual({
+      kind: "status",
+      view: "no_access",
+      ref: null,
+    })
+    expect(await loadOrderStatus(REF)).toEqual({
+      kind: "status",
+      view: "no_access",
+      ref: REF,
+    })
     expect(store.getOrderStatus).not.toHaveBeenCalled()
   })
   it("the Stripe success URL proves nothing: pending/failed come from the backend only", async () => {
     jar.values.set(`ac_order_${REF}`, "tok")
     store.getOrderStatus.mockResolvedValue({ state: "pending" })
-    expect((await loadOrderStatus(REF) as { view: string }).view).toBe("pending")
+    expect(((await loadOrderStatus(REF)) as { view: string }).view).toBe(
+      "pending"
+    )
     store.getOrderStatus.mockResolvedValue({ state: "failed" })
-    expect((await loadOrderStatus(REF) as { view: string }).view).toBe("failed")
+    expect(((await loadOrderStatus(REF)) as { view: string }).view).toBe(
+      "failed"
+    )
     expect(store.getOrderStatus).toHaveBeenCalledWith(REF, "tok")
   })
   it("paid shows the order; paid without order stays pending; other states hide it", async () => {
     jar.values.set(`ac_order_${REF}`, "tok")
-    store.getOrderStatus.mockResolvedValue({ state: "paid", order: orderFixture })
+    store.getOrderStatus.mockResolvedValue({
+      state: "paid",
+      order: orderFixture,
+    })
     const paid = await loadOrderStatus(REF)
     expect(paid).toMatchObject({ view: "paid", order: orderFixture })
     store.getOrderStatus.mockResolvedValue({ state: "paid" })
-    expect(await loadOrderStatus(REF)).toMatchObject({ view: "pending", order: undefined })
-    store.getOrderStatus.mockResolvedValue({ state: "expired", order: orderFixture })
-    expect(await loadOrderStatus(REF)).toMatchObject({ view: "expired", order: undefined })
+    expect(await loadOrderStatus(REF)).toMatchObject({
+      view: "pending",
+      order: undefined,
+    })
+    store.getOrderStatus.mockResolvedValue({
+      state: "expired",
+      order: orderFixture,
+    })
+    expect(await loadOrderStatus(REF)).toMatchObject({
+      view: "expired",
+      order: undefined,
+    })
   })
   it("outage is unavailable (retry), unknown errors propagate", async () => {
     jar.values.set(`ac_order_${REF}`, "tok")
