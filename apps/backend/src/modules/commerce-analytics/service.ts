@@ -69,6 +69,13 @@ export type OrderRefundInput = {
   order_id: string
   gross_refund_minor: string
   expected_previous_gross_minor?: string | null
+  /**
+   * 4.7.2 (PROPOSED): the order's cumulative shipping refund, VAT included.
+   * Omitted (null): the shipping refund stays as recorded.
+   */
+  shipping_refund_minor?: string | null
+  /** The shipping refund the caller saw ("0" without one); 409 when it changed. */
+  expected_previous_shipping_minor?: string | null
   idempotency_key: string
   source_note_code: SourceNoteCode
   entered_by: string
@@ -81,6 +88,8 @@ export type OrderRefundRow = {
   store_id: string
   order_id: string
   gross_refund_minor: string
+  /** null: this request left the shipping refund as it was. */
+  shipping_refund_minor: string | null
   idempotency_key: string
   entered_by: string
   entered_at: Date
@@ -101,6 +110,7 @@ const toOrderRefund = (r: Record<string, any>): OrderRefundRow => ({
   store_id: r.store_id,
   order_id: r.order_id,
   gross_refund_minor: r.gross_refund_minor,
+  shipping_refund_minor: r.shipping_refund_minor ?? null,
   idempotency_key: r.idempotency_key,
   entered_by: r.entered_by,
   entered_at: new Date(r.entered_at),
@@ -255,6 +265,17 @@ class CommerceAnalyticsModuleService extends MedusaService({
       !AMOUNT.test(String(input.expected_previous_gross_minor))
     )
       throw invalid("expected_previous_gross_minor must be an amount")
+    for (const f of [
+      "shipping_refund_minor",
+      "expected_previous_shipping_minor",
+    ] as const)
+      if (input[f] != null && !AMOUNT.test(String(input[f])))
+        throw invalid(`${f} must be an amount`)
+    if (
+      input.expected_previous_shipping_minor != null &&
+      input.shipping_refund_minor == null
+    )
+      throw invalid("expected_previous_shipping_minor needs shipping_refund_minor")
     if (!IDEMPOTENCY_KEY.test(String(input.idempotency_key)))
       throw invalid("idempotency_key must be 8-128 letters, digits, _ : . -")
     requireOneOf(input.source_note_code, SOURCE_NOTE_CODES, "source_note_code")
@@ -290,6 +311,13 @@ class CommerceAnalyticsModuleService extends MedusaService({
           String(input.gross_refund_minor),
           input.expected_previous_gross_minor ?? null,
           input.source_note_code,
+          // Only with shipping, so a request stored before 4.7.2 replays.
+          ...(input.shipping_refund_minor != null
+            ? [
+                String(input.shipping_refund_minor),
+                input.expected_previous_shipping_minor ?? null,
+              ]
+            : []),
         ])
       )
       .digest("hex")
@@ -320,14 +348,30 @@ class CommerceAnalyticsModuleService extends MedusaService({
         409,
         `the order's recorded refund is ${previous}, not the expected amount`
       )
+    if (input.expected_previous_shipping_minor != null) {
+      const ship = await sql.execute(
+        `select "shipping_refund_minor" from "measurement_order_refund" where "store_id" = ? and "order_id" = ? and "shipping_refund_minor" is not null and "deleted_at" is null order by "entered_at" desc, "id" desc limit 1`,
+        [input.store_id, input.order_id]
+      )
+      const prev_ship = ship[0]?.shipping_refund_minor ?? "0"
+      if (String(input.expected_previous_shipping_minor) !== prev_ship)
+        throw new CommerceAnalyticsError(
+          "refund_precondition_failed",
+          409,
+          `the order's recorded shipping refund is ${prev_ship}, not the expected amount`
+        )
+    }
     const rows = await sql.execute(
-      `insert into "measurement_order_refund" ("id", "store_id", "order_id", "gross_refund_minor", "idempotency_key", "request_hash", "source_note_code", "entered_by", "entered_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning *`,
+      `insert into "measurement_order_refund" ("id", "store_id", "order_id", "gross_refund_minor", "shipping_refund_minor", "idempotency_key", "request_hash", "source_note_code", "entered_by", "entered_at")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *`,
       [
         generateEntityId(undefined, "mordref"),
         input.store_id,
         input.order_id,
         String(input.gross_refund_minor),
+        input.shipping_refund_minor == null
+          ? null
+          : String(input.shipping_refund_minor),
         input.idempotency_key,
         hash,
         input.source_note_code,

@@ -19,3 +19,8 @@ export {
   type RefundSplit,
   type RefundSplitLine,
 } from "./refund-split"
+export {
+  shippingNetRevenue,
+  splitShippingRevenue,
+  type ShippingMethodInput,
+} from "./shipping-revenue"

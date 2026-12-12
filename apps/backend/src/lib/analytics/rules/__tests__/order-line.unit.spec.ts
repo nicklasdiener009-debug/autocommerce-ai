@@ -481,3 +481,38 @@ describe("orderLineContribution", () => {
     )
   })
 })
+
+describe("orderLineContribution: shipping share (order-contribution-v2)", () => {
+  it("adds the shipping share and reports it; no customer_paid_shipping reason", () => {
+    const v1 = orderLineContribution(line(), costs(), "63", NO_REFUND, DONE)
+    const r = orderLineContribution(line(), costs(), "63", NO_REFUND, {
+      settled: true,
+      customer_paid_shipping: true,
+      shipping_share: "409",
+    })
+    expect(r.reasons).toEqual([])
+    expect(r.shipping_revenue).toBe("409")
+    expect(r.contribution).toBe(String(Number(v1.contribution) + 409))
+  })
+
+  it("an unreadable share keeps customer_paid_shipping; a malformed one is invalid", () => {
+    const opts = { settled: true, customer_paid_shipping: true }
+    const n = orderLineContribution(line(), costs(), "63", NO_REFUND, {
+      ...opts,
+      shipping_share: null,
+    })
+    expect(n.reasons).toEqual(["customer_paid_shipping"])
+    expect(n.contribution).toBeNull()
+    expect(n.shipping_revenue).toBeNull()
+    const bad = orderLineContribution(line(), costs(), "63", NO_REFUND, {
+      ...opts,
+      shipping_share: "-5",
+    })
+    expect(bad.reasons).toContain("invalid_line")
+  })
+
+  it("without the option it is v1: no shipping_revenue field", () => {
+    const r = orderLineContribution(line(), costs(), "63", NO_REFUND, DONE)
+    expect("shipping_revenue" in r).toBe(false)
+  })
+})

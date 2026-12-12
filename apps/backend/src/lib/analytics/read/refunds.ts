@@ -51,6 +51,34 @@ export function refundStatesFrom(
   return out
 }
 
+/**
+ * order-contribution-v2: the newest `refund_minor` entry (without VAT) per
+ * shipping method of the store, entered by the report time; a method
+ * without one is absent (0). The entries are keyed by the shipping method
+ * ID (commerce-operations.md 4.7.2). Pure.
+ */
+export function shippingRefundsFrom(
+  store_id: string,
+  method_ids: readonly string[],
+  refunds: MeasurementEntryRow[],
+  now: Date
+): Map<string, string> {
+  const ids = new Set(method_ids)
+  const newest = new Map<string, MeasurementEntryRow>()
+  for (const e of refunds) {
+    const id = e.order_line_id
+    if (!id || !ids.has(id) || (e.store_id !== null && e.store_id !== store_id))
+      continue
+    const t = new Date(e.entered_at).getTime()
+    if (Number.isNaN(t) || t > now.getTime() || !AMOUNT.test(e.value)) continue
+    const prev = newest.get(id)
+    const pt = prev ? new Date(prev.entered_at).getTime() : -Infinity
+    if (!prev || t > pt || (t === pt && cmp(e.id, prev.id) > 0))
+      newest.set(id, e)
+  }
+  return new Map([...newest].map(([k, e]) => [k, e.value]))
+}
+
 /** Reads the store's checked date and the lines' refund entries. */
 export async function readRefunds(
   source: Pick<MeasurementSource, "refundsCheckedUntil" | "refundsForLines">,

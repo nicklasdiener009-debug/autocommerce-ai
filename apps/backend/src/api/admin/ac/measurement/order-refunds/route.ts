@@ -1,6 +1,10 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { INVALID, minorOf, vatBpOf } from "../../../../../lib/analytics/read"
+import {
+  chargedVatBp,
+  minorOf,
+  shippingMethodsOf,
+} from "../../../../../lib/analytics/read"
 import {
   REFUND_SPLIT_RULE,
   splitOrderRefund,
@@ -29,35 +33,31 @@ export const ORDER_REFUND_FIELDS = [
   // reads as 0 (4.7.1); otherwise its data is inconsistent.
   "items.tax_total",
   "items.tax_lines.rate",
+  // 4.7.2: shipping refunds, capped by the shipping the customer paid.
+  "shipping_total",
+  "shipping_methods.id",
+  "shipping_methods.total",
+  "shipping_methods.tax_total",
+  "shipping_methods.tax_lines.rate",
 ]
 
 type Order = {
   id: string
   sales_channel_id?: string | null
   currency_code?: string | null
+  shipping_total?: unknown
+  shipping_methods?: {
+    id: string
+    total?: unknown
+    tax_total?: unknown
+    tax_lines?: { rate?: unknown }[] | null
+  }[]
   items?: {
     id: string
     total?: unknown
     tax_total?: unknown
     tax_lines?: { rate?: unknown }[] | null
   }[]
-}
-
-/**
- * A line's VAT rate in basis points for the split, or null when its tax
- * data is inconsistent. A line with no tax line is untaxed (0 %, its own
- * bucket) only when its tax lines were read (an array) and its tax total
- * reads as exactly 0. An explicit 0 % tax line is 0 % too, refused only
- * when a tax total is given and is not 0. Pure.
- */
-function lineVatBp(i: NonNullable<Order["items"]>[number]): string | null {
-  if (!Array.isArray(i.tax_lines)) return null
-  const bp = vatBpOf(i.tax_lines)
-  if (bp === INVALID) return null
-  if (bp === null) return minorOf(i.tax_total) === "0" ? "0" : null
-  if (bp === "0" && i.tax_total !== undefined && i.tax_total !== null)
-    return minorOf(i.tax_total) === "0" ? "0" : null
-  return bp
 }
 
 /**
@@ -74,11 +74,26 @@ export function refundLinesOf(order: Order): RefundSplitLine[] | null {
   for (const i of items) {
     const total = minorOf(i?.total)
     if (!i?.id || total === null) return null
-    const vat_bp = lineVatBp(i)
+    const vat_bp = chargedVatBp(i)
     if (vat_bp === null) return null
     lines.push({ line_id: i.id, total, vat_bp })
   }
   return lines
+}
+
+/**
+ * The order's shipping methods as the split needs them (each method is a
+ * "line" of `refund-split-v1`), or null when they cannot be read. Pure.
+ */
+export function shippingLinesOf(order: Order): RefundSplitLine[] | null {
+  const methods = shippingMethodsOf(order)
+  return methods
+    ? methods.map((m) => ({
+        line_id: m.method_id,
+        total: m.total,
+        vat_bp: m.vat_bp,
+      }))
+    : null
 }
 
 /**
@@ -94,6 +109,13 @@ export function refundLinesOf(order: Order): RefundSplitLine[] | null {
  * line with unreadable or inconsistent tax data; an untaxed line is 0 %),
  * 400 `refund_exceeds_lines` (more than the line totals; shipping is not a
  * line).
+ *
+ * Shipping (4.7.2, PROPOSED): `shipping_refund_minor` is the order's
+ * cumulative shipping refund, VAT included. It is split over the shipping
+ * methods by the same rule (one `refund_minor` entry per method, keyed by
+ * the method ID) in the same transaction. 400 `refund_exceeds_shipping`
+ * above the shipping the customer paid; 409 `order_not_measurable` when the
+ * shipping methods cannot be read. Omitted: the shipping refund stays.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
@@ -132,16 +154,40 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       })
       return
     }
+    let ship_split: ReturnType<typeof splitOrderRefund> = []
+    if (body.shipping_refund_minor !== undefined) {
+      const methods = shippingLinesOf(order)
+      if (!methods) {
+        res.status(409).json({
+          code: "order_not_measurable",
+          message: "the order's shipping methods have no readable total or consistent VAT data",
+        })
+        return
+      }
+      const paid = methods.reduce((a, m) => a + BigInt(m.total), 0n)
+      if (BigInt(body.shipping_refund_minor) > paid) {
+        res.status(400).json({
+          code: "refund_exceeds_shipping",
+          message: "the shipping refund is larger than the shipping the customer paid",
+        })
+        return
+      }
+      if (methods.length > 0)
+        ship_split = splitOrderRefund(body.shipping_refund_minor, methods)
+    }
     const split = splitOrderRefund(body.gross_refund_minor, lines)
     const out = await analytics(req).addOrderRefund({
       store_id: body.store_id,
       order_id: body.order_id,
       gross_refund_minor: body.gross_refund_minor,
       expected_previous_gross_minor: body.expected_previous_gross_minor ?? null,
+      shipping_refund_minor: body.shipping_refund_minor ?? null,
+      expected_previous_shipping_minor:
+        body.expected_previous_shipping_minor ?? null,
       idempotency_key: body.idempotency_key,
       source_note_code: body.source_note_code,
       entered_by: user,
-      entries: split.map((s) => ({
+      entries: [...split, ...ship_split].map((s) => ({
         kind: "refund_minor" as const,
         store_id: body.store_id,
         order_id: body.order_id,
@@ -166,6 +212,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       refund,
       gross_refund_minor: body.gross_refund_minor,
       lines: split,
+      ...(body.shipping_refund_minor !== undefined
+        ? {
+            shipping_refund_minor: body.shipping_refund_minor,
+            shipping: ship_split,
+          }
+        : {}),
       entries: out.entries.map((e) => ({
         ...e,
         entered_at: e.entered_at.toISOString(),

@@ -18,6 +18,15 @@ export type RawOrder = {
   region_id?: string | null
   currency_code?: string | null
   shipping_total?: RawAmount
+  /** order-contribution-v2: what each shipping method charged and its VAT. */
+  shipping_methods?:
+    | {
+        id: string
+        total?: RawAmount
+        tax_total?: RawAmount
+        tax_lines?: { rate?: RawAmount }[] | null
+      }[]
+    | null
   items?: {
     id: string
     product_id?: string | null

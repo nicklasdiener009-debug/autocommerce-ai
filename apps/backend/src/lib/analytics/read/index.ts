@@ -19,9 +19,11 @@ export {
   type OrderFacts,
   type OrderRead,
   vatBpOf,
+  chargedVatBp,
+  shippingMethodsOf,
 } from "./orders"
 export type { MeasurementSource } from "./ports"
-export { readRefunds, refundStatesFrom } from "./refunds"
+export { readRefunds, refundStatesFrom, shippingRefundsFrom } from "./refunds"
 export {
   buildMeasurement,
   feeShares,

@@ -360,3 +360,91 @@ describe("untaxed lines (0 % bucket)", () => {
     expect(bad.addOrderRefund).not.toHaveBeenCalled()
   })
 })
+
+describe("shipping refunds (4.7.2, PROPOSED)", () => {
+  const SHIPPED = {
+    ...ORDER,
+    shipping_total: 5.95,
+    shipping_methods: [{ id: "osm_1", total: 5.95, tax_lines: [{ rate: 19 }] }],
+  }
+  const SHIP_BODY = {
+    ...BODY,
+    shipping_refund_minor: "595",
+    expected_previous_shipping_minor: "0",
+  }
+
+  it("splits the shipping refund over the methods without VAT, in the same call", async () => {
+    const r = await call(SHIP_BODY, SHIPPED)
+    expect(r.status).toBe(201)
+    // 5.95 / 1.19 = 5.00 exactly; fully refunded keeps 0 cents.
+    expect(r.body.shipping).toEqual([
+      {
+        line_id: "osm_1",
+        gross_minor: "595",
+        excl_vat_minor: "500",
+        vat_minor: "95",
+      },
+    ])
+    expect(r.body.shipping_refund_minor).toBe("595")
+    const call0 = (r.addOrderRefund.mock.calls[0] as any[])[0]
+    expect(call0).toMatchObject({
+      shipping_refund_minor: "595",
+      expected_previous_shipping_minor: "0",
+    })
+    expect(call0.entries.map((e: any) => [e.order_line_id, e.value])).toEqual([
+      ["ordli_a", "51"],
+      ["ordli_b", "156"],
+      ["osm_1", "500"],
+    ])
+  })
+
+  it("refuses a shipping refund above the shipping paid (400)", async () => {
+    const r = await call({ ...SHIP_BODY, shipping_refund_minor: "596" }, SHIPPED)
+    expect(r.status).toBe(400)
+    expect(r.body.code).toBe("refund_exceeds_shipping")
+    expect(r.addOrderRefund).not.toHaveBeenCalled()
+    // An order without shipping can refund 0 shipping, nothing more.
+    const none = { ...ORDER, shipping_total: 0, shipping_methods: [] }
+    expect((await call({ ...SHIP_BODY, shipping_refund_minor: "0" }, none)).status).toBe(201)
+    expect((await call({ ...SHIP_BODY, shipping_refund_minor: "1" }, none)).status).toBe(400)
+  })
+
+  it("refuses unreadable shipping methods (409)", async () => {
+    for (const methods of [
+      undefined,
+      [{ id: "osm_1", total: 5.95 }],
+      [{ id: "osm_1", total: 4.95, tax_lines: [{ rate: 19 }] }],
+      [{ id: "osm_1", total: 5.95, tax_lines: [], tax_total: 0.95 }],
+    ]) {
+      const r = await call(SHIP_BODY, { ...SHIPPED, shipping_methods: methods })
+      expect(r.status).toBe(409)
+      expect(r.body.code).toBe("order_not_measurable")
+    }
+  })
+
+  it("leaves shipping alone when omitted (no shipping entries, null passed on)", async () => {
+    const r = await call(BODY, SHIPPED)
+    expect(r.status).toBe(201)
+    expect(r.body.shipping).toBeUndefined()
+    const call0 = (r.addOrderRefund.mock.calls[0] as any[])[0]
+    expect(call0.shipping_refund_minor).toBeNull()
+    expect(call0.entries).toHaveLength(2)
+  })
+
+  it("a refund above the line totals still cannot spill onto shipping", async () => {
+    const r = await call({ ...SHIP_BODY, gross_refund_minor: "1336" }, SHIPPED)
+    expect(r.status).toBe(400)
+    expect(r.body.code).toBe("refund_exceeds_lines")
+  })
+
+  it("strict body: shipping amounts must be amounts", () => {
+    expect(
+      orderRefundBody.safeParse({ ...SHIP_BODY, shipping_refund_minor: "-1" })
+        .success
+    ).toBe(false)
+    expect(
+      orderRefundBody.safeParse({ ...SHIP_BODY, shipping_refund_minor: "5.95" })
+        .success
+    ).toBe(false)
+  })
+})

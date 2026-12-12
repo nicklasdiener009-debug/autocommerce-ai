@@ -93,6 +93,19 @@ export const orderRefundBody = z.strictObject({
     .string()
     .regex(/^(0|[1-9][0-9]{0,11})$/)
     .optional(),
+  /**
+   * 4.7.2 (PROPOSED): the order's cumulative shipping refund, VAT included,
+   * at most the shipping the customer paid. Omitted: unchanged.
+   */
+  shipping_refund_minor: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,11})$/)
+    .optional(),
+  /** The shipping refund the caller saw; 409 when it changed since. */
+  expected_previous_shipping_minor: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,11})$/)
+    .optional(),
   /** Unique per store; a replay with the same key writes nothing. */
   idempotency_key: z.string().regex(/^[A-Za-z0-9_:.-]{8,128}$/),
   source_note_code: z.enum(SOURCE_NOTE_CODES),

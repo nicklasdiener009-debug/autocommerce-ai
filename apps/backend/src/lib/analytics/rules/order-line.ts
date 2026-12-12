@@ -18,10 +18,21 @@ export type OrderLineOptions = {
    */
   settled: boolean
   /**
-   * The customer paid for shipping. How that income is shared is not decided
-   * (measurement-spike.md section 3.2), so the line is `incomplete`.
+   * The customer paid for shipping. Without `shipping_share` that income
+   * cannot be counted (order-contribution-v1, measurement-spike.md 3.2), so
+   * the line is `incomplete` with the reason `customer_paid_shipping`.
    */
   customer_paid_shipping?: boolean
+  /**
+   * `order-contribution-v2` (commerce-operations.md 4.7.2, PROPOSED): the
+   * line's share of the order's customer-paid shipping without VAT and
+   * after shipping refunds (`splitShippingRevenue`). Given (a string), it is
+   * added to the contribution and `customer_paid_shipping` is no reason;
+   * null means the shipping income cannot be read (reason
+   * `customer_paid_shipping` when the customer paid shipping). Omitted:
+   * v1 behaviour.
+   */
+  shipping_share?: string | null
 }
 
 /** Missing reasons in the fixed order of `MISSING_REASONS`, without duplicates. */
@@ -90,7 +101,10 @@ export function orderLineContribution(
     reasons.push("payment_fee_missing")
   }
   if (refunds.status === "unknown") reasons.push("refunds_not_checked")
-  if (options.customer_paid_shipping) reasons.push("customer_paid_shipping")
+  const v2 = options.shipping_share !== undefined
+  const ship = v2 ? parse(options.shipping_share ?? null) : 0n
+  if (options.customer_paid_shipping && (!v2 || ship === null))
+    reasons.push("customer_paid_shipping")
   if (invalid_line) reasons.push("invalid_line")
 
   const sorted = sortReasons(reasons)
@@ -107,6 +121,7 @@ export function orderLineContribution(
     revenue: gross === null ? "0" : String(gross),
     fee_share: fee === null ? null : String(fee),
     refunds: refund === null ? null : String(refund),
+    ...(v2 ? { shipping_revenue: ship === null ? null : String(ship) } : {}),
     label,
     reasons: sorted,
   }
@@ -135,5 +150,10 @@ export function orderLineContribution(
             fee_fixed,
           }).contribution
         )
-  return { ...base, contribution: String(before_refunds - (refund as bigint)) }
+  // v2: customer-paid shipping without VAT, after shipping refunds (0 in v1).
+  const shipping_income = ship ?? 0n
+  return {
+    ...base,
+    contribution: String(before_refunds - (refund as bigint) + shipping_income),
+  }
 }

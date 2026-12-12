@@ -46,8 +46,10 @@ type Scenario = {
   store: "A" | "B"
   market: Market
   lines: { qty: number; unit: number }[]
-  /** Customer-paid shipping in cents (the order's contribution is then incomplete). */
+  /** Customer-paid shipping in cents, VAT included (income under order-contribution-v2). */
   ship: number
+  /** Cumulative shipping refund, VAT included, entered once (4.7.2). */
+  shipRefund?: number
   /** Partial or full refunds made in Medusa, in cents. */
   refunds?: number[]
   cancel?: boolean
@@ -79,6 +81,7 @@ const SCENARIOS: Scenario[] = [
     lines: [{ qty: 3, unit: 999 }],
     ship: 250,
     refunds: [500, 233],
+    shipRefund: 100,
   },
   {
     key: "a3",
@@ -132,6 +135,7 @@ const SCENARIOS: Scenario[] = [
     lines: [{ qty: 5, unit: 333 }],
     ship: 495,
     refunds: [111],
+    shipRefund: 495,
   },
   {
     key: "b2",
@@ -178,6 +182,12 @@ const netOf = (g: number, bp: number) => {
   const d = 10000 + bp
   return Math.floor((2 * g * 10000 + d) / (2 * d))
 }
+/**
+ * order-contribution-v2 shipping income without VAT, after the shipping
+ * refund (one method per order, so its share is the whole refund).
+ */
+const shipNet = (s: Scenario) =>
+  netOf(s.ship, VAT_BP[s.market]) - netOf(s.shipRefund ?? 0, VAT_BP[s.market])
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -231,7 +241,23 @@ medusaIntegrationTestRunner({
           ],
         })),
         ...(s.ship > 0
-          ? { shipping_methods: [{ name: "Ship", amount: major(s.ship) }] }
+          ? {
+              shipping_methods: [
+                {
+                  name: "Ship",
+                  amount: major(s.ship),
+                  is_tax_inclusive: true,
+                  tax_lines: [
+                    {
+                      code: "vat",
+                      rate: VAT_BP[s.market] / 100,
+                      description: "VAT",
+                      provider_id: "system",
+                    },
+                  ],
+                },
+              ],
+            }
           : {}),
       } as any)) as unknown as { id: string }
       const payments = container.resolve(Modules.PAYMENT)
@@ -505,6 +531,25 @@ medusaIntegrationTestRunner({
         expect(r.status).toBe(201)
         refundSplit[s.key] = r.data.lines
       }
+      // Shipping refunds (4.7.2): the lines' refund stays as entered.
+      for (const s of SCENARIOS) {
+        if (s.shipRefund === undefined) continue
+        const r = await post("/admin/ac/measurement/order-refunds", {
+          store_id: stores[s.store],
+          order_id: orderId[s.key],
+          gross_refund_minor: String(s.orderRefund ?? 0),
+          expected_previous_gross_minor: String(s.orderRefund ?? 0),
+          shipping_refund_minor: String(s.shipRefund),
+          expected_previous_shipping_minor: "0",
+          idempotency_key: `refund:${s.key}:ship`,
+          source_note_code: "stripe_dashboard",
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.shipping).toHaveLength(1)
+        expect(Number(r.data.shipping[0].excl_vat_minor)).toBe(
+          netOf(s.shipRefund, VAT_BP[s.market])
+        )
+      }
     })
 
     /** Medusa payment truth for a store, read back through Query. */
@@ -692,6 +737,8 @@ medusaIntegrationTestRunner({
             orders_gross_after_chargebacks_minor: String(
               sum(list.map(captured)) - sum(list.map(charged))
             ),
+            // Customer-paid shipping without VAT, after shipping refunds.
+            shipping_revenue_excl_vat_minor: String(sum(list.map(shipNet))),
             flags: [],
           })
           if (list.length === 0) {
@@ -708,9 +755,10 @@ medusaIntegrationTestRunner({
           expect(p.paid_orders).toBe(list.length)
           expect(p.units).toBe(sum(list.map(units)))
           expect(p.total_lines).toBe(sum(list.map((s) => s.lines.length)))
-          // Contribution of the complete lines (no customer-paid shipping),
-          // worked out from the ledger entries of those orders.
-          const complete = list.filter((s) => s.ship === 0)
+          // order-contribution-v2: every line is complete, shipping orders
+          // included (shipping income without VAT, after shipping refunds,
+          // supplier shipping still deducted); worked out from the ledger.
+          const complete = list
           const fromLedger = sum(
             await Promise.all(
               complete.map(async (s) => {
@@ -735,7 +783,8 @@ medusaIntegrationTestRunner({
                   by("supplier_cost") -
                   by("supplier_shipping") -
                   by("payment_fee") -
-                  refundsEx
+                  refundsEx +
+                  shipNet(s)
                 )
               })
             )
@@ -746,11 +795,70 @@ medusaIntegrationTestRunner({
           expect(p.contribution_complete_lines).toBe(
             complete.length ? String(fromLedger) : null
           )
-          if (complete.length === list.length)
-            expect(p.contribution_total).toBe(String(fromLedger))
-          else expect(p.contribution_total).toBeNull()
+          expect(p.reasons).toEqual([])
+          expect(p.contribution_total).toBe(String(fromLedger))
         }
       }
+    })
+
+    it("a shipping refund is capped by the shipping paid, replays and keeps its precondition (4.7.2)", async () => {
+      const b1 = SCENARIOS.find((x) => x.key === "b1") as Scenario
+      const rows = async () =>
+        (
+          await pg()("measurement_order_refund")
+            .where({ order_id: orderId.b1 })
+            .count("* as n")
+        )[0].n
+      const before = Number(await rows())
+      const base = {
+        store_id: stores.B,
+        order_id: orderId.b1,
+        gross_refund_minor: "0",
+        source_note_code: "stripe_dashboard",
+      }
+      // Above what the customer paid for shipping: refused, nothing written.
+      const over = await post("/admin/ac/measurement/order-refunds", {
+        ...base,
+        shipping_refund_minor: String(b1.ship + 1),
+        idempotency_key: "refund:b1:ship-over",
+      })
+      expect([over.status, over.data.code]).toEqual([
+        400,
+        "refund_exceeds_shipping",
+      ])
+      // The same request again is a replay.
+      const replay = await post("/admin/ac/measurement/order-refunds", {
+        ...base,
+        expected_previous_gross_minor: "0",
+        shipping_refund_minor: String(b1.shipRefund),
+        expected_previous_shipping_minor: "0",
+        idempotency_key: "refund:b1:ship",
+      })
+      expect([replay.status, replay.data.replayed]).toEqual([200, true])
+      expect(replay.data.refund.shipping_refund_minor).toBe(String(b1.shipRefund))
+      // A late retry that saw no shipping refund cannot lower it.
+      const late = await post("/admin/ac/measurement/order-refunds", {
+        ...base,
+        shipping_refund_minor: "100",
+        expected_previous_shipping_minor: "0",
+        idempotency_key: "refund:b1:ship-late",
+      })
+      expect([late.status, late.data.code]).toEqual([
+        409,
+        "refund_precondition_failed",
+      ])
+      expect(Number(await rows())).toBe(before)
+      // The stored row carries the shipping refund; its entry is per method.
+      const { data } = await query().graph({
+        entity: "order",
+        fields: ["id", "shipping_methods.id"],
+        filters: { id: orderId.b1 },
+      })
+      const method = data[0].shipping_methods[0].id
+      const [entryRow] = await pg()("measurement_entry")
+        .where({ kind: "refund_minor", order_line_id: method })
+        .select("value")
+      expect(entryRow.value).toBe(String(netOf(b1.ship, VAT_BP.nl)))
     })
 
     it("an order refund is split over its lines to the cent (refund-split-v1)", async () => {

@@ -2,7 +2,9 @@ import {
   isSettled,
   orderLineContribution,
   productMeasurement,
+  shippingNetRevenue,
   splitOrderFee,
+  splitShippingRevenue,
 } from "../rules"
 import {
   MEASUREMENT_RULES_VERSION,
@@ -23,13 +25,14 @@ import {
   type OrderFacts,
 } from "./orders"
 import type { MeasurementSource } from "./ports"
-import { readRefunds } from "./refunds"
+import { readRefunds, shippingRefundsFrom } from "./refunds"
 import { periodRange } from "./time"
 
 /**
  * The measurement of one store, market and Amsterdam period (contract 8.1):
  * captured order lines, costs on the order date and refund states go
- * through `order-contribution-v1` per line and `measurement-v1` per
+ * through `order-contribution-v2` (v1 plus customer-paid shipping, 4.7.2
+ * PROPOSED) per line and `measurement-v1` per
  * product. Only reads; it never publishes, reprices or changes an order.
  */
 
@@ -124,6 +127,14 @@ export type MeasurementResult = {
     orders_gross_minor: string | null
     chargebacks_net_minor: string
     orders_gross_after_chargebacks_minor: string | null
+    /**
+     * order-contribution-v2 (4.7.2, PROPOSED): the counted orders'
+     * customer-paid shipping without VAT, after the shipping refunds
+     * recorded by the report time; null when any order's shipping cannot
+     * be read. Already inside the products' contributions, split by line
+     * value; shown here as its own line.
+     */
+    shipping_revenue_excl_vat_minor: string | null
     flags: "chargebacks_exceed_orders_gross"[]
   }
 }
@@ -190,6 +201,50 @@ export function feeShares(
   return out
 }
 
+/**
+ * An order's customer-paid shipping without VAT, after its recorded
+ * shipping refunds (`shippingNetRevenue`); "0" when the customer paid no
+ * shipping and no method is readable; null when it cannot be read.
+ */
+export function orderShippingNet(
+  order: OrderFacts | undefined,
+  refunds: ReadonlyMap<string, string>
+): bigint | null {
+  if (!order) return null
+  if (order.shipping_methods === null)
+    return order.customer_paid_shipping ? null : 0n
+  try {
+    return shippingNetRevenue(order.shipping_methods, refunds)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * order-contribution-v2 shipping share per line of one order
+ * (`splitShippingRevenue` over the counted lines by value); every line
+ * gets null when the income or a line total cannot be read.
+ */
+export function shippingShares(
+  net: bigint | null,
+  lines: OrderLineInput[]
+): Map<string, string | null> {
+  const out = new Map<string, string | null>()
+  let split: string[] | null = null
+  if (net !== null && lines.every((l) => AMOUNT.test(l.total))) {
+    try {
+      split = splitShippingRevenue(
+        net,
+        lines.map((l) => l.total)
+      )
+    } catch {
+      split = null
+    }
+  }
+  lines.forEach((l, i) => out.set(l.line_id, split?.[i] ?? null))
+  return out
+}
+
 /** Runs the reads and rules; `now` is the report time (settled, entries as of). */
 export async function buildMeasurement(
   source: MeasurementSource,
@@ -200,9 +255,15 @@ export async function buildMeasurement(
   const { start, end } = periodRange(q.from, q.to)
   const read = await readOrderLines(source, q)
   const order_ids = [...read.orders.keys()].sort()
-  const [costs, refunds, ledger] = await Promise.all([
+  const method_ids = [...read.orders.values()].flatMap((o) =>
+    (o.shipping_methods ?? []).map((m) => m.method_id)
+  )
+  const [costs, refunds, ship_entries, ledger] = await Promise.all([
     readCosts(source, read.lines, now),
     readRefunds(source, q.store_id, read.lines, now),
+    method_ids.length
+      ? source.refundsForLines(method_ids)
+      : Promise.resolve([]),
     order_ids.length
       ? source.chargebackEntries(q.store_id, order_ids)
       : Promise.resolve([]),
@@ -224,10 +285,21 @@ export async function buildMeasurement(
   for (const l of read.lines)
     by_order.set(l.order_id, [...(by_order.get(l.order_id) ?? []), l])
 
+  const ship_refunds = shippingRefundsFrom(
+    q.store_id,
+    method_ids,
+    ship_entries,
+    now
+  )
+  const ship_net = new Map<string, bigint | null>()
+  for (const [order_id, order] of read.orders)
+    ship_net.set(order_id, orderShippingNet(order, ship_refunds))
+
   const results = new Map<string, OrderLineResult>()
   for (const [order_id, lines] of by_order) {
     const order = read.orders.get(order_id)
     const shares = feeShares(order, lines, costs)
+    const ship = shippingShares(ship_net.get(order_id) ?? null, lines)
     for (const line of lines) {
       const c = costs.get(line.line_id) as LineCosts
       results.set(
@@ -240,6 +312,7 @@ export async function buildMeasurement(
           {
             settled: isSettled(line.captured_at, now),
             customer_paid_shipping: order?.customer_paid_shipping ?? true,
+            shipping_share: ship.get(line.line_id) ?? null,
           }
         )
       )
@@ -282,6 +355,10 @@ export async function buildMeasurement(
       gross === null || o.order_total === null || !/^\d+$/.test(o.order_total)
         ? null
         : gross + BigInt(o.order_total)
+
+  let ship_total: bigint | null = 0n
+  for (const v of ship_net.values())
+    ship_total = ship_total === null || v === null ? null : ship_total + v
 
   return {
     store_id: q.store_id,
@@ -329,6 +406,8 @@ export async function buildMeasurement(
       chargebacks_net_minor: String(cb.net_minor),
       orders_gross_after_chargebacks_minor:
         gross === null ? null : String(gross + cb.net_minor),
+      shipping_revenue_excl_vat_minor:
+        ship_total === null ? null : String(ship_total),
       flags:
         gross !== null && gross + cb.net_minor < 0n
           ? ["chargebacks_exceed_orders_gross"]

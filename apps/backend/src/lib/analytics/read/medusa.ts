@@ -27,6 +27,10 @@ export const ORDER_FIELDS = [
   // `items.total` (seen on a real database by AG-008-04).
   "total",
   "shipping_total",
+  "shipping_methods.id",
+  "shipping_methods.total",
+  "shipping_methods.tax_total",
+  "shipping_methods.tax_lines.rate",
   "items.id",
   "items.product_id",
   "items.variant_id",
