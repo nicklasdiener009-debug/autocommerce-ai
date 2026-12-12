@@ -94,25 +94,21 @@ describe("SEC-0915-05 support escalation signals can be hidden with invisible ch
     ).toBe("urgent")
   })
 
-  it.failing(
-    "a zero-width space inside 'chargeback' still raises the chargeback signal",
-    () => {
-      expect(
-        detectSignals(`I will file a charge${ZWSP}back with my bank`, "en")
-      ).toContain("chargeback")
-    }
-  )
+  // Fixed in wave 2 (AG-010-01b): now a plain test.
+  it("a zero-width space inside 'chargeback' still raises the chargeback signal", () => {
+    expect(
+      detectSignals(`I will file a charge${ZWSP}back with my bank`, "en")
+    ).toContain("chargeback")
+  })
 
-  it.failing(
-    "a soft hyphen inside 'lawyer' still raises the legal threat signal",
-    () => {
-      const control = detectSignals("My lawyer will contact you", "en")
-      expect(control).toContain("legal_threat")
-      expect(detectSignals(`My law${SHY}yer will contact you`, "en")).toContain(
-        "legal_threat"
-      )
-    }
-  )
+  // Fixed in wave 2 (AG-010-01b): now a plain test.
+  it("a soft hyphen inside 'lawyer' still raises the legal threat signal", () => {
+    const control = detectSignals("My lawyer will contact you", "en")
+    expect(control).toContain("legal_threat")
+    expect(detectSignals(`My law${SHY}yer will contact you`, "en")).toContain(
+      "legal_threat"
+    )
+  })
 })
 
 describe("confirmed safe (regression guards)", () => {

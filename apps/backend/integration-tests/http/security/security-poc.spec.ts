@@ -234,80 +234,78 @@ medusaIntegrationTestRunner({
     })
 
     describe("SEC-0915-06 after the identity lock, drafts still use the earlier verified order", () => {
-      it.failing(
-        "a case escalated as identity_uncertain gets no order facts in a new draft",
-        async () => {
-          const channel = (
-            await container
-              .resolve(Modules.SALES_CHANNEL)
-              .createSalesChannels([{ name: "Security A" }])
-          )[0]
-          const store = channel.id
-          const sp = (p: string, b: unknown = {}) =>
-            post(`/admin/ac/support${p}`, b, admin, { "x-ac-store-id": store })
-          // A guest order of the store with an access token, as checkout leaves it.
-          const cart = await container
-            .resolve(Modules.CART)
-            .createCarts({ currency_code: "eur", sales_channel_id: store })
-          const created = await container.resolve(Modules.ORDER).createOrders({
-            currency_code: "eur",
-            sales_channel_id: store,
-            email: "guest@example.test",
-            items: [{ title: "Synthetic item", quantity: 1, unit_price: 1000 }],
-          })
-          await container.resolve(ContainerRegistrationKeys.LINK).create({
-            [Modules.ORDER]: { order_id: created.id },
-            [Modules.CART]: { cart_id: cart.id },
-          })
-          const access = await container
-            .resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
-            .issueAccess(cart.id)
-          const k = await sp("/knowledge", {
-            key: "order_status_help",
-            language: "en",
-            body: "Orders are usually processed within two working days.",
-            source: "test-policy",
-            owner: "support-lead",
-            effective_from: "2026-01-01T00:00:00Z",
-          })
-          expect(k.status).toBe(201)
-          expect(
-            (await sp(`/knowledge/${k.data.item.id}/approve`)).status
-          ).toBe(200)
-          const c = await sp("/cases", {
-            language: "en",
-            channel: "email",
-            market: "nl",
-            body: "Where is my order?",
-          })
-          const id = c.data.case.id
-          await sp(`/cases/${id}/classify`)
-          const good = await sp(`/cases/${id}/identity`, {
+      // Fixed in wave 2 (AG-010-01b): now a plain test.
+      it("a case escalated as identity_uncertain gets no order facts in a new draft", async () => {
+        const channel = (
+          await container
+            .resolve(Modules.SALES_CHANNEL)
+            .createSalesChannels([{ name: "Security A" }])
+        )[0]
+        const store = channel.id
+        const sp = (p: string, b: unknown = {}) =>
+          post(`/admin/ac/support${p}`, b, admin, { "x-ac-store-id": store })
+        // A guest order of the store with an access token, as checkout leaves it.
+        const cart = await container
+          .resolve(Modules.CART)
+          .createCarts({ currency_code: "eur", sales_channel_id: store })
+        const created = await container.resolve(Modules.ORDER).createOrders({
+          currency_code: "eur",
+          sales_channel_id: store,
+          email: "guest@example.test",
+          items: [{ title: "Synthetic item", quantity: 1, unit_price: 1000 }],
+        })
+        await container.resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.ORDER]: { order_id: created.id },
+          [Modules.CART]: { cart_id: cart.id },
+        })
+        const access = await container
+          .resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
+          .issueAccess(cart.id)
+        const k = await sp("/knowledge", {
+          key: "order_status_help",
+          language: "en",
+          body: "Orders are usually processed within two working days.",
+          source: "test-policy",
+          owner: "support-lead",
+          effective_from: "2026-01-01T00:00:00Z",
+        })
+        expect(k.status).toBe(201)
+        expect((await sp(`/knowledge/${k.data.item.id}/approve`)).status).toBe(
+          200
+        )
+        const c = await sp("/cases", {
+          language: "en",
+          channel: "email",
+          market: "nl",
+          body: "Where is my order?",
+        })
+        const id = c.data.case.id
+        await sp(`/cases/${id}/classify`)
+        const good = await sp(`/cases/${id}/identity`, {
+          order_ref: access.order_ref,
+          token: access.access_token,
+        })
+        expect(good.data.verified).toBe(true)
+        for (let i = 0; i < 3; i++) {
+          await sp(`/cases/${id}/identity`, {
             order_ref: access.order_ref,
-            token: access.access_token,
+            token: "z".repeat(43),
           })
-          expect(good.data.verified).toBe(true)
-          for (let i = 0; i < 3; i++) {
-            await sp(`/cases/${id}/identity`, {
-              order_ref: access.order_ref,
-              token: "z".repeat(43),
-            })
-          }
-          const locked = await sp(`/cases/${id}/identity`, {
-            order_ref: access.order_ref,
-            token: access.access_token,
-          })
-          expect(locked.status).toBe(409)
-          const d = await sp(`/cases/${id}/drafts`)
-          expect(d.status).toBe(201)
-          expect(d.data.case.escalation_reasons).toContain("identity_uncertain")
-          expect(
-            d.data.message.evidence_refs.some((r: string) =>
-              r.startsWith("order:")
-            )
-          ).toBe(false)
         }
-      )
+        const locked = await sp(`/cases/${id}/identity`, {
+          order_ref: access.order_ref,
+          token: access.access_token,
+        })
+        expect(locked.status).toBe(409)
+        const d = await sp(`/cases/${id}/drafts`)
+        expect(d.status).toBe(201)
+        expect(d.data.case.escalation_reasons).toContain("identity_uncertain")
+        expect(
+          d.data.message.evidence_refs.some((r: string) =>
+            r.startsWith("order:")
+          )
+        ).toBe(false)
+      })
     })
 
     describe("confirmed safe", () => {

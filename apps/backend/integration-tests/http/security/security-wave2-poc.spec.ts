@@ -46,7 +46,7 @@ const HAS_MARKETING = existsSync(
 const ORDER_ACCESS = join(SRC, "modules/order-access")
 const itIntake = HAS_INTAKE && HAS_PRIVACY ? it : it.skip
 const failingIntake = HAS_INTAKE && HAS_PRIVACY ? it.failing : it.skip
-const failingMarketing = HAS_MARKETING ? it.failing : it.skip
+const itMarketing = HAS_MARKETING ? it : it.skip
 
 const CONTACT = "/store/ac/support/contact"
 const PRIVACY = "/admin/ac/privacy-requests"
@@ -263,7 +263,8 @@ medusaIntegrationTestRunner({
 
     // ------------------------------------------------------------ AG-013-02
 
-    failingMarketing(
+    // Fixed in wave 2 (AG-013-02): now a plain test.
+    itMarketing(
       "SEC-0915-21 a secret API key cannot create a confirmed double opt-in consent for someone else's address",
       async () => {
         const signup = await api.post(
