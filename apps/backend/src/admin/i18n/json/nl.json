@@ -250,7 +250,7 @@
       "identity": "Identiteit",
       "open": "Openen",
       "case": "Case {{id}}",
-      "sendNote": "Goedkeuren markeert een concept als goedgekeurd; verzenden blijft uit (customer_message.send staat op niveau 0).",
+      "sendNote": "Een goedgekeurd antwoord kan naar het geverifieerde contactadres van de klant worden gestuurd. Governance beslist (customer_message.send); zonder ingeschakelde live-verzending is het een simulatie.",
       "drafts": "Concepten die op goedkeuring wachten: {{count}}",
       "draftMeta": "Taal {{language}} · bewijs: {{refs}}",
       "approve": "Concept goedkeuren",
@@ -286,7 +286,14 @@
       "editDraft": "Bewerken in antwoordveld",
       "resolve": "Markeer als opgelost",
       "close": "Case sluiten",
-      "notAllowed": "Hiervoor is een ingelogde beheerder nodig."
+      "notAllowed": "Hiervoor is een ingelogde beheerder nodig.",
+      "approvedReplies": "Goedgekeurde antwoorden: {{count}}",
+      "sendReply": "Antwoord versturen",
+      "sent": "Verstuurd ({{mode}})",
+      "sendUnknown": "Verzendresultaat onbekend: controleer het maillog; het wordt niet automatisch herhaald.",
+      "confirmInjection": "Ik heb dit antwoord gecontroleerd tegen de niet-vertrouwde klanttekst.",
+      "sendRefused": "Niet verstuurd: {{code}}",
+      "sendDone": "Antwoord verstuurd ({{mode}})."
     },
     "wave2": {
       "status": "Beschikbaarheid",

@@ -2,6 +2,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { renderOwnerDigest } from "./owner-digest"
 import { renderFulfilment } from "./fulfilment"
 import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
+import { renderSupportReply, SUPPORT_REPLY } from "./support-reply"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -285,6 +286,8 @@ export function render(
       return renderOpsAlert(data, opts)
     case OWNER_DIGEST:
       return renderOwnerDigest(data as any, opts)
+    case SUPPORT_REPLY:
+      return renderSupportReply(data as any, opts)
     default: {
       const f = renderFulfilment(template, data, opts)
       if (f) return f

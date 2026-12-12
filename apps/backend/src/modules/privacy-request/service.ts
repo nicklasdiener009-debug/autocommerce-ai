@@ -297,6 +297,27 @@ class PrivacyRequestModuleService extends MedusaService({
     return toContact(rows[0])
   }
 
+  /**
+   * The reply address of one support case (AG-010-36 staff reply send):
+   * the case's intake contact in this store, or null (none, or another
+   * store's). The caller re-checks `email_hash` before it uses `email`.
+   */
+  @InjectManager()
+  async contactForCase(
+    store_id: string,
+    case_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ContactRow | null> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const [row] = await sql.execute(
+      `select * from "intake_contact" where "case_id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [case_id, store_id]
+    )
+    return row ? toContact(row) : null
+  }
+
   /** Records once whether the acknowledgement went out; only from `pending`. */
   @InjectManager()
   async setAckOutcome(

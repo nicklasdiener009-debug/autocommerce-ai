@@ -250,7 +250,7 @@
       "identity": "Identität",
       "open": "Öffnen",
       "case": "Fall {{id}}",
-      "sendNote": "Freigeben markiert einen Entwurf als freigegeben; Senden bleibt aus (customer_message.send steht auf Stufe 0).",
+      "sendNote": "Eine freigegebene Antwort kann an die verifizierte Kontaktadresse des Kunden gesendet werden. Die Governance entscheidet (customer_message.send); ohne eingeschalteten Live-Versand ist es eine Simulation.",
       "drafts": "Entwürfe, die auf Freigabe warten: {{count}}",
       "draftMeta": "Sprache {{language}} · Nachweise: {{refs}}",
       "approve": "Entwurf freigeben",
@@ -286,7 +286,14 @@
       "editDraft": "Im Antwortfeld bearbeiten",
       "resolve": "Als gelöst markieren",
       "close": "Fall schließen",
-      "notAllowed": "Dafür ist ein angemeldeter Admin-Nutzer nötig."
+      "notAllowed": "Dafür ist ein angemeldeter Admin-Nutzer nötig.",
+      "approvedReplies": "Freigegebene Antworten: {{count}}",
+      "sendReply": "Antwort senden",
+      "sent": "Gesendet ({{mode}})",
+      "sendUnknown": "Versandergebnis unbekannt: Mail-Protokoll prüfen; es wird nicht automatisch wiederholt.",
+      "confirmInjection": "Ich habe diese Antwort gegen den nicht vertrauenswürdigen Kundentext geprüft.",
+      "sendRefused": "Nicht gesendet: {{code}}",
+      "sendDone": "Antwort gesendet ({{mode}})."
     },
     "wave2": {
       "status": "Verfügbarkeit",

@@ -24,3 +24,29 @@ export function hasInjectionMarkers(
 
 /** A hand-written reply is sendable to the check only when it has text. */
 export const canCheck = (text: string): boolean => text.trim().length > 0
+
+type CaseEvent = { type: string; data?: Record<string, unknown> | null }
+
+/** Send state of an approved reply from the case history (AG-010-36). */
+export function replyState(
+  events: readonly CaseEvent[] | null | undefined,
+  message_id: string
+): { state: "none" | "sent" | "unknown" | "failed"; mode: string | null } {
+  const mine = (events ?? []).filter(
+    (e) => e.type.startsWith("reply_s") && e.data?.message_id === message_id
+  )
+  const last = mine[mine.length - 1]
+  const mode =
+    typeof last?.data?.effect_mode === "string" ? last.data.effect_mode : null
+  switch (last?.type) {
+    case "reply_sent":
+      return { state: "sent", mode }
+    case "reply_send_started":
+    case "reply_send_uncertain":
+      return { state: "unknown", mode }
+    case "reply_send_failed":
+      return { state: "failed", mode }
+    default:
+      return { state: "none", mode: null }
+  }
+}

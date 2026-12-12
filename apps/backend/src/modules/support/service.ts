@@ -289,6 +289,12 @@ function checkKnowledgeBody(body: string) {
 
 const TERMINAL: readonly CaseStatus[] = ["closed"]
 
+/** Case event types of a reply send (AG-010-36). */
+export const REPLY_STARTED = "reply_send_started"
+export const REPLY_SENT = "reply_sent"
+export const REPLY_FAILED = "reply_send_failed"
+export const REPLY_UNCERTAIN = "reply_send_uncertain"
+
 /**
  * Support storage (commerce-operations.md 5.1-5.3). Pure rules live in
  * src/lib/support; this module stores cases, messages, the append-only case
@@ -1578,6 +1584,175 @@ class SupportModuleService extends MedusaService({
       [ids, c.store_id]
     )
     if (Number(n) !== new Set(ids).size) throw stale()
+  }
+
+  // ----- reply sending (AG-010-36) -------------------------------------------
+
+  /**
+   * Claims the one send of an approved reply. Under the case lock: the case
+   * is not closed, the message is `outbound_approved` in this case and store,
+   * and no earlier attempt is open or sent. A sent reply answers `sent`
+   * (idempotent replay, nothing new recorded); a started or uncertain one is
+   * 409 `send_outcome_unknown` (never re-sent automatically); a failed one
+   * may be tried again. `attempt` is the attempt number the caller
+   * authorised (1 + earlier started attempts); another number means a
+   * concurrent send got there first (409 `send_conflict`). Appends
+   * `reply_send_started` (codes and ids only).
+   */
+  @InjectManager()
+  async beginReplySend(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    attempt: number,
+    actor: SupportActor,
+    data: Record<string, string>,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ state: "claimed" | "sent"; message: MessageRow }> {
+    return this.beginReplySend_(
+      store_id,
+      case_id,
+      message_id,
+      attempt,
+      actor,
+      data,
+      sharedContext
+    )
+  }
+
+  @InjectTransactionManager()
+  protected async beginReplySend_(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    attempt: number,
+    actor: SupportActor,
+    data: Record<string, string>,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ state: "claimed" | "sent"; message: MessageRow }> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    requireId(message_id, "message_id")
+    const a = requireActor(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (TERMINAL.includes(c.status))
+      throw new SupportError("case_closed", 409, "support case is closed")
+    const rows = await sql.execute(
+      `select * from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [message_id, c.id, store_id]
+    )
+    if (!rows[0]) throw messageNotFound()
+    const message = toMessage(rows[0])
+    if (message.direction !== "outbound_approved")
+      throw new SupportError(
+        "reply_not_approved",
+        409,
+        "only an approved reply can be sent"
+      )
+    const { last, started } = await this.replySendState(sql, c, message_id)
+    if (last === REPLY_SENT) return { state: "sent", message }
+    if (last === REPLY_STARTED || last === REPLY_UNCERTAIN)
+      throw new SupportError(
+        "send_outcome_unknown",
+        409,
+        "an earlier send of this reply has no confirmed outcome; check the mail log before anything else"
+      )
+    if (!Number.isInteger(attempt) || attempt !== started + 1)
+      throw new SupportError(
+        "send_conflict",
+        409,
+        "another send of this reply started first"
+      )
+    await this.event(sql, c, REPLY_STARTED, a, {
+      ...data,
+      message_id,
+      attempt: String(attempt),
+    })
+    return { state: "claimed", message }
+  }
+
+  /** Records the outcome of a claimed send (append-only; codes and ids only). */
+  @InjectManager()
+  async finishReplySend(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    outcome: "sent" | "failed" | "uncertain",
+    actor: SupportActor,
+    data: Record<string, string>,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    return this.finishReplySend_(
+      store_id,
+      case_id,
+      message_id,
+      outcome,
+      actor,
+      data,
+      sharedContext
+    )
+  }
+
+  @InjectTransactionManager()
+  protected async finishReplySend_(
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    outcome: "sent" | "failed" | "uncertain",
+    actor: SupportActor,
+    data: Record<string, string>,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    requireId(message_id, "message_id")
+    const a = requireActor(actor)
+    const type = {
+      sent: REPLY_SENT,
+      failed: REPLY_FAILED,
+      uncertain: REPLY_UNCERTAIN,
+    }[outcome]
+    if (!type) throw bad("outcome")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    // Not lockCase: the outcome is recorded even if the case closed meanwhile.
+    const rows = await sql.execute(
+      `select * from "support_case" where "id" = ? and "store_id" = ? and "deleted_at" is null for update`,
+      [case_id, store_id]
+    )
+    if (!rows[0]) throw caseNotFound()
+    const c = toCase(rows[0])
+    if ((await this.replySendState(sql, c, message_id)).last !== REPLY_STARTED)
+      throw new SupportError(
+        "send_not_started",
+        409,
+        "no open send attempt for this reply"
+      )
+    await this.event(sql, c, type, a, { ...data, message_id })
+  }
+
+  /** Last send event type of a reply and how many attempts started. */
+  private async replySendState(
+    sql: Sql,
+    c: CaseRow,
+    message_id: string
+  ): Promise<{ last: string | null; started: number }> {
+    const rows = await sql.execute(
+      `select "type" from "support_case_event" where "case_id" = ? and "store_id" = ? and "type" in (?, ?, ?, ?) and "data"->>'message_id' = ? and "deleted_at" is null order by "created_at" asc, "id" asc`,
+      [
+        c.id,
+        c.store_id,
+        REPLY_STARTED,
+        REPLY_SENT,
+        REPLY_FAILED,
+        REPLY_UNCERTAIN,
+        message_id,
+      ]
+    )
+    return {
+      last: rows.length ? rows[rows.length - 1].type : null,
+      started: rows.filter((r) => r.type === REPLY_STARTED).length,
+    }
   }
 
   private async draftStateError(

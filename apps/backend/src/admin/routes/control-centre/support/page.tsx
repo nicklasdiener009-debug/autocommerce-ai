@@ -3,7 +3,11 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTime } from "../../../lib/ac-format"
 import { useAcAction, useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
-import { hasInjectionMarkers, waitingLabel } from "../../../lib/ac-support"
+import {
+  hasInjectionMarkers,
+  replyState,
+  waitingLabel,
+} from "../../../lib/ac-support"
 import { pendingDrafts } from "../../../lib/ac-overview"
 import {
   actions,
@@ -37,6 +41,7 @@ type Case = {
   signals?: string[]
   order_id?: string | null
   order_path?: string | null
+  events?: { type: string; data?: Record<string, unknown> | null }[]
   created_at: string
 }
 type QueueRow = {
@@ -109,6 +114,83 @@ function Draft({
           request={actions.rejectDraft(store, caseId, m.id, reason)}
         />
       </div>
+    </li>
+  )
+}
+
+function ApprovedReply({
+  store,
+  caseId,
+  m,
+  events,
+  injected,
+}: {
+  store: string
+  caseId: string
+  m: Message
+  events: Case["events"]
+  injected: boolean
+}) {
+  const { t } = useTranslation()
+  const [reviewed, setReviewed] = useState(false)
+  const s = replyState(events, m.id)
+  return (
+    <li className="flex flex-col gap-2 rounded-lg border border-ui-border-base p-3">
+      <p className="txt-compact-small whitespace-pre-wrap">{m.body}</p>
+      {s.state === "sent" ? (
+        <Badge size="2xsmall" color="green">
+          {t("acControl.support.sent", { mode: s.mode ?? "—" })}
+        </Badge>
+      ) : s.state === "unknown" ? (
+        <Text size="small" className="text-ui-fg-error" role="alert">
+          {t("acControl.support.sendUnknown")}
+        </Text>
+      ) : (
+        <div className="flex flex-wrap items-end gap-2">
+          {injected && (
+            <label className="txt-compact-small flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={reviewed}
+                onChange={(e) => setReviewed(e.target.checked)}
+              />
+              {t("acControl.support.confirmInjection")}
+            </label>
+          )}
+          <ConfirmButton
+            label={t("acControl.support.sendReply")}
+            disabled={injected && !reviewed}
+            disabledReason={t("acControl.support.confirmInjection")}
+            request={actions.sendReply(
+              store,
+              caseId,
+              m.id,
+              injected && reviewed
+            )}
+            onDone={(d) => {
+              const r = d as { effect_mode?: string; code?: string } | null
+              // 202: governance wants an approval first; nothing was sent.
+              if (r?.code)
+                toast.warning(
+                  t("acControl.support.sendRefused", { code: r.code })
+                )
+              else
+                toast.success(
+                  t("acControl.support.sendDone", {
+                    mode: r?.effect_mode ?? "—",
+                  })
+                )
+            }}
+            errorText={(code, status) =>
+              status === 403 && code === "forbidden"
+                ? t("acControl.support.notAllowed")
+                : code
+                  ? t("acControl.support.sendRefused", { code })
+                  : undefined
+            }
+          />
+        </div>
+      )}
     </li>
   )
 }
@@ -210,6 +292,7 @@ function CaseDetail({ store, id }: { store: string; id: string }) {
   const c = q.data?.case
   const messages = c?.messages ?? []
   const drafts = pendingDrafts(messages)
+  const approved = messages.filter((m) => m.direction === "outbound_approved")
   const injected =
     c !== undefined &&
     (hasInjectionMarkers(c.signals) ||
@@ -279,6 +362,21 @@ function CaseDetail({ store, id }: { store: string; id: string }) {
               caseId={id}
               m={m}
               onEdit={setReply}
+            />
+          ))}
+        </ul>
+        <Text size="small" weight="plus">
+          {t("acControl.support.approvedReplies", { count: approved.length })}
+        </Text>
+        <ul className="flex flex-col gap-2">
+          {approved.map((m) => (
+            <ApprovedReply
+              key={m.id}
+              store={store}
+              caseId={id}
+              m={m}
+              events={c?.events}
+              injected={injected}
             />
           ))}
         </ul>

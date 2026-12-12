@@ -250,7 +250,7 @@
       "identity": "Identity",
       "open": "Open",
       "case": "Case {{id}}",
-      "sendNote": "Approving a draft marks it approved; sending stays disabled (customer_message.send is at level 0).",
+      "sendNote": "An approved reply can be sent to the customer's verified contact address. Governance decides (customer_message.send); it is a simulation unless live sending is switched on.",
       "drafts": "Drafts awaiting approval: {{count}}",
       "draftMeta": "Language {{language}} · evidence: {{refs}}",
       "approve": "Approve draft",
@@ -286,7 +286,14 @@
       "editDraft": "Edit in reply box",
       "resolve": "Mark resolved",
       "close": "Close case",
-      "notAllowed": "This needs a signed-in admin user."
+      "notAllowed": "This needs a signed-in admin user.",
+      "approvedReplies": "Approved replies: {{count}}",
+      "sendReply": "Send reply",
+      "sent": "Sent ({{mode}})",
+      "sendUnknown": "Send outcome unknown: check the mail log; it is not repeated automatically.",
+      "confirmInjection": "I reviewed this reply against the untrusted customer text.",
+      "sendRefused": "Not sent: {{code}}",
+      "sendDone": "Reply sent ({{mode}})."
     },
     "wave2": {
       "status": "Availability",

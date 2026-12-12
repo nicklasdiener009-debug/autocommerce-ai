@@ -461,6 +461,18 @@ export const actions = {
     body: {},
     headers: { [STORE_HEADER]: store_id },
   }),
+  /** Sends an approved reply to the case's verified contact (AG-010-36). */
+  sendReply: (
+    store_id: string,
+    case_id: string,
+    message_id: string,
+    confirm_injection_review = false
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/drafts/${seg(message_id)}/send`,
+    body: confirm_injection_review ? { confirm_injection_review: true } : {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
   /** Composes a draft from approved knowledge and verified order facts. */
   generateDraft: (store_id: string, case_id: string): AcRequest => ({
     method: "POST",
