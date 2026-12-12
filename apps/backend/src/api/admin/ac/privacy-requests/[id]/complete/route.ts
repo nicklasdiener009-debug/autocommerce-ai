@@ -1,3 +1,7 @@
+import {
+  AC_PRIVACY_COMPLETED,
+  emitCustomerEvent,
+} from "../../../../../../modules/notifications/customer-container"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { SUPPORT_MODULE } from "../../../../../../modules/support"
 import type SupportModuleService from "../../../../../../modules/support/service"
@@ -59,6 +63,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       },
       { type: "admin", id: user }
     )
+  // Customer notice after completion (AG-013-12).
+  const emitCompleted = () =>
+    emitCustomerEvent(
+      req.scope,
+      AC_PRIVACY_COMPLETED,
+      { store_id: store, request_id: id },
+      { template: "privacy-completed", subject: `${store}:${id}` }
+    )
   try {
     const admin = { type: "admin" as const, id: user }
     if (body.resolution === "contact_data_erased") {
@@ -77,6 +89,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           // Second pass: messages that reached these cases between the
           // redaction and the completion (idempotent).
           await support.eraseRequester(store, targets, admin)
+          await emitCompleted()
           res.json({ request })
           return
         } catch (e) {
@@ -90,7 +103,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         }
       }
     }
-    res.json({ request: await complete() })
+    const request = await complete()
+    await emitCompleted()
+    res.json({ request })
   } catch (e) {
     sendError(res, e)
   }
