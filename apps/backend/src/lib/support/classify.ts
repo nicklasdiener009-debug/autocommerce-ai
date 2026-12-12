@@ -1892,6 +1892,23 @@ const CONTRAST_TURN = new RegExp(
   `\\b(but|however|that said|having said that|then|until|though|although|except|yet|maar|echter|toen|totdat|alleen|aber|jedoch|allerdings|dann|bis|doch|nur)\\b|${REGRET_TURN.source}`
 )
 
+/**
+ * (AG-010-32) A positive word in the clause after a turn counts only when it
+ * is not negated ("not happy", "niet tevreden", "nicht zufrieden"):
+ * IR-W2-67 LOW 2.
+ */
+const POSITIVE_ALL = new RegExp(POSITIVE.source, "g")
+const POSITIVE_NEGATION =
+  /\b(not|never|hardly|barely|no longer|niet|nooit|nauwelijks|geen|nicht|nie|kaum|kein\w*|nicht mehr)\s+(\w+\s+){0,2}$/
+function positiveUnnegated(text: string): boolean {
+  for (const m of text.matchAll(POSITIVE_ALL)) {
+    const before = text.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
+    if (/^no /.test(m[0])) return true
+    if (!POSITIVE_NEGATION.test(before)) return true
+  }
+  return false
+}
+
 function contrastAfterPraise(text: string): boolean {
   const parts = clauses(text)
   let praised = false
@@ -1901,12 +1918,12 @@ function contrastAfterPraise(text: string): boolean {
       if (praised && turn) {
         const rest = r.slice(turn.index + turn[0].length).trim()
         const words = rest.replace(/[^\p{L}\p{N}\s'-]/gu, " ").trim()
-        if (words && !POSITIVE.test(rest) && !neutralClause(rest)) return true
+        if (words && !positiveUnnegated(rest) && !neutralClause(rest)) return true
       }
       const praiseAt = POSITIVE.exec(r)
       if (praiseAt && turn && turn.index > praiseAt.index) {
         const rest = r.slice(turn.index + turn[0].length).trim()
-        if (!POSITIVE.test(rest) && !neutralClause(rest)) return true
+        if (!positiveUnnegated(rest) && !neutralClause(rest)) return true
       }
     }
     if (readings(part).some((r) => POSITIVE.test(r))) praised = true
@@ -2042,7 +2059,7 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
 const HARD_LEXICON: readonly [SupportSignal, RegExp][] = [
   [
     "legal_threat",
-    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
+    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|\w*jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
   ],
   [
     "safety",
@@ -2092,16 +2109,37 @@ const HAZARD_FAMILY: readonly [SupportSignal, RegExp][] = [
     /\b(made (me|him|her|us|them|my \w+|our \w+) (ill|sick|nauseous|dizzy)|(fell|fallen|got|became|become|falling) (ill|sick)|vomit\w*|threw up|(ziek|misselijk|duizelig) (gemaakt|geworden|werd|werden|maakt)|overgeven|overgegeven|braken|(krank|ubel|schwindlig) (gemacht|geworden|wurde|wurden|macht)|erbrochen|ubergeben)\b/g,
   ],
 ]
+/**
+ * (AG-010-32) Fall and collapse family, after blind 19 review IR-W2-67
+ * MEDIUM: praise as a filler clause, then a fall with no turn word ("Thanks!
+ * The leg gave way and my mother fell hard.") was auto-handled. A person
+ * falling, a body hurt, or furniture giving way under someone is safety.
+ * Dutch "viel" and German "fiel" only with a direction or hardness word, so
+ * German "viel" (much) and Dutch "viel op/mee/tegen" stay out. Same
+ * negation rule as HARD_LEXICON.
+ */
+const FALL_FAMILY: readonly [SupportSignal, RegExp][] = [
+  [
+    "safety",
+    /\b((fell|fallen|falling) (hard|badly|heavily|down|over|off|backwards?|forwards?|onto|from|to the (floor|ground)|on (the|her|his|my|their|our) (back|head|face|side|knees?|hips?|floor|ground))|took a (bad |nasty |hard |heavy )?(fall|tumble)|gave way|give way|giving way|collaps(e|ed|es|ing)|caved in|tipped over (on|onto) (me|him|her|us|them|my|his|her|our|their)|viel (hard|om|neer|achterover|voorover|van|op de grond|op (haar|zijn|mijn|ons) \w+)|(is|zijn|ben|bent|was|waren) (hard |lelijk |zwaar )?(gevallen|neergevallen|omgevallen)|ten val (gekomen|gekomen is|kwam)|onderuit (gegaan|ging)|gestruikeld|uitgegleden|begaf het|begeven|bezweek|bezweken|ingestort|stortte in|in elkaar (gezakt|gestort)|zakte in elkaar|gesturzt|gestuerzt|sturzte|stuerzte|sturz|stuerz|hingefallen|umgefallen|hinfiel|(fiel|fielen) (hin|um|herunter|runter|zu boden|auf (den|die|das) \w+)|gab nach|nachgegeben|zusammengebrochen|zusammengekracht|brach zusammen|brachen zusammen|eingesturzt|eingestuerzt|eingekracht|eingeknickt|knickte ein)\b/g,
+  ],
+]
+/**
+ * (AG-010-32) "not only/just" (and nl/de "niet alleen", "nicht nur") adds
+ * to a hazard, it does not deny it (IR-W2-67 LOW 3).
+ */
+const NOT_ONLY =
+  /\b(not|niet|nicht)\s+(only|just|merely|simply|alleen|enkel|slechts|nur|bloss|blos|blo|lediglich)\s+$/
 const DIRECT_NEGATION =
   /\b(no|not|never|without|nor|zero|geen|niet|nooit|zonder|kein\w*|nicht|nie|ohne)\s+(\w+\s+){0,1}$/
 
 /** Hard-rule hits on one reading: a lexicon word not directly negated. */
 export function hardSignals(reading: string): SupportSignal[] {
   const out: SupportSignal[] = []
-  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY, ...HAZARD_FAMILY]) {
+  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY, ...HAZARD_FAMILY, ...FALL_FAMILY]) {
     for (const m of reading.matchAll(re)) {
       const before = reading.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
-      if (!DIRECT_NEGATION.test(before)) {
+      if (!DIRECT_NEGATION.test(before) || NOT_ONLY.test(before)) {
         out.push(sig)
         break
       }
@@ -2178,6 +2216,27 @@ const LABEL_RULES_2: readonly [SupportSignal, RegExp][] = [
   ],
 ]
 
+/**
+ * (AG-010-32) Reason wording blind 19 labelled wrongly: what is stored
+ * under the writer's name (privacy), an order the writer did not place or
+ * a login taken over (fraud), and a dispute over a sum of money
+ * (chargeback). General wording per language; they only add reasons.
+ */
+const LABEL_RULES_3: readonly [SupportSignal, RegExp][] = [
+  [
+    "privacy",
+    /\b(stored|kept|held|saved|recorded|registered|opgeslagen|bewaard|vastgelegd|geregistreerd|gespeichert|hinterlegt|erfasst|abgelegt)\b.{0,15}\b(under|onder|unter) (my|mijn|meinem|meiner) (name|naam|namen|person)\b|\b(under|onder|unter) (my|mijn|meinem|meiner) (name|naam|namen|person)\b.{0,25}\b(stored|kept|held|saved|recorded|registered|opgeslagen|bewaard|vastgelegd|geregistreerd|gespeichert|hinterlegt|erfasst|abgelegt)\b/,
+  ],
+  [
+    "fraud",
+    /\b(login|log-?in|inlog\w*|account|konto|zugang|zugangsdaten|password|wachtwoord|passwort)\b.{0,20}\b(taken over|hijacked|hacked|compromised|overgenomen|gekaapt|gehackt|overgenomen|ubernommen|uebernommen|gekapert|kompromittiert)\b|\b(hacked|hijacked|took over|taken over|compromised|kaapte|gekaapt|hackte|gehackt|kaperte|gekapert)\b.{0,10}\b(my|mijn|mein\w*)\s+(login|account|konto|inlog\w*|zugang)\b|\b(order|bestelling|bestellung)\b.{0,50}\b(did not place|didn'?t place|never placed|niet (ge)?plaatst|nooit (ge)?plaatst|niet plaatste|nooit plaatste|nicht aufgegeben|nie aufgegeben|nicht getatigt|nie getatigt)\b/,
+  ],
+  [
+    "chargeback",
+    /\b(dispute[sd]?|betwisting\w*|geschil|beanstandung|anfechtung|zahlungsstreit)\b.{0,10}\b(of|over|for|van|voor|uber|von|zu) (\d[\d.,]*\s?(euros?|eur|€)|€\s?\d)|(\d[\d.,]*\s?(euros?|eur|€))\s+(dispute|betwisting|beanstandung|anfechtung)\b/,
+  ],
+]
+
 /** A sum of money: an amount with a currency next to it. */
 const MONEY_SUM =
   /(\b(eur|euro|euros)\s?\d[\d.,]*|€\s?\d[\d.,]*|\b\d[\d.,]*\s?(eur|euro|euros|€))/
@@ -2209,7 +2268,7 @@ export function classify(
     if (all.some((r) => re.test(r))) add(sig)
   for (const [sig, re] of REFUND_PRIVACY_RULES)
     if (all.some((r) => re.test(r))) add(sig)
-  for (const [sig, re] of [...LABEL_RULES, ...LABEL_RULES_2])
+  for (const [sig, re] of [...LABEL_RULES, ...LABEL_RULES_2, ...LABEL_RULES_3])
     if (all.some((r) => re.test(r))) add(sig)
   for (const r of all) for (const sig of hardSignals(r)) add(sig)
   // A general refund question that classifyOne already read as policy
