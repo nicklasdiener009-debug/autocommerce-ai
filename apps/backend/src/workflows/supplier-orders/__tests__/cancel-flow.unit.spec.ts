@@ -32,6 +32,7 @@ function harness(opts: {
   capability?: boolean
   connector?: boolean
   ledgerFails?: boolean
+  refundConflict?: boolean
 }) {
   const calls: string[] = []
   const outcomes: any[] = []
@@ -75,6 +76,8 @@ function harness(opts: {
     record: jest.fn(async (e: any) => {
       if (opts.ledgerFails)
         throw Object.assign(new Error("x"), { code: "db_down" })
+      if (opts.refundConflict && e.kind === "supplier_refund")
+        throw Object.assign(new Error("x"), { code: "idempotency_conflict" })
       entries.push(e)
       return { entry: { id: "fe_1" }, created: true }
     }),
@@ -128,10 +131,32 @@ describe("cancelSupplierOrder", () => {
       supplier_called: true,
       ledger: "recorded",
     })
-    expect(t.entries.map((e) => [e.kind, e.amount_minor])).toEqual([
-      ["supplier_cost", -1500],
-      ["supplier_refund", 1500],
+    expect(t.entries.map((e) => [e.kind, e.amount_minor, e.status])).toEqual([
+      ["supplier_cost", -1500, "confirmed"],
+      ["supplier_refund", 1500, "pending"],
     ])
+  })
+
+  it("a refund amount stated by the supplier is booked confirmed (IR-W2-99 M2)", async () => {
+    const t = harness({
+      cancel: async () =>
+        ({ outcome: "cancelled", refunded_minor: 1200 }) as any,
+    })
+    await t.run()
+    expect(t.entries.map((e) => [e.kind, e.amount_minor, e.status])).toEqual([
+      ["supplier_cost", -1500, "confirmed"],
+      ["supplier_refund", 1200, "confirmed"],
+    ])
+  })
+
+  it("a repeat whose pending refund differs from the first booking keeps the first (no failure)", async () => {
+    const t = harness({
+      phase: "cancelled",
+      purchased: true,
+      refundConflict: true,
+    })
+    await expect(t.run()).resolves.toMatchObject({ ledger: "recorded" })
+    expect(t.entries.map((e) => e.kind)).toEqual(["supplier_cost"])
   })
 
   it("before purchase: no connector call, no ledger", async () => {

@@ -55,7 +55,7 @@ describe("cancelPlan", () => {
 })
 
 describe("cancelLedgerEntries", () => {
-  it("books the cost (same key and fields as the accepted producer) and an equal refund", () => {
+  it("without a supplier amount: the cost (same key and fields as the accepted producer) and a PENDING refund at cost (IR-W2-99 M2)", () => {
     const [cost, refund] = cancelLedgerEntries(SO, AT)
     const producer = supplierCostEntry({ ...SO, status: "accepted" }, AT)
     expect("entry" in producer && producer.entry).toEqual(cost)
@@ -63,12 +63,30 @@ describe("cancelLedgerEntries", () => {
     expect(refund).toMatchObject({
       kind: "supplier_refund",
       amount_minor: 2100,
+      status: "pending",
       currency: "eur",
       source: "simulation",
       supplier_order_id: "suord_1",
       idempotency_key: supplierCancelRefundKey("sc_a", "suord_1"),
     })
-    expect(cost.amount_minor + refund.amount_minor).toBe(0)
+  })
+  it("a stated supplier amount is booked confirmed (a fee leaves a net cost)", () => {
+    const [cost, refund] = cancelLedgerEntries(SO, AT, 1800)
+    expect(refund).toMatchObject({ amount_minor: 1800, status: "confirmed" })
+    expect(cost.amount_minor + refund.amount_minor).toBe(-300)
+    expect(cancelLedgerEntries(SO, AT, 2100)[1]).toMatchObject({
+      amount_minor: 2100,
+      status: "confirmed",
+    })
+  })
+  it("a stated zero books no refund; an amount above the cost is not trusted (pending at cost)", () => {
+    expect(cancelLedgerEntries(SO, AT, 0).map((e) => e.kind)).toEqual([
+      "supplier_cost",
+    ])
+    expect(cancelLedgerEntries(SO, AT, 9999)[1]).toMatchObject({
+      amount_minor: 2100,
+      status: "pending",
+    })
   })
   it("books nothing without a positive confirmed cost", () => {
     expect(

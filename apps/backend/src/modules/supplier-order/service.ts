@@ -1819,12 +1819,34 @@ class SupplierOrderModuleService extends MedusaService({
         events: [],
         exceptions: [],
       }
-    if (order.status !== "cancellation_requested")
+    if (order.status !== "cancellation_requested") {
+      // IR-W2-99 L2: a parallel caller already resolved the request (e.g. as
+      // refused) and this supplier answer says cancelled: the two answers
+      // disagree, so escalate instead of losing the supplier-side cancel.
+      if (
+        input.outcome === "cancelled" &&
+        LIVE_CANCELLABLE.includes(order.status) &&
+        (await priorStatus(sql, order.id)) !== null
+      )
+        return {
+          order,
+          result: "conflict",
+          created: false,
+          events: [],
+          exceptions: [
+            exceptionFor(
+              order,
+              "cancellation_conflict",
+              "supplier_cancel_answers_disagree"
+            ),
+          ],
+        }
       throw new Err(
         "invalid_state",
         409,
         "the supplier order has no open cancel request"
       )
+    }
     if (input.outcome === "unknown")
       return {
         order,
@@ -2245,6 +2267,19 @@ class SupplierOrderModuleService extends MedusaService({
       ),
     ]
     const exceptions: ExceptionRequest[] = []
+    // IR-W2-99 M1: the supplier confirmed a cancel (and the ledger shows the
+    // cost refunded) but a parcel turns up: keep the evidence and escalate.
+    if (
+      next.status === "cancelled" &&
+      LIVE_CANCELLABLE.includes((await priorStatus(sql, next.id)) ?? "draft")
+    )
+      exceptions.push(
+        exceptionFor(
+          next,
+          "cancellation_conflict",
+          "supplier_cancelled_after_shipment"
+        )
+      )
     if (status === "delivered") {
       const d = await afterDelivered(sql, next, actor)
       next = d.order

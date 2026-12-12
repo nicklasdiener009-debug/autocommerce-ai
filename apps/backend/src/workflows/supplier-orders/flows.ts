@@ -692,17 +692,29 @@ type LedgerPort = {
 async function recordCancelLedger(
   container: Container,
   order: SupplierOrderRow,
-  costOnly = false
+  opts: { costOnly?: boolean; refunded_minor?: number | null } = {}
 ): Promise<"recorded" | "none" | "failed"> {
-  const entries = costOnly
-    ? cancelLedgerEntries(order, new Date()).filter(
-        (e) => e.kind === "supplier_cost"
-      )
-    : cancelLedgerEntries(order, new Date())
+  const all = cancelLedgerEntries(order, new Date(), opts.refunded_minor)
+  const entries = opts.costOnly
+    ? all.filter((e) => e.kind === "supplier_cost")
+    : all
   if (entries.length === 0) return "none"
   try {
     const ledger = container.resolve(FINANCE_LEDGER_MODULE) as LedgerPort
-    for (const e of entries) await ledger.record(e)
+    for (const e of entries) {
+      try {
+        await ledger.record(e)
+      } catch (err) {
+        // A repeat call cannot know the supplier's stated amount: the refund
+        // booked by the first call (confirmed, or since progressed) stands.
+        if (
+          e.kind === "supplier_refund" &&
+          (err as { code?: string })?.code === "idempotency_conflict"
+        )
+          continue
+        throw err
+      }
+    }
     return "recorded"
   } catch (e) {
     const log = (() => {
@@ -769,6 +781,7 @@ export async function cancelSupplierOrder(
   let outcome: CancelOutcome = "unknown"
   let code: string | null = null
   let called = false
+  let refunded_minor: number | null = null
   if (!connector) code = "connector_unavailable"
   else if (!connector.capabilities.cancel_order) code = "capability_unsupported"
   else if (!order.external_order_ref) code = "no_external_ref"
@@ -786,6 +799,7 @@ export async function cancelSupplierOrder(
         }),
       ])
       outcome = answer.outcome
+      refunded_minor = answer.refunded_minor ?? null
       code = `supplier_${answer.outcome}`
     } catch (e) {
       code =
@@ -814,9 +828,9 @@ export async function cancelSupplierOrder(
     // in cancellation when it ran (idempotent with the producer's entry).
     ledger:
       r.result === "cancelled"
-        ? await recordCancelLedger(container, r.order)
+        ? await recordCancelLedger(container, r.order, { refunded_minor })
         : r.result === "parked"
           ? ("none" as const)
-          : await recordCancelLedger(container, r.order, true),
+          : await recordCancelLedger(container, r.order, { costOnly: true }),
   }
 }

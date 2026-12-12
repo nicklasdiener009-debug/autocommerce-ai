@@ -719,7 +719,7 @@ medusaIntegrationTestRunner({
             supplier_order_id: so_id,
           })
         ).entries
-          .map((e: any) => [e.kind, e.amount_minor])
+          .map((e: any) => [e.kind, e.amount_minor, e.status])
           .sort()
       const accepted = async (order_id: string) => {
         const so = await created(order_id)
@@ -746,9 +746,10 @@ medusaIntegrationTestRunner({
           }),
         ])
         expect(emitted).toContain("ac.supplier_order.cancelled")
+        // No amount from the supplier: the refund is expected, not confirmed (IR-W2-99 M2).
         expect(await ledger(so.id)).toEqual([
-          ["supplier_cost", -cost],
-          ["supplier_refund", cost],
+          ["supplier_cost", -cost, "confirmed"],
+          ["supplier_refund", cost, "pending"],
         ])
         // The supplier no longer reports fulfilments for it.
         expect(
@@ -787,7 +788,7 @@ medusaIntegrationTestRunner({
           }),
         ])
         expect(await ledger(so.id)).toEqual([
-          ["supplier_cost", -so.confirmed_cost_minor],
+          ["supplier_cost", -so.confirmed_cost_minor, "confirmed"],
         ])
         expect(emitted).not.toContain("ac.supplier_order.cancelled")
       })
@@ -857,8 +858,87 @@ medusaIntegrationTestRunner({
           ])
         )
         expect(await ledger(so.id)).toEqual([
-          ["supplier_cost", -so.confirmed_cost_minor],
+          ["supplier_cost", -so.confirmed_cost_minor, "confirmed"],
         ])
+      })
+
+      it("a supplier-stated refund amount is booked confirmed (IR-W2-99 M2)", async () => {
+        const so = await accepted("order_cx9")
+        const real = connector.cancelOrder.bind(connector)
+        connector.cancelOrder = async (ref) => ({
+          ...(await real(ref)),
+          refunded_minor: so.confirmed_cost_minor - 100,
+        })
+        const r = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(r.data.result).toBe("cancelled")
+        expect(await ledger(so.id)).toEqual([
+          ["supplier_cost", -so.confirmed_cost_minor, "confirmed"],
+          ["supplier_refund", so.confirmed_cost_minor - 100, "confirmed"],
+        ])
+        // A repeat (no amount known) keeps the confirmed booking.
+        connector.cancelOrder = real
+        const again = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(again.data).toMatchObject({
+          result: "cancelled",
+          ledger: "recorded",
+        })
+        expect(await ledger(so.id)).toHaveLength(2)
+      })
+
+      it("a parcel on a supplier-cancelled order is stored and escalated (IR-W2-99 M1)", async () => {
+        const so = await accepted("order_cx10")
+        await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
+        const p = await post(`/${so.id}/shipments`, {
+          store_id: STORE_A,
+          idempotency_key: "parcel-cx10",
+          items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
+        })
+        expect(p.status).toBe(201)
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "cancellation_conflict",
+            reason_code: "supplier_cancelled_after_shipment",
+            severity: "high",
+          }),
+        ])
+        // A locally cancelled (never bought) order is not escalated.
+        exceptions.opened.length = 0
+        const local = await created("order_cx11")
+        await post(`/${local.id}/cancel`, { store_id: STORE_A })
+        const localItems = (await get(`/${local.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
+        await post(`/${local.id}/shipments`, {
+          store_id: STORE_A,
+          idempotency_key: "parcel-cx11",
+          items: [{ supplier_order_item_id: localItems[0].id, quantity: 1 }],
+        })
+        expect(exceptions.opened).toEqual([])
+      })
+
+      it("a cancelled answer after the request was resolved as refused escalates instead of a bare 409 (IR-W2-99 L2)", async () => {
+        connector.setDefaultScenario("cancel_refused")
+        const so = await accepted("order_cx12")
+        await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        exceptions.opened.length = 0
+        const service = container.resolve("supplier_order") as any
+        const r = await service.recordCancelOutcome({
+          supplier_order_id: so.id,
+          store_id: STORE_A,
+          actor: { type: "system", id: "late_caller" },
+          outcome: "cancelled",
+        })
+        expect(r).toMatchObject({
+          result: "conflict",
+          order: { status: "accepted" },
+          exceptions: [
+            expect.objectContaining({
+              kind: "cancellation_conflict",
+              reason_code: "supplier_cancel_answers_disagree",
+            }),
+          ],
+        })
       })
 
       it("parallel cancels over HTTP cancel once and book the ledger once", async () => {

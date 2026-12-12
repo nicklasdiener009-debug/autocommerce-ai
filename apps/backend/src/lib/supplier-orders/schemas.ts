@@ -115,6 +115,8 @@ export const refundInfoSchema = z.strictObject({
 
 export const cancelResultSchema = z.strictObject({
   outcome: z.enum(["cancelled", "refused", "unknown"]),
+  /** Amount the supplier refunds for a cancel, when it says (IR-W2-99 M2). */
+  refunded_minor: z.number().int().min(0).max(MAX_MINOR).optional(),
 })
 
 /**
