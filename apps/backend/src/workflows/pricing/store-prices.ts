@@ -34,17 +34,24 @@ export interface StorePriceGateway {
     variant_id: string,
     region_id: string | null
   ): Promise<number | null>
+  /**
+   * Compare-and-set: writes `amount_minor` only if the store price still is
+   * `expected_minor`, atomically in the database; otherwise 409
+   * `price_changed_since_proposal` and nothing is written (AG-012-02d).
+   */
   write(
     store_id: string,
     variant_id: string,
     region_id: string | null,
-    amount_minor: number
+    amount_minor: number,
+    expected_minor: number
   ): Promise<void>
   /** Whether a product variant exists in Medusa. */
   variantExists(variant_id: string): Promise<boolean>
 }
 
 const REGION_RULE = "region_id"
+export const PRICE_CHANGED = "price_changed_since_proposal"
 
 /** Medusa implementation over the store_launch service and the pricing module. */
 export class MedusaStorePrices implements StorePriceGateway {
@@ -113,12 +120,30 @@ export class MedusaStorePrices implements StorePriceGateway {
     store_id: string,
     variant_id: string,
     region_id: string | null,
-    amount_minor: number
+    amount_minor: number,
+    expected_minor: number
   ): Promise<void> {
     const store = await this.profiles().getStore(store_id)
-    await storeSetup(this.container as any).setStorePrices(store_id, [
-      { variant_id, amount: amount_minor, currency: store.currency, region_id },
-    ])
+    try {
+      await storeSetup(this.container as any).setStorePriceIfUnchanged(
+        store_id,
+        {
+          variant_id,
+          amount: amount_minor,
+          currency: store.currency,
+          region_id,
+        },
+        expected_minor
+      )
+    } catch (e) {
+      if ((e as { code?: string })?.code === PRICE_CHANGED)
+        throw new PricingError(
+          PRICE_CHANGED,
+          409,
+          "the store price changed before the write"
+        )
+      throw e
+    }
   }
 
   async variantExists(variant_id: string): Promise<boolean> {

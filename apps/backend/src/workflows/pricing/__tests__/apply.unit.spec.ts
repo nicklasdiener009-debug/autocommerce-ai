@@ -109,6 +109,21 @@ describe("applyProposal", () => {
     expect(t.prices.writes).toEqual([])
   })
 
+  it("a writer between the re-read and the write (AG-012-02d): the write is a compare-and-set, 409, the other price stays", async () => {
+    const t = setup()
+    t.prices.beforeWrite = (k) => t.prices.prices.set(k, 2650)
+    expect(await failure(t.run())).toMatchObject({
+      code: "price_changed_since_proposal",
+      status: 409,
+      details: { expected_minor: 2500, current_minor: 2650 },
+    })
+    expect(t.prices.prices.get(KEY)).toBe(2650)
+    expect(t.prices.writes).toEqual([])
+    expect(t.state()).toMatchObject({ status: "stale", conflict_minor: 2650 })
+    expect(t.governance.confirms[0].status).toBe("failed")
+    expect(t.pricing.history).toHaveLength(0)
+  })
+
   it("two applies on one price: one wins, the other gets 409 price_changed_since_proposal", async () => {
     const t = setup()
     const q = t.pricing.open(S, { proposed_minor: 2800 })
