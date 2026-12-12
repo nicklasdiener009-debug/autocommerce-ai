@@ -23,6 +23,13 @@ const mockFlows = {
   refresh: jest.fn(),
   createSessions: jest.fn(),
 }
+// The price floor (AG-007-20) has its own unit and HTTP specs; here no
+// store floor applies, so the route's other paths are tested alone.
+jest.mock("../../lib/store-pricing/price-floor", () => ({
+  ...jest.requireActual("../../lib/store-pricing/price-floor"),
+  loadPriceFloorInput: jest.fn(async () => ({})),
+  evaluatePriceFloor: jest.fn(() => null),
+}))
 jest.mock("@medusajs/medusa/core-flows", () => ({
   createPaymentCollectionForCartWorkflow: () => ({
     run: (a: unknown) => mockFlows.createCollection(a),
