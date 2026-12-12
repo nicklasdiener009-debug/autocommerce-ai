@@ -96,18 +96,26 @@ export async function requireUser(
 
 /**
  * Every research write: a user actor must still exist (a deleted admin's token
- * stays valid until it expires). A secret API key (agent) passes.
+ * stays valid until it expires). A secret API key (Medusa actor_type
+ * `api-key`, lifecycle actor `agent`) passes. Any other or missing actor is
+ * refused (fail closed).
  */
 export async function requireActiveActor(
   req: MedusaRequest,
   res: MedusaResponse
 ): Promise<boolean> {
   const a = authOf(req)
-  if (a?.actor_type !== "user") return true
-  if (a.actor_id && (await userExists(req, a.actor_id))) return true
-  res
-    .status(403)
-    .json({ code: "forbidden", message: "the admin user no longer exists" })
+  if (a?.actor_type === "api-key" && a.actor_id) return true
+  if (
+    a?.actor_type === "user" &&
+    a.actor_id &&
+    (await userExists(req, a.actor_id))
+  )
+    return true
+  res.status(403).json({
+    code: "forbidden",
+    message: "an existing admin user or a secret API key is needed",
+  })
   return false
 }
 
