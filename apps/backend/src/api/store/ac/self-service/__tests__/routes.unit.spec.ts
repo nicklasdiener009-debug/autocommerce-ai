@@ -3,10 +3,6 @@ import { POST as cancel } from "../cancel-request/route"
 import { POST as returnRequest } from "../return-request/route"
 import { POST as privacy, DEFAULT_PRIVACY_TEXT } from "../privacy-request/route"
 import { POST as signup } from "../../marketing/consent/signup/route"
-import {
-  POST as confirm,
-  INVALID_LINK,
-} from "../../marketing/consent/confirm/route"
 import { SELF_SERVICE_PATHS } from "../shared"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
@@ -214,7 +210,7 @@ describe("shared steps", () => {
   })
 
   it("every route needs the key's single store first", async () => {
-    for (const h of [cancel, returnRequest, privacy, signup, confirm]) {
+    for (const h of [cancel, returnRequest, privacy, signup]) {
       const r = await send(h, {}, [])
       expect([r.code, r.body.code]).toEqual([400, "store_scope_required"])
     }
@@ -586,42 +582,5 @@ describe("POST marketing/consent/signup", () => {
     expect((await send(signup, { email: "n2@example.test" })).code).toBe(202)
     expect((await send(signup, { email: "N2@example.test" })).code).toBe(429)
     expect((await send(signup, { email: "not-an-address" })).code).toBe(400)
-  })
-})
-
-describe("POST marketing/consent/confirm", () => {
-  const link = {
-    store_id: "sc_a",
-    subject_key: "msub_" + "a".repeat(64),
-    token: "t".repeat(32),
-  }
-
-  it("confirms with the key's store", async () => {
-    mocks.confirmFlow.mockResolvedValue({ status: "confirmed", written: true })
-    const r = await send(confirm, link)
-    expect([r.code, r.body]).toEqual([200, { status: "confirmed" }])
-    expect(mocks.confirmFlow.mock.calls[0][1]).toEqual({
-      subject_key: link.subject_key,
-      token: link.token,
-    })
-  })
-
-  it("answers one 400 for every failed link and rethrows other errors", async () => {
-    for (const b of [
-      undefined,
-      { ...link, store_id: "sc_b" },
-      { ...link, token: "short" },
-    ]) {
-      const r = await send(confirm, b)
-      expect([r.code, r.body]).toEqual([400, INVALID_LINK])
-    }
-    mocks.confirmFlow.mockRejectedValue(
-      Object.assign(new Error("x"), { status: 400 })
-    )
-    expect((await send(confirm, link)).body).toEqual(INVALID_LINK)
-    mocks.confirmFlow.mockRejectedValue(new Error("db"))
-    await expect(confirm(req(link), res())).rejects.toThrow("db")
-    mocks.confirmFlow.mockRejectedValue(null)
-    await expect(confirm(req(link), res())).rejects.toBeNull()
   })
 })

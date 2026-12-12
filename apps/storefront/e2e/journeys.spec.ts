@@ -128,8 +128,14 @@ for (const [name, missing] of [
     "checkout/start creates Stripe sessions only; no pp_system path",
   ],
   ["newsletter sign-up and confirm", "no newsletter route or page"],
-  ["cancel request for an order", "no cancel-request route or page"],
-  ["return request for an order", "no return-request route or page"],
+  [
+    "cancel request for an order",
+    "needs a paid order; the page flow runs on a mock backend in order-status.spec.ts",
+  ],
+  [
+    "return request for an order",
+    "needs a paid order; the page flow runs on a mock backend in order-status.spec.ts",
+  ],
   ["privacy request (export / erasure)", "no privacy-request route or page"],
 ] as const)
   for (const locale of LOCALES)

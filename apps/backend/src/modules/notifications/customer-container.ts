@@ -3,6 +3,8 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
 import { createHash } from "node:crypto"
 import { pauseCheck } from "../../lib/ops/pause-guard"
+import { orderStatusUrl, signOrderLink } from "../../lib/order-link"
+import { ORDER_ACCESS_MODULE } from "../order-access"
 import { AC_NOTIFICATIONS_MODULE } from "."
 import { POST_PURCHASE_MODULE } from "../post-purchase"
 import { PRIVACY_REQUEST_MODULE } from "../privacy-request"
@@ -122,6 +124,46 @@ async function storeOf(
   }
 }
 
+export type StatusLinkFn = (
+  orderId: string,
+  salesChannelId: string | null,
+  locale: string
+) => Promise<string | null>
+
+/**
+ * Signed order-status link for a mail (AG-016-05): the storefront origin of
+ * the order's store (https only), the order's reference and a signed token.
+ * Null when anything is missing (no secret, no https storefront URL, no
+ * reference): the mail is then sent without the link. Never throws, never
+ * logs the link.
+ */
+export function statusLinkFor(c: Resolver, query: Query): StatusLinkFn {
+  return async (orderId, salesChannelId, locale) => {
+    try {
+      const origin = httpsBase(
+        (await storeOf(c, salesChannelId))?.storefront_url
+      )
+      if (!origin) return null
+      const { data } = await query.graph({
+        entity: "order_cart",
+        fields: ["cart_id"],
+        filters: { order_id: orderId },
+      })
+      const cartId = data[0]?.cart_id
+      if (typeof cartId !== "string") return null
+      const access = c.resolve(ORDER_ACCESS_MODULE) as {
+        findByCart(id: string): Promise<{ order_ref: string } | null>
+      }
+      const ref = (await access.findByCart(cartId))?.order_ref
+      if (!ref) return null
+      const token = signOrderLink(ref, Date.now() / 1000)
+      return token ? orderStatusUrl(origin, locale, ref, token) : null
+    } catch {
+      return null
+    }
+  }
+}
+
 /** The store profile has no display name yet: the template falls back to its placeholder. */
 const storeName = (): string | null => null
 
@@ -185,7 +227,8 @@ function ready(
 export async function prepareOrderShipped(
   query: Query,
   isCaptured: (o: any) => boolean,
-  fulfillmentId: string
+  fulfillmentId: string,
+  statusLink?: StatusLinkFn
 ): Promise<Prepared> {
   const { data: links } = await query.graph({
     entity: "order_fulfillment",
@@ -211,6 +254,12 @@ export async function prepareOrderShipped(
     tracking_url: httpsBase(label?.tracking_url)
       ? String(label.tracking_url)
       : null,
+    status_url:
+      (await statusLink?.(
+        order.id,
+        order.sales_channel_id ?? null,
+        base(order).locale
+      )) ?? null,
   }
   return ready(order.email, data, pause(order.sales_channel_id ?? null))
 }
@@ -332,7 +381,12 @@ export function prepareCustomer(
   ) as unknown as Query
   switch (template) {
     case ORDER_SHIPPED:
-      return prepareOrderShipped(query, isCaptured, subjectId)
+      return prepareOrderShipped(
+        query,
+        isCaptured,
+        subjectId,
+        statusLinkFor(container, query)
+      )
     case ORDER_CANCELLED:
       return prepareOrderCancelled(query, isCaptured, subjectId)
     case REFUND_ISSUED:

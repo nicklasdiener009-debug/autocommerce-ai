@@ -263,3 +263,38 @@ describe("customer e-mail specifics", () => {
     expect(r.subject).not.toMatch(/[\r\n]/)
   })
 })
+
+describe("order status link in the confirmation (AG-016-05)", () => {
+  const url =
+    "https://shop.example/nl/order/AbCdEfGhIjKlMnOpQrStUv/link?k=l1.1.x"
+  it.each(["nl-NL", "de-DE"] as const)(
+    "%s: text and html carry the https link",
+    (loc) => {
+      const r = renderOrderConfirmation(
+        { ...order(loc), status_url: url },
+        opts
+      )
+      expect(r.text).toContain(url)
+      expect(r.html).toContain("href=")
+      expect(r.html).toContain("/link?k=l1.1.x")
+    }
+  )
+  it("drops a link that is not https or carries credentials", () => {
+    for (const bad of [
+      "http://shop.example/x",
+      "https://u:p@shop.example/x",
+      "javascript:1",
+    ]) {
+      const r = renderOrderConfirmation(
+        { ...order("nl-NL"), status_url: bad },
+        opts
+      )
+      expect(r.text).not.toContain(bad)
+    }
+  })
+  it("has no link without status_url", () => {
+    expect(renderOrderConfirmation(order("nl-NL"), opts).text).not.toContain(
+      "https://"
+    )
+  })
+})

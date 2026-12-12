@@ -9,7 +9,8 @@ import {
 import { pauseCheck } from "../../lib/ops/pause-guard"
 import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
 import { AC_NOTIFICATIONS_MODULE } from "."
-import { prepareCustomer } from "./customer-container"
+import { prepareCustomer, statusLinkFor } from "./customer-container"
+import type { StatusLinkFn } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
 import type AcNotificationsModuleService from "./service"
@@ -145,7 +146,8 @@ export function isCapturedOrder(order: any): boolean {
 
 export async function prepareOrderConfirmation(
   query: Query,
-  orderId: string
+  orderId: string,
+  statusLink?: StatusLinkFn
 ): Promise<Prepared> {
   const { data } = await query.graph({
     entity: "order",
@@ -200,6 +202,12 @@ export async function prepareOrderConfirmation(
     tax_total: num(order.tax_total),
     total: num(order.total),
   }
+  const statusUrl = await statusLink?.(
+    order.id,
+    typeof order.sales_channel_id === "string" ? order.sales_channel_id : null,
+    payload.locale
+  )
+  if (statusUrl) payload.status_url = statusUrl
   return {
     kind: "ready",
     to: order.email,
@@ -305,7 +313,11 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
     prepare: async (template, subjectId) => {
       switch (template) {
         case ORDER_CONFIRMATION:
-          return prepareOrderConfirmation(query, subjectId)
+          return prepareOrderConfirmation(
+            query,
+            subjectId,
+            statusLinkFor(container, query)
+          )
         case OPS_PAYMENT_UNRECONCILED:
           return prepareOpsUnreconciled(query, subjectId)
         default:

@@ -28,6 +28,11 @@
 				request>headers>X-Real-Ip delete
 				request>headers>Forwarded delete
 				request>headers>Referer delete
+				# AG-016-05: order-status and newsletter links carry a secret in the query.
+				request>uri query {
+					replace k REDACTED
+					replace token REDACTED
+				}
 			}
 		}
 	}
@@ -63,6 +68,11 @@
 				request>headers>X-Real-Ip delete
 				request>headers>Forwarded delete
 				request>headers>Referer delete
+				# AG-016-05: order-status and newsletter links carry a secret in the query.
+				request>uri query {
+					replace k REDACTED
+					replace token REDACTED
+				}
 			}
 		}
 	}

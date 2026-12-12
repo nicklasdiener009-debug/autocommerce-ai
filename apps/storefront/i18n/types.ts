@@ -192,6 +192,33 @@ export interface Dictionary {
     backToShop: string
     items: string
   }
+  orderStatus: {
+    shipmentsTitle: string
+    notShippedYet: string
+    parcel: string
+    carrier: string
+    trackingNumber: string
+    trackParcel: string
+    expectedDelivery: string
+    deliveredOn: string
+    shipmentStatus: Record<string, string>
+    requestsTitle: string
+    cancelCta: string
+    returnCta: string
+    cancellationRequested: string
+    backToOrder: string
+    cancelTitle: string
+    cancelIntro: string
+    returnTitle: string
+    returnIntro: string
+    emailLabel: string
+    emailHint: string
+    reasonLabel: string
+    submit: string
+    cancelReasons: Record<string, string>
+    returnReasons: Record<string, string>
+    results: Record<string, string>
+  }
   newsletter: {
     title: string
     intro: string

@@ -20,6 +20,12 @@ class CaddyLogPrivacy(unittest.TestCase):
         ):
             self.assertIn(needle, CADDY)
 
+    def test_link_tokens_in_the_query_are_redacted_in_every_log_block(self):
+        # AG-016-05: order-status link (k) and newsletter link (token).
+        self.assertEqual(CADDY.count("request>uri query {"), CADDY.count("format filter"))
+        self.assertEqual(CADDY.count("replace k REDACTED"), CADDY.count("format filter"))
+        self.assertEqual(CADDY.count("replace token REDACTED"), CADDY.count("format filter"))
+
     def test_every_log_block_is_filtered(self):
         self.assertEqual(CADDY.count("format filter"), CADDY.count("log {"))
 
