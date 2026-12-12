@@ -43,7 +43,7 @@ A second diff review by the lead found more gaps, and these are closed too:
 ## 5. Known limitations and open items
 - No route grants a store-bound price approval yet. To change a live store price: unpublish, write the price, then a new package and approvals (C-05).
 - Launch approvals are not one-shot across packages. Stale links are not restored on undo. A refused consumption uses up the approval (contract v1.8 notes).
-- Still open on Medusa admin routes, for owner or next stage:
+- Still open on Medusa admin routes. Promotion/campaign and new-channel undercutting are deferred to the PROMPT-008 campaigns work (section 8.2), the recommended option, taken under the owner's standing instruction on 2026-12-12:
   - Promotions and campaigns can discount store carts (Medium; belongs with PROMPT-008 campaigns, section 8.2).
   - An admin can create a new non-store channel and key and sell published products at the base price; checkout does not require a store channel (Medium).
   - Draft orders and order edits take any unit price (Low, admin-created orders only).
@@ -53,5 +53,5 @@ A second diff review by the lead found more gaps, and these are closed too:
 
 ## 6. Next steps
 1. The owner accepts PROMPT-007, or names changes.
-2. Decide whether to block the promotion, campaign and channel-creation admin routes now or in PROMPT-008.
+2. PROMPT-008 campaigns: close promotion, campaign and channel-creation undercutting.
 3. Remove the worker branches once PR 102 is merged.
