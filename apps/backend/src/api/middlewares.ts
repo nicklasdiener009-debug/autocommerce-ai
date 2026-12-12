@@ -40,6 +40,7 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
+import { guestCustomerLock } from "./guards/guest-customer-lock"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -376,6 +377,13 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id",
       middlewares: [rejectSalesChannelChange],
+    },
+    // Parallel first use of one guest e-mail would make Medusa answer 400
+    // "customer already exists" (AG-007-21).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [guestCustomerLock],
     },
     {
       method: ["POST", "DELETE"],
