@@ -421,15 +421,21 @@ medusaIntegrationTestRunner({
       await checkRefunds()
       const [before] = await products(seed.sales_channel_id, "nl")
       // € 25.90 incl. 21 %, two units at 3.50 cost and 2.95 shipping, fee once.
-      const fee = Math.ceil((2590 * 150) / 10000) + 25
-      const expected = contribution({
-        gross_price: 2590n,
-        vat_bp: 2100n,
-        net_cost: 700n,
-        shipping_cost: 590n,
-        fee_bp: 0n,
-        fee_fixed: BigInt(fee),
-      }).contribution
+      // The order was paid with EUR 4.95 shipping (D-045): the fee is on the
+      // captured 30.85, and order-contribution-v2 adds the shipping income
+      // without VAT (495 / 1.21 = 409, 4.7.2).
+      const fee = Math.ceil((3085 * 150) / 10000) + 25
+      const expected =
+        BigInt(
+          contribution({
+            gross_price: 2590n,
+            vat_bp: 2100n,
+            net_cost: 700n,
+            shipping_cost: 590n,
+            fee_bp: 0n,
+            fee_fixed: BigInt(fee),
+          }).contribution
+        ) + 409n
       expect(before).toMatchObject({
         contribution_total: String(expected),
         complete_lines: 1,
@@ -519,16 +525,20 @@ medusaIntegrationTestRunner({
           ).status
         ).toBe(201)
       const [p] = await products(seed.sales_channel_id, "nl")
-      const fee = Math.ceil((2590 * 150) / 10000) + 25
+      const fee = Math.ceil((3085 * 150) / 10000) + 25
       expect(p.contribution_total).toBe(
-        contribution({
-          gross_price: 2590n,
-          vat_bp: 2100n,
-          net_cost: 600n,
-          shipping_cost: 500n,
-          fee_bp: 0n,
-          fee_fixed: BigInt(fee),
-        }).contribution
+        String(
+          BigInt(
+            contribution({
+              gross_price: 2590n,
+              vat_bp: 2100n,
+              net_cost: 600n,
+              shipping_cost: 500n,
+              fee_bp: 0n,
+              fee_fixed: BigInt(fee),
+            }).contribution
+          ) + 409n
+        )
       )
     })
 

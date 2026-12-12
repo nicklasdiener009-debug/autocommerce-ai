@@ -37,8 +37,7 @@ medusaIntegrationTestRunner({
     const get = (path: string) => api.get(path, request())
     const post = (path: string, body: unknown = {}) =>
       api.post(path, body, request())
-    const del = (path: string) => api.delete(path, request())
-
+    
     async function setPrice(amount: number) {
       await updateProductVariantsWorkflow(container).run({
         input: {
@@ -80,6 +79,7 @@ medusaIntegrationTestRunner({
       return {
         listed: opts.data.shipping_options[0].amount as number,
         cart: sm.data.cart as {
+          id: string
           item_total: number
           shipping_total: number
           items: { id: string }[]
@@ -156,20 +156,15 @@ medusaIntegrationTestRunner({
 
     it("charges the rate again when an item is removed after the free method was set", async () => {
       await setPrice(30)
-      const id = await cartWith(1)
-      const second = await post(`/store/carts/${id}/line-items`, {
-        variant_id: variantId,
-        quantity: 1,
-        metadata: { split: "second line" },
-      })
-      expect(second.status).toBe(200)
-      const { cart } = await shipping(id)
+      const { cart } = await shipping(await cartWith(2))
       expect(cart.item_total).toBe(60)
       expect(cart.shipping_total).toBe(0)
-      const removed = await del(
-        `/store/carts/${id}/line-items/${cart.items[1].id}`
+      const id = cart.id
+      const less = await post(
+        `/store/carts/${id}/line-items/${cart.items[0].id}`,
+        { quantity: 1 }
       )
-      expect(removed.status).toBe(200)
+      expect([less.status, less.data?.message]).toEqual([200, undefined])
       const after = await readCart(id)
       expect(after.item_total).toBe(30)
       expect(after.shipping_total).toBe(NL_RATE)
