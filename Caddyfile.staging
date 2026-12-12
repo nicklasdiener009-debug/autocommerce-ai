@@ -38,6 +38,8 @@
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy same-origin-allow-popups
 		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}
@@ -66,10 +68,35 @@
 	}
 }
 
+# HSTS is deliberately NOT active: browsers ignore it over plain HTTP, and
+# pinning localhost to HTTPS would break the tunnel. A public TLS mode (owner
+# decision P3-02/P3-03) adds the hsts snippet to its sites. Unused until then.
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+}
+
+# Never cached by browsers or shared caches (API, admin, mail UI). The ">"
+# prefix replaces whatever the upstream sent instead of adding a second line.
+(uncached) {
+	header >Cache-Control "no-store"
+}
+
 # Storefront: http://localhost:8000 through the tunnel. Next.js sets the CSP,
-# frame and permissions headers itself (apps/storefront/next.config.ts).
+# frame and permissions headers itself (apps/storefront/next.config.ts), so
+# Caddy sends no second CSP (a duplicate would intersect with it). That CSP
+# only allows form posts to checkout.stripe.com (Stripe Checkout redirect), so
+# nothing here needs Stripe script or frame hosts.
+# Caching: hashed build files are immutable for a year; /demo (unhashed local
+# images) one day; everything else (HTML, RSC, /_next/image) keeps the
+# Cache-Control Next sends, and gets "no-cache" (revalidate every time) only
+# when Next sent none. The "?" prefix means "set only if absent".
 :8000 {
 	import common
+	@hashed path /_next/static/*
+	header @hashed >Cache-Control "public, max-age=31536000, immutable"
+	@demo path /demo/*
+	header @demo >Cache-Control "public, max-age=86400"
+	header ?Cache-Control "no-cache"
 	reverse_proxy storefront:8000
 }
 
@@ -77,9 +104,12 @@
 # The admin still requires a Medusa login. Medusa sets its own
 # X-Frame-Options (SAMEORIGIN), so Caddy does not add a second one. Stripe
 # webhooks do not come through here; the Stripe CLI forwarder posts them on
-# the internal network.
+# the internal network. Never cached. frame-ancestors 'self' matches Medusa's
+# own SAMEORIGIN (no script-src here: the admin SPA needs inline scripts).
 :9000 {
 	import common
+	import uncached
+	header Content-Security-Policy "frame-ancestors 'self'"
 	reverse_proxy backend:9000
 }
 
@@ -87,6 +117,8 @@
 # Returns 502 when the mail profile is not running.
 :8025 {
 	import common
+	import uncached
 	header X-Frame-Options DENY
+	header Content-Security-Policy "frame-ancestors 'none'"
 	reverse_proxy mailpit:8025
 }

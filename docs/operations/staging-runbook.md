@@ -38,6 +38,16 @@ Nothing here is assumed. "Owner" means the owner must create, provide or confirm
 
 Recommendation (a): nothing listens on a public interface, nothing new to sign up for, no domain. Caddy publishes `127.0.0.1:8000` (shop), `127.0.0.1:9000` (Store API + Medusa admin at `/app`, which still needs a Medusa login) and `127.0.0.1:8025` (mail catcher) on the VM's loopback only. The owner's browser uses `http://localhost:8000`, the same origins as local development, so CORS and Stripe return URLs need no change. Webhooks: the `stripe-cli` service runs `stripe listen` and posts signed events to `backend:9000/hooks/payment/stripe-checkout_stripe-checkout` on the internal network; the backend still verifies every signature. Moving to (c) later replaces `Caddyfile.staging` and the `ports:` lines, nothing else.
 
+Caddy response headers (AG-015-28, `Caddyfile.staging`; validated with `scripts/ops/caddy_validate.sh` and a curl check against stub upstreams):
+
+| Listener | Cache-Control | Security headers |
+|---|---|---|
+| `:8000` storefront | `/_next/static/*` `public, max-age=31536000, immutable` (hashed files); `/demo/*` one day; anything else keeps Next's value, else `no-cache` | Caddy adds `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP `same-origin-allow-popups`; Next owns the CSP (`frame-ancestors 'none'`, `form-action` incl. `checkout.stripe.com` for Stripe test Checkout) and `X-Frame-Options`, so Caddy sends no second CSP |
+| `:9000` API + admin | `no-store` (replaces upstream value) | `frame-ancestors 'self'` (no `script-src`: the admin SPA needs inline scripts); Medusa's `X-Frame-Options: SAMEORIGIN` |
+| `:8025` mail UI | `no-store` | `X-Frame-Options: DENY`, `frame-ancestors 'none'` |
+
+All listeners compress with zstd and gzip. HSTS is defined as the unused snippet `(hsts)` and is **not active**: browsers ignore it on plain HTTP and the tunnel is plain HTTP. A public TLS mode (owner decision P3-02/P3-03) must add `import hsts` to its sites, and should then consider a stricter nonce-based CSP in Next (not done: needs storefront work).
+
 Outbound traffic (security review S3-09, **accepted for staging**): backend, worker, Caddy and the Stripe forwarder join the `egress` network, whose outbound internet is not filtered. Today nothing fetches a user-supplied URL (catalogue import stores image URLs and never downloads them), so there is no SSRF sink. Any future server-side fetch (image download, supplier feed URL) needs, before it ships, an egress allow-list (forward proxy) and a block on the OCI metadata address `169.254.169.254`. Postgres, Redis, storefront and Mailpit have no internet at all.
 
 ## 3. VM preparation (owner + Claude via Remote Control)
