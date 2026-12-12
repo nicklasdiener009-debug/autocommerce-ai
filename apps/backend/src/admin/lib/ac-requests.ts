@@ -357,11 +357,14 @@ export const actions = {
     store_id: string,
     order_id: string,
     decision: CancelDecision,
-    reason_code: string
+    reason_code: string,
+    approval_id?: string
   ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/order-ops/${seg(order_id)}/cancel-decision`,
-    body: { store_id, decision, reason_code },
+    body: approval_id
+      ? { store_id, decision, reason_code, approval_id }
+      : { store_id, decision, reason_code },
   }),
   setPause: (
     scope: PauseScope,

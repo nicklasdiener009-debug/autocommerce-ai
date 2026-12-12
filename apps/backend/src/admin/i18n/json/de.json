@@ -278,7 +278,7 @@
       "escalate": "Rückgabe eskalieren",
       "approve": "Stornierung genehmigen",
       "decline": "Stornierung ablehnen",
-      "note": "Eine Rückgabe zu genehmigen läuft über die Governance und kann die Freigabe einer zweiten Person brauchen. Eine Stornierung zu genehmigen beendet nur die Bearbeitung der Bestellung; es erstattet nichts.",
+      "note": "Eine Rückgabe zu genehmigen läuft über die Governance und kann die Freigabe einer zweiten Person brauchen. Eine Stornierung zu genehmigen beendet nur die Bearbeitung der Bestellung; es erstattet nichts. Eine Stornierung wird abgelehnt, solange eingezogene Zahlungen nicht erstattet sind, und läuft wie Rückgaben über die Governance (order.cancel). Sie erstattet nie von selbst.",
       "fulfilmentNote": "Die Erfüllung ruht, solange eine Stornoanfrage offen ist.",
       "decisions": {
         "authorise": "Genehmigen",

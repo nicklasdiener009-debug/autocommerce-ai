@@ -40,6 +40,7 @@ export const cancelDecisionBody = z.strictObject({
   store_id: id,
   decision: z.enum(CANCEL_DECISIONS),
   reason_code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  approval_id: id.optional(),
 })
 export const sendBody = z.strictObject({
   store_id: id,

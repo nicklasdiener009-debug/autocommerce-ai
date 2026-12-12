@@ -165,7 +165,7 @@ medusaIntegrationTestRunner({
     describe("routes", () => {
       it("serves the catalogue and a write-free dry run", async () => {
         const cat = await get("/catalogue")
-        expect(cat.data.actions).toHaveLength(15)
+        expect(cat.data.actions).toHaveLength(16)
         expect(cat.data.policy_version).toBe("governance-policy-v1")
         const dry = await post("/evaluate", {
           actor: { type: "system", id: "job" },

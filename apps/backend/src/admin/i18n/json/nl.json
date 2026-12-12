@@ -278,7 +278,7 @@
       "escalate": "Retour escaleren",
       "approve": "Annulering goedkeuren",
       "decline": "Annulering afwijzen",
-      "note": "Een retour goedkeuren loopt via governance en kan de goedkeuring van een tweede persoon vragen. Een annulering goedkeuren stopt alleen de verwerking van de bestelling; er wordt niets terugbetaald.",
+      "note": "Een retour goedkeuren loopt via governance en kan de goedkeuring van een tweede persoon vragen. Een annulering goedkeuren stopt alleen de verwerking van de bestelling; er wordt niets terugbetaald. Een annulering goedkeuren wordt geweigerd zolang ontvangen betalingen niet zijn terugbetaald, en loopt net als retouren via governance (order.cancel). Er wordt nooit zelf terugbetaald.",
       "fulfilmentNote": "De verzending is on hold zolang een annuleringsverzoek openstaat.",
       "decisions": {
         "authorise": "Goedkeuren",

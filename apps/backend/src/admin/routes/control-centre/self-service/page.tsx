@@ -90,8 +90,16 @@ function CancelControls({ store, row }: { store: string; row: CancelRow }) {
   const [decline, setDecline] = useState<
     (typeof CANCEL_DECISION_REASONS.decline)[number]
   >(CANCEL_DECISION_REASONS.decline[0])
+  const [approval, setApproval] = useState("")
   return (
     <div className="flex flex-wrap items-end gap-2">
+      <Input
+        size="small"
+        aria-label={t("acControl.selfService.approvalId")}
+        placeholder={t("acControl.selfService.approvalId")}
+        value={approval}
+        onChange={(e) => setApproval(e.target.value)}
+      />
       <ConfirmButton
         danger
         label={t("acControl.selfService.decisions.approve")}
@@ -99,7 +107,8 @@ function CancelControls({ store, row }: { store: string; row: CancelRow }) {
           store,
           row.order_id,
           "approve" satisfies CancelDecision,
-          CANCEL_DECISION_REASONS.approve[0]
+          CANCEL_DECISION_REASONS.approve[0],
+          approval.trim() || undefined
         )}
       />
       <LabeledSelect

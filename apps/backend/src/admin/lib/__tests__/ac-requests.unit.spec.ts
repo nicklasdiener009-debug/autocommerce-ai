@@ -221,6 +221,10 @@ describe("control centre requests match the wave 1 routes", () => {
         actions.decideReturn(S, ID, "authorise", "within_policy", "apr_1"),
         returnDecideBody,
       ],
+      [
+        actions.decideCancel(S, ID, "approve", "customer_request", "apr_1"),
+        cancelDecisionBody,
+      ],
       ...R.CANCEL_DECISIONS.flatMap((d) =>
         R.CANCEL_DECISION_REASONS[d].map(
           (r) =>

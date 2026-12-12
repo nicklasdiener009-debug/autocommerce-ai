@@ -278,7 +278,7 @@
       "escalate": "Escalate return",
       "approve": "Approve cancellation",
       "decline": "Decline cancellation",
-      "note": "Authorising a return goes through governance and may need a second person's approval. Approving a cancellation only closes the order's processing; it does not refund.",
+      "note": "Authorising a return goes through governance and may need a second person's approval. Approving a cancellation only closes the order's processing; it does not refund. Approving a cancellation is refused while captured payment is not refunded, and goes through governance (order.cancel) like returns. It never refunds by itself.",
       "fulfilmentNote": "Fulfilment is parked while a cancellation request is open.",
       "decisions": {
         "authorise": "Authorise",

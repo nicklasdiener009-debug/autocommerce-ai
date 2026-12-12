@@ -7,6 +7,16 @@ const advanceOrder = jest.fn()
 jest.mock("../../../../../workflows/order-ops/deps", () => ({
   orderOpsDeps: () => ({ store: { get, transition } }),
 }))
+const check = jest.fn()
+const authorize = jest.fn()
+jest.mock("../../../../guards/paid-order-cancel", () => ({
+  checkOrderCancellable: (...a: unknown[]) => check(...a),
+}))
+jest.mock("../../../../../lib/ops/governance-port", () => ({
+  resolveGovernance: () => ({
+    authorize: (...a: unknown[]) => authorize(...a),
+  }),
+}))
 jest.mock("../../../../../workflows/order-ops/flows", () => ({
   advanceOrder: (...a: unknown[]) => advanceOrder(...a),
 }))
@@ -43,6 +53,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   transition.mockResolvedValue({})
   advanceOrder.mockResolvedValue({ reason: "advanced" })
+  check.mockResolvedValue({ ok: true })
+  authorize.mockResolvedValue({ decision: "allow", policy_version: "v" })
 })
 
 describe("POST /admin/ac/order-ops/:order_id/cancel-decision", () => {
@@ -123,5 +135,75 @@ describe("POST /admin/ac/order-ops/:order_id/cancel-decision", () => {
     const r = res()
     await POST(req(ok), r)
     expect([r.statusCode, r.body.code]).toEqual([409, "state_changed"])
+  })
+
+  const approve = {
+    ...ok,
+    decision: "approve",
+    reason_code: "customer_request",
+  }
+  const requested = {
+    status: "cancellation_requested",
+    recorded_status: "routed",
+  }
+  it("approve of a paid order with unrefunded capture is 409 refund_required before governance", async () => {
+    get.mockResolvedValue(requested)
+    check.mockResolvedValue({
+      ok: false,
+      code: "refund_required",
+      exception_id: "exc_1",
+    })
+    const r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code, r.body.exception_id]).toEqual([
+      409,
+      "refund_required",
+      "exc_1",
+    ])
+    expect(authorize).not.toHaveBeenCalled()
+    expect(transition).not.toHaveBeenCalled()
+  })
+  it("approve asks governance order.cancel: require_approval, deny and an outage all refuse", async () => {
+    get.mockResolvedValue(requested)
+    authorize.mockResolvedValueOnce({
+      decision: "require_approval",
+      policy_version: "v",
+      reasons: ["level_3"],
+      approval_request_id: "apr_1",
+    })
+    let r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code, r.body.approval_request_id]).toEqual([
+      403,
+      "approval_required",
+      "apr_1",
+    ])
+    authorize.mockResolvedValueOnce({
+      decision: "deny",
+      policy_version: "v",
+      reasons: ["x"],
+    })
+    r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code]).toEqual([403, "governance_denied"])
+    authorize.mockRejectedValueOnce(new Error("down"))
+    r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code]).toEqual([403, "governance_denied"])
+    expect(transition).not.toHaveBeenCalled()
+    r = res()
+    await POST(req({ ...approve, approval_id: "apr_1" }), r)
+    expect(r.statusCode).toBe(200)
+    expect(authorize.mock.calls[3][0]).toMatchObject({
+      action: "order.cancel",
+      approval_id: "apr_1",
+      resource: { type: "order", id: "ord_1" },
+    })
+  })
+  it("decline skips the payment check and governance", async () => {
+    get.mockResolvedValue(requested)
+    await POST(req(ok), res())
+    expect(check).not.toHaveBeenCalled()
+    expect(authorize).not.toHaveBeenCalled()
   })
 })
