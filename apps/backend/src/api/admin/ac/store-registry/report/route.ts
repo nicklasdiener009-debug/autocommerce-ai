@@ -33,7 +33,7 @@ const body = z.strictObject({
 })
 
 /**
- * POST /admin/ac/stores/report: revenue and order count per store from
+ * POST /admin/ac/store-registry/report: revenue and order count per store from
  * Medusa orders, compared in one reporting currency (same currency as is,
  * otherwise converted with a labelled rate; no or stale rate = unknown and
  * left out of the total). Reads only.

@@ -21,7 +21,7 @@ const body = z.strictObject({
     .nullish(),
 })
 
-/** GET /admin/ac/stores/:id/localisation?product_id&locale&status — this store's rows only. */
+/** GET /admin/ac/store-registry/:id/localisation?product_id&locale&status — this store's rows only. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
@@ -37,7 +37,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 }
 
 /**
- * POST /admin/ac/stores/:id/localisation {product_id, locale, status, content_hash?}.
+ * POST /admin/ac/store-registry/:id/localisation {product_id, locale, status, content_hash?}.
  * The product must be unlinked (a draft) or linked to this store's sales
  * channel (409 `product_not_in_store`). A job or API key may record `missing` or `machine_draft`; `reviewed` needs
  * a signed-in admin user and the hash of the current draft (403 otherwise).

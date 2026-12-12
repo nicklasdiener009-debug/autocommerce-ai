@@ -1,9 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { storeSetup } from "../../../../../../modules/store-launch"
-import { storeView } from "../../../../../../workflows/store-registry"
-import { pathId, sendError } from "../../shared"
+import { storeSetup } from "../../../../../modules/store-launch"
+import { storeView } from "../../../../../workflows/store-registry"
+import { pathId, sendError } from "../shared"
 
-/** GET /admin/ac/stores/:id/registry — registry entry, store_profile and the store's current setup problems. */
+/** GET /admin/ac/store-registry/:id — registry entry, store_profile and the store's current setup problems. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return

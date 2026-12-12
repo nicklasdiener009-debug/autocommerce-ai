@@ -1,18 +1,18 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
-import { STORE_STATUSES } from "../../../../../lib/store-registry"
+import { STORE_STATUSES } from "../../../../lib/store-registry"
 import {
   provisionStoreWorkflow,
   registry,
-} from "../../../../../workflows/store-registry"
-import { page, parse, requireUser, sendError } from "../shared"
+} from "../../../../workflows/store-registry"
+import { page, parse, requireUser, sendError } from "./shared"
 
 const listQuery = z.strictObject({
   status: z.enum(STORE_STATUSES).optional(),
   ...page,
 })
 
-/** GET /admin/ac/stores/registry?status&limit&offset — registry entries, oldest first. */
+/** GET /admin/ac/store-registry?status&limit&offset — registry entries, oldest first. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const q = parse(listQuery, req.query, res)
   if (!q) return
@@ -30,7 +30,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 }
 
 /**
- * POST /admin/ac/stores/registry {spec} (admin user): provisions a store in `draft`
+ * POST /admin/ac/store-registry {spec} (admin user): provisions a store in `draft`
  * or `staging`. 201 when the registry entry was created, 200 for a repeat of
  * the same spec, 409 `provisioning_invalid` with the preview's problems.
  */

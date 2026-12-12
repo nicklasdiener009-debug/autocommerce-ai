@@ -117,7 +117,7 @@ medusaIntegrationTestRunner({
         name: string,
         market: "nl" | "de"
       ): Promise<Store> => {
-        const res = await post("/admin/ac/stores/registry", {
+        const res = await post("/admin/ac/store-registry", {
           spec: spec(name, market),
         })
         expect([res.status, res.data.code]).toEqual([201, undefined])
@@ -147,8 +147,9 @@ medusaIntegrationTestRunner({
       const b = await order(B, 20)
       await expectIsolated("orders", {
         list: async () =>
-          (await get(`/admin/ac/stores/${A.store_id}/orders`)).data.orders,
-        getB: () => get(`/admin/ac/stores/${A.store_id}/orders/${b}`),
+          (await get(`/admin/ac/store-registry/${A.store_id}/orders`)).data
+            .orders,
+        getB: () => get(`/admin/ac/store-registry/${A.store_id}/orders/${b}`),
         aId: a,
         bId: b,
       })
@@ -466,34 +467,41 @@ medusaIntegrationTestRunner({
         .resolve(Modules.PRODUCT)
         .createProducts([{ title: "Isolation draft product", status: "draft" }])
       const hash = "a".repeat(64)
-      const wrote = await post(`/admin/ac/stores/${B.store_id}/localisation`, {
-        product_id: p.id,
-        locale: "de-DE",
-        status: "machine_draft",
-        content_hash: hash,
-      })
+      const wrote = await post(
+        `/admin/ac/store-registry/${B.store_id}/localisation`,
+        {
+          product_id: p.id,
+          locale: "de-DE",
+          status: "machine_draft",
+          content_hash: hash,
+        }
+      )
       expect(wrote.status).toBe(200)
-      const locA = (await get(`/admin/ac/stores/${A.store_id}/localisation`))
-        .data.localisation
+      const locA = (
+        await get(`/admin/ac/store-registry/${A.store_id}/localisation`)
+      ).data.localisation
       expect(locA).toEqual([])
       // B's locale cannot be written through A's path
-      const wrong = await post(`/admin/ac/stores/${A.store_id}/localisation`, {
-        product_id: p.id,
-        locale: "de-DE",
-        status: "missing",
-      })
+      const wrong = await post(
+        `/admin/ac/store-registry/${A.store_id}/localisation`,
+        {
+          product_id: p.id,
+          locale: "de-DE",
+          status: "missing",
+        }
+      )
       expect([wrong.status, wrong.data.code]).toEqual([
         409,
         "locale_not_in_store",
       ])
       expect(
-        (await get(`/admin/ac/stores/${B.store_id}/localisation`)).data
+        (await get(`/admin/ac/store-registry/${B.store_id}/localisation`)).data
           .localisation[0].status
       ).toBe("machine_draft")
 
       expect(
         (
-          await post(`/admin/ac/stores/${B.store_id}/supplier-rules`, {
+          await post(`/admin/ac/store-registry/${B.store_id}/supplier-rules`, {
             de: { blocked_supplier_ids: ["sup_secret"] },
           })
         ).status
@@ -514,23 +522,26 @@ medusaIntegrationTestRunner({
       }
       expect(
         (
-          await post(`/admin/ac/stores/${B.store_id}/storefront-config`, {
-            theme,
-            legal_pages: legal,
-          })
+          await post(
+            `/admin/ac/store-registry/${B.store_id}/storefront-config`,
+            {
+              theme,
+              legal_pages: legal,
+            }
+          )
         ).status
       ).toBe(200)
       const rulesA = (
-        await get(`/admin/ac/stores/${A.store_id}/supplier-rules`)
+        await get(`/admin/ac/store-registry/${A.store_id}/supplier-rules`)
       ).data
       expect(JSON.stringify(rulesA)).not.toContain("sup_secret")
       const cfgA = (
-        await get(`/admin/ac/stores/${A.store_id}/storefront-config`)
+        await get(`/admin/ac/store-registry/${A.store_id}/storefront-config`)
       ).data
       for (const leak of [B.store_id, "#abcdef", "/b/terms", "Isolation B"])
         expect(JSON.stringify(cfgA)).not.toContain(leak)
-      const evA = (await get(`/admin/ac/stores/${A.store_id}/events`)).data
-        .events
+      const evA = (await get(`/admin/ac/store-registry/${A.store_id}/events`))
+        .data.events
       expect(evA.length).toBeGreaterThan(0)
       expect(evA.every((e: any) => e.store_id === A.store_id)).toBe(true)
     })

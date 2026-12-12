@@ -9,7 +9,7 @@ const body = z.strictObject({
 })
 
 /**
- * POST /admin/ac/stores/:id/activate {idempotency_key, approval_id?} (admin
+ * POST /admin/ac/store-registry/:id/activate {idempotency_key, approval_id?} (admin
  * user): `store.activate` through governance (level 0 until an owner
  * decision). 200 on `allow`; 403 `governance_denied` or
  * `approval_required` (with `approval_request_id`) otherwise, nothing changed.

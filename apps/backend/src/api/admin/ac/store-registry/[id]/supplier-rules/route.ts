@@ -1,21 +1,20 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { publicStorefrontConfig } from "../../../../../../lib/store-registry"
 import { registry, storeView } from "../../../../../../workflows/store-registry"
 import { pathId, requireUser, sendError } from "../../shared"
 
-/** GET /admin/ac/stores/:id/storefront-config — what this store's storefront may see (allow list). */
+/** GET /admin/ac/store-registry/:id/supplier-rules — per market `{blocked_supplier_ids}` (regional routing input). */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return
   try {
     const { entry } = await storeView(req.scope, id)
-    res.json({ storefront_config: publicStorefrontConfig(entry) })
+    res.json({ supplier_rules: entry.supplier_rules, markets: entry.markets })
   } catch (e) {
     sendError(res, e)
   }
 }
 
-/** POST /admin/ac/stores/:id/storefront-config {theme, legal_pages} (admin user): replaces the config. */
+/** POST /admin/ac/store-registry/:id/supplier-rules {<market>: {blocked_supplier_ids}} (admin user). */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const actor = await requireUser(req, res)
   if (!actor) return
@@ -23,12 +22,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return
   try {
     await storeView(req.scope, id)
-    const entry = await registry(req.scope).setStorefrontConfig(
+    const entry = await registry(req.scope).setSupplierRules(
       id,
       req.body,
       actor
     )
-    res.json({ storefront_config: publicStorefrontConfig(entry) })
+    res.json({ supplier_rules: entry.supplier_rules, markets: entry.markets })
   } catch (e) {
     sendError(res, e)
   }

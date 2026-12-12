@@ -31,9 +31,7 @@ applyTestEnv()
 process.env.STORES_ADMIN_RATE_LIMIT = "1000"
 jest.setTimeout(240 * 1000)
 
-const P = "/admin/ac/stores"
-// Registry collection and entry view (INT-W2-B: PROMPT-007 owns GET/POST /admin/ac/stores and GET /admin/ac/stores/:id)
-const R = `${P}/registry`
+const P = "/admin/ac/store-registry"
 const sha = (t: string) => createHash("sha256").update(t).digest("hex")
 
 const spec = (name: string, over: Record<string, unknown> = {}) => ({
@@ -104,7 +102,7 @@ medusaIntegrationTestRunner({
     })
 
     async function provision(name: string, over: Record<string, unknown> = {}) {
-      const res = await post(R, { spec: spec(name, over) })
+      const res = await post(P, { spec: spec(name, over) })
       expect([res.status, res.data.code]).toEqual([201, undefined])
       return res.data as { store: any; profile: any; plan: any }
     }
@@ -122,7 +120,7 @@ medusaIntegrationTestRunner({
       it("writes need a signed-in admin user; API keys and deleted users get 403", async () => {
         const { store } = await provision("Auth store")
         const writes: [string, unknown][] = [
-          [R, { spec: spec("Other") }],
+          [P, { spec: spec("Other") }],
           [`${P}/preview`, { spec: spec("Other") }],
           [`${P}/${store.store_id}/status`, { to: "staging" }],
           [`${P}/${store.store_id}/activate`, { idempotency_key: "k1" }],
@@ -138,10 +136,8 @@ medusaIntegrationTestRunner({
               "forbidden",
             ])
           }
-        expect(
-          (await get(`${P}/${store.store_id}/registry`, apiKey)).status
-        ).toBe(200)
-        expect((await get(R, { headers: {} })).status).toBe(401)
+        expect((await get(`${P}/${store.store_id}`, apiKey)).status).toBe(200)
+        expect((await get(P, { headers: {} })).status).toBe(401)
       })
 
       it("refuses invalid specs with 400 and unknown stores with 404", async () => {
@@ -162,9 +158,9 @@ medusaIntegrationTestRunner({
             "invalid_request",
           ])
         }
-        expect((await get(`${P}/acstore_nope/registry`)).status).toBe(404)
-        expect((await get(`${P}/bad%20id/registry`)).status).toBe(404)
-        expect((await get(`${R}?status=live`)).status).toBe(400)
+        expect((await get(`${P}/acstore_nope`)).status).toBe(404)
+        expect((await get(`${P}/bad%20id`)).status).toBe(404)
+        expect((await get(`${P}?status=live`)).status).toBe(400)
       })
     })
 
@@ -213,7 +209,7 @@ medusaIntegrationTestRunner({
         })
         expect(await channels()).toHaveLength(1)
 
-        const again = await post(R, { spec: spec("Preview store") })
+        const again = await post(P, { spec: spec("Preview store") })
         expect([again.status, again.data.store.store_id]).toEqual([
           200,
           first.store.store_id,
@@ -227,7 +223,7 @@ medusaIntegrationTestRunner({
         })
         expect(await channels()).toHaveLength(1)
 
-        const clash = await post(R, {
+        const clash = await post(P, {
           spec: spec("Preview store", { brand: "Another brand" }),
         })
         expect([clash.status, clash.data.code]).toEqual([
@@ -242,14 +238,14 @@ medusaIntegrationTestRunner({
           initial_status: "staging",
         })
         expect(staged.store.status).toBe("staging")
-        const list = await get(`${R}?status=staging`)
+        const list = await get(`${P}?status=staging`)
         expect(list.data.stores.map((s: any) => s.store_id)).toEqual([
           staged.store.store_id,
         ])
       })
 
       it("refuses to adopt a sales channel that other keys use or that is the default", async () => {
-        const res = await post(R, { spec: spec("AutoCommerce Demo") })
+        const res = await post(P, { spec: spec("AutoCommerce Demo") })
         expect([res.status, res.data.code]).toEqual([
           409,
           "provisioning_invalid",
@@ -266,7 +262,7 @@ medusaIntegrationTestRunner({
           locales: ["de-DE"],
           storefront_url: "http://localhost:8000",
         })
-        expect((await get(`${P}/${store.id}/registry`)).status).toBe(404)
+        expect((await get(`${P}/${store.id}`)).status).toBe(404)
         const preview = await post(`${P}/preview`, {
           spec: spec("Legacy store", { markets: ["de"], languages: ["de-DE"] }),
         })
@@ -284,7 +280,7 @@ medusaIntegrationTestRunner({
           languages: ["de-DE"],
         })
         expect(adopted.store.store_id).toBe(store.id)
-        const view = await get(`${P}/${store.id}/registry`)
+        const view = await get(`${P}/${store.id}`)
         expect([view.status, view.data.setup_problems]).toEqual([200, []])
       })
     })
@@ -326,9 +322,7 @@ medusaIntegrationTestRunner({
           403,
           "governance_denied",
         ])
-        expect((await get(`${P}/${id}/registry`)).data.store.status).toBe(
-          "staging"
-        )
+        expect((await get(`${P}/${id}`)).data.store.status).toBe("staging")
         const events = (await get(`${P}/${id}/events`)).data.events
         expect(events.map((e: any) => `${e.kind}:${e.to_status}`)).toEqual([
           "status_changed:staging",
@@ -393,13 +387,10 @@ medusaIntegrationTestRunner({
             pending.data.code,
             pending.data.approval_request_id,
           ]).toEqual([403, "approval_required", "gappr_req"])
-          expect((await get(`${P}/${id}/registry`)).data.store.status).toBe(
-            "staging"
-          )
+          expect((await get(`${P}/${id}`)).data.store.status).toBe("staging")
 
           decision = "allow"
-          const observed = (await get(`${P}/${id}/registry`)).data.store
-            .updated_at
+          const observed = (await get(`${P}/${id}`)).data.store.updated_at
           expect(typeof observed).toBe("string")
           const ok1 = await post(`${P}/${id}/activate`, {
             idempotency_key: "act-a",
@@ -559,7 +550,7 @@ medusaIntegrationTestRunner({
         const disabled = async (channel: string) =>
           (await sc.retrieveSalesChannel(channel)).is_disabled
         const status = async (id: string) =>
-          (await get(`${P}/${id}/registry`)).data.store.status
+          (await get(`${P}/${id}`)).data.store.status
         container.register(GOVERNANCE_PORT_KEY, asValue(fake))
         container.register(EXCEPTION_PORT_KEY, asValue(exceptions))
         try {

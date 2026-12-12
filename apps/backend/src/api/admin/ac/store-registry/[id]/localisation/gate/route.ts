@@ -7,7 +7,7 @@ import {
 import { parse, pathId, routeId, sendError } from "../../../shared"
 
 /**
- * GET /admin/ac/stores/:id/localisation/gate?product_id — whether the
+ * GET /admin/ac/store-registry/:id/localisation/gate?product_id — whether the
  * product's text may be published in this store: every store language must
  * be `reviewed` (no auto-publish of machine drafts).
  */

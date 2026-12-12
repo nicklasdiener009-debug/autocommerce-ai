@@ -4,7 +4,7 @@ import { previewProvisioning } from "../../../../../workflows/store-registry"
 import { parse, requireUser, sendError } from "../shared"
 
 /**
- * POST /admin/ac/stores/preview {spec} (admin user): what provisioning would
+ * POST /admin/ac/store-registry/preview {spec} (admin user): what provisioning would
  * create or reuse, and the problems that would stop it. Writes nothing.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {

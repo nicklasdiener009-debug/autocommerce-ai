@@ -5,7 +5,7 @@ import {
 } from "../../../../../../../workflows/store-registry"
 import { pathId, sendError } from "../../../shared"
 
-/** GET /admin/ac/stores/:id/orders/:order_id — another store's order is 404. */
+/** GET /admin/ac/store-registry/:id/orders/:order_id — another store's order is 404. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const id = pathId(req, res)
   if (!id) return

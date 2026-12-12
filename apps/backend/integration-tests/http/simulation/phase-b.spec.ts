@@ -113,7 +113,7 @@ const PP = "/admin/ac/post-purchase"
 const OO = "/admin/ac/order-ops"
 const PR = "/admin/ac/pricing"
 const MK = "/admin/ac/marketing"
-const ST = "/admin/ac/stores"
+const ST = "/admin/ac/store-registry"
 const CEO = "/admin/ac/commerce-ceo"
 const DAY_MS = 86_400_000
 
@@ -1380,7 +1380,7 @@ medusaIntegrationTestRunner({
         ...over,
       })
       async function provision(name: string, over = {}) {
-        const r = await apost(`${ST}/registry`, { spec: spec(name, over) })
+        const r = await apost(ST, { spec: spec(name, over) })
         expect([r.status, r.data.code]).toEqual([201, undefined])
         return r.data as { store: any; profile: any }
       }
@@ -1405,7 +1405,7 @@ medusaIntegrationTestRunner({
         })
         expect(first.store.status).toBe("staging")
         const id = first.store.store_id as string
-        const again = await apost(`${ST}/registry`, {
+        const again = await apost(ST, {
           spec: spec("Simulation second store", { initial_status: "staging" }),
         })
         expect([again.status, again.data.store.store_id]).toEqual([200, id])
@@ -1422,9 +1422,7 @@ medusaIntegrationTestRunner({
           403,
           "governance_denied",
         ])
-        expect((await aget(`${ST}/${id}/registry`)).data.store.status).toBe(
-          "staging"
-        )
+        expect((await aget(`${ST}/${id}`)).data.store.status).toBe("staging")
         ev(
           `store ${id}: previewed without writes, provisioned once (second call idempotent), plain active refused, real governance denied store.activate, status stays staging`
         )

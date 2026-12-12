@@ -10,7 +10,7 @@ const body = z.strictObject({
 })
 
 /**
- * POST /admin/ac/stores/:id/status {to, expected_version?} (admin user):
+ * POST /admin/ac/store-registry/:id/status {to, expected_version?} (admin user):
  * draft ↔ staging, pause, back to staging, archive. `active` is 409
  * `activation_requires_governance` (use /activate).
  */

@@ -35,7 +35,12 @@ import {
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
-import { LAUNCH_PATH, launchAdminRateLimit } from "./admin/ac/launch/shared"
+import {
+  LAUNCH_PATH,
+  launchAdminRateLimit,
+  STORES_PATH,
+  storesAdminRateLimit,
+} from "./admin/ac/launch/shared"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -69,7 +74,10 @@ import {
   governanceAdminRateLimit,
 } from "./admin/ac/governance/shared"
 import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
-import { STORES_PATH, storesAdminRateLimit } from "./admin/ac/stores/shared"
+import {
+  STORE_REGISTRY_PATH,
+  storeRegistryAdminRateLimit,
+} from "./admin/ac/store-registry/shared"
 import {
   STOREFRONT_CONFIG_PATH,
   storefrontConfigRateLimit,
@@ -214,6 +222,18 @@ export default defineMiddlewares({
       matcher: `${PRICING_PATH}/*`,
       middlewares: [pricingAdminRateLimit],
     },
+    // Store registry API (commerce-operations.md 9.2, AG-014-01): admin-only,
+    // shared limiter. PROMPT-007 owns /admin/ac/stores (INT-W2-B).
+    {
+      method: ["GET", "POST"],
+      matcher: STORE_REGISTRY_PATH,
+      middlewares: [storeRegistryAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${STORE_REGISTRY_PATH}/*`,
+      middlewares: [storeRegistryAdminRateLimit],
+    },
     // Storefront config of the key's own store (AG-014-01): shared limiter.
     {
       method: ["GET"],
@@ -267,9 +287,8 @@ export default defineMiddlewares({
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
     },
-    // Stores, store registry and launch admin API (product-lifecycle.md
-    // section 7.2, commerce-operations.md 9.2): admin-only, shared limiters
-    // (one stores limiter, keyed by clientIpKey); store price bodies stay small.
+    // Stores and launch admin API (product-lifecycle.md section 7.2):
+    // admin-only, shared limiters; store price bodies stay small.
     {
       method: ["GET", "POST"],
       matcher: STORES_PATH,

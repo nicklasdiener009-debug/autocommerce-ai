@@ -12,11 +12,11 @@ import type { RegistryActor } from "../../../../modules/store-registry/service"
  * and every read filters by it in the query. Nothing here activates a store
  * without `store.activate`, publishes text, or calls an external service.
  */
-export const STORES_PATH = "/admin/ac/stores"
+export const STORE_REGISTRY_PATH = "/admin/ac/store-registry"
 
-export const storesAdminRateLimit = rateLimit({
-  name: "stores_admin_ip",
-  limit: () => envInt("STORES_ADMIN_RATE_LIMIT", 60),
+export const storeRegistryAdminRateLimit = rateLimit({
+  name: "store_registry_admin_ip",
+  limit: () => envInt("STORE_REGISTRY_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
   key: (req) => clientIpKey(req),
 })
