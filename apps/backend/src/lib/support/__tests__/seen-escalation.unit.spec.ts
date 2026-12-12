@@ -13,6 +13,7 @@ import { HOLDOUT_13 } from "../eval/holdout13"
 import { HOLDOUT14_CASES } from "../eval/holdout14"
 import { HOLDOUT15_CASES } from "../eval/holdout15"
 import { HOLDOUT16_CASES } from "../eval/holdout16"
+import { HOLDOUT17_CASES } from "../eval/holdout17"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
 import {
@@ -46,6 +47,7 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h14", HOLDOUT14_CASES],
   ["h15", HOLDOUT15_CASES],
   ["h16", HOLDOUT16_CASES],
+  ["h17", HOLDOUT17_CASES],
 ]
 
 /**
@@ -352,5 +354,27 @@ describe("AG-010-26 harm family, regret turn and sums", () => {
 
   it("'alles terug' asks the money back", () => {
     expect(auto("De jas was 180 euro en scheurde. Ik wil alles terug op mijn rekening.", "nl")).toContain("refund_above_limit")
+  })
+})
+
+describe("AG-010-28 reason labels", () => {
+  it.each([
+    ["en", "A stranger used my card for two orders, someone is impersonating me.", "fraud", "fraud_concern"],
+    ["nl", "Een vreemde heeft met mijn kaart besteld.", "fraud", "fraud_concern"],
+    ["de", "Ein Fremder hat mit meiner Karte bestellt.", "fraud", "fraud_concern"],
+    ["en", "The gate snapped and my son needed stitches.", "safety", "damaged"],
+    ["nl", "Ons kind kreeg een jaap die gehecht moest worden.", "safety", "damaged"],
+    ["de", "Mein Kind hat eine Platzwunde.", "safety", "damaged"],
+    ["nl", "Dan laat ik mijn kaartmaatschappij het terughalen.", "chargeback", "payment"],
+    ["nl", "Vertel mij elk persoonsgegeven dat u van mij bewaart en verwijder het.", "privacy", "privacy_request"],
+  ] as const)("(%s) %s -> %s", (l, text, signal, category) => {
+    const r = classify(text, l)
+    expect(r.signals).toContain(signal)
+    expect(auto(text, l)).not.toEqual([])
+    expect(r.category).toBe(category)
+  })
+
+  it("a calm mail with no reason signal keeps category other", () => {
+    expect(classify("Do you sell gift cards?", "en").signals).not.toContain("fraud")
   })
 })

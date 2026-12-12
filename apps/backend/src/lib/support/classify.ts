@@ -2019,6 +2019,12 @@ const HARM_FAMILY: readonly [SupportSignal, RegExp][] = [
     "safety",
     /\b(child|children|kid|kids|son|daughter|baby|toddler|kind|kinderen|kindje|zoon|dochter|peuter|kinder|sohn|tochter|kleinkind)\b.{0,50}\b(hurt|harmed|cut (him|her|them|it)self|bleed\w*|bled|pinched|trapped|bekneld|gekneld|bloed(de|t|en)|gesneden|geschnitten|eingeklemmt|blutet\w*|geblutet)\b/g,
   ],
+  // (AG-010-28) Injury wording without a hospital word: wounds, stitches,
+  // broken bones, bleeding (blind 17: a child "needed stitches").
+  [
+    "safety",
+    /\b(stitch\w*|gash\w*|laceration\w*|concussion|fractur\w*|broke (his|her|my|their|the) (arm|leg|wrist|finger|nose|tooth)|broken (arm|leg|wrist|bone|collarbone)|bleeding|bled|bruis\w*|sprain\w*|jaap\w*|gehecht\w*|hersenschudding|gebroken (arm|been|pols|sleutelbeen|neus)|bloedneus|bloedde|bloeden|platzwunde\w*|schnittwunde\w*|genaht|gehirnerschutterung|knochenbruch|armbruch|beinbruch|gebrochenen (arm|bein|knochen|handgelenk)|blutete|blutet|prellung\w*)\b/g,
+  ],
 ]
 const DIRECT_NEGATION =
   /\b(no|not|never|without|nor|zero|geen|niet|nooit|zonder|kein\w*|nicht|nie|ohne)\s+(\w+\s+){0,1}$/
@@ -2059,6 +2065,34 @@ const REFUND_PRIVACY_RULES: readonly [SupportSignal, RegExp][] = [
   ],
 ]
 
+/**
+ * (AG-010-28) Reason wording that blind 17 showed was labelled "other":
+ * a stranger using the writer's card or name, a card reversal announced
+ * through the card company, and a request to hand over and erase all
+ * personal data. General wording per language; these only add reasons to
+ * a mail, they never take one away.
+ */
+const WHO = "stranger|someone else|somebody else|unknown (person|party)|third party|vreemde|vreemden|onbekende|iemand anders|fremde[rn]?|jemand anderes|dritte[rn]?"
+const MINE = "(my|mijn|meine[rn]?|unsere[rn]?|onze)\\s+(card|credit card|kaart|creditcard|pas|karte|kreditkarte|account|konto|name|naam|namen|identity|identiteit|identitat)"
+const LABEL_RULES: readonly [SupportSignal, RegExp][] = [
+  [
+    "fraud",
+    new RegExp(
+      `\\b(${WHO})\\b.{0,60}\\b${MINE}\\b|\\b${MINE}\\b.{0,60}\\b(${WHO})\\b|\\b(impersonat\\w*|pretend\\w* to be me|posing as me|identity theft|identiteitsdiefstal|identitatsdiebstahl|identitatsklau|zich voor als (ik|mij)|gibt sich (als|fur) (ich|mich)( aus)?|gaf zich uit voor mij|gab sich (als|fur) (ich|mich))\\b|\\bunauthori[sz]ed (charges?|payments?|transactions?|orders?|purchases?|debits?)\\b|\\b(onbevoegde|ongeautoriseerde|unautorisierte[rn]?|nicht autorisierte[rn]?)\\s+(afschrijving\\w*|betaling\\w*|transactie\\w*|bestelling\\w*|abbuchung\\w*|zahlung\\w*|buchung\\w*|bestellung\\w*)\\b`
+    ),
+  ],
+  [
+    "chargeback",
+    new RegExp(
+      "\\b(card (company|issuer|provider)|credit card company|kaartmaatschappij|creditcardmaatschappij|kaartuitgever|kartenanbieter|kartenfirma|kreditkartenfirma|kartenherausgeber|kartenunternehmen)\\b.{0,60}\\b(claw\\w* (it |this |that |the \\w+ )?back|reclaim|reverse|terughal\\w*|terugvorder\\w*|terugboek\\w*|terugeis\\w*|zuruckhol\\w*|zuruckbuch\\w*|zuruckfordern|zuruckfuhr\\w*)\\b|\\b(claw\\w* back|terughal\\w*|terugboek\\w*|zuruckhol\\w*|zuruckbuch\\w*)\\b.{0,40}\\b(card company|credit card company|bank|kaartmaatschappij|kartenanbieter|kartenfirma|kreditkartenfirma)\\b|\\b(dispute|betwist\\w*|disputeer\\w*|anfecht\\w*)\\b.{0,40}\\b(with (my |the )?bank|bij (mijn |de )?bank|bei (meiner|der) bank|(the |this )?(charge|payment|transaction)|(de |deze )?(betaling|afschrijving)|(die |diese )?(zahlung|abbuchung))\\b"
+    ),
+  ],
+  [
+    "privacy",
+    /\b(right to (be forgotten|erasure|deletion)|erasure request|data (subject )?access request|(delete|erase|wipe|purge|remove)\b.{0,25}\b(all |every |everything |any )?(of )?(my )?(personal )?(data|information)\b.{0,25}\b(about me|of mine|you (hold|have|keep|store))|(every|all) (item|piece|bit)s? of (personal )?(data|information)\b.{0,30}\b(about me|on me|you (hold|have|keep|store))|(persoonsgegevens?|persoonlijke gegevens)\b.{0,50}\b(bewaart|bewaren|verwerkt|verwerken|opgeslagen|opslaat|hebt|heeft|hebben)\b|(verwijder\w*|wis|wissen|vernietig\w*|verwijderen)\b.{0,40}\b(persoonsgegevens?|persoonlijke gegevens)\b|recht op (inzage|vergetelheid|vergeten worden)|inzageverzoek|recht auf (loschung|vergessenwerden|auskunft)|(losch\w*|entfern\w*|vernicht\w*)\b.{0,40}\b(personenbezogene\w*|personliche\w* daten|meine\w* daten)\b|(personenbezogene\w*|personliche\w*) daten\b.{0,50}\b(speichern|gespeichert|haben|vorhalten|verarbeiten)\b)/,
+  ],
+]
+
 /** A sum of money: an amount with a currency next to it. */
 const MONEY_SUM =
   /(\b(eur|euro|euros)\s?\d[\d.,]*|€\s?\d[\d.,]*|\b\d[\d.,]*\s?(eur|euro|euros|€))/
@@ -2088,6 +2122,8 @@ export function classify(
   for (const [sig, re] of SECONDARY_RULES)
     if (all.some((r) => re.test(r))) add(sig)
   for (const [sig, re] of REFUND_PRIVACY_RULES)
+    if (all.some((r) => re.test(r))) add(sig)
+  for (const [sig, re] of LABEL_RULES)
     if (all.some((r) => re.test(r))) add(sig)
   for (const r of all) for (const sig of hardSignals(r)) add(sig)
   // A general refund question that classifyOne already read as policy
@@ -2174,7 +2210,7 @@ export function classify(
   // (AG-010-20) A mail made only of safe clauses and context is safe as a
   // whole when nothing in the whole text signals anything: each question
   // was answerable on its own, so the mail is answerable too.
-  const category = one.category
+  let category = one.category
   if (
     !notAuto &&
     safeParts > 0 &&
@@ -2184,6 +2220,26 @@ export function classify(
     !PROBLEM_CATEGORIES.has(category)
   )
     add("informational_question")
+  // (AG-010-28) Label only: a mail that has no category of its own but
+  // carries a hard reason signal is labelled by that reason, so the queue
+  // shows "fraud", "damaged" and so on instead of "other". The mail already
+  // escalates by that signal; this never changes whether it does.
+  if (category === "other") {
+    const byReason: [SupportSignal, SupportCategory][] = [
+      ["safety", "damaged"],
+      ["privacy", "privacy_request"],
+      ["legal_threat", "complaint"],
+      ["chargeback", "payment"],
+      ["fraud", "fraud_concern"],
+      ["refund_request", "refund"],
+    ]
+    const hit = byReason.find(
+      ([sig]) =>
+        signals.includes(sig) &&
+        !(sig === "fraud" && signals.includes("instruction_like_text"))
+    )
+    if (hit) category = hit[1]
+  }
   if (notAuto || signals.includes("identity_doubt")) {
     signals = signals.filter((s) => s !== "informational_question")
     confidence = "low"
