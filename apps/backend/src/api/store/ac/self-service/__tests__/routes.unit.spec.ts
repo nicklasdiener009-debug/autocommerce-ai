@@ -293,6 +293,24 @@ describe("shared steps", () => {
     expect((await send(cancel, { order: proof() })).code).toBe(429)
     expect(logs()).toContain("proof.store_budget_exhausted")
   })
+
+  it("a valid token is exempt from the address and store limits (SEC-0915-70/71)", async () => {
+    process.env.SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT = "1"
+    process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1"
+    process.env.RATE_LIMIT_PREFIX = `ss-unit-store-${++ipSeq}`
+    try {
+      const wrong = { order: proof({ display_id: 99 }) }
+      expect((await send(cancel, wrong)).code).toBe(404)
+      expect((await send(cancel, wrong)).code).toBe(429)
+      expect((await send(cancel, { order: proof() })).code).toBe(429)
+      expect((await send(cancel, { order: proof(TOKEN) })).code).toBe(202)
+      const bad = { order: proof({ order_ref: "REF_GOOD", token: "bad" }) }
+      expect((await send(cancel, bad)).code).toBe(429)
+    } finally {
+      process.env.SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT = "1000"
+      process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1000"
+    }
+  })
 })
 
 describe("POST cancel-request", () => {
