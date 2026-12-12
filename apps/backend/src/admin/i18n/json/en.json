@@ -359,6 +359,29 @@
       "more": "Next page",
       "prev": "Previous page",
       "note": "Only ids, actors, actions and reason codes are shown. Parameters and evidence are never part of this list. Store views leave out global pauses; the publication switch shows only its latest change; ledger actors are not typed."
+    },
+    "contentGate": {
+      "title_missing": "The title is missing in {{field}}.",
+      "description_missing": "The description is missing in {{field}}.",
+      "title_too_short": "The title is too short in {{field}} (at least 10 characters).",
+      "description_too_short": "The description is too short in {{field}} (at least 60 characters).",
+      "text_in_english": "{{field}} still reads as English.",
+      "text_too_long": "{{field}} is too long to check.",
+      "supplier_boilerplate": "{{field}} contains supplier boilerplate or placeholder text.",
+      "description_same_in_both_locales": "The Dutch and German descriptions are identical.",
+      "claim_health": "{{field}} makes a health or medical claim.",
+      "claim_best_price": "{{field}} claims a best or lowest price.",
+      "claim_discount": "{{field}} uses discount wording.",
+      "no_images": "The product has no image.",
+      "image_alt_missing": "An image has no alt text ({{field}}).",
+      "no_variants": "The product has no variants.",
+      "price_missing": "No price for this store ({{field}}).",
+      "weight_missing": "The weight is missing ({{field}}).",
+      "dimensions_missing": "Length, width or height is missing ({{field}}).",
+      "gtin_invalid": "The GTIN is not valid ({{field}}).",
+      "product_facts_unavailable": "The product's image and parcel data could not be read.",
+      "content_gate_unavailable": "The content check could not run, so publishing is refused.",
+      "content_gate_failed": "The content is not ready to publish:"
     }
   }
 }
