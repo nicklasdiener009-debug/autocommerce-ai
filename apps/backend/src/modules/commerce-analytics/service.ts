@@ -275,7 +275,9 @@ class CommerceAnalyticsModuleService extends MedusaService({
       input.expected_previous_shipping_minor != null &&
       input.shipping_refund_minor == null
     )
-      throw invalid("expected_previous_shipping_minor needs shipping_refund_minor")
+      throw invalid(
+        "expected_previous_shipping_minor needs shipping_refund_minor"
+      )
     if (!IDEMPOTENCY_KEY.test(String(input.idempotency_key)))
       throw invalid("idempotency_key must be 8-128 letters, digits, _ : . -")
     requireOneOf(input.source_note_code, SOURCE_NOTE_CODES, "source_note_code")

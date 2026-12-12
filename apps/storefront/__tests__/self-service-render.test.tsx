@@ -125,6 +125,8 @@ describe("return picker render (AG-016-06)", () => {
   it("shows no picker for cancel, or before the items were loaded", () => {
     expect(render("cancel", emptyServiceState)).not.toContain("svc-qty-")
     expect(render("return", emptyServiceState)).not.toContain("svc-qty-")
-    expect(render("return", emptyServiceState)).not.toContain("service-load-lines")
+    expect(render("return", emptyServiceState)).not.toContain(
+      "service-load-lines"
+    )
   })
 })

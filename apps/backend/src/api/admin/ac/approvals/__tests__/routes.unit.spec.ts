@@ -24,7 +24,9 @@ const req = (over: Record<string, unknown> = {}) =>
     auth_context: { actor_type: "user", actor_id: "user_1" },
     scope: {
       resolve: (k: string) =>
-        k === LIFECYCLE_MODULE ? svc : k === "user"
+        k === LIFECYCLE_MODULE
+          ? svc
+          : k === "user"
             ? users
             : k === "sales_channel"
               ? channels

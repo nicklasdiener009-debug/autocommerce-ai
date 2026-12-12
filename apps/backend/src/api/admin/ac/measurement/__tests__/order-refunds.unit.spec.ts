@@ -412,14 +412,21 @@ describe("shipping refunds (4.7.2, PROPOSED)", () => {
   })
 
   it("refuses a shipping refund above the shipping paid (400)", async () => {
-    const r = await call({ ...SHIP_BODY, shipping_refund_minor: "596" }, SHIPPED)
+    const r = await call(
+      { ...SHIP_BODY, shipping_refund_minor: "596" },
+      SHIPPED
+    )
     expect(r.status).toBe(400)
     expect(r.body.code).toBe("refund_exceeds_shipping")
     expect(r.addOrderRefund).not.toHaveBeenCalled()
     // An order without shipping can refund 0 shipping, nothing more.
     const none = { ...ORDER, shipping_total: 0, shipping_methods: [] }
-    expect((await call({ ...SHIP_BODY, shipping_refund_minor: "0" }, none)).status).toBe(201)
-    expect((await call({ ...SHIP_BODY, shipping_refund_minor: "1" }, none)).status).toBe(400)
+    expect(
+      (await call({ ...SHIP_BODY, shipping_refund_minor: "0" }, none)).status
+    ).toBe(201)
+    expect(
+      (await call({ ...SHIP_BODY, shipping_refund_minor: "1" }, none)).status
+    ).toBe(400)
   })
 
   it("refuses unreadable shipping methods (409)", async () => {

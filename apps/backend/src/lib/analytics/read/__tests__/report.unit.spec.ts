@@ -900,7 +900,9 @@ describe("buildMeasurement: customer-paid shipping (order-contribution-v2, 4.7.2
       fakeSource({
         checked: CHECKED,
         orders: [shipped([METHOD])],
-        entries: [entry({ id: "ment_s", order_line_id: "osm_1", value: "410" })],
+        entries: [
+          entry({ id: "ment_s", order_line_id: "osm_1", value: "410" }),
+        ],
       }).source,
       OCT,
       NOW

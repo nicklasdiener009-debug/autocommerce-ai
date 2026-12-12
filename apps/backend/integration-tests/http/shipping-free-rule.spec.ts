@@ -37,7 +37,7 @@ medusaIntegrationTestRunner({
     const get = (path: string) => api.get(path, request())
     const post = (path: string, body: unknown = {}) =>
       api.post(path, body, request())
-    
+
     async function setPrice(amount: number) {
       await updateProductVariantsWorkflow(container).run({
         input: {

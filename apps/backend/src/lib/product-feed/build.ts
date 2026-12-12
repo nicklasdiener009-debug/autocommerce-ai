@@ -61,10 +61,7 @@ export const FEED_SHIPPING_PRICE: Record<"NL" | "DE", string> = {
  * The feed's shipping price for an item at `price` ("12.34 EUR"): "0.00 EUR"
  * from the market's free-shipping threshold (D-045), otherwise the rate.
  */
-export function feedShippingPrice(
-  market: "nl" | "de",
-  price: string
-): string {
+export function feedShippingPrice(market: "nl" | "de", price: string): string {
   const cents = Math.round(Number(price.split(" ")[0]) * 100)
   const minor = shippingPriceMinor(market, cents)
   return `${(minor / 100).toFixed(2)} EUR`

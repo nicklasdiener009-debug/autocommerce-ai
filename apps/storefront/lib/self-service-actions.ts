@@ -99,19 +99,22 @@ export async function orderLinesAction(
   }
   const proof = await orderProof(formData)
   try {
-    const res = await storeFetch<unknown>("/store/ac/self-service/order-lines", {
-      method: "POST",
-      body: {
-        order: {
-          display_id: parsed.display_id,
-          email: parsed.email,
-          ...(proof.orderRef && proof.token
-            ? { order_ref: proof.orderRef, token: proof.token }
-            : {}),
+    const res = await storeFetch<unknown>(
+      "/store/ac/self-service/order-lines",
+      {
+        method: "POST",
+        body: {
+          order: {
+            display_id: parsed.display_id,
+            email: parsed.email,
+            ...(proof.orderRef && proof.token
+              ? { order_ref: proof.orderRef, token: proof.token }
+              : {}),
+          },
         },
-      },
-      locale,
-    })
+        locale,
+      }
+    )
     const outcome = outcomeFromResponse(res)
     if (outcome !== "received") return { lines: null, outcome }
     const lines = readReturnLines(res.data)

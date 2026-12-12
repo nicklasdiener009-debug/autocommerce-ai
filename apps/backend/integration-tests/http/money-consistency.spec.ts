@@ -837,7 +837,9 @@ medusaIntegrationTestRunner({
         idempotency_key: "refund:b1:ship",
       })
       expect([replay.status, replay.data.replayed]).toEqual([200, true])
-      expect(replay.data.refund.shipping_refund_minor).toBe(String(b1.shipRefund))
+      expect(replay.data.refund.shipping_refund_minor).toBe(
+        String(b1.shipRefund)
+      )
       // A late retry that saw no shipping refund cannot lower it.
       const late = await post("/admin/ac/measurement/order-refunds", {
         ...base,

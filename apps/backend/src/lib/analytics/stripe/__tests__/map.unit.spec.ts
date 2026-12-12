@@ -240,11 +240,12 @@ describe("planOrder", () => {
 
   it("blocks a refund above the single line's total instead of booking shipping twice (IR-W2-86 M1)", () => {
     // Line 25.90 incl. shipping 4.95: a Stripe refund of 30.85 is not the line's.
-    const o = order("o", [
-      { id: "l", total: "25.9" },
-    ])
+    const o = order("o", [{ id: "l", total: "25.9" }])
     const r = planOrder(o, STORE, "d", { fee: 7n, refunded: 3085n })
-    expect(r).toMatchObject({ ok: true, plan: { blocked: "refund_needs_split" } })
+    expect(r).toMatchObject({
+      ok: true,
+      plan: { blocked: "refund_needs_split" },
+    })
     if (!r.ok) throw new Error("unreachable")
     expect(r.plan.drafts.map((d) => d.kind)).toEqual(["payment_fee_minor"])
     // Up to the line total it is still the line's refund.

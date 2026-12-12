@@ -299,10 +299,12 @@ export function SelfServiceFormView({
                 <label htmlFor={id}>
                   {text.item} {index + 1}{" "}
                   <span className={styles.hint}>
-                    ({text.pickedOf.replace(
+                    (
+                    {text.pickedOf.replace(
                       "{max}",
                       String(line.returnable_quantity)
-                    )})
+                    )}
+                    )
                   </span>
                 </label>
                 <input

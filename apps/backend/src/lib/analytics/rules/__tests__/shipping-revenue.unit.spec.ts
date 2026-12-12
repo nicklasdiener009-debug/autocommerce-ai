@@ -42,7 +42,9 @@ describe("splitShippingRevenue", () => {
         }),
         (net, totals) => {
           const s = splitShippingRevenue(net, totals.map(String)).map(BigInt)
-          return s.reduce((a, b) => a + b, 0n) === net && s.every((x) => x >= 0n)
+          return (
+            s.reduce((a, b) => a + b, 0n) === net && s.every((x) => x >= 0n)
+          )
         }
       )
     )

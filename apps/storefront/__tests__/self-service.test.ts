@@ -195,7 +195,12 @@ describe("return picker (AG-016-06)", () => {
   })
   it("has picker and no_items copy in nl and de", () => {
     for (const d of [nl, de]) {
-      for (const k of ["loadItems", "pickerHint", "pickerLegend", "item"] as const)
+      for (const k of [
+        "loadItems",
+        "pickerHint",
+        "pickerLegend",
+        "item",
+      ] as const)
         expect(d.service[k].length).toBeGreaterThan(2)
       expect(d.service.pickedOf).toContain("{max}")
       expect(d.service.fieldErrors.no_items.length).toBeGreaterThan(5)

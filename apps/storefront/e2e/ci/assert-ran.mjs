@@ -34,7 +34,10 @@ export function problems(summary, projects) {
   return bad
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
+if (
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].split("/").pop())
+) {
   const [file, spec, ...projects] = process.argv.slice(2)
   const summary = summarise(JSON.parse(readFileSync(file, "utf8")), spec)
   console.log(JSON.stringify(summary))

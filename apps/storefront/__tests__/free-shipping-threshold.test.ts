@@ -28,11 +28,11 @@ describe("free-shipping threshold", () => {
   it("is filled into the hint, never hard-coded", () => {
     expect(nl.cart.freeShippingHint).toContain("{amount}")
     expect(de.cart.freeShippingHint).toContain("{amount}")
-    expect(fill(nl.cart.freeShippingHint, { amount: freeShippingAmount("nl") })).toBe(
-      "Gratis verzending vanaf € 50"
-    )
-    expect(fill(de.cart.freeShippingHint, { amount: freeShippingAmount("de") })).toBe(
-      "Kostenloser Versand ab 50 €"
-    )
+    expect(
+      fill(nl.cart.freeShippingHint, { amount: freeShippingAmount("nl") })
+    ).toBe("Gratis verzending vanaf € 50")
+    expect(
+      fill(de.cart.freeShippingHint, { amount: freeShippingAmount("de") })
+    ).toBe("Kostenloser Versand ab 50 €")
   })
 })

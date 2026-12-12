@@ -174,7 +174,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       if (!methods) {
         res.status(409).json({
           code: "order_not_measurable",
-          message: "the order's shipping methods have no readable total or consistent VAT data",
+          message:
+            "the order's shipping methods have no readable total or consistent VAT data",
         })
         return
       }
@@ -182,7 +183,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       if (BigInt(body.shipping_refund_minor) > paid) {
         res.status(400).json({
           code: "refund_exceeds_shipping",
-          message: "the shipping refund is larger than the shipping the customer paid",
+          message:
+            "the shipping refund is larger than the shipping the customer paid",
         })
         return
       }
