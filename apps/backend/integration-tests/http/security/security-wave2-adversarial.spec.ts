@@ -714,45 +714,41 @@ medusaIntegrationTestRunner({
         })
       })
 
-      // SEC-0915-66 (Low): see the pure suite. Over HTTP: after the plain
-      // address unsubscribes, a twin of it can still be signed up and
-      // confirmed as a separate subject.
-      it.failing(
-        "SEC-0915-66 an address that unsubscribed cannot be re-subscribed through an invisible-character twin",
-        async () => {
-          const local = uniq("twin")
-          const plain = `${local}@example.test`
-          await api.post(
-            `${MARKETING}/consent/unsubscribe`,
-            { address: plain, source: "unsubscribe_link" },
-            m(storeA)
-          )
-          const twin = await api.post(
-            `${MARKETING}/consent/signups`,
-            {
-              address: `${local}​@example.test`,
-              source: "signup_form",
-              evidence_ref: "synthetic-form-66",
-            },
-            m(storeA)
-          )
-          if (twin.status >= 400) return // refused: secure
-          const { subject_key } = twin.data
-          const token = tokenOf(subject_key)
-          await api.post(
-            `${MARKETING}/consent/confirm`,
-            { subject_key, token },
-            m(storeA)
-          )
-          const s = await api.post(
-            `${MARKETING}/consent/status`,
-            { subject_keys: [subject_key] },
-            m(storeA)
-          )
-          const v = s.data.subjects[0]
-          expect(v.consent !== "confirmed" || v.suppressed).toBe(true)
-        }
-      )
+      // SEC-0915-66 (fixed on wave 2c, INT-W2-C run): after the plain
+      // address unsubscribes, a twin of it cannot be signed up again.
+      it("SEC-0915-66 an address that unsubscribed cannot be re-subscribed through an invisible-character twin", async () => {
+        const local = uniq("twin")
+        const plain = `${local}@example.test`
+        await api.post(
+          `${MARKETING}/consent/unsubscribe`,
+          { address: plain, source: "unsubscribe_link" },
+          m(storeA)
+        )
+        const twin = await api.post(
+          `${MARKETING}/consent/signups`,
+          {
+            address: `${local}​@example.test`,
+            source: "signup_form",
+            evidence_ref: "synthetic-form-66",
+          },
+          m(storeA)
+        )
+        if (twin.status >= 400) return // refused: secure
+        const { subject_key } = twin.data
+        const token = tokenOf(subject_key)
+        await api.post(
+          `${MARKETING}/consent/confirm`,
+          { subject_key, token },
+          m(storeA)
+        )
+        const s = await api.post(
+          `${MARKETING}/consent/status`,
+          { subject_keys: [subject_key] },
+          m(storeA)
+        )
+        const v = s.data.subjects[0]
+        expect(v.consent !== "confirmed" || v.suppressed).toBe(true)
+      })
     })
 
     // ================================================ replayed governance keys
@@ -889,7 +885,7 @@ medusaIntegrationTestRunner({
         expect(
           (
             await api.get(
-              `/admin/ac/governance/approvals/${a.id}`,
+              `/admin/ac/governance/approvals/${a.id}?store_id=${storeA}`,
               with_(admin)
             )
           ).data.approval.decision

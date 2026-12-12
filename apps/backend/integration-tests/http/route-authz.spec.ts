@@ -63,7 +63,8 @@ const METHOD =
 const DECISION =
   /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden/
 /** A handler that accepts an API key but refuses a deleted user. */
-const LIVE_ACTOR = /\brefuseDeletedUser\(/
+// research routes keep their stricter requireActiveActor (AG-005-F4): same 403 for a deleted user
+const LIVE_ACTOR = /\b(refuseDeletedUser|requireActiveActor)\(/
 /**
  * Mutating admin routes outside both sweeps, each with its reason. Medusa
  * authenticates them (401 sweep); they are open to secret API keys (agents
