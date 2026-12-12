@@ -22,6 +22,19 @@ export const de: Dictionary = {
   banner: {
     text: "Demoshop: Es werden keine echten Bestellungen bearbeitet und nur Testzahlungen akzeptiert.",
   },
+  legal: {
+    imprint: "Impressum",
+    privacy: "Datenschutzerklärung",
+    terms: "Allgemeine Geschäftsbedingungen",
+    withdrawal: "Widerrufsbelehrung",
+    orderWithObligation: "Zahlungspflichtig bestellen",
+    imprintBody: "[PLATZHALTER] Das Impressum folgt vor dem Livegang.",
+    privacyBody:
+      "[PLATZHALTER] Die Datenschutzerklärung folgt vor dem Livegang.",
+    termsBody: "[PLATZHALTER] Die AGB folgen vor dem Livegang.",
+    withdrawalBody:
+      "[PLATZHALTER] Die Widerrufsbelehrung (14 Tage) folgt vor dem Livegang.",
+  },
   nav: {
     skipToContent: "Zum Inhalt springen",
     primary: "Hauptmenü",
@@ -81,6 +94,7 @@ export const de: Dictionary = {
     lineTotal: "Summe",
     quantityFor: "Menge für {title}",
     updateQuantity: "Menge aktualisieren",
+    updateQuantityFor: "Menge aktualisieren: {title}",
     remove: "Entfernen",
     removeItem: "{title} entfernen",
     summary: "Übersicht",
@@ -148,6 +162,8 @@ export const de: Dictionary = {
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       price_changed:
         "Die Summe deiner Bestellung hat sich geändert. Bitte prüfe die neue Summe und gehe dann erneut weiter zur Zahlung.",
+      below_store_price:
+        "Gutscheincodes können in diesem Shop im Moment nicht verwendet werden. Entferne den Code aus deinem Warenkorb und versuche es erneut.",
       generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
       backend_unavailable:
         "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",

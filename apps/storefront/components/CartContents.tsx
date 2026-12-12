@@ -161,7 +161,13 @@ export function CartContents({
                     max={MAX_LINE_QUANTITY}
                   />
                 </label>
-                <button type="submit" className="button button-secondary">
+                <button
+                  type="submit"
+                  className="button button-secondary"
+                  aria-label={fill(dict.cart.updateQuantityFor, {
+                    title: line.title,
+                  })}
+                >
                   {dict.cart.updateQuantity}
                 </button>
               </form>

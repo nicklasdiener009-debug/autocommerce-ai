@@ -16,7 +16,7 @@ import {
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(req.params.id ?? "")) return notFound(res, "alert")
-  const actor = requireUser(req, res)
+  const actor = await requireUser(req, res)
   if (!actor) return
   const body = parseBody(decisionBody, req, res)
   if (!body) return

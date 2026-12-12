@@ -22,6 +22,18 @@ export const nl: Dictionary = {
   banner: {
     text: "Demowinkel: er worden geen echte bestellingen verwerkt en alleen testbetalingen geaccepteerd.",
   },
+  legal: {
+    imprint: "Bedrijfsgegevens",
+    privacy: "Privacyverklaring",
+    terms: "Algemene voorwaarden",
+    withdrawal: "Herroepingsrecht",
+    orderWithObligation: "Bestelling met betalingsverplichting",
+    imprintBody: "[PLACEHOLDER] Bedrijfsgegevens volgen voor de livegang.",
+    privacyBody: "[PLACEHOLDER] Privacyverklaring volgt voor de livegang.",
+    termsBody: "[PLACEHOLDER] Algemene voorwaarden volgen voor de livegang.",
+    withdrawalBody:
+      "[PLACEHOLDER] Tekst over het herroepingsrecht (14 dagen) volgt voor de livegang.",
+  },
   nav: {
     skipToContent: "Naar de inhoud",
     primary: "Hoofdmenu",
@@ -80,6 +92,7 @@ export const nl: Dictionary = {
     lineTotal: "Totaal",
     quantityFor: "Aantal voor {title}",
     updateQuantity: "Aantal bijwerken",
+    updateQuantityFor: "Aantal bijwerken: {title}",
     remove: "Verwijderen",
     removeItem: "{title} verwijderen",
     summary: "Overzicht",
@@ -147,6 +160,8 @@ export const nl: Dictionary = {
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       price_changed:
         "Het totaal van je bestelling is gewijzigd. Controleer het nieuwe totaal en ga daarna opnieuw door naar betalen.",
+      below_store_price:
+        "Kortingscodes kunnen op dit moment niet in deze winkel worden gebruikt. Verwijder de code uit je winkelwagen en probeer het opnieuw.",
       generic: "Er is iets misgegaan. Probeer het opnieuw.",
       backend_unavailable:
         "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",

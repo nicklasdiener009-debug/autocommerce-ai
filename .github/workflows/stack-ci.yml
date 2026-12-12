@@ -77,7 +77,7 @@ jobs:
         run: pnpm typecheck
       - name: Unit tests
         run: pnpm test
-      - name: Build
+      - name: Build (turbo; runs medusa build for the backend)
         run: pnpm build
       - name: Typecheck with generated Medusa types
         run: pnpm typecheck

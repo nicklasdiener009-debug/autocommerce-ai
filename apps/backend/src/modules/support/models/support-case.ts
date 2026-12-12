@@ -31,6 +31,10 @@ const SupportCase = model
     classifier_version: model.text().nullable(),
     escalation_reasons: model.json().nullable(),
     assigned_to: model.text().nullable(),
+    /** sha256 of the lower-cased sender e-mail; never the address (5.4). */
+    sender_email_hash: model.text().nullable(),
+    /** Set when an order verifies: null = unknown, false escalates. */
+    sender_matches_order: model.boolean().nullable(),
   })
   .indexes([{ on: ["store_id", "status", "created_at"] }])
 

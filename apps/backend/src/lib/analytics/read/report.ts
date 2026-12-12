@@ -13,6 +13,7 @@ import {
   type OrderLineResult,
   type ProductMeasurement,
 } from "../types"
+import { cartCounts, type CartCountPorts, type CartCountsResult } from "./carts"
 import { readCosts, type LineCosts } from "./costs"
 import { INVALID, readOrderLines, type OrderFacts } from "./orders"
 import type { MeasurementSource } from "./ports"
@@ -58,7 +59,16 @@ export type MeasurementResult = {
   /** Captured lines without a product or variant, in no product. */
   skipped_lines: number
   products: ProductMeasurement[]
+  /**
+   * Cart and checkout counts per product of this report (D-033 (2)). Only
+   * present when the caller passed `CartCountsWiring`. `{ disabled:
+   * "cart_counts_disabled" }` while the store's switch is off.
+   */
+  cart_counts?: CartCountsResult | { error: "cart_counts_unavailable" }
 }
+
+/** Turns the cart counts on for one report: store profile ID plus read ports. */
+export type CartCountsWiring = { store: string; ports: CartCountPorts }
 
 const AMOUNT = /^(0|[1-9]\d*)$/
 
@@ -113,7 +123,8 @@ export function feeShares(
 export async function buildMeasurement(
   source: MeasurementSource,
   q: MeasurementQuery,
-  now: Date
+  now: Date,
+  carts?: CartCountsWiring
 ): Promise<MeasurementResult> {
   const { start, end } = periodRange(q.from, q.to)
   const read = await readOrderLines(source, q)
@@ -161,6 +172,21 @@ export async function buildMeasurement(
     )
   })
 
+  // Optional section: a failed cart read marks it unavailable, not the report.
+  let cart_counts:
+    CartCountsResult | { error: "cart_counts_unavailable" } | undefined
+  if (carts) {
+    try {
+      cart_counts = await cartCounts(
+        // No product list: carted but unsold products count too.
+        { store: carts.store, from: start, to: end },
+        carts.ports
+      )
+    } catch {
+      cart_counts = { error: "cart_counts_unavailable" }
+    }
+  }
+
   return {
     store_id: q.store_id,
     market: q.market,
@@ -175,5 +201,6 @@ export async function buildMeasurement(
     test_data: STRIPE_TEST_MODE,
     skipped_lines: read.skipped_lines,
     products,
+    ...(cart_counts ? { cart_counts } : {}),
   }
 }

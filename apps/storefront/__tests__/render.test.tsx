@@ -336,3 +336,40 @@ describe("needs_attention (payment captured, no order)", () => {
     }
   )
 })
+
+describe("a11y follow-up (AG-013-06)", () => {
+  it("labels each cart update button with its line title", () => {
+    const html = renderToStaticMarkup(
+      <CartContents
+        locale="nl"
+        dict={nl}
+        cart={toCartView(cartFixture)}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(html).toMatch(/aria-label="Aantal bijwerken: [^"]+"/)
+  })
+
+  it("links the checkout error summary to the invalid fields", () => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="nl"
+        text={nl.checkout}
+        shownTotalCents={2501}
+        state={{
+          ...emptyCheckoutState,
+          fieldErrors: { email: "required", city: "required" },
+        }}
+        pending={false}
+        action={noop}
+      />
+    )
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('tabindex="-1"')
+    expect(html).toContain('href="#checkout-email"')
+    expect(html).toContain('href="#checkout-city"')
+    expect(html).not.toContain('href="#checkout-address_1"')
+  })
+})

@@ -2,6 +2,7 @@ import { MedusaService } from "@medusajs/framework/utils"
 import ResearchAssumption from "./models/research-assumption"
 import ResearchCandidate from "./models/research-candidate"
 import ResearchReport from "./models/research-report"
+import ResearchRunLock from "./models/research-run-lock"
 import ResearchScore from "./models/research-score"
 
 /**
@@ -15,6 +16,7 @@ class ProductResearchModuleService extends MedusaService({
   ResearchScore,
   ResearchAssumption,
   ResearchReport,
+  ResearchRunLock,
 }) {}
 
 export default ProductResearchModuleService

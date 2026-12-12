@@ -1112,5 +1112,52 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         ).toBe("invalid_request")
       })
     })
+
+    describe("AG-015-07 list filters and store scope", () => {
+      it("lists refunds and returns by store, order and status, and refuses an unknown status", async () => {
+        const o1 = order()
+        const o2 = order()
+        const { refund: r1 } = await create(o1)
+        await create(o2)
+        await service.cancelRefund({
+          refund_request_id: r1.id,
+          store_id: STORE,
+          reason_code: "operator",
+          actor: ADMIN,
+        } as never)
+        expect((await service.listRefunds({ store_id: STORE })).length).toBe(2)
+        expect(
+          (await service.listRefunds({ store_id: STORE, order_id: o1 })).map(
+            (r) => r.id
+          )
+        ).toEqual([r1.id])
+        expect(
+          (
+            await service.listRefunds({ store_id: STORE, status: "cancelled" })
+          ).map((r) => r.id)
+        ).toEqual([r1.id])
+        expect(
+          await service.listRefunds({ store_id: "sc_b", order_id: o1 })
+        ).toEqual([])
+        expect(
+          (
+            await failure(
+              service.listRefunds({ store_id: STORE, status: "x" as never })
+            )
+          ).code
+        ).toBe("invalid_request")
+        expect(
+          (
+            await failure(
+              service.listReturns({ store_id: STORE, status: "x" as never })
+            )
+          ).code
+        ).toBe("invalid_request")
+        expect(
+          (await failure(service.listRefunds({ store_id: "bad id!" }))).code
+        ).toBe("invalid_request")
+        expect(await service.listReturns({ store_id: "sc_b" })).toEqual([])
+      })
+    })
   },
 })

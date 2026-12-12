@@ -645,11 +645,17 @@ medusaIntegrationTestRunner({
       expect(reports.data.reports.map((r: any) => r.id)).toContain(id)
       expect(reports.data.reports[0].body_json).toBeUndefined()
 
-      // Score history is append-only.
+      // Score history is append-only; identical re-scores add no row (RS-L4),
+      // and each row records who scored (RS-L3).
       const svc = container.resolve(PRODUCT_RESEARCH_MODULE) as any
+      const history = await svc.listResearchScores({ candidate_id: root.id })
+      expect(history).toHaveLength(2)
+      expect(history.every((h: any) => h.actor_type && h.actor_id)).toBe(true)
+      expect(same.data.scored[0].unchanged).toBe(true)
+      expect(rescored.data.scored[0].unchanged).toBe(true)
       expect(
-        await svc.listResearchScores({ candidate_id: root.id })
-      ).toHaveLength(5)
+        (await svc.listResearchReports({ id }, { take: 1 }))[0]
+      ).toMatchObject({ actor_type: "admin", actor_id: userId })
 
       // Research never publishes or changes a price, title or sales channel.
       expect(await catalogueSnapshot()).toBe(before)
@@ -675,6 +681,27 @@ medusaIntegrationTestRunner({
       expect(ranked.data.disqualified).toEqual([])
       expect(ranked.data.scored[0].candidate_id).toBe(dup.id)
       expect(await lifecycle.state(dup.link_id)).toBe(4)
+    })
+
+    it("a second run while one is active gets 409 run_in_progress and works again after release (RS-L5)", async () => {
+      const svc = container.resolve(PRODUCT_RESEARCH_MODULE) as any
+      const lock = await svc.createResearchRunLocks({
+        lock_key: "research_run:store",
+        holder: "test",
+        expires_at: new Date(Date.now() + 60_000),
+      })
+      for (const path of ["/candidates/generate", "/candidates/score"]) {
+        const r = await post(path, {})
+        expect(r.status).toBe(409)
+        expect(r.data.code).toBe("run_in_progress")
+      }
+      // An expired lock left by a dead run is taken over.
+      await svc.updateResearchRunLocks({
+        id: lock.id,
+        expires_at: new Date(Date.now() - 1000),
+      })
+      expect((await post("/candidates/generate", {})).status).toBe(200)
+      expect(await svc.listResearchRunLocks({})).toHaveLength(0)
     })
 
     it("a third candidate matching both does not undo the operator's `different` decision (F-1)", async () => {

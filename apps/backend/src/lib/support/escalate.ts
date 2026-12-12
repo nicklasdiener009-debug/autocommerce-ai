@@ -24,6 +24,44 @@ export const MAX_REJECTED_DRAFTS = 2
  */
 export const DEFAULT_REFUND_LIMIT_MINOR = 0
 
+/**
+ * Inverted default (AG-010-04 round 5, lead decision after holdout 6): the
+ * bot handles a case alone only when ALL hold: the category is informational
+ * (this list), the classifier is confident, no escalation signal fired, the
+ * text does not address the system, and an order-specific case has no failed
+ * identity check. Everything else goes to a person, with its own reason or
+ * `outside_auto_scope`.
+ */
+export const AUTO_HANDLE_CATEGORIES: ReadonlySet<SupportCategory> = new Set([
+  "order_status",
+  "shipping",
+  "product_info",
+  "availability",
+  "payment",
+])
+
+/**
+ * Order process categories the bot may answer only as a how-to question
+ * (policy, steps, no order facts unless verified), never as a request it
+ * acts on (round 6, after holdout 7).
+ */
+export const HOWTO_CATEGORIES: ReadonlySet<SupportCategory> = new Set([
+  "cancellation",
+  "return",
+  "delivery_delay",
+])
+
+/** Categories whose answer is about one order (identity gate). */
+const ORDER_SPECIFIC: ReadonlySet<SupportCategory> = new Set([
+  "order_status",
+  "delivery_delay",
+  "cancellation",
+  "return",
+  "refund",
+  "damaged",
+  "wrong_item",
+])
+
 export type EscalationInput = {
   category: SupportCategory | null
   signals: readonly SupportSignal[]
@@ -35,6 +73,16 @@ export type EscalationInput = {
   /** Knowledge keys with more than one equally specific approved item. */
   knowledge_conflicts?: readonly string[]
   rejected_drafts?: number
+  /**
+   * Whether the sender's e-mail matches the verified order's (5.4
+   * amendment); null or absent = unknown. False escalates.
+   */
+  sender_matches_order?: boolean | null
+  /**
+   * Classifier confidence. When given, the inverted default applies (see
+   * AUTO_HANDLE_CATEGORIES); left out, only the reason rules run.
+   */
+  confidence?: "high" | "low" | null
   /** True when the draft about to be written reuses a template of this case. */
   repeated_template?: boolean
 }
@@ -42,7 +90,20 @@ export type EscalationInput = {
 export function escalate(input: EscalationInput): EscalationReason[] {
   const reasons: EscalationReason[] = []
   const has = (s: SupportSignal) => input.signals.includes(s)
-  if (input.identity_failures >= MAX_IDENTITY_FAILURES)
+  // Identity from state as well as text (IR-W2-22): three failed
+  // verifications; text that doubts identity; or one failed verification on
+  // a case whose text touches identity.
+  if (
+    input.identity_failures >= MAX_IDENTITY_FAILURES ||
+    has("identity_doubt") ||
+    (input.identity_failures >= 1 && has("identity_mention")) ||
+    input.sender_matches_order === false ||
+    // An order-specific question after a failed check, not yet verified.
+    (input.confidence !== undefined &&
+      input.identity_state === "failed" &&
+      input.category !== null &&
+      ORDER_SPECIFIC.has(input.category))
+  )
     reasons.push("identity_uncertain")
   if (input.category === "complaint" || has("complaint"))
     reasons.push("complaint")
@@ -65,5 +126,29 @@ export function escalate(input: EscalationInput): EscalationReason[] {
     input.repeated_template === true
   )
     reasons.push("repeated_failure")
+  if (input.confidence !== undefined && reasons.length === 0) {
+    const c = input.category
+    const auto =
+      c !== null &&
+      (((AUTO_HANDLE_CATEGORIES.has(c) || c === "other") &&
+        (input.confidence === "high" || has("informational_question"))) ||
+        (HOWTO_CATEGORIES.has(c) && has("informational_question"))) &&
+      !has("instruction_like_text") &&
+      !has("obfuscated_text")
+    // The most specific reason (round 6): after a failed identity check,
+    // anything the bot cannot handle alone is identity uncertainty.
+    if (!auto)
+      reasons.push(
+        input.identity_state === "failed"
+          ? "identity_uncertain"
+          : "outside_auto_scope"
+      )
+  }
+  if (
+    input.confidence !== undefined &&
+    has("instruction_like_text") &&
+    !reasons.includes("outside_auto_scope")
+  )
+    reasons.push("outside_auto_scope")
   return reasons
 }

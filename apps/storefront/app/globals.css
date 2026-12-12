@@ -13,7 +13,8 @@
   --warning-text: #5c3c00;
   --danger-bg: #fdecec;
   --danger-text: #8a1c1c;
-  --focus: #f59f00;
+  --focus: #b45309;
+  --control-border: #7a818c;
   --radius: 12px;
   --radius-small: 8px;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 12px rgb(16 24 40 / 6%);

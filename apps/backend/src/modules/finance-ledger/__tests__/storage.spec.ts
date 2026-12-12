@@ -3,7 +3,7 @@ import { Migration20261211164431 } from "../migrations/Migration20261211164431"
 import FinancialEntry from "../models/financial-entry"
 import ReconciliationDiscrepancy from "../models/reconciliation-discrepancy"
 import ReconciliationRun from "../models/reconciliation-run"
-import { REMOVED_WRITERS } from "../service"
+import { EXPORT_MAX_ROWS, REMOVED_WRITERS } from "../service"
 import type FinanceLedgerModuleService from "../service"
 
 jest.setTimeout(120000)
@@ -510,6 +510,37 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       })
     })
 
+    describe("source", () => {
+      it("accepts a stripe_test entry and the database check rejects an unknown source", async () => {
+        const { entry, created } = await service.record(
+          cost({
+            source: "stripe_test",
+            source_ref: "evt_test_1",
+            idempotency_key: "src:stripe_test",
+          })
+        )
+        expect(created).toBe(true)
+        expect(entry.source).toBe("stripe_test")
+        const [row] = await sql(
+          `select source from financial_entry where id = ?`,
+          [entry.id]
+        )
+        expect(row.source).toBe("stripe_test")
+
+        // bypass the service validation: the constraint itself must refuse
+        await expect(
+          sql(
+            `insert into "financial_entry" ("id", "store_id", "kind", "amount_minor", "raw_amount_minor", "currency", "status", "source", "source_ref", "idempotency_key", "occurred_at", "recorded_at", "recorded_by")
+             values ('fent_badsrc', 'sc_a', 'supplier_cost', -1, '-1'::jsonb, 'eur', 'estimated', 'bogus_source', 'x', 'src:bogus', now(), now(), 'system_test')`
+          )
+        ).rejects.toThrow(/financial_entry_source_check/)
+        const rows = await sql(
+          `select id from financial_entry where idempotency_key = 'src:bogus'`
+        )
+        expect(rows).toHaveLength(0)
+      })
+    })
+
     describe("migration", () => {
       it("blocks UPDATE and DELETE at the database level", async () => {
         const m = new Migration20261211164431({} as never, {} as never)
@@ -543,6 +574,45 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
           await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
         }
+      })
+    })
+
+    describe("AG-015-07 export bound", () => {
+      it("exports exactly the row limit and refuses one more (400 range_too_large), per store", async () => {
+        const { entry } = await service.record(
+          cost({ idempotency_key: "seed" })
+        )
+        const cols: string[] = (
+          await sql(
+            `select column_name from information_schema.columns where table_name = 'financial_entry' order by ordinal_position`
+          )
+        ).map((c: any) => `"${c.column_name}"`)
+        const fill = (prefix: string, n: number) =>
+          sql(
+            `insert into "financial_entry" (${cols.join(", ")}) select ${cols
+              .map((c) =>
+                c === '"id"'
+                  ? `'${prefix}_' || g`
+                  : c === '"idempotency_key"'
+                    ? `'${prefix}_key_' || g`
+                    : c
+              )
+              .join(
+                ", "
+              )} from "financial_entry", generate_series(1, ${n}) g where "id" = ?`,
+            [entry.id]
+          )
+        await fill("fe_gen", EXPORT_MAX_ROWS - 1)
+        expect((await service.exportEntries({ store_id: "sc_a" })).length).toBe(
+          EXPORT_MAX_ROWS
+        )
+        await fill("fe_extra", 1)
+        expect(
+          await failure(service.exportEntries({ store_id: "sc_a" }))
+        ).toMatchObject({ code: "range_too_large", status: 400 })
+        expect((await service.exportEntries({ store_id: "sc_b" })).length).toBe(
+          0
+        )
       })
     })
   },

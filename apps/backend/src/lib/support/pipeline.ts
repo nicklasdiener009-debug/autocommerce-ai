@@ -7,7 +7,7 @@ import type {
 } from "../../modules/support/service"
 import { CLASSIFIER_VERSION, classify } from "./classify"
 import { composeDraft, templateId, templateVariant, type Draft } from "./draft"
-import { escalate } from "./escalate"
+import { escalate, MAX_IDENTITY_FAILURES } from "./escalate"
 import { verifyOrderAccess, type IdentityDeps } from "./identity"
 import type { OrderFactsPort } from "./tools"
 
@@ -43,6 +43,8 @@ export async function classifyCase(
     signals: result.signals,
     identity_state: c.identity_state,
     identity_failures: c.identity_failures,
+    sender_matches_order: c.sender_matches_order,
+    confidence: result.confidence,
   })
   return store.recordClassification(
     store_id,
@@ -97,6 +99,8 @@ export async function generateDraft(
       signals: c.signals,
       identity_state: c.identity_state,
       identity_failures: c.identity_failures,
+      sender_matches_order: c.sender_matches_order,
+      confidence: c.confidence ?? "low",
       knowledge_conflicts: d?.knowledge_conflicts ?? [],
       rejected_drafts: ctx.rejected_drafts,
       repeated_template: ctx.template_ids.includes(
@@ -165,8 +169,10 @@ export async function verifyCaseIdentity(
   actor: SupportActor
 ): Promise<{ verified: boolean; case: CaseRow }> {
   const c = await store.getCase(store_id, case_id)
-  // After the escalation for repeated failures, nobody may keep trying.
-  if (c.escalation_reasons.includes("identity_uncertain"))
+  // After repeated failures nobody may keep trying. Other identity
+  // escalations (sender mismatch, text) do not lock (IR-W2-27 M3); their
+  // order facts stay withheld while the case carries identity_uncertain.
+  if (c.identity_failures >= MAX_IDENTITY_FAILURES)
     throw new SupportError(
       "identity_locked",
       409,
@@ -177,7 +183,11 @@ export async function verifyCaseIdentity(
     store_id,
     case_id,
     result.verified
-      ? { verified: true, order_id: result.order_id }
+      ? {
+          verified: true,
+          order_id: result.order_id,
+          order_email_hash: result.order_email_hash,
+        }
       : { verified: false },
     actor
   )

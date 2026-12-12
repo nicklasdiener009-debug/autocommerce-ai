@@ -7,6 +7,8 @@ import {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
+import { SUPPORT_MODULE } from "../../src/modules/support"
+import SupportModuleService from "../../src/modules/support/service"
 import type OrderAccessModuleService from "../../src/modules/order-access/service"
 
 /**
@@ -206,7 +208,7 @@ medusaIntegrationTestRunner({
         ).status
       ).toBe(404)
       expect((await get(`/cases/${id}`)).data.case).toMatchObject({
-        status: "new",
+        status: expect.not.stringMatching(/^new$/),
         order_id: null,
         identity_state: "none",
       })
@@ -245,6 +247,103 @@ medusaIntegrationTestRunner({
       expect(
         (await post(`/cases/${id}/classify`, { category: "refund" })).status
       ).toBe(400)
+    })
+
+    it("auto-classifies at intake: a new case is never left in new", async () => {
+      const r = await post("/cases", {
+        language: "en",
+        channel: "email",
+        body: "Where is my order? It has not arrived yet.",
+      })
+      expect(r.status).toBe(201)
+      expect(r.data.case).toMatchObject({
+        status: "open",
+        category: "delivery_delay",
+      })
+    })
+
+    it("classifier failure at intake: escalated manual_review, never auto-handled; drafts refused", async () => {
+      const spy = jest
+        .spyOn(SupportModuleService.prototype, "recordClassification")
+        .mockRejectedValue(new Error("boom"))
+      try {
+        const r = await post("/cases", {
+          language: "en",
+          channel: "email",
+          body: "Where is my order?",
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.case.status).toBe("escalated")
+        expect(r.data.case.escalation_reasons).toEqual(["manual_review"])
+        expect(r.data.case.category).toBeNull()
+        const d = await post(`/cases/${r.data.case.id}/drafts`)
+        expect(d.data.code).toBe("case_not_classified")
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it("classify and fallback both fail: 201 with the case, sweep escalates it later", async () => {
+      const c1 = jest
+        .spyOn(SupportModuleService.prototype, "recordClassification")
+        .mockRejectedValue(new Error("boom"))
+      const c2 = jest
+        .spyOn(SupportModuleService.prototype, "escalateCase")
+        .mockRejectedValue(new Error("boom"))
+      let id = ""
+      try {
+        const r = await post("/cases", {
+          language: "en",
+          channel: "email",
+          body: "Where is my order?",
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.case.status).toBe("new")
+        id = r.data.case.id
+      } finally {
+        c1.mockRestore()
+        c2.mockRestore()
+      }
+      const svc = container.resolve<SupportModuleService>(SUPPORT_MODULE)
+      expect(
+        await svc.escalateStaleNewCases(-60_000, 100, {
+          type: "system",
+          id: "support_intake_sweep",
+        })
+      ).toBeGreaterThanOrEqual(1)
+      expect((await get(`/cases/${id}`)).data.case).toMatchObject({
+        status: "escalated",
+        escalation_reasons: ["manual_review"],
+      })
+    })
+
+    it("resolve and close: audited, idempotent, store scoped, 409 on invalid transition", async () => {
+      const id = await newCase("Where is my order? It has not arrived yet.")
+      expect((await post(`/cases/${id}/resolve`, {}, storeB)).status).toBe(404)
+      expect(
+        (await post(`/cases/${id}/resolve`, {}, storeA, apiKey)).status
+      ).toBe(403)
+      const a = await post(`/cases/${id}/resolve`)
+      expect([a.status, a.data.case.status]).toEqual([200, "resolved"])
+      const b = await post(`/cases/${id}/resolve`)
+      expect([b.status, b.data.case.status]).toEqual([200, "resolved"])
+      const c = await post(`/cases/${id}/close`)
+      expect([c.status, c.data.case.status]).toEqual([200, "closed"])
+      expect((await post(`/cases/${id}/close`)).status).toBe(200)
+      const bad = await post(`/cases/${id}/resolve`)
+      expect([bad.status, bad.data.code]).toEqual([409, "invalid_transition"])
+      const { rows } = await container
+        .resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        .raw(
+          `select "type", "actor_type" from "support_case_event" where "case_id" = ?`,
+          [id]
+        )
+      const types = rows.map((e: { type: string }) => e.type)
+      expect(types.filter((t: string) => t === "resolved")).toHaveLength(1)
+      expect(types.filter((t: string) => t === "closed")).toHaveLength(1)
+      expect(
+        rows.find((e: { type: string }) => e.type === "closed").actor_type
+      ).toBe("admin")
     })
 
     it("classifies deterministically and escalates", async () => {
@@ -330,6 +429,62 @@ medusaIntegrationTestRunner({
       expect(again.data.case.identity_state).toBe("verified_order_token")
     })
 
+    it("sender check (5.4 amendment): a sender who is not the order's customer escalates", async () => {
+      const open = async (sender_email: string) => {
+        const r = await post("/cases", {
+          language: "en",
+          channel: "email",
+          body: "Where is my order?",
+          sender_email,
+        })
+        expect(r.status).toBe(201)
+        expect(JSON.stringify(r.data)).not.toContain(sender_email)
+        expect(r.data.case.sender_matches_order).toBeNull()
+        return r.data.case.id as string
+      }
+      const other = await open("someone.else@example.test")
+      const mismatch = await post(`/cases/${other}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(mismatch.data.verified).toBe(true)
+      expect(mismatch.data.case).toMatchObject({
+        status: "escalated",
+        sender_matches_order: false,
+      })
+      expect(mismatch.data.case.escalation_reasons).toEqual([
+        "identity_uncertain",
+      ])
+      expect(JSON.stringify(mismatch.data)).not.toContain("sender_email_hash")
+      // IR-W2-27 M3: a mismatch escalates but does not lock identity checks.
+      const retry = await post(`/cases/${other}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(retry.status).toBe(200)
+      expect(retry.data.case.sender_matches_order).toBe(false)
+
+      const same = await open("  Guest@Example.test ")
+      const match = await post(`/cases/${same}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(match.data.case).toMatchObject({ sender_matches_order: true })
+      expect(match.data.case.escalation_reasons).not.toContain(
+        "identity_uncertain"
+      )
+      expect(
+        (
+          await post("/cases", {
+            language: "en",
+            channel: "email",
+            body: "x",
+            sender_email: "not-an-address",
+          })
+        ).status
+      ).toBe(400)
+    })
+
     it("a valid token for another store's order never verifies; the third failure escalates", async () => {
       const id = await newCase("Where is my order?", storeB)
       for (let i = 1; i <= 3; i++) {
@@ -366,9 +521,6 @@ medusaIntegrationTestRunner({
         "We ship to the Netherlands, Belgium and Germany."
       )
       const id = await newCase("What are the shipping costs to Belgium?")
-      expect((await post(`/cases/${id}/drafts`)).data.code).toBe(
-        "case_not_classified"
-      )
       await post(`/cases/${id}/classify`)
       const d = await post(`/cases/${id}/drafts`)
       expect(d.status).toBe(201)
@@ -407,6 +559,7 @@ medusaIntegrationTestRunner({
       expect(events).toEqual([
         "created",
         "message_added",
+        "classified",
         "classified",
         "draft_created",
         "draft_approved",

@@ -21,6 +21,22 @@ export interface Dictionary {
   banner: {
     text: string
   }
+  /**
+   * EU legal wording. PLACEHOLDERS ONLY (market-and-checkout-rules.md): the
+   * real texts come from counsel before any live launch. Every `*Body` value
+   * must start with the placeholder marker; nothing here is legal advice.
+   */
+  legal: {
+    imprint: string
+    privacy: string
+    terms: string
+    withdrawal: string
+    orderWithObligation: string
+    imprintBody: string
+    privacyBody: string
+    termsBody: string
+    withdrawalBody: string
+  }
   nav: {
     skipToContent: string
     primary: string
@@ -75,6 +91,7 @@ export interface Dictionary {
     lineTotal: string
     quantityFor: string
     updateQuantity: string
+    updateQuantityFor: string
     remove: string
     removeItem: string
     summary: string
@@ -129,6 +146,7 @@ export interface Dictionary {
       no_shipping_method: string
       payment_pending: string
       price_changed: string
+      below_store_price: string
       rate_limited: string
       generic: string
       backend_unavailable: string

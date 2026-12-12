@@ -164,3 +164,144 @@ export function cartPricingContext(input: {
   const id = input.salesChannel?.id
   return id ? { sales_channel_id: id } : {}
 }
+
+export const PRODUCT_NOT_AVAILABLE = {
+  code: "product_not_available",
+  message: "This product is not for sale in this store",
+} as const
+
+/**
+ * Guard for `POST /store/carts/:id/line-items` and, with `items`, for
+ * `POST /store/carts`. Medusa does not check that a variant's product is
+ * published in the cart's sales channel, so an unpublished product could still
+ * be added at the store's kept price. The product must be published and
+ * linked to the cart's channel (the key's single channel on cart creation);
+ * otherwise 409 `product_not_available`, also when no channel resolves. A lookup error reaches Medusa's error
+ * handler and nothing is added (fails closed).
+ */
+export async function requireVariantInCartChannel(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const variantIds: string[] = []
+  if (req.params?.id) {
+    if (typeof body.variant_id === "string") variantIds.push(body.variant_id)
+  } else if (Array.isArray(body.items)) {
+    for (const item of body.items as Record<string, unknown>[]) {
+      if (typeof item?.variant_id === "string") variantIds.push(item.variant_id)
+    }
+  }
+  if (!variantIds.length) {
+    next()
+    return
+  }
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  let channel: string | undefined
+  if (req.params?.id) {
+    const { data } = await query.graph({
+      entity: "cart",
+      fields: ["sales_channel_id"],
+      filters: { id: req.params.id },
+    })
+    channel = (data[0] as { sales_channel_id?: string | null } | undefined)
+      ?.sales_channel_id as string | undefined
+    if (!channel) {
+      // Fail closed: without a channel nothing proves the product is for sale.
+      res.status(409).json(PRODUCT_NOT_AVAILABLE)
+      return
+    }
+  } else {
+    channel =
+      typeof body.sales_channel_id === "string"
+        ? body.sales_channel_id
+        : storeChannel(
+            (req as StoreRequest).publishable_key_context?.sales_channel_ids
+          ).channel
+    if (!channel) {
+      res.status(409).json(PRODUCT_NOT_AVAILABLE)
+      return
+    }
+  }
+  const { data: variants } = await query.graph({
+    entity: "product_variant",
+    fields: ["id", "product.status", "product.sales_channels.id"],
+    filters: { id: variantIds },
+  })
+  const found = new Map(
+    (variants as any[]).map((v) => [
+      v.id as string,
+      v.product?.status === "published" &&
+        (v.product.sales_channels ?? []).some((c: any) => c.id === channel),
+    ])
+  )
+  // Unknown variants are left to Medusa's own 404.
+  if (variantIds.some((id) => found.has(id) && !found.get(id))) {
+    res.status(409).json(PRODUCT_NOT_AVAILABLE)
+    return
+  }
+  next()
+}
+
+/**
+ * Guard for `POST /store/carts/:id/line-items/:line_id` (quantity update).
+ * Raising the quantity of a line whose product was unpublished or removed from
+ * the cart's channel since it was added would keep selling it at the old price,
+ * so a raise is refused with 409 `product_not_available`. Lowering or keeping
+ * the quantity stays allowed. Fails closed: no resolvable cart channel, line
+ * or variant, or a lookup error, refuses the raise.
+ */
+export async function requireLineProductAvailableOnRaise(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const quantity = body.quantity
+  if (typeof quantity !== "number") {
+    next()
+    return
+  }
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "cart",
+    fields: ["sales_channel_id", "items.id", "items.quantity", "items.variant_id"],
+    filters: { id: req.params.id },
+  })
+  const cart = data[0] as
+    | {
+        sales_channel_id?: string | null
+        items?: { id: string; quantity: number; variant_id?: string | null }[]
+      }
+    | undefined
+  const line = cart?.items?.find((i) => i.id === req.params.line_id)
+  if (!cart || !line) {
+    // Unknown cart or line: Medusa answers 404 itself.
+    next()
+    return
+  }
+  if (quantity <= line.quantity) {
+    next()
+    return
+  }
+  const channel = cart.sales_channel_id
+  if (!channel || !line.variant_id) {
+    res.status(409).json(PRODUCT_NOT_AVAILABLE)
+    return
+  }
+  const { data: variants } = await query.graph({
+    entity: "product_variant",
+    fields: ["id", "product.status", "product.sales_channels.id"],
+    filters: { id: [line.variant_id] },
+  })
+  const v = (variants as any[])[0]
+  const ok =
+    v?.product?.status === "published" &&
+    (v.product.sales_channels ?? []).some((c: any) => c.id === channel)
+  if (!ok) {
+    res.status(409).json(PRODUCT_NOT_AVAILABLE)
+    return
+  }
+  next()
+}

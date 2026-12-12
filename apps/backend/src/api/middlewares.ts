@@ -40,6 +40,8 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
+import { requestIdMiddleware } from "../lib/request-context"
+import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -50,6 +52,8 @@ import {
   rejectAdminPriceListWrites,
   rejectSalesChannelChange,
   requireKeyChannelOnCartCreate,
+  requireLineProductAvailableOnRaise,
+  requireVariantInCartChannel,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
 import {
@@ -104,6 +108,11 @@ const monitoringAdminRateLimit = rateLimit({
   failMode: "closed",
   key: (req) => clientIp(req),
 })
+import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
+import {
+  ORDER_OPS_PATH,
+  orderOpsAdminRateLimit,
+} from "./admin/ac/order-ops/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -111,6 +120,11 @@ const monitoringAdminRateLimit = rateLimit({
  */
 export default defineMiddlewares({
   routes: [
+    // Request id on every route (AG-015-10): header plus structured logs.
+    {
+      matcher: "/*",
+      middlewares: [requestIdMiddleware as never],
+    },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
     {
@@ -188,6 +202,25 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${POST_PURCHASE_PATH}/*`,
       middlewares: [postPurchaseAdminRateLimit],
+    },
+    // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
+    // limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRICING_PATH}/*`,
+      middlewares: [pricingAdminRateLimit],
+    },
+    // Order operations API (commerce-operations.md 4.1, 4.8, AG-009-04):
+    // admin-only, shared limiter.
+    {
+      method: ["GET"],
+      matcher: ORDER_OPS_PATH,
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${ORDER_OPS_PATH}/*`,
+      middlewares: [orderOpsAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
@@ -377,6 +410,23 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id",
       middlewares: [rejectSalesChannelChange],
     },
+    // Only a product published in the cart's store can be added.
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [requireVariantInCartChannel],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [requireVariantInCartChannel],
+    },
+    // A quantity raise needs the product still published in the cart's store.
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items/:line_id",
+      middlewares: [requireLineProductAvailableOnRaise],
+    },
     {
       method: ["POST", "DELETE"],
       matcher: "/store/carts/:id/*",
@@ -392,6 +442,13 @@ export default defineMiddlewares({
       method: ["GET", "POST", "DELETE"],
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
+    },
+    // Promotions are blocked on store carts (owner decision 2026-12-12)
+    // before Medusa applies them (AG-007-20b).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [refuseStoreCartPromotion],
     },
     // Line quantity 1 to 10.
     {

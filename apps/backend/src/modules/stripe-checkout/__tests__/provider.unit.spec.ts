@@ -163,7 +163,11 @@ describe("provider options and configuration", () => {
       protocol: "https",
     })
     expect(
-      stripeOptionsFromEnv({ ...env, NODE_ENV: "production" }).apiEndpoint
+      stripeOptionsFromEnv({
+        ...env,
+        NODE_ENV: "production",
+        CHECKOUT_RETURN_SECRET: "r".repeat(32),
+      }).apiEndpoint
     ).toBeUndefined()
     expect(() =>
       stripeOptionsFromEnv({

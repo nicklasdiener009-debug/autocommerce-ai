@@ -1,3 +1,4 @@
+import { redactPersonalText } from "../../../lib/privacy"
 import { toCsv } from "./csv"
 import type { FatalError } from "./parse"
 import type { PlanFlags, PlanRecord } from "./plan"
@@ -59,7 +60,7 @@ export function summarise(report: ImportReport): string {
   ]
   if (report.fatal) {
     lines.push(
-      `stopped: ${report.fatal.code}: ${report.fatal.message}${report.fatal.line ? ` (line ${report.fatal.line})` : ""}`
+      `stopped: ${report.fatal.code}: ${redactPersonalText(report.fatal.message)}${report.fatal.line ? ` (line ${report.fatal.line})` : ""}`
     )
     return lines.join("\n")
   }

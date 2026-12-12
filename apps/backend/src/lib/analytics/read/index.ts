@@ -1,7 +1,14 @@
 /** Measurement reads (AG-008-03): Medusa records to `ProductMeasurement`. */
 export { MAX_ORDER_LINES, MeasurementReadError } from "./errors"
+export {
+  cartCounts,
+  CART_COUNTS_DISABLED,
+  type CartCountPorts,
+  type CartCountsResult,
+} from "./carts"
 export { readCosts, costsFrom, type LineCosts } from "./costs"
 export { containerMeasurementSource } from "./medusa"
+export { cartCountsWiring, containerCartCountPorts } from "./carts-medusa"
 export {
   marketRegionIds,
   minorOf,
@@ -16,6 +23,7 @@ export {
   buildMeasurement,
   feeShares,
   STRIPE_TEST_MODE,
+  type CartCountsWiring,
   type MeasurementQuery,
   type MeasurementResult,
 } from "./report"

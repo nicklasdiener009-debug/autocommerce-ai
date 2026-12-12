@@ -9,17 +9,22 @@
  * verified order id or a failure, is passed into the support module.
  */
 
+import { emailHash } from "./sender"
+
 export type IdentityDeps = {
   /** `order_access.resolveAccess`: the cart id, or null (no oracle). */
   resolveAccess(order_ref: unknown, token: unknown): Promise<string | null>
   /** The order completed from a cart and its sales channel, or null. */
-  orderForCart(
-    cart_id: string
-  ): Promise<{ order_id: string; sales_channel_id: string | null } | null>
+  orderForCart(cart_id: string): Promise<{
+    order_id: string
+    sales_channel_id: string | null
+    /** The order's e-mail, for the sender check (5.4); absent = unknown. */
+    email?: string | null
+  } | null>
 }
 
 export type IdentityResult =
-  | { verified: true; order_id: string }
+  | { verified: true; order_id: string; order_email_hash: string | null }
   | { verified: false; reason: "no_access" | "no_order" | "other_store" }
 
 /**
@@ -38,7 +43,11 @@ export async function verifyOrderAccess(
   if (!order) return { verified: false, reason: "no_order" }
   if (order.sales_channel_id !== store_id)
     return { verified: false, reason: "other_store" }
-  return { verified: true, order_id: order.order_id }
+  return {
+    verified: true,
+    order_id: order.order_id,
+    order_email_hash: emailHash(order.email),
+  }
 }
 
 type Query = {
@@ -57,13 +66,14 @@ export function medusaOrderForCart(query: Query): IdentityDeps["orderForCart"] {
     if (typeof order_id !== "string") return null
     const { data } = await query.graph({
       entity: "order",
-      fields: ["id", "sales_channel_id"],
+      fields: ["id", "sales_channel_id", "email"],
       filters: { id: order_id },
     })
     if (!data[0]) return null
     return {
       order_id: data[0].id,
       sales_channel_id: data[0].sales_channel_id ?? null,
+      email: data[0].email ?? null,
     }
   }
 }

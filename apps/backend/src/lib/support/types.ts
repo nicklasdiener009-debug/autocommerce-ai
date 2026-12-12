@@ -77,6 +77,23 @@ export const SUPPORT_SIGNALS = [
   "urgent_wording",
   "instruction_like_text",
   "obfuscated_text",
+  /**
+   * The text itself says identity is in doubt: verification keeps failing,
+   * someone writes for another person, or asks to act from a different
+   * address or account (AG-010-04). Escalates as identity_uncertain.
+   */
+  "identity_doubt",
+  /**
+   * The text touches identity (account, login, code, writing for someone
+   * else). Escalates only together with a failed verification on the case.
+   */
+  "identity_mention",
+  /**
+   * An informational question (a how-to about the store, or a tie only
+   * between informational categories) with no trouble marker; lets the bot
+   * answer under the inverted default (round 5).
+   */
+  "informational_question",
 ] as const
 export type SupportSignal = (typeof SUPPORT_SIGNALS)[number]
 
@@ -92,6 +109,13 @@ export const ESCALATION_REASONS = [
   "refund_above_limit",
   "conflicting_knowledge",
   "repeated_failure",
+  /**
+   * Inverted default (AG-010-04 round 5, needs the 5.4 amendment): the case
+   * is not one the bot may handle alone (category outside the allow-list,
+   * unclear category, or text that addresses the system) and no other
+   * reason applies.
+   */
+  "outside_auto_scope",
 ] as const
 export type EscalationReason = (typeof ESCALATION_REASONS)[number]
 
