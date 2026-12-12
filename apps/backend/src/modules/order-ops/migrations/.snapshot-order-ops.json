@@ -165,6 +165,22 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "wake_requested_at": {
+          "name": "wake_requested_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
         "last_reason": {
           "name": "last_reason",
           "type": "text",

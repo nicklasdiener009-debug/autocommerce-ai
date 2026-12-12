@@ -117,6 +117,9 @@ const ORDER_CANCELLABLE: OrderOpsStatus[] = [
  * prose allows a cancellation or escalation from them. fulfilled is
  * non-terminal, so manual_intervention may be entered from it. in_fulfilment
  * does not go straight to fulfilled (not stated).
+ * ready_for_routing -> in_fulfilment (B111-03, launch F-06): an order no
+ * supplier order was ever created for, shipped by hand in Medusa (manual
+ * fulfilment); the orchestration takes it only on that evidence.
  */
 export const ORDER_OPS: Machine<OrderOpsStatus> = define<OrderOpsStatus>({
   name: "order_ops",
@@ -145,6 +148,7 @@ export const ORDER_OPS: Machine<OrderOpsStatus> = define<OrderOpsStatus>({
     ],
     ready_for_routing: [
       "routed",
+      "in_fulfilment",
       "awaiting_approval",
       "blocked_by_policy",
       "cancellation_requested",

@@ -8,6 +8,7 @@ import {
   withOrderMoneyLock,
 } from "../../../../../../lib/order-ops/order-lock"
 import { resolveGovernance } from "../../../../../../lib/ops/governance-port"
+import { livePurchase } from "../../../../../../lib/supplier-orders/money-guards"
 import { orderOpsDeps } from "../../../../../../workflows/order-ops/deps"
 import { advanceOrder } from "../../../../../../workflows/order-ops/flows"
 import {
@@ -35,6 +36,11 @@ import {
  * `approval_required` with the approval request, or `governance_denied`);
  * a second person's approval comes back as `approval_id`.
  * 409 `invalid_state` unless the order is `cancellation_requested`.
+ * Before all that, approve answers 409 `supplier_order_live` (with
+ * `supplier_order_id`, `supplier_order_status`) while a supplier order is
+ * submitted, uncertain, accepted or later (IR-W2-92 M1: refund + open
+ * supplier purchase = paid twice); cancel it at the supplier first.
+ * Unreadable supplier orders: 409 `supplier_orders_unreadable`.
  *
  * Under the order's money lock (IR-W2-70): the state read, the paid check,
  * the authorisation check, governance and the transition run inside
@@ -75,6 +81,17 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       })
     }
     if (body.decision === "approve") {
+      const live = await liveSupplierOrder(deps, order_id, body.store_id)
+      if (live)
+        return refuse(409, {
+          code: live.code,
+          message:
+            live.code === "supplier_order_live"
+              ? "A supplier order of this order is submitted or bought at the supplier; approving would refund the customer while the supplier purchase stays open. Cancel it at the supplier first, or decline the request and handle it as a return."
+              : "The order's supplier orders could not be read; the cancellation is not approved.",
+          supplier_order_id: live.supplier_order_id,
+          supplier_order_status: live.supplier_order_status,
+        })
       const check = await checkOrderCancellable(req.scope, order_id)
       if (!check.ok) {
         return refuse(409, {
@@ -185,6 +202,49 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   } catch (e) {
     sendError(res, e)
   }
+}
+
+/**
+ * IR-W2-92 M1: a supplier order that is submitted (claimed/sent attempt),
+ * uncertain, accepted or later means money already went (or is about to
+ * go) to the supplier. Read under the money lock; the submission gate reads
+ * order_ops before the claim and before markSent, so a claim that commits
+ * after this read is refused there (order_ops is cancellation_requested or
+ * cancelled). No supplier order (404) = nothing to stop. Unreadable = refuse.
+ */
+async function liveSupplierOrder(
+  deps: ReturnType<typeof orderOpsDeps>,
+  order_id: string,
+  store_id: string
+): Promise<{
+  code: "supplier_order_live" | "supplier_orders_unreadable"
+  supplier_order_id: string | null
+  supplier_order_status: string | null
+} | null> {
+  let sos: Array<{
+    id: string
+    status: string
+    submissions?: Array<{ state: string }>
+  }>
+  try {
+    const trace = await deps.supplier.service.getTrace(order_id, store_id)
+    sos = trace.supplier_orders as unknown as typeof sos
+  } catch (e) {
+    if ((e as { code?: string })?.code === "not_found") return null
+    return {
+      code: "supplier_orders_unreadable",
+      supplier_order_id: null,
+      supplier_order_status: null,
+    }
+  }
+  const so = livePurchase(sos ?? [])
+  return so
+    ? {
+        code: "supplier_order_live",
+        supplier_order_id: so.id,
+        supplier_order_status: so.status,
+      }
+    : null
 }
 
 type Query = { graph: (c: Record<string, unknown>) => Promise<{ data: any[] }> }

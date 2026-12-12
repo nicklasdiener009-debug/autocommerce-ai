@@ -46,6 +46,13 @@ export const listQuery = z.strictObject({
 })
 export const createBody = z.strictObject({ store_id: id, order_id: id })
 export const storeBody = z.strictObject({ store_id: id })
+export const cancelBody = z.strictObject({
+  store_id: id,
+  reason_code: z
+    .string()
+    .regex(/^[a-z0-9_.-]{1,64}$/)
+    .optional(),
+})
 export const submitBody = z.strictObject({
   store_id: id,
   approval_id: id.optional(),

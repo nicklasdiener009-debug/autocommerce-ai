@@ -95,7 +95,7 @@ describe("runSupplierOrderSweep", () => {
   it("uses the same severity and action as the supplier steps, with defaults for other kinds", () => {
     expect(
       pendingExceptionInput({
-        kind: "price_changed",
+        kind: "inventory_shortage",
         reason_code: "r",
         supplier_order_id: "s",
         order_id: "o",

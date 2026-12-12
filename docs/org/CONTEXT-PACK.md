@@ -79,7 +79,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | research | 7 | research, research-security |
 | store-registry | 13 | store-registry |
 | stores | 5 | seed-two-stores |
-| supplier-orders | 9 | supplier-orders, supplier-orders-governance |
+| supplier-orders | 10 | supplier-orders, supplier-orders-governance |
 | suppliers | 15 | supplier-stock-alerts, supplier-stock-cost |
 | support | 17 | support, support-handoff, support-intake |
 | validation | 6 | validation, validation-expiry |

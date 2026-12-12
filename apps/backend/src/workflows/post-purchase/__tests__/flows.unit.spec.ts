@@ -1,6 +1,7 @@
 import { EXCEPTION_PORT_KEY } from "../../../lib/ops/exception-port"
 import { GOVERNANCE_PORT_KEY } from "../../../lib/ops/governance-port"
 import { FINANCE_LEDGER_MODULE } from "../../../modules/finance-ledger"
+import { ORDER_OPS_MODULE } from "../../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../../modules/post-purchase"
 import { StripeRefundRefused } from "../../../modules/stripe-checkout/refund"
 import {
@@ -901,6 +902,64 @@ describe("risk screening and supplier gate", () => {
         })
       )
     ).toMatchObject({ code: "order_not_found" })
+  })
+})
+
+describe("B106-03 supplier gate: a customer cancellation parks supplier submission", () => {
+  const withOps = (status: string | Error) => {
+    const s = setup()
+    const get = jest.fn(async () => {
+      if (status instanceof Error) throw status
+      return { status }
+    })
+    const container = {
+      resolve: (k: string) =>
+        k === ORDER_OPS_MODULE ? { get } : s.container.resolve(k),
+    }
+    return { container, get }
+  }
+  const input = { order_id: "order_1", store_id: STORE }
+
+  it("blocks while order_ops is cancellation_requested or cancelled (Medusa order still open)", async () => {
+    for (const status of ["cancellation_requested", "cancelled"]) {
+      const t = withOps(status)
+      expect(
+        await fail(assertSupplierSubmissionAllowed(t.container, input))
+      ).toMatchObject({
+        code: "supplier_submission_blocked",
+        status: 409,
+        details: { reasons: ["cancellation_requested"] },
+      })
+      expect(t.get).toHaveBeenCalledWith("order_1", STORE)
+    }
+  })
+
+  it("passes routed and in-flight states, and an order without an order_ops record", async () => {
+    for (const status of ["routed", "ready_for_routing", "in_fulfilment"])
+      await expect(
+        assertSupplierSubmissionAllowed(withOps(status).container, input)
+      ).resolves.toBeUndefined()
+    const missing = Object.assign(new Error("nf"), { code: "not_found" })
+    await expect(
+      assertSupplierSubmissionAllowed(withOps(missing).container, input)
+    ).resolves.toBeUndefined()
+  })
+
+  it("an unreadable order_ops record fails closed (the error propagates, nothing is bought)", async () => {
+    const down = Object.assign(new Error("db down"), { code: "db_error" })
+    expect(
+      await fail(
+        assertSupplierSubmissionAllowed(withOps(down).container, input)
+      )
+    ).toBe(down)
+  })
+
+  it("still reports risk_review from the same single read", async () => {
+    const t = withOps("risk_review")
+    expect(
+      await fail(assertSupplierSubmissionAllowed(t.container, input))
+    ).toMatchObject({ details: { reasons: ["risk_review"] } })
+    expect(t.get).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -5,8 +5,12 @@ import { POST } from "../[order_id]/cancel-decision/route"
 const transition = jest.fn()
 const get = jest.fn()
 const advanceOrder = jest.fn()
+const getTrace = jest.fn()
 jest.mock("../../../../../workflows/order-ops/deps", () => ({
-  orderOpsDeps: () => ({ store: { get, transition } }),
+  orderOpsDeps: () => ({
+    store: { get, transition },
+    supplier: { service: { getTrace } },
+  }),
 }))
 const check = jest.fn()
 const authorize = jest.fn()
@@ -99,6 +103,9 @@ beforeEach(() => {
   lockKeys.length = 0
   lockFault = undefined
   transition.mockResolvedValue({})
+  getTrace.mockRejectedValue(
+    Object.assign(new Error("supplier order not found"), { code: "not_found" })
+  )
   advanceOrder.mockResolvedValue({ reason: "advanced" })
   check.mockResolvedValue({ ok: true })
   authorize.mockResolvedValue({ decision: "allow", policy_version: "v" })
@@ -193,6 +200,88 @@ describe("POST /admin/ac/order-ops/:order_id/cancel-decision", () => {
     status: "cancellation_requested",
     recorded_status: "routed",
   }
+  it("approve refuses 409 supplier_order_live for every live supplier status, before the paid check and governance (IR-W2-92 M1)", async () => {
+    get.mockResolvedValue(requested)
+    const live = [
+      ["submission_pending", [{ state: "sent" }]],
+      ["submission_pending", [{ state: "claimed" }]],
+      ["submission_pending", [{ state: "not_sent" }, { state: "uncertain" }]],
+      ["submission_uncertain", [{ state: "uncertain" }]],
+      ["accepted", [{ state: "accepted" }]],
+      ["processing", []],
+      ["partially_shipped", []],
+      ["shipped", []],
+      ["delivered", []],
+      ["manual_intervention", []],
+      ["cancellation_requested", []],
+      ["draft", [{ state: "claimed" }]],
+    ] as const
+    for (const [status, submissions] of live) {
+      getTrace.mockResolvedValueOnce({
+        supplier_orders: [
+          { id: "so_dead", status: "rejected", submissions: [] },
+          { id: "so_1", status, submissions },
+        ],
+      })
+      const r = res()
+      await POST(req(approve), r)
+      expect([
+        status,
+        r.statusCode,
+        r.body.code,
+        r.body.supplier_order_id,
+      ]).toEqual([status, 409, "supplier_order_live", "so_1"])
+    }
+    expect(getTrace).toHaveBeenCalledWith("ord_1", "sc_a")
+    expect(check).not.toHaveBeenCalled()
+    expect(authorize).not.toHaveBeenCalled()
+    expect(transition).not.toHaveBeenCalled()
+  })
+  it("approve goes on when no supplier order was bought: pre-purchase, dead, retry-waiting or none", async () => {
+    get.mockResolvedValue(requested)
+    getTrace.mockResolvedValueOnce({
+      supplier_orders: [
+        { id: "so_1", status: "draft", submissions: [] },
+        { id: "so_2", status: "awaiting_approval", submissions: [] },
+        { id: "so_3", status: "blocked_by_policy", submissions: [] },
+        {
+          id: "so_4",
+          status: "cancelled",
+          submissions: [{ state: "accepted" }],
+        },
+        {
+          id: "so_5",
+          status: "rejected",
+          submissions: [{ state: "rejected" }],
+        },
+        {
+          id: "so_6",
+          status: "submission_pending",
+          submissions: [{ state: "not_sent" }],
+        },
+      ],
+    })
+    let r = res()
+    await POST(req(approve), r)
+    expect(r.statusCode).toBe(200)
+    expect(transition.mock.calls[0][0].path).toEqual(["cancelled"])
+    // 404 (no supplier order) was covered by the default mock above too.
+    r = res()
+    await POST(req(approve), r)
+    expect(r.statusCode).toBe(200)
+  })
+  it("approve refuses 409 supplier_orders_unreadable when the supplier orders cannot be read (fail closed)", async () => {
+    get.mockResolvedValue(requested)
+    getTrace.mockRejectedValueOnce(new Error("db down"))
+    const r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code]).toEqual([
+      409,
+      "supplier_orders_unreadable",
+    ])
+    expect(authorize).not.toHaveBeenCalled()
+    expect(transition).not.toHaveBeenCalled()
+  })
   it("approve of a paid order with unrefunded capture is 409 refund_required before governance", async () => {
     get.mockResolvedValue(requested)
     check.mockResolvedValue({
