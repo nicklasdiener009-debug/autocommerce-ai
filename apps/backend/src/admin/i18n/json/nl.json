@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Terugboekingen en restituties",
       "audit": "Auditlogboek",
-      "launch": "Productlancering"
+      "launch": "Productlancering",
+      "privacy": "Privacyverzoeken"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -42,7 +43,8 @@
       "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
       "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd.",
       "selfService": "Retour- en annuleringsverzoeken van klanten die op een beslissing wachten. Hier wordt niets naar klanten verstuurd.",
-      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren."
+      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren.",
+      "privacy": "Inzage-, verwijder- en correctieverzoeken met hun termijn. Start een geverifieerd verzoek of wijs er een af; hier wordt niets naar de klant gestuurd."
     },
     "store": {
       "label": "Winkel",
@@ -601,6 +603,51 @@
       },
       "prevCandidates": "Eerdere producten",
       "nextCandidates": "Volgende producten"
+    },
+    "orderOps": {
+      "status": "Status",
+      "all": "Alle",
+      "order": "Order",
+      "reason": "Laatste reden",
+      "changed": "Gewijzigd",
+      "attempts": "Pogingen",
+      "advance": "Nu verwerken",
+      "resume": "Hervatten",
+      "count": "{{count}} orders",
+      "resumeNote": "Hervat pas nadat de oorzaak (een geblokkeerde leveranciersorder, een ontbrekend aanbod) is opgelost; anders stopt de order opnieuw."
+    },
+    "privacy": {
+      "due": "Termijn",
+      "kind": "Soort",
+      "status": "Status",
+      "identity": "Identiteit",
+      "overdue": "Te laat",
+      "start": "Starten",
+      "reject": "Afwijzen",
+      "reason": "Reden van afwijzing",
+      "count": "{{count}} verzoeken",
+      "onlyOverdue": "Alleen te laat",
+      "note": "Afronden en exporteren van een verzoek blijft voorlopig in de API; starten of afwijzen vraagt een ingelogde admin-gebruiker."
+    },
+    "privacyComplete": {
+      "title": "Lopende verzoeken afronden",
+      "resolution": "Afhandeling",
+      "email": "Gecorrigeerd e-mailadres",
+      "complete": "Afronden",
+      "apiOnly": "Inzageverzoeken hebben een gegenereerde export nodig: alleen via de API.",
+      "note": "Bestellingen, betalingen en facturen worden nooit verwijderd (wettelijke bewaarplicht). Vereist een ingelogde beheerder.",
+      "res": {
+        "contact_data_erased": "Contactgegevens gewist",
+        "corrected": "Gecorrigeerd",
+        "nothing_to_correct": "Niets te corrigeren"
+      }
+    },
+    "orderNotices": {
+      "title": "Bestelbericht versturen",
+      "noticeId": "Bericht-id",
+      "approvalId": "Goedkeurings-id (optioneel)",
+      "send": "Bericht versturen",
+      "note": "Zet een geweigerd, op goedkeuring wachtend of mislukt bericht terug en probeert het één keer. Governance beslist nog steeds; een verstuurd bericht gaat nooit twee keer."
     }
   }
 }

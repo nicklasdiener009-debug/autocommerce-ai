@@ -22,12 +22,17 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!q) return
   const { limit, offset, overdue, ...filter } = q
   try {
+    const list = await privacy(req).listRequests(
+      store,
+      { ...filter, overdue: overdue === "true" },
+      { limit, offset }
+    )
+    // The list screen never shows the free text, which may hold personal
+    // data: leave `details` out of the list (IR-W2-96 L2); the single
+    // request route still returns it.
     res.json({
-      ...(await privacy(req).listRequests(
-        store,
-        { ...filter, overdue: overdue === "true" },
-        { limit, offset }
-      )),
+      ...list,
+      requests: list.requests.map(({ details: _details, ...row }) => row),
       limit,
       offset,
     })

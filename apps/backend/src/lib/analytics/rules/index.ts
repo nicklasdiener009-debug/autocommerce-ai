@@ -13,6 +13,7 @@ export { poissonRange, type PoissonRange } from "./poisson"
 export { isSettled } from "./settle"
 export { productMeasurement, type ProductMeasurementOptions } from "./product"
 export {
+  highestAverages,
   largestRemainder,
   REFUND_SPLIT_RULE,
   splitOrderRefund,

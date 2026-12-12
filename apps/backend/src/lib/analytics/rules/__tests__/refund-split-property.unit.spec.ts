@@ -100,30 +100,74 @@ describe("refund-split-v1 properties (MP-2C-01)", () => {
 })
 
 describe("refund-split-v1 cumulative refunds (MP-2C-02)", () => {
-  it.failing(
-    "a bigger cumulative refund never gives a line a smaller gross share",
-    () => {
-      // FINDING MP-2C-02 (Low, measurement only): confirmed by this seeded run.
-      // The entries replace the line's earlier refund_minor, so a share that
-      // shrinks while the order refund grows would pay a line back less than
-      // before. Largest remainder can do this (Alabama paradox).
-      const r = rng(31)
-      const bad: string[] = []
-      for (let k = 0; k < 400 && bad.length === 0; k++) {
-        const { lines, sum } = scenario(r)
-        if (sum === 0n) continue
-        let prev = splitOrderRefund("0", lines)
-        const step = sum > 300n ? sum / 150n : 1n
-        for (let g = step; g <= sum; g += step) {
-          const cur = splitOrderRefund(String(g), lines)
-          cur.forEach((o, i) => {
-            if (BigInt(o.gross_minor) < BigInt(prev[i].gross_minor))
-              bad.push(`${o.line_id}@${g}`)
-          })
-          prev = cur
-        }
+  // The entries replace the line's earlier refund_minor, so a share that
+  // shrank while the order refund grew would pay a line back less than
+  // before. Largest remainder did this (Alabama paradox, seeded rng 31 found
+  // l04 at 61888); highest averages cannot.
+  function walk(seed: number, orders: number, check: (
+    prev: ReturnType<typeof splitOrderRefund>,
+    cur: ReturnType<typeof splitOrderRefund>,
+    g: bigint
+  ) => void) {
+    const r = rng(seed)
+    for (let k = 0; k < orders; k++) {
+      const { lines, sum } = scenario(r)
+      if (sum === 0n) continue
+      let prev = splitOrderRefund("0", lines)
+      const step = sum > 300n ? sum / 150n : 1n
+      for (let g = step; g <= sum; g += step) {
+        const cur = splitOrderRefund(String(g), lines)
+        check(prev, cur, g)
+        prev = cur
       }
-      expect(bad).toEqual([])
     }
-  )
+  }
+
+  it("a bigger cumulative refund never gives a line a smaller gross share", () => {
+    const bad: string[] = []
+    walk(31, 400, (prev, cur, g) =>
+      cur.forEach((o, i) => {
+        if (BigInt(o.gross_minor) < BigInt(prev[i].gross_minor))
+          bad.push(`${o.line_id}@${g}`)
+      })
+    )
+    expect(bad).toEqual([])
+  })
+
+  it("the share without VAT may move back by rounding, never by more than 1 cent (documented in 4.7.1)", () => {
+    // Per-rate exact rounding (credit-note match) re-spreads the rate's net
+    // amount over the lines, so a line's excl-VAT entry can drop by 1 cent
+    // while its gross share grows. Seeded rng 31 shows such drops; none > 1.
+    let drops = 0
+    walk(31, 400, (prev, cur) =>
+      cur.forEach((o, i) => {
+        const d = BigInt(prev[i].excl_vat_minor) - BigInt(o.excl_vat_minor)
+        if (d > 0n) drops++
+        expect(d <= 1n).toBe(true)
+      })
+    )
+    expect(drops).toBeGreaterThan(0)
+  })
+
+  it("every cent step adds exactly one cent to exactly one line (dense walk)", () => {
+    const r = rng(4242)
+    for (let k = 0; k < 60; k++) {
+      const lines = Array.from({ length: 2 + Math.floor(r() * 5) }, (_, i) => ({
+        line_id: `l${i}`,
+        total: String(Math.floor(r() * 900)),
+        vat_bp: RATES[Math.floor(r() * RATES.length)],
+      }))
+      const sum = lines.reduce((a, l) => a + BigInt(l.total), 0n)
+      let prev = splitOrderRefund("0", lines)
+      for (let g = 1n; g <= sum; g++) {
+        const cur = splitOrderRefund(String(g), lines)
+        const up = cur.map(
+          (o, i) => BigInt(o.gross_minor) - BigInt(prev[i].gross_minor)
+        )
+        expect(up.filter((d) => d === 1n).length).toBe(1)
+        expect(up.filter((d) => d !== 0n && d !== 1n)).toEqual([])
+        prev = cur
+      }
+    }
+  })
 })
