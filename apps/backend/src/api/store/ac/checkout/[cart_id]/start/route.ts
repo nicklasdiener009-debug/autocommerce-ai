@@ -279,6 +279,22 @@ async function validateCart(
   ) {
     throw new CheckoutError("no_shipping_method", "Choose a shipping method")
   }
+  // The chosen option must serve the cart's country (its service zone), or a
+  // changed address could keep a method that was valid for another country.
+  const { data: options } = await query.graph({
+    entity: "shipping_option",
+    fields: ["id", "service_zone.geo_zones.country_code"],
+    filters: { id: cart.shipping_methods[0].shipping_option_id },
+  })
+  const zoneCountries: string[] = (
+    options[0]?.service_zone?.geo_zones ?? []
+  ).map((g: any) => String(g?.country_code ?? "").toLowerCase())
+  if (!zoneCountries.includes(regionCountry)) {
+    throw new CheckoutError(
+      "no_shipping_method",
+      "The shipping method is not available for this country"
+    )
+  }
 
   const linePrices = await checkLinePrices(query, cart)
   if (linePrices === "unpriced") {

@@ -26,6 +26,8 @@ describe("pickShippingOption", () => {
       { id: "so_0", name: "z" },
     ]
     expect(pickShippingOption(o)?.id).toBe("so_2")
-    expect(pickShippingOption(o.slice(0, 1).concat(o.slice(2)))?.id).toBe("so_0")
+    expect(pickShippingOption(o.slice(0, 1).concat(o.slice(2)))?.id).toBe(
+      "so_0"
+    )
   })
 })

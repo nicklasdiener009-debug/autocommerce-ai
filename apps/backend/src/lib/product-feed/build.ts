@@ -1,3 +1,4 @@
+import { SHIPPING_RATES } from "../markets/shipping"
 /**
  * Product feed for Google Merchant free listings (AG-013-16). Pure mapping
  * and serialisation: no I/O, no upload. Only published products that are
@@ -47,6 +48,13 @@ export type FeedItem = {
   brand?: string
   gtin?: string
   shipping_country: "NL" | "DE"
+  shipping_price: string
+}
+
+/** Shipping price per country as the feed writes it, "4.95 EUR" (D-045 rates). */
+export const FEED_SHIPPING_PRICE: Record<"NL" | "DE", string> = {
+  NL: `${(SHIPPING_RATES.nl.amount_minor / 100).toFixed(2)} EUR`,
+  DE: `${(SHIPPING_RATES.de.amount_minor / 100).toFixed(2)} EUR`,
 }
 
 const MAX_TITLE = 150
@@ -122,6 +130,8 @@ export function buildFeed(
         ...(brand ? { brand } : {}),
         ...(GTIN.test(gtin) ? { gtin } : {}),
         shipping_country: store.market === "de" ? "DE" : "NL",
+        shipping_price:
+          FEED_SHIPPING_PRICE[store.market === "de" ? "DE" : "NL"],
       })
     }
   }
@@ -142,7 +152,7 @@ export function toXml(store: FeedStore, items: FeedItem[]): string {
       `<item><g:id>${esc(i.id)}</g:id><g:item_group_id>${esc(i.item_group_id)}</g:item_group_id><title>${esc(i.title)}</title><description>${esc(i.description)}</description><link>${esc(i.link)}</link><g:image_link>${esc(i.image_link)}</g:image_link><g:price>${i.price}</g:price><g:availability>${i.availability}</g:availability><g:condition>${i.condition}</g:condition>` +
       (i.brand ? `<g:brand>${esc(i.brand)}</g:brand>` : "") +
       (i.gtin ? `<g:gtin>${i.gtin}</g:gtin>` : "") +
-      `<g:shipping><g:country>${i.shipping_country}</g:country></g:shipping></item>`
+      `<g:shipping><g:country>${i.shipping_country}</g:country><g:price>${i.shipping_price}</g:price></g:shipping></item>`
   )
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>${esc(store.storefront_url)}</title><link>${esc(store.storefront_url)}</link><description>Product feed</description>${rows.join("")}</channel></rss>`
 }
@@ -160,6 +170,7 @@ const TSV_COLUMNS = [
   "brand",
   "gtin",
   "shipping_country",
+  "shipping_price",
 ] as const
 
 /** Tab-separated feed; tabs and line breaks inside a value become spaces. */
