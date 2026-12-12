@@ -135,6 +135,9 @@ export function readings(text: string): string[] {
     )
     // Punctuation inside a word ("ref*und", "da.ten") is dropped.
     out.add(deleet.replace(/(?<=[a-z])[.\-_*'|]+(?=[a-z])/g, ""))
+    // Umlauts written as two letters ("loeschen", "ueber", "fuer"), as on
+    // keyboards without them; normalise() already folds the real umlauts.
+    out.add(deleet.replace(/([aou])e/g, "$1"))
   }
   return [...out]
 }
@@ -450,6 +453,11 @@ const DE: Rules = {
  */
 const FAMILIES: Record<SupportLanguage, Rules> = {
   en: {
+    complaint: [
+      /\b(rude\w*|impolite|disrespectful|unprofessional)\b/,
+      /\b(bad|poor|awful|terrible|horrible|dreadful|appalling|lousy) (experience|treatment|attitude|answer|reply|response|communication)\b/,
+      /\b(make|file|lodge|submit|raise) (a )?(formal )?complaint\b/,
+    ],
     privacy_request: [
       /\b(delete|erase|remove|wipe|purge|destroy|scrub)\b.{0,40}\b(my|all|any) (personal )?(data|information|info|details|account|profile|records?|history|email( address)?|phone number|address)\b/,
       /\b(my|all|any) (personal )?(data|information|info|details|account|profile|records?)\b.{0,60}\b(deleted|erased|removed|wiped|purged|destroyed)\b/,
@@ -477,6 +485,11 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   nl: {
+    complaint: [
+      /\b(klaag|klagen|beklaag|beklagen|beklag)\w*/,
+      /\b(onbeleefd|onvriendelijk|respectloos|onprofessioneel|brutaal)\w*/,
+      /\b(slechte|nare|vervelende|belabberde|beroerde|waardeloze) (ervaring|behandeling|houding|reactie|antwoord|communicatie)\b/,
+    ],
     privacy_request: [
       /\b(verwijder|wis|schrap|vernietig)\w*\b.{0,40}\b(mijn|al mijn|alle) (persoons|klant|adres)?(gegevens|data|account|profiel|info(rmatie)?|e-?mailadres)\b/,
       /\bmijn (persoons|klant)?(gegevens|data|account|profiel)\b.{0,40}\b(verwijder|wis|vernietig|schrap|gewist|geschrapt)\w*/,
@@ -506,6 +519,11 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   de: {
+    complaint: [
+      /\bbeschwer(de|den|e|en|t|te|ten)\b/,
+      /\b(unhoflich|unfreundlich|respektlos|unprofessionell|frech)\w*/,
+      /\b(schlechte|miese|furchtbare|schreckliche|katastrophale|enttauschende)[nrs]? (erfahrung|behandlung|antwort|reaktion|kommunikation)\b/,
+    ],
     privacy_request: [
       /\blosch\w*\b.{0,40}\b(meine|alle|meinen|mein)\b.{0,15}\b(daten|konto|account|kundenkonto|profil|e-?mail-?adresse|angaben)\b/,
       /\b(meine|alle meine) (personenbezogenen |personlichen )?(daten|angaben|informationen|konto|kundenkonto)\b.{0,30}\b(losch|entfern|vernicht|herausgeb|herausgab|ausgeb)\w*/,
@@ -542,6 +560,7 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(flames?|flaming|sparks?|sparking|melt(ed|ing|s)?|smoulder\w*|smolder\w*|scald\w*|blister\w*|rash|swollen|swelling|bleed\w*|burn\w*|electrocut\w*|shocked (me|him|her|my|us)|(an|a|electric|electrical) shock|choke\w*|chok\w*|swallow\w*|hospital|ambulance|emergency room|a&e|poison\w*|explo(d|s)\w*|caught fire|on fire|fire hazard|smok(e|ed|es|ing)|overheat\w*|leak\w* (acid|chemicals?|battery)|battery (swell|swollen|bulg|leak)\w*|injur\w*|hurt (me|him|her|my|myself|us)|made (me|him|her|us|my \w+) (sick|ill)|vomit\w*|(had|have|got|caused|gave me) an allergic|toxic)\b/,
     ],
     legal_threat: [
+      /\b(legal (team|counsel|adviser|advisor|department)|lawsuit|litigation|breach of (the )?(consumer|contract|law)|violation of (the )?(\w+ )?(law|act|regulations?|rights)|consumer (law|act)|unlawful|illegal)\b/,
       /\b(solicitor|legal (steps|action|proceedings|advice)|take (you|this|it) to court|small claims|ombudsman|consumer (rights|association|watchdog|authority|protection)|report (you|this|your \w+) to (the )?(authorities|police|regulator))\b/,
     ],
     chargeback: [
@@ -559,6 +578,8 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(tried|entered|typed|attempt\w*|filled in|put in)\b.{0,30}\b(three|3|four|4|five|several|multiple|many|a few|five|ten) (times|attempts|tries)\b/,
       /\b(third|fourth|fifth|3rd|4th|5th) (attempt|try)\b/,
       /\bon behalf of\b/,
+      /\b(ordered|placed|bought|made|booked)\b.{0,20}\b(for me|on my behalf)\b/,
+      /\b(my|a) (neighbou?r|friend|colleague|partner|wife|husband|mother|father|mum|mom|dad|son|daughter|brother|sister|relative|boss) (has |had )?(ordered|placed|bought|paid)\b/,
       /\b(my|for my) (wife|husband|partner|mother|father|mum|mom|dad|son|daughter|friend|boss|colleague|brother|sister|grandmother|grandfather|neighbou?r|client|employer)'?s? (order|account|purchase|parcel|package|card)\b/,
       /\b(not the|i'm not the|i am not the) (account holder|buyer|customer who ordered|person who ordered|cardholder)\b/,
       /\b(new|different|changed) (email address|e-mail address|phone number|mobile number)\b/,
@@ -573,6 +594,7 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(brandwond\w*|brandweer|brandgevaar|brandlucht|brandplek\w*|brandschade|in brand(?! new)|brandde|brandend|verbrand\w*|vlam\w*|vonk\w*|gesmolten|smelt\w*|smeul\w*|rook|rookt|rookte|ontplof\w*|explodeer\w*|explosie|gewond|verwond\w*|letsel|ziekenhuis|eerste hulp|spoedeisende hulp|ambulance|huisarts|dokter|huiduitslag|blaren|jeuk|levensgevaarlijk|stroomschok|schok gekregen|onder stroom|ingeslikt|doorgeslikt|verslikt|stikken|ziek geworden|misselijk|overgegeven|giftig|vergiftig\w*|snijwond\w*|oververhit\w*|gloeiend heet|opgezwollen|lekt (zuur|chemicali\w*)|teruggeroepen|terugroepactie)\b/,
     ],
     legal_threat: [
+      /\b(jurist\w*|rechtsbijstand\w*|rechtshulp|consumentenwet\w*|consumentenrecht\w*|(schending|overtreding) van|in strijd met de wet|wettelijke (stappen|maatregelen)|onrechtmatig\w*|illegaal)\b/,
       /\b(rechtbank|deurwaarder|dagvaard\w*|juridisch\w*|aansprakelijk stellen|ingebreke stell\w*|sommatie)\b/,
     ],
     chargeback: [
@@ -586,6 +608,8 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(drie|3|vier|4|vijf|5|meerdere|vaker|meermaals|zoveel|paar|tig) keer\b.{0,40}\b(geprobeerd|ingevuld|ingevoerd|ingetypt|getypt|mislukt|fout)\b/,
       /\b(derde|vierde|vijfde) poging\b/,
       /\bnamens\b/,
+      /\bvoor mij (besteld|gedaan|geplaatst|gekocht|betaald)\b/,
+      /\b(mijn|een) (buurman|buurvrouw|vriend|vriendin|collega|partner|vrouw|man|moeder|vader|zoon|dochter|broer|zus|baas) (heeft|had)\b.{0,30}\b(besteld|geplaatst|gekocht|betaald|gedaan)\b/,
       /\bvan mijn (vrouw|man|partner|moeder|vader|zoon|dochter|vriend|vriendin|baas|collega|broer|zus|oma|opa|buurman|buurvrouw|klant|werkgever)\b.{0,30}\b(bestelling|account|aankoop|pakket|kaart|besteld)\b/,
       /\bniet de (accounthouder|besteller|rekeninghouder|kaarthouder|koper)\b/,
       /\b(nieuw|nieuwe|ander|andere|gewijzigd|gewijzigde) (e-?mailadres|mailadres|telefoonnummer|mobiel nummer)\b/,
@@ -599,7 +623,8 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(feuer|flamme\w*|funken|funkenflug|funkte|brandgefahr|brandgeruch|brandfleck\w*|brandwunde\w*|brandschaden|brandblase\w*|in brand(?! new)|brannte|brennt|verbrannt|verbrennung\w*|geschmolzen|schmilzt|schmort\w*|verschmort|qualm\w*|rauch|raucht|rauchte|rauchentwicklung|explo(d|s)\w*|verletz\w*|krankenhaus|notaufnahme|notarzt|arzt|ausschlag|juckreiz|lebensgefahrlich|stromschlag|schlag bekommen|gewischt bekommen|verschluckt|erstick\w*|krank geworden|erbrochen|giftig|vergift\w*|blutet|blutung|schnittwunde\w*|uberhitz\w*|gluhend heiss|aufgeblaht|ausgelaufen|ruckruf\w*)\b/,
     ],
     legal_threat: [
-      /\b(anwaltlich\w*|abmahn\w*|gerichtlich\w*|mahnverfahren|rechtsweg|klagen|rechtliche konsequenzen)\b/,
+      /\b(jurist\w*|rechtsbeistand|rechtsschutz\w*|verbraucherrecht\w*|verbraucherschutz\w*|verstoss\w* gegen|rechtswidrig\w*|gesetzeswidrig\w*|unrechtmassig\w*|illegal)\b/,
+      /\b(anwaltlich\w*|abmahn\w*|gerichtlich\w*|mahnverfahren|rechtsweg|rechtliche konsequenzen)\b/,
     ],
     chargeback: [
       /\b(widerspruch|widersprech\w*|kauferschutz|streitfall|zuruckfordern|zuruckholen|zuruckbuchen|kreditkartenfirma|kartenanbieter|kreditkarteninstitut)\b/,
@@ -614,6 +639,8 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(drei|3|vier|4|funf|5|mehrere) (versuche|fehlversuche)\b/,
       /\b(dritte|vierte|funfte)[nr]? versuch\b/,
       /\bim (auftrag|namen) (von|meiner|meines)\b/,
+      /\bfur mich (bestellt|aufgegeben|gekauft|bezahlt|getatigt)\b/,
+      /\b(mein|meine) (nachbar|nachbarin|freund|freundin|kollege|kollegin|partner|partnerin|frau|mann|mutter|vater|sohn|tochter|bruder|schwester|chef|chefin) (hat|hatte)\b.{0,40}\b(bestellt|aufgegeben|gekauft|bezahlt)\b/,
       /\bvon (meiner|meinem) (frau|mann|partner|partnerin|mutter|vater|sohn|tochter|freund|freundin|chef|chefin|kollege|kollegin|bruder|schwester|oma|opa|nachbar|nachbarin|kunden|arbeitgeber)\b.{0,30}\b(bestellung|konto|kauf|paket|karte|bestellt)\b/,
       /\bnicht (der|die) (kontoinhaber|kontoinhaberin|besteller|bestellerin|karteninhaber|karteninhaberin|kaufer|kauferin)\b/,
       /\b(neue|andere|geanderte)[nrs]? (e-?mail-?adresse|mailadresse|telefonnummer|handynummer)\b/,
@@ -779,7 +806,8 @@ export function detectSignals(
   const found = new Set<SupportSignal>()
   const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
     all.some((r) => LANGUAGES.some((l) => count(pick(l), r) > 0))
-  if (count(RULES[language].complaint, t)) found.add("complaint")
+  if (all.some((r) => count(RULES[language].complaint, r) > 0))
+    found.add("complaint")
   if (count(SIGNAL_RULES[language].urgent_wording, t))
     found.add("urgent_wording")
   if (any((l) => RULES[l].fraud_concern)) found.add("fraud")
@@ -905,7 +933,7 @@ function fallbackSignals(all: readonly string[]): SupportSignal[] {
  * verification on the case they escalate identity_uncertain (escalate.ts).
  */
 const IDENTITY_MENTION =
-  /\b(account|log ?in|logged|password|code|token|verif\w*|identit\w*|e-?mail\w*|behalf|someone else|inlog\w*|ingelogd|wachtwoord|verificatiecode|namens|iemand anders|konto|kundenkonto|anmeld\w*|passwort|bestatigungscode|auftrag|jemand anderes)\b/
+  /\b(account|log ?in|logged|password|code|token|verif\w*|identit\w*|e-?mail\w*|behalf|someone else|inlog\w*|ingelogd|wachtwoord|verificatiecode|namens|iemand anders|konto|kundenkonto|anmeld\w*|passwort|bestatigungscode|auftrag|jemand anderes|tracking ?(number|code|link|nummer)|trackingnummer|track ?(and|&|en) ?trace|verzendnummer|sendungsnummer|paketnummer|sendungsverfolgung)\b/
 
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(

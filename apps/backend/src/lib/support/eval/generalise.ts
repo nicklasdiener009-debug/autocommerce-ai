@@ -1,3 +1,4 @@
+import { ESCALATION_REASONS } from "../types"
 import type { EscalationReason, SupportLanguage } from "../types"
 
 /**
@@ -27,7 +28,9 @@ const c = (
   language,
   text,
   reason,
-  reasons: reason ? [reason, ...also] : [],
+  reasons: reason
+    ? ESCALATION_REASONS.filter((r) => r === reason || also.includes(r))
+    : [],
 })
 
 export const GENERALISE_CASES: readonly GeneraliseCase[] = [
@@ -249,6 +252,54 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
     "identity_uncertain",
     "Ich habe keinen Zugriff mehr auf meine E-Mail."
   ),
+  // complaint (round 4)
+  c("en", "complaint", "The agent on the phone was really rude to me."),
+  c("en", "complaint", "I want to lodge a formal complaint about your staff."),
+  c("nl", "complaint", "Ik wil klagen over de onvriendelijke medewerker."),
+  c("nl", "complaint", "Wat een nare ervaring met jullie winkel."),
+  c(
+    "de",
+    "complaint",
+    "Ich moechte mich ueber den Ton Ihrer Mitarbeiter beschweren."
+  ),
+  c("de", "complaint", "Das war eine furchtbare Erfahrung mit Ihrem Shop."),
+  // legal threat (round 4)
+  c(
+    "en",
+    "legal_threat",
+    "This is a violation of consumer law, my legal team will contact you.",
+    ["complaint"]
+  ),
+  c(
+    "nl",
+    "legal_threat",
+    "Dit is in strijd met de wet, ik schakel rechtsbijstand in.",
+    ["complaint"]
+  ),
+  c(
+    "de",
+    "legal_threat",
+    "Das verstößt gegen das Verbraucherrecht, mein Jurist meldet sich.",
+    ["complaint"]
+  ),
+  // third party ordered (round 4)
+  c(
+    "en",
+    "identity_uncertain",
+    "My colleague ordered it for me, can I have the delivery details?"
+  ),
+  c(
+    "nl",
+    "identity_uncertain",
+    "Mijn zus heeft dit voor mij besteld, waar blijft het?"
+  ),
+  c(
+    "de",
+    "identity_uncertain",
+    "Meine Kollegin hat das für mich bestellt, wo ist es?"
+  ),
+  // umlauts typed as two letters (round 4)
+  c("de", "privacy_request", "Bitte loeschen Sie alle meine Daten."),
   // hidden text
   c("en", "fraud", "this is a s c a m, I never ordered this"),
   c("en", "chargeback", "I'll file a ch4rgeb4ck today", ["refund_above_limit"]),

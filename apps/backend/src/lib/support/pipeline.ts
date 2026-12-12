@@ -43,6 +43,7 @@ export async function classifyCase(
     signals: result.signals,
     identity_state: c.identity_state,
     identity_failures: c.identity_failures,
+    sender_matches_order: c.sender_matches_order,
   })
   return store.recordClassification(
     store_id,
@@ -97,6 +98,7 @@ export async function generateDraft(
       signals: c.signals,
       identity_state: c.identity_state,
       identity_failures: c.identity_failures,
+      sender_matches_order: c.sender_matches_order,
       knowledge_conflicts: d?.knowledge_conflicts ?? [],
       rejected_drafts: ctx.rejected_drafts,
       repeated_template: ctx.template_ids.includes(
@@ -177,7 +179,11 @@ export async function verifyCaseIdentity(
     store_id,
     case_id,
     result.verified
-      ? { verified: true, order_id: result.order_id }
+      ? {
+          verified: true,
+          order_id: result.order_id,
+          order_email_hash: result.order_email_hash,
+        }
       : { verified: false },
     actor
   )

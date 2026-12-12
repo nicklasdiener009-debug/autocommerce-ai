@@ -25,6 +25,7 @@ const baseCase = {
   classifier_version: null,
   escalation_reasons: [] as any[],
   assigned_to: null,
+  sender_matches_order: null as boolean | null,
   created_at: NOW,
   updated_at: NOW,
 }
@@ -251,6 +252,7 @@ describe("verifyCaseIdentity", () => {
     expect(calls.recordIdentity[0][2]).toEqual({
       verified: true,
       order_id: "order_1",
+      order_email_hash: null,
     })
     await verifyCaseIdentity(
       store,

@@ -35,6 +35,11 @@ export type EscalationInput = {
   /** Knowledge keys with more than one equally specific approved item. */
   knowledge_conflicts?: readonly string[]
   rejected_drafts?: number
+  /**
+   * Whether the sender's e-mail matches the verified order's (5.4
+   * amendment); null or absent = unknown. False escalates.
+   */
+  sender_matches_order?: boolean | null
   /** True when the draft about to be written reuses a template of this case. */
   repeated_template?: boolean
 }
@@ -48,7 +53,8 @@ export function escalate(input: EscalationInput): EscalationReason[] {
   if (
     input.identity_failures >= MAX_IDENTITY_FAILURES ||
     has("identity_doubt") ||
-    (input.identity_failures >= 1 && has("identity_mention"))
+    (input.identity_failures >= 1 && has("identity_mention")) ||
+    input.sender_matches_order === false
   )
     reasons.push("identity_uncertain")
   if (input.category === "complaint" || has("complaint"))

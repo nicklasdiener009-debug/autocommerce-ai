@@ -30,6 +30,8 @@ describe("escalation generalisation (AG-010-04)", () => {
           "chargeback",
           "refund_above_limit",
           "identity_uncertain",
+          "complaint",
+          "legal_threat",
           null,
         ])
       )
@@ -107,5 +109,21 @@ describe("identity from case state as well as text (IR-W2-22)", () => {
   it("one failed verification alone does not", () => {
     expect(reasonsOf("Where is my order?", "en", 1)).toEqual([])
     expect(reasonsOf("Wo ist meine Bestellung?", "de", 2)).toEqual([])
+  })
+})
+
+describe("sender check (5.4 amendment, round 4)", () => {
+  it("escalates when the sender is not the order's customer", () => {
+    const base = {
+      category: "order_status" as const,
+      signals: [],
+      identity_state: "verified_order_token" as const,
+      identity_failures: 0,
+    }
+    expect(escalate({ ...base, sender_matches_order: false })).toEqual([
+      "identity_uncertain",
+    ])
+    expect(escalate({ ...base, sender_matches_order: true })).toEqual([])
+    expect(escalate({ ...base, sender_matches_order: null })).toEqual([])
   })
 })
