@@ -148,6 +148,8 @@ export const de: Dictionary = {
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       price_changed:
         "Die Summe deiner Bestellung hat sich geändert. Bitte prüfe die neue Summe und gehe dann erneut weiter zur Zahlung.",
+      below_store_price:
+        "Ein oder mehrere Artikel in deinem Warenkorb können nicht zu diesem Preis verkauft werden. Entferne den Gutscheincode und versuche es erneut.",
       generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
       backend_unavailable:
         "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",

@@ -40,6 +40,7 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
+import { refuseBelowFloorPromotion } from "./guards/promotion-price-floor"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -351,6 +352,13 @@ export default defineMiddlewares({
       method: ["GET", "POST", "DELETE"],
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
+    },
+    // A promotion that would push a line below the store price is refused
+    // when applied, not only at checkout start (AG-007-20b).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [refuseBelowFloorPromotion],
     },
     // Line quantity 1 to 10.
     {

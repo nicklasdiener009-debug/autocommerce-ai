@@ -105,6 +105,7 @@ export type CheckoutErrorCode =
   | "no_shipping_method"
   | "payment_pending"
   | "price_changed"
+  | "below_store_price"
   | "rate_limited"
 
 export interface CheckoutStartResponse {
