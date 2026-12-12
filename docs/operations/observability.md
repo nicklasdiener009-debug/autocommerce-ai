@@ -110,9 +110,11 @@ Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) 
 
 **Sinks.** Banner (cache), owner e-mail (SEV1 and SEV2 only, template `ops-alert`, through Medusa's notification module, so test mode uses the mock outbox) when `OWNER_ALERT_EMAIL` is set, and `WebhookSink`, disabled unless `ALERT_WEBHOOK_ENABLED=true` and an `https://` `ALERT_WEBHOOK_URL`. Alerts carry rule ids, counts and opaque ids only, no personal data.
 
+**Weekly owner digest (AG-015-32).** Job `ac-owner-digest` (Mondays 06:00 UTC), off unless `OWNER_DIGEST_SCHEDULE=on`. It mails the owner (`OWNER_DIGEST_EMAIL`, else `OWNER_ALERT_EMAIL`; none set: it logs `no_recipient` and sends nothing) the last complete Monday to Sunday week per store: revenue and contribution per market (measurement report builder, AG-008), refunds and chargebacks (finance ledger), open ops exceptions, support cases escalated versus auto-handled, pending approvals, plus active alerts and pause states. Template `owner-digest`; one mail per week (idempotency key is the week start). A source that fails is listed as unavailable, never shown as zero. Counts and totals only, no personal data. Amounts are minor units shown as EUR; ledger and support use UTC day bounds, the measurement uses Amsterdam days (a few hours of overlap at the edges). Dev and test use the mock outbox or Mailpit; no real sends.
+
 **State.** Alert state, the banner list, the readiness counter and job failures sit in Postgres (tables `ops_alert_kv` and `ops_job_failure`, ops-exception module; AG-015-23), so dedupe and the banner survive restarts and are shared between server and worker without Redis. Every scheduled job records a failure in its catch block through `recordJobFailure`; rows are pruned on write (one-hour window, at most 100 per job). The alert pass runs under a Postgres advisory lock, so concurrent passes in several processes alert once.
 
-**Open follow-ups.** Record job failures from the other jobs; a Redis cache module or a table for state; the external outbound probe.
+**Open follow-ups.** The external outbound probe.
 
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.

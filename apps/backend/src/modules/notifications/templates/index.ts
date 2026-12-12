@@ -1,4 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { renderOwnerDigest } from "./owner-digest"
 import { renderFulfilment } from "./fulfilment"
 import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
 
@@ -13,6 +14,7 @@ import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
 export const ORDER_CONFIRMATION = "order-confirmation"
 export const OPS_PAYMENT_UNRECONCILED = "ops-payment-unreconciled"
 export const OPS_ALERT = "ops-alert"
+export const OWNER_DIGEST = "owner-digest"
 
 export type EmailLocale = "nl-NL" | "de-DE"
 
@@ -281,6 +283,8 @@ export function render(
       return renderOpsUnreconciled(data as unknown as OpsUnreconciledData, opts)
     case OPS_ALERT:
       return renderOpsAlert(data, opts)
+    case OWNER_DIGEST:
+      return renderOwnerDigest(data as any, opts)
     default: {
       const f = renderFulfilment(template, data, opts)
       if (f) return f
