@@ -50,10 +50,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       },
       { type: "admin", id: user }
     )
-    await emitCustomerEvent(req.scope, AC_PRIVACY_COMPLETED, {
-      store_id: store,
-      request_id: id,
-    })
+    await emitCustomerEvent(
+      req.scope,
+      AC_PRIVACY_COMPLETED,
+      {
+        store_id: store,
+        request_id: id,
+      },
+      { template: "privacy-completed", subject: `${store}:${id}` }
+    )
     res.json({ request })
   } catch (e) {
     sendError(res, e)

@@ -1534,12 +1534,16 @@ export async function signupFlow(
       kind: "mock",
     })
     // Customer e-mail (AG-013-12): address and token only in memory, never stored.
-    await sendNewsletterConfirm(ctx.container as never, {
-      store_id: ctx.store_id,
-      subject_key: key,
-      token,
-      address: input.address,
-    })
+    // A slow provider must not hang the public signup route.
+    await Promise.race([
+      sendNewsletterConfirm(ctx.container as never, {
+        store_id: ctx.store_id,
+        subject_key: key,
+        token,
+        address: input.address,
+      }),
+      new Promise((resolve) => setTimeout(resolve, 8000).unref?.()),
+    ])
   }
   return {
     subject_key: key,

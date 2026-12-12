@@ -1,7 +1,9 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
+import { createHash } from "node:crypto"
 import { pauseCheck } from "../../lib/ops/pause-guard"
+import { AC_NOTIFICATIONS_MODULE } from "."
 import { POST_PURCHASE_MODULE } from "../post-purchase"
 import { PRIVACY_REQUEST_MODULE } from "../privacy-request"
 import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
@@ -103,14 +105,18 @@ type StoreView = {
 
 async function storeOf(
   c: Resolver,
-  salesChannelId: string | null
+  id: string | null
 ): Promise<StoreView | null> {
-  if (!salesChannelId) return null
+  if (!id) return null
   try {
     const svc = c.resolve(STORE_LAUNCH_MODULE) as {
       findStoreByChannel(id: string): Promise<StoreView | null>
+      getStore?(id: string): Promise<StoreView>
     }
-    return await svc.findStoreByChannel(salesChannelId)
+    // Admin scopes carry a sales channel id; a store profile id also works.
+    const byChannel = await svc.findStoreByChannel(id)
+    if (byChannel) return byChannel
+    return svc.getStore ? await svc.getStore(id).catch(() => null) : null
   } catch {
     return null
   }
@@ -357,29 +363,45 @@ export async function sendCustomerEmail(
 }
 
 /**
- * Fire-and-forget event emit for the AG flows (refund, return, privacy). The
- * event holds identifiers only. A missing bus or a failed emit is logged and
- * never reaches the caller: the flow's own state is already written.
+ * Event emit for the AG flows (refund, return, privacy). The event holds
+ * identifiers only. The dispatch row is written first (pending, due at once),
+ * so a lost or failed emit is still sent by the retry job (IR-W2-61 B4). A
+ * missing bus or a failed emit is logged and never reaches the caller: the
+ * flow's own state is already written.
  */
 export async function emitCustomerEvent(
   c: Resolver,
   name: string,
-  data: Record<string, string>
+  data: Record<string, string>,
+  dispatch?: { template: string; subject: string }
 ): Promise<void> {
+  const warn = (event: string) => {
+    try {
+      const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as {
+        warn(m: string): void
+      }
+      logger.warn(formatLog("notifications", event, { name }))
+    } catch {
+      // no logger
+    }
+  }
+  if (dispatch) {
+    try {
+      const store = c.resolve(AC_NOTIFICATIONS_MODULE) as {
+        ensureDispatch(t: string, s: string): Promise<unknown>
+      }
+      await store.ensureDispatch(dispatch.template, dispatch.subject)
+    } catch {
+      warn("event.dispatch_row_failed")
+    }
+  }
   try {
     const bus = c.resolve(Modules.EVENT_BUS) as {
       emit(m: { name: string; data: unknown }): Promise<unknown>
     }
     await bus.emit({ name, data })
   } catch {
-    try {
-      const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as {
-        warn(m: string): void
-      }
-      logger.warn(formatLog("notifications", "event.emit_failed", { name }))
-    } catch {
-      // no logger either
-    }
+    warn("event.emit_failed")
   }
 }
 
@@ -393,16 +415,19 @@ export type NewsletterConfirmInput = {
 
 /**
  * Newsletter double opt-in (AG-013-04 confirm page). The address and token
- * exist only in this call: neither is stored by the marketing module, so the
- * message cannot go through a retried dispatch row. One send per written
- * signup request (the caller sends only when the request was written), the
- * link is https only, and a pause drops the send (the person can sign up
- * again). Never throws.
+ * exist only in this call and in the mail: the marketing module keeps only the
+ * token hash (single use, DOUBLE_OPT_IN_TTL_MS = 48 h). One send per written
+ * signup request. The store is resolved from the scope id (sales channel or
+ * store profile); with no store, or no https storefront URL on it, nothing is
+ * sent. The link is built from that store's URL only. A pause for that store
+ * drops the send (the person can sign up again). Medusa's notification row is
+ * redacted right after the provider call (`to`, `data`, provider data), so the
+ * address and the link token are not kept; the idempotency key carries a hash
+ * of the token, not the token. Never throws.
  */
 export async function sendNewsletterConfirm(
   container: MedusaContainer,
-  input: NewsletterConfirmInput,
-  env: NodeJS.ProcessEnv = process.env
+  input: NewsletterConfirmInput
 ): Promise<"sent" | "paused" | "skipped" | "failed"> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
     warn(m: string): void
@@ -422,8 +447,11 @@ export async function sendNewsletterConfirm(
     return "skipped"
   }
   const store = await storeOf(container, input.store_id)
-  const origin =
-    httpsBase(store?.storefront_url) ?? httpsBase(env.STOREFRONT_URL)
+  if (!store) {
+    fail("newsletter.store_unknown")
+    return "skipped"
+  }
+  const origin = httpsBase(store.storefront_url)
   if (!origin) {
     fail("newsletter.no_https_storefront")
     return "skipped"
@@ -433,10 +461,14 @@ export async function sendNewsletterConfirm(
   url.searchParams.set("store", input.store_id)
   url.searchParams.set("subject", input.subject_key)
   url.searchParams.set("token", input.token)
+  const key = `${NEWSLETTER_CONFIRM}:${input.subject_key}:${createHash("sha256")
+    .update(input.token)
+    .digest("hex")
+    .slice(0, 16)}`
   try {
     const paused = await pauseCheck(container)({
       action: ACTION,
-      store_id: store?.id ?? null,
+      store_id: store.id,
     })
     if (paused) {
       fail("newsletter.paused")
@@ -448,20 +480,43 @@ export async function sendNewsletterConfirm(
       confirm_url: url.toString(),
     }
     const notifications = container.resolve(Modules.NOTIFICATION) as any
-    const created = await notifications.createNotifications({
-      to: input.address,
-      channel: "email",
-      template: NEWSLETTER_CONFIRM,
-      data,
-      idempotency_key: `${NEWSLETTER_CONFIRM}:${input.subject_key}:${input.token.slice(0, 12)}`,
-    })
-    if (created?.status !== "success") {
-      fail("newsletter.not_confirmed")
-      return "failed"
+    try {
+      const created = await notifications.createNotifications({
+        to: input.address,
+        channel: "email",
+        template: NEWSLETTER_CONFIRM,
+        data,
+        idempotency_key: key,
+      })
+      if (created?.status !== "success") {
+        fail("newsletter.not_confirmed")
+        return "failed"
+      }
+      return "sent"
+    } finally {
+      await redactNotification(container, key, fail)
     }
-    return "sent"
   } catch {
     fail("newsletter.send_failed")
     return "failed"
+  }
+}
+
+/** Removes the address and the link token from the stored notification row. */
+async function redactNotification(
+  container: Resolver,
+  idempotencyKey: string,
+  fail: (e: string) => void
+): Promise<void> {
+  try {
+    const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION) as {
+      raw(sql: string, bindings: unknown[]): Promise<unknown>
+    }
+    await pg.raw(
+      `update "notification" set "to" = 'redacted', "data" = '{}'::jsonb, "provider_data" = null where "idempotency_key" = ?`,
+      [idempotencyKey]
+    )
+  } catch {
+    fail("newsletter.redact_failed")
   }
 }

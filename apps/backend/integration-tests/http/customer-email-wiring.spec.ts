@@ -14,6 +14,7 @@ import {
   memoryOutbox,
   resetOutbox,
 } from "../../src/modules/notifications/providers/email/memory-outbox"
+import { STORE_LAUNCH_MODULE } from "../../src/modules/store-launch/setup"
 import { PRIVACY_COMPLETED } from "../../src/modules/notifications/templates/customer"
 
 /**
@@ -25,7 +26,7 @@ import { PRIVACY_COMPLETED } from "../../src/modules/notifications/templates/cus
 applyTestEnv()
 process.env.MAIL_TRANSPORT = "memory"
 process.env.MARKETING_ADMIN_RATE_LIMIT = "100000"
-process.env.STOREFRONT_URL = "https://shop.example.test"
+process.env.STOREFRONT_URL = "https://wrong-global.example.test"
 jest.setTimeout(240 * 1000)
 
 const PRIVACY = "/admin/ac/privacy-requests"
@@ -36,6 +37,8 @@ medusaIntegrationTestRunner({
     let container: MedusaContainer
     let admin: { headers: Record<string, string> }
     let store = ""
+    let profileId = ""
+    let channelNoStore = ""
     let orderSeq = 0
     const ok = { validateStatus: () => true }
     const h = () => ({
@@ -119,6 +122,21 @@ medusaIntegrationTestRunner({
         .resolve(Modules.SALES_CHANNEL)
         .createSalesChannels([{ name: "Wiring A" }])
       store = sc.id
+      const [sc2] = await container
+        .resolve(Modules.SALES_CHANNEL)
+        .createSalesChannels([{ name: "Wiring no store" }])
+      channelNoStore = sc2.id
+      const { store: profile } = await (
+        container.resolve(STORE_LAUNCH_MODULE) as any
+      ).insertStoreProfile({
+        sales_channel_id: store,
+        publishable_key_id: "apk_wiring",
+        price_list_id: "pl_wiring",
+        market: "nl",
+        locales: ["nl-NL"],
+        storefront_url: "https://shop.example.test",
+      })
+      profileId = profile.id
     })
     beforeEach(() => resetOutbox())
 
@@ -215,6 +233,22 @@ medusaIntegrationTestRunner({
           sent[0].text
         )?.[0]
       expect(link).toBeTruthy()
+      // Redaction: the stored notification keeps neither the address nor the token.
+      const pg = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      const rows = (
+        await pg.raw(
+          `select "to", data::text as data, idempotency_key from notification where template = 'newsletter-confirm'`
+        )
+      ).rows
+      expect(rows.length).toBeGreaterThan(0)
+      const tokenValue = new URL(link!).searchParams.get("token")!
+      for (const r of rows) {
+        expect(r.to).toBe("redacted")
+        expect(r.data).toBe("{}")
+        expect(r.idempotency_key).not.toContain(tokenValue.slice(0, 12))
+      }
       const u = new URL(link!)
       expect(u.searchParams.get("store")).toBe(store)
       expect(u.searchParams.get("subject")).toBe(res.data.subject_key)
@@ -228,6 +262,93 @@ medusaIntegrationTestRunner({
       const again = mailTo("newsletter-confirm")
       expect(again).toHaveLength(2)
       expect(again[1].text).not.toBe(again[0].text)
+    })
+
+    it("newsletter: an unknown store sends nothing; a store pause drops the send (real governance)", async () => {
+      const res = await api.post(
+        `${MARKETING}/consent/signups`,
+        {
+          address: "nostore@example.test",
+          source: "signup_form",
+          evidence_ref: "form_v1",
+        },
+        {
+          ...ok,
+          headers: { ...admin.headers, "x-ac-store-id": channelNoStore },
+        }
+      )
+      expect(res.status).toBe(201)
+      expect(mailTo("newsletter-confirm")).toHaveLength(0)
+      const gov = container.resolve("governance") as any
+      const actor = { type: "admin", id: "user_wiring_store_pause" }
+      const input = { scope: "store", target: profileId, reason: "incident" }
+      await gov.setPause(input, actor)
+      try {
+        await api.post(
+          `${MARKETING}/consent/signups`,
+          {
+            address: "paused-store@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          },
+          h()
+        )
+        expect(mailTo("newsletter-confirm")).toHaveLength(0)
+      } finally {
+        await gov.liftPause({ ...input, reason: "resolved" }, actor)
+      }
+    })
+
+    it("privacy: a store-level pause defers the mail (real governance)", async () => {
+      const gov = container.resolve("governance") as any
+      const actor = { type: "admin", id: "user_wiring_store_pause2" }
+      const input = { scope: "store", target: profileId, reason: "incident" }
+      await gov.setPause(input, actor)
+      try {
+        const { id } = await privacyRequest("nl")
+        await api.post(
+          `${PRIVACY}/${id}/complete`,
+          { resolution: "export_provided" },
+          h()
+        )
+        await settle()
+        expect(mailTo(PRIVACY_COMPLETED)).toHaveLength(0)
+        const row = (await dispatches()).find(
+          (d: any) => d.subject_id === `${store}:${id}`
+        )
+        expect(row).toMatchObject({
+          status: "retry",
+          last_error: "paused",
+          attempts: 0,
+        })
+      } finally {
+        await gov.liftPause({ ...input, reason: "resolved" }, actor)
+      }
+    })
+
+    it("a lost event is not a lost mail: the dispatch row exists before the emit", async () => {
+      const { id } = await privacyRequest("nl")
+      const bus = container.resolve(Modules.EVENT_BUS) as any
+      const orig = bus.emit.bind(bus)
+      bus.emit = async () => {
+        throw new Error("bus down")
+      }
+      try {
+        await api.post(
+          `${PRIVACY}/${id}/complete`,
+          { resolution: "export_provided" },
+          h()
+        )
+      } finally {
+        bus.emit = orig
+      }
+      await settle()
+      const row = (await dispatches()).find(
+        (d: any) => d.subject_id === `${store}:${id}`
+      )
+      expect(row).toBeTruthy()
+      await runDueDispatches(dispatchDeps(container))
+      expect(mailTo(PRIVACY_COMPLETED)).toHaveLength(1)
     })
   },
 })

@@ -261,7 +261,12 @@ describe("privacy completed", () => {
 describe("newsletter confirm", () => {
   const KEY = `msub_${"a".repeat(64)}`
   function fake(
-    opts: { paused?: boolean; status?: string; storefront?: string | null } = {}
+    opts: {
+      paused?: boolean
+      status?: string
+      storefront?: string | null
+      noStore?: boolean
+    } = {}
   ) {
     const sent: any[] = []
     const warns: string[] = []
@@ -270,13 +275,16 @@ describe("newsletter confirm", () => {
         if (k === "logger") return { warn: (m: string) => warns.push(m) }
         if (k === STORE_LAUNCH_MODULE)
           return {
-            findStoreByChannel: async () => ({
-              id: "st_1",
-              storefront_url:
-                opts.storefront === undefined
-                  ? "https://shop.example"
-                  : opts.storefront,
-            }),
+            findStoreByChannel: async () =>
+              opts.noStore
+                ? null
+                : {
+                    id: "st_1",
+                    storefront_url:
+                      opts.storefront === undefined
+                        ? "https://shop.example"
+                        : opts.storefront,
+                  },
           }
         if (k === "notification")
           return {
@@ -308,15 +316,20 @@ describe("newsletter confirm", () => {
   })
   it("fails closed (paused) when governance cannot answer, and sends nothing", async () => {
     const { c, sent } = fake()
-    expect(await sendNewsletterConfirm(c, input, {})).toBe("paused")
+    expect(await sendNewsletterConfirm(c, input)).toBe("paused")
     expect(sent).toHaveLength(0)
   })
   it("rejects malformed input and a non-https storefront", async () => {
     const f = fake({ storefront: "http://shop.example" })
-    expect(
-      await sendNewsletterConfirm(f.c, { ...input, address: "bad" }, {})
-    ).toBe("skipped")
-    expect(await sendNewsletterConfirm(f.c, input, {})).toBe("skipped")
+    expect(await sendNewsletterConfirm(f.c, { ...input, address: "bad" })).toBe(
+      "skipped"
+    )
+    expect(await sendNewsletterConfirm(f.c, input)).toBe("skipped")
+    expect(f.sent).toHaveLength(0)
+  })
+  it("refuses to send when the store is unknown (no global URL fallback)", async () => {
+    const f = fake({ noStore: true })
+    expect(await sendNewsletterConfirm(f.c, input)).toBe("skipped")
     expect(f.sent).toHaveLength(0)
   })
 })

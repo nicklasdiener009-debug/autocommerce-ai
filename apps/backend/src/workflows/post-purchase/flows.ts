@@ -43,6 +43,7 @@ import {
   AC_REFUND_SUCCEEDED,
   AC_RETURN_STATE_CHANGED,
   emitCustomerEvent,
+  returnTemplateFor,
 } from "../../modules/notifications/customer-container"
 import type PostPurchaseModuleService from "../../modules/post-purchase/service"
 import type {
@@ -673,10 +674,15 @@ type Ledger = {
 async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
   if (r.status !== "succeeded" || r.ledger_entry_id) return r
   // Customer e-mail (AG-013-12): ids only; the dispatcher dedupes a replay.
-  await emitCustomerEvent(container, AC_REFUND_SUCCEEDED, {
-    store_id: r.store_id,
-    refund_request_id: r.id,
-  })
+  await emitCustomerEvent(
+    container,
+    AC_REFUND_SUCCEEDED,
+    {
+      store_id: r.store_id,
+      refund_request_id: r.id,
+    },
+    { template: "refund-issued", subject: `${r.store_id}:${r.id}` }
+  )
   try {
     const ledger = container.resolve(FINANCE_LEDGER_MODULE) as Ledger
     const { entry } = await ledger.record({
@@ -859,11 +865,13 @@ async function emitReturnChanged(
   container: Resolver,
   r: { id: string; store_id: string; status: string }
 ) {
-  await emitCustomerEvent(container, AC_RETURN_STATE_CHANGED, {
-    store_id: r.store_id,
-    return_request_id: r.id,
-    status: r.status,
-  })
+  const template = returnTemplateFor(r.status)
+  await emitCustomerEvent(
+    container,
+    AC_RETURN_STATE_CHANGED,
+    { store_id: r.store_id, return_request_id: r.id, status: r.status },
+    template ? { template, subject: `${r.store_id}:${r.id}` } : undefined
+  )
 }
 
 export async function advanceReturn(

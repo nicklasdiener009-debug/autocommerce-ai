@@ -7,7 +7,7 @@ import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
 import { AC_NOTIFICATIONS_MODULE } from "."
 import { prepareCustomer } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
-import { enqueueAndAttempt } from "./dispatch"
+import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
 import type AcNotificationsModuleService from "./service"
 import {
   emailLocale,
@@ -53,9 +53,18 @@ export function messagePauseCheck(container: {
     let store_id: string | null = null
     if (sales_channel_id) {
       try {
-        const stores = container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        const stores = container.resolve(
+          STORE_LAUNCH_MODULE
+        ) as StoreByChannel & {
+          getStore?(id: string): Promise<{ id: string }>
+        }
+        // A scope id is a sales channel id; a store profile id also counts.
         store_id =
-          (await stores.findStoreByChannel(sales_channel_id))?.id ?? null
+          (await stores.findStoreByChannel(sales_channel_id))?.id ??
+          (stores.getStore
+            ? (await stores.getStore(sales_channel_id).catch(() => null))?.id
+            : null) ??
+          null
       } catch {
         return true
       }
@@ -326,11 +335,22 @@ export async function alertUnreconciled(
   return result
 }
 
-/** Entry point for the customer-mail subscribers (AG-013-12). Never throws. */
+/**
+ * Entry point for the customer-mail subscribers (AG-013-12). Never throws.
+ * The flow may already have written the dispatch row (so a lost event is
+ * still sent by the retry job): attempt it either way. `claim` only takes a
+ * due pending or retry row, so a sent or leased row is not sent twice.
+ */
 export async function sendCustomerMail(
   container: MedusaContainer,
   template: string,
   subjectId: string
 ) {
-  return enqueueAndAttempt(dispatchDeps(container), template, subjectId)
+  const deps = dispatchDeps(container)
+  try {
+    const { id } = await deps.store.ensureDispatch(template, subjectId)
+    return await attemptDispatch(deps, id)
+  } catch {
+    return "busy" as const
+  }
 }

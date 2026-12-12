@@ -24,7 +24,7 @@ import {
  *   kept, logged or put into an event.
  */
 
-export const DOUBLE_OPT_IN_TTL_MS = 7 * 24 * 3600 * 1000
+export const DOUBLE_OPT_IN_TTL_MS = 48 * 3600 * 1000
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,63}$/
 
