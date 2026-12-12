@@ -246,6 +246,7 @@ describe("control centre requests match the wave 1 routes", () => {
       [actions.applyPriceProposal(S, ID, "appr_01"), pricingApplyBody],
       [actions.rejectPriceProposal(S, ID), pricingStoreBody],
       [actions.rollbackPrice(S, ID), pricingStoreBody],
+      [actions.acknowledgePriceAlert(S, ID), pricingStoreBody],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("POST")
@@ -321,6 +322,7 @@ describe("control centre requests match the wave 1 routes", () => {
     expect(() => reads.supportCase(S, "a/b")).toThrow()
     expect(() => actions.applyPriceProposal(S, "../x")).toThrow()
     expect(() => actions.rollbackPrice(S, "a/b")).toThrow()
+    expect(() => actions.acknowledgePriceAlert(S, "a/b")).toThrow()
   })
 
   it("query keys separate store scopes and headers", () => {

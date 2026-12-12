@@ -391,7 +391,7 @@
       "firstSeen": "Eerst gezien",
       "lastSeen": "Laatst gezien",
       "resolvedAt": "Opgelost",
-      "alertsNote": "Meldingen sluiten vanzelf zodra de volgende controle de prijs in orde vindt. Er is nog geen route om handmatig te bevestigen.",
+      "alertsNote": "Meldingen sluiten vanzelf zodra de volgende controle de prijs in orde vindt. Bevestigen legt alleen vast dat een admin de melding heeft gezien; het sluit haar niet en wijzigt geen prijs.",
       "profilesNote": "Alleen lezen. Kostenprofielen zijn serverconfiguratie; het nieuwste profiel van een winkel telt.",
       "estimatedNote": "Marges zijn schattingen op basis van opgeslagen kostendata. Doorvoeren en afwijzen beslist de backend (governance, goedkeuringen, prijsslot).",
       "market": "Markt",
@@ -416,7 +416,9 @@
         "store_price_missing": "Deze variant heeft nog geen winkelprijs, dus er kan niets worden gewijzigd.",
         "forbidden": "Hiervoor is een ingelogde admingebruiker nodig, geen API-sleutel.",
         "not_found": "Niet gevonden in deze winkel."
-      }
+      },
+      "acknowledge": "Bevestigen",
+      "acknowledgedBy": "Bevestigd door {{actor}} op {{at}}"
     }
   }
 }

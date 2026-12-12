@@ -70,6 +70,8 @@ type Alert = {
   first_seen_at: string
   last_seen_at: string
   resolved_at: string | null
+  acknowledged_by: string | null
+  acknowledged_at: string | null
 }
 type CostProfile = {
   id: string
@@ -453,6 +455,25 @@ const PricingPage = () => {
                     key: "resolved",
                     header: t("acControl.pricing.resolvedAt"),
                     cell: (r) => <span>{date(r.resolved_at)}</span>,
+                  },
+                  {
+                    key: "actions",
+                    header: t("acControl.common.actions"),
+                    cell: (r) =>
+                      r.acknowledged_by ? (
+                        <Text size="xsmall" className="text-ui-fg-muted">
+                          {t("acControl.pricing.acknowledgedBy", {
+                            actor: r.acknowledged_by,
+                            at: date(r.acknowledged_at),
+                          })}
+                        </Text>
+                      ) : (
+                        <ConfirmButton
+                          label={t("acControl.pricing.acknowledge")}
+                          request={actions.acknowledgePriceAlert(storeId, r.id)}
+                          errorText={errorText}
+                        />
+                      ),
                   },
                 ]}
               />

@@ -391,7 +391,7 @@
       "firstSeen": "Zuerst gesehen",
       "lastSeen": "Zuletzt gesehen",
       "resolvedAt": "Gelöst",
-      "alertsNote": "Warnungen schließen sich von selbst, sobald die nächste Prüfung den Preis in Ordnung findet. Eine manuelle Bestätigung gibt es noch nicht.",
+      "alertsNote": "Warnungen schließen sich von selbst, sobald die nächste Prüfung den Preis in Ordnung findet. Bestätigen hält nur fest, dass ein Admin die Warnung gesehen hat; es schließt sie nicht und ändert keinen Preis.",
       "profilesNote": "Nur lesen. Kostenprofile sind Serverkonfiguration; das neueste Profil eines Shops zählt.",
       "estimatedNote": "Margen sind Schätzungen aus gespeicherten Kostendaten. Umsetzen und Ablehnen entscheidet das Backend (Governance, Freigaben, Preissperre).",
       "market": "Markt",
@@ -416,7 +416,9 @@
         "store_price_missing": "Diese Variante hat noch keinen Shop-Preis, deshalb ist keine Änderung möglich.",
         "forbidden": "Dafür ist ein angemeldeter Admin-Benutzer nötig, kein API-Schlüssel.",
         "not_found": "In diesem Shop nicht gefunden."
-      }
+      },
+      "acknowledge": "Bestätigen",
+      "acknowledgedBy": "Bestätigt von {{actor}} am {{at}}"
     }
   }
 }

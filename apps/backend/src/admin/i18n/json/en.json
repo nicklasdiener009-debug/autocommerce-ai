@@ -391,7 +391,7 @@
       "firstSeen": "First seen",
       "lastSeen": "Last seen",
       "resolvedAt": "Resolved",
-      "alertsNote": "Alerts close by themselves when the next check finds the price in order. There is no manual acknowledge route yet.",
+      "alertsNote": "Alerts close by themselves when the next check finds the price in order. Acknowledging only records that an admin has seen the alert; it neither closes it nor changes a price.",
       "profilesNote": "Read-only. Cost profiles are server configuration; the newest profile of a store counts.",
       "estimatedNote": "Margins are estimates from stored cost data. Apply and reject are decided by the backend (governance, approvals, price lock).",
       "market": "Market",
@@ -416,7 +416,9 @@
         "store_price_missing": "This variant has no store price yet, so no change can be made.",
         "forbidden": "This needs a signed-in admin user, not an API key.",
         "not_found": "Not found in this store."
-      }
+      },
+      "acknowledge": "Acknowledge",
+      "acknowledgedBy": "Acknowledged by {{actor}} on {{at}}"
     }
   }
 }

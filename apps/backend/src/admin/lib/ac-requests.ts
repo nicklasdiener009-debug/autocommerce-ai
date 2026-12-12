@@ -465,6 +465,12 @@ export const actions = {
     path: `/admin/ac/pricing/proposals/${seg(proposal_id)}/reject`,
     body: { store_id },
   }),
+  /** Records that this admin saw a pricing alert (append only, idempotent). */
+  acknowledgePriceAlert: (store_id: string, alert_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/alerts/${seg(alert_id)}/acknowledge`,
+    body: { store_id },
+  }),
   /** Creates a rollback proposal; apply it like any other proposal. */
   rollbackPrice: (store_id: string, history_id: string): AcRequest => ({
     method: "POST",
