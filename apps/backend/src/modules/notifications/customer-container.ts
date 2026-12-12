@@ -429,11 +429,17 @@ export async function sendNewsletterConfirm(
   container: MedusaContainer,
   input: NewsletterConfirmInput
 ): Promise<"sent" | "paused" | "skipped" | "failed"> {
-  const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
-    warn(m: string): void
+  // Never throws: a container without a logger only loses the log line.
+  let logger: { warn(m: string): void } | undefined
+  try {
+    logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
+      warn(m: string): void
+    }
+  } catch {
+    logger = undefined
   }
   const fail = (event: string) => {
-    logger.warn(
+    logger?.warn(
       formatLog("notifications", event, { subject_key: input.subject_key })
     )
   }
