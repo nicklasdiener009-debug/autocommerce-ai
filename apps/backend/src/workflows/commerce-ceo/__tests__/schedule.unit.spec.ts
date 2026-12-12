@@ -86,6 +86,69 @@ describe("scheduled business operations", () => {
     ])
   })
 
+  it("a tick up to 28 min late keeps its slot; up to 2 min early takes the next (IR-W2-108 M1)", async () => {
+    runCycle.mockResolvedValue({})
+    const key = async (t: string) => {
+      jest.useFakeTimers().setSystemTime(new Date(t))
+      try {
+        runCycle.mockClear()
+        await runScheduledCycles(container(["a"]) as never, new Date())
+        return runCycle.mock.calls[0][1].idempotency_key as string
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+    // Late ticks (worker restart, BullMQ catching up, event-loop stall).
+    expect(await key("2026-12-11T12:20:00.000Z")).toBe(
+      "sched:2026-12-11T12:00:00.000Z"
+    )
+    expect(await key("2026-12-11T12:27:59.999Z")).toBe(
+      "sched:2026-12-11T12:00:00.000Z"
+    )
+    // The real next tick still gets its own key, so no cycle is lost.
+    expect(await key("2026-12-11T12:30:00.000Z")).toBe(
+      "sched:2026-12-11T12:30:00.000Z"
+    )
+    // Early ticks within the 2-minute tolerance.
+    expect(await key("2026-12-11T12:28:00.000Z")).toBe(
+      "sched:2026-12-11T12:30:00.000Z"
+    )
+  })
+
+  it("slot keys are UTC and continuous across the Europe/Amsterdam DST changes", async () => {
+    runCycle.mockResolvedValue({})
+    const keys: string[] = []
+    // CEST starts 2026-03-29 01:00Z (02:00 -> 03:00 local) and ends
+    // 2026-10-25 01:00Z (03:00 -> 02:00 local): one tick per 30 min, some late.
+    for (const t of [
+      "2026-03-29T00:30:05.000Z",
+      "2026-03-29T00:59:30.000Z", // early
+      "2026-03-29T01:44:00.000Z", // 14 min late for 01:30
+      "2026-10-25T00:30:00.000Z",
+      "2026-10-25T01:00:00.000Z",
+      "2026-10-25T01:25:00.000Z", // 25 min late for 01:00 (local 02:25 second pass)
+      "2026-10-25T01:30:00.000Z",
+    ]) {
+      jest.useFakeTimers().setSystemTime(new Date(t))
+      try {
+        runCycle.mockClear()
+        await runScheduledCycles(container(["a"]) as never, new Date())
+        keys.push(runCycle.mock.calls[0][1].idempotency_key)
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+    expect(keys).toEqual([
+      "sched:2026-03-29T00:30:00.000Z",
+      "sched:2026-03-29T01:00:00.000Z",
+      "sched:2026-03-29T01:30:00.000Z",
+      "sched:2026-10-25T00:30:00.000Z",
+      "sched:2026-10-25T01:00:00.000Z",
+      "sched:2026-10-25T01:00:00.000Z",
+      "sched:2026-10-25T01:30:00.000Z",
+    ])
+  })
+
   it("skips stores that no longer exist (review M1)", async () => {
     runCycle.mockResolvedValue({})
     const r = await runScheduledCycles(

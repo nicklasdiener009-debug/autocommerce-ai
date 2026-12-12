@@ -17,6 +17,8 @@ type Container = { resolve: (key: string) => unknown }
 
 export const SCHEDULE_ENV = "COMMERCE_CEO_SCHEDULE"
 export const CYCLE_SLOT_MS = 30 * 60 * 1000
+/** How early a tick may fire and still count as the next slot (IR-W2-108 M1). */
+export const SLOT_EARLY_TOLERANCE_MS = 2 * 60 * 1000
 export const CYCLE_JOB_ACTOR: GovernanceActor = {
   type: "system",
   id: "commerce-ceo-cycle-job",
@@ -57,11 +59,14 @@ export async function runScheduledCycles(
   now: Date
 ): Promise<ScheduleSummary> {
   const list = await stores(container)
-  // Nearest slot, not the slot we are in (B120-03): a tick that fires a few
-  // ms early (clock skew, timer drift) at 11:59:59.9 would otherwise take the
-  // 11:30 key, be deduplicated against the 11:30 cycle and lose the 12:00 one.
+  // Slot with an asymmetric tolerance (B120-03, IR-W2-108 M1): a tick up to
+  // SLOT_EARLY_TOLERANCE_MS early (clock skew, timer drift) takes the next
+  // slot, so 11:59:59.9 is the 12:00 cycle and not a duplicate of 11:30; a
+  // late tick (worker restart, BullMQ catching up, a stall) keeps its own slot
+  // for up to 28 min, so it never steals the next slot's key and drops it.
   const slot = new Date(
-    Math.round(now.getTime() / CYCLE_SLOT_MS) * CYCLE_SLOT_MS
+    Math.floor((now.getTime() + SLOT_EARLY_TOLERANCE_MS) / CYCLE_SLOT_MS) *
+      CYCLE_SLOT_MS
   ).toISOString()
   const out: ScheduleSummary = { stores: list.length, ok: 0, failed: [] }
   for (const store_id of list) {
