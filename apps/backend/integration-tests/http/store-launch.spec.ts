@@ -186,17 +186,15 @@ medusaIntegrationTestRunner({
     }
 
     async function approve(
-      package_id: string,
+      pkg: { id: string; store_id: string },
       subject_type: "launch" | "publication",
       extra: Record<string, unknown> = {}
     ): Promise<string> {
-      const r = await post(
-        `/admin/ac/launch/packages/${package_id}/approvals`,
-        {
-          subject_type,
-          ...extra,
-        }
-      )
+      const r = await post(`/admin/ac/launch/packages/${pkg.id}/approvals`, {
+        subject_type,
+        store_id: pkg.store_id,
+        ...extra,
+      })
       expect(r.status).toBe(201)
       const d = await post(
         `/admin/ac/approvals/${r.data.approval.id}/decision`,
@@ -215,18 +213,18 @@ medusaIntegrationTestRunner({
      */
     async function launch(store: Store, accept = true) {
       const pkg = await buildPackage(store)
-      const launchApproval = await approve(pkg.id, "launch")
+      const launchApproval = await approve(pkg, "launch")
       if (accept) {
         const accepted = await post(
           `/admin/ac/launch/packages/${pkg.id}/accept`,
-          { approval_id: launchApproval }
+          { approval_id: launchApproval, store_id: pkg.store_id }
         )
         expect([accepted.status, accepted.data.code]).toEqual([200, undefined])
       }
       return {
         pkg,
         launchApproval,
-        publication: await approve(pkg.id, "publication"),
+        publication: await approve(pkg, "publication"),
       }
     }
 
@@ -602,12 +600,20 @@ medusaIntegrationTestRunner({
         ])
       }
       expect((await get("/admin/ac/stores/acstore_missing")).status).toBe(404)
-      expect((await get("/admin/ac/launch/packages/lpkg_missing")).status).toBe(
-        404
-      )
-      expect((await get("/admin/ac/launch/events/pubevt_missing")).status).toBe(
-        404
-      )
+      expect(
+        (
+          await get(
+            `/admin/ac/launch/packages/lpkg_missing?store_id=${storeA.id}`
+          )
+        ).status
+      ).toBe(404)
+      expect(
+        (
+          await get(
+            `/admin/ac/launch/events/pubevt_missing?store_id=${storeA.id}`
+          )
+        ).status
+      ).toBe(404)
       const setup = await get(`/admin/ac/stores/${storeA.id}/setup-check`)
       expect(setup.data).toEqual({
         store_id: storeA.id,
@@ -779,11 +785,11 @@ medusaIntegrationTestRunner({
       // Requested but not decided.
       const pending = await post(
         `/admin/ac/launch/packages/${a.pkg.id}/approvals`,
-        { subject_type: "publication" }
+        { subject_type: "publication", store_id: a.pkg.store_id }
       )
       await refuse(a.pkg.id, pending.data.approval.id, "approval_not_decided")
       // Expired.
-      const short = await approve(a.pkg.id, "publication", {
+      const short = await approve(a.pkg, "publication", {
         expires_at: new Date(Date.now() + 3000).toISOString(),
       })
       await new Promise((resolve) => setTimeout(resolve, 3500))
@@ -833,6 +839,7 @@ medusaIntegrationTestRunner({
         `/admin/ac/launch/packages/${a.pkg.id}/accept`,
         {
           approval_id: a.launchApproval,
+          store_id: a.pkg.store_id,
         }
       )
       expect([accept.status, accept.data.code]).toEqual([
@@ -893,7 +900,7 @@ medusaIntegrationTestRunner({
       // The approval was used by the failed attempt; a new one is needed.
       const again = await publishVia(a.pkg.id, a.publication)
       expect(again.data.code).toBe("approval_already_consumed")
-      const fresh = await approve(a.pkg.id, "publication")
+      const fresh = await approve(a.pkg, "publication")
       expect((await publishVia(a.pkg.id, fresh)).status).toBe(201)
     })
 
@@ -1095,7 +1102,7 @@ medusaIntegrationTestRunner({
           store_id: storeA.id,
         })
         expect(u.status).toBe(201)
-        approval = await approve(a.pkg.id, "publication")
+        approval = await approve(a.pkg, "publication")
       }
 
       // Stopped before consumption: nothing changed and the event fails.
@@ -1141,7 +1148,7 @@ medusaIntegrationTestRunner({
           dying(1),
           {
             package_id: a.pkg.id,
-            approval_id: (approval = await approve(a.pkg.id, "publication")),
+            approval_id: (approval = await approve(a.pkg, "publication")),
           },
           actor
         )
