@@ -12,7 +12,7 @@ const base = (): OverviewAnswer["stores"][number] => ({
   currency: "eur",
   sales: un,
   exceptions: ok({ critical: 0, high: 0, medium: 3, low: 1 }),
-  approvals: ok({ pending: 0 }),
+  approvals: ok({ pending: 0, capped: false }),
   support: ok({
     escalated_now: 0,
     cases_7d: 0,
@@ -34,7 +34,10 @@ describe("owner overview helpers", () => {
       storeNeedsAttention({ ...base(), exceptions: ok({ high: 1 }) })
     ).toBe(true)
     expect(
-      storeNeedsAttention({ ...base(), approvals: ok({ pending: 2 }) })
+      storeNeedsAttention({
+        ...base(),
+        approvals: ok({ pending: 2, capped: false }),
+      })
     ).toBe(true)
     expect(
       storeNeedsAttention({
