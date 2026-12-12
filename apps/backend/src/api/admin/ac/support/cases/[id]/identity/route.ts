@@ -10,6 +10,7 @@ import {
   storeScope,
   support,
 } from "../../../shared"
+import { refuseDeletedUser } from "../../../../live-actor"
 
 /**
  * POST /admin/ac/support/cases/:id/identity {order_ref, token}: verifies the
@@ -18,6 +19,7 @@ import {
  * neither stored nor echoed. The third failure escalates the case.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)

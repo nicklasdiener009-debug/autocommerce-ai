@@ -106,6 +106,8 @@ export function toDate(value: unknown, field: string): Date {
 /**
  * Direction per kind (money in positive, money out negative). `0` = either
  * direction, but never zero (an adjustment that changes nothing is refused).
+ * A chargeback is money out; a won dispute is a `chargeback_reversal`,
+ * money back in (commerce-operations.md 4.7.1).
  */
 export const KIND_SIGN: Record<Exclude<EntryKind, "correction">, 1 | -1 | 0> = {
   customer_capture_ref: 1,
@@ -115,6 +117,7 @@ export const KIND_SIGN: Record<Exclude<EntryKind, "correction">, 1 | -1 | 0> = {
   supplier_shipping: -1,
   supplier_refund: 1,
   chargeback: -1,
+  chargeback_reversal: 1,
   adjustment: 0,
 }
 

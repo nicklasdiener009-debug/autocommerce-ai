@@ -1,0 +1,45 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`order confirmation snapshots de-DE 1`] = `"[TEST] Bestätigung deiner Bestellung #1042"`;
+
+exports[`order confirmation snapshots de-DE 2`] = `
+"[TEST] Dies ist eine Testnachricht aus einer Testumgebung. Es wurde keine echte Bestellung aufgegeben, nichts bezahlt und es wird nichts geliefert.
+
+Danke für deine Bestellung
+Wir haben deine Zahlung erhalten. Hier ist eine Übersicht deiner Bestellung.
+
+Bestellnummer: #1042
+Status: Bezahlt
+
+- Mok (Wit): 3 x 1.234,50 € = 3.703,50 €
+- Kaart: 1 x 5,00 € = 5,00 €
+
+Zwischensumme: 3.708,50 €
+Versand: 4,95 €
+Enthaltene MwSt.: 643,50 €
+Gesamt: 3.713,45 €
+
+Fragen? help@shop-nl.example"
+`;
+
+exports[`order confirmation snapshots nl-NL 1`] = `"[TEST] Bevestiging van je bestelling #1042"`;
+
+exports[`order confirmation snapshots nl-NL 2`] = `
+"[TEST] Dit is een testbericht uit een testomgeving. Er is geen echte bestelling geplaatst, er is niets betaald en er wordt niets geleverd.
+
+Bedankt voor je bestelling
+We hebben je betaling ontvangen. Hieronder vind je een overzicht.
+
+Bestelnummer: #1042
+Status: Betaald
+
+- Mok (Wit): 3 x € 1.234,50 = € 3.703,50
+- Kaart: 1 x € 5,00 = € 5,00
+
+Subtotaal: € 3.708,50
+Verzending: € 4,95
+Waarvan btw: € 643,50
+Totaal: € 3.713,45
+
+Vragen? help@shop-nl.example"
+`;

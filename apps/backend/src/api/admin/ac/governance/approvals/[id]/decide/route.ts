@@ -6,12 +6,13 @@ import {
   notFound,
   parse,
   requireUser,
+  requireStore,
   sendError,
 } from "../../../shared"
 
 /**
  * POST /admin/ac/governance/approvals/:id/decide
- * {decision: approved|rejected|revision_requested, reason_code, store_id?}.
+ * {decision: approved|rejected|revision_requested, reason_code, store_id} (store_id required, or global).
  * Admin user only (API keys 403); 409 when no longer pending or expired.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -21,13 +22,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(id)) return notFound(res, "approval")
   const b = parse(decideBody, req.body, res)
   if (!b) return
-  const { store_id, ...decision } = b
+  const scope = requireStore(b, res)
+  if (!scope) return
+  const { store_id: _scope, ...decision } = b
   try {
     const approval = await governance(req).decideActionApproval(
       id,
       decision,
       user,
-      "store_id" in b ? { store_id } : {}
+      scope
     )
     res.json({ approval })
   } catch (e) {

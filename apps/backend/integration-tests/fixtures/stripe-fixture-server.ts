@@ -2,10 +2,13 @@ import http from "node:http"
 import { randomBytes } from "node:crypto"
 
 /**
- * FIXTURE, not Stripe. A tiny local stand-in for the three Stripe API calls
- * the provider makes (create, retrieve, expire Checkout Sessions), so the
- * integration tests exercise our code paths through the real `stripe` SDK.
- * Real Stripe test mode is covered by the CI E2E job (T-002-03).
+ * FIXTURE, not Stripe. A tiny local stand-in for the Stripe API calls our
+ * code makes (create, retrieve, expire Checkout Sessions; create and list
+ * Refunds), so the integration tests exercise our code paths through the
+ * real `stripe` SDK. Real Stripe test mode is covered by the CI E2E job
+ * (T-002-03). stripe-mock was evaluated and not used (AG-015-35): it is
+ * stateless, so idempotent replays, refund lookups by metadata and refund
+ * capacity cannot be checked against it.
  */
 
 export type FixtureSession = {
@@ -27,6 +30,34 @@ export type FixtureSession = {
   created: number
   url: string | null
   payment_intent: string | null
+}
+
+export type FixtureRefund = {
+  id: string
+  object: "refund"
+  amount: number
+  currency: string
+  status: "pending" | "succeeded" | "failed" | "canceled"
+  payment_intent: string
+  metadata: Record<string, string>
+  created: number
+}
+
+/** How the next refund creates answer (AG-015-35). */
+export type RefundMode =
+  | { kind: "ok" }
+  /** Stripe makes the refund, but every answer is lost (connection reset). */
+  | { kind: "drop_after_create" }
+  /** A definite refusal (HTTP 400, invalid_request_error with this code). */
+  | { kind: "refuse"; code: string }
+
+type FixturePaymentIntent = {
+  id: string
+  object: "payment_intent"
+  status: string
+  created: number
+  amount: number
+  currency: string
 }
 
 export type FixtureCall = {
@@ -55,10 +86,10 @@ function parseForm(body: string): Record<string, any> {
 
 export class StripeFixtureServer {
   readonly sessions = new Map<string, FixtureSession>()
-  readonly paymentIntents = new Map<
-    string,
-    { id: string; object: "payment_intent"; status: string; created: number }
-  >()
+  readonly paymentIntents = new Map<string, FixturePaymentIntent>()
+  readonly refunds = new Map<string, FixtureRefund>()
+  refundMode: RefundMode = { kind: "ok" }
+  private readonly refundIdempotent = new Map<string, string>()
   readonly calls: FixtureCall[] = []
   /** Number of upcoming Checkout Session creates to reject with a 400. */
   failCreates = 0
@@ -83,6 +114,9 @@ export class StripeFixtureServer {
   reset() {
     this.sessions.clear()
     this.paymentIntents.clear()
+    this.refunds.clear()
+    this.refundIdempotent.clear()
+    this.refundMode = { kind: "ok" }
     this.calls.length = 0
     this.idempotent.clear()
     this.failCreates = 0
@@ -98,6 +132,8 @@ export class StripeFixtureServer {
       object: "payment_intent",
       status: "succeeded",
       created: Math.floor(Date.now() / 1000),
+      amount: s.amount_total,
+      currency: s.currency,
     })
     Object.assign(s, {
       status: "complete",
@@ -116,6 +152,8 @@ export class StripeFixtureServer {
       object: "payment_intent",
       status: "requires_payment_method",
       created: Math.floor(Date.now() / 1000),
+      amount: s.amount_total,
+      currency: s.currency,
     })
     Object.assign(s, {
       status: "complete",
@@ -255,6 +293,15 @@ export class StripeFixtureServer {
         return this.send(res, 200, session)
       }
 
+      if (url.pathname === "/v1/refunds") {
+        if (req.method === "POST") {
+          return this.createRefund(req, res, parseForm(body), idempotencyKey)
+        }
+        if (req.method === "GET") {
+          return this.listRefunds(res, parseForm(url.search.replace(/^\?/, "")))
+        }
+      }
+
       const m =
         /^\/v1\/checkout\/sessions\/(cs_[A-Za-z0-9_]+)(\/expire)?$/.exec(
           url.pathname
@@ -281,5 +328,105 @@ export class StripeFixtureServer {
         `fixture: unhandled ${req.method} ${url.pathname}`
       )
     }
+  }
+
+  private refunded(pi: string) {
+    let sum = 0
+    for (const r of this.refunds.values()) {
+      if (
+        r.payment_intent === pi &&
+        r.status !== "failed" &&
+        r.status !== "canceled"
+      )
+        sum += r.amount
+    }
+    return sum
+  }
+
+  private createRefund(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    p: Record<string, any>,
+    idempotencyKey: string | undefined
+  ) {
+    const mode = this.refundMode
+    const answer = (status: number, body: unknown) =>
+      mode.kind === "drop_after_create"
+        ? req.socket.destroy()
+        : this.send(res, status, body)
+    if (idempotencyKey && this.refundIdempotent.has(idempotencyKey)) {
+      return answer(
+        200,
+        this.refunds.get(this.refundIdempotent.get(idempotencyKey)!)
+      )
+    }
+    if (mode.kind === "refuse") {
+      return this.send(res, 400, {
+        error: {
+          type: "invalid_request_error",
+          code: mode.code,
+          message: "fixture: refund refused",
+        },
+      })
+    }
+    const pi = this.paymentIntents.get(String(p.payment_intent ?? ""))
+    if (!pi || pi.status !== "succeeded") {
+      return this.send(res, 400, {
+        error: {
+          type: "invalid_request_error",
+          code: "resource_missing",
+          message: "No such payment_intent",
+        },
+      })
+    }
+    const amount =
+      p.amount === undefined
+        ? pi.amount - this.refunded(pi.id)
+        : Number(p.amount)
+    if (
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      amount > pi.amount - this.refunded(pi.id)
+    ) {
+      return this.send(res, 400, {
+        error: {
+          type: "invalid_request_error",
+          code: "amount_too_large",
+          message: "fixture: refund exceeds the charge",
+        },
+      })
+    }
+    const refund: FixtureRefund = {
+      id: `re_test_${randomBytes(12).toString("hex")}`,
+      object: "refund",
+      amount,
+      currency: pi.currency,
+      status: "succeeded",
+      payment_intent: pi.id,
+      metadata: p.metadata ?? {},
+      created: Math.floor(Date.now() / 1000),
+    }
+    this.refunds.set(refund.id, refund)
+    if (idempotencyKey) this.refundIdempotent.set(idempotencyKey, refund.id)
+    return answer(200, refund)
+  }
+
+  /** Newest first, Stripe's cursor pagination (limit, starting_after). */
+  private listRefunds(res: http.ServerResponse, q: Record<string, any>) {
+    const all = [...this.refunds.values()]
+      .filter((r) => !q.payment_intent || r.payment_intent === q.payment_intent)
+      .reverse()
+    let from = 0
+    if (q.starting_after) {
+      from = all.findIndex((r) => r.id === q.starting_after) + 1
+    }
+    const limit = Math.min(Math.max(Number(q.limit ?? 10), 1), 100)
+    const data = all.slice(from, from + limit)
+    return this.send(res, 200, {
+      object: "list",
+      url: "/v1/refunds",
+      has_more: from + limit < all.length,
+      data,
+    })
   }
 }

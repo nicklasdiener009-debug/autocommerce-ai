@@ -3,7 +3,7 @@ import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { BUDGET_CATEGORIES } from "../../../../lib/governance/catalogue"
 import { GovernanceError } from "../../../../lib/governance/errors"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import type { GovernanceActor } from "../../../../lib/ops/governance-port"
 import { GOVERNANCE_MODULE } from "../../../../modules/governance"
 import type GovernanceModuleService from "../../../../modules/governance/service"
@@ -21,7 +21,7 @@ export const governanceAdminRateLimit = rateLimit({
   name: "governance_admin_ip",
   limit: () => envInt("GOVERNANCE_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -40,6 +40,12 @@ const storeScope = z
   .regex(ROUTE_ID)
   .transform((v) => (v === "global" ? null : v))
   .optional()
+
+const isoZoned = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/, "needs a time zone")
+  .transform((v) => new Date(v))
+  .refine((d) => !Number.isNaN(d.getTime()), "invalid date")
 
 export const approvalsQuery = z.strictObject({
   store_id: storeScope,
@@ -95,6 +101,20 @@ export const pausesQuery = z.strictObject({
   ...page,
 })
 
+/** Audit viewer filters (AG-015-33); store scope is required (contract 12). */
+export const auditQuery = z.strictObject({
+  store_id: storeScope,
+  actor_id: id.optional(),
+  actor_type: z.enum(["admin", "system", "agent"]).optional(),
+  action: z.string().max(128).optional(),
+  // Zone required, so the range does not depend on the server's time zone.
+  from: isoZoned.optional(),
+  to: isoZoned.optional(),
+  limit: page.limit,
+  // Merging sources needs offset + limit rows from each, so offset is capped.
+  offset: z.coerce.number().int().min(0).max(1000).default(0),
+})
+
 export function parse<T>(
   schema: z.ZodType<T>,
   value: unknown,
@@ -109,6 +129,24 @@ export function parse<T>(
       0,
       300
     ),
+  })
+  return undefined
+}
+
+/**
+ * Contract 12: a by-id route needs a store scope ("global" for store_id
+ * null). Without one it answers 400 store_required, so a record of another
+ * store is never read or changed (AG-015-08b). Medusa admin has no per-store
+ * roles, so the scope cannot be derived from the actor.
+ */
+export function requireStore(
+  scope: { store_id?: string | null },
+  res: MedusaResponse
+): { store_id: string | null } | undefined {
+  if (scope.store_id !== undefined) return { store_id: scope.store_id }
+  res.status(400).json({
+    code: "store_required",
+    message: "store_id is required (an id, or global)",
   })
   return undefined
 }

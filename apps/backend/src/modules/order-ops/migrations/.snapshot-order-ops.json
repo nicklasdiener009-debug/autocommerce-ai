@@ -286,6 +286,15 @@
           "expression": "CREATE INDEX IF NOT EXISTS \"IDX_order_ops_status_next_attempt_at\" ON \"order_ops\" (\"status\", \"next_attempt_at\") WHERE deleted_at IS NULL"
         },
         {
+          "keyName": "IDX_order_ops_store_id_created_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_order_ops_store_id_created_at\" ON \"order_ops\" (\"store_id\", \"created_at\") WHERE deleted_at IS NULL"
+        },
+        {
           "keyName": "order_ops_pkey",
           "columnNames": ["id"],
           "composite": false,

@@ -3,6 +3,8 @@ import {
   collectReconInput,
   openDiscrepancyExceptions,
   PAYMENT_FIELDS,
+  RECON_MAX_PROVIDER_REFUNDS,
+  type RefundReads,
   type GraphQuery,
 } from "../logic"
 
@@ -79,6 +81,7 @@ describe("reconciliation workflow logic", () => {
       facts: null,
       facts_reason: "no_payments",
       supplier_orders: null,
+      provider_refunds: null,
     })
     expect(out[1].facts).toEqual({
       order_id: "o_b",
@@ -117,6 +120,7 @@ describe("reconciliation workflow logic", () => {
         facts: null,
         facts_reason: "order_store_mismatch",
         supplier_orders: null,
+        provider_refunds: null,
       },
     ])
   })
@@ -129,6 +133,7 @@ describe("reconciliation workflow logic", () => {
         facts: null,
         facts_reason: "order_store_mismatch",
         supplier_orders: null,
+        provider_refunds: null,
       },
     ])
     expect(f.calls.some((c) => c.fields === PAYMENT_FIELDS)).toBe(false)
@@ -142,6 +147,94 @@ describe("reconciliation workflow logic", () => {
     expect(await collectReconInput(g.query, g.ledger, input, 2)).toEqual([])
     expect(g.calls).toHaveLength(1)
   })
+  it("reads succeeded post-purchase refunds per order as provider facts (AG-009-08)", async () => {
+    const f = fakes([paid("o_b"), paid("o_x", "sc_other")], ["o_b", "o_x"], {
+      o_x: 1,
+    })
+    const calls: any[] = []
+    const row = (id: string, over: Record<string, unknown> = {}) => ({
+      id,
+      order_id: "o_b",
+      store_id: "sc_a",
+      status: "succeeded",
+      currency: "eur",
+      amount_minor: 250,
+      provider_refund_id: `re_${id}`,
+      ...over,
+    })
+    const refunds: RefundReads = {
+      async listRefunds(filter) {
+        calls.push(filter)
+        return filter.order_id === "o_b"
+          ? [
+              row("pprfd_2", { provider_refund_id: null }),
+              row("pprfd_1"),
+              // Defence in depth: rows of another order or state are dropped.
+              row("pprfd_3", { order_id: "o_other" }),
+              row("pprfd_4", { status: "failed" }),
+            ]
+          : []
+      },
+    }
+    const out = await collectReconInput(
+      f.query,
+      f.ledger,
+      input,
+      10,
+      null,
+      refunds
+    )
+    // Only this store's orders are read, always with status succeeded.
+    expect(calls).toEqual([
+      {
+        store_id: "sc_a",
+        order_id: "o_b",
+        status: "succeeded",
+        limit: RECON_MAX_PROVIDER_REFUNDS,
+      },
+    ])
+    expect(out.find((o) => o.order_id === "o_b")?.provider_refunds).toEqual([
+      {
+        refund_request_id: "pprfd_1",
+        source_ref: "stripe_test:re_pprfd_1",
+        currency: "eur",
+        amount_minor: 250,
+      },
+      {
+        refund_request_id: "pprfd_2",
+        source_ref: "stripe_test:pprfd_2",
+        currency: "eur",
+        amount_minor: 250,
+      },
+    ])
+    expect(out.find((o) => o.order_id === "o_x")?.provider_refunds).toBeNull()
+  })
+
+  it("reports provider refunds as not read when the page may be truncated", async () => {
+    const f = fakes([paid("o_b")], ["o_b"])
+    const full: RefundReads = {
+      listRefunds: async () =>
+        Array.from({ length: RECON_MAX_PROVIDER_REFUNDS }, (_, i) => ({
+          id: `pprfd_${i}`,
+          order_id: "o_b",
+          store_id: "sc_a",
+          status: "succeeded",
+          currency: "eur",
+          amount_minor: 1,
+          provider_refund_id: `re_${i}`,
+        })),
+    }
+    const out = await collectReconInput(
+      f.query,
+      f.ledger,
+      input,
+      10,
+      null,
+      full
+    )
+    expect(out[0].provider_refunds).toBeNull()
+  })
+
   it("opens one deduped exception per discrepancy", async () => {
     const port = new RecordingExceptionPort()
     const run = { id: "recrun_1", rule_version: "recon-v1" } as never

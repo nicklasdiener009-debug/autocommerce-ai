@@ -118,3 +118,14 @@ describe("fulfilment templates (AG-009-04)", () => {
     expect(fulfilmentLocale(42, 7)).toBe("en")
   })
 })
+
+describe("fulfilment templates label fallback", () => {
+  it("uses TEST when the environment label is empty", () => {
+    const r = renderFulfilment(
+      Object.values(FULFILMENT_TEMPLATES)[0],
+      data() as any,
+      { ...opts, envLabel: "" }
+    )!
+    expect(r.subject.startsWith("[TEST] ")).toBe(true)
+  })
+})

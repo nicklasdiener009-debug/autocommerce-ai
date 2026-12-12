@@ -2,9 +2,18 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { formatLog } from "../../lib/log"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionPort,
+} from "../../lib/ops/exception-port"
+import { pauseCheck } from "../../lib/ops/pause-guard"
+import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
 import { AC_NOTIFICATIONS_MODULE } from "."
+import { prepareCustomer, statusLinkFor } from "./customer-container"
+import type { StatusLinkFn } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
-import { enqueueAndAttempt } from "./dispatch"
+import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
+import { openUnreconciledException } from "./unreconciled-exception"
 import type AcNotificationsModuleService from "./service"
 import {
   emailLocale,
@@ -25,6 +34,91 @@ import {
 
 type Query = {
   graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
+
+/** Governance action of every message to a customer (catalogue 6.6). */
+export const CUSTOMER_MESSAGE_ACTION = "customer_message.send"
+
+type StoreByChannel = {
+  findStoreByChannel(id: string): Promise<{ id: string } | null>
+}
+
+/**
+ * Pause check for a customer message: the store key is the store profile of
+ * the order's sales channel (none: only global and category pauses apply).
+ * A failed store lookup counts as paused.
+ */
+export function messagePauseCheck(container: {
+  resolve: (key: string) => unknown
+}): (s: {
+  action: string
+  sales_channel_id: string | null
+}) => Promise<boolean> {
+  const isPaused = pauseCheck(container)
+  return async ({ action, sales_channel_id }) => {
+    let store_id: string | null = null
+    if (sales_channel_id) {
+      try {
+        const stores = container.resolve(
+          STORE_LAUNCH_MODULE
+        ) as StoreByChannel & {
+          getStore?(id: string): Promise<{ id: string }>
+        }
+        // A scope id is a sales channel id; a store profile id also counts.
+        store_id =
+          (await stores.findStoreByChannel(sales_channel_id))?.id ??
+          (stores.getStore
+            ? (await stores.getStore(sales_channel_id).catch(() => null))?.id
+            : null) ??
+          null
+      } catch {
+        return true
+      }
+    }
+    return isPaused({ action, store_id })
+  }
+}
+
+/**
+ * Opens one `governance_denied` exception for a customer message that a
+ * pause held past PAUSE_MAX_AGE_SECONDS and that is dropped, so an operator
+ * can contact the customer by hand. Identifiers only, no personal data.
+ * Throws when it cannot open it (the message then keeps waiting).
+ */
+export function pauseExpiredException(container: {
+  resolve: (key: string) => unknown
+}): (
+  row: { id: string; template: string; subject_id: string; created_at?: Date },
+  s: { action: string; sales_channel_id: string | null }
+) => Promise<void> {
+  return async (row, { action, sales_channel_id }) => {
+    const port = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    const store = sales_channel_id
+      ? await (
+          container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        ).findStoreByChannel(sales_channel_id)
+      : null
+    await port.open({
+      kind: "governance_denied",
+      severity: "medium",
+      store_id: store?.id ?? "global",
+      order_id: row.template === ORDER_CONFIRMATION ? row.subject_id : null,
+      subject_type: "notification_dispatch",
+      subject_id: row.id,
+      dedupe_key: `notification-paused-expired:${row.id}`,
+      reason_code: "customer_message_paused_expired",
+      evidence: {
+        dispatch_id: row.id,
+        template: row.template,
+        action,
+        recorded_at: row.created_at?.toISOString() ?? null,
+      },
+      responsible_role: "operations",
+      recommended_action: "contact_customer_manually",
+      retry_eligible: false,
+      approval_required: false,
+    })
+  }
 }
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
@@ -53,7 +147,8 @@ export function isCapturedOrder(order: any): boolean {
 
 export async function prepareOrderConfirmation(
   query: Query,
-  orderId: string
+  orderId: string,
+  statusLink?: StatusLinkFn
 ): Promise<Prepared> {
   const { data } = await query.graph({
     entity: "order",
@@ -73,6 +168,7 @@ export async function prepareOrderConfirmation(
       "items.unit_price",
       "items.total",
       "shipping_address.country_code",
+      "sales_channel_id",
       "payment_collections.status",
       "payment_collections.payments.captured_at",
       "payment_collections.payments.provider_id",
@@ -107,10 +203,23 @@ export async function prepareOrderConfirmation(
     tax_total: num(order.tax_total),
     total: num(order.total),
   }
+  const statusUrl = await statusLink?.(
+    order.id,
+    typeof order.sales_channel_id === "string" ? order.sales_channel_id : null,
+    payload.locale
+  )
+  if (statusUrl) payload.status_url = statusUrl
   return {
     kind: "ready",
     to: order.email,
     data: payload as unknown as Record<string, unknown>,
+    pause: {
+      action: CUSTOMER_MESSAGE_ACTION,
+      sales_channel_id:
+        typeof order.sales_channel_id === "string"
+          ? order.sales_channel_id
+          : null,
+    },
   }
 }
 
@@ -198,28 +307,46 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       markSent: (id, a, ext) => store.markSent(id, a, ext),
       markRetry: (id, a, r, at) => store.markRetry(id, a, r, at),
       markFinal: (id, a, st, r) => store.markFinal(id, a, st, r),
+      markDeferred: (id, a, r, at) => store.markDeferred(id, a, r, at),
     },
+    isPaused: messagePauseCheck(container as never),
+    onPauseExpired: pauseExpiredException(container as never),
     prepare: async (template, subjectId) => {
       switch (template) {
         case ORDER_CONFIRMATION:
-          return prepareOrderConfirmation(query, subjectId)
+          return prepareOrderConfirmation(
+            query,
+            subjectId,
+            statusLinkFor(container, query)
+          )
         case OPS_PAYMENT_UNRECONCILED:
           return prepareOpsUnreconciled(query, subjectId)
         default:
-          return { kind: "skip", reason: "unknown_template" }
+          return (
+            prepareCustomer(container, isCapturedOrder, template, subjectId) ??
+            ({ kind: "skip", reason: "unknown_template" } as Prepared)
+          )
       }
     },
     send: async ({ to, template, data, idempotency_key }) => {
       // One Medusa notification record per attempt (idempotency_key carries
       // the attempt number). createNotifications throws when the provider
       // fails; anything but a fresh `success` record counts as not sent.
-      const created = (await notifications.createNotifications({
-        to,
-        channel: "email",
-        template,
-        data,
-        idempotency_key,
-      })) as unknown as { status?: string; external_id?: string | null }
+      let created: { status?: string; external_id?: string | null }
+      try {
+        created = (await notifications.createNotifications({
+          to,
+          channel: "email",
+          template,
+          data,
+          idempotency_key,
+        })) as unknown as { status?: string; external_id?: string | null }
+      } finally {
+        // The signed order-status link is a bearer URL: keep it out of the
+        // saved notification row (IR-W2-79 L1). Best effort, never throws.
+        if (typeof (data as { status_url?: unknown }).status_url === "string")
+          await stripStatusUrl(container, idempotency_key)
+      }
       if (created?.status !== "success") {
         throw new Error("ac-mail:not_confirmed")
       }
@@ -229,17 +356,72 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
   }
 }
 
+/** Removes `status_url` from the stored notification row; never throws. */
+async function stripStatusUrl(
+  container: MedusaContainer,
+  idempotencyKey: string
+): Promise<void> {
+  try {
+    const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION) as {
+      raw(sql: string, bindings: unknown[]): Promise<unknown>
+    }
+    await pg.raw(
+      `update "notification" set "data" = "data" - 'status_url' where "idempotency_key" = ?`,
+      [idempotencyKey]
+    )
+  } catch {
+    // the row keeps the link; the link expires on its own
+  }
+}
+
+/**
+ * `dispatchDeps` resolves four services; if any is missing (module not
+ * loaded, container broken) the entry points must still not throw into the
+ * order flow (AG-015-18). Logs a code only, then reports "busy" so the
+ * retry job or the detection job picks the work up later.
+ */
+function safeDispatchDeps(container: MedusaContainer): DispatchDeps | null {
+  try {
+    return dispatchDeps(container)
+  } catch {
+    try {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
+        error(m: string): void
+      }
+      logger.error(
+        formatLog("notifications", "notification.container_unavailable", {})
+      )
+    } catch {
+      // no logger either: nothing more can be said safely
+    }
+    return null
+  }
+}
+
+export {
+  AC_PRIVACY_COMPLETED,
+  AC_REFUND_SUCCEEDED,
+  AC_RETURN_STATE_CHANGED,
+  emitCustomerEvent,
+  returnTemplateFor,
+  scopedSubject,
+  sendNewsletterConfirm,
+} from "./customer-container"
+
 /** Entry point for the paid-order subscriber. Never throws. */
 export async function sendOrderConfirmation(
   container: MedusaContainer,
   orderId: string
 ) {
-  return enqueueAndAttempt(dispatchDeps(container), ORDER_CONFIRMATION, orderId)
+  const deps = safeDispatchDeps(container)
+  if (!deps) return "busy" as const
+  return enqueueAndAttempt(deps, ORDER_CONFIRMATION, orderId)
 }
 
 /**
  * Entry point for an unreconciled payment (event subscriber and detection
- * job). Deduplicated per Medusa payment session. Never throws.
+ * job): the operator alert and an ops exception (payment_uncertain).
+ * Deduplicated per Medusa payment session. Never throws.
  */
 export async function alertUnreconciled(
   container: MedusaContainer,
@@ -249,12 +431,16 @@ export async function alertUnreconciled(
   if (!SESSION_ID.test(paymentSessionId)) {
     return "skipped" as const
   }
-  const deps = dispatchDeps(container)
+  const deps = safeDispatchDeps(container)
+  if (!deps) return "busy" as const
   const result = await enqueueAndAttempt(
     deps,
     OPS_PAYMENT_UNRECONCILED,
     paymentSessionId
   )
+  // AG-015-12b: also an operational exception for the control centre,
+  // deduplicated per payment session like the alert.
+  await openUnreconciledException(container, paymentSessionId, source)
   if (result !== "duplicate") {
     deps.logger.warn(
       formatLog("notifications", "payment.unreconciled", {
@@ -264,4 +450,24 @@ export async function alertUnreconciled(
     )
   }
   return result
+}
+
+/**
+ * Entry point for the customer-mail subscribers (AG-013-12). Never throws.
+ * The flow may already have written the dispatch row (so a lost event is
+ * still sent by the retry job): attempt it either way. `claim` only takes a
+ * due pending or retry row, so a sent or leased row is not sent twice.
+ */
+export async function sendCustomerMail(
+  container: MedusaContainer,
+  template: string,
+  subjectId: string
+) {
+  const deps = dispatchDeps(container)
+  try {
+    const { id } = await deps.store.ensureDispatch(template, subjectId)
+    return await attemptDispatch(deps, id)
+  } catch {
+    return "busy" as const
+  }
 }

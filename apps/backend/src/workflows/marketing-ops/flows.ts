@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { sendNewsletterConfirm } from "../../modules/notifications/customer-container"
 import { isChannelError } from "../../lib/marketing-channels/errors"
 import {
   adminResolveReconciliation,
@@ -70,6 +71,8 @@ import {
   MARKETING_OPS_MODULE,
   MarketingOpsError,
 } from "../../modules/marketing-ops"
+import { pauseCheck } from "../../lib/ops/pause-guard"
+import { consentSimulated } from "../../lib/marketing-ops/mail-boot"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -106,6 +109,8 @@ export type FlowCtx = {
 }
 
 export const CAMPAIGN_ACTION = "campaign.activate"
+/** Governance action of the double opt-in confirmation mail (catalogue 6.6). */
+export const CUSTOMER_MESSAGE_ACTION = "customer_message.send"
 /** An in-flight claim older than this is treated as possibly sent (reconciled, never resent). */
 export const STALE_IN_FLIGHT_MS = 10 * 60 * 1000
 const RESOURCE = "marketing_campaign"
@@ -467,7 +472,7 @@ async function audiencePlan(ctx: FlowCtx, keys: string[]) {
     ctx.store_id,
     keys,
     "marketing_email",
-    resolveMailer(ctx.container).kind === "mock"
+    consentSimulated()
   )
   const suppressed = await svc.suppressedKeys(ctx.store_id, keys)
   return planAudience(
@@ -1512,9 +1517,25 @@ export async function signupFlow(
   } catch (e) {
     throw ruleError(e)
   }
+  // The confirmation mail is a customer message: a customer_messages (or
+  // global, store, restricted-category) pause refuses the signup before
+  // anything is written, so nothing waits on a mail that was never sent
+  // (commerce-operations.md 6.5, AG-015-09). Fails closed.
+  if (
+    await pauseCheck(ctx.container)({
+      action: CUSTOMER_MESSAGE_ACTION,
+      store_id: ctx.store_id,
+    })
+  )
+    throw fail(
+      "paused",
+      409,
+      `${CUSTOMER_MESSAGE_ACTION} is paused by an active governance pause`
+    )
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
   const mailer = resolveMailer(ctx.container)
+  const simulated = consentSimulated()
   const step = await svc.consentStep(
     ctx.store_id,
     key,
@@ -1522,7 +1543,7 @@ export async function signupFlow(
     { kind: "request", token_hash: tokenHash(token) },
     ctx.actor,
     input.evidence_ref,
-    mailer.kind === "mock"
+    simulated
   )
   if (step.written) {
     await mailer.send({
@@ -1532,11 +1553,22 @@ export async function signupFlow(
       confirmation_token: token,
       kind: "mock",
     })
+    // Customer e-mail (AG-013-12): address and token only in memory, never stored.
+    // A slow provider must not hang the public signup route.
+    await Promise.race([
+      sendNewsletterConfirm(ctx.container as never, {
+        store_id: ctx.store_id,
+        subject_key: key,
+        token,
+        address: input.address,
+      }),
+      new Promise((resolve) => setTimeout(resolve, 8000).unref?.()),
+    ])
   }
   return {
     subject_key: key,
     status: step.status,
-    simulated: mailer.kind === "mock",
+    simulated,
   }
 }
 
@@ -1557,7 +1589,8 @@ export async function confirmFlow(
     { kind: "confirm", token: input.token },
     { type: "customer", id: "double_opt_in_link" },
     null,
-    resolveMailer(container).kind === "mock"
+    // Ignored for a confirm: the module follows the request row's own flag.
+    true
   )
 }
 

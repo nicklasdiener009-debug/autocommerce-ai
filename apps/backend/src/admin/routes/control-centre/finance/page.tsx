@@ -44,6 +44,7 @@ const KINDS = [
   "supplier_shipping",
   "supplier_refund",
   "chargeback",
+  "chargeback_reversal",
   "adjustment",
   "correction",
 ] as const

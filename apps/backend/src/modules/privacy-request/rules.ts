@@ -72,6 +72,20 @@ export const MAX_VERIFICATION_FAILURES = 3
 export const RETENTION_NOTE =
   "Orders, payments, refunds and invoices are kept for the legal retention period and are never deleted automatically. Support case messages are not redacted by this workflow."
 
+/**
+ * Retention note of a completed deletion (SEC-W2-05, IR-W2-50): states
+ * exactly what `eraseRequester` redacts in the support module.
+ */
+export const ERASURE_RETENTION_NOTE =
+  "Orders, payments, refunds and invoices are kept for the legal retention period and are never deleted automatically. In this store's support cases of the requester (cases from the contact form and cases recorded with the requester's address), the bodies of inbound messages and of unapproved reply drafts were redacted, deleted rows included, and the sender address hash was cleared. Staff notes, approved replies, reject reason codes and case history are kept."
+
+/** The retention note recorded for a resolution. */
+export function retentionNote(resolution: string): string {
+  return resolution === "contact_data_erased"
+    ? ERASURE_RETENTION_NOTE
+    : RETENTION_NOTE
+}
+
 export const MAX_DETAILS_CHARS = 5_000
 
 export const ACTOR_TYPES = ["admin", "system", "agent"] as const

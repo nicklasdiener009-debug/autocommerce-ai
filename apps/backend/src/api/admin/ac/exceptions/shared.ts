@@ -1,6 +1,6 @@
 import type { MedusaRequest } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { OPS_EXCEPTION_MODULE } from "../../../../modules/ops-exception"
 import {
   EXCEPTION_KINDS,
@@ -22,7 +22,7 @@ export const exceptionsAdminRateLimit = rateLimit({
   name: "exceptions_admin_ip",
   limit: () => envInt("EXCEPTIONS_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const exceptions = (req: MedusaRequest) =>

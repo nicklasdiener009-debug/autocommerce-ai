@@ -1,4 +1,5 @@
 import {
+  isAdminOrderCancelPath,
   paidCancelException,
   refusePaidOrderCancel,
   unrefundedCapture,
@@ -34,6 +35,33 @@ function run(o: any, port = new RecordingExceptionPort()) {
     next,
   }))
 }
+
+describe("cancel path match (IR-W2-103 H1)", () => {
+  it.each([
+    ["/admin/orders/order_1/cancel", true],
+    ["/admin/orders/order_1/cancel/", true],
+    ["/admin/orders/order_1/cancel?x=1", true],
+    ["/admin/ORDERS/order_1/CANCEL", true],
+    ["/Admin/Orders/order_1/Cancel/", true],
+    ["/admin/orders/order_1/fulfillments", false],
+    ["/admin/orders/order_1/cancel/extra", false],
+    ["/admin/orders/cancel", false],
+    [undefined, false],
+    // Variants checked against Express 5 routing (B122-10): these reach the
+    // route, so the guard must match them.
+    ["/admin/orders/o%31/cancel", true],
+    ["/admin/orders/%2e%2e/cancel", true],
+    ["/admin/orders/order_1/cancel/?x=1", true],
+    // Express answers 404 for these, so the guard need not match them.
+    ["/admin/orders/order_1/cancel//", false],
+    ["//admin/orders/order_1/cancel", false],
+    ["/admin//orders/order_1/cancel", false],
+    ["/admin/orders/order_1/%63ancel", false],
+    ["/admin/orders/order_1/cancel;a=b", false],
+  ])("%s -> %s", (url, expected) => {
+    expect(isAdminOrderCancelPath(url)).toBe(expected)
+  })
+})
 
 describe("paid-order cancel guard (AG-015-F01)", () => {
   it("sums captures minus refunds in minor units", () => {

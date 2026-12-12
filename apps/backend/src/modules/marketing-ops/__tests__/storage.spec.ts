@@ -437,6 +437,27 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
 
       describe("consent and suppression", () => {
         const token = "tok_test_1"
+        it("lists the consent history of a subject, scoped to the store", async () => {
+          const s = subjectKey(A, "history@example.test")
+          await service.consentStep(
+            A,
+            s,
+            "marketing_email",
+            { kind: "request", token_hash: tokenHash("tok_hist") },
+            system,
+            "form_v1"
+          )
+          const h = await service.consentHistory(A, [s])
+          expect(h).toHaveLength(1)
+          expect(h[0]).toMatchObject({
+            purpose: "marketing_email",
+            status: "pending",
+          })
+          expect(JSON.stringify(h)).not.toContain("history@example.test")
+          expect(await service.consentHistory(B, [s])).toEqual([])
+          expect(await service.consentHistory(A, [])).toEqual([])
+        })
+
         it("runs double opt-in and never confirms with a wrong token", async () => {
           const s = subjectKey(A, "person@example.test")
           expect(
@@ -783,6 +804,39 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
             (await service.decideCreative(A, d.id, "rejected", "author_1"))
               .status
           ).toBe("rejected")
+        })
+
+        it("a confirm follows its request row's flag, whatever flag the confirm call carries (AG-013-20)", async () => {
+          for (const [reqSim, confSim] of [
+            [false, true],
+            [true, false],
+          ] as const) {
+            const s = subjectKey(A, `follow-${reqSim}@example.test`)
+            await service.consentStep(
+              A,
+              s,
+              "marketing_email",
+              { kind: "request", token_hash: tokenHash("t") },
+              system,
+              null,
+              reqSim
+            )
+            expect(
+              await service.consentStep(
+                A,
+                s,
+                "marketing_email",
+                { kind: "confirm", token: "t" },
+                customer,
+                null,
+                confSim
+              )
+            ).toEqual({ status: "confirmed", written: true })
+            // Real request -> real confirm (live read sees it); simulated -> invisible to live reads.
+            expect(
+              (await service.consentStatuses(A, [s], "marketing_email")).has(s)
+            ).toBe(!reqSim)
+          }
         })
 
         it("marks mock consent simulated; live reads and live steps ignore it, withdrawals are real", async () => {

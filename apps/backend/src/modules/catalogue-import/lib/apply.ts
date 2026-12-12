@@ -30,6 +30,17 @@ import { assertNotStoreChannel, type ImportTargets } from "./state"
  * product workflow, so re-running a file repairs a partially applied product.
  */
 
+/**
+ * Image rows with alt text (AG-007-22 content gate): the supplier feed has no
+ * alt text, so it is the product title, numbered after the first image.
+ */
+export function imagesWithAlt(urls: string[], title: string) {
+  return urls.map((url, i) => ({
+    url,
+    metadata: { alt: i === 0 ? title : `${title} (${i + 1})` },
+  }))
+}
+
 export type ApplyContext = {
   container: MedusaContainer
   sourceId: string
@@ -108,7 +119,7 @@ export async function applyCreate(
             ac_import: importMeta(ctx, p, rec.target_status === "published"),
           },
           thumbnail: p.images[0],
-          images: p.images.map((url) => ({ url })),
+          images: imagesWithAlt(p.images, base.title),
           category_ids: p.category
             ? [ctx.categoryIds.get(p.category)!]
             : undefined,
@@ -254,7 +265,7 @@ export async function applyUpdate(
               ? {}
               : {
                   thumbnail: p.images[0],
-                  images: p.images.map((url) => ({ url })),
+                  images: imagesWithAlt(p.images, base.title),
                 }),
             ...(ctx.supplier && !p.category
               ? {}

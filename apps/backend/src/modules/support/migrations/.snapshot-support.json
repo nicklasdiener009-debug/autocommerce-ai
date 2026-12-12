@@ -728,6 +728,33 @@
           "expression": "CREATE INDEX IF NOT EXISTS \"IDX_support_case_store_id_status_created_at\" ON \"support_case\" (\"store_id\", \"status\", \"created_at\") WHERE deleted_at IS NULL"
         },
         {
+          "keyName": "IDX_support_case_status_created_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_support_case_status_created_at\" ON \"support_case\" (\"status\", \"created_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_support_case_status_updated_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_support_case_status_updated_at\" ON \"support_case\" (\"status\", \"updated_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_support_case_store_id_sender_email_hash",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_support_case_store_id_sender_email_hash\" ON \"support_case\" (\"store_id\", \"sender_email_hash\") WHERE sender_email_hash IS NOT NULL"
+        },
+        {
           "keyName": "support_case_pkey",
           "columnNames": ["id"],
           "composite": false,

@@ -291,12 +291,18 @@ const CURRENCY = /^[a-z]{3}$/
 // spelling would silently skip a market-scoped autonomy setting.
 const MARKET = /^[a-z]{2}(-[a-z]{2})?$/
 const SKEW_MS = 60_000
+/**
+ * Governance id alphabet (actor ids, approval ids). The service checks it in
+ * `prepare` too; the policy repeats it so evaluate() fails closed on its own
+ * (lead, B33 round).
+ */
+export const ACTOR_ID = /^[A-Za-z0-9_.:-]{1,128}$/
 
 function malformed(r: AuthorizeRequest): boolean {
   if (!r || typeof r !== "object") return true
   const a = r.actor
   if (!a || !["admin", "system", "agent"].includes(a.type)) return true
-  if (typeof a.id !== "string" || !a.id) return true
+  if (typeof a.id !== "string" || !ACTOR_ID.test(a.id)) return true
   if (r.effect_mode !== "live" && r.effect_mode !== "simulation") return true
   if (typeof r.idempotency_key !== "string" || !r.idempotency_key) return true
   if (

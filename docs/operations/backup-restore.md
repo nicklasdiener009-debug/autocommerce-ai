@@ -101,7 +101,7 @@ cd ../..
 python3 -I scripts/ops/restore_test.py drill --db ac_restore_wave1 \
   --seed-sql scripts/ops/restore_synthetic.sql --report /tmp/drill.json
 ```
-[`restore_synthetic.sql`](../../scripts/ops/restore_synthetic.sql) adds simulation rows (200 ledger entries, 20 exceptions with events, 3 pause events, 1 reconciliation run with 1 discrepancy) so the PROMPT-009..011 tables are not empty and their triggers can be probed.
+[`restore_synthetic.sql`](../../scripts/ops/restore_synthetic.sql) adds simulation rows (200 ledger entries, 20 exceptions with events, 3 pause events, 1 reconciliation run with 1 discrepancy, and, since AG-015-29, one row each in `price_history`, `pricing_cost_profile`, `competitor_observation`, `marketing_consent`, `marketing_campaign_event`, `order_ops_transition`, `post_purchase_transition`, `privacy_request` + `privacy_request_event`, `support_case` + `support_case_event`) so every append-only table is non-empty and its row trigger is probed (an empty table is only reported as `skipped_empty`). When a new append-only table is added, add a row for it here; the probe finds triggers named `*_insert_only`, `*_append_only` or `*_no_change`, and `*_no_truncate`.
 
 **Run of 2026-12-11 22:47 UTC** (cloud container, PostgreSQL 16.15, Node 26.13.1, `main` at `4076b02` merged into this branch, 209 migrations applied):
 ```
@@ -142,6 +142,17 @@ Negative checks: changing one product title after a fingerprint made `compare` e
 
 **What this proves and what it does not.** It proves the current schema (Medusa 2.23.1 + every AutoCommerce module on `main` at `4076b02`) survives `pg_dump -Fc` / `pg_restore` with identical data, sequences, constraints and working append-only and no-truncate triggers, and that a restore of this size takes about a second. It does **not** prove: restic and B2 (no account yet; the staging drill `restore-drill.sh` covers that once a server exists), restore of a production-sized database, the RTO with a real server, Postgres 17 (the staging image; the container here has 16), or the `--compose-file` mode and the new `backup.sh` counts against a real staging stack (no server; the count query was run against the local drill database: `financial_entry=200 ops_exception=20 order=0 product=8 supplier_order=0`). Orders were 0 because the demo seed creates none; order tables are covered by schema and row checks only.
 
+**Re-run of 2026-12-12 09:34 UTC** (AG-015-29; branch `claude/prompt-009-015-wave-2c` at `a8febca`, PostgreSQL 16.15, 226 migrations applied, 239 tables): `RESTORE DRILL OK`, `compare` identical (digest `c8aa1f436c509b99`, 1338 rows, 73 non-empty tables, 944 indexes, 505 constraints, 24 triggers). 12 tables probed, DELETE and TRUNCATE both `blocked` on all 12; the new step `pause_state` shows the restored active pauses equal the pre-dump ones and that a `global` pause event inserted after the restore is effective (rolled back afterwards).
+
+Findings of this run, fixed in the same change:
+- The drill failed on `privacy_request_event`: its trigger is named `*_no_change` (not `*_append_only`) and raises `is append-only` instead of `is not allowed`, so the probe saw a "connection error" and did not count it as blocked. The probe now accepts both suffixes and both messages.
+- 8 of the 12 append-only tables were empty in the seed and would have been skipped; the seed now fills them (see above).
+- IR-W2-04 H1 (restore erases the containment pause): documented in "Restore after an older snapshot" steps 1 and 6, and now checked by the drill's `pause_state` step. The drill cannot call the admin API; it proves the table state, the API call stays a manual step.
+- IR-W2-04 M3 (`PGHOSTADDR` / `PGSERVICE` bypass): already closed; re-verified, `PGHOSTADDR=192.0.2.1`, `PGSERVICE=prod` and `PGSERVICEFILE=/tmp/x` each stop at `sandbox_guard` before anything is touched.
+- Definitions are compared normalised (casts, parentheses and whitespace removed before hashing); 944 index and 505 constraint definitions matched.
+- Not proven: ledger tables hold only synthetic data; real Stripe/supplier rows, Redis, restic/B2 and Postgres 17 are untested (unchanged from above).
+
 ## Change log
+- 2026-12-12 AG-015-29: drill re-run on the wave-2c schema; seed covers all append-only tables; probe handles `_no_change` and the privacy wording; new `pause_state` step.
 - 2026-12-11 PROMPT-015 AG-015-03a: created; recovery targets, data inventory, Redis loss rules, restore after an older snapshot, controlled restore test with evidence.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): restore re-activates the pause before the worker starts (H1); trigger count and comparison source, staging fingerprint via `docker compose exec`, row counts in `backup.sh` (M1, M2); stricter sandbox guard (M3); TRUNCATE probe and error-text match (L3); grouping limit (L2); re-run on `main` 4076b02 and which values change between runs (L4, L5).

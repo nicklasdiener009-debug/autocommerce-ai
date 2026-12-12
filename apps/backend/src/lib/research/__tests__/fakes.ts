@@ -104,6 +104,18 @@ export class FakeStore implements ResearchStore {
   async listReports(page: { skip: number; take: number }) {
     return [...this.reports].reverse().slice(page.skip, page.skip + page.take)
   }
+  /** Active run locks by key (expiry as epoch ms). */
+  locks = new Map<string, { token: string; expires: number }>()
+  async acquireRunLock(key: string, ttlMs: number) {
+    const cur = this.locks.get(key)
+    if (cur && cur.expires > Date.now()) return null
+    const token = nextId("rlock")
+    this.locks.set(key, { token, expires: Date.now() + ttlMs })
+    return token
+  }
+  async releaseRunLock(token: string) {
+    for (const [k, v] of this.locks) if (v.token === token) this.locks.delete(k)
+  }
 }
 
 /** Gate rules of section 5.1: `from` must be current; forward moves are +1 only. */

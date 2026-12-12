@@ -1025,7 +1025,8 @@ class MarketingOpsModuleService extends MedusaService({
    * `simulated` (SEC-W2-02) marks request and confirm rows made while the
    * confirmation mail is mock only: a live step ignores simulated rows, and
    * live reads (`consentStatuses` without `include_simulated`) never count
-   * them. A withdrawal is always real: it reads every row and is stored with
+   * them. A confirm ignores the flag it is given and confirms the newest
+   * request row as it is, copying that row's flag. A withdrawal is always real: it reads every row and is stored with
    * `simulated = false`, so a live send honours it.
    *
    * SEC-0915-21: only a `customer` actor (the storefront confirmation link)
@@ -1084,14 +1085,13 @@ class MarketingOpsModuleService extends MedusaService({
     evidence_ref: string | null,
     simulated: boolean
   ): Promise<{ status: ConsentStatus; written: boolean }> {
-    const real = step.kind === "withdraw" || !simulated
     await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
       `marketing_consent:${store}:${subject}:${purpose}`,
     ])
     const rows = await sql.execute(
-      `select ${TRUSTED_STATUS} as "status", "source", "token_hash", "recorded_at" from "marketing_consent"
+      `select ${TRUSTED_STATUS} as "status", "source", "token_hash", "recorded_at", "simulated" from "marketing_consent"
        where "store_id" = ? and "subject_key" = ? and "purpose" = ? and "deleted_at" is null
-       ${step.kind !== "withdraw" && !simulated ? `and "simulated" = false` : ""}
+       ${step.kind === "request" && !simulated ? `and "simulated" = false` : ""}
        order by "recorded_at" desc, "id" desc limit 1`,
       [store, subject, purpose]
     )
@@ -1103,6 +1103,11 @@ class MarketingOpsModuleService extends MedusaService({
           recorded_at: new Date(rows[0].recorded_at),
         }
       : null
+    // A confirm follows the request it confirms (its row's own flag), so a
+    // pause or a switch flip between request and confirm never strands a link.
+    const real =
+      step.kind === "withdraw" ||
+      (step.kind === "confirm" ? rows[0]?.simulated === false : !simulated)
     const now = new Date()
     let next
     try {
@@ -1173,6 +1178,48 @@ class MarketingOpsModuleService extends MedusaService({
       for (const r of rows) out.set(r.subject_key, r.status)
     }
     return out
+  }
+
+  /**
+   * Every consent record of the given subjects (privacy export). Consent
+   * records are append-only proof of consent and hold no address, only the
+   * store-scoped subject key, so they are listed, not erased.
+   */
+  @InjectManager()
+  async consentHistory(
+    store_id: string,
+    subject_keys: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    Array<{
+      purpose: string
+      status: string
+      source: string
+      recorded_at: Date
+      simulated: boolean
+    }>
+  > {
+    const store = requireId(store_id, "store_id")
+    const keys = [
+      ...new Set(
+        subject_keys.map((k) => check(subjectKeySchema, k, "subject_key"))
+      ),
+    ]
+    if (!keys.length) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "purpose", "status", "source", "recorded_at", "simulated" from "marketing_consent"
+       where "store_id" = ? and "deleted_at" is null and "subject_key" in (?)
+       order by "recorded_at" asc, "id" asc`,
+      [store, keys]
+    )
+    return rows.map((r) => ({
+      purpose: r.purpose,
+      status: r.status,
+      source: r.source,
+      recorded_at: new Date(r.recorded_at),
+      simulated: r.simulated === true,
+    }))
   }
 
   /** Suppresses a subject (idempotent: the first reason stays). */

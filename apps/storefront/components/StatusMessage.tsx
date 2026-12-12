@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 import styles from "./StatusMessage.module.css"
 
 export type StatusTone = "info" | "success" | "warning" | "error"
@@ -9,17 +9,22 @@ export function StatusMessage({
   title,
   children,
   testId,
+  focusRef,
 }: {
   tone?: StatusTone
   title?: string
   children?: ReactNode
   testId?: string
+  /** Makes the notice programmatically focusable (error summaries). */
+  focusRef?: Ref<HTMLDivElement>
 }) {
   return (
     <div
       className={`${styles.message} ${styles[tone]}`}
       role={tone === "error" ? "alert" : "status"}
       data-testid={testId}
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
     >
       {title ? <p className={styles.title}>{title}</p> : null}
       {children}

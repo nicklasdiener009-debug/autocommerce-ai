@@ -118,6 +118,14 @@ export function escalate(input: EscalationInput): EscalationReason[] {
     const amount = input.refund_requested_minor ?? null
     // Unknown amount counts as above the limit.
     if (amount === null || amount > limit) reasons.push("refund_above_limit")
+    // Money back to a sender whose identity is not verified (round 4):
+    // identity is part of the case as well.
+    if (
+      input.confidence !== undefined &&
+      input.identity_state !== "verified_order_token" &&
+      !reasons.includes("identity_uncertain")
+    )
+      reasons.unshift("identity_uncertain")
   }
   if ((input.knowledge_conflicts ?? []).length > 0)
     reasons.push("conflicting_knowledge")

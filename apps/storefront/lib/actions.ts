@@ -27,7 +27,15 @@ import {
 } from "./cookies"
 import { BackendUnavailableError } from "./medusa/client"
 import { confirmNewsletter, readConfirmParams } from "./newsletter-confirm"
+import { loadOrderStatus } from "./order-page"
+import {
+  readKind,
+  readRequestForm,
+  submitOrderRequest,
+  type RequestState,
+} from "./order-request"
 import { shownCents } from "./money"
+import { pickShippingOption } from "./shipping"
 import {
   addLineItem,
   addShippingMethod,
@@ -51,7 +59,7 @@ async function currentCartId(): Promise<string | undefined> {
 }
 
 export type AddToCartState = {
-  status: "idle" | "added" | "error" | "limit"
+  status: "idle" | "added" | "error" | "limit" | "unavailable"
 }
 
 export async function addToCartAction(
@@ -76,12 +84,11 @@ export async function addToCartAction(
     }
     const res = await addLineItem(cartId, variantId, quantity)
     if (!res.ok) {
-      return {
-        status:
-          res.status === 400 && res.code === "invalid_quantity"
-            ? "limit"
-            : "error",
-      }
+      if (res.status === 400 && res.code === "invalid_quantity")
+        return { status: "limit" }
+      if (res.status === 409 && res.code === "product_not_available")
+        return { status: "unavailable" }
+      return { status: "error" }
     }
   } catch (error) {
     if (error instanceof BackendUnavailableError) return { status: "error" }
@@ -202,8 +209,9 @@ export async function startCheckoutAction(
     if (!details.ok) return fail(details.code ?? "invalid_address")
 
     const options = await listShippingOptions(cartId)
-    if (options.length === 0) return fail("no_shipping_method")
-    const method = await addShippingMethod(cartId, options[0].id)
+    const option = pickShippingOption(options)
+    if (!option) return fail("no_shipping_method")
+    const method = await addShippingMethod(cartId, option.id)
     if (!method.ok) return fail("no_shipping_method")
 
     // Storing the address or shipping can change the total. The customer must
@@ -263,4 +271,48 @@ export async function confirmNewsletterAction(
   })
   const state = params ? await confirmNewsletter(params) : "invalid"
   redirect(`/${locale}/newsletter/confirm?state=${state}`)
+}
+
+/**
+ * Cancel or return request from the order page (AG-016-05). Needs the order
+ * cookie of this browser; the display id comes from the backend status, never
+ * from the form. The result goes back in the URL as a state only: neither the
+ * address nor the token is carried along.
+ */
+export async function requestOrderChangeAction(
+  formData: FormData
+): Promise<void> {
+  const form = readRequestForm(formData)
+  if (!form) {
+    const ref = formData.get("ref")
+    const locale = formData.get("locale")
+    const kind = readKind(formData.get("kind"))
+    if (isValidOrderRef(ref) && isLocale(locale) && kind) {
+      redirect(`/${locale}/order/${ref}/request/${kind}?state=invalid`)
+    }
+    redirect("/")
+  }
+  const to = (state: RequestState) =>
+    `/${form.locale}/order/${form.ref}/request/${form.kind}?state=${state}`
+  const token = (await cookies()).get(orderCookieName(form.ref))?.value
+  if (!token) redirect(to("not_found"))
+  const page = await loadOrderStatus(form.ref)
+  if (page.kind === "unavailable") redirect(to("unavailable"))
+  const allowed =
+    page.kind === "status" && page.view === "paid" && page.order
+      ? form.kind === "cancel"
+        ? page.actions?.can_cancel
+        : page.actions?.can_return
+      : false
+  if (!allowed || page.kind !== "status" || !page.order) {
+    redirect(
+      to(form.kind === "cancel" ? "not_cancellable" : "return_not_possible")
+    )
+  }
+  const state = await submitOrderRequest({
+    ...form,
+    token,
+    displayId: page.order.display_id,
+  })
+  redirect(to(state))
 }

@@ -28,6 +28,7 @@ import {
   type StripeRefundRequest,
 } from "../../src/modules/stripe-checkout/refund"
 import { assertSupplierSubmissionAllowed } from "../../src/workflows/post-purchase/flows"
+import { reconcileFinanceWorkflow } from "../../src/workflows/finance/reconcile"
 import {
   ORDER_PAYMENT_FACTS_KEY,
   REFUND_EXECUTOR_KEY,
@@ -406,6 +407,41 @@ medusaIntegrationTestRunner({
     })
 
     describe("refunds", () => {
+      it("execute waits for the order's money lock: busy is 409 order_busy, then it runs (AG-015-12)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const created = await post("/refunds", refundBody(order_id, 1_250))
+        expect(created.status).toBe(201)
+        const id = created.data.refund.id
+        const locking = container.resolve(Modules.LOCKING) as any
+        let release!: () => void
+        const held = new Promise<void>((r) => (release = r))
+        let holding!: () => void
+        const taken = new Promise<void>((r) => (holding = r))
+        const holder = locking.execute(`ac:order-money:${order_id}`, () => {
+          holding()
+          return held
+        })
+        await taken
+        const previous = process.env.ORDER_LOCK_WAIT_SECONDS
+        process.env.ORDER_LOCK_WAIT_SECONDS = "1"
+        try {
+          const busy = await post(`/refunds/${id}/execute`, {
+            store_id: STORE_A,
+          })
+          expect(busy.status).toBe(409)
+          expect(busy.data.code).toBe("order_busy")
+          expect(executor.creates).toHaveLength(0)
+        } finally {
+          release()
+          await holder
+          if (previous === undefined) delete process.env.ORDER_LOCK_WAIT_SECONDS
+          else process.env.ORDER_LOCK_WAIT_SECONDS = previous
+        }
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.status).toBe(200)
+        expect(ex.data).toMatchObject({ outcome: "succeeded" })
+      })
+
       it("creates, executes through governance and Stripe TEST, books the ledger once", async () => {
         const { order_id } = await paidOrder(STORE_A, 50)
         const body = refundBody(order_id, 1_250)
@@ -522,6 +558,64 @@ medusaIntegrationTestRunner({
             store_id: STORE_A,
           })
         ).resolves.toBeUndefined()
+        // AG-009-08: a reconciliation run matches the refund against the
+        // succeeded refund request (Medusa has no record of it); before, it
+        // was flagged refund_ref_unmatched.
+        const day = 24 * 60 * 60 * 1000
+        const { result: recon } = await reconcileFinanceWorkflow(container).run(
+          {
+            input: {
+              store_id: STORE_A,
+              from: new Date(Date.now() - day).toISOString(),
+              to: new Date(Date.now() + day).toISOString(),
+              order_ids: [order_id],
+              requested_by: "system_test",
+              started_at: new Date().toISOString(),
+            },
+          }
+        )
+        expect(recon.run.summary).toMatchObject({
+          provider_refund_check: "run",
+        })
+        const mine = recon.discrepancies.filter(
+          (x: any) => x.order_id === order_id
+        )
+        expect(mine.filter((x: any) => /^refund/.test(x.code))).toEqual([])
+        // Counter-check: a second ledger reference for the same refund is a
+        // money-exact mismatch, not silently accepted.
+        await ledger.record({
+          store_id: STORE_A,
+          order_id,
+          refund_request_id: id,
+          kind: "customer_refund_ref",
+          amount_minor: -1,
+          currency: "eur",
+          status: "confirmed",
+          source: "stripe_test",
+          source_ref: entries[0].source_ref,
+          idempotency_key: `test:extra:${id}`,
+          occurred_at: new Date().toISOString(),
+          recorded_by: "system_test",
+        })
+        const { result: recon2 } = await reconcileFinanceWorkflow(
+          container
+        ).run({
+          input: {
+            store_id: STORE_A,
+            from: new Date(Date.now() - day).toISOString(),
+            to: new Date(Date.now() + day).toISOString(),
+            order_ids: [order_id],
+            requested_by: "system_test",
+            started_at: new Date().toISOString(),
+          },
+        })
+        expect(
+          recon2.discrepancies
+            .filter(
+              (x: any) => x.order_id === order_id && /^refund/.test(x.code)
+            )
+            .map((x: any) => [x.code, x.expected_minor, x.actual_minor])
+        ).toEqual([["refund_ref_mismatch", 1_250, 1_251]])
       })
 
       it("governance require_approval, deny and an unbound port never reach Stripe", async () => {

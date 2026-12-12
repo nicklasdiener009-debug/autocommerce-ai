@@ -38,6 +38,8 @@ const Shipment = model
     },
     { on: ["order_id"] },
     { on: ["store_id"] },
+    // AG-015-27: shipments of a supplier order (open-shipment count, per-order reads).
+    { on: ["supplier_order_id"] },
   ])
 
 export default Shipment

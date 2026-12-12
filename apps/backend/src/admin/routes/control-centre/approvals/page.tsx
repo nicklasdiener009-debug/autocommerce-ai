@@ -18,6 +18,8 @@ import {
 import {
   CcShell,
   ConfirmButton,
+  EnumText,
+  enumLabel,
   LabelBadge,
   LabeledSelect,
   NeedStore,
@@ -89,11 +91,15 @@ function ApprovalCard({ a }: { a: Approval }) {
           {a.resource.type}:{a.resource.id}
         </dd>
         <dt className="text-ui-fg-subtle">{t("acControl.approvals.reason")}</dt>
-        <dd>{a.reason_code}</dd>
+        <dd>
+          <EnumText value={a.reason_code} />
+        </dd>
         <dt className="text-ui-fg-subtle">
           {t("acControl.approvals.decision")}
         </dt>
-        <dd>{a.decision}</dd>
+        <dd>
+          <EnumText value={a.decision} />
+        </dd>
       </dl>
       <div>
         <Text size="small" className="text-ui-fg-subtle">
@@ -126,6 +132,7 @@ function ApprovalCard({ a }: { a: Approval }) {
             label={t("acControl.approvals.reasonCode")}
             value={reason}
             options={reasons}
+            optionLabel={(v) => enumLabel(t, v)}
             onChange={(v) => v && setReason(v)}
           />
           <ConfirmButton
@@ -173,6 +180,7 @@ const ApprovalsPage = () => {
               label={t("acControl.approvals.decision")}
               value={decision}
               options={DECISIONS}
+              optionLabel={(v) => enumLabel(t, v)}
               onChange={setDecision}
               includeEmpty={t("acControl.filters.all")}
             />

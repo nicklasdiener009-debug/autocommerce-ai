@@ -823,6 +823,96 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         })
       })
 
+      describe("list filters (AG-015-11)", () => {
+        const approval = (over: Record<string, unknown> = {}) =>
+          service.requestApproval(
+            {
+              action: "return.authorise",
+              effect_mode: "live",
+              store_id: "store_a",
+              resource: { type: "r", id: `r_${++seq}` },
+              params: {},
+              reason_code: "approval_required",
+              ...over,
+            } as never,
+            SYSTEM
+          )
+        const ids = (rows: { id: string }[]) => rows.map((r) => r.id).sort()
+
+        it("lists approvals by action, store (including the global scope), decision and page", async () => {
+          const a = await approval()
+          const b = await approval({ store_id: "store_b" })
+          const global = await approval({ store_id: null })
+          await service.decideActionApproval(
+            b.id,
+            { decision: "approved", reason_code: "within_policy" },
+            ADMIN,
+            { store_id: "store_b" }
+          )
+          // an approval whose time has passed counts as expired even before the sweep
+          const old = await approval()
+          await MikroOrmWrapper.forkManager().execute(
+            `update "action_approval" set "expires_at" = now() - interval '1 second' where "id" = ?`,
+            [old.id]
+          )
+
+          expect(
+            ids(await service.listApprovals({ action: "return.authorise" }))
+          ).toEqual(ids([a, b, global, old]))
+          expect(
+            await service.listApprovals({ action: "refund.execute" })
+          ).toEqual([])
+          expect(ids(await service.listApprovals({ store_id: null }))).toEqual([
+            global.id,
+          ])
+          expect(
+            ids(await service.listApprovals({ store_id: "store_b" }))
+          ).toEqual([b.id])
+          expect(
+            ids(await service.listApprovals({ decision: "pending" }))
+          ).toEqual(ids([a, global]))
+          expect(
+            ids(await service.listApprovals({ decision: "approved" }))
+          ).toEqual([b.id])
+          expect(
+            ids(await service.listApprovals({ decision: "expired" }))
+          ).toEqual([old.id])
+          // filters combine, newest first, and the page is bounded
+          expect(
+            ids(
+              await service.listApprovals({
+                store_id: "store_a",
+                decision: "pending",
+                action: "return.authorise",
+              })
+            )
+          ).toEqual([a.id])
+          const page = await service.listApprovals({ limit: 2 })
+          expect(page).toHaveLength(2)
+          const next = await service.listApprovals({ limit: 2, offset: 2 })
+          expect(ids(next).filter((i) => ids(page).includes(i))).toEqual([])
+        })
+
+        it("lists budget accounts by store scope", async () => {
+          const all = await service.listBudgets({ limit: 100 })
+          const global = await service.listBudgets({
+            store_id: null,
+            limit: 100,
+          })
+          expect(global.length).toBeGreaterThan(0)
+          expect(global.length).toBeLessThanOrEqual(all.length)
+          expect(global.every((x) => x.store_id === null)).toBe(true)
+          expect(await service.listBudgets({ store_id: "store_none" })).toEqual(
+            []
+          )
+          const ai = await service.listBudgets({ category: "ai", mode: "real" })
+          expect(
+            ai.every((x) => x.category === "ai" && x.mode === "real")
+          ).toBe(true)
+          expect(await service.listBudgets({ limit: 1 })).toHaveLength(1)
+        })
+      })
+
       describe("budgets", () => {
         it("holds the limit under 50 parallel reservations", async () => {
           await liveRefundSetup(1000)

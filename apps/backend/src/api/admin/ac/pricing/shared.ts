@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { PricingError } from "../../../../modules/pricing/errors"
 import { ID, PROPOSAL_STATUSES } from "../../../../modules/pricing/rules"
 import { StoreLaunchError } from "../../../../modules/store-launch/errors"
@@ -22,7 +22,7 @@ export const pricingAdminRateLimit = rateLimit({
   name: "pricing_admin_ip",
   limit: () => envInt("PRICING_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 const id = z.string().regex(ID)

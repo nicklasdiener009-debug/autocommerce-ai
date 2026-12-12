@@ -1,5 +1,5 @@
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { LIMITS } from "../../../../modules/catalogue-import/lib/schema"
 
 /** Admin import API (docs/architecture/catalogue-import.md section 2). */
@@ -26,5 +26,5 @@ export const catalogueImportRateLimit = rateLimit({
   name: "catalogue_import_ip",
   limit: () => envInt("CATALOGUE_IMPORT_RATE_LIMIT", 30),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })

@@ -19,6 +19,11 @@ import {
 } from "../../lib/order-ops/risk"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
+  ORDER_BUSY_CODE,
+  OrderBusyError,
+  withOrderMoneyLock,
+} from "../../lib/order-ops/order-lock"
+import {
   LOCAL_REFUSAL_CODES,
   REFUND_LEDGER_SOURCE,
   checkEarlierAttempt,
@@ -43,6 +48,12 @@ import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gat
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
+import {
+  AC_REFUND_SUCCEEDED,
+  AC_RETURN_STATE_CHANGED,
+  emitCustomerEvent,
+  returnTemplateFor,
+} from "../../modules/notifications/customer-container"
 import type PostPurchaseModuleService from "../../modules/post-purchase/service"
 import type {
   Actor,
@@ -240,6 +251,27 @@ export async function executeRefund(
     retry?: boolean
     actor: Actor
   }
+) {
+  // AG-015-12 (IR-W2-51 F3): the money move runs under the order's lock,
+  // like Medusa's admin cancel, refund and capture routes.
+  const { order_id } = await postPurchase(container).getRefund(
+    input.refund_request_id,
+    input.store_id
+  )
+  try {
+    return await withOrderMoneyLock(container, order_id, () =>
+      executeRefundLocked(container, input)
+    )
+  } catch (e) {
+    if (e instanceof OrderBusyError)
+      throw new PostPurchaseError(ORDER_BUSY_CODE, 409, e.message)
+    throw e
+  }
+}
+
+async function executeRefundLocked(
+  container: Resolver,
+  input: Parameters<typeof executeRefund>[1]
 ) {
   const service = postPurchase(container)
   let refund: RefundRow = await service.getRefund(
@@ -804,6 +836,16 @@ type Ledger = {
  */
 async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
   if (r.status !== "succeeded" || r.ledger_entry_id) return r
+  // Customer e-mail (AG-013-12): ids only; the dispatcher dedupes a replay.
+  await emitCustomerEvent(
+    container,
+    AC_REFUND_SUCCEEDED,
+    {
+      store_id: r.store_id,
+      refund_request_id: r.id,
+    },
+    { template: "refund-issued", subject: `${r.store_id}:${r.id}` }
+  )
   try {
     const ledger = container.resolve(FINANCE_LEDGER_MODULE) as Ledger
     const { entry } = await ledger.record({
@@ -1009,7 +1051,22 @@ export async function decideReturn(
         requested_by_id: ret.requested_by_id,
       })
   }
-  return service.decideReturn({ ...input, authorization })
+  const decided = await service.decideReturn({ ...input, authorization })
+  await emitReturnChanged(container, decided)
+  return decided
+}
+
+async function emitReturnChanged(
+  container: Resolver,
+  r: { id: string; store_id: string; status: string }
+) {
+  const template = returnTemplateFor(r.status)
+  await emitCustomerEvent(
+    container,
+    AC_RETURN_STATE_CHANGED,
+    { store_id: r.store_id, return_request_id: r.id, status: r.status },
+    template ? { template, subject: `${r.store_id}:${r.id}` } : undefined
+  )
 }
 
 type ApprovalReader = {
@@ -1074,7 +1131,9 @@ export async function advanceReturn(
     actor: Actor
   }
 ) {
-  return postPurchase(container).advanceReturn(input)
+  const advanced = await postPurchase(container).advanceReturn(input)
+  await emitReturnChanged(container, advanced)
+  return advanced
 }
 
 // ----- risk -----------------------------------------------------------------------

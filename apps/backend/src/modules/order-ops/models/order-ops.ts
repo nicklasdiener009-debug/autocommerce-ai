@@ -29,6 +29,8 @@ const OrderOps = model
     { on: ["order_id"], unique: true, where: "deleted_at IS NULL" },
     { on: ["store_id", "status"], where: "deleted_at IS NULL" },
     { on: ["status", "next_attempt_at"], where: "deleted_at IS NULL" },
+    // AG-015-27: admin list, newest first.
+    { on: ["store_id", "created_at"], where: "deleted_at IS NULL" },
   ])
 
 export default OrderOps

@@ -43,6 +43,13 @@ import {
   PriceChangedError,
   PRICING_CART_FIELDS,
 } from "../../../../../../lib/checkout/current-price"
+import {
+  BELOW_STORE_PRICE_CODE,
+  BELOW_STORE_PRICE_MESSAGE,
+  PRICE_FLOOR_CART_FIELDS,
+  evaluatePriceFloor,
+  loadPriceFloorInput,
+} from "../../../../../../lib/store-pricing/price-floor"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -112,6 +119,7 @@ async function loadCart(query: Query, cartId: string) {
         // AG6-03 / S3-05: the binding is computed from this same read.
         ...BINDING_CART_FIELDS,
         ...PRICING_CART_FIELDS,
+        ...PRICE_FLOOR_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -270,6 +278,22 @@ async function validateCart(
     !cart.shipping_methods[0]?.shipping_option_id
   ) {
     throw new CheckoutError("no_shipping_method", "Choose a shipping method")
+  }
+  // The chosen option must serve the cart's country (its service zone), or a
+  // changed address could keep a method that was valid for another country.
+  const { data: options } = await query.graph({
+    entity: "shipping_option",
+    fields: ["id", "service_zone.geo_zones.country_code"],
+    filters: { id: cart.shipping_methods[0].shipping_option_id },
+  })
+  const zoneCountries: string[] = (
+    options[0]?.service_zone?.geo_zones ?? []
+  ).map((g: any) => String(g?.country_code ?? "").toLowerCase())
+  if (!zoneCountries.includes(regionCountry)) {
+    throw new CheckoutError(
+      "no_shipping_method",
+      "The shipping method is not available for this country"
+    )
   }
 
   const linePrices = await checkLinePrices(query, cart)
@@ -434,6 +458,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             )
           }
           throw new PriceChangedError()
+        }
+        // AG-007-20: no promotion or non-store channel sells a store product
+        // below its approved store price (owner rule P7).
+        const floor = evaluatePriceFloor(
+          await loadPriceFloorInput(req.scope, cart)
+        )
+        if (floor) {
+          logger.warn(
+            formatLog("checkout", "start.below_store_price", {
+              cart_id: cartId,
+              reason: floor.reason,
+            })
+          )
+          throw new CheckoutError(
+            BELOW_STORE_PRICE_CODE,
+            BELOW_STORE_PRICE_MESSAGE,
+            409
+          )
         }
 
         // Payment collection: create it, or bring its amount in line with the

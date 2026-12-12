@@ -8,10 +8,12 @@ import { deps, requireRunner, runBody, runsQuery, sendError } from "../shared"
  * state 4 or 5 for a store that passes its setup check (section 7.2).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const body = parse(runBody, req.body, res)
-  if (!body) return
+  // The runner check comes first, so a deleted user gets 403 whatever the
+  // body (AG-015-08b, IR-W2-45 L1).
   const actor = await requireRunner(req, res)
   if (!actor) return
+  const body = parse(runBody, req.body, res)
+  if (!body) return
   try {
     res
       .status(201)

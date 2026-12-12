@@ -39,6 +39,8 @@ class FakePg:
         self.delete_blocked = True
         self.restore_fails = False
         self.server_addr = "127.0.0.1"
+        self.pauses_out = '["supplier_orders",null]\n'
+        self.reactivate_out = "BEGIN\nINSERT 0 1\nglobal\nROLLBACK\n"
         self.probe_stderr = "ERROR:  finance_ledger_insert_only: DELETE on financial_entry is not allowed"
 
     def __call__(self, cmd):
@@ -77,6 +79,10 @@ class FakePg:
             sql = cmd[cmd.index("-c") + 1]
             if sql.startswith("begin; delete") or sql.startswith("begin; truncate"):
                 return proc(3, err=self.probe_stderr) if self.delete_blocked else proc(0)
+            if sql == rt.ACTIVE_PAUSES_SQL:
+                return proc(out=self.pauses_out)
+            if sql == rt.PAUSE_REACTIVATE_SQL:
+                return proc(out=self.reactivate_out)
             if sql == rt.SERVER_ADDR_SQL:
                 return proc(out=f"{self.server_addr}\n")
             if sql == "select 1":
@@ -101,6 +107,30 @@ def restore_same(fake):
     orig_tables, orig_triggers = dict(fake.tables), dict(fake.triggers)
     fake.after_restore_tables = orig_tables
     fake.after_restore_triggers = orig_triggers
+
+
+class PauseAndWordingTests(unittest.TestCase):
+    def test_pause_state_step_and_privacy_wording(self):
+        fake = FakePg()
+        restore_same(fake)
+        fake.probe_stderr = "ERROR:  privacy_request_event is append-only"
+        with tempfile.TemporaryDirectory() as d:
+            report = rt.drill("ac_restore_x", {}, None, Path(d), fake)
+        self.assertTrue(report.ok, [s.__dict__ for s in report.steps])
+        self.assertEqual(report.steps[-1].name, "pause_state")
+
+    def test_reactivation_not_effective_fails(self):
+        fake = FakePg()
+        restore_same(fake)
+        fake.reactivate_out = "BEGIN\nINSERT 0 1\nROLLBACK\n"
+        with tempfile.TemporaryDirectory() as d:
+            report = rt.drill("ac_restore_x", {}, None, Path(d), fake)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.steps[-1].name, "pause_state")
+
+    def test_no_change_suffix_counts_as_append_only(self):
+        fp = {"triggers": {"privacy_request_event.privacy_request_event_no_change": "O"}}
+        self.assertEqual(rt.append_only_tables(fp), ["privacy_request_event"])
 
 
 class GuardTests(unittest.TestCase):
@@ -223,7 +253,7 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(
             [n for n, _ in self.names(report)],
             ["sandbox_guard", "server_is_local", "fingerprint_before", "pg_dump", "dropdb", "confirm_dropped",
-             "createdb", "pg_restore", "fingerprint_after", "compare", "append_only_probe"],
+             "createdb", "pg_restore", "fingerprint_after", "compare", "append_only_probe", "pause_state"],
         )
         self.assertEqual(report.dump_entries, 2)
         self.assertEqual(report.probes, [

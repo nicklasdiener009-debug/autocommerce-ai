@@ -13,6 +13,7 @@ import {
 } from "../../../modules/store-launch/setup"
 import type StoreLaunchModuleService from "../../../modules/store-launch/service"
 import { formatLog } from "../../log"
+import { pauseStatus } from "../../ops/pause-guard"
 import type { SafeLogger } from "../../supplier/contract"
 import { medusaLock } from "../../supplier/orchestrator/lock"
 import { containerValidationDeps } from "../../validation/run/medusa"
@@ -39,6 +40,38 @@ export function containerCatalogue(container: MedusaContainer): CataloguePort {
         channel_ids: (p.sales_channels ?? [])
           .map((c: any) => c?.id)
           .filter(Boolean),
+      }
+    },
+    async contentFacts(product_id) {
+      const { data } = await query().graph({
+        entity: "product",
+        fields: [
+          "id",
+          "images.url",
+          "images.metadata",
+          "variants.id",
+          "variants.weight",
+          "variants.length",
+          "variants.width",
+          "variants.height",
+        ],
+        filters: { id: product_id },
+      })
+      const p = data[0] as any
+      if (!p) return null
+      const n = (v: unknown) => (v == null ? null : Number(v))
+      return {
+        images: (p.images ?? []).map((i: any) => ({
+          url: String(i.url),
+          alt: typeof i.metadata?.alt === "string" ? i.metadata.alt : null,
+        })),
+        variants: (p.variants ?? []).map((v: any) => ({
+          id: v.id,
+          weight_g: n(v.weight),
+          length_mm: n(v.length),
+          width_mm: n(v.width),
+          height_mm: n(v.height),
+        })),
       }
     },
     async setStorePrices(store, prices) {
@@ -118,5 +151,6 @@ export function containerLaunchDeps(container: MedusaContainer): LaunchDeps {
     lock: medusaLock(container),
     logger: launchLogger(container),
     now: () => new Date(),
+    pauseStatus: pauseStatus(container),
   }
 }

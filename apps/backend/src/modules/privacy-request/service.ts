@@ -9,6 +9,8 @@ import {
 import IntakeContact from "./models/intake-contact"
 import PrivacyRequest from "./models/privacy-request"
 import PrivacyRequestEvent from "./models/privacy-request-event"
+import RetentionRun from "./models/retention-run"
+import { DAY_MS, assertPolicy } from "../../lib/retention/policy"
 import {
   MAX_DETAILS_CHARS,
   MAX_VERIFICATION_FAILURES,
@@ -16,7 +18,7 @@ import {
   PRIVACY_STATUSES,
   PrivacyRequestError,
   REJECT_REASONS,
-  RETENTION_NOTE,
+  retentionNote,
   TERMINAL_STATUSES,
   bad,
   dueDate,
@@ -203,6 +205,7 @@ class PrivacyRequestModuleService extends MedusaService({
   IntakeContact,
   PrivacyRequest,
   PrivacyRequestEvent,
+  RetentionRun,
 }) {
   createIntakeContacts = refuse
   updateIntakeContacts = refuse
@@ -229,6 +232,14 @@ class PrivacyRequestModuleService extends MedusaService({
   listPrivacyRequestEvents = refuseRead
   listAndCountPrivacyRequestEvents = refuseRead
   retrievePrivacyRequestEvent = refuseRead
+  createRetentionRuns = refuse
+  updateRetentionRuns = refuse
+  deleteRetentionRuns = refuse
+  softDeleteRetentionRuns = refuse
+  restoreRetentionRuns = refuse
+  listRetentionRuns = refuseRead
+  listAndCountRetentionRuns = refuseRead
+  retrieveRetentionRun = refuseRead
 
   // ----- contacts -------------------------------------------------------------
 
@@ -579,6 +590,40 @@ class PrivacyRequestModuleService extends MedusaService({
   }
 
   /**
+   * What a deletion must erase outside this module (SEC-W2-05): the support
+   * case ids of the requester's contacts in this store and their addresses
+   * (for cases opened by admin manual intake, which hold only a sender hash).
+   * Same gates as completion (admin user, in_progress, a kind that a deletion
+   * closes), so an unverified request never reaches the redaction. Read-only.
+   * The caller redacts, then passes the case ids to `completeRequest`, which
+   * re-checks them under its lock (IR-W2-50 F2).
+   */
+  @InjectManager()
+  async erasureTargets(
+    store_id: string,
+    request_id: string,
+    actor: PrivacyActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ErasureTargets> {
+    return this.erasureTargets_(store_id, request_id, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async erasureTargets_(
+    store_id: string,
+    request_id: string,
+    actor: PrivacyActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ErasureTargets> {
+    requireAdmin(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const r = await this.lock(sql, store_id, request_id)
+    requireMove(r.status, "completed")
+    requireResolution(r.kind, "contact_data_erased")
+    return erasureTargetsOf(await this.requesterContacts(sql, r))
+  }
+
+  /**
    * in_progress → completed (admin user). `export_provided` needs a generated
    * export; `contact_data_erased` erases every contact of the requester in
    * this store (never orders); `corrected` replaces the address on them.
@@ -591,6 +636,12 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution: Resolution
       corrected_email?: string
       corrected_email_hash?: string
+      /**
+       * Required for `contact_data_erased` (SEC-W2-05, IR-W2-50 F4): the
+       * case ids from `erasureTargets` whose support data the caller already
+       * redacted, and how many messages that changed.
+       */
+      erasure?: { case_ids: readonly string[]; messages_redacted: number }
     },
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
@@ -612,6 +663,12 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution: Resolution
       corrected_email?: string
       corrected_email_hash?: string
+      /**
+       * Required for `contact_data_erased` (SEC-W2-05, IR-W2-50 F4): the
+       * case ids from `erasureTargets` whose support data the caller already
+       * redacted, and how many messages that changed.
+       */
+      erasure?: { case_ids: readonly string[]; messages_redacted: number }
     },
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
@@ -630,6 +687,22 @@ class PrivacyRequestModuleService extends MedusaService({
       )
     const contacts = await this.requesterContacts(sql, r)
     const ids = contacts.map((c) => c.id)
+    let messagesRedacted = 0
+    if (resolution === "contact_data_erased") {
+      const erasure = requireErasure(input?.erasure)
+      // IR-W2-50 F2: a contact (case) that arrived after the caller's
+      // redaction would be erased here with its messages kept; refuse, and
+      // the caller redacts again with the current targets.
+      const want = erasureTargetsOf(contacts).case_ids
+      const done = new Set(erasure.case_ids)
+      if (want.some((id) => !done.has(id)))
+        throw new PrivacyRequestError(
+          "erasure_targets_changed",
+          409,
+          "the requester's support cases changed; redact again and retry"
+        )
+      messagesRedacted = erasure.messages_redacted
+    }
     if (resolution === "contact_data_erased" && ids.length) {
       const rows = await sql.execute(
         `update "intake_contact" set "email" = null, "email_hash" = null, "erased_at" = now(), "updated_at" = now()
@@ -657,12 +730,15 @@ class PrivacyRequestModuleService extends MedusaService({
     const rows = await sql.execute(
       `update "privacy_request" set "status" = 'completed', "resolution" = ?, "retention_note" = ?, "decided_by" = ?, "decided_at" = now(), "updated_at" = now()
        where "id" = ? returning *`,
-      [resolution, RETENTION_NOTE, a.id, r.id]
+      [resolution, retentionNote(resolution), a.id, r.id]
     )
     const out = toRequest(rows[0])
     await this.event(sql, out, "completed", a, {
       resolution,
       contacts_changed: affected,
+      ...(resolution === "contact_data_erased"
+        ? { messages_redacted: messagesRedacted }
+        : {}),
     })
     return out
   }
@@ -800,6 +876,205 @@ class PrivacyRequestModuleService extends MedusaService({
     return toRequest(row)
   }
 
+  /**
+   * Retention sweep (docs/operations/data-retention.md), in batches of
+   * `batch` rows, one transaction per batch, rows locked with SKIP LOCKED, so
+   * a first run over a large backlog is resumable and holds no long locks.
+   * - Contact addresses older than `contact_email_days` are erased, except
+   *   when the contact's support case is still open (any status but resolved
+   *   or closed; reads the support_case table), or when any contact with the
+   *   same address hash has an open privacy request.
+   * - Free text of requests decided more than `privacy_details_days` ago is
+   *   cleared.
+   * `dry` only counts what would change. Works across stores. Counts only.
+   */
+  async purgeExpired(
+    now: Date,
+    policy: { contact_email_days: number; privacy_details_days: number },
+    opts: { dry?: boolean; batch?: number; max_batches?: number } = {}
+  ): Promise<{ contacts_erased: number; privacy_details_cleared: number }> {
+    assertPolicy(policy)
+    const batch = Math.min(Math.max(Math.trunc(opts.batch ?? 500), 1), 5000)
+    const maxBatches = opts.max_batches ?? 200
+    const contactCut = new Date(
+      now.getTime() - policy.contact_email_days * DAY_MS
+    )
+    const detailsCut = new Date(
+      now.getTime() - policy.privacy_details_days * DAY_MS
+    )
+    const out = { contacts_erased: 0, privacy_details_cleared: 0 }
+    if (opts.dry) {
+      const c = await this.countContacts(contactCut)
+      const d = await this.countDetails(detailsCut)
+      return { contacts_erased: c, privacy_details_cleared: d }
+    }
+    for (let i = 0; i < maxBatches; i++) {
+      const n = await this.eraseContactsBatch(now, contactCut, batch)
+      out.contacts_erased += n
+      if (n < batch) break
+    }
+    for (let i = 0; i < maxBatches; i++) {
+      const n = await this.clearDetailsBatch(detailsCut, batch)
+      out.privacy_details_cleared += n
+      if (n < batch) break
+    }
+    return out
+  }
+
+  private static readonly DUE_CONTACTS = `c."erased_at" is null and c."deleted_at" is null and c."created_at" < ?
+    and not exists (select 1 from "support_case" sc
+      where sc."id" = c."case_id" and sc."deleted_at" is null and sc."status" not in ('resolved', 'closed'))
+    and not exists (select 1 from "privacy_request" r
+      join "intake_contact" o on o."id" = r."contact_id"
+      where r."deleted_at" is null and r."status" not in ('completed', 'rejected')
+        and (o."id" = c."id" or (o."email_hash" is not null and o."email_hash" = c."email_hash" and o."store_id" = c."store_id")))`
+
+  @InjectManager()
+  protected async countContacts(
+    cut: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*)::int as n from "intake_contact" c where ${PrivacyRequestModuleService.DUE_CONTACTS}`,
+      [cut]
+    )
+    return Number(rows[0].n)
+  }
+
+  @InjectManager()
+  protected async countDetails(
+    cut: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*)::int as n from "privacy_request" where "details" is not null and "deleted_at" is null and "status" in ('completed', 'rejected') and "decided_at" < ?`,
+      [cut]
+    )
+    return Number(rows[0].n)
+  }
+
+  @InjectTransactionManager()
+  protected async eraseContactsBatch(
+    now: Date,
+    cut: Date,
+    batch: number,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const rows = await sql.execute(
+      `update "intake_contact" set "email" = null, "email_hash" = null, "erased_at" = ?, "updated_at" = now()
+       where "id" in (select c."id" from "intake_contact" c where ${PrivacyRequestModuleService.DUE_CONTACTS}
+         order by c."created_at", c."id" limit ? for update of c skip locked)
+       returning "id"`,
+      [now, cut, batch]
+    )
+    return rows.length
+  }
+
+  @InjectTransactionManager()
+  protected async clearDetailsBatch(
+    cut: Date,
+    batch: number,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const rows = await sql.execute(
+      `update "privacy_request" set "details" = null, "updated_at" = now()
+       where "id" in (select "id" from "privacy_request"
+         where "details" is not null and "deleted_at" is null and "status" in ('completed', 'rejected') and "decided_at" < ?
+         order by "decided_at", "id" limit ? for update skip locked)
+       returning "id"`,
+      [cut, batch]
+    )
+    return rows.length
+  }
+
+  /** Case ids that have an open privacy request (support text of these is kept). */
+  @InjectManager()
+  async openRequestCaseIds(
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<string[]> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select r."case_id" as id from "privacy_request" r where r."deleted_at" is null and r."status" not in ('completed', 'rejected') and r."case_id" is not null
+       union select c."case_id" from "intake_contact" c join "privacy_request" r on r."contact_id" = c."id"
+         where r."deleted_at" is null and r."status" not in ('completed', 'rejected')`
+    )
+    return rows.map((r) => r.id)
+  }
+
+  /** One audit row per job run: mode and counts, never values. */
+  @InjectTransactionManager()
+  async recordRetentionRun(
+    run: {
+      mode: "dry" | "on"
+      contacts_erased: number
+      support_messages_redacted: number
+      privacy_details_cleared: number
+      failed_steps: number
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    await sql.execute(
+      `insert into "retention_run" ("id", "mode", "contacts_erased", "support_messages_redacted", "privacy_details_cleared", "failed_steps") values (?, ?, ?, ?, ?, ?)`,
+      [
+        generateEntityId(undefined, "rrun"),
+        run.mode,
+        run.contacts_erased,
+        run.support_messages_redacted,
+        run.privacy_details_cleared,
+        run.failed_steps,
+      ]
+    )
+  }
+
+  /** Every request about the requester's contacts (export listing, part 2). */
+  @InjectManager()
+  async exportRequests(
+    store_id: string,
+    contact_ids: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    Array<
+      Pick<
+        RequestRow,
+        | "id"
+        | "kind"
+        | "status"
+        | "received_at"
+        | "due_at"
+        | "details"
+        | "resolution"
+        | "reject_reason"
+        | "decided_at"
+      >
+    >
+  > {
+    if (!contact_ids.length) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "privacy_request" where "store_id" = ? and "contact_id" in (?) and "deleted_at" is null order by "received_at" asc, "id" asc`,
+      [store_id, contact_ids]
+    )
+    return rows.map((r) => {
+      const x = toRequest(r)
+      return {
+        id: x.id,
+        kind: x.kind,
+        status: x.status,
+        received_at: x.received_at,
+        due_at: x.due_at,
+        details: x.details,
+        resolution: x.resolution,
+        reject_reason: x.reject_reason,
+        decided_at: x.decided_at,
+      }
+    })
+  }
+
   /** The request's own contact plus every contact of the store with its address hash. */
   private async requesterContacts(
     sql: Sql,
@@ -839,3 +1114,32 @@ class PrivacyRequestModuleService extends MedusaService({
 }
 
 export default PrivacyRequestModuleService
+
+export type ErasureTargets = { case_ids: string[]; emails: string[] }
+
+function erasureTargetsOf(contacts: ContactRow[]): ErasureTargets {
+  const uniq = (xs: (string | null | undefined)[]) =>
+    [...new Set(xs.filter((x): x is string => !!x))].sort()
+  return {
+    case_ids: uniq(contacts.map((c) => c.case_id)),
+    emails: uniq(contacts.map((c) => c.email)),
+  }
+}
+
+/** IR-W2-50 F4: an erasure completes only with the caller's redaction result. */
+function requireErasure(e: unknown): {
+  case_ids: readonly string[]
+  messages_redacted: number
+} {
+  const x = e as { case_ids?: unknown; messages_redacted?: unknown } | undefined
+  if (
+    !x ||
+    !Array.isArray(x.case_ids) ||
+    !x.case_ids.every((id) => typeof id === "string") ||
+    typeof x.messages_redacted !== "number" ||
+    !Number.isSafeInteger(x.messages_redacted) ||
+    x.messages_redacted < 0
+  )
+    throw bad("erasure", "must hold the redacted case ids and count")
+  return x as { case_ids: readonly string[]; messages_redacted: number }
+}

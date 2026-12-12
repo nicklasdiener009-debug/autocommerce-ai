@@ -16,9 +16,15 @@ import {
   createStockLocationsWorkflow,
   createTaxRegionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
+  linkProductsToSalesChannelWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { StoreSetup } from "../modules/store-launch/setup"
+import {
+  SHIPPING_TYPE_CODE,
+  shippingOptionPrices,
+} from "../lib/markets/shipping"
 import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
 
 /**
@@ -38,7 +44,8 @@ export const SALES_CHANNEL_NAME = "AutoCommerce Demo"
 export const API_KEY_TITLE = "AutoCommerce Demo storefront"
 export const STOCK_LOCATION_NAME = "Demo warehouse (virtual)"
 export const FULFILLMENT_SET_NAME = "Demo shipping NL+DE (test only)"
-export const SHIPPING_OPTION_NAME = "Demo shipping (test only)"
+export const SHIPPING_OPTION_NAME = "Standard shipping"
+export const LEGACY_SHIPPING_OPTION_NAME = "Demo shipping (test only)"
 export const SHIPPING_PROFILE_NAME = "Demo shipping profile"
 export const STRIPE_PROVIDER = "pp_stripe-checkout_stripe-checkout"
 export const LOCALES = ["nl-NL", "de-DE"] as const
@@ -48,6 +55,30 @@ export const MARKETS = [
   { region: "Deutschland", country: "de", vat: 19, zone: "Deutschland (test)" },
 ] as const
 
+/**
+ * Second demo store (PROMPT-007 multi-store, AG-015-22): its own sales
+ * channel, publishable key, `store_profile` and override price list, made by
+ * `StoreSetup` (the same code path as POST /admin/ac/stores). It sells only
+ * `STORE2_HANDLES` (so its catalogue differs from the first store) at the
+ * first store's price plus 10 % (`STORE2_MARKUP_PERCENT`), in whole cents.
+ * Publication stays off and `restart_required` stays true: run the seed
+ * before the API server and worker start, as the staging stack does.
+ */
+export const STORE2_NAME = "AutoCommerce Demo DE"
+export const STORE2_STOREFRONT_URL = "http://localhost:8001"
+export const STORE2_HANDLES = [
+  "demo-mug",
+  "demo-t-shirt",
+  "demo-tote-bag",
+  "demo-notebook",
+  "demo-water-bottle",
+] as const
+export const STORE2_MARKUP_PERCENT = 10
+
+/** Store 2 price in cents for a store 1 price in EUR (exact integer maths). */
+export const store2PriceMinor = (eur: number) =>
+  Math.round((Math.round(eur * 100) * (100 + STORE2_MARKUP_PERCENT)) / 100)
+
 type Logger = { info(m: string): void; warn(m: string): void }
 
 export type SeedResult = {
@@ -56,11 +87,19 @@ export type SeedResult = {
   region_ids: Record<string, string>
   stock_location_id: string
   product_handles: string[]
+  /** Only when `seedDemo(container, { secondStore: true })`. */
+  store2?: {
+    store_id: string
+    sales_channel_id: string
+    publishable_key: string
+    product_handles: string[]
+  }
   created: Record<string, number>
 }
 
 export async function seedDemo(
-  container: MedusaContainer
+  container: MedusaContainer,
+  options: { secondStore?: boolean } = {}
 ): Promise<SeedResult> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -265,7 +304,7 @@ export async function seedDemo(
     count("stock_location_channel_link")
   }
 
-  // 7. Shipping profile, fulfilment set with NL and DE zones, EUR 0.00 options
+  // 7. Shipping profile, fulfilment set with NL and DE zones, D-045 rates
   let [profile] = await fulfillment.listShippingProfiles({
     name: SHIPPING_PROFILE_NAME,
   })
@@ -319,6 +358,18 @@ export async function seedDemo(
     if (option) {
       continue
     }
+    const [legacy] = await fulfillment.listShippingOptions({
+      name: LEGACY_SHIPPING_OPTION_NAME,
+      service_zone: { id: zone.id },
+    })
+    if (legacy) {
+      // An older seed made a EUR 0.00 demo option; the cheapest option wins at
+      // checkout, so it would hide the real rate. Do not seed over it.
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `zone ${m.zone} still has the legacy "${LEGACY_SHIPPING_OPTION_NAME}" option (EUR 0.00); delete it or reset the database (db:reset), then seed again`
+      )
+    }
     await createShippingOptionsWorkflow(container).run({
       input: [
         {
@@ -329,13 +380,10 @@ export async function seedDemo(
           shipping_profile_id: profile.id,
           type: {
             label: SHIPPING_OPTION_NAME,
-            description: "Test only: no delivery promise, nothing is shipped",
-            code: "demo-test",
+            description: "Carrier-neutral, no delivery promise (D-045)",
+            code: SHIPPING_TYPE_CODE,
           },
-          prices: [
-            { currency_code: "eur", amount: 0 },
-            { region_id: regionIds[m.country], amount: 0 },
-          ],
+          prices: shippingOptionPrices(m.country, regionIds[m.country]),
           rules: [
             { attribute: "enabled_in_store", value: "true", operator: "eq" },
             { attribute: "is_return", value: "false", operator: "eq" },
@@ -417,6 +465,12 @@ export async function seedDemo(
     }
   }
 
+  // 9a. Second store: own channel, key, store profile, products, prices
+  // Off by default: the integration tests build their own extra stores.
+  const store2 = options.secondStore
+    ? await seedSecondStore(container, location.id, count)
+    : undefined
+
   // 9. Translations (Translation Module, exact locale codes nl-NL and de-DE)
   await seedTranslations(container, translationModule, query, logger)
 
@@ -426,9 +480,82 @@ export async function seedDemo(
     region_ids: regionIds,
     stock_location_id: location.id,
     product_handles: handles,
+    store2,
     created,
   }
   return result
+}
+
+async function seedSecondStore(
+  container: MedusaContainer,
+  stockLocationId: string,
+  count: (k: string) => number
+): Promise<NonNullable<SeedResult["store2"]>> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const apiKeyModule = container.resolve(Modules.API_KEY)
+  const setup = new StoreSetup(container)
+
+  const { store, created } = await setup.createStore({
+    name: STORE2_NAME,
+    market: "de",
+    locales: ["de-DE"],
+    storefront_url: STORE2_STOREFRONT_URL,
+    stock_location_id: stockLocationId,
+  })
+  if (created) count("store2")
+
+  // Products: link the ones that are missing from this store's channel.
+  const { data: products } = await query.graph({
+    entity: "product",
+    fields: [
+      "id",
+      "handle",
+      "sales_channels.id",
+      "variants.id",
+      "variants.sku",
+    ],
+    filters: { handle: [...STORE2_HANDLES] },
+  })
+  const missing = (products as any[]).filter(
+    (p) => !p.sales_channels?.some((c: any) => c?.id === store.sales_channel_id)
+  )
+  if (missing.length) {
+    await linkProductsToSalesChannelWorkflow(container).run({
+      input: { id: store.sales_channel_id, add: missing.map((p) => p.id) },
+    })
+    created_n(count, "store2_product_link", missing.length)
+  }
+
+  // Prices: written once through StoreSetup (it upserts, so a re-run only
+  // updates rows that already exist; count only what is new).
+  const price = new Map(
+    DEMO_PRODUCTS.flatMap((p) => p.variants.map((v) => [v.sku, v.price]))
+  )
+  const rows = (products as any[]).flatMap((p) =>
+    (p.variants ?? []).map((v: any) => ({
+      variant_id: v.id,
+      amount: store2PriceMinor(price.get(v.sku) ?? 0),
+      currency: "eur",
+    }))
+  )
+  if (rows.length) {
+    const r = await setup.setStorePrices(store.id, rows)
+    created_n(count, "store2_price", r.created)
+  }
+
+  const [key] = await apiKeyModule.listApiKeys({
+    id: [store.publishable_key_id],
+  })
+  return {
+    store_id: store.id,
+    sales_channel_id: store.sales_channel_id,
+    publishable_key: key.token,
+    product_handles: (products as any[]).map((p) => p.handle),
+  }
+}
+
+const created_n = (count: (k: string) => number, k: string, n: number) => {
+  for (let i = 0; i < n; i++) count(k)
 }
 
 async function seedTranslations(
@@ -528,10 +655,18 @@ async function seedTranslations(
 export default async function seedDemoScript({ container }: ExecArgs) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
   logger.info("[seed-demo] seeding demo store (TEST CONFIGURATION ONLY)")
-  const result = await seedDemo(container)
+  // The demo script seeds both stores; SEED_SECOND_STORE=0 seeds only one.
+  const result = await seedDemo(container, {
+    secondStore: process.env.SEED_SECOND_STORE !== "0",
+  })
   logger.info(
     `[seed-demo] done: sales_channel=${result.sales_channel_id} regions=${Object.values(result.region_ids).join(",")} created=${JSON.stringify(result.created)}`
   )
   // The publishable key is public by design (sent by every storefront request).
   logger.info(`[seed-demo] publishable_key=${result.publishable_key}`)
+  if (result.store2) {
+    logger.info(
+      `[seed-demo] store2_publishable_key=${result.store2.publishable_key}`
+    )
+  }
 }

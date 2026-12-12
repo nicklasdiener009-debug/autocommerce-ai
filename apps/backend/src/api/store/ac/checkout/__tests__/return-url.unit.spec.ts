@@ -14,20 +14,33 @@ import { closeRateLimitRedis } from "../../../../../lib/rate-limit/redis"
  */
 
 const KEY = "sk_test_unit_start_return"
-const mockEnv = { apiKey: KEY as string | undefined }
+const mockEnv = {
+  apiKey: KEY as string | undefined,
+  returnSecret: undefined as string | undefined,
+}
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
 jest.mock("../../../../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
 }))
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
-  stripeOptionsFromEnv: () => ({ apiKey: mockEnv.apiKey }),
+  stripeOptionsFromEnv: () => ({
+    apiKey: mockEnv.apiKey,
+    returnSecret: mockEnv.returnSecret,
+  }),
   createStripeClient: () => ({
     checkout: { sessions: { retrieve: async () => mockOpenSession() } },
   }),
 }))
 
 const mockFlows = { createSessions: jest.fn() }
+// The price floor (AG-007-20) has its own unit and HTTP specs; here no
+// store floor applies, so the route's other paths are tested alone.
+jest.mock("../../../../../lib/store-pricing/price-floor", () => ({
+  ...jest.requireActual("../../../../../lib/store-pricing/price-floor"),
+  loadPriceFloorInput: jest.fn(async () => ({})),
+  evaluatePriceFloor: jest.fn(() => null),
+}))
 jest.mock("@medusajs/medusa/core-flows", () => ({
   createPaymentCollectionForCartWorkflow: () => ({ run: async () => ({}) }),
   refreshPaymentCollectionForCartWorkflow: () => ({ run: async () => ({}) }),
@@ -126,7 +139,16 @@ function scope(withStores = true) {
           ? { data: [theCart] }
           : cfg.entity === "product_variant"
             ? { data: [variant] }
-            : { data: [] },
+            : cfg.entity === "shipping_option"
+              ? {
+                  data: [
+                    {
+                      id: "so_1",
+                      service_zone: { geo_zones: [{ country_code: "nl" }] },
+                    },
+                  ],
+                }
+              : { data: [] },
     },
     [Modules.LOCKING]: {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
@@ -186,6 +208,7 @@ afterAll(async () => {
 beforeEach(() => {
   log = logger()
   mockEnv.apiKey = KEY
+  mockEnv.returnSecret = undefined
   theCart = cart()
   record = null
   profile = { id: "acstore_1", storefront_url: `${STORE_URL}/` }
@@ -253,6 +276,22 @@ describe("resolveReturnBase", () => {
     expect(line).toContain(CART)
     expect(line).toContain("acstore_1")
     if (url) expect(line).not.toContain(url)
+  })
+
+  it("signs with the dedicated secret when set, not the Stripe key (AG-007-17)", async () => {
+    const secret = "s".repeat(32)
+    mockEnv.returnSecret = secret
+    const out = (await resolveReturnBase(
+      scope(),
+      { id: CART, sales_channel_id: "sc_1" },
+      log
+    )) as any
+    expect(
+      verifyReturnBase(secret, CART, out.return_base, out.return_sig)
+    ).toBe(true)
+    expect(verifyReturnBase(KEY, CART, out.return_base, out.return_sig)).toBe(
+      false
+    )
   })
 
   it("fails without a Stripe key", async () => {

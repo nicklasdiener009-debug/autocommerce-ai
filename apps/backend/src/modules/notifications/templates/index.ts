@@ -1,5 +1,7 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { renderOwnerDigest } from "./owner-digest"
 import { renderFulfilment } from "./fulfilment"
+import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -11,6 +13,8 @@ import { renderFulfilment } from "./fulfilment"
 
 export const ORDER_CONFIRMATION = "order-confirmation"
 export const OPS_PAYMENT_UNRECONCILED = "ops-payment-unreconciled"
+export const OPS_ALERT = "ops-alert"
+export const OWNER_DIGEST = "owner-digest"
 
 export type EmailLocale = "nl-NL" | "de-DE"
 
@@ -32,6 +36,8 @@ export type OrderEmailData = {
   shipping_total: number
   tax_total: number
   total: number
+  /** Signed order-status link (AG-016-05); https only, omitted when none. */
+  status_url?: string
 }
 
 /** Operator alert: identifiers and amount only, no customer data. */
@@ -72,6 +78,7 @@ const COPY: Record<
     tax: string
     total: string
     support: string
+    statusLink: string
   }
 > = {
   "nl-NL": {
@@ -92,6 +99,7 @@ const COPY: Record<
     tax: "Waarvan btw",
     total: "Totaal",
     support: "Vragen?",
+    statusLink: "Bekijk status en verzending van je bestelling",
   },
   "de-DE": {
     subject: (ref) => `Bestätigung deiner Bestellung ${ref}`,
@@ -112,6 +120,7 @@ const COPY: Record<
     tax: "Enthaltene MwSt.",
     total: "Gesamt",
     support: "Fragen?",
+    statusLink: "Status und Versand deiner Bestellung ansehen",
   },
 }
 
@@ -161,6 +170,19 @@ function label(opts: RenderOptions): string {
   return l.length ? l : "TEST"
 }
 
+/** https URL without credentials, or null. */
+function httpsOnly(v: unknown): string | null {
+  if (typeof v !== "string") return null
+  try {
+    const u = new URL(v)
+    return u.protocol === "https:" && !u.username && !u.password
+      ? u.toString()
+      : null
+  } catch {
+    return null
+  }
+}
+
 export function renderOrderConfirmation(
   data: OrderEmailData,
   opts: RenderOptions
@@ -173,6 +195,7 @@ export function renderOrderConfirmation(
     i.variant_title ? `${i.title} (${i.variant_title})` : i.title
 
   const subject = oneLine(`[${env}] ${c.subject(ref)}`)
+  const statusUrl = httpsOnly(data.status_url)
 
   const text = [
     `[${env}] ${c.testNotice}`,
@@ -192,6 +215,7 @@ export function renderOrderConfirmation(
     `${c.shipping}: ${money(data.shipping_total)}`,
     `${c.tax}: ${money(data.tax_total)}`,
     `${c.total}: ${money(data.total)}`,
+    ...(statusUrl ? ["", `${c.statusLink}: ${statusUrl}`] : []),
     "",
     `${c.support} ${opts.supportContact}`,
   ].join("\n")
@@ -213,7 +237,7 @@ export function renderOrderConfirmation(
 <tbody>${rows}</tbody>
 </table>
 <p>${e(c.subtotal)}: ${e(money(data.subtotal))}<br>${e(c.shipping)}: ${e(money(data.shipping_total))}<br>${e(c.tax)}: ${e(money(data.tax_total))}<br><strong>${e(c.total)}: ${e(money(data.total))}</strong></p>
-<p>${e(c.support)} ${e(opts.supportContact)}</p>
+${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.support)} ${e(opts.supportContact)}</p>
 </body></html>`
   return { subject, text, html }
 }
@@ -242,6 +266,31 @@ export function renderOpsUnreconciled(
   }
 }
 
+/** Operator alert (AG-015-21): rule id, severity, counts and opaque ids only. */
+export function renderOpsAlert(
+  data: Record<string, unknown>,
+  opts: RenderOptions
+): Rendered {
+  const env = label(opts)
+  const d = (data.details ?? {}) as Record<string, unknown>
+  const lines = [
+    String(data.summary ?? ""),
+    "",
+    `state: ${String(data.kind ?? "")}`,
+    `rule: ${String(data.rule ?? "")}`,
+    `severity: ${String(data.severity ?? "")}`,
+    ...Object.entries(d).map(([k, v]) => `${k}: ${String(v)}`),
+  ]
+  const text = lines.map(oneLine).join("\n")
+  return {
+    subject: oneLine(
+      `[${env}] ${data.kind === "recovered" ? "Recovered" : "Alert"} ${String(data.severity ?? "")}: ${String(data.rule ?? "")}`
+    ),
+    text,
+    html: `<!doctype html><html><body><pre>${escapeHtml(text)}</pre></body></html>`,
+  }
+}
+
 export function render(
   template: string,
   data: Record<string, unknown>,
@@ -252,9 +301,16 @@ export function render(
       return renderOrderConfirmation(data as unknown as OrderEmailData, opts)
     case OPS_PAYMENT_UNRECONCILED:
       return renderOpsUnreconciled(data as unknown as OpsUnreconciledData, opts)
+    case OPS_ALERT:
+      return renderOpsAlert(data, opts)
+    case OWNER_DIGEST:
+      return renderOwnerDigest(data as any, opts)
     default: {
       const f = renderFulfilment(template, data, opts)
       if (f) return f
+      if ((CUSTOMER_TEMPLATES as readonly string[]).includes(template)) {
+        return renderCustomerEmail(template, data as any, opts)
+      }
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "ac-mail:unknown_template"

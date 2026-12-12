@@ -5,6 +5,7 @@ import { isStorefrontUrl } from "../../../../modules/store-launch/rules"
 import type StoreLaunchModuleService from "../../../../modules/store-launch/service"
 import {
   normalizeReturnBase,
+  returnSigningKeys,
   signReturnBase,
   type ReturnBaseData,
 } from "../../../../modules/stripe-checkout/return-url"
@@ -58,12 +59,12 @@ export async function resolveReturnBase(
     )
     throw new StoreReturnUrlError()
   }
-  const { apiKey } = stripeOptionsFromEnv()
-  if (!apiKey) {
+  const { sign } = returnSigningKeys(stripeOptionsFromEnv())
+  if (!sign) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
       "Stripe Checkout is not configured"
     )
   }
-  return signReturnBase(apiKey, cart.id, base)
+  return signReturnBase(sign, cart.id, base)
 }

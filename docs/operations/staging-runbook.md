@@ -38,6 +38,16 @@ Nothing here is assumed. "Owner" means the owner must create, provide or confirm
 
 Recommendation (a): nothing listens on a public interface, nothing new to sign up for, no domain. Caddy publishes `127.0.0.1:8000` (shop), `127.0.0.1:9000` (Store API + Medusa admin at `/app`, which still needs a Medusa login) and `127.0.0.1:8025` (mail catcher) on the VM's loopback only. The owner's browser uses `http://localhost:8000`, the same origins as local development, so CORS and Stripe return URLs need no change. Webhooks: the `stripe-cli` service runs `stripe listen` and posts signed events to `backend:9000/hooks/payment/stripe-checkout_stripe-checkout` on the internal network; the backend still verifies every signature. Moving to (c) later replaces `Caddyfile.staging` and the `ports:` lines, nothing else.
 
+Caddy response headers (AG-015-28, `Caddyfile.staging`; validated with `scripts/ops/caddy_validate.sh` and a curl check against stub upstreams):
+
+| Listener | Cache-Control | Security headers |
+|---|---|---|
+| `:8000` storefront | `/_next/static/*` `public, max-age=31536000, immutable` (hashed files); `/demo/*` one day; anything else keeps Next's value, else `no-cache` | Caddy adds `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP `same-origin-allow-popups`; Next owns the CSP (`frame-ancestors 'none'`, `form-action` incl. `checkout.stripe.com` for Stripe test Checkout) and `X-Frame-Options`, so Caddy sends no second CSP |
+| `:9000` API + admin | `no-store` (replaces upstream value) | `frame-ancestors 'self'` (no `script-src`: the admin SPA needs inline scripts); Medusa's `X-Frame-Options: SAMEORIGIN` |
+| `:8025` mail UI | `no-store` | `X-Frame-Options: DENY`, `frame-ancestors 'none'` |
+
+All listeners compress with zstd and gzip. HSTS is defined as the unused snippet `(hsts)` and is **not active**: browsers ignore it on plain HTTP and the tunnel is plain HTTP. A public TLS mode (owner decision P3-02/P3-03) must add `import hsts` to its sites, and should then consider a stricter nonce-based CSP in Next (not done: needs storefront work).
+
 Outbound traffic (security review S3-09, **accepted for staging**): backend, worker, Caddy and the Stripe forwarder join the `egress` network, whose outbound internet is not filtered. Today nothing fetches a user-supplied URL (catalogue import stores image URLs and never downloads them), so there is no SSRF sink. Any future server-side fetch (image download, supplier feed URL) needs, before it ships, an egress allow-list (forward proxy) and a block on the OCI metadata address `169.254.169.254`. Postgres, Redis, storefront and Mailpit have no internet at all.
 
 ## 3. VM preparation (owner + Claude via Remote Control)
@@ -73,7 +83,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 ### 4.2 Environment files (names only; templates in [`docs/operations/staging/`](staging/))
 | File | Consumer | Variables |
 |---|---|---|
-| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL` (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
+| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL`, `ORDER_LINK_SECRET` (>= 32 chars; signs the order-status link in mails) (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
 | `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1` |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
@@ -235,6 +245,9 @@ General journeys: [troubleshooting.md](troubleshooting.md).
 | Disk full | `df -h`, `docker system df` | prune old image tags (section 7); logs rotate at 5 x 10 MB per container |
 | VM gone or stopped by Oracle | OCI console | section 10, "Lost VM" |
 
+### Revoking an order-status link (AG-015-44)
+A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for one order: it is not stored. To invalidate a leaked link, rotate `ORDER_LINK_SECRET`; that kills every outstanding link (customers then use display id + e-mail). The link is not kept in the saved notification row after sending.
+
 ## 12. Oracle Ampere run C (A4, closes R-014)
 Only after the CEO confirms owner approval and access. Run through Remote Control on the owner's Mac (`ssh deploy@<vm-ip> ...`), record each result and time in [arm-compatibility.md](arm-compatibility.md) as run C:
 1. Host facts: `uname -m`, `lscpu | grep -E 'Model name|^CPU\(s\)'`, `getconf PAGESIZE`, `free -h`, `df -h /`, `docker version`, `docker compose version`, `cat /etc/os-release`.
@@ -264,7 +277,7 @@ Cloud session, x86_64, Docker 29.9.3, Compose 5.7.1, images built from main at 1
 | Users | backend, worker, storefront uid 1000; caddy, mailpit uid 65534; redis-server as `redis` |
 | Crash recovery | `kill -9` of the backend process: restarted (`RestartCount` 1), `healthy`, `/health` OK |
 | Stripe forwarder guard | `sk_live_...` refused, exit 1; `sk_test_...` passes the guard (then fails on the blocked network, expected) |
-| Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB |
+| Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB; Caddy request log in tmpfs `/var/log/caddy` (14 days, see data-retention.md) |
 | Backup / restore drill (local restic repo) | backup + `restic check` "no errors" (6 s); drill restored `products=8 orders=0`, matching live (7 s) |
 | Idle memory | backend 218 MiB, worker 188 MiB, storefront 67 MiB, postgres 81 MiB, caddy 11 MiB, mailpit 8 MiB, redis 5 MiB |
 Security-review fixes, re-run 2026-11-27 09:20-09:26 UTC with the backend image from main at cc8ec51 (includes guest order emails), local restic repo:
@@ -289,3 +302,7 @@ Not run here: Stripe TEST checkout and webhook delivery (blocked network; covere
 - 2026-11-27 PROMPT-003 AG-003-01: backups switched from R2 to Backblaze B2 (P3-04): S3 endpoint, key scopes, Object Lock 30 days governance, lifecycle rule.
 - 2026-11-27 PROMPT-003 AG-003-01: run C step 6a (X-Forwarded-For check) added.
 - 2026-11-27 PROMPT-003 AG-003-01: security review fixes. S3-01: backup fails loudly, dump size and table checks, OnFailure marker, drill assertions. S3-02: no delete on the VM, bucket lock, owner-run prune. S3-04: worker on the mail network. S3-08: admin invite instead of a password argument. S3-09: unfiltered egress accepted for staging.
+
+## Go-live preflight (AG-015-22)
+
+Before the first real start, run `python3 -I scripts/ops/preflight.py <env-file>`. It checks every secret and switch the backend needs (missing or weak secrets under 32 characters, live Stripe keys, CORS and URL schemes, job switches), lists which scheduled jobs would run, and never prints a value. Exit 1 means at least one BLOCK. A live Stripe key stays a BLOCK unless the owner approved it and `--owner-approved-live` is passed. Keep its `SPECS` table in step with the backend (a unit test fails when main reads an unlisted variable).

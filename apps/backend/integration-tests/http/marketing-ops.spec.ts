@@ -36,6 +36,7 @@ import {
 
 const subjectKey = (store: string, address: string) =>
   hmacKey(store, address, consentHashKey()!)
+import { setBootMailIsLiveForTest } from "../../src/lib/marketing-ops/mail-boot"
 import { MARKETING_OPS_MODULE } from "../../src/modules/marketing-ops"
 import marketingOpsSync from "../../src/jobs/marketing-ops-sync"
 import {
@@ -906,6 +907,55 @@ medusaIntegrationTestRunner({
     })
 
     describe("consent and e-mail", () => {
+      it("AG-013-20: with the live-send switch on, signup and confirm rows are real (simulated=false); off, simulated", async () => {
+        const rowsOf = (key: string) =>
+          container
+            .resolve<any>(MARKETING_OPS_MODULE)
+            .consentStatuses(A, [key], "marketing_email", false)
+        try {
+          // Boot snapshot says live: the boot-time provider stays noop, so nothing leaves the process.
+          setBootMailIsLiveForTest(true)
+          const live = await post("/consent/signups", {
+            address: "live-consent@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          })
+          expect(live.status).toBe(201)
+          expect(live.data.simulated).toBe(false)
+          const token = outbox.sent.find(
+            (m) =>
+              m.subject_key === live.data.subject_key &&
+              m.template === "double_opt_in"
+          )?.confirmation_token
+          const ok1 = await confirmLink(live.data.subject_key, token)
+          expect(ok1.data).toMatchObject({ status: "confirmed" })
+          // A real (non-simulated) confirmed row is visible to live reads.
+          expect(
+            (await rowsOf(live.data.subject_key)).get(live.data.subject_key)
+          ).toBe("confirmed")
+          // Switch off: rows are simulated and invisible to live reads.
+          setBootMailIsLiveForTest(false)
+          const sim = await post("/consent/signups", {
+            address: "sim-consent@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          })
+          expect(sim.data.simulated).toBe(true)
+          const token2 = outbox.sent.find(
+            (m) =>
+              m.subject_key === sim.data.subject_key &&
+              m.template === "double_opt_in"
+          )?.confirmation_token
+          expect(
+            (await confirmLink(sim.data.subject_key, token2)).data
+          ).toMatchObject({ status: "confirmed" })
+          expect(
+            (await rowsOf(sim.data.subject_key)).has(sim.data.subject_key)
+          ).toBe(false)
+        } finally {
+          setBootMailIsLiveForTest(false)
+        }
+      })
       it("double opt-in, suppression and unsubscribe are checked before a mock send", async () => {
         const order = await post("/consent/signups", {
           address: "buyer@example.test",
@@ -1691,6 +1741,84 @@ medusaIntegrationTestRunner({
           approval_id,
         })
         expect(budget.status).toBe(403)
+      })
+    })
+    describe("governance pauses with the real governance module (AG-015-09)", () => {
+      const actor = () => ({ type: "admin", id: adminId })
+
+      it("an advertising pause denies activation and nothing reaches the channel; lifted, the request goes on to approval", async () => {
+        const { campaign } = await scheduled("google_ads", A, 1000, 5)
+        container.register(GOVERNANCE_PORT_KEY, asValue(realGovernance))
+        await realGovernance.setPause(
+          { scope: "advertising", reason: "incident" },
+          actor()
+        )
+        try {
+          const r = await post(`/campaigns/${campaign.id}/activate`)
+          expect(r.status).toBe(403)
+          expect(r.data).toMatchObject({
+            code: "governance_denied",
+            reasons: ["paused"],
+            campaign: { status: "scheduled" },
+          })
+          expect(adapters.mock_google_ads.providerCampaignCount).toBe(0)
+          // A pause for another store does not stop this one.
+          await realGovernance.liftPause(
+            { scope: "advertising", reason: "resolved" },
+            actor()
+          )
+          await realGovernance.setPause(
+            { scope: "store", target: B, reason: "incident" },
+            actor()
+          )
+          const next = await post(`/campaigns/${campaign.id}/activate`)
+          expect(next.status).toBe(403)
+          expect(next.data.code).toBe("approval_required")
+          expect(adapters.mock_google_ads.providerCampaignCount).toBe(0)
+        } finally {
+          await realGovernance.liftPause(
+            { scope: "store", target: B, reason: "cleanup" },
+            actor()
+          )
+        }
+      })
+
+      it("a customer_messages pause refuses the double opt-in signup before anything is written or mailed", async () => {
+        container.register(GOVERNANCE_PORT_KEY, asValue(realGovernance))
+        const signup = () =>
+          post("/consent/signups", {
+            address: "paused@example.test",
+            source: "signup_form",
+            evidence_ref: "form_v1",
+          })
+        await realGovernance.setPause(
+          { scope: "customer_messages", reason: "incident" },
+          actor()
+        )
+        try {
+          const r = await signup()
+          expect([r.status, r.data.code]).toEqual([409, "paused"])
+          expect(outbox.sent).toHaveLength(0)
+          // Other domains' pauses do not stop it.
+          await realGovernance.liftPause(
+            { scope: "customer_messages", reason: "resolved" },
+            actor()
+          )
+          await realGovernance.setPause(
+            { scope: "advertising", reason: "incident" },
+            actor()
+          )
+          const ok = await signup()
+          expect(ok.status).toBe(201)
+          expect(ok.data.status).toBe("pending")
+          expect(outbox.sent).toHaveLength(1)
+          expect(outbox.sent[0]).toMatchObject({ template: "double_opt_in" })
+        } finally {
+          await realGovernance.liftPause(
+            { scope: "advertising", reason: "cleanup" },
+            actor()
+          )
+        }
       })
     })
     describe("attribution, recommendations, experiments", () => {

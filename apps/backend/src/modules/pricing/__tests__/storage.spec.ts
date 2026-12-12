@@ -1,6 +1,8 @@
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { Migration20261211182726 } from "../migrations/Migration20261211182726"
 import { Migration20261211225710 } from "../migrations/Migration20261211225710"
+import { Migration20261212140000 } from "../migrations/Migration20261212140000"
+import PricingAlertAck from "../models/alert-ack"
 import CompetitorObservation from "../models/competitor-observation"
 import PricingCostProfile from "../models/cost-profile"
 import PriceExperiment from "../models/price-experiment"
@@ -48,6 +50,7 @@ moduleIntegrationTestRunner<PricingModuleService>({
     PriceProposal,
     PriceHistory,
     PricingAlert,
+    PricingAlertAck,
     CompetitorObservation,
     PriceExperiment,
     PricingCostProfile,
@@ -59,7 +62,11 @@ moduleIntegrationTestRunner<PricingModuleService>({
     beforeEach(async () => {
       // The runner creates the tables from the models; the raw SQL parts of
       // the migration (chain index, insert-only triggers) are applied here.
-      for (const M of [Migration20261211182726, Migration20261211225710]) {
+      for (const M of [
+        Migration20261211182726,
+        Migration20261211225710,
+        Migration20261212140000,
+      ]) {
         const m = new M({} as never, {} as never)
         await m.up()
         for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
@@ -363,6 +370,44 @@ moduleIntegrationTestRunner<PricingModuleService>({
           )
         ).toBe(2)
         expect(await service.listAlerts({ store_id: "acstore_b" })).toEqual([])
+      })
+
+      it("acknowledge: one append-only record per alert, idempotent, store scoped", async () => {
+        const { alert } = await raise()
+        const first = await service.acknowledgeAlert(
+          "acstore_a",
+          alert.id,
+          "user_1"
+        )
+        expect(first.created).toBe(true)
+        const second = await service.acknowledgeAlert(
+          "acstore_a",
+          alert.id,
+          "user_2"
+        )
+        expect(second).toMatchObject({
+          created: false,
+          ack: { id: first.ack.id, acknowledged_by: "user_1" },
+        })
+        const [listed] = await service.listAlerts({ store_id: "acstore_a" })
+        expect(listed).toMatchObject({
+          id: alert.id,
+          acknowledged_by: "user_1",
+        })
+        expect(
+          await failure(service.acknowledgeAlert("acstore_b", alert.id, "u"))
+        ).toMatchObject({ status: 404 })
+        expect(
+          await failure(service.acknowledgeAlert("acstore_a", "nope", "u"))
+        ).toMatchObject({ status: 404 })
+        await expect(
+          sql(`update "pricing_alert_ack" set "acknowledged_by" = 'x'`)
+        ).rejects.toThrow(/pricing_insert_only/)
+        await expect(sql(`delete from "pricing_alert_ack"`)).rejects.toThrow(
+          /pricing_insert_only/
+        )
+        // The alert itself is untouched and still resolves as before.
+        expect(listed.status).toBe("open")
       })
 
       it("snapshots: the newest non-rejected proposal per price key", async () => {
