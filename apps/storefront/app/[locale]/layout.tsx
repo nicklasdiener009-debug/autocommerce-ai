@@ -10,6 +10,7 @@ import {
 } from "@/components/Shell"
 import { isLocale, localeTag, locales } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
+import { publicRobots } from "@/lib/seo"
 import "../globals.css"
 
 export function generateStaticParams() {
@@ -28,7 +29,7 @@ export async function generateMetadata({
       template: `%s · ${dict.meta.siteName}`,
     },
     description: dict.meta.homeDescription,
-    robots: { index: false, follow: false },
+    robots: publicRobots(),
   }
 }
 
