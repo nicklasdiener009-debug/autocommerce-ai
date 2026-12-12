@@ -112,10 +112,12 @@ dc run --rm backend npx --no-install medusa db:migrate >"$SMOKE_DIR/migrate.log"
 dc run --rm backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed1.log" 2>&1 || die "seed run 1 failed"
 PK=$(grep -o 'pk_[A-Za-z0-9]*' "$SMOKE_DIR/seed1.log" | head -1)
 [ -n "$PK" ] || die "seed printed no publishable key"
-ok "seed run 1 created the demo store (publishable key found)"
+PK2=$(sed -n 's/.*store2_publishable_key=\(pk_[A-Za-z0-9]*\).*/\1/p' "$SMOKE_DIR/seed1.log" | head -1)
+[ -n "$PK2" ] && [ "$PK2" != "$PK" ] || die "seed printed no distinct publishable key for the second store"
+ok "seed run 1 created two demo stores (two distinct publishable keys)"
 dc run --rm backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed2.log" 2>&1 || die "seed run 2 failed"
-grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q 'created={}' "$SMOKE_DIR/seed2.log" \
-  && ok "seed run 2 idempotent (created={}, same key)" || bad "seed run 2 not idempotent"
+grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q "$PK2" "$SMOKE_DIR/seed2.log" && grep -q 'created={}' "$SMOKE_DIR/seed2.log" \
+  && ok "seed run 2 idempotent (created={}, same two keys)" || bad "seed run 2 not idempotent"
 
 step "4. Storefront image (Next.js inlines the key at build time)"
 sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK/" "$SMOKE_DIR/storefront.env"
@@ -135,12 +137,35 @@ UNHEALTHY=$(dc --profile mail ps --format '{{.Service}}={{.Health}}' | grep -v '
 
 step "6. Checks through Caddy (loopback ports)"
 [ "$(curl -s --max-time 20 http://127.0.0.1:9000/health)" = "OK" ] && ok "backend /health = OK" || bad "backend /health"
-# There is no /ready route in the backend (liveness only). Readiness is proven
-# by authenticated Store API reads, which need Postgres and Redis.
+# /ready (AG-015-10/-21) checks Postgres, Redis and the event queue: 200 and
+# every check "ok" (or "skipped"); the response carries an x-request-id.
+READY=$(curl -s -D "$SMOKE_DIR/ready.headers" --max-time 20 http://127.0.0.1:9000/ready || true)
+[ "$(head -1 "$SMOKE_DIR/ready.headers" | tr -d '\r' | awk '{print $2}')" = 200 ] \
+  && ! echo "$READY" | grep -q '"fail"' && echo "$READY" | grep -q '"ready":true' && echo "$READY" | grep -q '"postgres":"ok"' \
+  && ok "backend GET /ready = 200, postgres ok" || bad "backend GET /ready ($READY)"
+grep -qi '^x-request-id: ' "$SMOKE_DIR/ready.headers" && ok "/ready response has x-request-id" || bad "/ready x-request-id header"
 REG=$(curl -s --max-time 20 -H "x-publishable-api-key: $PK" http://127.0.0.1:9000/store/regions)
 echo "$REG" | grep -q Nederland && echo "$REG" | grep -q Deutschland && ok "Store API: regions Nederland + Deutschland (DB read)" || bad "Store API regions"
 curl -s --max-time 20 -H "x-publishable-api-key: $PK" "http://127.0.0.1:9000/store/products?limit=1" | grep -q '"products":\[{' \
   && ok "Store API: products published" || bad "Store API products"
+# Two stores: each key sees its own channel's products and its own prices.
+# Region NL id comes from the first store's regions (shared by both stores).
+NLID=$(echo "$REG" | python3 -c 'import json,sys
+print(next((r["id"] for r in json.load(sys.stdin).get("regions", []) if r.get("name") == "Nederland"), ""))')
+[ -n "$NLID" ] || bad "Nederland region id not found"
+store_products() { # key -> "handle:amount" lines (Store API, NL region, calculated price)
+  curl -s --max-time 30 -H "x-publishable-api-key: $1" \
+    "http://127.0.0.1:9000/store/products?limit=50&region_id=$NLID&country_code=nl&fields=handle,*variants.calculated_price" \
+  | python3 -c 'import json,sys
+for p in json.load(sys.stdin).get("products", []):
+    print(p["handle"] + ":" + str(p["variants"][0]["calculated_price"]["calculated_amount"]))'
+}
+P1=$(store_products "$PK"); P2=$(store_products "$PK2")
+[ "$(echo "$P1" | grep -c .)" -ge 7 ] && ok "store 1 key: $(echo "$P1" | grep -c .) products" || bad "store 1 products ($P1)"
+[ "$(echo "$P2" | grep -c .)" = 5 ] && ! echo "$P2" | grep -qE 'demo-(cap|socks):' \
+  && ok "store 2 key: its own 5 products (no cap, no socks)" || bad "store 2 products ($P2)"
+[ "$(echo "$P1" | grep '^demo-mug:' | cut -d: -f2)" = 12.95 ] && [ "$(echo "$P2" | grep '^demo-mug:' | cut -d: -f2)" = 14.25 ] \
+  && ok "store prices differ per store (demo-mug 12.95 vs 14.25)" || bad "store prices (mug: '$(echo "$P1" | grep '^demo-mug:')' vs '$(echo "$P2" | grep '^demo-mug:')')"
 [ "$(code http://127.0.0.1:9000/app)" = 200 ] && ok "admin /app 200" || bad "admin /app"
 [ "$(code http://127.0.0.1:8000/nl)" = 200 ] && ok "storefront /nl 200" || bad "storefront /nl"
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
