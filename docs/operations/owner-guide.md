@@ -61,6 +61,6 @@ Profit lines say what they leave out. A figure with something left out is capped
 ## What it will not do
 - It will not spend above a budget limit, and an overrun opens an exception.
 - It will not use a live Stripe key (D-020) or send support replies on its own; support auto-handling is not ready (blind set 10 found a safety miss; see the activation checklist step 7).
-- It will not apply promotions below the store price (D-043 as named in the lead brief; not on main yet).
+- It will not apply promotions below the store price (D-043, recorded in the decisions register; the code is not on main yet).
 - It will not message customers for marketing without proven consent.
 - It will not change anything you did not approve at the level you set.
