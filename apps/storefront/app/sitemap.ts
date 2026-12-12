@@ -5,6 +5,9 @@ import { BackendUnavailableError } from "@/lib/medusa/client"
 import { sitemapFor } from "@/lib/seo"
 import { listProducts } from "@/lib/store"
 
+// Runtime env (store hosts, indexing switch) applies per request, not at build (IR-W2-52).
+export const dynamic = "force-dynamic"
+
 // Only displayable (published, priced) products are listed. A backend outage
 // yields the locale homepages only, never an error page for crawlers.
 
