@@ -21,6 +21,15 @@ import {
   syncShipmentsFromSupplier,
 } from "../flows"
 import { ORDER_FACTS_KEY, ROUTING_OFFERS_KEY } from "../sources"
+import { assertSupplierSubmissionAllowed } from "../../post-purchase/flows"
+
+// The cancelled-order / pending-refund gate (AG-009-03) has its own specs; here
+// only the wiring into submit is checked.
+jest.mock("../../post-purchase/flows", () => ({
+  assertSupplierSubmissionAllowed: jest.fn(async () => undefined),
+}))
+const gate = assertSupplierSubmissionAllowed as jest.Mock
+beforeEach(() => gate.mockReset().mockResolvedValue(undefined))
 
 /**
  * Unit tests of the supplier order flows with a fake module service, fake
@@ -515,6 +524,38 @@ describe("submit", () => {
     })
     for (const t of [unpaid, none, mismatch])
       expect(t.service.claimSubmission).not.toHaveBeenCalled()
+  })
+
+  it("the supplier gate blocks the submission before claiming or asking governance", async () => {
+    const t = setup()
+    const blocked = Object.assign(new Error("blocked"), {
+      code: "supplier_submission_blocked",
+      status: 409,
+    })
+    gate.mockRejectedValueOnce(blocked)
+    expect(await failure(submit(t.container))).toBe(blocked)
+    expect(gate).toHaveBeenCalledWith(t.container, {
+      order_id: "order_1",
+      store_id: STORE,
+    })
+    expect(t.service.claimSubmission).not.toHaveBeenCalled()
+    expect(t.governance.authorize).not.toHaveBeenCalled()
+  })
+
+  it("a block that appears after governance allowed stops the send: governance hears failed, nothing is marked sent or sent", async () => {
+    const t = setup()
+    const blocked = Object.assign(new Error("blocked"), {
+      code: "supplier_submission_blocked",
+      status: 409,
+    })
+    gate.mockResolvedValueOnce(undefined).mockRejectedValueOnce(blocked)
+    expect(await failure(submit(t.container))).toBe(blocked)
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(t.governance.authorize).toHaveBeenCalledTimes(1)
+    expect(t.service.markSent).not.toHaveBeenCalled()
+    expect(t.governance.confirm).toHaveBeenCalledWith(expect.anything(), {
+      status: "failed",
+    })
   })
 
   it("a refused claim settles its events and rethrows", async () => {

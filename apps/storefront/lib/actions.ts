@@ -26,6 +26,7 @@ import {
   orderCookieOptions,
 } from "./cookies"
 import { BackendUnavailableError } from "./medusa/client"
+import { confirmNewsletter, readConfirmParams } from "./newsletter-confirm"
 import { shownCents } from "./money"
 import {
   addLineItem,
@@ -244,4 +245,22 @@ export async function startCheckoutAction(
     throw error
   }
   redirect(checkoutUrl)
+}
+
+/**
+ * Newsletter double opt-in: the person presses the button on the confirm page
+ * (a mail scanner opening the link must not confirm). The result goes back in
+ * the URL as a state only; the token is not carried along.
+ */
+export async function confirmNewsletterAction(
+  formData: FormData
+): Promise<void> {
+  const locale = readLocale(formData)
+  const params = readConfirmParams({
+    store: formData.get("store")?.toString(),
+    subject: formData.get("subject")?.toString(),
+    token: formData.get("token")?.toString(),
+  })
+  const state = params ? await confirmNewsletter(params) : "invalid"
+  redirect(`/${locale}/newsletter/confirm?state=${state}`)
 }

@@ -268,6 +268,7 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
             reason: "payment_not_captured",
             next_attempt_at: null,
             count: true,
+            status: "received",
           },
         })
         expect(r).toMatchObject({
@@ -276,6 +277,53 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
           last_reason: "payment_not_captured",
           next_attempt_at: null,
         })
+      })
+
+      it("drops a worker's wait when an admin moved the order meanwhile", async () => {
+        await ensure("order_l2")
+        await service.acquire({
+          order_id: "order_l2",
+          owner: "w",
+          lease_ms: 60_000,
+        })
+        // An admin transition needs no lease.
+        await service.transition({
+          order_id: "order_l2",
+          expected_from: "received",
+          path: ["cancellation_requested"],
+          actor: admin,
+          reason_code: "admin_cancel",
+        })
+        const before = await service.get("order_l2", "sc_a")
+        const r = await service.release({
+          order_id: "order_l2",
+          owner: "w",
+          wait: {
+            reason: "payment_not_captured",
+            next_attempt_at: new Date(Date.now() + 3_600_000),
+            count: true,
+            status: "received",
+          },
+        })
+        expect(r).toMatchObject({
+          status: "cancellation_requested",
+          lease_owner: null,
+          attempts: before!.attempts,
+          last_reason: before!.last_reason,
+          next_attempt_at: before!.next_attempt_at,
+        })
+        await expect(
+          service.release({
+            order_id: "order_l2",
+            owner: "w",
+            wait: {
+              reason: "x",
+              next_attempt_at: null,
+              count: false,
+              status: "bogus" as never,
+            },
+          })
+        ).rejects.toMatchObject({ code: "invalid_request" })
       })
 
       it("checks the frozen table, the expected status, the lease and admin-only steps", async () => {
@@ -301,6 +349,14 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
           "invalid_request"
         )
         expect((await failure(t({ store_id: "sc_b" }))).code).toBe("not_found")
+        // An invalid later step of a path writes nothing at all.
+        expect(
+          (await failure(t({ path: ["payment_pending", "routed"] }))).code
+        ).toBe("invalid_transition")
+        expect(
+          (await service.history("order_t1", "sc_a")).transitions
+        ).toHaveLength(1)
+        expect((await service.get("order_t1", "sc_a")).status).toBe("received")
         const row = await t({
           path: ["payment_pending", "payment_verified", "eligibility_pending"],
           evidence_ref: "pay_1",
@@ -420,6 +476,12 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
         await expect(
           sql(`delete from order_ops_transition where order_id = 'order_t3'`)
         ).rejects.toThrow(/append_only/)
+        await expect(sql(`truncate order_ops_transition`)).rejects.toThrow(
+          /append_only: TRUNCATE is not allowed/
+        )
+        expect(
+          (await service.history("order_t3", "sc_a")).transitions
+        ).toHaveLength(1)
       })
 
       it("lists due orders (sweepable, due, lease free) and finds orders without a row", async () => {

@@ -15,7 +15,8 @@ const RESUMABLE = new Set(["blocked_by_policy", "manual_intervention"])
 /**
  * POST /admin/ac/order-ops/:order_id/resume {store_id} — an admin returns a
  * blocked_by_policy or manual_intervention order to the state recorded
- * when it stopped (contract 4.1), then the orchestration continues. The
+ * when it stopped (contract 4.1; that transition is recorded as the admin),
+ * then the orchestration continues as the system actor. The
  * cause (a blocked supplier order, a missing offer) must be fixed first,
  * or the order stops again. 409 `invalid_state` otherwise.
  */
@@ -45,7 +46,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       actor,
       reason_code: "resumed_by_admin",
     })
-    const r = await advanceOrder(deps, { order_id, actor })
+    const r = await advanceOrder(deps, { order_id })
     res.json({
       order_ops: await deps.store.get(order_id, body.store_id),
       reason: r.reason,

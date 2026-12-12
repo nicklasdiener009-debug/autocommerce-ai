@@ -54,18 +54,48 @@ const BASE = "/admin/ac/post-purchase"
 const STORE_A = "sc_pp_store_a"
 const STORE_B = "sc_pp_store_b"
 
+type FakeApproval = {
+  actor_id: string
+  decided_by: string | null
+  decision: string
+}
+
 class FakeGovernance implements GovernancePort {
   decision: "allow" | "deny" | "require_approval" = "allow"
   calls: AuthorizeRequest[] = []
   confirms: { key: string; status: string; amount_minor?: number }[] = []
+  /** As the real module: an allow is stored per key and replayed on a repeat. */
+  allows = new Set<string>()
+  /** Read by the four-eyes check (SEC-0915-58), as the module's getApproval. */
+  approvals = new Map<string, FakeApproval>([
+    [
+      "apr_fake_1",
+      {
+        actor_id: "user_other",
+        decided_by: "user_approver",
+        decision: "approved",
+      },
+    ],
+  ])
+  /** Runs inside authorize, e.g. to decide an approval concurrently. */
+  onAuthorize: ((req: AuthorizeRequest) => void) | null = null
+  async getApproval(id: string) {
+    const a = this.approvals.get(id)
+    if (!a) throw new Error("approval_not_found")
+    return a
+  }
   async authorize(req: AuthorizeRequest): Promise<Authorization> {
     this.calls.push(req)
-    if (this.decision === "allow")
+    this.onAuthorize?.(req)
+    if (this.decision === "allow" || this.allows.has(req.idempotency_key)) {
+      this.allows.add(req.idempotency_key)
       return {
         decision: "allow",
         policy_version: "fake-v1",
         reservation_id: "res_1",
+        ...(req.approval_id ? { approval_id: req.approval_id } : {}),
       }
+    }
     if (this.decision === "deny")
       return {
         decision: "deny",
@@ -120,6 +150,7 @@ medusaIntegrationTestRunner({
     let admin: { headers: Record<string, string> }
     let ghost: { headers: Record<string, string> }
     let apiKey: { headers: Record<string, string> }
+    let adminId = ""
     const ok = { validateStatus: () => true }
     let governance = new FakeGovernance()
     let exceptions = new RecordingExceptionPort()
@@ -193,6 +224,7 @@ medusaIntegrationTestRunner({
         },
       })
       admin = bearer(u.id)
+      adminId = u.id
       ghost = bearer("user_deleted")
       const k = await container.resolve(Modules.API_KEY).createApiKeys({
         title: "post-purchase test key",
@@ -447,7 +479,7 @@ medusaIntegrationTestRunner({
           amount_minor: 1_250,
           currency: "eur",
           resource: { type: "refund_request", id },
-          idempotency_key: `refund:${id}:attempt:1`,
+          idempotency_key: `refund:${id}:attempt:1:g1`,
           params: {
             refund_request_id: id,
             order_id,
@@ -462,7 +494,7 @@ medusaIntegrationTestRunner({
         ).toBeLessThan(60_000)
         expect(governance.confirms).toEqual([
           {
-            key: `refund:${id}:attempt:1`,
+            key: `refund:${id}:attempt:1:g1`,
             status: "succeeded",
             amount_minor: 1_250,
           },
@@ -490,8 +522,8 @@ medusaIntegrationTestRunner({
           kind: "customer_refund_ref",
           amount_minor: -1_250,
           refund_request_id: id,
-          // Stripe TEST is labelled simulated, never read as real money.
-          source: "simulation",
+          // Stripe TEST money carries the stripe_test ledger source (contract 13).
+          source: "stripe_test",
           source_ref: expect.stringMatching(/^stripe_test:re_/),
           status: "confirmed",
         })
@@ -630,7 +662,7 @@ medusaIntegrationTestRunner({
         ])
         expect(governance.confirms).toEqual([
           {
-            key: `refund:${id}:attempt:1`,
+            key: `refund:${id}:attempt:1:g1`,
             status: "succeeded",
             amount_minor: 700,
           },
@@ -674,7 +706,7 @@ medusaIntegrationTestRunner({
         })
         expect(rec.data.refund.governance_confirmed_at).not.toBeNull()
         expect(governance.confirms).toEqual([
-          { key: `refund:${id}:attempt:1`, status: "failed" },
+          { key: `refund:${id}:attempt:1:g1`, status: "failed" },
         ])
         // A denied retry leaves the request failed, not stuck in approved.
         governance.decision = "deny"
@@ -704,10 +736,11 @@ medusaIntegrationTestRunner({
           `ac-refund:${id}:a1`,
           `ac-refund:${id}:a2`,
         ])
+        // SEC-0915-57: every authorize call has its own key.
         expect(governance.calls.map((c) => c.idempotency_key)).toEqual([
-          `refund:${id}:attempt:1`,
-          `refund:${id}:attempt:2`,
-          `refund:${id}:attempt:2`,
+          `refund:${id}:attempt:1:g1`,
+          `refund:${id}:attempt:2:g2`,
+          `refund:${id}:attempt:2:g3`,
         ])
         expect(
           (await post(`/refunds/${id}/retry`, { store_id: STORE_A })).data.code
@@ -796,20 +829,334 @@ medusaIntegrationTestRunner({
           .refund.id
         executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
         await post(`/refunds/${a}/execute`, { store_id: STORE_A })
-        // The failed refund freed its share; another request takes most of it.
+        // SEC-0915-56: the failed refund still holds its 3_000 of 5_000.
         expect(
-          (await post("/refunds", refundBody(order_id, 2_500))).status
-        ).toBe(201)
+          (await post("/refunds", refundBody(order_id, 2_500))).data.code
+        ).toBe("refund_exceeds_captured")
+        const b = await post("/refunds", refundBody(order_id, 2_000))
+        expect(b.status).toBe(201)
+        // 0.01 refunded at the provider meanwhile: the retry no longer fits.
+        const facts = container.resolve(ORDER_PAYMENT_FACTS_KEY) as {
+          read: (id: string) => Promise<any>
+        }
+        container.register(
+          ORDER_PAYMENT_FACTS_KEY,
+          asValue({
+            read: async (id: string) => {
+              const f = await facts.read(id)
+              return {
+                ...f,
+                payments: f.payments.map((p: any) => ({
+                  ...p,
+                  provider_refunded_minor: p.provider_refunded_minor + 1,
+                })),
+              }
+            },
+          })
+        )
         const retry = await post(`/refunds/${a}/retry`, { store_id: STORE_A })
         expect(retry.data).toMatchObject({
           code: "refund_exceeds_captured",
-          capacity_minor: 2_500,
+          capacity_minor: 2_999,
         })
         expect(governance.confirms).toEqual([
-          { key: `refund:${a}:attempt:1`, status: "failed" },
-          { key: `refund:${a}:attempt:2`, status: "failed" },
+          { key: `refund:${a}:attempt:1:g1`, status: "failed" },
+          { key: `refund:${a}:attempt:2:g2`, status: "failed" },
         ])
         expect(executor.creates).toHaveLength(1)
+        // SEC-0915-57 PoC: the allow of attempt 2 is stored in governance and
+        // its reservation released. After a pause, a retry must be evaluated
+        // afresh, not get the stored allow back under the same key.
+        expect(
+          (
+            await post(`/refunds/${b.data.refund.id}/cancel`, {
+              store_id: STORE_A,
+              reason_code: "customer_withdrew",
+            })
+          ).data.refund.status
+        ).toBe("cancelled")
+        bind()
+        governance.decision = "deny" // e.g. a refunds pause meanwhile
+        const paused = await post(`/refunds/${a}/retry`, { store_id: STORE_A })
+        expect(paused.data.code).toBe("governance_denied")
+        expect(governance.calls.slice(-1)[0].idempotency_key).toBe(
+          `refund:${a}:attempt:2:g3`
+        )
+        expect(executor.creates).toHaveLength(1)
+        expect(
+          (await get(`/refunds/${a}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("failed")
+      })
+
+      it("SEC-0915-56: a failed refund is cancelled only after every attempt was looked up", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 4_000))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        // PoC: before the fix the failed 4_000 was free and a second 5_000
+        // could pay out while the first attempt's Stripe refund may exist.
+        expect(
+          (await post("/refunds", refundBody(order_id, 5_000))).data.code
+        ).toBe("refund_exceeds_captured")
+        const cancel = () =>
+          post(`/refunds/${a}/cancel`, {
+            store_id: STORE_A,
+            reason_code: "provider_checked",
+          })
+        executor.lookupNext = { kind: "unknown", code: "stripe_no_answer" }
+        expect((await cancel()).data).toMatchObject({
+          code: "earlier_attempt_unchecked",
+          attempt: 1,
+        })
+        // Found pending at Stripe: blocked, never confirmed failed.
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_first_try",
+            status: "pending",
+            amount_minor: 4_000,
+            currency: "eur",
+          },
+        }
+        expect((await cancel()).data).toMatchObject({
+          code: "earlier_attempt_found",
+          attempt: 1,
+        })
+        expect(
+          exceptions.opened.find(
+            (e) => e.reason_code === "earlier_attempt_refund_found"
+          )
+        ).toMatchObject({ severity: "critical", subject_id: a })
+        expect(
+          (await get(`/refunds/${a}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("failed")
+        executor.lookupNext = { kind: "absent" }
+        const ok = await cancel()
+        expect(ok.data.refund.status).toBe("cancelled")
+        expect(executor.lookups.slice(-1)[0]).toMatchObject({
+          idempotency_key: `ac-refund:${a}:a1`,
+        })
+        // The rejection's outcome reached governance once, as failed.
+        expect(governance.confirms).toEqual([
+          { key: `refund:${a}:attempt:1:g1`, status: "failed" },
+        ])
+        expect(
+          (await post("/refunds", refundBody(order_id, 5_000))).status
+        ).toBe(201)
+      })
+
+      it("IR-W2-31 M2: a failed refund found succeeded at Stripe is resolved as succeeded, not cancelled", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 4_000))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        // Governance was down: the failed outcome was never confirmed.
+        const realConfirm = governance.confirm.bind(governance)
+        governance.confirm = async () => {
+          throw new Error("governance down")
+        }
+        await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        governance.confirm = realConfirm
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_late",
+            status: "succeeded",
+            amount_minor: 4_000,
+            currency: "eur",
+          },
+        }
+        const res = await post(`/refunds/${a}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "provider_checked",
+        })
+        expect(res.data.refund).toMatchObject({
+          status: "succeeded",
+          provider_refund_id: "re_found_late",
+          outcome_code: "provider_found_a1",
+        })
+        expect(res.data.refund.ledger_entry_id).toBeTruthy()
+        expect(res.data.refund.governance_confirmed_at).not.toBeNull()
+        // Looked up before any confirm: governance got succeeded, never failed.
+        expect(governance.confirms).toEqual([
+          {
+            key: `refund:${a}:attempt:1:g1`,
+            status: "succeeded",
+            amount_minor: 4_000,
+          },
+        ])
+        const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
+        expect(
+          (await ledger.listEntries({ store_id: STORE_A, order_id })).entries
+        ).toHaveLength(1)
+        // Settled: no more cancel, and the amount stays committed.
+        expect(
+          (
+            await post(`/refunds/${a}/cancel`, {
+              store_id: STORE_A,
+              reason_code: "provider_checked",
+            })
+          ).data.code
+        ).toBe("invalid_transition")
+        expect(
+          (await post("/refunds", refundBody(order_id, 1_001))).data.code
+        ).toBe("refund_exceeds_captured")
+
+        // Already confirmed failed in governance: resolved and booked, and a
+        // discrepancy asks an admin to correct the budget when confirm fails.
+        const { order_id: o2 } = await paidOrder(STORE_A, 50)
+        const b = (await post("/refunds", refundBody(o2, 900))).data.refund.id
+        await post(`/refunds/${b}/execute`, { store_id: STORE_A })
+        governance.confirm = async () => {
+          throw new Error("confirm_conflict")
+        }
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_b",
+            status: "succeeded",
+            amount_minor: 900,
+            currency: "eur",
+          },
+        }
+        const rb = await post(`/refunds/${b}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "provider_checked",
+        })
+        governance.confirm = realConfirm
+        expect(rb.data.refund.status).toBe("succeeded")
+        expect(
+          exceptions.opened.find(
+            (e) => e.reason_code === "governance_budget_needs_correction"
+          )
+        ).toMatchObject({ subject_id: b, kind: "reconciliation_discrepancy" })
+        // A found refund in another amount is not resolved.
+        const { order_id: o3 } = await paidOrder(STORE_A, 50)
+        const c = (await post("/refunds", refundBody(o3, 800))).data.refund.id
+        await post(`/refunds/${c}/execute`, { store_id: STORE_A })
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_c",
+            status: "succeeded",
+            amount_minor: 700,
+            currency: "eur",
+          },
+        }
+        expect(
+          (
+            await post(`/refunds/${c}/cancel`, {
+              store_id: STORE_A,
+              reason_code: "provider_checked",
+            })
+          ).data.code
+        ).toBe("earlier_attempt_found")
+      })
+
+      it("IR-W2-31 L3: a refund refused locally before sending is cancelled without a lookup", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 600))).data
+          .refund.id
+        const realCreate = executor.create.bind(executor)
+        executor.create = async () => {
+          throw new StripeRefundRefused("stripe_not_configured")
+        }
+        const ex = await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        expect(ex.data.refund).toMatchObject({
+          status: "failed",
+          outcome_code: "stripe_not_configured",
+        })
+        executor.create = realCreate
+        executor.lookupNext = { kind: "unknown", code: "stripe_not_configured" }
+        const before = executor.lookups.length
+        const c = await post(`/refunds/${a}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "stripe_off",
+        })
+        expect(c.data.refund.status).toBe("cancelled")
+        expect(executor.lookups.length).toBe(before)
+      })
+
+      it("SEC-0915-58: a refund approval decided by its requester is refused", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 800))).data
+          .refund.id
+        // Self-approved: refused before governance consumes the approval.
+        governance.approvals.set("apr_self", {
+          actor_id: adminId,
+          decided_by: adminId,
+          decision: "approved",
+        })
+        const self = await post(`/refunds/${id}/execute`, {
+          store_id: STORE_A,
+          approval_id: "apr_self",
+        })
+        expect(self.status).toBe(403)
+        expect(self.data.code).toBe("self_approval")
+        expect(governance.calls).toHaveLength(0)
+        // Decided by another admin, but governance's requester decided it.
+        governance.approvals.set("apr_own", {
+          actor_id: "user_agent_owner",
+          decided_by: "user_agent_owner",
+          decision: "approved",
+        })
+        expect(
+          (
+            await post(`/refunds/${id}/execute`, {
+              store_id: STORE_A,
+              approval_id: "apr_own",
+            })
+          ).data.code
+        ).toBe("self_approval")
+        // Pending when checked, decided by the requester during authorize:
+        // refused after the allow, and the reservation is released.
+        governance.approvals.set("apr_race", {
+          actor_id: adminId,
+          decided_by: null,
+          decision: "pending",
+        })
+        governance.onAuthorize = () => {
+          governance.approvals.set("apr_race", {
+            actor_id: adminId,
+            decided_by: adminId,
+            decision: "approved",
+          })
+        }
+        const race = await post(`/refunds/${id}/execute`, {
+          store_id: STORE_A,
+          approval_id: "apr_race",
+        })
+        expect(race.data.code).toBe("self_approval")
+        expect(governance.confirms).toEqual([
+          { key: governance.calls[0].idempotency_key, status: "failed" },
+        ])
+        governance.onAuthorize = null
+        // A governance binding that cannot show the approval: fail closed.
+        container.register(
+          GOVERNANCE_PORT_KEY,
+          asValue({
+            authorize: governance.authorize.bind(governance),
+            confirm: governance.confirm.bind(governance),
+            isPaused: governance.isPaused.bind(governance),
+          })
+        )
+        expect(
+          (
+            await post(`/refunds/${id}/execute`, {
+              store_id: STORE_A,
+              approval_id: "apr_fake_1",
+            })
+          ).data.code
+        ).toBe("approval_unverifiable")
+        bind()
+        expect(executor.creates).toHaveLength(0)
+        // Another admin's approval goes through.
+        const good = await post(`/refunds/${id}/execute`, {
+          store_id: STORE_A,
+          approval_id: "apr_fake_1",
+        })
+        expect(good.data).toMatchObject({ attempt: 1, outcome: "succeeded" })
       })
 
       it("10 parallel refund requests over HTTP never exceed the captured amount", async () => {
@@ -948,7 +1295,7 @@ medusaIntegrationTestRunner({
           severity: "critical",
         })
         expect(governance.confirms).toEqual([
-          { key: `refund:${id}:attempt:1`, status: "uncertain" },
+          { key: `refund:${id}:attempt:1:g1`, status: "uncertain" },
         ])
       })
 
@@ -1150,6 +1497,26 @@ medusaIntegrationTestRunner({
           ).data.code
         ).toBe("governance_denied")
         governance.decision = "allow"
+        // SEC-0915-58: the requester cannot approve their own return.
+        governance.approvals.set("apr_self_return", {
+          actor_id: adminId,
+          decided_by: adminId,
+          decision: "approved",
+        })
+        expect(
+          (
+            await post(`/returns/${r.id}/decide`, {
+              store_id: STORE_A,
+              decision: "authorise",
+              reason_code: "checked",
+              approval_id: "apr_self_return",
+            })
+          ).data.code
+        ).toBe("self_approval")
+        // Refused before authorize (IR-W2-31 L4): the approval is not consumed.
+        expect(
+          governance.calls.filter((c) => c.approval_id === "apr_self_return")
+        ).toHaveLength(0)
         const auth = await post(`/returns/${r.id}/decide`, {
           store_id: STORE_A,
           decision: "authorise",

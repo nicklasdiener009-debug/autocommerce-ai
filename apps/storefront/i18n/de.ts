@@ -217,6 +217,25 @@ export const de: Dictionary = {
     backToShop: "Zurück zum Shop",
     items: "Artikel",
   },
+  newsletter: {
+    title: "Anmeldung bestätigen",
+    intro:
+      "Bestätige, dass du Newsletter-E-Mails dieses Shops erhalten möchtest. Erst nach deiner Bestätigung senden wir dir E-Mails.",
+    confirm: "Anmeldung bestätigen",
+    successTitle: "Anmeldung bestätigt",
+    successText:
+      "Danke. Du erhältst ab jetzt den Newsletter. Du kannst dich jederzeit wieder abmelden.",
+    invalidTitle: "Link ungültig oder abgelaufen",
+    invalidText:
+      "Dieser Bestätigungslink ist nicht gültig oder abgelaufen. Melde dich erneut an, um einen neuen Link zu erhalten.",
+    rateLimitedTitle: "Zu viele Versuche",
+    rateLimitedText:
+      "Es gab zu viele Versuche. Bitte versuche es in ein paar Minuten erneut.",
+    unavailableTitle: "Vorübergehend nicht verfügbar",
+    unavailableText:
+      "Wir können deine Anmeldung gerade nicht bestätigen. Öffne den Link in der E-Mail in ein paar Minuten erneut.",
+    backToShop: "Zum Shop",
+  },
   countries: {
     nl: "Niederlande",
     de: "Deutschland",

@@ -215,6 +215,25 @@ export const nl: Dictionary = {
     backToShop: "Terug naar de winkel",
     items: "Artikelen",
   },
+  newsletter: {
+    title: "Aanmelding bevestigen",
+    intro:
+      "Bevestig dat je nieuwsbrief-e-mails van deze winkel wilt ontvangen. Pas na je bevestiging sturen we je e-mails.",
+    confirm: "Aanmelding bevestigen",
+    successTitle: "Aanmelding bevestigd",
+    successText:
+      "Bedankt. Je ontvangt vanaf nu de nieuwsbrief. Je kunt je op elk moment weer afmelden.",
+    invalidTitle: "Link ongeldig of verlopen",
+    invalidText:
+      "Deze bevestigingslink is niet geldig of is verlopen. Meld je opnieuw aan om een nieuwe link te krijgen.",
+    rateLimitedTitle: "Te veel pogingen",
+    rateLimitedText:
+      "Er zijn te veel pogingen gedaan. Probeer het over een paar minuten opnieuw.",
+    unavailableTitle: "Tijdelijk niet beschikbaar",
+    unavailableText:
+      "We kunnen je aanmelding nu niet bevestigen. Open de link in de e-mail over een paar minuten opnieuw.",
+    backToShop: "Naar de winkel",
+  },
   countries: {
     nl: "Nederland",
     de: "Duitsland",

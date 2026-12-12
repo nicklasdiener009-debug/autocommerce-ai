@@ -315,7 +315,7 @@ describe("control centre requests match the wave 1 routes", () => {
   it("wave 2 probes are GET reads under their own area (not wave 1 routes)", () => {
     for (const a of WAVE2_AREAS) {
       expect(a.probe).toMatch(
-        /^\/admin\/ac\/(post-purchase|order-ops|pricing|marketing|stores|commerce-ceo)(\/|$)/
+        /^\/admin\/ac\/(post-purchase|order-ops|pricing|marketing|store-registry|commerce-ceo)(\/|$)/
       )
     }
   })

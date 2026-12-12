@@ -20,7 +20,6 @@ import {
   stepCampaign,
   STALE_IN_FLIGHT_MS,
   suppressFlow,
-  sweepCampaigns,
   unsubscribeFlow,
   updateBudgetFlow,
   type FlowCtx,
@@ -1201,36 +1200,6 @@ describe("provider claims, attribution and recommendations", () => {
     expect(svc.addProposal.mock.calls[0][1]).toMatchObject({
       type: "recommendation",
       campaign_id: "c1",
-    })
-  })
-})
-
-describe("sweepCampaigns", () => {
-  it("skips settled campaigns, continues past a failing one and uses the system actor", async () => {
-    const { svc, ctx } = setup({})
-    const committed = { state: "committed" }
-    svc.findCampaigns.mockResolvedValue({
-      campaigns: [
-        campaign({ id: "skip", status: "completed", budget_versions: [] }),
-        campaign({ id: "boom", status: "active" }),
-        campaign({
-          id: "ok",
-          status: "paused",
-          budget_versions: [committed],
-        }),
-      ],
-    })
-    const seen: string[] = []
-    svc.getCampaign.mockImplementation(async (_s: string, id: string) => {
-      seen.push(id)
-      throw new Error("db down")
-    })
-    const out = await sweepCampaigns(ctx.container, NOW)
-    expect(out).toEqual([])
-    expect(seen).toEqual(["boom", "ok"])
-    expect(svc.findCampaigns.mock.calls[0][0]).toBeNull()
-    expect(svc.findCampaigns.mock.calls[0][1]).toEqual({
-      status: ["active", "paused", "completed", "cancelled"],
     })
   })
 })

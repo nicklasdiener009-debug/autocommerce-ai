@@ -19,6 +19,8 @@ import {
   singleConnectorRegistry,
 } from "../../src/lib/supplier-orders/registry"
 import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
+import { POST_PURCHASE_MODULE } from "../../src/modules/post-purchase"
+import { ORDER_PAYMENT_FACTS_KEY } from "../../src/workflows/post-purchase/sources"
 import {
   ORDER_FACTS_KEY,
   ROUTING_OFFERS_KEY,
@@ -136,6 +138,29 @@ medusaIntegrationTestRunner({
         ORDER_FACTS_KEY,
         asValue({ read: async (id: string) => orders.get(id) ?? null })
       )
+      // The AG-009-03 supplier gate reads the order; these orders are synthetic,
+      // so it gets a source that reports them as open orders without refunds.
+      container.register(
+        ORDER_PAYMENT_FACTS_KEY,
+        asValue({
+          read: async (id: string) => {
+            const o = orders.get(id)
+            return o
+              ? {
+                  order_id: id,
+                  store_id: o.store_id,
+                  currency: "eur",
+                  status: "pending",
+                  canceled_at: null,
+                  market: null,
+                  delivered_at: null,
+                  lines: [],
+                  payments: [],
+                }
+              : null
+          },
+        })
+      )
       container.register(
         ROUTING_OFFERS_KEY,
         asValue({ offersFor: async () => offers })
@@ -249,6 +274,42 @@ medusaIntegrationTestRunner({
         expect((await api.get(`${BASE}?store_id=${STORE_A}`, ok)).status).toBe(
           401
         )
+      })
+    })
+
+    describe("post-purchase supplier gate", () => {
+      it("a pending refund blocks submit with 409, no claim, no governance call and no connector call", async () => {
+        const so = await created("order_gate_1")
+        await (
+          container.resolve(POST_PURCHASE_MODULE) as any
+        ).createRefundRequest({
+          store_id: STORE_A,
+          order_id: "order_gate_1",
+          payment: {
+            payment_id: "pay_gate",
+            provider_id: "pp_system_default",
+            provider_payment_ref: "pi_gate",
+            currency: "eur",
+            captured_minor: 5_000,
+            provider_refunded_minor: 0,
+          },
+          amount_minor: 1_000,
+          currency: "eur",
+          reason_code: "damaged",
+          idempotency_key: "gate-test-1",
+          actor: { type: "admin", id: "user_gate" },
+        } as never)
+        const calls = governance.calls.length
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.status).toBe(409)
+        expect(r.data).toMatchObject({ code: "supplier_submission_blocked" })
+        expect(governance.calls.length).toBe(calls)
+        const trace = await get(
+          `/orders/order_gate_1/trace?store_id=${STORE_A}`
+        )
+        const t = trace.data.trace.supplier_orders[0]
+        expect(t.submissions).toEqual([])
+        expect(t.status).toBe("draft")
       })
     })
 

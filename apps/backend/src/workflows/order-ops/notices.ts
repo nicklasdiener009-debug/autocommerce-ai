@@ -1,8 +1,11 @@
-import type { Authorization } from "../../lib/ops/governance-port"
+import type {
+  Authorization,
+  GovernanceActor,
+} from "../../lib/ops/governance-port"
 import type { NoticeRow } from "../../modules/order-ops/service"
 import { FULFILMENT_TEMPLATES } from "../../modules/notifications/templates/fulfilment"
 import type { OrderOpsDeps } from "./deps"
-import { backoffMs, reasonCode } from "./rules"
+import { backoffMs, noticeSuperseded, reasonCode } from "./rules"
 
 /**
  * Customer fulfilment notices (commerce-operations.md 4.8). One row per
@@ -11,7 +14,8 @@ import { backoffMs, reasonCode } from "./rules"
  * governance `customer_message.send` (act only on allow) → the existing
  * mail path (Medusa Notification module, `email` channel, ac-email
  * provider) with idempotency key `<template>:<notice>:<attempt>` → record →
- * confirm. A crashed sender's `sending` row is resolved from Medusa's
+ * confirm. A send error is retried with the next key only when it failed
+ * before the server accepted the message; any other error is uncertain. A crashed sender's `sending` row is resolved from Medusa's
  * notification record, never re-sent blindly: success → sent, explicit
  * failure or no record → retry, pending → uncertain (an admin decides).
  */
@@ -20,6 +24,17 @@ export const NOTICE_MAX_ATTEMPTS = 4
 const BACKOFF = { base_ms: 60_000, cap_ms: 3_600_000 }
 /** Provider codes that retrying cannot fix. */
 const PERMANENT = new Set(["smtp_5xx", "unknown_template", "invalid_recipient"])
+/** Transport codes that fail before the server accepts the message: safe to retry with a new key. */
+const BEFORE_ACCEPT = new Set([
+  "smtp_4xx",
+  "econnrefused",
+  "econnection",
+  "enotfound",
+  "edns",
+  "eauth",
+  "etls",
+  "eenvelope",
+])
 
 export type NoticeResult =
   | "sent"
@@ -28,6 +43,7 @@ export type NoticeResult =
   | "skipped"
   | "denied"
   | "awaiting_approval"
+  | "uncertain"
   | "busy"
 
 export const noticeKey = (n: Pick<NoticeRow, "id" | "kind" | "attempts">) =>
@@ -45,7 +61,8 @@ function mailCode(e: unknown): string {
 export async function sendNotice(
   deps: OrderOpsDeps,
   notice_id: string,
-  opts: { approval_id?: string } = {}
+  /** `actor`: the admin who asked for this attempt (admin send route); else the system. */
+  opts: { approval_id?: string; actor?: GovernanceActor } = {}
 ): Promise<NoticeResult> {
   let n: NoticeRow | null
   try {
@@ -72,7 +89,8 @@ export async function sendNotice(
       | "failed"
       | "skipped"
       | "denied"
-      | "awaiting_approval",
+      | "awaiting_approval"
+      | "uncertain",
     reason: string,
     extra: {
       next_attempt_at?: Date
@@ -94,6 +112,28 @@ export async function sendNotice(
     if (PERMANENT.has(reason) || attempt >= NOTICE_MAX_ATTEMPTS) {
       await finish("failed", reason)
       deps.log("warn", "notice.failed", { ...fields, reason })
+      if (reason === "governance_unavailable") {
+        const opened = await deps.openException({
+          kind: "governance_denied",
+          severity: "medium",
+          store_id: notice.store_id,
+          order_id: null,
+          subject_type: "store",
+          subject_id: notice.store_id,
+          dedupe_key: `governance_unavailable:${notice.store_id}`,
+          reason_code: "governance_unavailable",
+          evidence: { notice_kind: notice.kind, attempts: attempt },
+          responsible_role: "operations",
+          recommended_action: "check_governance_then_requeue_notice",
+          retry_eligible: true,
+          approval_required: false,
+        })
+        if (!opened)
+          deps.log("warn", "exception.open_failed", {
+            ...fields,
+            reason,
+          })
+      }
       return "failed"
     }
     await finish("pending", reason, {
@@ -107,6 +147,19 @@ export async function sendNotice(
   try {
     let prepared: Awaited<ReturnType<OrderOpsDeps["mail"]["prepare"]>>
     try {
+      const { notices } = await deps.store.history(
+        notice.order_id,
+        notice.store_id
+      )
+      if (
+        noticeSuperseded(
+          notice.kind,
+          notices.filter((x) => x.id !== notice.id).map((x) => x.kind)
+        )
+      ) {
+        await finish("skipped", "superseded")
+        return "skipped"
+      }
       prepared = await deps.mail.prepare(notice)
     } catch {
       return await retryOrFail("prepare_failed")
@@ -120,7 +173,7 @@ export async function sendNotice(
     let auth: Authorization
     try {
       auth = await deps.governance.authorize({
-        actor: { type: "system", id: "order_ops_notices" },
+        actor: opts.actor ?? { type: "system", id: "order_ops_notices" },
         action: "customer_message.send",
         store_id: notice.store_id,
         market: prepared.market,
@@ -138,16 +191,37 @@ export async function sendNotice(
         idempotency_key: ref.idempotency_key,
       })
     } catch {
-      auth = {
-        decision: "deny",
-        policy_version: "unavailable",
-        reasons: ["governance_unavailable"],
-      }
+      // Fail closed (nothing is sent) but not final: governance being down
+      // is transient, so retry with backoff and alert once it keeps failing.
+      return await retryOrFail("governance_unavailable")
     }
     if (auth.decision === "deny") {
-      await finish("denied", reasonCode(auth.reasons[0], "governance_denied"), {
-        effect_mode,
+      const why = reasonCode(auth.reasons[0], "governance_denied")
+      await finish("denied", why, { effect_mode })
+      // Parked notices are visible: a warning per notice and one open
+      // exception per store (deduped), not a silent stop (review M2).
+      deps.log("warn", "notice.parked", {
+        ...fields,
+        status: "denied",
+        reason: why,
       })
+      const opened = await deps.openException({
+        kind: "governance_denied",
+        severity: "low",
+        store_id: notice.store_id,
+        order_id: null,
+        subject_type: "store",
+        subject_id: notice.store_id,
+        dedupe_key: `governance_denied:${notice.store_id}:customer_message.send`,
+        reason_code: "customer_notices_denied",
+        evidence: { action: "customer_message.send", reason: why },
+        responsible_role: "operations",
+        recommended_action: "raise_notice_level_or_approve_then_requeue",
+        retry_eligible: false,
+        approval_required: false,
+      })
+      if (!opened)
+        deps.log("warn", "exception.open_failed", { ...fields, reason: why })
       return "denied"
     }
     if (auth.decision === "require_approval") {
@@ -157,6 +231,10 @@ export async function sendNotice(
           auth.approval_request_id,
           "approval_request"
         ),
+      })
+      deps.log("warn", "notice.parked", {
+        ...fields,
+        status: "awaiting_approval",
       })
       return "awaiting_approval"
     }
@@ -168,10 +246,24 @@ export async function sendNotice(
         idempotency_key: noticeKey(notice),
       })
     } catch (e) {
+      const code = mailCode(e)
+      // Retry only what failed before the server accepted the message
+      // (SMTP 4xx, refused connection, DNS, auth, TLS) or was rejected for
+      // good (permanent codes end as failed). Every other error (timeouts,
+      // resets, socket errors, not_confirmed, unknown) may come after DATA
+      // was accepted: uncertain, never re-sent automatically (review R2-M1).
+      if (!PERMANENT.has(code) && !BEFORE_ACCEPT.has(code)) {
+        await finish("uncertain", "send_outcome_unknown", { effect_mode })
+        await deps.governance
+          .confirm(ref, { status: "uncertain" })
+          .catch(() => undefined)
+        deps.log("warn", "notice.uncertain", { ...fields, reason: code })
+        return "uncertain"
+      }
       await deps.governance
         .confirm(ref, { status: "failed" })
         .catch(() => undefined)
-      return await retryOrFail(mailCode(e))
+      return await retryOrFail(code)
     }
     await finish("sent", "sent", { effect_mode })
     await deps.governance

@@ -30,6 +30,11 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
   loadPriceFloorInput: jest.fn(async () => ({})),
   evaluatePriceFloor: jest.fn(() => null),
 }))
+// The paused/archived store check (AG-014-02) has its own unit test
+// (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
+jest.mock("../../lib/checkout/store-active", () => ({
+  assertStoreActive: jest.fn(async () => undefined),
+}))
 jest.mock("@medusajs/medusa/core-flows", () => ({
   createPaymentCollectionForCartWorkflow: () => ({
     run: (a: unknown) => mockFlows.createCollection(a),

@@ -109,7 +109,9 @@ describe("refund capacity", () => {
 describe("keys and params", () => {
   it("are stable and per attempt", () => {
     expect(refundProviderKey("pprfd_1", 2)).toBe("ac-refund:pprfd_1:a2")
-    expect(refundGovernanceKey("pprfd_1", 2)).toBe("refund:pprfd_1:attempt:2")
+    expect(refundGovernanceKey("pprfd_1", 2, 5)).toBe(
+      "refund:pprfd_1:attempt:2:g5"
+    )
     expect(refundLedgerKey("sc_a", "pprfd_1")).toBe(
       "sc_a:customer_refund_ref:pprfd_1:v1"
     )
@@ -291,8 +293,8 @@ describe("retry guard and TEST ledger label", () => {
       ).toBe("money_may_have_moved")
   })
 
-  it("labels refund ledger entries as Stripe TEST simulation", () => {
-    expect(REFUND_LEDGER_SOURCE).toBe("simulation")
+  it("labels refund ledger entries with the Stripe TEST ledger source", () => {
+    expect(REFUND_LEDGER_SOURCE).toBe("stripe_test")
     expect(refundLedgerSourceRef("re_1")).toBe("stripe_test:re_1")
   })
 })

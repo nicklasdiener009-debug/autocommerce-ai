@@ -99,7 +99,9 @@ describe("runPricingAlerts", () => {
     })
     t.pricing.snapshots = [snap("v_low")]
     t.prices.prices.set(`${S}|v_low|`, 1500)
-    expect(await runPricingAlerts(t.c)).toMatchObject({
+    // fixed clock: with the wall clock the cost data ages past 24 h and a
+    // second (cost_stale) alert appears
+    expect(await runPricingAlerts(t.c, { now: NOW })).toMatchObject({
       raised: 1,
       exceptions: 0,
     })

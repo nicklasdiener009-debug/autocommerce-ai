@@ -36,6 +36,8 @@ const RefundRequest = model
       .nullable(),
     outcome_code: model.text().nullable(),
     governance_key: model.text().nullable(),
+    /** Governance authorize calls so far (SEC-0915-57): one key per call. */
+    governance_seq: model.number().default(0),
     policy_version: model.text().nullable(),
     approval_request_id: model.text().nullable(),
     approval_id: model.text().nullable(),

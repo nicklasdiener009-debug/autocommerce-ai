@@ -1,4 +1,10 @@
-import { authenticate, defineMiddlewares } from "@medusajs/framework/http"
+import {
+  authenticate,
+  defineMiddlewares,
+  type MedusaNextFunction,
+  type MedusaRequest,
+  type MedusaResponse,
+} from "@medusajs/framework/http"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -6,6 +12,7 @@ import {
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
+import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
@@ -82,9 +89,22 @@ import {
 } from "./admin/ac/governance/shared"
 import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
 import {
+  STORE_REGISTRY_PATH,
+  storeRegistryAdminRateLimit,
+} from "./admin/ac/store-registry/shared"
+import {
+  STOREFRONT_CONFIG_PATH,
+  storefrontConfigRateLimit,
+} from "./store/ac/storefront-config/shared"
+import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
+import {
+  ORDER_OPS_PATH,
+  orderOpsAdminRateLimit,
+} from "./admin/ac/order-ops/shared"
 import {
   PRIVACY_REQUESTS_PATH,
   privacyAdminRateLimit,
@@ -112,16 +132,24 @@ const monitoringAdminRateLimit = rateLimit({
   failMode: "closed",
   key: (req) => clientIpKey(req),
 })
-import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
-import {
-  ORDER_OPS_PATH,
-  orderOpsAdminRateLimit,
-} from "./admin/ac/order-ops/shared"
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
  * in ./guards; this file is the single place that wires them to routes.
  */
+/** F-01 runs only for POST /admin/orders/:id/cancel, under the order lock. */
+const paidCancelInsideLock = (
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) =>
+  req.method === "POST" &&
+  /^\/admin\/orders\/[^/]+\/cancel\/?$/.test(
+    String(req.originalUrl ?? req.path).split("?")[0]
+  )
+    ? refusePaidOrderCancel(req, res, next)
+    : next()
+
 export default defineMiddlewares({
   routes: [
     // Request id on every route (AG-015-10): header plus structured logs.
@@ -213,13 +241,6 @@ export default defineMiddlewares({
       matcher: `${POST_PURCHASE_PATH}/*`,
       middlewares: [postPurchaseAdminRateLimit],
     },
-    // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
-    // limiter; decision routes check for a signed-in admin user.
-    {
-      method: ["GET", "POST"],
-      matcher: `${PRICING_PATH}/*`,
-      middlewares: [pricingAdminRateLimit],
-    },
     // Order operations API (commerce-operations.md 4.1, 4.8, AG-009-04):
     // admin-only, shared limiter.
     {
@@ -231,6 +252,31 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${ORDER_OPS_PATH}/*`,
       middlewares: [orderOpsAdminRateLimit],
+    },
+    // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
+    // limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRICING_PATH}/*`,
+      middlewares: [pricingAdminRateLimit],
+    },
+    // Store registry API (commerce-operations.md 9.2, AG-014-01): admin-only,
+    // shared limiter. PROMPT-007 owns /admin/ac/stores (INT-W2-B).
+    {
+      method: ["GET", "POST"],
+      matcher: STORE_REGISTRY_PATH,
+      middlewares: [storeRegistryAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${STORE_REGISTRY_PATH}/*`,
+      middlewares: [storeRegistryAdminRateLimit],
+    },
+    // Storefront config of the key's own store (AG-014-01): shared limiter.
+    {
+      method: ["GET"],
+      matcher: STOREFRONT_CONFIG_PATH,
+      middlewares: [storefrontConfigRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
@@ -418,7 +464,12 @@ export default defineMiddlewares({
       matcher,
       middlewares: [
         authenticate("user", ["session", "bearer", "api-key"]),
-        orderMoneyLock(target),
+        // A paid order is never cancelled with its capture unrefunded: 409
+        // refund_required and a cancellation_conflict exception (AG-015-F01,
+        // commerce-operations.md 4.8 and 12), checked inside the lock.
+        matcher === "/admin/orders/:id/*"
+          ? orderMoneyLock(target, [paidCancelInsideLock])
+          : orderMoneyLock(target),
       ],
     })),
     // Running or completing workflows by hand would bypass every guard above.

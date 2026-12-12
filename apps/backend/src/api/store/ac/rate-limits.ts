@@ -36,3 +36,11 @@ export const startIpLimiter = createLimiter(() => ({
   windowSeconds: windowSeconds(),
   failMode: "open",
 }))
+
+/** Failed double opt-in confirmations per client IP (SEC-0915-21). */
+export const consentConfirmFailIpLimiter = createLimiter(() => ({
+  name: "consent_confirm_fail_ip",
+  limit: envInt("CONSENT_CONFIRM_RATE_LIMIT", 20),
+  windowSeconds: windowSeconds(),
+  failMode: "closed",
+}))
