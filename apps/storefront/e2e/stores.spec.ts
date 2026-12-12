@@ -86,12 +86,17 @@ type BackendCart = {
   shipping_total: number
   total: number
   sales_channel_id: string
+  payment_collection?: { amount: number; currency_code: string } | null
 }
 
 async function cartWithKey(key: string, cartId: string): Promise<BackendCart> {
-  const res = await fetch(`${BACKEND_URL}/store/carts/${cartId}`, {
-    headers: { "x-publishable-api-key": key },
-  })
+  const fields = "+payment_collection.amount,+payment_collection.currency_code"
+  const res = await fetch(
+    `${BACKEND_URL}/store/carts/${cartId}?fields=${fields}`,
+    {
+      headers: { "x-publishable-api-key": key },
+    }
+  )
   expect(res.status, "GET /store/carts/:id with store B's key").toBe(200)
   return ((await res.json()) as { cart: BackendCart }).cart
 }
@@ -228,14 +233,11 @@ test("@stripe store B: checkout start reaches Stripe with the store price plus s
     const total = storePrice + minor(cart.shipping_total)
     expect(minor(cart.total)).toBe(total)
 
-    // Stripe's own page shows the amount it will charge.
-    const amount = (total / 100).toFixed(2)
-    const shown = new RegExp(
-      `${amount.replace(".", "[.,]")}|${amount.replace(".", ",")}`
-    )
-    await expect
-      .poll(async () => page.locator("body").innerText(), { timeout: 20_000 })
-      .toMatch(shown)
+    // The payment collection Stripe charges holds the same EUR amount.
+    // Stripe's hosted page is not read: adaptive pricing may show the
+    // runner's local currency (CI showed US$ for a EUR session).
+    expect(cart.payment_collection?.currency_code).toBe("eur")
+    expect(minor(cart.payment_collection?.amount ?? -1)).toBe(total)
   } finally {
     await context.close()
   }

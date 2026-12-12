@@ -111,8 +111,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Backend module integration tests
         run: pnpm --dir apps/backend run test:integration:modules
-      - name: Backend HTTP integration tests
-        run: pnpm --dir apps/backend run test:integration:http
+      # Two shards, each a fresh process: one run of every HTTP spec ran out
+      # of the 4 GB heap once the suite passed ~25 specs (PR 102).
+      - name: Backend HTTP integration tests (shard 1 of 2)
+        run: pnpm --dir apps/backend run test:integration:http --shard=1/2
+      - name: Backend HTTP integration tests (shard 2 of 2)
+        run: pnpm --dir apps/backend run test:integration:http --shard=2/2
 
   e2e:
     name: e2e
