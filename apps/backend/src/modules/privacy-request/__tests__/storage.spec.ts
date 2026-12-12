@@ -421,21 +421,25 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
 
     it("decisions need an admin actor", async () => {
       const v = await verified("access")
-      for (const p of [
-        service.startRequest("sc_a", v.id, system),
-        service.rejectRequest("sc_a", v.id, "duplicate", {
-          type: "agent",
-          id: "a",
-        }),
-        service.exportContacts("sc_a", v.id, system),
-        service.completeRequest(
-          "sc_a",
-          v.id,
-          { resolution: "export_provided" },
-          system
-        ),
+      // Thunks, so each call starts only when awaited: an eagerly created
+      // rejected promise would be reported as unhandled before its turn.
+      for (const call of [
+        () => service.startRequest("sc_a", v.id, system),
+        () =>
+          service.rejectRequest("sc_a", v.id, "duplicate", {
+            type: "agent",
+            id: "a",
+          }),
+        () => service.exportContacts("sc_a", v.id, system),
+        () =>
+          service.completeRequest(
+            "sc_a",
+            v.id,
+            { resolution: "export_provided" },
+            system
+          ),
       ])
-        expect((await failure(p)).status).toBe(403)
+        expect((await failure(call())).status).toBe(403)
       expect(
         (
           await failure(
