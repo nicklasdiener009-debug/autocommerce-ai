@@ -17,6 +17,7 @@ Usage:
     scripts/ops/rehearse_publish.py [--api http://127.0.0.1:9000] \\
       [--store-id acstore_...] [--shop-key pk_...] [--price-minor 3995]
 
+Set CATALOGUE_IMAGE_HOSTS in staging.env and REHEARSAL_IMAGE_URL to a real image on that host before the import.
 Create the two admins first (medusa user -e .. -p ..). Two steps cannot be
 done through the API and the script stops with the exact command:
   1. the backfill/research CLIs (`medusa exec ./src/scripts/lifecycle-backfill.js`,
@@ -39,6 +40,11 @@ import urllib.error
 import urllib.request
 
 SUPPLIER = "demo-feed"
+# The import accepts only https images from CATALOGUE_IMAGE_HOSTS, and validation fetches
+# them (images.valid). With a real image host set REHEARSAL_IMAGE_URL (and
+# CATALOGUE_IMAGE_HOSTS). Without one the feed has no image and the script stops
+# once with the command that gives the product the bundled demo image (set-demo-image).
+IMAGE_URL = os.environ.get("REHEARSAL_IMAGE_URL", "")
 EXT_PRODUCT = "DEMO-LAMP"
 EXT_VARIANT = "DEMO-LAMP-STD"
 CSV_COLUMNS = [
@@ -105,7 +111,7 @@ def feed_csv() -> str:
         "Tischlampe Demo", "Tafellamp demo",
         "Synthetische Tischlampe für die Generalprobe des Starttags, nur zum Testen, nicht käuflich.",
         "Synthetische tafellamp voor de generale repetitie van de lanceerdag, alleen om te testen.",
-        "Demo Brand", "demo", "/demo/mug.svg", "11,50", "EUR", "auf Lager", "25", seen,
+        "Demo Brand", "demo", IMAGE_URL, "11,50", "EUR", "auf Lager", "25", seen,
     ])
     return buf.getvalue()
 
@@ -179,7 +185,7 @@ def run(args, creds) -> int:
         a.call("POST", "/admin/ac/suppliers", supplier_config())
         a.call("POST", f"/admin/ac/suppliers/{SUPPLIER}/status", {"status": "active"})
     for kind in ("full_import", "stock_only", "price_only"):
-        r = a.call("POST", f"/admin/ac/suppliers/{SUPPLIER}/sync", {"kind": kind, "content": feed_csv()})
+        r = a.call("POST", f"/admin/ac/suppliers/{SUPPLIER}/sync", {"kind": kind, "content": feed_csv(), "confirm_updates": True})
         wait_run(a, r["report"])
     print("  imported (3 syncs succeeded)")
 
@@ -202,7 +208,7 @@ def run(args, creds) -> int:
         cat = next((c for c in a.call("GET", "/admin/product-categories?handle=demo-lamps")["product_categories"]), None)
         cat = cat or a.call("POST", "/admin/product-categories", {"name": "Demo", "handle": "demo-lamps", "is_active": True})["product_category"]
         a.call("POST", f"/admin/products/{product_id}", {
-            "thumbnail": "/demo/mug.svg", "categories": [{"id": cat["id"]}],
+            "categories": [{"id": cat["id"]}],
         })
         # The content gate wants parcel data per variant (weight in g, size in mm).
         a.call("POST", f"/admin/products/{product_id}/variants/{variant_id}", {"weight": 800, "length": 300, "width": 200, "height": 200})
@@ -212,6 +218,14 @@ def run(args, creds) -> int:
             {"reference": "product_option_value", "reference_id": option["values"][0]["id"], "locale_code": "nl-NL", "translations": {"value": "Standaard"}},
             {"reference": "product_variant", "reference_id": variant_id, "locale_code": "nl-NL", "translations": {"title": "Standaard"}},
         ]})
+
+    prod = a.call("GET", f"/admin/products/{product_id}?fields=id,images.id")["product"]
+    if not prod.get("images"):
+        raise Stop(
+            f"the product has no image: run once in the backend container `PRODUCT_ID={product_id} medusa exec "
+            "./src/scripts/set-demo-image.js` (bundled demo image with alt text), or set REHEARSAL_IMAGE_URL "
+            "to a real https image on a CATALOGUE_IMAGE_HOSTS host and run the import again"
+        )
 
     step("costs, attestations, price")
     for m in ("nl", "de"):
