@@ -3,6 +3,7 @@ import {
   cancelCaseText,
   emailLimitKey,
   planReturn,
+  returnableLines,
   proveOrder,
   tokenOrder,
   requestCancel,
@@ -328,5 +329,22 @@ describe("returnKey and bodies", () => {
         reason_code: "nope",
       }).success
     ).toBe(false)
+  })
+})
+
+describe("returnableLines", () => {
+  it("counts like planReturn and never goes below 0", () => {
+    const items = [
+      { order_line_id: "a", title: "A", variant_title: null, quantity: 2 },
+      { order_line_id: "b", title: "B", variant_title: "x", quantity: 1 },
+    ]
+    const returns = [
+      { status: "closed", lines: [{ order_line_id: "a", quantity: 1 }] },
+      { status: "cancelled", lines: [{ order_line_id: "b", quantity: 1 }] },
+      { status: "under_review", lines: [{ order_line_id: "b", quantity: 3 }] },
+    ]
+    expect(
+      returnableLines(items, returns).map((l) => l.returnable_quantity)
+    ).toEqual([1, 0])
   })
 })

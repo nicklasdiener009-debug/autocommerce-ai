@@ -71,7 +71,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | marketing | 30 | marketing-ops |
 | measurement | 5 | measurement, measurement-carts, measurement-stripe |
 | monitoring | 1 | store-monitoring |
-| order-ops | 6 | order-ops, order-ops-governance |
+| order-ops | 7 | order-ops, order-ops-governance |
 | post-purchase | 8 | post-purchase |
 | pricing | 14 | pricing, store-pricing, store-pricing-processes |
 | privacy-requests | 7 | - |
@@ -87,7 +87,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 
 **HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, customer-email-wiring, customer-mail-triggers, finance-exceptions, finance-ledger-producers, governance, guest-customer-race, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, order-ops-governance, owner-digest, paid-order-cancel, post-purchase, pricing, privacy-e2e, rate-limit-processes, request-id-ready, research, research-security, route-authz, seed-two-stores, self-service, store-channel-guard, store-checkout-amount, store-isolation, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-registry, store-two-store-regression, stripe-fixture-money, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-alerts, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
 
-**Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, audit, budgets, chargebacks, exceptions, finance, pauses, supplier-orders, support, wave-2
+**Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, audit, budgets, chargebacks, exceptions, finance, pauses, self-service, supplier-orders, support, wave-2
 
 **Storefront** `apps/storefront` (`pnpm --filter ./apps/storefront test -- <file>` runs vitest; tests in `__tests__/`, browser specs in `e2e/`)
 

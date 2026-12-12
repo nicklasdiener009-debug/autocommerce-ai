@@ -13,6 +13,7 @@
       "supplierOrders": "Supplier orders",
       "finance": "Finance",
       "support": "Support",
+      "selfService": "Customer requests",
       "postPurchase": "Returns and refunds",
       "orderOps": "Order operations",
       "pricing": "Pricing",
@@ -38,7 +39,8 @@
       "stores": "Store registry and provisioning.",
       "commerceCeo": "Business state, decisions and operating cycles.",
       "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split.",
-      "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted."
+      "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted.",
+      "selfService": "Customer return and cancel requests waiting for an admin decision. Nothing is sent to the customer from here."
     },
     "store": {
       "label": "Store",
@@ -359,6 +361,31 @@
       "more": "Next page",
       "prev": "Previous page",
       "note": "Only ids, actors, actions and reason codes are shown. Parameters and evidence are never part of this list. Store views leave out global pauses; the publication switch shows only its latest change; ledger actors are not typed."
+    },
+    "selfService": {
+      "returns": "Return requests ({{count}})",
+      "cancels": "Cancellation requests ({{count}})",
+      "order": "Order",
+      "reason": "Reason",
+      "lines": "Lines",
+      "status": "Status",
+      "decision": "Decision",
+      "decisionReason": "Reason code",
+      "approvalId": "Approval id (if governance asked for one)",
+      "authorise": "Authorise return",
+      "reject": "Reject return",
+      "escalate": "Escalate return",
+      "approve": "Approve cancellation",
+      "decline": "Decline cancellation",
+      "note": "Authorising a return goes through governance and may need a second person's approval. Approving a cancellation only closes the order's processing; it does not refund. Approving a cancellation is refused while captured payment is not refunded, and goes through governance (order.cancel) like returns. It never refunds by itself.",
+      "fulfilmentNote": "Fulfilment is parked while a cancellation request is open.",
+      "decisions": {
+        "authorise": "Authorise",
+        "reject": "Reject",
+        "escalate": "Escalate",
+        "approve": "Approve",
+        "decline": "Decline"
+      }
     }
   }
 }

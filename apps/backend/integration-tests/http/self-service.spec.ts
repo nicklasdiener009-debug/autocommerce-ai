@@ -36,6 +36,7 @@ jest.setTimeout(240 * 1000)
 
 const CANCEL = "/store/ac/self-service/cancel-request"
 const RETURN = "/store/ac/self-service/return-request"
+const LINES = "/store/ac/self-service/order-lines"
 const PRIVACY = "/store/ac/self-service/privacy-request"
 const SIGNUP = "/store/ac/marketing/consent/signup"
 const CONFIRM = "/store/ac/marketing/consent/confirm"
@@ -343,6 +344,20 @@ medusaIntegrationTestRunner({
         expect(row.lines).toEqual([{ order_line_id: order.line, quantity: 2 }])
       })
 
+      it("two simultaneous requests for the same units make one return", async () => {
+        const rs = await Promise.all(
+          ["changed_mind", "damaged", "changed_mind", "damaged"].map(
+            (reason_code) => post(RETURN, { order: proof(), reason_code })
+          )
+        )
+        expect(rs.map((r) => r.status).sort()).toEqual([202, 409, 409, 409])
+        for (const r of rs.filter((x) => x.status === 409))
+          expect(r.data.code).toBe("return_already_requested")
+        expect(await count("return_request", "order_id = ?", [order.id])).toBe(
+          1
+        )
+      })
+
       it("checks lines against the order and isolates stores", async () => {
         const over = await post(RETURN, {
           order: proof(),
@@ -371,6 +386,69 @@ medusaIntegrationTestRunner({
         expect(await count("return_request", "order_id = ?", [order.id])).toBe(
           0
         )
+      })
+    })
+
+    describe("order lines (AG-016-02)", () => {
+      it("a token proof gets lines and the open quantity; partial returns use it", async () => {
+        const tok = { order_ref: order.ref, token: order.token }
+        const first = await post(LINES, { order: proof(tok) })
+        expect(first.status).toBe(200)
+        expect(first.data.lines).toEqual([
+          {
+            order_line_id: order.line,
+            title: "Synthetic item",
+            variant_title: null,
+            quantity: 2,
+            returnable_quantity: 2,
+          },
+        ])
+        const one = await post(RETURN, {
+          order: proof(tok),
+          reason_code: "damaged",
+          lines: [{ order_line_id: order.line, quantity: 1 }],
+        })
+        expect(one.status).toBe(202)
+        const after = await post(LINES, { order: proof(tok) })
+        expect(after.data.lines[0].returnable_quantity).toBe(1)
+        const tooMany = await post(RETURN, {
+          order: proof(tok),
+          reason_code: "other",
+          lines: [{ order_line_id: order.line, quantity: 2 }],
+        })
+        expect([tooMany.status, tooMany.data.code]).toEqual([
+          409,
+          "return_already_requested",
+        ])
+        const rest = await post(RETURN, {
+          order: proof(tok),
+          reason_code: "other",
+        })
+        expect(rest.status).toBe(202)
+        expect(
+          (await post(LINES, { order: proof(tok) })).data.lines[0]
+            .returnable_quantity
+        ).toBe(0)
+      })
+
+      it("an e-mail-only proof gets the same 404 as an unknown order", async () => {
+        const emailOnly = await post(LINES, { order: proof() })
+        expect([emailOnly.status, emailOnly.data]).toEqual([404, NOT_FOUND])
+        const wrongToken = await post(LINES, {
+          order: proof({ order_ref: order.ref, token: "wrong-token-value" }),
+        })
+        expect([wrongToken.status, wrongToken.data]).toEqual([404, NOT_FOUND])
+        const unknown = await post(LINES, {
+          order: proof({ display_id: order.display_id + 999 }),
+        })
+        expect([unknown.status, unknown.data]).toEqual([404, NOT_FOUND])
+        const otherStore = await post(
+          LINES,
+          { order: proof({ order_ref: order.ref, token: order.token }) },
+          keyB
+        )
+        expect([otherStore.status, otherStore.data]).toEqual([404, NOT_FOUND])
+        expect(JSON.stringify(emailOnly.data)).not.toContain("Synthetic")
       })
     })
 
@@ -429,11 +507,14 @@ medusaIntegrationTestRunner({
         }
         // Another store's id in the link, or another store's key: one 400.
         const wrong = await post(CONFIRM, { ...link, store_id: storeB })
-        expect([wrong.status, wrong.data.code]).toEqual([400, "invalid_link"])
+        expect([wrong.status, wrong.data.code]).toEqual([
+          400,
+          "confirmation_failed",
+        ])
         const wrongKey = await post(CONFIRM, link, keyB)
         expect([wrongKey.status, wrongKey.data.code]).toEqual([
           400,
-          "invalid_link",
+          "confirmation_failed",
         ])
         const badToken = await post(CONFIRM, {
           ...link,
@@ -441,12 +522,15 @@ medusaIntegrationTestRunner({
         })
         expect([badToken.status, badToken.data.code]).toEqual([
           400,
-          "invalid_link",
+          "confirmation_failed",
         ])
         const c = await post(CONFIRM, link)
         expect([c.status, c.data]).toEqual([200, { status: "confirmed" }])
         const reuse = await post(CONFIRM, link)
-        expect([reuse.status, reuse.data.code]).toEqual([400, "invalid_link"])
+        expect([reuse.status, reuse.data.code]).toEqual([
+          400,
+          "confirmation_failed",
+        ])
         // Signing up again with a confirmed address looks the same and mails nothing.
         const again = await post(SIGNUP, { email: email.toUpperCase() })
         expect([again.status, again.data]).toEqual([
