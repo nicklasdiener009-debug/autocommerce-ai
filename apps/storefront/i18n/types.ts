@@ -222,6 +222,10 @@ export interface Dictionary {
     submitting: string
     summary: string
     shippingMethod: string
+    orderSummaryLegend: string
+    shippingFree: string
+    shippingPending: string
+    totalInclShipping: string
     testPaymentNote: string
     emptyCart: string
     errorSummary: string
