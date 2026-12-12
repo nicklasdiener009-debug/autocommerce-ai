@@ -1,4 +1,5 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -252,6 +253,9 @@ export function render(
     case OPS_PAYMENT_UNRECONCILED:
       return renderOpsUnreconciled(data as unknown as OpsUnreconciledData, opts)
     default:
+      if ((CUSTOMER_TEMPLATES as readonly string[]).includes(template)) {
+        return renderCustomerEmail(template, data as any, opts)
+      }
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "ac-mail:unknown_template"

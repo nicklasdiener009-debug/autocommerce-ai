@@ -1,4 +1,6 @@
+import { CUSTOMER_TEMPLATES } from "../templates/customer"
 import {
+  render,
   renderOpsUnreconciled,
   renderOrderConfirmation,
   type EmailLocale,
@@ -13,8 +15,8 @@ import {
 /**
  * AG-013-09: render matrix over every customer-facing e-mail template that
  * exists on main (order confirmation, support acknowledgement for questions
- * and privacy requests) in nl and de (ack also en). Shipping, cancel, refund,
- * return and newsletter e-mails have no template yet; nothing to render.
+ * and privacy requests) in nl and de (ack also en). AG-013-11 adds shipped, cancel, refund,
+ * return, newsletter and privacy-completed templates (matrix below).
  */
 const opts = { envLabel: "TEST", supportContact: "help@shop-nl.example" }
 const BAD = /undefined|null|NaN|\[object|\{\{|\}\}|%s|\$\{/
@@ -153,5 +155,96 @@ describe("ops alert", () => {
     )
     expect(r.text).toContain("n/a")
     expect(r.text).not.toMatch(/undefined|null/)
+  })
+})
+
+describe.each(
+  (["nl-NL", "de-DE"] as const).flatMap((l) =>
+    CUSTOMER_TEMPLATES.map((t) => [l, t] as const)
+  )
+)("customer e-mail %s %s", (loc, tpl) => {
+  const data = {
+    locale: loc,
+    display_id: 1042,
+    currency_code: "eur",
+    amount: 1234.5,
+    carrier: "PostNL",
+    tracking_url: "https://track.example/abc?x=1&y=2",
+    confirm_url: "https://shop-nl.example/newsletter/confirm?t=abc",
+    reason: "Artikel gebruikt <b>",
+    reference: "PR-9",
+  }
+  const r = render(tpl, data, opts)
+
+  it("has no raw keys, a plain-text part and a [TEST] subject", () => {
+    for (const part of [r.subject, r.text, r.html]) {
+      expect(part).not.toMatch(BAD)
+    }
+    expect(r.subject).toMatch(/^\[TEST\]/)
+    expect(r.text.replace("Artikel gebruikt <b>", "")).not.toMatch(/<[a-z]/i)
+    expect(r.text).toContain("help@shop-nl.example")
+  })
+
+  it("html has the right lang and escapes values", () => {
+    expect(r.html).toMatch(/^<!doctype html>/i)
+    expect(r.html).toContain(`<html lang="${loc.slice(0, 2)}">`)
+    expect(r.html).not.toContain("<b>")
+  })
+
+  it("is transactional: unsubscribe only on marketing mail (none here)", () => {
+    expect(r.text + r.html).not.toMatch(/unsubscribe|abmelden|afmelden/i)
+  })
+
+  it("uses the store placeholder when no profile name is given", () => {
+    expect(r.text).toContain("[Store name]")
+  })
+})
+
+describe("customer e-mail specifics", () => {
+  it.each(["nl-NL", "de-DE"] as const)("refund formats money (%s)", (loc) => {
+    const r = render(
+      "refund-issued",
+      { locale: loc, display_id: 1, currency_code: "eur", amount: 1234.5 },
+      opts
+    )
+    expect(r.text).toContain(
+      new Intl.NumberFormat(loc, { style: "currency", currency: "EUR" }).format(
+        1234.5
+      )
+    )
+  })
+
+  it("shipped links tracking with escaped ampersand in html, https only", () => {
+    const ok = render(
+      "order-shipped",
+      { locale: "nl-NL", display_id: 1, tracking_url: "https://t.example/a?x=1&y=2" },
+      opts
+    )
+    expect(ok.text).toContain("https://t.example/a?x=1&y=2")
+    expect(ok.html).toContain("x=1&amp;y=2")
+    const bad = render(
+      "order-shipped",
+      { locale: "nl-NL", display_id: 1, tracking_url: "javascript:alert(1)" },
+      opts
+    )
+    expect(bad.text + bad.html).not.toContain("javascript:")
+  })
+
+  it("newsletter confirmation carries the confirm link", () => {
+    const r = render(
+      "newsletter-confirm",
+      { locale: "de-DE", confirm_url: "https://s.example/c?t=1" },
+      opts
+    )
+    expect(r.text).toContain("https://s.example/c?t=1")
+  })
+
+  it("subject cannot be header-injected", () => {
+    const r = render(
+      "order-shipped",
+      { locale: "nl-NL", display_id: "1\r\nBcc: x@y.z" },
+      opts
+    )
+    expect(r.subject).not.toMatch(/[\r\n]/)
   })
 })
