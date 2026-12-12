@@ -1,4 +1,5 @@
 import {
+  isAdminOrderCancelPath,
   paidCancelException,
   refusePaidOrderCancel,
   unrefundedCapture,
@@ -34,6 +35,22 @@ function run(o: any, port = new RecordingExceptionPort()) {
     next,
   }))
 }
+
+describe("cancel path match (IR-W2-103 H1)", () => {
+  it.each([
+    ["/admin/orders/order_1/cancel", true],
+    ["/admin/orders/order_1/cancel/", true],
+    ["/admin/orders/order_1/cancel?x=1", true],
+    ["/admin/ORDERS/order_1/CANCEL", true],
+    ["/Admin/Orders/order_1/Cancel/", true],
+    ["/admin/orders/order_1/fulfillments", false],
+    ["/admin/orders/order_1/cancel/extra", false],
+    ["/admin/orders/cancel", false],
+    [undefined, false],
+  ])("%s -> %s", (url, expected) => {
+    expect(isAdminOrderCancelPath(url)).toBe(expected)
+  })
+})
 
 describe("paid-order cancel guard (AG-015-F01)", () => {
   it("sums captures minus refunds in minor units", () => {
