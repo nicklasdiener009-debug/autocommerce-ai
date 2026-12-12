@@ -217,6 +217,11 @@ export const reads = {
     path: "/admin/ac/approvals",
     query: { subject_type, subject_id, ...page(20) },
   }),
+  /** AG-015-41: the aggregate owner overview (one read, per store tiles). */
+  overview: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/overview",
+  }),
   alerts: (): AcRequest => ({
     method: "GET",
     path: "/admin/ac/alerts",

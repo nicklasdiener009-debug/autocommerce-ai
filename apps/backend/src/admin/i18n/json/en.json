@@ -109,7 +109,38 @@
       "budgets": "Budgets",
       "budgetSummary": "Over limit: {{over}} · at limit: {{at}} · within: {{within}} · no limit: {{none}}",
       "businessState": "Business state",
-      "businessStateOpen": "Open the commerce CEO business state"
+      "businessStateOpen": "Open the commerce CEO business state",
+      "ownerOverview": {
+        "owner": "Owner overview",
+        "ownerNote": "One card per store. A tile that cannot be read shows “Unavailable” and never a made-up zero.",
+        "unavailable": "Unavailable",
+        "today": "Today (Europe/Amsterdam)",
+        "week": "Last 7 days",
+        "orders": "Orders and captured payments (gross)",
+        "revenue": "Revenue (captured)",
+        "salesCapped": "Order list capped: counts are a lower bound.",
+        "salesUnreadable": "{{count}} order(s) with unreadable payment are not in revenue.",
+        "exceptionsBySeverity": "Open exceptions",
+        "approvalsPending": "Pending approvals",
+        "pausesTitle": "Pause switches",
+        "pausesNone": "No pause active.",
+        "supportTitle": "Support (7 days)",
+        "supportEscalatedNow": "Escalated now: {{count}}",
+        "supportSplit": "Escalated {{escalated}} · handled without escalation {{auto}} · total {{total}}",
+        "supplierTitle": "Supplier freshness",
+        "supplierStock": "Stale stock: {{count}}",
+        "supplierCost": "Stale cost: {{count}}",
+        "alertsBySeverity": "Active alerts: {{count}}",
+        "noStores": "No stores yet.",
+        "storesUnavailable": "The store list could not be read.",
+        "openDetails": "Details",
+        "sev": {
+          "critical": "Critical",
+          "high": "High",
+          "medium": "Medium",
+          "low": "Low"
+        }
+      }
     },
     "exceptions": {
       "queue": "Exception queue ({{count}})",
