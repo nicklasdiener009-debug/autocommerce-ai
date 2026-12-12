@@ -1,0 +1,219 @@
+import { recommendPrice } from "../../../lib/pricing/recommend"
+import { PRICING_MODULE } from "../../../modules/pricing"
+import type { CostProfile } from "../../../modules/pricing/service"
+import { SUPPLIER_OFFER_MODULE } from "../../../modules/supplier-offer"
+import {
+  COST_SOURCE_KEY,
+  MedusaCostSource,
+  buildInputs,
+  pickOffer,
+  resolveCostSource,
+  type OfferRow,
+} from "../cost-source"
+import { NOW, inputs } from "./fixtures"
+
+/** Synthetic offers and profiles (FIXTURE). */
+const store = { id: "acstore_a", market: "nl", currency: "eur" }
+const offer = (over: Partial<OfferRow> = {}): OfferRow => ({
+  id: "soffer_1",
+  variant_id: "variant_1",
+  cost_currency: "eur",
+  cost_amount_minor: "800",
+  cost_includes_vat: false,
+  cost_observed_at: NOW.toISOString(),
+  cost_status: "valid",
+  ...over,
+})
+const profile = (over: Partial<CostProfile> = {}): CostProfile => ({
+  id: "pcprof_1",
+  store_id: "acstore_a",
+  market: "nl",
+  currency: "eur",
+  rule_set: inputs().rule_set,
+  components: {
+    supplier_shipping: { amount_minor: 300, class: "known" },
+    packaging: { amount_minor: 0, class: "estimated" },
+  },
+  fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
+  entered_by: "user_1",
+  entered_at: NOW,
+  ...over,
+})
+
+function codeOf(f: () => unknown) {
+  try {
+    f()
+  } catch (e) {
+    return (e as { code: string; status: number }).code
+  }
+  throw new Error("did not throw")
+}
+
+describe("pickOffer", () => {
+  it("takes the only offer of the variant, or the named one", () => {
+    const other = offer({ id: "soffer_x", variant_id: "variant_2" })
+    expect(pickOffer([offer(), other], "variant_1", undefined).id).toBe(
+      "soffer_1"
+    )
+    const two = [offer(), offer({ id: "soffer_2" })]
+    expect(pickOffer(two, "variant_1", "soffer_2").id).toBe("soffer_2")
+  })
+
+  it("refuses no offer, several offers and an offer of another variant", () => {
+    expect(codeOf(() => pickOffer([], "variant_1", undefined))).toBe(
+      "cost_data_missing"
+    )
+    expect(
+      codeOf(() =>
+        pickOffer([offer(), offer({ id: "soffer_2" })], "variant_1", undefined)
+      )
+    ).toBe("cost_source_ambiguous")
+    expect(
+      codeOf(() =>
+        pickOffer(
+          [offer({ id: "soffer_x", variant_id: "variant_2" })],
+          "variant_1",
+          "soffer_x"
+        )
+      )
+    ).toBe("offer_not_found")
+  })
+})
+
+describe("buildInputs", () => {
+  it("builds cost-v1 from the offer and the profile, with references", () => {
+    const d = buildInputs(store, "variant_1", offer(), profile())
+    expect(d.cost_observed_at).toEqual(NOW)
+    const c = d.inputs.cost_model.components
+    expect(c.supplier_cost).toEqual({
+      amount_minor: 800,
+      currency: "eur",
+      class: "known",
+      source_ref: "supplier_offer:soffer_1",
+    })
+    expect(c.supplier_shipping).toMatchObject({
+      amount_minor: 300,
+      source_ref: "pricing_cost_profile:pcprof_1#supplier_shipping",
+    })
+    expect(c.return_allowance).toEqual({
+      amount_minor: null,
+      currency: "eur",
+      class: "missing",
+      source_ref: null,
+    })
+    expect(c.fx_cost.amount_minor).toBe(0)
+    expect(d.inputs.evidence).toEqual({
+      vat_bp: 2100,
+      vat_basis: "test_configuration",
+      fee_schedule: profile().fee_schedule,
+      competitor: { status: "unavailable" },
+      demand: { status: "unavailable" },
+    })
+    expect(d.inputs.sources).toEqual({
+      supplier_offer_id: "soffer_1",
+      cost_profile_id: "pcprof_1",
+    })
+    expect(d.inputs.rule_set).toEqual(profile().rule_set)
+    // The derived model is one recommend-v1 can price.
+    const rec = recommendPrice(d.inputs.cost_model, 2500, d.inputs.rule_set, {
+      ...d.inputs.evidence,
+      now: NOW.toISOString(),
+      last_change_at: null,
+    })
+    expect(rec.current_margin_bp).not.toBeNull()
+    expect(
+      buildInputs({ ...store, market: "de" }, "variant_1", offer(), {
+        ...profile(),
+        market: "de",
+      }).inputs.evidence.vat_bp
+    ).toBe(1900)
+  })
+
+  it.each([
+    ["no profile", {}, null, "cost_profile_missing"],
+    [
+      "profile of another currency",
+      {},
+      { currency: "gbp" },
+      "cost_profile_mismatch",
+    ],
+    [
+      "profile of another market",
+      {},
+      { market: "de" },
+      "cost_profile_mismatch",
+    ],
+    ["cost status stale", { cost_status: "stale" }, {}, "cost_data_missing"],
+    ["no amount", { cost_amount_minor: null }, {}, "cost_data_missing"],
+    ["bad amount", { cost_amount_minor: "-5" }, {}, "cost_data_missing"],
+    ["no time", { cost_observed_at: null }, {}, "cost_data_missing"],
+    ["bad time", { cost_observed_at: "never" }, {}, "cost_data_missing"],
+    ["other currency", { cost_currency: "gbp" }, {}, "cost_currency_mismatch"],
+    ["VAT included", { cost_includes_vat: true }, {}, "cost_basis_unsupported"],
+    ["VAT unknown", { cost_includes_vat: null }, {}, "cost_basis_unsupported"],
+  ])("refuses %s", (_n, o, p, code) => {
+    expect(
+      codeOf(() =>
+        buildInputs(
+          store,
+          "variant_1",
+          offer(o as Partial<OfferRow>),
+          p === null ? null : profile(p as Partial<CostProfile>)
+        )
+      )
+    ).toBe(code)
+  })
+
+  it("refuses a market without a VAT rate", () => {
+    const s = { ...store, market: "be" }
+    expect(
+      codeOf(() =>
+        buildInputs(s, "variant_1", offer(), profile({ market: "be" }))
+      )
+    ).toBe("vat_unknown")
+  })
+})
+
+describe("MedusaCostSource", () => {
+  it("reads the variant's offers and the newest profile", async () => {
+    const calls: unknown[] = []
+    const registry: Record<string, unknown> = {
+      [SUPPLIER_OFFER_MODULE]: {
+        async listSupplierOffers(f: unknown, cfg: unknown) {
+          calls.push(f, cfg)
+          return [offer()]
+        },
+      },
+      [PRICING_MODULE]: {
+        async latestCostProfile(id: string) {
+          calls.push(id)
+          return profile()
+        },
+      },
+    }
+    const c = { resolve: (k: string) => registry[k] }
+    const d = await new MedusaCostSource(c).derive(
+      store,
+      "variant_1",
+      undefined
+    )
+    expect(d.inputs.sources?.supplier_offer_id).toBe("soffer_1")
+    expect(calls).toEqual([
+      { variant_id: "variant_1" },
+      { take: 50, order: { id: "ASC" } },
+      "acstore_a",
+    ])
+  })
+
+  it("resolves a bound source, else Medusa's", () => {
+    const bound = { derive: async () => ({}) as never }
+    expect(resolveCostSource({ resolve: () => bound })).toBe(bound)
+    expect(
+      resolveCostSource({
+        resolve: (k: string) => {
+          if (k === COST_SOURCE_KEY) throw new Error("not registered")
+        },
+      })
+    ).toBeInstanceOf(MedusaCostSource)
+  })
+})
