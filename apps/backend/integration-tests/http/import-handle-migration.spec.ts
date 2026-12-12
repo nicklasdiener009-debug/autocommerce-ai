@@ -6,6 +6,7 @@ import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import {
   migrateHandlesDown,
   migrateHandlesUp,
+  setRedirectServing,
 } from "../../src/modules/catalogue-import/lib/handle-migration"
 import { containerHandlePorts } from "../../src/modules/catalogue-import/lib/handle-ports"
 
@@ -73,6 +74,25 @@ medusaIntegrationTestRunner({
       expect(fresh).toMatch(/^[a-z0-9-]+-[0-9a-f]{8}$/)
       expect(fresh).not.toMatch(/acme|sup-77/)
 
+      // IR-W2-122 M1: written dark; nothing is served before the store opts in.
+      expect(
+        (await get(`/store/ac/product-redirect?handle=${OLD}`)).status
+      ).toBe(404)
+      expect(
+        await setRedirectServing(ports, {
+          channels: ["sc_other_store"],
+          serve: true,
+        })
+      ).toMatchObject({ migrated: 0, skipped: 1 })
+      expect(
+        (await get(`/store/ac/product-redirect?handle=${OLD}`)).status
+      ).toBe(404)
+      expect(
+        await setRedirectServing(ports, {
+          channels: [seed.sales_channel_id],
+          serve: true,
+        })
+      ).toMatchObject({ migrated: 1, failed: 0 })
       const r = await get(`/store/ac/product-redirect?handle=${OLD}`)
       expect(r.status).toBe(200)
       expect(r.data).toEqual({ handle: fresh })
@@ -95,6 +115,14 @@ medusaIntegrationTestRunner({
 
       expect((await migrateHandlesUp(ports)).migrated).toBe(0)
       expect(await handleOf()).toBe(fresh)
+
+      await setRedirectServing(ports, {
+        channels: [seed.sales_channel_id],
+        serve: false,
+      })
+      expect(
+        (await get(`/store/ac/product-redirect?handle=${OLD}`)).status
+      ).toBe(404)
 
       expect(await migrateHandlesDown(ports)).toMatchObject({
         migrated: 1,

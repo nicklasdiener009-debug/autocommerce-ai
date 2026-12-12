@@ -218,4 +218,25 @@ describe("store response filter edge cases (IR-W2-118 L1, L2)", () => {
     expect(out).toContain("Teller")
     expect(out).toContain("1970-01-01T00:00:00.000Z")
   })
+
+  it("filters an object whose toJSON returns itself (IR-W2-122 L1)", () => {
+    const self: any = { external_id: "sup:4", title: "Glas" }
+    self.toJSON = function () {
+      return this
+    }
+    const out = JSON.stringify(strip({ product: self }))
+    expect(out).not.toMatch(/sup:4/)
+    expect(out).toContain("Glas")
+  })
+
+  it("drops a legacy import handle from line-item snapshots (IR-W2-122 L2)", () => {
+    const out = strip({
+      items: [
+        { title: "Becher", product_handle: "imp-acme-feed-sup-77" },
+        { title: "Tasse", product_handle: "tasse-1a2b3c4d" },
+      ],
+    }) as any
+    expect(out.items[0].product_handle).toBeNull()
+    expect(out.items[1].product_handle).toBe("tasse-1a2b3c4d")
+  })
 })

@@ -13,6 +13,8 @@ const ProductHandleRedirect = model
     old_handle: model.text(),
     new_handle: model.text(),
     product_id: model.text(),
+    // IR-W2-122 M1: dark by default; a store opts in per sales channel.
+    serve: model.boolean().default(false),
   })
   .indexes([{ on: ["old_handle"], unique: true }, { on: ["product_id"] }])
 

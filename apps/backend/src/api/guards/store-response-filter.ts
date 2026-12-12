@@ -23,6 +23,9 @@ import type {
 
 const MAX_DEPTH = 16
 
+/** The pre-B127-07 default import handle `imp-<source>-<supplier id>`. */
+const LEGACY_HANDLE = /^imp-[a-z0-9]/
+
 /** True for a metadata key that only the backend may read. */
 export function isInternalMetadataKey(key: string): boolean {
   return key.toLowerCase().startsWith("ac_")
@@ -45,11 +48,23 @@ export function stripInternalStoreFields(value: unknown, depth = 0): unknown {
   const toJSON = (value as { toJSON?: unknown }).toJSON
   if (typeof toJSON === "function") {
     const plain = toJSON.call(value)
-    return plain === value ? plain : stripInternalStoreFields(plain, depth + 1)
+    // A toJSON that returns its own object is filtered by its keys (IR-W2-122 L1).
+    if (plain !== value) return stripInternalStoreFields(plain, depth + 1)
   }
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(value)) {
     if (k === "external_id") continue
+    if (k === "toJSON" && typeof v === "function") continue
+    // Line-item snapshots keep the old import handle, which holds the
+    // supplier id (IR-W2-122 L2): drop it, nothing in the storefront uses it.
+    if (
+      k === "product_handle" &&
+      typeof v === "string" &&
+      LEGACY_HANDLE.test(v)
+    ) {
+      out[k] = null
+      continue
+    }
     if (
       k === "metadata" &&
       v !== null &&

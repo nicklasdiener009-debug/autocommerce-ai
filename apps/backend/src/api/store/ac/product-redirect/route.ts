@@ -18,7 +18,8 @@ type Redirects = {
  * GET /store/ac/product-redirect?handle=<old handle> (B127-07): the current
  * handle of a product whose old handle was replaced by the handle migration,
  * so the storefront answers an old URL with a permanent redirect. Only for a
- * published product in the sales channel of the publishable key; anything
+ * published product in the sales channel of the publishable key, and only
+ * for a redirect its store opted in to (`serve`, IR-W2-122 M1); anything
  * else is 404 `not_found` (no hint whether the handle ever existed).
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -35,7 +36,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     return notFound()
   const redirects = req.scope.resolve<Redirects>(CATALOGUE_IMPORT_MODULE)
   const [row] = await redirects.listProductHandleRedirects(
-    { old_handle: raw },
+    // Only redirects a store opted in to (IR-W2-122 M1).
+    { old_handle: raw, serve: true },
     { select: ["product_id"], take: 1 }
   )
   if (!row) return notFound()

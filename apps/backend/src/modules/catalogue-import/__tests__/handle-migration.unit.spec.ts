@@ -3,12 +3,16 @@ import {
   migrateHandlesDown,
   migrateHandlesUp,
   resolveOldHandle,
+  setRedirectServing,
   type HandlePorts,
   type MigratableProduct,
   type Redirect,
 } from "../lib/handle-migration"
 
-function memoryPorts(products: MigratableProduct[]) {
+function memoryPorts(
+  products: MigratableProduct[],
+  channels: Record<string, string[]> = {}
+) {
   const redirects: Redirect[] = []
   let n = 0
   const ports: HandlePorts & { fail?: string } = {
@@ -29,9 +33,13 @@ function memoryPorts(products: MigratableProduct[]) {
     findRedirect: async (h) =>
       redirects.find((r) => r.old_handle === h) ?? null,
     createRedirect: async (r) => {
-      redirects.push({ id: `phr_${++n}`, ...r })
+      redirects.push({ id: `phr_${++n}`, serve: false, ...r })
     },
     listRedirects: async () => [...redirects],
+    productChannels: async (id) => channels[id] ?? [],
+    setServe: async (id, serve) => {
+      redirects.find((r) => r.id === id)!.serve = serve
+    },
     deleteRedirect: async (id) => {
       redirects.splice(
         redirects.findIndex((r) => r.id === id),
@@ -105,6 +113,10 @@ describe("import handle migration (B127-07)", () => {
       failed: 0,
     })
     expect(redirects).toHaveLength(2)
+    // IR-W2-122 M1: redirects are written dark; nothing is served until a store opts in.
+    expect(redirects.every((r) => r.serve === false)).toBe(true)
+    expect(await resolveOldHandle(ports, "imp-acme-feed-sup-77")).toBeNull()
+    redirects[0].serve = true
     expect(await resolveOldHandle(ports, "imp-acme-feed-sup-77")).toBe(
       "becher-00000001"
     )
@@ -167,5 +179,48 @@ describe("import handle migration (B127-07)", () => {
       skipped: 1,
       failed: 0,
     })
+  })
+
+  it("serving is opt-in per store channel, can be turned off, and dry writes nothing (IR-W2-122 M1)", async () => {
+    const list = products()
+    const { ports, redirects } = memoryPorts(list, {
+      p1: ["sc_nl"],
+      p4: ["sc_de"],
+    })
+    await migrateHandlesUp(ports, { make })
+    expect(
+      await setRedirectServing(ports, {
+        channels: ["sc_nl"],
+        serve: true,
+        dry: true,
+      })
+    ).toEqual({ migrated: 1, skipped: 1, failed: 0 })
+    expect(redirects.map((r) => r.serve)).toEqual([false, false])
+    expect(
+      await setRedirectServing(ports, { channels: ["sc_nl"], serve: true })
+    ).toEqual({ migrated: 1, skipped: 1, failed: 0 })
+    expect(redirects.map((r) => r.serve)).toEqual([true, false])
+    expect(await resolveOldHandle(ports, "imp-sup-9-p-1")).toBeNull()
+    await setRedirectServing(ports, { channels: ["sc_nl"], serve: false })
+    expect(redirects.map((r) => r.serve)).toEqual([false, false])
+    await expect(
+      setRedirectServing(ports, { channels: [], serve: true })
+    ).rejects.toThrow(/channel/)
+  })
+
+  it("reports each failed product with a code (IR-W2-122 L3)", async () => {
+    const list = products()
+    const { ports } = memoryPorts(list)
+    ports.fail = "p1"
+    const errors: [string, string][] = []
+    const onError = (id: string, code: string) => errors.push([id, code])
+    expect((await migrateHandlesUp(ports, { make, onError })).failed).toBe(1)
+    expect(errors).toEqual([["p1", "Error"]])
+    ports.fail = undefined
+    await migrateHandlesUp(ports, { make })
+    ports.fail = "p4"
+    errors.length = 0
+    expect((await migrateHandlesDown(ports, { onError })).failed).toBe(1)
+    expect(errors).toEqual([["p4", "Error"]])
   })
 })
