@@ -94,6 +94,13 @@ export const SUPPORT_SIGNALS = [
    * answer under the inverted default (round 5).
    */
   "informational_question",
+  /**
+   * (AG-010-37) The sender asks only to change their own delivery address
+   * or account e-mail, nothing else in the mail. Escalates as
+   * identity_uncertain unless the sender is verified for the order (order
+   * token, and the sender e-mail does not mismatch); then the bot may answer.
+   */
+  "self_service_change",
 ] as const
 export type SupportSignal = (typeof SUPPORT_SIGNALS)[number]
 

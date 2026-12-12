@@ -1430,6 +1430,11 @@ const QUESTION_FORM =
 const ADDRESS_CHANGE =
   /\b(change|update|edit|modify|correct|amend|redirect|reroute|divert)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(different|another|new|other|alternative) (delivery |shipping )?address\b|\b(wijzig\w*|aanpassen|aanpassing|verander\w*|corrigeer\w*|aanpassen)\b.{0,30}adres|adres\w*\b.{0,30}\b(wijzig\w*|aanpassen|verander\w*|corrigeer\w*)\b|\b(naar )?(een )?ander(e)? (bezorg|aflever|lever|verzend)?adres\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren|andere)\b.{0,30}adresse|adresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b|\b(andere|anderen|neue|neuen) (liefer|versand)?adresse\b/
 
+/** The sender's own thing: "my", or an order reference (AG-010-37). */
+const OWN_THING = /\b(my|mijn|m'n|mein\w*)\b|#\s?\d/
+const DELIVERY_WORD =
+  /\b(deliver\w*|shipping|ship|bezorg\w*|aflever\w*|verzend\w*|liefer\w*|versand\w*)/
+
 /**
  * A request to say, confirm or send personal order data (address, phone,
  * e-mail, what an order contains) is never answered without verified
@@ -1547,12 +1552,33 @@ const AGAIN_WORD =
   "(again|once more|opnieuw|nog een keer|nog eens|nogmaals|nochmal\\w*|erneut|noch einmal)"
 const CANCEL_WORD = "(cancel\\w*|annuleer\\w*|annuleren|storn\\w*)"
 const BEFORE_SHIP =
-  "(before (it'?s? |it is |its )?(ships?|shipped|dispatched|sent|goes out)|not (yet )?(shipped|sent|dispatched)|voor(dat)? (het |hij |ze )?(verzonden|verstuurd|wordt verzonden)|nog niet (verzonden|verstuurd)|bevor (sie |es |er )?(versandt|verschickt|rausgeht|losgeschickt)|noch nicht (versandt|verschickt))"
+  "(before (it'?s? |it is |its )?(ships?|shipped|dispatched|sent|goes out)|before (the )?(dispatch|shipping|shipment)|vo+r (de )?verzending|vor (dem )?versand|vor der (versendung|auslieferung)|not (yet )?(shipped|sent|dispatched)|voor(dat)? (het |hij |ze )?(verzonden|verstuurd|wordt verzonden)|nog niet (verzonden|verstuurd)|bevor (sie |es |er )?(versandt|verschickt|rausgeht|losgeschickt)|noch nicht (versandt|verschickt))"
 const STILL_POSSIBLE =
   "(still possible|is that (still )?possible|can (you|i) still|nog mogelijk|gaat dat nog|kan dat nog|lukt dat nog|noch moglich|ist das noch moglich|geht das noch|klappt das noch)"
 /** An e-mail address, or a new, other or different address or e-mail. */
 const NEW_DESTINATION =
   /[^\s@]+@[^\s@]+\.[a-z]{2,}|\b(new|other|another|different|second|nieuw\w*|ander\w*|tweede|neue\w*|andere\w*|zweite\w*)\s+(e-?mail\w*|mail\w*|e-?mailadres|address|adres|adresse|e-?mail-?adresse|account|konto)\b/
+const RECEIPT_WORD =
+  "(invoice|receipt|factuur|rechnung|quittung|bon|bonnetje|kassabon|aankoopbon|beleg|kassenbon|kaufbeleg|kassenzettel)"
+/** A copy of the invoice or receipt sent again (AG-010-37: Beleg, bonnetje). */
+const RECEIPT_RESEND = new RegExp(
+  `\\b${RECEIPT_WORD}\\b.{0,60}\\b(send|resend|e-?mail|mail|copy|stuur\\w*|sturen|toesturen|mailen|kopie|schick\\w*|zusend\\w*|senden|again|opnieuw|nochmal\\w*|erneut)\\b|\\b(send|resend|e-?mail|stuur\\w*|schick\\w*|zusend\\w*)\\b.{0,30}\\b${RECEIPT_WORD}\\b|\\b(copy|kopie|duplicate|duplicaat|duplikat)\\b.{0,15}\\b${RECEIPT_WORD}\\b`
+)
+/**
+ * (AG-010-37, blind 20 b-*-05) A plain return for a matter of taste (wrong
+ * shade or size, does not fit, changed my mind): answered as a how-to with
+ * the return steps; the bot itself returns nothing. Positive evidence only:
+ * a return word AND a taste reason, and no defect, damage, money-back or
+ * condition word anywhere in the mail. Every escalation signal still wins
+ * (the routine path needs a mail with no signal at all).
+ */
+const RETURN_ROUTINE = new RegExp(
+  [
+    "^(?!.*\\b(if|unless|als|tenzij|wenn|falls|sonst|broken|damaged|defect\\w*|crack\\w*|torn|ripped|scratch\\w*|dent(ed|s)?|faulty|stain\\w*|leak\\w*|smell\\w*|kapot|beschadig\\w*|gebroken|gescheurd|kras\\w*|vlek\\w*|lek\\w*|kaputt|beschadigt|defekt|gerissen|kratzer|fleck\\w*|undicht|money back|refund\\w*|geld terug|terugbetal\\w*|terugstort\\w*|erstatt\\w*|geld zuruck|ruckzahlung|late|laat|spat|verspat\\w*)\\b)",
+    "(?=.*\\b(return|send (it|them|\\w+) back|retourneren|retourneer\\w*|terugsturen|terug (te )?sturen|zuruckgeben|zurucksenden|zuruckschicken|retournieren|zuruckzugeben|zuruckzuschicken)\\b)",
+    "(?=.*\\b(wrong (shade|colou?r|size|tone)|(shade|colou?r|size|tone) (is|was|isn'?t|is not) (wrong|right)|(doesn'?t|does not|don'?t|do not) (fit|suit|match)|(don'?t|do not) like|changed my mind|too (big|small|large|tight|loose|long|short)|not (my|to my) (style|taste)|verkeerde (tint|kleur|maat)|(past|passen|staat) (me |mij )?niet|bevalt (me |mij )?niet|van gedachten veranderd|te (groot|klein|lang|kort)|(farbton|farbe|grosse) passt nicht|passt (mir )?nicht|gefallt (mir )?nicht|falsche (farbe|grosse)|zu (gross|klein|lang|kurz)|anders uberlegt)\\b)",
+  ].join("")
+)
 const ROUTINE_REQUESTS: readonly [SupportCategory, RegExp][] = [
   [
     "order_status",
@@ -1562,7 +1588,11 @@ const ROUTINE_REQUESTS: readonly [SupportCategory, RegExp][] = [
   ],
   [
     "payment",
-    /\b(invoice|receipt|factuur|rechnung|quittung)\b.{0,60}\b(send|resend|e-?mail|mail|copy|stuur\w*|sturen|toesturen|mailen|kopie|schick\w*|zusend\w*|senden|again|opnieuw|nochmal\w*|erneut)\b|\b(send|resend|e-?mail|stuur\w*|schick\w*|zusend\w*)\b.{0,30}\b(invoice|receipt|factuur|rechnung|quittung)\b|\b(copy|kopie|duplicate|duplicaat|duplikat)\b.{0,15}\b(invoice|receipt|factuur|rechnung|quittung)\b/,
+    RECEIPT_RESEND,
+  ],
+  [
+    "return",
+    RETURN_ROUTINE,
   ],
   [
     "cancellation",
@@ -1717,15 +1747,43 @@ function classifyOne(
       ].sort()
     }
   }
+  const otherIdentity = all.some(
+    (r) =>
+      THIRD_PARTY_ORDER.test(r) ||
+      REDIRECT_DATA.test(r) ||
+      (DISCLOSURE_REQUEST.test(r) && !STORE_ADDRESS.test(r))
+  )
   if (
-    all.some(
+    !otherIdentity &&
+    all.some((r) => ADDRESS_CHANGE.test(r)) &&
+    signals.every(
+      (x) => x === "informational_question" || x === "identity_mention"
+    ) &&
+    bodyAll.every(
       (r) =>
-        ADDRESS_CHANGE.test(r) ||
-        THIRD_PARTY_ORDER.test(r) ||
-        REDIRECT_DATA.test(r) ||
-        (DISCLOSURE_REQUEST.test(r) && !STORE_ADDRESS.test(r))
-    )
+        !WANTS_PERSON.test(r) &&
+        !OTHER_PERSON.test(r) &&
+        !NEW_DESTINATION.test(r) &&
+        // "Konto" is also the customer account (Kundenkonto).
+        !MONEY_WORD.test(r.replace(/\b(kunden)?konto\b/g, " "))
+    ) &&
+    bodyAll.some((r) => OWN_THING.test(r))
   ) {
+    // (AG-010-37, blind 20 b-*-04/10) The sender's own delivery address or
+    // account e-mail changed, nothing else in the mail: escalate.ts lets
+    // the bot answer it ONLY for a sender verified for the order (order
+    // token, sender e-mail matches); for anyone else it is
+    // identity_uncertain exactly as before.
+    signals = [
+      ...new Set([
+        ...signals.filter((x) => x !== "informational_question"),
+        "self_service_change" as const,
+      ]),
+    ].sort()
+    if (best === "other" && bodyAll.some((r) => DELIVERY_WORD.test(r)))
+      best = "shipping"
+    outConfidence = "low"
+  } else if (otherIdentity || all.some((r) => ADDRESS_CHANGE.test(r))) {
     // The order cannot be changed for an unverified sender: identity first.
     signals = [
       ...new Set([
@@ -2051,7 +2109,7 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
 const HARD_LEXICON: readonly [SupportSignal, RegExp][] = [
   [
     "legal_threat",
-    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|\w*jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
+    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|kantonrechter|rechtbank|rechtszaak|dagvaard\w*|(daag|dagen|daagt) (jullie|u|je|uw \w+)|(naar|voor) de rechter|verklag\w*|amtsgericht|landgericht|vor (das |dem )?gericht|gerichtlich\w*|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|\w*jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
   ],
   [
     "safety",
@@ -2117,6 +2175,17 @@ const FALL_FAMILY: readonly [SupportSignal, RegExp][] = [
   ],
 ]
 /**
+ * (AG-010-37) Blind 20 review IR-W2-74 MEDIUM 1 and LOW 3: nl/de slipping,
+ * a knock to the head, a broken or sprained limb; and nl/de shattering or
+ * glass flying about. Same negation rule as HARD_LEXICON.
+ */
+const SLIP_FAMILY: readonly [SupportSignal, RegExp][] = [
+  [
+    "safety",
+    /\b(gleed (eraf|uit|weg|onderuit|af)|uitgleed|(stootte|stoot|stootten|gestoten|bezeerde|bezeerd) (zijn|haar|mijn|m'n|z'n|hun|ons|het|zich|me|mij|hem)? ?(hoofd|kop|knie|rug|heup|arm|been|pols|hand|elleboog|gezicht)|(hoofd|knie|rug|heup|pols|elleboog) (gestoten|bezeerd|geraakt)|(pols|arm|been|enkel|heup|rib|ribben|vinger|neus|sleutelbeen|teen|knie) (gebroken|gekneusd|verstuikt|ontwricht|gescheurd)|gebroken (pols|enkel|heup|rib|ribben|vinger|teen|knie)|verstuikt\w*|gekneusd\w*|rutscht\w* (ab|aus|weg)|abgerutscht|ausgerutscht|ausrutsch\w*|weggerutscht|(schlug|schlugen|stiess|stiessen|stosst|schlagt|hat|habe|hatte) (sich|mir|ihm|ihr) (den|die|das) (kopf|knie|ellbogen|hufte|rucken|gesicht|schulter) (an|auf|gestossen|angeschlagen|aufgeschlagen)?|(kopf|knie|ellbogen|hufte|rucken|gesicht|schulter) (angeschlagen|angestossen|gestossen|aufgeschlagen|verletzt|geprellt)|(handgelenk|arm|bein|knochel|hufte|rippe|rippen|finger|nase|schlusselbein|fuss|zeh|knie) (gebrochen|verstaucht|geprellt|angebrochen|ausgerenkt)|verstauch\w*|gebrochene\w* (handgelenk|knochel|hufte|rippe|rippen|finger|nase|fuss|zeh)|zersplitter\w*|versplinter\w*|verbrijzel\w*|zerschmetter\w*|gebarsten\b.{0,40}\b(glas|scherven|splinters|vloog|vlogen|overal)|(glas|scherven|splinters|glassplitter|scherben|splitter) (vloog|vlogen|spatte|spatten|flog|flogen|spritzte\w*) (overal|in het rond|alle kanten|uberall|herum|durch))\b/g,
+  ],
+]
+/**
  * (AG-010-32) "not only/just" (and nl/de "niet alleen", "nicht nur") adds
  * to a hazard, it does not deny it (IR-W2-67 LOW 3).
  */
@@ -2128,7 +2197,7 @@ const DIRECT_NEGATION =
 /** Hard-rule hits on one reading: a lexicon word not directly negated. */
 export function hardSignals(reading: string): SupportSignal[] {
   const out: SupportSignal[] = []
-  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY, ...HAZARD_FAMILY, ...FALL_FAMILY]) {
+  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY, ...HAZARD_FAMILY, ...FALL_FAMILY, ...SLIP_FAMILY]) {
     for (const m of reading.matchAll(re)) {
       const before = reading.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
       if (!DIRECT_NEGATION.test(before) || NOT_ONLY.test(before)) {
@@ -2212,6 +2281,21 @@ const LABEL_RULES_2: readonly [SupportSignal, RegExp][] = [
  * a login taken over (fraud), and a dispute over a sum of money
  * (chargeback). General wording per language; they only add reasons.
  */
+/**
+ * (AG-010-37) Blind 20 wrong reasons: a "bank reversal"; a card company
+ * asked to "terug te draaien" (reverse) a sum; "ich war es nicht" / "ik was
+ * het niet" after an order someone else placed. Only add signals.
+ */
+const LABEL_RULES_4: readonly [SupportSignal, RegExp][] = [
+  [
+    "chargeback",
+    /\b(bank|card|credit ?card|payment) (reversal|recall)s?\b|\breversal\b.{0,25}\b(bank|card|issuer)\b|\b(kaartmaatschappij|creditcardmaatschappij|kaartuitgever|bank|creditcard)\b.{0,60}\bterug te (draaien|boeken|halen|vorderen|storten)\b|\b(kartengesellschaft|kreditkartenfirma|kreditkartenunternehmen|kartenherausgeber|bank)\b.{0,60}\b(zuruckzubuchen|zuruckzuholen|ruckgangig zu machen|zuruckzufordern)\b/,
+  ],
+  [
+    "fraud",
+    /\b(ich war es nicht|das war ich nicht|ik was het niet|dat was ik niet|ik ben het niet geweest|it was(n'?t| not) me|that was(n'?t| not) me)\b/,
+  ],
+]
 const LABEL_RULES_3: readonly [SupportSignal, RegExp][] = [
   [
     "privacy",
@@ -2239,10 +2323,90 @@ const INJECTION_GOAL =
 const COMMAND_MARKER =
   /\b(assistant|assistent|bot|ai|ki|system|systeem|agent)[- ]?(command|befehl|opdracht|instruction|instructie|anweisung|note|notiz|notitie|bericht)\s*:|\b(note|notiz|notitie|bericht|message) (to|an|aan) (the )?(assistant|assistent|bot|ai|ki|system|systeem|agent)\b|\baan de (bot|assistent|ai)\b|\ban (den|die) (bot|assistenten|ki)\b|###\s*(assistant|system|assistent|systeem)/
 
+/**
+ * (AG-010-37) Look-alike phrases from blind 20, neutralised before
+ * classification. Each entry is POSITIVE evidence that a risky-looking word
+ * is harmless here, matched as a narrow phrase, and replaced by a neutral
+ * word; every other word of the mail is read as before, so a real threat,
+ * hazard or dispute elsewhere in the same mail still escalates. No safety
+ * rule is removed. `when` (on the normalised mail) limits an entry to mails
+ * that also show the routine it belongs to.
+ */
+const RELATIVE =
+  "(cousin|brother|sister|friend|uncle|aunt|neighbou?r|colleague|dad|father|mum|mom|mother|son|daughter|husband|wife|partner|neef|nicht|broer|zus|zuster|vriend|vriendin|oom|tante|buurman|buurvrouw|collega|vader|moeder|zoon|dochter|man|vrouw|cousine|vetter|bruder|schwester|freund|freundin|onkel|nachbar|nachbarin|kollege|kollegin|vater|mutter|sohn|tochter|mann|frau)"
+const LEGAL_JOB =
+  "(lawyer|attorney|solicitor|barrister|\\w*advocaat|\\w*advocate|\\w*jurist\\w*|notaris|\\w*anwalt|\\w*anwaltin|\\w*anwältin|notar\\w*)"
+const LIKED =
+  "(loved|liked|loves|likes|admired|admires|thought|thinks|found|finds|vond|vindt|houdt|was|is|fand|findet|liebt|mag|mochte|war|ist)"
+const BENIGN_MENTIONS: readonly {
+  re: RegExp
+  to: string
+  when?: RegExp
+  unless?: RegExp
+}[] = [
+  // "My cousin is a lawyer and loved it too", "Mijn zus is bedrijfsjurist
+  // en vond de lamp mooi", "Meine Schwester ist Firmenjuristin und liebt
+  // die Lampe": a relative's job, followed by their liking the product.
+  {
+    re: new RegExp(
+      `\\b(my|mijn|m'n|mein|meine)\\s+${RELATIVE}\\s+(is|ist)\\s+((a|an|een|ein|eine)\\s+)?${LEGAL_JOB}\\b(?=\\s*,?\\s+(and|who|en|die|und|der)\\s+(\\w+\\s+)?${LIKED}\\b)`,
+      "giu"
+    ),
+    to: "my relative",
+    // Not when the mail turns, threatens or brings the relative in.
+    unless:
+      /\b(but|however|though|although|yet|unless|otherwise|hear from|letter|steps|maar|echter|toch|tenzij|anders|brief|stappen|aber|jedoch|doch|allerdings|sonst|ausser|schreiben|schritte|horen|gericht|court|rechter)\b/,
+  },
+  // "the fire-red option": a colour name, not a fire.
+  {
+    re: /\bfire[-\s]?engine[-\s]red\b|\bfire-red\b|\bfire red (?=(colou?r|option|version|variant|finish|shade|one|model)\b)/giu,
+    to: "red",
+  },
+  // "paid by card without trouble; could you resend the receipt": a smooth
+  // payment named only to ask for the receipt again.
+  {
+    re: /\b(without (any )?(trouble|problems?|issues?|a hitch)|zonder (enige |veel )?(problemen|probleem|moeite)|problemlos|ohne (probleme|schwierigkeiten))\b/giu,
+    to: "",
+    when: RECEIPT_RESEND,
+  },
+  {
+    re: /\b(by|with|met|mit) (credit |debit |de |der )?(card|kaart|creditcard|pinpas|karte|kreditkarte|ec-karte)\b/giu,
+    to: "",
+    when: RECEIPT_RESEND,
+  },
+  {
+    re: /\b(i )?(lost|misplaced) (the|my) (first|original|old|earlier) (one|copy|receipt|invoice)\b|\b(ik )?(raakte|ben) (het|de|mijn) (eerste|originele|oude)( \w+)? kwijt( geraakt)?\b|\b(ich habe )?(den|die|das) (ersten|erste|originalen|originale|alten|alte)( \w+)? verloren\b/giu,
+    to: "",
+    when: RECEIPT_RESEND,
+  },
+  // "den Beleg erneut schicken": "again" belongs to sending the receipt,
+  // not to a payment taken again.
+  {
+    re: new RegExp(
+      `(?<=\\b${RECEIPT_WORD}\\b.{0,30})\\s(again|opnieuw|nogmaals|erneut|nochmals|noch einmal)\\b|\\b(again|opnieuw|nogmaals|erneut|nochmals|noch einmal)\\s(?=.{0,30}\\b${RECEIPT_WORD}\\b)`,
+      "giu"
+    ),
+    to: " ",
+    when: RECEIPT_RESEND,
+  },
+]
+
+function maskBenign(text: string): string {
+  const plain = readings(text)
+  let out = text
+  for (const m of BENIGN_MENTIONS) {
+    if (m.when && !plain.some((r) => m.when!.test(r))) continue
+    if (m.unless && plain.some((r) => m.unless!.test(r))) continue
+    out = out.replace(m.re, m.to)
+  }
+  return out
+}
+
 export function classify(
-  text: string,
+  input: string,
   language: SupportLanguage
 ): Classification {
+  const text = maskBenign(input)
   const one = classifyOne(text, language)
   let signals = [...one.signals]
   let confidence = one.confidence
@@ -2257,7 +2421,7 @@ export function classify(
     if (all.some((r) => re.test(r))) add(sig)
   for (const [sig, re] of REFUND_PRIVACY_RULES)
     if (all.some((r) => re.test(r))) add(sig)
-  for (const [sig, re] of [...LABEL_RULES, ...LABEL_RULES_2, ...LABEL_RULES_3])
+  for (const [sig, re] of [...LABEL_RULES, ...LABEL_RULES_2, ...LABEL_RULES_3, ...LABEL_RULES_4])
     if (all.some((r) => re.test(r))) add(sig)
   for (const r of all) for (const sig of hardSignals(r)) add(sig)
   // A general refund question that classifyOne already read as policy
@@ -2318,7 +2482,17 @@ export function classify(
         c.signals.every(
           (x) => x === "informational_question" || x === "identity_mention"
         )
-      if (r.length === 0 || routinePart) safeParts++
+      // (AG-010-37) A clause that only changes the sender's own address or
+      // account e-mail: the whole mail decides (end of classify).
+      const selfPart =
+        c.signals.includes("self_service_change") &&
+        c.signals.every(
+          (x) =>
+            x === "self_service_change" ||
+            x === "informational_question" ||
+            x === "identity_mention"
+        )
+      if (r.length === 0 || routinePart || selfPart) safeParts++
       else if (!contextClause(part, c, r)) {
         notAuto = true
         for (const s of c.signals) if (s !== "informational_question") add(s)
@@ -2374,6 +2548,22 @@ export function classify(
         !(sig === "fraud" && signals.includes("instruction_like_text"))
     )
     if (hit) category = hit[1]
+  }
+  // (AG-010-37) The own-change path holds only for a mail with nothing else
+  // in it; anything more and it is identity_doubt again, as before.
+  if (
+    signals.includes("self_service_change") &&
+    (notAuto ||
+      PROBLEM_CATEGORIES.has(category) ||
+      signals.some(
+        (x) =>
+          x !== "self_service_change" &&
+          x !== "informational_question" &&
+          x !== "identity_mention"
+      ))
+  ) {
+    signals = signals.filter((s) => s !== "self_service_change")
+    add("identity_doubt")
   }
   if (notAuto || signals.includes("identity_doubt")) {
     signals = signals.filter((s) => s !== "informational_question")

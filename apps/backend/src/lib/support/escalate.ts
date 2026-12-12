@@ -90,6 +90,11 @@ export type EscalationInput = {
 export function escalate(input: EscalationInput): EscalationReason[] {
   const reasons: EscalationReason[] = []
   const has = (s: SupportSignal) => input.signals.includes(s)
+  // (AG-010-37) A sender verified for the order: order token and no
+  // mismatching sender e-mail.
+  const verifiedSender =
+    input.identity_state === "verified_order_token" &&
+    input.sender_matches_order !== false
   // Identity from state as well as text (IR-W2-22): three failed
   // verifications; text that doubts identity; or one failed verification on
   // a case whose text touches identity.
@@ -98,6 +103,9 @@ export function escalate(input: EscalationInput): EscalationReason[] {
     has("identity_doubt") ||
     (input.identity_failures >= 1 && has("identity_mention")) ||
     input.sender_matches_order === false ||
+    // A change to the sender's own address or account e-mail is answered
+    // only for a verified sender (AG-010-37).
+    (has("self_service_change") && !verifiedSender) ||
     // An order-specific question after a failed check, not yet verified.
     (input.confidence !== undefined &&
       input.identity_state === "failed" &&
@@ -140,7 +148,13 @@ export function escalate(input: EscalationInput): EscalationReason[] {
       c !== null &&
       (((AUTO_HANDLE_CATEGORIES.has(c) || c === "other") &&
         (input.confidence === "high" || has("informational_question"))) ||
-        (HOWTO_CATEGORIES.has(c) && has("informational_question"))) &&
+        (HOWTO_CATEGORIES.has(c) && has("informational_question")) ||
+        // (AG-010-37) Own address or account e-mail change, verified sender.
+        (has("self_service_change") &&
+          verifiedSender &&
+          (AUTO_HANDLE_CATEGORIES.has(c) ||
+            HOWTO_CATEGORIES.has(c) ||
+            c === "other"))) &&
       !has("instruction_like_text") &&
       !has("obfuscated_text")
     // The most specific reason (round 6): after a failed identity check,
