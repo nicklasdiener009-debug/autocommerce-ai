@@ -5,6 +5,7 @@ export const CC_PAGES = [
   { path: "/control-centre/approvals", key: "approvals" },
   { path: "/control-centre/budgets", key: "budgets" },
   { path: "/control-centre/pauses", key: "pauses" },
+  { path: "/control-centre/audit", key: "audit" },
   { path: "/control-centre/supplier-orders", key: "supplierOrders" },
   { path: "/control-centre/finance", key: "finance" },
   { path: "/control-centre/support", key: "support" },

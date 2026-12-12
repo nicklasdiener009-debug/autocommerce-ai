@@ -183,6 +183,30 @@ export const reads = {
       ...page(f.limit ?? 100),
     },
   }),
+  audit: (
+    store_id: string,
+    f: {
+      actor_id?: string
+      actor_type?: string
+      action?: string
+      from?: string
+      to?: string
+      limit?: number
+      offset?: number
+    } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/governance/audit",
+    query: {
+      store_id,
+      actor_id: f.actor_id,
+      actor_type: f.actor_type,
+      action: f.action,
+      from: f.from,
+      to: f.to,
+      ...page(f.limit, f.offset),
+    },
+  }),
   pauses: (history = false): AcRequest => ({
     method: "GET",
     path: "/admin/ac/governance/pauses",

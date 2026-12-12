@@ -95,6 +95,17 @@ export const pausesQuery = z.strictObject({
   ...page,
 })
 
+/** Audit viewer filters (AG-015-33); store scope is required (contract 12). */
+export const auditQuery = z.strictObject({
+  store_id: storeScope,
+  actor_id: id.optional(),
+  actor_type: z.enum(["admin", "system", "agent"]).optional(),
+  action: z.string().max(128).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  ...page,
+})
+
 export function parse<T>(
   schema: z.ZodType<T>,
   value: unknown,

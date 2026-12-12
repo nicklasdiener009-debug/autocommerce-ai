@@ -163,6 +163,82 @@ medusaIntegrationTestRunner({
     })
 
     describe("routes", () => {
+      it("audit log: store scope required, isolated per store, filtered, paged, redacted", async () => {
+        const a = await svc().requestApproval(
+          {
+            action: "return.authorise",
+            effect_mode: "live",
+            store_id: "store_audit_a",
+            resource: { type: "return_request", id: "ret_audit" },
+            params: { note: "jane.doe@example.com" },
+            reason_code: "approval_required",
+          },
+          { type: "system", id: "audit_job" }
+        )
+        await svc().decideActionApproval(
+          a.id,
+          { decision: "approved", reason_code: "within_policy" },
+          { type: "admin", id: userId },
+          { store_id: "store_audit_a" }
+        )
+        // no scope: 400; API key and deleted user: 403
+        const none = await get("/audit")
+        expect([none.status, none.data.code]).toEqual([400, "store_required"])
+        expect((await get("/audit?store_id=store_audit_a", basic)).status).toBe(
+          403
+        )
+        expect((await get("/audit?store_id=store_audit_a", ghost)).status).toBe(
+          403
+        )
+        expect((await get("/audit?store_id=store_audit_a&x=1")).status).toBe(
+          400
+        )
+        // store scope: another store sees nothing of store_audit_a
+        const own = (await get("/audit?store_id=store_audit_a")).data
+        expect(own.entries.map((e: { event: string }) => e.event)).toEqual(
+          expect.arrayContaining(["approval.requested", "approval.approved"])
+        )
+        const other = (await get("/audit?store_id=store_audit_b")).data
+        expect(other.entries).toHaveLength(0)
+        const globalRows = (await get("/audit?store_id=global")).data.entries
+        expect(
+          globalRows.some(
+            (e: { store_id: string | null }) => e.store_id !== null
+          )
+        ).toBe(false)
+        // filters, paging
+        const byActor = (
+          await get(`/audit?store_id=store_audit_a&actor_id=${userId}`)
+        ).data.entries
+        expect(byActor).toHaveLength(1)
+        expect(byActor[0].event).toBe("approval.approved")
+        const byAction = (
+          await get("/audit?store_id=store_audit_a&action=return.authorise")
+        ).data.entries
+        expect(byAction).toHaveLength(2)
+        const page1 = (await get("/audit?store_id=store_audit_a&limit=1")).data
+        const page2 = (
+          await get("/audit?store_id=store_audit_a&limit=1&offset=1")
+        ).data
+        expect(page1.entries[0].id).not.toBe(page2.entries[0].id)
+        const future = (
+          await get(
+            "/audit?store_id=store_audit_a&from=2999-01-01T00:00:00.000Z"
+          )
+        ).data.entries
+        expect(future).toHaveLength(0)
+        expect(
+          (
+            await get(
+              "/audit?store_id=store_audit_a&from=2999-01-01&to=2000-01-01"
+            )
+          ).status
+        ).toBe(400)
+        // no params or evidence in the list
+        expect(JSON.stringify(own)).not.toContain("jane.doe")
+        expect(JSON.stringify(own)).not.toContain("params")
+      })
+
       it("serves the catalogue and a write-free dry run", async () => {
         const cat = await get("/catalogue")
         expect(cat.data.actions).toHaveLength(15)

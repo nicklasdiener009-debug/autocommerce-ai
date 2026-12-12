@@ -18,7 +18,8 @@
       "pricing": "Pricing",
       "marketing": "Marketing",
       "stores": "Stores",
-      "commerceCeo": "Commerce CEO"
+      "commerceCeo": "Commerce CEO",
+      "audit": "Audit log"
     },
     "intro": {
       "overview": "Business state, freshness and labels at a glance.",
@@ -34,7 +35,8 @@
       "pricing": "Price proposals, history and alerts.",
       "marketing": "Marketing plans and campaigns.",
       "stores": "Store registry and provisioning.",
-      "commerceCeo": "Business state, decisions and operating cycles."
+      "commerceCeo": "Business state, decisions and operating cycles.",
+      "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted."
     },
     "store": {
       "label": "Store",
@@ -281,6 +283,19 @@
       "revision_requested": "Revision requested",
       "cancelled": "Cancelled",
       "expired": "Expired"
+    },
+    "audit": {
+      "when": "When",
+      "event": "Event",
+      "action": "Action",
+      "actor": "Actor",
+      "resource": "Resource",
+      "reason": "Reason",
+      "actorFilter": "Actor id",
+      "actionFilter": "Action or event",
+      "more": "Next page",
+      "prev": "Previous page",
+      "note": "Only ids, actors, actions and reason codes are shown. Parameters and evidence are never part of this list."
     }
   }
 }

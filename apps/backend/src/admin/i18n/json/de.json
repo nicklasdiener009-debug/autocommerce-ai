@@ -18,7 +18,8 @@
       "pricing": "Preise",
       "marketing": "Marketing",
       "stores": "Shops",
-      "commerceCeo": "Commerce-CEO"
+      "commerceCeo": "Commerce-CEO",
+      "audit": "Audit-Protokoll"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -34,7 +35,8 @@
       "pricing": "Preisvorschläge, Verlauf und Warnungen.",
       "marketing": "Marketingpläne und Kampagnen.",
       "stores": "Shop-Register und Einrichtung.",
-      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen."
+      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
+      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt."
     },
     "store": {
       "label": "Shop",
@@ -281,6 +283,19 @@
       "revision_requested": "Überarbeitung angefordert",
       "cancelled": "Storniert",
       "expired": "Abgelaufen"
+    },
+    "audit": {
+      "when": "Wann",
+      "event": "Ereignis",
+      "action": "Aktion",
+      "actor": "Akteur",
+      "resource": "Objekt",
+      "reason": "Grund",
+      "actorFilter": "Akteur-ID",
+      "actionFilter": "Aktion oder Ereignis",
+      "more": "Nächste Seite",
+      "prev": "Vorherige Seite",
+      "note": "Nur IDs, Akteure, Aktionen und Grundcodes werden angezeigt. Parameter und Nachweise sind nie Teil dieser Liste."
     }
   }
 }
