@@ -1,4 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { SUPPORT_MODULE, SupportError } from "../../../../../../modules/support"
+import type SupportModuleService from "../../../../../../modules/support/service"
 import { notFound, parse } from "../../../lifecycle/shared"
 import {
   completeBody,
@@ -14,7 +16,8 @@ import {
  * POST /admin/ac/privacy-requests/:id/complete {resolution, corrected_email?}
  * (admin user only). `export_provided` needs a generated export;
  * `contact_data_erased` erases the requester's contact addresses in this
- * store; `corrected` replaces them with `corrected_email`. Orders, payments
+ * store and first redacts the inbound message bodies of their support cases
+ * (SEC-W2-05; redaction is idempotent, so a failed completion can be retried); `corrected` replaces them with `corrected_email`. Orders, payments
  * and invoices are never deleted (legal retention, recorded on the request).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -32,6 +35,26 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     if (!corrected_email_hash) return
   }
   try {
+    let messages_redacted: number | undefined
+    if (body.resolution === "contact_data_erased") {
+      const caseIds = await privacy(req).erasureCaseIds(store, id, {
+        type: "admin",
+        id: user,
+      })
+      const support = req.scope.resolve<SupportModuleService>(SUPPORT_MODULE)
+      messages_redacted = 0
+      for (const case_id of caseIds) {
+        try {
+          const r = await support.redactInbound(store, case_id, null, {
+            type: "admin",
+            id: user,
+          })
+          messages_redacted += r.redacted
+        } catch (e) {
+          if (!(e instanceof SupportError && e.status === 404)) throw e
+        }
+      }
+    }
     res.json({
       request: await privacy(req).completeRequest(
         store,
@@ -44,6 +67,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
                 corrected_email_hash,
               }
             : {}),
+          ...(messages_redacted !== undefined ? { messages_redacted } : {}),
         },
         { type: "admin", id: user }
       ),

@@ -3,7 +3,7 @@ import IntakeContact from "../models/intake-contact"
 import PrivacyRequest from "../models/privacy-request"
 import PrivacyRequestEvent from "../models/privacy-request-event"
 import PrivacyRequestModuleService from "../service"
-import { RETENTION_NOTE } from "../rules"
+import { ERASURE_RETENTION_NOTE, RETENTION_NOTE } from "../rules"
 import { Migration20261211182507 } from "../migrations/Migration20261211182507"
 
 jest.setTimeout(120000)
@@ -517,13 +517,32 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
       const keep = await contact("sc_b", H3, "erase-me@example.test")
       const earlier = await contact("sc_a", H3, "erase-me@example.test")
       const s = await started("deletion", "sc_a", H3)
+      // SEC-W2-05: the cases to redact first are the requester's in this store.
+      const [own] = await sql(
+        `select "case_id" from "intake_contact" where "id" = ?`,
+        [s.contact_id]
+      )
+      expect(
+        (await service.erasureCaseIds("sc_a", s.id, admin)).sort()
+      ).toEqual([earlier.case_id, own.case_id].sort())
+      expect(
+        (await failure(service.erasureCaseIds("sc_b", s.id, admin))).status
+      ).toBe(404)
+      expect(
+        (await failure(service.erasureCaseIds("sc_a", s.id, system))).status
+      ).toBe(403)
       const done = await service.completeRequest(
         "sc_a",
         s.id,
-        { resolution: "contact_data_erased" },
+        { resolution: "contact_data_erased", messages_redacted: 3 },
         admin
       )
       expect(done.status).toBe("completed")
+      expect(done.retention_note).toBe(ERASURE_RETENTION_NOTE)
+      // Completed: no more case ids are handed out.
+      expect(
+        (await failure(service.erasureCaseIds("sc_a", s.id, admin))).status
+      ).toBe(409)
       const rows = await sql(
         `select * from "intake_contact" where "id" in (?, ?)`,
         [earlier.id, s.contact_id]
@@ -542,6 +561,7 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
       expect(ev.data).toEqual({
         resolution: "contact_data_erased",
         contacts_changed: 2,
+        messages_redacted: 3,
       })
       // An erased contact cannot carry a new request.
       expect(

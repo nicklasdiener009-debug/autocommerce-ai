@@ -378,6 +378,16 @@ medusaIntegrationTestRunner({
         expect([row.email, row.email_hash]).toEqual([null, null])
         expect(row.erased_at).not.toBeNull()
       }
+      // SEC-W2-05: the requester's inbound message bodies are redacted too.
+      const bodies = (
+        await pg().raw(
+          `select "body" from "support_message" where "case_id" in (?, ?) and "direction" = 'inbound'`,
+          [first.case_id, second.case_id]
+        )
+      ).rows.map((r: { body: string }) => r.body)
+      expect(bodies.length).toBeGreaterThan(0)
+      expect(new Set(bodies)).toEqual(new Set(["[redacted]"]))
+      expect(done.data.request.retention_note).toContain("redacted")
       const [kept] = await container
         .resolve(Modules.ORDER)
         .listOrders({ id: order.id })

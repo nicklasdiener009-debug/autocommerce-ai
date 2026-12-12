@@ -16,7 +16,7 @@ import {
   PRIVACY_STATUSES,
   PrivacyRequestError,
   REJECT_REASONS,
-  RETENTION_NOTE,
+  retentionNote,
   TERMINAL_STATUSES,
   bad,
   dueDate,
@@ -579,6 +579,43 @@ class PrivacyRequestModuleService extends MedusaService({
   }
 
   /**
+   * The support case ids of the requester's contacts in this store, for a
+   * deletion that is about to complete (SEC-W2-05): the caller redacts the
+   * inbound messages of these cases before `completeRequest`. Same gates as
+   * completion (admin user, in_progress, a kind that a deletion closes), so
+   * an unverified request never reaches the redaction. Read-only.
+   */
+  @InjectManager()
+  async erasureCaseIds(
+    store_id: string,
+    request_id: string,
+    actor: PrivacyActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<string[]> {
+    return this.erasureCaseIds_(store_id, request_id, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async erasureCaseIds_(
+    store_id: string,
+    request_id: string,
+    actor: PrivacyActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<string[]> {
+    requireAdmin(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const r = await this.lock(sql, store_id, request_id)
+    requireMove(r.status, "completed")
+    requireResolution(r.kind, "contact_data_erased")
+    const contacts = await this.requesterContacts(sql, r)
+    return [
+      ...new Set(
+        contacts.map((c) => c.case_id).filter((id): id is string => !!id)
+      ),
+    ]
+  }
+
+  /**
    * in_progress → completed (admin user). `export_provided` needs a generated
    * export; `contact_data_erased` erases every contact of the requester in
    * this store (never orders); `corrected` replaces the address on them.
@@ -591,6 +628,8 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution: Resolution
       corrected_email?: string
       corrected_email_hash?: string
+      /** Inbound support messages the caller redacted first (SEC-W2-05), recorded as a count. */
+      messages_redacted?: number
     },
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
@@ -612,6 +651,8 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution: Resolution
       corrected_email?: string
       corrected_email_hash?: string
+      /** Inbound support messages the caller redacted first (SEC-W2-05), recorded as a count. */
+      messages_redacted?: number
     },
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
@@ -657,12 +698,15 @@ class PrivacyRequestModuleService extends MedusaService({
     const rows = await sql.execute(
       `update "privacy_request" set "status" = 'completed', "resolution" = ?, "retention_note" = ?, "decided_by" = ?, "decided_at" = now(), "updated_at" = now()
        where "id" = ? returning *`,
-      [resolution, RETENTION_NOTE, a.id, r.id]
+      [resolution, retentionNote(resolution), a.id, r.id]
     )
     const out = toRequest(rows[0])
     await this.event(sql, out, "completed", a, {
       resolution,
       contacts_changed: affected,
+      ...(resolution === "contact_data_erased"
+        ? { messages_redacted: messagesRedacted(input?.messages_redacted) }
+        : {}),
     })
     return out
   }
@@ -839,3 +883,8 @@ class PrivacyRequestModuleService extends MedusaService({
 }
 
 export default PrivacyRequestModuleService
+
+/** A non-negative safe integer count, else 0 (the count is informational). */
+function messagesRedacted(n: unknown): number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0
+}
