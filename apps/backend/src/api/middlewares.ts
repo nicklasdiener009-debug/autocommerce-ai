@@ -54,6 +54,11 @@ import {
   governanceAdminRateLimit,
 } from "./admin/ac/governance/shared"
 import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
+import { STORES_PATH, storesAdminRateLimit } from "./admin/ac/stores/shared"
+import {
+  STOREFRONT_CONFIG_PATH,
+  storefrontConfigRateLimit,
+} from "./store/ac/storefront-config/shared"
 import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
@@ -185,6 +190,23 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${PRICING_PATH}/*`,
       middlewares: [pricingAdminRateLimit],
+    // Store registry API (commerce-operations.md 9.2): admin-only, shared
+    // limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: STORES_PATH,
+      middlewares: [storesAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${STORES_PATH}/*`,
+      middlewares: [storesAdminRateLimit],
+    },
+    // Storefront config of the key's own store (AG-014-01): shared limiter.
+    {
+      method: ["GET"],
+      matcher: STOREFRONT_CONFIG_PATH,
+      middlewares: [storefrontConfigRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.

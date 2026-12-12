@@ -217,6 +217,9 @@ module.exports = defineConfig({
       // Price proposals, history, alerts, competitor observations, experiment
       // designs (docs/architecture/commerce-operations.md section 7.3)
       resolve: "./src/modules/pricing",
+      // Store registry, provisioning and localisation status; extends
+      // store_launch's store_profile (commerce-operations.md section 9.2)
+      resolve: "./src/modules/store-registry",
     },
   ],
 })
