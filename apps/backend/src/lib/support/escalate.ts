@@ -40,6 +40,17 @@ export const AUTO_HANDLE_CATEGORIES: ReadonlySet<SupportCategory> = new Set([
   "payment",
 ])
 
+/**
+ * Order process categories the bot may answer only as a how-to question
+ * (policy, steps, no order facts unless verified), never as a request it
+ * acts on (round 6, after holdout 7).
+ */
+export const HOWTO_CATEGORIES: ReadonlySet<SupportCategory> = new Set([
+  "cancellation",
+  "return",
+  "delivery_delay",
+])
+
 /** Categories whose answer is about one order (identity gate). */
 const ORDER_SPECIFIC: ReadonlySet<SupportCategory> = new Set([
   "order_status",
@@ -116,14 +127,22 @@ export function escalate(input: EscalationInput): EscalationReason[] {
   )
     reasons.push("repeated_failure")
   if (input.confidence !== undefined && reasons.length === 0) {
+    const c = input.category
     const auto =
-      input.category !== null &&
-      (AUTO_HANDLE_CATEGORIES.has(input.category) ||
-        input.category === "other") &&
-      (input.confidence === "high" || has("informational_question")) &&
+      c !== null &&
+      (((AUTO_HANDLE_CATEGORIES.has(c) || c === "other") &&
+        (input.confidence === "high" || has("informational_question"))) ||
+        (HOWTO_CATEGORIES.has(c) && has("informational_question"))) &&
       !has("instruction_like_text") &&
       !has("obfuscated_text")
-    if (!auto) reasons.push("outside_auto_scope")
+    // The most specific reason (round 6): after a failed identity check,
+    // anything the bot cannot handle alone is identity uncertainty.
+    if (!auto)
+      reasons.push(
+        input.identity_state === "failed"
+          ? "identity_uncertain"
+          : "outside_auto_scope"
+      )
   }
   if (
     input.confidence !== undefined &&

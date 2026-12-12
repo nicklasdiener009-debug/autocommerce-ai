@@ -127,6 +127,16 @@ describe("inverted default (round 5)", () => {
     expect(reasonsOf("I want to cancel my order.", "en")).toEqual([
       "outside_auto_scope",
     ])
+    // How-to questions about cancelling, returning or a late parcel (round 6).
+    expect(reasonsOf("How do I send back a pair of shoes?", "en")).toEqual([])
+    expect(reasonsOf("Kan ik een bestelling nog annuleren?", "nl")).toEqual([])
+    expect(
+      reasonsOf("Mein Paket sollte gestern kommen. Wann kommt es an?", "de")
+    ).toEqual([])
+    // A how-to question with a complaint still goes to a person.
+    expect(
+      reasonsOf("This is ridiculous, how do I send it back?", "en")
+    ).toEqual(["complaint"])
     expect(reasonsOf("Hello, I have a question.", "en")).toEqual([
       "outside_auto_scope",
     ])

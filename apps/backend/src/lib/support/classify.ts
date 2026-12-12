@@ -1,4 +1,4 @@
-import { AUTO_HANDLE_CATEGORIES } from "./escalate"
+import { AUTO_HANDLE_CATEGORIES, HOWTO_CATEGORIES } from "./escalate"
 import type {
   Classification,
   SupportCategory,
@@ -454,7 +454,17 @@ const DE: Rules = {
  */
 const FAMILIES: Record<SupportLanguage, Rules> = {
   en: {
+    delivery_delay: [
+      /\b(meant|supposed|due|expected) to (arrive|come|be delivered)\b/,
+      /\bshould have (arrived|come|been delivered)\b/,
+      /\bany news\b/,
+    ],
+    return: [
+      /\b(send|post|ship) (it|this|them|something|an? \w+|the \w+|my \w+)? ?back\b/,
+      /\breturn (address|window|period|label|deadline|policy)\b/,
+    ],
     product_info: [
+      /\b(dishwasher|microwave|oven|freezer)[ -]?(safe|proof)\b/,
       /\b(does|do|will|can|would)\b.{0,30}\b(get|gets|become|run) (very |too )?(hot|warm)\b.{0,30}\?/,
       /\b(work|works|fit|fits)\b (for|with|in|on) (a|an|the|my)\b.{0,30}\?/,
       /\b(size|sizes|colou?rs?|material|fabric|waterproof|water-?resistant|dimensions?|measurements?|weight|warranty|guarantee|compatible|suitable|vegan|allergen\w*|ingredients?|sensitive skin|battery life|difference between|models?|warm white|cold white|machine washable|in (red|blue|black|white|green|grey|gray|pink|yellow|brown))\b/,
@@ -472,10 +482,12 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
       /\bin stock before\b/,
     ],
     order_status: [
+      /\b(left|leave|leaving) (your|the) (warehouse|depot)\b/,
       /\bwhen (will|does|do|is|would) (it|my order|my parcel|my package|the order|the parcel|the package|they)\b.{0,20}\b(arrive|come|ship|be (delivered|shipped|sent|dispatched))\b/,
       /\b(has|have) (it|my order|my parcel|they) (been )?(shipped|sent|dispatched)\b/,
     ],
     complaint: [
+      /\b(ridiculous|outrageous|furious|livid|disgusting|appalling|shocking service|terrible service|awful service)\b/,
       /\b(extremely|very|really|totally|deeply|so) (unhappy|dissatisfied|disappointed|frustrated|annoyed|angry)\b/,
       /\b(nobody|no one|no-one|none of you) (has )?(answer\w*|repl\w*|respond\w*|got back)\b/,
       /\b(rude\w*|impolite|disrespectful|unprofessional)\b/,
@@ -483,6 +495,9 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
       /\b(make|file|lodge|submit|raise) (a )?(formal )?complaint\b/,
     ],
     privacy_request: [
+      /\bwho\b.{0,30}\b(shared|sold|gave|passed|disclosed|sent)\b.{0,10}\b(my|our) (personal )?(data|information|details)\b/,
+      /\b(correct|update|rectify|fix)\b.{0,40}\b(in your (records|system|database)|my (personal )?(data|details|records))\b/,
+      /\bwhat (else )?(do )?you (store|keep|hold|have|record) (about|on) me\b|\bwhat else you (store|keep|hold)\b/,
       /\b(withdraw\w*|revok\w*|retract\w*) (my |all )?(consent|permission|opt-?in)\b/,
       /\bwho (has )?(received|got|has|gets|was given) (my|our) (personal )?(data|information|details)\b/,
       /\b(copy|export) of (all )?(the )?(data|information|details)\b.{0,30}\b(about|on|of) me\b/,
@@ -513,7 +528,15 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   nl: {
+    cancellation: [/\bbestelling\b.{0,20}\bintrekken\b/],
+    delivery_delay: [
+      /\bzou\b.{0,20}\b(komen|aankomen|bezorgd worden|geleverd worden)\b/,
+      /\b(is er|is het|is hij) nog niet\b/,
+      /\bweet u (iets|meer)\b/,
+    ],
+    return: [/\bterug te (sturen|zenden|brengen)\b/, /\bretouradres\b/],
     product_info: [
+      /\b(vaatwasser|magnetron|oven|vriezer)\w*(bestendig|veilig|proof)\b/,
       /\b(wordt|worden|blijft|kan)\b.{0,30}\b(warm|heet)\b.{0,30}\?/,
       /\b(maat|maten|kleur|kleuren|materiaal|stof|waterdicht|afmeting\w*|gewicht|garantie|compatibel|geschikt|vegan|allergeen\w*|ingredi\w*|gevoelige huid|verschil tussen|modellen|warm wit|koud wit|wasbaar|in (het )?(rood|blauw|zwart|wit|groen|grijs|roze|geel|bruin))\b/,
     ],
@@ -524,10 +547,12 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
     shipping: [/\b(ophalen|afhalen|bezorgen jullie|verzenden jullie)\b/],
     order_status: [
+      /\b(wat is de )?status van (mijn|de) bestelling\b/,
       /\bwanneer (komt|wordt|krijg ik|ontvang ik|verzenden jullie|is)\b.{0,30}\b(het|hij|ze|mijn bestelling|mijn pakket|de bestelling|verzonden|geleverd|bezorgd|binnen)\b/,
       /\bwaar blijft\b/,
     ],
     complaint: [
+      /\b(belachelijk|verschrikkelijk|woedend|schandalig|bespottelijk|waardeloos|ziedend)\b/,
       /\b(extreem|enorm|zeer|erg|heel|echt|ontzettend|super) (ontevreden|teleurgesteld|boos|kwaad|gefrustreerd)\b/,
       /\b(niemand (antwoordt|reageert|neemt)|geen (enkele )?(reactie|antwoord))\b/,
       /\b(klaag|klagen|beklaag|beklagen|beklag)\w*/,
@@ -535,6 +560,8 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
       /\b(slechte|nare|vervelende|belabberde|beroerde|waardeloze) (ervaring|behandeling|houding|reactie|antwoord|communicatie)\b/,
     ],
     privacy_request: [
+      /\b(met wie|aan wie)\b.{0,40}\b(gegevens|data)\b/,
+      /\b(corrigeer|verbeter|wijzig|pas)\b.{0,40}\b(in jullie (systeem|administratie|bestand)|mijn (persoons)?gegevens)\b/,
       /\btoestemming\b.{0,30}\b(in ?trekken|intrek\w*|ingetrokken)\b|\btrek\b.{0,30}\btoestemming\b.{0,30}\bin\b/,
       /\bwie\b.{0,30}\b(mijn|onze) (persoons)?(gegevens|data)\b.{0,20}\b(ontvangen|gekregen|heeft|hebben|gedeeld)\b/,
       /\bkopie van\b.{0,20}\b(gegevens|data)\b/,
@@ -567,7 +594,17 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   de: {
+    cancellation: [/\bbestellung\b.{0,20}\b(zuruckziehen|widerrufen)\b/],
+    delivery_delay: [
+      /\b(hatte|sollte|hatten|sollten)\b.{0,30}\b(ankommen|kommen|geliefert werden|zugestellt werden)\b/,
+      /\bnoch nicht (da|hier|angekommen|eingetroffen)\b/,
+    ],
+    return: [
+      /\bzuruck(zu)?(schicken|senden|geben)\b/,
+      /\bwohin\b.{0,30}\bruck\w*/,
+    ],
     product_info: [
+      /\b(spulmaschinen|mikrowellen|backofen|gefrier)\w*(fest|geeignet|sicher)\b/,
       /\b(wird|werden|bleibt|kann)\b.{0,30}\b(warm|heiss)\b.{0,30}\?/,
       /\b(grosse|grossen|farbe|farben|material|stoff|wasserdicht|abmessung\w*|gewicht|garantie|kompatibel|geeignet|vegan|allergen\w*|inhaltsstoff\w*|empfindliche haut|unterschied zwischen|modellen|warmweiss|kaltweiss|waschbar|in (rot|blau|schwarz|weiss|grun|grau|rosa|gelb|braun))\b/,
     ],
@@ -579,10 +616,12 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     shipping: [/\b(abholen|abholung|liefern sie|versenden sie)\b/],
     availability: [/\bwieder (auf|an) lager\b/],
     order_status: [
+      /\b(stand|status) (meiner|der) bestellung\b/,
       /\bwann (kommt|wird|erhalte ich|bekomme ich|versenden sie)\b.{0,30}\b(es|sie|er|meine bestellung|mein paket|die bestellung|an|verschickt|geliefert|zugestellt)\b/,
       /\bwo (ist|bleibt) (das|mein|meine) (paket|bestellung|sendung)\b/,
     ],
     complaint: [
+      /\b(lacherlich|furchtbar|wutend|katastrophal|eine frechheit|zum kotzen|skandalos)\b/,
       /\b(extrem|sehr|total|wirklich|absolut|ausserst|richtig) (unzufrieden|enttauscht|verargert|wutend|sauer|frustriert)\b/,
       /\b(niemand (antwortet|reagiert|meldet sich)|keine (antwort|reaktion))\b/,
       /\bbeschwer(de|den|e|en|t|te|ten)\b/,
@@ -590,6 +629,10 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
       /\b(schlechte|miese|furchtbare|schreckliche|katastrophale|enttauschende)[nrs]? (erfahrung|behandlung|antwort|reaktion|kommunikation)\b/,
     ],
     privacy_request: [
+      /\b(widerspreche|widersprechen|widerspruch)\b.{0,40}\b(verarbeitung|nutzung|verwendung|werbung)\b/,
+      /\b(daten|angaben)\b.{0,30}\buber mich\b/,
+      /\blosch\w*\b.{0,20}\b(samtliche|jegliche|samtlichen|alle)\b.{0,20}\bdaten\b/,
+      /\b(berichtig|korrigier)\w*\b.{0,40}\b(daten|angaben|namen?)\b/,
       /\b(widerrufe|widerrufen|ziehe)\b.{0,30}\b(einwilligung|zustimmung)\w*/,
       /\ban wen\b.{0,40}\b(daten|angaben)\b|\b(daten|angaben)\b.{0,40}\bweitergegeben\b/,
       /\bkopie\b.{0,20}\b(meiner|aller|der) (daten|angaben)\b/,
@@ -626,6 +669,8 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
 const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   en: {
     safety: [
+      /\b(hit|bumped|banged|struck|injured|hurt) (my|his|her|their) (head|face|eye|neck|back|knee|arm)\b/,
+      /\bsafety (defect|issue|problem|hazard|concern|risk|recall)\b/,
       /\b(cut|sliced|scratched|grazed) (a |his |her |my |their )?(finger|hand|arm|leg|face|lip|foot|himself|herself|myself|themselves)\b/,
       /\b(flames?|flaming|sparks?|sparking|melt(ed|ing|s)?|smoulder\w*|smolder\w*|scald\w*|blister\w*|rash|swollen|swelling|bleed\w*|burn\w*|electrocut\w*|shocked (me|him|her|my|us)|(an|a|electric|electrical) shock|choke\w*|chok\w*|swallow\w*|hospital|ambulance|emergency room|a&e|poison\w*|explo(d|s)\w*|caught fire|on fire|fire hazard|smok(e|ed|es|ing)|overheat\w*|leak\w* (acid|chemicals?|battery)|battery (swell|swollen|bulg|leak)\w*|injur\w*|hurt (me|him|her|my|myself|us)|made (me|him|her|us|my \w+) (sick|ill)|vomit\w*|(had|have|got|caused|gave me) an allergic|toxic)\b/,
     ],
@@ -634,6 +679,7 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(solicitor|legal (steps|action|proceedings|advice)|take (you|this|it) to court|small claims|ombudsman|consumer (rights|association|watchdog|authority|protection)|report (you|this|your \w+) to (the )?(authorities|police|regulator))\b/,
     ],
     chargeback: [
+      /\b(through|via) (my|the) (bank|card issuer|credit card)\b/,
       /\b(dispute|disputing|disputed) (it|this|the|that|my)\b.{0,30}\b(charge|payment|transaction|amount|bank|card|paypal|credit card)\b/,
       /\b(buyer|purchase) protection\b/,
       /\b(contact|call|phone|ring|tell|inform|go to|going to|ask|asked|get|involve|report (it|this) to) (my|the) (bank|card issuer|card company|card provider|credit card (company|provider|issuer)|visa|mastercard|amex|american express)\b/,
@@ -643,6 +689,10 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(stop|cancel|block|recall|revoke) (the |my )?(payment|direct debit|transaction|charge)\b/,
     ],
     identity_doubt: [
+      /\b(give|tell|read|send|show) me (their|his|her|the buyer'?s|the customer'?s|someone'?s|the account holder'?s) (address|phone( number)?|e-?mail|name|details|order|purchase|delivery address)\b/,
+      /\baccount holder'?s\b/,
+      /\bwhat (he|she|they) (has |have )?(bought|ordered|purchased)\b/,
+      /\b(their|his|her) (phone number|e-?mail address|home address|delivery address)\b/,
       /\b(gave|sent|forwarded|shared|passed) me (his|her|their|the) (order|link|token|code|login|account)\b|\b(send|give|show) me (his|her|their) (invoice|order|parcel|tracking|details|address)\b/,
       /(?<!(discount|promo|coupon|voucher|gift|sale|tracking|track|trace|rabatt|gutschein|korting|kortings|actie|aktions)[- ]?)\b(code|token|verification|pin|link|password|login)\b.{0,30}\b(doesn't|does not|won't|will not|didn't|did not|isn't|is not|keeps?|still)\b.{0,15}\b(work\w*|valid|accept\w*|arriv\w*|fail\w*|expir\w*|reject\w*)\b/,
       /\b(failed|wrong|invalid|expired|incorrect|rejected) (code|token|verification|pin|link|password)\b/,
@@ -662,6 +712,8 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   },
   nl: {
     safety: [
+      /\bveiligheids(probleem|gebrek|risico|defect|kwestie)\b/,
+      /\b(hoofd|gezicht|oog) (gestoten|geraakt|bezeerd)\b/,
       /\b(gesneden|snee|sneed|snijwond\w*|opengehaald|geschaafd)\b/,
       /\b(brandwond\w*|brandweer|brandgevaar|brandlucht|brandplek\w*|brandschade|in brand(?! new)|brandde|brandend|verbrand\w*|vlam\w*|vonk\w*|gesmolten|smelt\w*|smeul\w*|rook|rookt|rookte|ontplof\w*|explodeer\w*|explosie|gewond|verwond\w*|letsel|ziekenhuis|eerste hulp|spoedeisende hulp|ambulance|huisarts|dokter|huiduitslag|blaren|jeuk|levensgevaarlijk|stroomschok|schok gekregen|onder stroom|ingeslikt|doorgeslikt|verslikt|stikken|ziek geworden|misselijk|overgegeven|giftig|vergiftig\w*|snijwond\w*|oververhit\w*|gloeiend heet|opgezwollen|lekt (zuur|chemicali\w*)|teruggeroepen|terugroepactie)\b/,
     ],
@@ -670,12 +722,16 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(rechtbank|deurwaarder|dagvaard\w*|juridisch\w*|aansprakelijk stellen|ingebreke stell\w*|sommatie)\b/,
     ],
     chargeback: [
+      /\bvia (mijn|de) (bank|creditcard|kaartmaatschappij)\b/,
       /\b(geschil|kopersbescherming|terugvorder\w*|terughalen via|creditcardmaatschappij|kaartuitgever)\b/,
       /\b(mijn|de) bank\b.{0,30}\b(inschakelen|bellen|benaderen|contacteren|melden|terughalen|terugvorderen|terugboeken|terugdraaien|blokkeren|stopzetten)\b/,
       /\b(bank|paypal|klarna|creditcard|visa|mastercard)\b.{0,30}\b(terug|claim|melding|zaak|geschil)\w*/,
       /\b(incasso|betaling|afschrijving)\b.{0,20}\b(terugdraaien|storneren|terugboeken|terughalen|tegenhouden|blokkeren|intrekken)\b/,
     ],
     identity_doubt: [
+      /\bgegevens van (de|het) (koper|besteller|klant|account|kaarthouder)\b/,
+      /\bwat (hij|zij|ze) (heeft )?(gekocht|besteld)\b/,
+      /\b(zijn|haar|hun) (telefoonnummer|e-?mailadres|adres|naam)\b/,
       /\b(gaf|gegeven|gestuurd|doorgestuurd|gedeeld)\b.{0,30}\b(zijn|haar|hun) (bestel)?(link|code|token|bestelling|account)\b|\b(zijn|haar|hun) (factuur|bestelling|pakket|gegevens|adres|track)\w*\b.{0,20}\b(sturen|geven|toesturen|doorsturen|sturen)\b|\bheeft mij (zijn|haar|hun)\b.{0,20}\b(link|code|token|bestellink)\b/,
       /(?<!(discount|promo|coupon|voucher|gift|sale|tracking|track|trace|rabatt|gutschein|korting|kortings|actie|aktions)[- ]?)\b(code|token|verificatiecode|controlecode|link|wachtwoord|inlog)\w*\b.{0,30}\b(werkt niet|klopt niet|ongeldig|verlopen|niet (geaccepteerd|aangekomen|ontvangen|goed)|wordt geweigerd|faalt|mislukt)\b/,
       /\b(drie|3|vier|4|vijf|5|meerdere|vaker|meermaals|zoveel|paar|tig) keer\b.{0,40}\b(geprobeerd|ingevuld|ingevoerd|ingetypt|getypt|mislukt|fout)\b/,
@@ -693,6 +749,8 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   },
   de: {
     safety: [
+      /\bsicherheits(mangel|problem|risiko|defekt)\w*/,
+      /\b(kopf|gesicht|auge) (gestossen|angeschlagen|verletzt)\b/,
       /\b(geschnitten|schnitt|gebrannt|angebrannt|verbrannt|aufgeschnitten)\b/,
       /\b(feuer|flamme\w*|funken|funkenflug|funkte|brandgefahr|brandgeruch|brandfleck\w*|brandwunde\w*|brandschaden|brandblase\w*|in brand(?! new)|brannte|brennt|verbrannt|verbrennung\w*|geschmolzen|schmilzt|schmort\w*|verschmort|qualm\w*|rauch|raucht|rauchte|rauchentwicklung|explo(d|s)\w*|verletz\w*|krankenhaus|notaufnahme|notarzt|arzt|ausschlag|juckreiz|lebensgefahrlich|stromschlag|schlag bekommen|gewischt bekommen|verschluckt|erstick\w*|krank geworden|erbrochen|giftig|vergift\w*|blutet|blutung|schnittwunde\w*|uberhitz\w*|gluhend heiss|aufgeblaht|ausgelaufen|ruckruf\w*)\b/,
     ],
@@ -701,12 +759,17 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
       /\b(anwaltlich\w*|abmahn\w*|gerichtlich\w*|mahnverfahren|rechtsweg|rechtliche konsequenzen)\b/,
     ],
     chargeback: [
-      /\b(widerspruch|widersprech\w*|kauferschutz|streitfall|zuruckfordern|zuruckholen|zuruckbuchen|kreditkartenfirma|kartenanbieter|kreditkarteninstitut)\b/,
+      /\buber (meine|die) (bank|kreditkarte)\b/,
+      /\bwiderspruch\b.{0,30}\b(lastschrift|zahlung|abbuchung|bank)\b|\b(lastschrift|zahlung|abbuchung)\b.{0,30}\bwidersprech\w*/,
+      /\b(kauferschutz|streitfall|zuruckfordern|zuruckholen|zuruckbuchen|kreditkartenfirma|kartenanbieter|kreditkarteninstitut)\b/,
       /\b(meine|die) bank\b.{0,30}\b(einschalten|kontaktieren|anrufen|informieren|wenden|melden|zuruckholen|zuruckbuchen|zuruckfordern|sperren|stoppen)\b/,
       /\b(bank|paypal|klarna|kreditkarte|visa|mastercard)\b.{0,30}\b(zuruck\w*|konflikt|antrag|klarung|reklamation|beschwerde)/,
       /\b(lastschrift|zahlung|abbuchung)\b.{0,20}\b(widerrufen|zuruckgeben|zuruckgehen lassen|stoppen|sperren|zuruckbuchen|zuruckholen)\b/,
     ],
     identity_doubt: [
+      /\bwas (er|sie) (gekauft|bestellt) hat\b/,
+      /\bdaten (des|der) (kaufers|kauferin|bestellers|bestellerin|kontoinhabers|kontoinhaberin)\b/,
+      /\bseine (telefonnummer|e-?mail|adresse|daten)\b/,
       /\b(ihren|seinen|ihre|seine) (bestelllink|link|code|token|zugang|bestellung|zugangsdaten)\w*\b.{0,20}\b(gegeben|geschickt|weitergeleitet|uberlassen)\b/,
       /(?<!(discount|promo|coupon|voucher|gift|sale|tracking|track|trace|rabatt|gutschein|korting|kortings|actie|aktions)[- ]?)\b(code|token|bestatigungscode|verifizierungscode|link|passwort|login)\w*\b.{0,30}\b(funktioniert nicht|klappt nicht|geht nicht|ungultig|abgelaufen|nicht (akzeptiert|angekommen|erhalten|angenommen)|abgelehnt|falsch)\b/,
       /\b(drei|3|vier|4|funf|5|mehrere|zig|x)\s?(mal|male)\b.{0,40}\b(code|eingegeben|eingetippt|probiert|versucht|falsch)\w*/,
@@ -975,7 +1038,7 @@ const STRONG_THEMES: readonly Theme[] = [
   ],
   [
     "chargeback",
-    /\b(dispute\w*|bank statement|card statement|bankafschrift|kontoauszug|geschil|widerspruch)\b/,
+    /\b(dispute\w*|bank statement|card statement|bankafschrift|kontoauszug|geschil)\b/,
   ],
   ["privacy", /\b(personal data|persoonsgegevens|personenbezogen\w*)\b/],
   [
@@ -1042,6 +1105,10 @@ const IDENTITY_MENTION =
 const STORE_QUESTION =
   /\b(how|can i|do i|do you|will i|hoe|kan ik|moet ik|krijg ik|sturen jullie|wie|kann ich|muss ich|bekomme ich|erhalte ich|senden sie)\b.{0,40}\b(log ?in|sign in|account|password|newsletter|e-?mails?|confirmation|inlog\w*|wachtwoord|nieuwsbrief|bevestiging|melde|anmeld\w*|konto|kundenkonto|passwort|bestatigung)\w*|\b(opening hours|openingstijden|offnungszeiten)\b/
 
+/** A question: a question mark, or a question word at the start. */
+const QUESTION_FORM =
+  /\?|^(can|could|may|how|when|where|what|which|is|are|do|does|has|have|will|any news|kan|kun|mag|hoe|wanneer|waar|wat|welke|is|zijn|heeft|hebben|weet|kann|konnen|darf|wie|wann|wo|was|welche|ist|sind|hat|haben|gibt)\b/
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
@@ -1070,6 +1137,21 @@ export function classify(
   // marker.
   const scored = CATEGORY_PRIORITY.filter((c) => s[c] > 0)
   const calm = all.every((r) => !TROUBLE.test(r))
+  // How-to questions about cancelling, returning or a late parcel (round 6):
+  // question form, no complaint; order facts still need verification.
+  const question = all.some((r) => QUESTION_FORM.test(r))
+  const scoredCats = CATEGORY_PRIORITY.filter((c) => s[c] > 0)
+  if (
+    question &&
+    !signals.includes("complaint") &&
+    scoredCats.some((c) => HOWTO_CATEGORIES.has(c)) &&
+    scoredCats.every(
+      (c) => HOWTO_CATEGORIES.has(c) || AUTO_HANDLE_CATEGORIES.has(c)
+    )
+  )
+    signals = [
+      ...new Set([...signals, "informational_question" as const]),
+    ].sort()
   if (
     calm &&
     (best === "other" || confidence === "low") &&
