@@ -22,6 +22,19 @@ export const de: Dictionary = {
   banner: {
     text: "Demoshop: Es werden keine echten Bestellungen bearbeitet und nur Testzahlungen akzeptiert.",
   },
+  legal: {
+    imprint: "Impressum",
+    privacy: "Datenschutzerklärung",
+    terms: "Allgemeine Geschäftsbedingungen",
+    withdrawal: "Widerrufsbelehrung",
+    orderWithObligation: "Zahlungspflichtig bestellen",
+    imprintBody: "[PLATZHALTER] Das Impressum folgt vor dem Livegang.",
+    privacyBody:
+      "[PLATZHALTER] Die Datenschutzerklärung folgt vor dem Livegang.",
+    termsBody: "[PLATZHALTER] Die AGB folgen vor dem Livegang.",
+    withdrawalBody:
+      "[PLATZHALTER] Die Widerrufsbelehrung (14 Tage) folgt vor dem Livegang.",
+  },
   nav: {
     skipToContent: "Zum Inhalt springen",
     primary: "Hauptmenü",

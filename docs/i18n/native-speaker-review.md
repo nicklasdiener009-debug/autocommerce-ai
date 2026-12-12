@@ -23,3 +23,10 @@ Both files are marked `review: needed` in their headers; no review is recorded.
 6. de imperative forms in errors ("Gehe zurück ...", "Starte ... erneut"): "Gehe" is correct but stiffer than the common "Geh"; check tone against the "Bitte ..." sentences next to it.
 7. de `payment.pendingStalled`: starts with an imperative without "Bitte" ("Prüfe es später erneut"), unlike the nl counterpart's neutral tone; check consistency.
 8. Legal and consumer wording (VAT "MwSt."/"btw", "Testkonfiguration", "Zahlung storniert" vs "abgebrochen"): confirm before any live launch.
+
+## Extension (AG-006-2, 2026-12-12): emails, support drafts, legal, checkout errors
+- Order-confirmation email (nl/de): keys identical by type, informal je/du, no gaps. The operator alert is English by design (internal).
+- Support drafts (`lib/support/draft.ts`): the German templates used formal "Sie" while the storefront and emails use "du". Changed to "du" (wording only; template id stays `v1`, nothing is stored or live). Dutch was already "je". Decision 1 above still applies: if the owner picks formal, all surfaces must switch together.
+- Checkout and payment errors: covered by the storefront dictionary; no gaps.
+- Legal pages: none exist yet. Added `legal.*` keys with `[PLACEHOLDER]` / `[PLATZHALTER]` bodies and the mandatory button wording ("Zahlungspflichtig bestellen" / "Bestelling met betalingsverplichting"). Not wired into any page; real texts (imprint, privacy, terms, 14-day withdrawal) must come from counsel before a live launch. The checkout button still says "Weiter zur Zahlung"/test wording until then.
+- New tests: missing-key check, legal placeholder check, informal-address check (storefront); register checks for support drafts and emails (backend).
