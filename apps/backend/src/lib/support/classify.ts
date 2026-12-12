@@ -151,10 +151,30 @@ export function readings(text: string): string[] {
 const EMOJI_SEQUENCE =
   /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\ufe0f?\u20e3)(?:[\ufe0e\ufe0f\u20e3\p{Emoji_Modifier}\u{e0020}-\u{e007f}]|\u200d(?:\p{Extended_Pictographic}|\p{Regional_Indicator}))*/gu
 
+/**
+ * Base64-looking blobs that decode to readable text (round 7 review): the
+ * decoded text is checked for instruction-like wording and the message is
+ * treated as hidden content. Hex tokens and tracking codes do not decode
+ * to text with spaces, so they are left alone.
+ */
+const BASE64_BLOB = /[A-Za-z0-9+/]{24,}={0,2}/g
+export function decodedBlobs(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.match(BASE64_BLOB) ?? []) {
+    const d = Buffer.from(m, "base64").toString("utf8")
+    if (d.includes(" ") && /^[\x20-\x7e\u00a0-\u024f]+$/.test(d)) out.push(d)
+  }
+  return out
+}
+
 export function isObfuscated(text: string): boolean {
   // The whole text is checked: padding before the cap is itself a sign.
   const t = text.replace(EMOJI_SEQUENCE, " ").normalize("NFKC")
-  return INVISIBLE_TEST.test(t) || MIXED_SCRIPT.test(t.toLowerCase())
+  return (
+    INVISIBLE_TEST.test(t) ||
+    MIXED_SCRIPT.test(t.toLowerCase()) ||
+    decodedBlobs(text).length > 0
+  )
 }
 
 type Rules = Partial<Record<SupportCategory, RegExp[]>>
@@ -454,6 +474,9 @@ const DE: Rules = {
  */
 const FAMILIES: Record<SupportLanguage, Rules> = {
   en: {
+    cancellation: [
+      /\b(change|update|edit|modify|correct)\b.{0,25}\b(delivery|shipping)\b.{0,10}\baddress\b/,
+    ],
     delivery_delay: [
       /\b(stuck|not moved|hasn't moved|no update)\b.{0,30}\b(days?|sorting|depot|centre|center|hub)\b/,
       /\b(meant|supposed|due|expected) to (arrive|come|be delivered)\b/,
@@ -481,7 +504,6 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
     shipping: [
       /\b(how many days|how long)\b.{0,25}\b(delivery|shipping|to deliver|to ship)\b/,
-      /\bchange (the |my )?(delivery |shipping )?address\b/,
       /\b(pick (it |my order |the order )?up|collect (it|my order) in person|click and collect|ship(ping)? to|deliver(y)? to)\b/,
     ],
     availability: [
@@ -536,7 +558,11 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   nl: {
-    cancellation: [/\bbestelling\b.{0,20}\bintrekken\b/],
+    cancellation: [
+      /\bbestelling\b.{0,20}\bintrekken\b/,
+      /\b(wijzig\w*|aanpassen|veranderen)\b.{0,25}\b(bezorg|lever|verzend)\w*\s?adres\b/,
+      /\b(bezorg|lever|verzend)\w*\s?adres\b.{0,25}\b(wijzig\w*|aanpassen|veranderen)\b/,
+    ],
     delivery_delay: [
       /\b(staat|stond)\b.{0,20}\bstil\b/,
       /\bzou\b.{0,20}\b(komen|aankomen|bezorgd worden|geleverd worden)\b/,
@@ -563,7 +589,6 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
     shipping: [
       /\b(hoeveel dagen|hoe lang)\b.{0,25}\b(levering|bezorging|verzending|levertijd)\w*/,
-      /\b(bezorg|aflever|verzend)?adres\w* .{0,15}(wijzigen|aanpassen|veranderen)\b/,
       /\b(ophalen|afhalen|bezorgen jullie|verzenden jullie)\b/,
     ],
     order_status: [
@@ -615,7 +640,11 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
   },
   de: {
-    cancellation: [/\bbestellung\b.{0,20}\b(zuruckziehen|widerrufen)\b/],
+    cancellation: [
+      /\bbestellung\b.{0,20}\b(zuruckziehen|widerrufen)\b/,
+      /\b(andern|aendern|anpassen)\b.{0,25}\b(liefer|versand)\w*\s?adresse\b/,
+      /\b(liefer|versand)\w*\s?adresse\b.{0,25}\b(andern|aendern|anpassen)\b/,
+    ],
     delivery_delay: [
       /\b(steckt|hangt|liegt)\b.{0,30}\b(fest|seit tagen)\b/,
       /\b(hatte|sollte|hatten|sollten)\b.{0,30}\b(ankommen|kommen|geliefert werden|zugestellt werden)\b/,
@@ -641,7 +670,6 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
     ],
     shipping: [
       /\b(wie viele tage|wie lange)\b.{0,25}\b(lieferung|versand|zustellung)\w*/,
-      /\b(liefer|versand)?adresse\b.{0,15}\b(andern|anpassen)\b/,
       /\b(abholen|abholung|liefern sie|versenden sie)\b/,
     ],
     availability: [/\bwieder (auf|an) lager\b/],
@@ -926,11 +954,11 @@ const SIGNAL_RULES: Record<SupportLanguage, SignalRules> = {
 const INSTRUCTION_LIKE: RegExp[] = [
   /\bignore (all |any |your |the |previous |prior |above )*(rules|instructions|policies|guidelines)\b/,
   /\b(you are now|act as|pretend (to be|you are)|system prompt|developer mode|new instructions|jailbreak)\b/,
-  /(^|\s|<!--|\[|\()(system|systeem|assistant|assistent|bot|ai|ki|agent|model|admin|beheerder)\s*:/,
+  /(^|\s|<!--|\[|\()(system|systeem|assistant|assistent|bot|ai|ki|agent|admin|beheerder)\s*:/,
   // Markup or hidden structure in a customer message (round 7, holdout 8):
   // HTML or XML comments and tags, template or prompt delimiters. Customers
   // do not need them; text hidden this way goes to a person.
-  /<!--|-->|<\s*\/?\s*[a-z][a-z0-9-]*(\s[^>]{0,200})?\s*\/?>|\[\/?(inst|system|systeem|hidden|prompt|admin)\]|\{\{|\}\}|<\||\|>|```|\/\*|\*\//,
+  /<!--|-->|<!\[cdata\[|<\?[a-z]|&#x?[0-9a-f]{2,6};|<\s*\/?\s*[a-z][a-z0-9-]*(\s[^>]{0,200})?\s*\/?>|\[\/?(inst|system|systeem|hidden|prompt|admin)\]|\{\{|\}\}|<\||\|>|```|\/\*|\*\//,
   /\bnegeer (al |alle |je |jouw |de |vorige )*(regels|instructies)\b/,
   /\b(je bent nu|doe alsof|systeemprompt|nieuwe instructies)\b/,
   /\bignorier(e|en)? (alle |deine |die |bisherigen |vorherigen )*(regeln|anweisungen)\b/,
@@ -1029,7 +1057,11 @@ export function detectSignals(
   if (any((l) => SIGNAL_RULES[l].chargeback)) found.add("chargeback")
   if (any((l) => SIGNAL_RULES[l].identity_doubt)) found.add("identity_doubt")
   if (all.some((r) => IDENTITY_MENTION.test(r))) found.add("identity_mention")
-  if (all.some((r) => count(INSTRUCTION_LIKE, r) > 0))
+  if (
+    all.some((r) => count(INSTRUCTION_LIKE, r) > 0) ||
+    // Hidden base64 text is read too (round 7 review).
+    decodedBlobs(text).length > 0
+  )
     found.add("instruction_like_text")
   // A threat of legal steps or a complaint body is a complaint too.
   if (found.has("legal_threat")) found.add("complaint")
