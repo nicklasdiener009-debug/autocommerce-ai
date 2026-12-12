@@ -117,6 +117,7 @@ export function SiteFooter({
         <p>{dict.footer.pricesNote}</p>
         <nav
           aria-label={dict.legal.checkoutLinksIntro}
+          className={styles.footerLegal}
           data-testid="footer-legal"
         >
           <Link href={legalHref(locale, "terms")}>{dict.legal.terms}</Link>{" "}
