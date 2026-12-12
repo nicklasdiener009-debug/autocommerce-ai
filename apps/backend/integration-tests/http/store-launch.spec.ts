@@ -176,12 +176,16 @@ medusaIntegrationTestRunner({
       return r.data
     }
 
+    /** Package id to its store, for the store scope of publish (AG-015-08e). */
+    const packageStore = new Map<string, string>()
+
     async function buildPackage(store: Store) {
       const r = await post("/admin/ac/launch/packages", {
         link_id: good.link_id,
         store_id: store.id,
       })
       expect([r.status, r.data.code]).toEqual([201, undefined])
+      packageStore.set(r.data.package.id, r.data.package.store_id)
       return r.data.package
     }
 
@@ -228,8 +232,13 @@ medusaIntegrationTestRunner({
       }
     }
 
-    const publishVia = (package_id: string, approval_id: string, h = admin) =>
-      post("/admin/ac/launch/publish", { package_id, approval_id }, h)
+    const publishVia = (
+      package_id: string,
+      approval_id: string,
+      h = admin,
+      store_id = packageStore.get(package_id)
+    ) =>
+      post("/admin/ac/launch/publish", { package_id, approval_id, store_id }, h)
 
     /** What a shopper of the store sees: null when the product is not shown. */
     async function shopperPrice(store: Store, country: "nl" | "de") {
@@ -637,6 +646,18 @@ medusaIntegrationTestRunner({
       // No store price is written by a launch, and nothing is shown yet.
       expect(await product()).toMatchObject({ status: "draft" })
 
+      // Contract 12 (AG-015-08e): publish needs the store scope, and another
+      // store's package reads as unknown; neither uses the approval.
+      const unscoped = await post("/admin/ac/launch/publish", {
+        package_id: a.pkg.id,
+        approval_id: a.publication,
+      })
+      expect([unscoped.status, unscoped.data.code]).toEqual([
+        400,
+        "store_required",
+      ])
+      const cross = await publishVia(a.pkg.id, a.publication, admin, storeB.id)
+      expect(cross.status).toBe(404)
       const pa = await publishVia(a.pkg.id, a.publication)
       expect([pa.status, pa.data.code]).toEqual([201, undefined])
       expect(pa.data.event).toMatchObject({
@@ -1239,10 +1260,26 @@ medusaIntegrationTestRunner({
 
       const notLatest = await post("/admin/ac/launch/rollback", {
         event_id: "pubevt_missing",
+        store_id: storeA.id,
       })
       expect(notLatest.status).toBe(404)
+      // Contract 12 (AG-015-08e): the store scope is required, and another
+      // store's event reads as unknown.
+      const unscoped = await post("/admin/ac/launch/rollback", {
+        event_id: pa.data.event.id,
+      })
+      expect([unscoped.status, unscoped.data.code]).toEqual([
+        400,
+        "store_required",
+      ])
+      const cross = await post("/admin/ac/launch/rollback", {
+        event_id: pa.data.event.id,
+        store_id: storeB.id,
+      })
+      expect(cross.status).toBe(404)
       const r = await post("/admin/ac/launch/rollback", {
         event_id: pa.data.event.id,
+        store_id: storeA.id,
       })
       expect([r.status, r.data.code]).toEqual([201, undefined])
       expect(r.data.event).toMatchObject({
@@ -1268,6 +1305,7 @@ medusaIntegrationTestRunner({
       // Rolling back the rollback would publish A again: refused.
       const back = await post("/admin/ac/launch/rollback", {
         event_id: r.data.event.id,
+        store_id: storeA.id,
       })
       expect([back.status, back.data.code]).toEqual([
         409,
@@ -1276,11 +1314,12 @@ medusaIntegrationTestRunner({
       // The publish is no longer A's latest event.
       const old = await post("/admin/ac/launch/rollback", {
         event_id: pa.data.event.id,
+        store_id: storeA.id,
       })
       expect([old.status, old.data.code]).toEqual([409, "rollback_not_latest"])
       const key = await post(
         "/admin/ac/launch/rollback",
-        { event_id: pa.data.event.id },
+        { event_id: pa.data.event.id, store_id: storeA.id },
         apiKey
       )
       expect(key.status).toBe(403)

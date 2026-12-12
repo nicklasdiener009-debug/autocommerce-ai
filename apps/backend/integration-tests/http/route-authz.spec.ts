@@ -26,7 +26,8 @@ import type GovernanceModuleService from "../../src/modules/governance/service"
  * - every governance by-id route (AG-015-08b, contract 12) answers 400
  *   store_required without a store scope and 404 for another store's record.
  * - so does every launch package, publication event and measurement report
- *   by-id route (AG-015-08c).
+ *   by-id route (AG-015-08c), and publish, unpublish and rollback, which
+ *   name theirs in the body (AG-015-08e).
  * Further store isolation is tested per area in finance-exceptions,
  * governance, supplier-orders and support specs.
  */
@@ -459,6 +460,39 @@ medusaIntegrationTestRunner({
           if (mine.status !== 200) {
             wrong.push(`store_a ${r.method} ${r.template} -> ${mine.status}`)
           }
+        }
+      }
+      // Routes that name the record in the body (AG-015-08e).
+      const byBody: [string, Record<string, unknown>][] = [
+        [
+          "/admin/ac/launch/publish",
+          { package_id: pkg.id, approval_id: "appr_authz" },
+        ],
+        ["/admin/ac/launch/rollback", { event_id: event.id }],
+      ]
+      // Unpublish names the store it acts in: only the scope is checked.
+      const unscoped = await api.post(
+        "/admin/ac/launch/unpublish",
+        { link_id: "link_authz" },
+        { ...ok, headers: admin.headers }
+      )
+      if (unscoped.status !== 400 || unscoped.data.code !== "store_required") {
+        wrong.push(
+          `no scope POST /admin/ac/launch/unpublish -> ${unscoped.status} ${unscoped.data.code}`
+        )
+      }
+      for (const [url, body] of byBody) {
+        const post = (data: Record<string, unknown>) =>
+          api.post(url, data, { ...ok, headers: admin.headers })
+        const missing = await post(body)
+        if (missing.status !== 400 || missing.data.code !== "store_required") {
+          wrong.push(
+            `no scope POST ${url} -> ${missing.status} ${missing.data.code}`
+          )
+        }
+        const cross = await post({ ...body, store_id: "store_b" })
+        if (cross.status !== 404) {
+          wrong.push(`store_b POST ${url} -> ${cross.status}`)
         }
       }
       expect(wrong).toEqual([])
