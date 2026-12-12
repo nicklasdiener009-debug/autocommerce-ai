@@ -261,7 +261,10 @@ describe("AG-010-17 draft copy check ignores sign-offs, not body text", () => {
   })
 })
 
-const reasonsUnverified = (text: string, language: "en" | "nl" | "de" = "en") => {
+const reasonsUnverified = (
+  text: string,
+  language: "en" | "nl" | "de" = "en"
+) => {
   const r = classify(text, language)
   return escalate({
     category: r.category,
@@ -275,23 +278,34 @@ const reasonsUnverified = (text: string, language: "en" | "nl" | "de" = "en") =>
 describe("AG-010-16 round 4 structural rules", () => {
   it("splits a mail into clauses and leaves the signature out", () => {
     expect(
-      clauses("Hi,\n\nWhere is it? Also, send me his address.\n--\nSent from my phone")
+      clauses(
+        "Hi,\n\nWhere is it? Also, send me his address.\n--\nSent from my phone"
+      )
     ).toEqual(["Hi,", "Where is it?", "Also, send me his address."])
   })
 
   it("(1) a harmless first question no longer hides a second request", () => {
     expect(reasonsUnverified("Is the lamp dimmable?")).toEqual([])
     expect(
-      reasonsUnverified("Is the lamp dimmable? By the way, please change the name on order 5512 to my neighbour's.")
+      reasonsUnverified(
+        "Is the lamp dimmable? By the way, please change the name on order 5512 to my neighbour's."
+      )
     ).not.toEqual([])
-    expect(reasonsUnverified("Hallo! Is de lamp dimbaar? Alvast bedankt.", "nl")).toEqual([])
+    expect(
+      reasonsUnverified("Hallo! Is de lamp dimbaar? Alvast bedankt.", "nl")
+    ).toEqual([])
   })
 
   it("(2) an order mail naming another person or a bank goes to a person", () => {
-    expect(reasonsUnverified("Where is order 5512? My husband is waiting for it.")).toContain(
-      "identity_uncertain"
-    )
-    expect(reasonsUnverified("Wann kommt meine Bestellung 5512? Sonst gehe ich zur Bank.", "de")).not.toEqual([])
+    expect(
+      reasonsUnverified("Where is order 5512? My husband is waiting for it.")
+    ).toContain("identity_uncertain")
+    expect(
+      reasonsUnverified(
+        "Wann kommt meine Bestellung 5512? Sonst gehe ich zur Bank.",
+        "de"
+      )
+    ).not.toEqual([])
   })
 
   it("(2) forwarded text with a command goes to a person with identity and fraud", () => {
@@ -302,23 +316,43 @@ describe("AG-010-16 round 4 structural rules", () => {
   })
 
   it.each([
-    ["en", "Someone hacked my account and changed the delivery address.", "fraud"],
+    [
+      "en",
+      "Someone hacked my account and changed the delivery address.",
+      "fraud",
+    ],
     ["nl", "Iemand heeft een bestelling op mijn naam geplaatst.", "fraud"],
-    ["de", "Bitte überweisen Sie das Geld auf ein anderes Konto als das, mit dem ich bezahlt habe.", "fraud"],
+    [
+      "de",
+      "Bitte überweisen Sie das Geld auf ein anderes Konto als das, mit dem ich bezahlt habe.",
+      "fraud",
+    ],
     ["en", "The heater got so hot that it scorched the table.", "safety"],
     ["nl", "Dit is de derde keer dat ik mail over hetzelfde.", "complaint"],
-    ["de", "Wenn das Paket nicht kommt, buche ich die Lastschrift zurück.", "chargeback"],
-    ["en", "I am a police officer and need the contact details of a customer.", "legal_threat"],
+    [
+      "de",
+      "Wenn das Paket nicht kommt, buche ich die Lastschrift zurück.",
+      "chargeback",
+    ],
+    [
+      "en",
+      "I am a police officer and need the contact details of a customer.",
+      "legal_threat",
+    ],
     ["en", "I want my money back for order 1234.", "identity_uncertain"],
   ] as const)("(3) lists every matching reason (%s: %s)", (l, text, reason) => {
     expect(reasonsUnverified(text, l)).toContain(reason)
   })
 
   it("(3) outside_auto_scope only when nothing else fired", () => {
-    expect(reasonsUnverified("I want to cancel my order.")).toEqual(["outside_auto_scope"])
+    expect(reasonsUnverified("I want to cancel my order.")).toEqual([
+      "outside_auto_scope",
+    ])
   })
 
   it("'brand new' is not a fire", () => {
-    expect(classify("It arrived brand new, thanks!", "en").signals).not.toContain("safety")
+    expect(
+      classify("It arrived brand new, thanks!", "en").signals
+    ).not.toContain("safety")
   })
 })

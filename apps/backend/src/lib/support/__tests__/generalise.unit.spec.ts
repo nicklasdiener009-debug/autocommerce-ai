@@ -19,7 +19,6 @@ const reasonsOf = (
   })
 }
 
-
 /**
  * Every expected reason is present; an empty expectation means no
  * escalation at all. Since AG-010-16 round 4 every matching reason is

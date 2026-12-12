@@ -31,7 +31,13 @@ const order = (locale: EmailLocale, currency = "eur"): OrderEmailData => ({
       unit_price: 1234.5,
       total: 3703.5,
     },
-    { title: "Kaart", variant_title: null, quantity: 1, unit_price: 5, total: 5 },
+    {
+      title: "Kaart",
+      variant_title: null,
+      quantity: 1,
+      unit_price: 5,
+      total: 5,
+    },
   ],
   subtotal: 3708.5,
   shipping_total: 4.95,
@@ -54,7 +60,9 @@ describe.each(["nl-NL", "de-DE"] as const)("order confirmation %s", (loc) => {
 
   it("formats currency and prices for the locale", () => {
     const fmt = (n: number) =>
-      new Intl.NumberFormat(loc, { style: "currency", currency: "EUR" }).format(n)
+      new Intl.NumberFormat(loc, { style: "currency", currency: "EUR" }).format(
+        n
+      )
     for (const n of [1234.5, 3703.5, 3708.5, 4.95, 643.5, 3713.45]) {
       expect(r.text).toContain(fmt(n))
       expect(r.html).toContain(fmt(n))
@@ -100,42 +108,45 @@ describe.each([
   ["de-DE", "privacy_request"],
   ["en", "question"],
   ["en", "privacy_request"],
-] as [AckLocale, AckKind][])("support acknowledgement %s %s", (locale, kind) => {
-  const r = renderAck(
-    { locale, kind, reference: "CASE-77", due_date: "2026-12-31" },
-    opts
-  )
+] as [AckLocale, AckKind][])(
+  "support acknowledgement %s %s",
+  (locale, kind) => {
+    const r = renderAck(
+      { locale, kind, reference: "CASE-77", due_date: "2026-12-31" },
+      opts
+    )
 
-  it("fills every variable", () => {
-    for (const part of [r.subject, r.text, r.html]) {
-      expect(part).not.toMatch(BAD)
-      expect(part).toContain("CASE-77")
-    }
-    expect(r.subject).toMatch(/^\[TEST\]/)
-    expect(r.text).toContain("help@shop-nl.example")
-    expect(r.text).not.toMatch(/<[a-z]/i)
-  })
+    it("fills every variable", () => {
+      for (const part of [r.subject, r.text, r.html]) {
+        expect(part).not.toMatch(BAD)
+        expect(part).toContain("CASE-77")
+      }
+      expect(r.subject).toMatch(/^\[TEST\]/)
+      expect(r.text).toContain("help@shop-nl.example")
+      expect(r.text).not.toMatch(/<[a-z]/i)
+    })
 
-  it("html is a full document with a lang attribute", () => {
-    expect(r.html).toMatch(/^<!doctype html>/i)
-    expect(r.html).toContain(`<html lang="${locale.slice(0, 2)}">`)
-  })
+    it("html is a full document with a lang attribute", () => {
+      expect(r.html).toMatch(/^<!doctype html>/i)
+      expect(r.html).toContain(`<html lang="${locale.slice(0, 2)}">`)
+    })
 
-  it("shows privacy due date in the locale's date format", () => {
-    if (kind !== "privacy_request") return
-    const shown = {
-      "nl-NL": "31 december 2026",
-      "de-DE": "31. Dezember 2026",
-      en: "31 December 2026",
-    }[locale]
-    expect(r.text).toContain(shown)
-    expect(r.text).not.toContain("2026-12-31")
-  })
+    it("shows privacy due date in the locale's date format", () => {
+      if (kind !== "privacy_request") return
+      const shown = {
+        "nl-NL": "31 december 2026",
+        "de-DE": "31. Dezember 2026",
+        en: "31 December 2026",
+      }[locale]
+      expect(r.text).toContain(shown)
+      expect(r.text).not.toContain("2026-12-31")
+    })
 
-  it("has no unsubscribe link (transactional)", () => {
-    expect(r.text + r.html).not.toMatch(/unsubscribe|abmelden|afmelden/i)
-  })
-})
+    it("has no unsubscribe link (transactional)", () => {
+      expect(r.text + r.html).not.toMatch(/unsubscribe|abmelden|afmelden/i)
+    })
+  }
+)
 
 describe("ops alert", () => {
   it("renders without raw keys", () => {

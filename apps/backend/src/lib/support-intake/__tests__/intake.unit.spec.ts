@@ -527,7 +527,9 @@ describe("handleContact", () => {
       email_hash: "hash:order-owner@example.test",
     })
     expect(testAckOutbox[0].text).toContain("preq_1")
-    expect(testAckOutbox[0].text).toMatch(/10 (januari|January) 2027|10\. Januar 2027/)
+    expect(testAckOutbox[0].text).toMatch(
+      /10 (januari|January) 2027|10\. Januar 2027/
+    )
   })
 
   it("records a failed identity and never leaks why", async () => {
