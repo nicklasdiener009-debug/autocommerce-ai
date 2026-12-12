@@ -50,6 +50,7 @@ import {
   rejectAdminPriceListWrites,
   rejectSalesChannelChange,
   requireKeyChannelOnCartCreate,
+  requireVariantInCartChannel,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
 import {
@@ -335,6 +336,17 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id",
       middlewares: [rejectSalesChannelChange],
+    },
+    // Only a product published in the cart's store can be added.
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [requireVariantInCartChannel],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [requireVariantInCartChannel],
     },
     {
       method: ["POST", "DELETE"],

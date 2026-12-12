@@ -11,7 +11,7 @@ import {
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { applyTestEnv, NL_ADDRESS, TEST_EMAIL, TEST_ENV } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { translateOptionTitles } from "../fixtures/option-titles"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
@@ -557,6 +557,35 @@ medusaIntegrationTestRunner({
       })
       expect(cross.data?.cart?.items?.[0]?.unit_price).not.toBe(PRICE_A / 100)
 
+      // Cart A is made ready for checkout before the store loses the product.
+      const hk = {
+        ...ok,
+        headers: { "x-publishable-api-key": keys[storeA.id] },
+      }
+      expect(
+        (
+          await api.post(
+            `/store/carts/${cartA}`,
+            {
+              email: TEST_EMAIL,
+              shipping_address: NL_ADDRESS,
+              billing_address: NL_ADDRESS,
+            },
+            hk
+          )
+        ).status
+      ).toBe(200)
+      const opts = await api.get(`/store/shipping-options?cart_id=${cartA}`, hk)
+      expect(
+        (
+          await api.post(
+            `/store/carts/${cartA}/shipping-methods`,
+            { option_id: opts.data.shipping_options[0].id },
+            hk
+          )
+        ).status
+      ).toBe(200)
+
       // Orders land in their own channel at their own price.
       const orderA = await placeOrder(storeA, PRICE_A / 100)
       const orderB = await placeOrder(storeB, PRICE_B / 100)
@@ -600,14 +629,34 @@ medusaIntegrationTestRunner({
       expect(await shopperPrice(storeB, "de")).toBe(PRICE_B / 100)
       const cartA2 = await cartIn(storeA, "nl")
       const late = await addLine(storeA, cartA2)
-      // FINDING (AG-007-18): Medusa does not check the sales channel when a
-      // variant is added to a cart, so a shopper can still add an unpublished
-      // product, at the store's kept price. Pinned as the current behaviour;
-      // when line-item adds are guarded, change this to expect >= 400.
-      expect([late.status, late.data.cart.items[0].unit_price]).toEqual([
-        200,
-        PRICE_A / 100,
+      expect([late.status, late.data.code]).toEqual([
+        409,
+        "product_not_available",
       ])
+      // Cart creation with the item is refused too.
+      const withItems = await api.post(
+        "/store/carts",
+        {
+          region_id: seed.region_ids.nl,
+          items: [{ variant_id: good.variants[0], quantity: 1 }],
+        },
+        { ...ok, headers: { "x-publishable-api-key": keys[storeA.id] } }
+      )
+      expect([withItems.status, withItems.data.code]).toEqual([
+        409,
+        "product_not_available",
+      ])
+      // A cart that already holds the line cannot start checkout.
+      const start = await api.post(
+        `/store/ac/checkout/${cartA}/start`,
+        {},
+        { ...ok, headers: { "x-publishable-api-key": keys[storeA.id] } }
+      )
+      expect([start.status, start.data.code]).toEqual([
+        expect.any(Number),
+        "item_unavailable",
+      ])
+      expect(start.status).toBeGreaterThanOrEqual(400)
       expect((await addLine(storeB, await cartIn(storeB, "de"))).status).toBe(
         200
       )
