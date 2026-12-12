@@ -1,5 +1,6 @@
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { Migration20261211164431 } from "../migrations/Migration20261211164431"
+import { Migration20261212091500 } from "../migrations/Migration20261212091500"
 import FinancialEntry from "../models/financial-entry"
 import ReconciliationDiscrepancy from "../models/reconciliation-discrepancy"
 import ReconciliationRun from "../models/reconciliation-run"
@@ -507,6 +508,110 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
             )
           ).code
         ).toBe("invalid_request")
+      })
+    })
+
+    describe("chargebacks (AG-008-06, 4.7.1)", () => {
+      const cb = (over: Record<string, unknown>) =>
+        cost({
+          kind: "chargeback",
+          supplier_order_id: null,
+          status: "confirmed",
+          source: "stripe",
+          ...over,
+        })
+      it("stores a chargeback and a reversal; refuses a zero chargeback", async () => {
+        const { entry: out } = await service.record(
+          cb({
+            amount_minor: -500,
+            source_ref: "dp_1",
+            idempotency_key: "cb:1",
+          })
+        )
+        const { entry: back } = await service.record(
+          cb({
+            amount_minor: 500,
+            source_ref: "dp_1r",
+            idempotency_key: "cb:1r",
+          })
+        )
+        expect([out.amount_minor, back.amount_minor]).toEqual([-500, 500])
+        expect(
+          (
+            await failure(
+              service.record(cb({ amount_minor: 0, idempotency_key: "cb:0" }))
+            )
+          ).code
+        ).toBe("invalid_direction")
+      })
+      it("reads chargebacks and corrections of the given orders of one store only", async () => {
+        const { entry: a } = await service.record(
+          cb({
+            amount_minor: -700,
+            source_ref: "dp_a",
+            idempotency_key: "cb:a",
+          })
+        )
+        await service.correct(
+          corr({ corrects_entry_id: a.id, idempotency_key: "corr:a" })
+        )
+        await service.record(
+          cb({
+            order_id: "order_2",
+            amount_minor: -1,
+            source_ref: "dp_b",
+            idempotency_key: "cb:b",
+          })
+        )
+        await service.record(
+          cb({
+            store_id: "sc_b",
+            amount_minor: -2,
+            source_ref: "dp_c",
+            idempotency_key: "cb:c",
+          })
+        )
+        await service.record(cost({ idempotency_key: "cost:x" }))
+        const got = await service.chargebackEntriesForOrders({
+          store_id: "sc_a",
+          order_ids: ["order_1", "order_1"],
+        })
+        expect(got.map((e) => [e.kind, e.amount_minor]).sort()).toEqual(
+          [
+            ["chargeback", -700],
+            ["correction", 100],
+          ].sort()
+        )
+        expect(
+          await service.chargebackEntriesForOrders({
+            store_id: "sc_a",
+            order_ids: [],
+          })
+        ).toEqual([])
+        expect(
+          (
+            await failure(
+              service.chargebackEntriesForOrders({
+                store_id: "sc_a",
+                order_ids: ["bad id"],
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+      it("the AG-008-06 migration allows the two new discrepancy codes and no others", async () => {
+        const m = new Migration20261212091500({} as never, {} as never)
+        await m.up()
+        for (const q of m.getQueries() as unknown as string[]) await sql(q)
+        const ins = (code: string, id: string) =>
+          sql(
+            `insert into reconciliation_discrepancy (id, run_id, store_id, code, ref, details, dedupe_key) values (?, 'run_1', 'sc_a', ?, 'r', '{}', ?)`,
+            [id, code, id]
+          )
+        await ins("chargebacks_exceed_captures", "d1")
+        await ins("chargeback_reversal_unmatched", "d2")
+        await ins("refund_ref_missing", "d3")
+        await expect(ins("made_up_code", "d4")).rejects.toThrow(/check/)
       })
     })
 

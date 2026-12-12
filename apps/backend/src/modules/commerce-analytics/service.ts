@@ -179,6 +179,31 @@ class CommerceAnalyticsModuleService extends MedusaService({
   }
 
   /**
+   * Appends several entries in one transaction (all or none), in the given
+   * order; used by the order refund split (commerce-operations.md 4.7.1).
+   * Every input is checked before the first insert.
+   */
+  @InjectManager()
+  async addEntries(
+    inputs: AddEntryInput[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MeasurementEntryRow[]> {
+    for (const input of inputs) checkEntry(input)
+    return this.addEntries_(inputs, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async addEntries_(
+    inputs: AddEntryInput[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MeasurementEntryRow[]> {
+    const out: MeasurementEntryRow[] = []
+    for (const input of inputs)
+      out.push(await this.addEntry_(input, sharedContext))
+    return out
+  }
+
+  /**
    * The newest entry per key (`store_id`, `order_line_id`) of one kind with
    * `entered_at <= at`; ties by `id`. `store_id` and `order_line_id` narrow
    * the keys when given.

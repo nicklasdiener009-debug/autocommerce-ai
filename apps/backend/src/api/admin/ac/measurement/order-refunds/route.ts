@@ -1,0 +1,132 @@
+import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { INVALID, minorOf, vatBpOf } from "../../../../../lib/analytics/read"
+import {
+  REFUND_SPLIT_RULE,
+  splitOrderRefund,
+  type RefundSplitLine,
+} from "../../../../../lib/analytics/rules"
+import { parse } from "../../lifecycle/shared"
+import {
+  analytics,
+  orderRefundBody,
+  requireStore,
+  requireUser,
+  sendError,
+} from "../shared"
+
+/** What the split needs from the order; no address, email or customer. */
+export const ORDER_REFUND_FIELDS = [
+  "id",
+  "sales_channel_id",
+  "currency_code",
+  // An order-level total must be asked for, or query.graph returns no
+  // `items.total` (seen on a real database by AG-008-04).
+  "total",
+  "items.id",
+  "items.total",
+  "items.tax_lines.rate",
+]
+
+type Order = {
+  id: string
+  sales_channel_id?: string | null
+  currency_code?: string | null
+  items?: { id: string; total?: unknown; tax_lines?: { rate?: unknown }[] }[]
+}
+
+/**
+ * The order's lines as the split needs them, or null when the order cannot
+ * be split (not EUR, no lines, or a line total or VAT rate that is missing
+ * or not an amount). Pure.
+ */
+export function refundLinesOf(order: Order): RefundSplitLine[] | null {
+  if (String(order.currency_code ?? "").toLowerCase() !== "eur") return null
+  const items = order.items ?? []
+  if (items.length === 0) return null
+  const lines: RefundSplitLine[] = []
+  for (const i of items) {
+    const total = minorOf(i?.total)
+    const vat_bp = vatBpOf(i?.tax_lines)
+    if (!i?.id || total === null || vat_bp === null || vat_bp === INVALID)
+      return null
+    lines.push({ line_id: i.id, total, vat_bp })
+  }
+  return lines
+}
+
+/**
+ * POST /admin/ac/measurement/order-refunds: the order's cumulative refund
+ * on its lines, VAT included, as one number. The server splits it over the
+ * lines by `refund-split-v1` (commerce-operations.md 4.7.1) and appends one
+ * `refund_minor` entry (without VAT) per line in one transaction, so the
+ * line entries add up to the refund without any operator choice. A person's
+ * statement: signed-in admin users only, recorded as `entered_by`.
+ *
+ * 404 `order_not_found` (unknown or another store's order), 409
+ * `order_not_measurable` (not EUR, or a line without a total or VAT rate),
+ * 400 `refund_exceeds_lines` (more than the line totals; shipping is not a
+ * line).
+ */
+export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  const user = await requireUser(req, res)
+  if (!user) return
+  const body = parse(orderRefundBody, req.body, res)
+  if (!body) return
+  try {
+    if (!(await requireStore(req, res, body.store_id))) return
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY) as any
+    const { data } = await query.graph({
+      entity: "order",
+      fields: ORDER_REFUND_FIELDS,
+      filters: { id: body.order_id },
+    })
+    const order = (data as Order[])[0]
+    if (!order || order.sales_channel_id !== body.store_id) {
+      res
+        .status(404)
+        .json({ code: "order_not_found", message: "order not found" })
+      return
+    }
+    const lines = refundLinesOf(order)
+    if (!lines) {
+      res.status(409).json({
+        code: "order_not_measurable",
+        message:
+          "the order is not in EUR or a line has no readable total or VAT rate",
+      })
+      return
+    }
+    const sum = lines.reduce((a, l) => a + BigInt(l.total), 0n)
+    if (BigInt(body.gross_refund_minor) > sum) {
+      res.status(400).json({
+        code: "refund_exceeds_lines",
+        message: "the refund is larger than the order's line totals",
+      })
+      return
+    }
+    const split = splitOrderRefund(body.gross_refund_minor, lines)
+    const entries = await analytics(req).addEntries(
+      split.map((s) => ({
+        kind: "refund_minor" as const,
+        store_id: body.store_id,
+        order_id: body.order_id,
+        order_line_id: s.line_id,
+        value: s.excl_vat_minor,
+        source_note_code: body.source_note_code,
+        entered_by: user,
+      }))
+    )
+    res.status(201).json({
+      rule: REFUND_SPLIT_RULE,
+      gross_refund_minor: body.gross_refund_minor,
+      lines: split,
+      entries: entries.map((e) => ({
+        ...e,
+        entered_at: e.entered_at.toISOString(),
+      })),
+    })
+  } catch (e) {
+    sendError(res, e)
+  }
+}

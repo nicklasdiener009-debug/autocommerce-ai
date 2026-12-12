@@ -4,7 +4,15 @@ import { buildMeasurement, feeShares } from "../report"
 import { INVALID } from "../orders"
 import type { LineCosts } from "../costs"
 import type { OrderLineInput } from "../../types"
-import { entry, fakeSource, history, input, INPUTS, order } from "./fake"
+import {
+  entry,
+  fakeSource,
+  history,
+  input,
+  INPUTS,
+  ledgerEntry,
+  order,
+} from "./fake"
 
 const OCT = {
   store_id: "sc_1",
@@ -482,5 +490,111 @@ describe("feeShares", () => {
         new Map([["a", c("150", "25")]])
       ).get("a")
     ).toBe(INVALID)
+  })
+})
+
+describe("buildMeasurement: providers and chargebacks (AG-008-06, 4.7.1)", () => {
+  it("names the counted providers with their paid orders and lists none unknown", async () => {
+    const { source } = fakeSource({ checked: CHECKED })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(m.payment_providers).toEqual({
+      counted: [
+        {
+          provider_id: "pp_system_default",
+          label: "medusa_system",
+          paid_orders: 0,
+        },
+        {
+          provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+          label: "stripe_checkout",
+          paid_orders: 1,
+        },
+      ].sort((a, b) => (a.provider_id < b.provider_id ? -1 : 1)),
+      unknown: [],
+    })
+  })
+
+  it("flags an unknown provider's order instead of skipping it silently", async () => {
+    const foreign = order({
+      id: "order_2",
+      items: [{ ...order().items![0], id: "line_2" }],
+      payment_collections: [
+        {
+          status: "completed",
+          payments: [
+            {
+              provider_id: "pp_paypal_paypal",
+              captured_at: "2026-10-02T10:00:00.000Z",
+              amount: 24.99,
+            },
+          ],
+        },
+      ],
+    })
+    const { source } = fakeSource({
+      checked: CHECKED,
+      orders: [order(), foreign],
+    })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(m.payment_providers.unknown).toEqual([
+      { provider_id: "pp_paypal_paypal", uncounted_orders: 1 },
+    ])
+    expect(m.products[0].paid_orders).toBe(1)
+    expect(m.store_totals.revenue).toBe("2499")
+  })
+
+  it("adds the counted orders' chargebacks and reversals as a store line", async () => {
+    const cb = ledgerEntry({ id: "fent_cb", amount_minor: -2499 })
+    const { source, calls } = fakeSource({
+      checked: CHECKED,
+      ledger: [
+        cb,
+        // A correction of the chargeback (net -2399).
+        ledgerEntry({
+          id: "fent_fix",
+          kind: "correction",
+          amount_minor: 100,
+          corrects_entry_id: "fent_cb",
+        }),
+        ledgerEntry({ id: "fent_rev", amount_minor: 500 }),
+        ledgerEntry({ id: "fent_pend", status: "pending", amount_minor: -1 }),
+        // Recorded after the report time: not yet.
+        ledgerEntry({
+          id: "fent_late",
+          amount_minor: -7,
+          recorded_at: new Date("2026-12-06T00:00:00Z"),
+        }),
+        // Another store's order and an order outside the report.
+        ledgerEntry({ id: "fent_x", store_id: "sc_2", amount_minor: -9 }),
+        ledgerEntry({ id: "fent_y", order_id: "order_9", amount_minor: -9 }),
+      ],
+    })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(calls).toContain("chargebackEntries:sc_1:order_1")
+    expect(m.chargebacks).toEqual({
+      source: "finance_ledger",
+      currency: "eur",
+      orders_with_chargebacks: 1,
+      chargebacks_minor: "-2399",
+      reversals_minor: "500",
+      net_minor: "-1899",
+      unconfirmed_entries: 1,
+      other_currency_entries: 0,
+    })
+    expect(m.store_totals).toEqual({
+      revenue: "2499",
+      chargebacks_net_minor: "-1899",
+      revenue_after_chargebacks: "600",
+    })
+    // Never part of a product's contribution.
+    expect(m.products[0].contribution_total).toBe(String(ONE_LINE))
+  })
+
+  it("reads no ledger without counted orders", async () => {
+    const { source, calls } = fakeSource({ orders: [] })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(calls.some((c) => c.startsWith("chargebackEntries"))).toBe(false)
+    expect(m.chargebacks.net_minor).toBe("0")
+    expect(m.store_totals.revenue_after_chargebacks).toBe("0")
   })
 })

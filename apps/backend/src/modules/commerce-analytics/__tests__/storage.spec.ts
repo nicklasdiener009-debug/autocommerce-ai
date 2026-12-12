@@ -88,6 +88,63 @@ moduleIntegrationTestRunner<CommerceAnalyticsModuleService>({
       })
 
       describe("entries", () => {
+        it("addEntries stores all entries in one transaction, or none", async () => {
+          const rows = await service.addEntries([
+            {
+              kind: "refund_minor",
+              store_id: "store_1",
+              order_id: "order_1",
+              order_line_id: "line_a",
+              value: "51",
+              source_note_code: "stripe_dashboard",
+              entered_by: "user_1",
+            },
+            {
+              kind: "refund_minor",
+              store_id: "store_1",
+              order_id: "order_1",
+              order_line_id: "line_b",
+              value: "156",
+              source_note_code: "stripe_dashboard",
+              entered_by: "user_1",
+            },
+          ] as never)
+          expect(rows.map((r) => [r.order_line_id, r.value])).toEqual([
+            ["line_a", "51"],
+            ["line_b", "156"],
+          ])
+          expect(
+            (
+              await failure(
+                service.addEntries([
+                  {
+                    kind: "refund_minor",
+                    store_id: "store_1",
+                    order_id: "order_1",
+                    order_line_id: "line_c",
+                    value: "1",
+                    source_note_code: "stripe_dashboard",
+                    entered_by: "user_1",
+                  },
+                  {
+                    kind: "refund_minor",
+                    store_id: "store_1",
+                    order_id: "order_1",
+                    order_line_id: "line_d",
+                    value: "-1",
+                    source_note_code: "stripe_dashboard",
+                    entered_by: "user_1",
+                  },
+                ] as never)
+              )
+            ).code
+          ).toBe("invalid_data")
+          const [{ n }] = await sql(
+            `select count(*)::int as n from measurement_entry where order_line_id in ('line_c', 'line_d')`
+          )
+          expect(n).toBe(0)
+        })
+
         it("stores an entry", async () => {
           const e = await cost()
           expect(e).toMatchObject({

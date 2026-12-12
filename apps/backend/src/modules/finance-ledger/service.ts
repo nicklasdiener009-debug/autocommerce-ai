@@ -381,6 +381,34 @@ class FinanceLedgerModuleService extends MedusaService({
     return rows.map((r) => r.order_id)
   }
 
+  /**
+   * Chargeback entries of these orders and the corrections of any entry of
+   * these orders (a correction inherits its target's order), every status
+   * and period, for the measurement report (4.7.1). Read only.
+   */
+  @InjectManager()
+  async chargebackEntriesForOrders(
+    filter: { store_id: string; order_ids: string[] },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<LedgerEntry[]> {
+    const store_id = requireId(filter?.store_id, "store_id")
+    const ids = [
+      ...new Set(
+        (filter.order_ids ?? []).map((id) => requireId(id, "order_id"))
+      ),
+    ]
+    const sql = sharedContext.manager as unknown as Sql
+    const out: LedgerEntry[] = []
+    for (let i = 0; i < ids.length; i += 500) {
+      const rows = await sql.execute(
+        `select * from "financial_entry" where "store_id" = ? and "order_id" in (?) and "kind" in ('chargeback', 'correction') and "deleted_at" is null order by "id"`,
+        [store_id, ids.slice(i, i + 500)]
+      )
+      out.push(...rows.map(toEntry))
+    }
+    return out
+  }
+
   // ----- reconciliation ------------------------------------------------------
 
   /**

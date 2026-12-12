@@ -3,12 +3,15 @@ export { MAX_ORDER_LINES, MeasurementReadError } from "./errors"
 export { readCosts, costsFrom, type LineCosts } from "./costs"
 export { containerMeasurementSource } from "./medusa"
 export {
+  COUNTED_PAYMENT_PROVIDERS,
+  INVALID,
   marketRegionIds,
   minorOf,
   orderLinesFrom,
   readOrderLines,
   type OrderFacts,
   type OrderRead,
+  vatBpOf,
 } from "./orders"
 export type { MeasurementSource } from "./ports"
 export { readRefunds, refundStatesFrom } from "./refunds"
