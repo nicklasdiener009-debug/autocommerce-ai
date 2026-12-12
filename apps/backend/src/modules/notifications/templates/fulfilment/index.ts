@@ -60,7 +60,7 @@ const COPY: Record<FulfilmentLocale, Copy> = {
     body: {
       shipped: "Goed nieuws: alle artikelen van je bestelling zijn onderweg.",
       partially_shipped:
-        "Een deel van je bestelling is onderweg. De rest volgt in een aparte zending; daarover krijg je een apart bericht.",
+        "Een deel van je bestelling is onderweg. De rest volgt in een aparte zending; daarover krijg je een aparte melding.",
       delayed:
         "Een zending van je bestelling heeft vertraging. We houden de status in de gaten en laten het je weten zodra er nieuws is.",
       delivered: "Volgens de vervoerder is je bestelling bezorgd.",
@@ -84,9 +84,9 @@ const COPY: Record<FulfilmentLocale, Copy> = {
     },
     body: {
       shipped:
-        "Gute Nachrichten: Alle Artikel deiner Bestellung sind unterwegs.",
+        "Gute Neuigkeiten: Alle Artikel deiner Bestellung sind unterwegs.",
       partially_shipped:
-        "Ein Teil deiner Bestellung ist unterwegs. Der Rest folgt in einer eigenen Sendung; dazu bekommst du eine eigene Nachricht.",
+        "Ein Teil deiner Bestellung ist unterwegs. Der Rest folgt in einer eigenen Sendung; dazu bekommst du eine separate Nachricht.",
       delayed:
         "Eine Sendung deiner Bestellung verzögert sich. Wir behalten den Status im Blick und melden uns, sobald es Neuigkeiten gibt.",
       delivered: "Laut Versanddienstleister wurde deine Bestellung zugestellt.",

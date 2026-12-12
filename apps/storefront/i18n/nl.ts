@@ -42,7 +42,7 @@ export const nl: Dictionary = {
     checkoutPricesNote:
       "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
     checkoutWithdrawalNote:
-      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier. [PLACEHOLDER: teksten voor de livegang juridisch laten controleren]",
+      "Informatie over je herroepingsrecht vind je op de pagina Herroepingsrecht, samen met het modelformulier. [PLACEHOLDER: teksten voor de livegang juridisch laten controleren]",
     checkoutLinksIntro: "Juridische informatie",
     pageBack: "Terug naar de winkel",
   },
@@ -213,7 +213,7 @@ export const nl: Dictionary = {
     checkout: "Afrekenen",
     continueShopping: "Verder winkelen",
     resetNotice:
-      "Je vorige winkelwagen is niet meer beschikbaar. We zijn een nieuwe, lege winkelwagen voor je gestart.",
+      "Je vorige winkelwagen is niet meer beschikbaar. We hebben een nieuwe, lege winkelwagen voor je gestart.",
     updateError:
       "De winkelwagen kon niet worden bijgewerkt. Probeer het opnieuw.",
     maxQuantityHint: "Maximaal {max} per product.",
@@ -304,8 +304,8 @@ export const nl: Dictionary = {
     expiredTitle: "Betaalsessie verlopen",
     expiredText:
       "De betaalsessie is verlopen. Er is niets afgeschreven. Start het afrekenen opnieuw vanuit je winkelwagen.",
-    canceledTitle: "Betaling geannuleerd",
-    canceledText: "De betaling is geannuleerd. Er is niets afgeschreven.",
+    canceledTitle: "Betaling afgebroken",
+    canceledText: "De betaling is afgebroken. Er is niets afgeschreven.",
     needsAttentionTitle: "Betaling ontvangen",
     needsAttentionText:
       "We hebben je betaling ontvangen, maar konden je bestelling nog niet afronden. We nemen contact met je op. Je hoeft niet opnieuw te betalen.",
@@ -355,7 +355,7 @@ export const nl: Dictionary = {
     reasonLabel: "Reden",
     submit: "Verzoek versturen",
     cancelReasons: {
-      changed_mind: "Ik bedoel iets anders",
+      changed_mind: "Ik heb me bedacht",
       ordered_by_mistake: "Per ongeluk besteld",
       delivery_too_slow: "Levering duurt te lang",
       other: "Andere reden",

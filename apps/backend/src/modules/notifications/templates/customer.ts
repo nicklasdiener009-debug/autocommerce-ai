@@ -86,7 +86,7 @@ function copyFor(
             subject: `Deine Bestellung ${ref} wurde versandt`,
             heading: "Deine Bestellung ist unterwegs",
             lines: [
-              `Gute Nachrichten: Bestellung ${ref} wurde versandt${carrier}.`,
+              `Gute Neuigkeiten: Bestellung ${ref} wurde versandt${carrier}.`,
             ],
             action: "Sendung verfolgen",
           }
@@ -97,7 +97,7 @@ function copyFor(
             heading: "Bestelling geannuleerd",
             lines: [
               `Bestelling ${ref} is geannuleerd.`,
-              "Als er al is betaald, ontvang je hiervan apart bericht over de terugbetaling.",
+              "Als er al is betaald, ontvang je een apart bericht over de terugbetaling.",
             ],
           }
         : {
@@ -177,7 +177,7 @@ function copyFor(
             lines: [
               `Wir können deine Rücksendeanfrage zu Bestellung ${ref} leider nicht genehmigen.`,
               ...(d.reason ? [`Grund: ${d.reason}`] : []),
-              "Du meinst, das stimmt nicht? Dann melde dich bei uns.",
+              "Denkst du, dass das nicht stimmt? Dann melde dich bei uns.",
             ],
           }
     case NEWSLETTER_CONFIRM:
