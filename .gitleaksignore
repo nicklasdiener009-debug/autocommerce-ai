@@ -19,3 +19,6 @@ d746a102c586d8655449183cfdbb023d41a46573:apps/backend/src/lib/supplier/connector
 897b634312f292c850ef071a7aec1f3d0a05f921:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:810
 8321d58055d7792f1643cccfc0e50227780c0b8f:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:431
 8321d58055d7792f1643cccfc0e50227780c0b8f:apps/backend/src/modules/governance/__tests__/governance.spec.ts:generic-api-key:437
+# Commit 87ff709 (AG-015-05) used a dummy JWT_SECRET ("0123456789abcdef" twice)
+# in a unit test that checks production refuses it; never a real secret.
+87ff7099ae44ca4ff5e53941f4613f50a2d71665:apps/backend/src/lib/privacy/__tests__/privacy.unit.spec.ts:generic-api-key:92
