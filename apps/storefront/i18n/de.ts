@@ -63,6 +63,7 @@ export const de: Dictionary = {
     serviceNav: "Kundenservice",
     cancelLink: "Bestellung stornieren",
     returnLink: "Bestellung zurücksenden",
+    withdrawLink: "Vertrag widerrufen",
     privacyLink: "Datenschutzanfrage",
   },
   newsletterSignup: {
@@ -247,6 +248,11 @@ export const de: Dictionary = {
     submitting: "Einen Moment …",
     summary: "Deine Bestellung",
     shippingMethod: "Versand",
+    orderSummaryLegend: "Das zahlst du",
+    shippingFree: "Kostenlos",
+    shippingPending:
+      "Die Versandkosten werden noch berechnet. Bestellen ist möglich, sobald sie angezeigt werden.",
+    totalInclShipping: "Gesamtpreis inkl. MwSt. und Versandkosten",
     testPaymentNote:
       "Testmodus: Es wird kein echtes Geld abgebucht. Verwende eine Testkarte von Stripe.",
     emptyCart: "Dein Warenkorb ist leer. Lege zuerst ein Produkt hinein.",

@@ -143,6 +143,14 @@ export function SiteFooter({
               </Link>
             </li>
             <li>
+              <Link
+                href={`/${locale}/service/return`}
+                data-testid="footer-withdraw"
+              >
+                {dict.footer.withdrawLink}
+              </Link>
+            </li>
+            <li>
               <Link href={`/${locale}/service/privacy`}>
                 {dict.footer.privacyLink}
               </Link>
