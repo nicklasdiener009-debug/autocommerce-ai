@@ -18,6 +18,7 @@ import {
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+import { detectUnreconciledPayments } from "../../src/modules/notifications/detection"
 
 /**
  * AG-015-12: concurrency and load checks on the money and stock paths.
@@ -873,6 +874,135 @@ medusaIntegrationTestRunner({
       expect([400, 404]).toContain(
         (await adminPost("/admin/fulfillments/ful_missing/cancel")).status
       )
+    })
+
+    // Medusa's processPaymentWorkflow waits at most 30 s for the cart's lock
+    // and then fails (in production the Redis event bus retries it 3 times,
+    // without backoff; the in-process bus here runs it once). What happens
+    // to the money when it gives up:
+    it("AG-015-12b: a webhook that gives up on the cart lock of an existing order loses no capture", async () => {
+      // The guard holds the cart key only for an order that exists. An order
+      // only exists once its payment is captured (the provider reports
+      // CAPTURED, so Medusa records the capture when it authorises), so a
+      // webhook that gives up there has nothing left to capture.
+      await setStock(SKU, 5)
+      const cartId = await readyCart(SKU, 1)
+      expect((await start(cartId)).status).toBe(200)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const session = stripe.markPaid(ps.data.checkout_session_id)
+      const first = signedEvent("checkout.session.completed", session)
+      expect((await deliver(first.payload, first.header)).status).toBe(200)
+      await waitFor(async () => {
+        const o = await orderFor(cartId)
+        return payments(o ?? {})[0]?.captures?.length === 1
+      })
+      const before = await orderFor(cartId)
+
+      const release = await holdKey(cartId)
+      try {
+        const again = signedEvent(
+          "checkout.session.async_payment_succeeded",
+          session
+        )
+        expect((await deliver(again.payload, again.header)).status).toBe(200)
+        // Delay 5 s + lock wait 30 s, then the workflow fails.
+        await sleep(38_000)
+      } finally {
+        await release()
+      }
+      await sleep(2000)
+      const after = await orderFor(cartId)
+      expect(after.status).toBe(before.status)
+      expect(payments(after)).toHaveLength(1)
+      expect(payments(after)[0].captures).toHaveLength(1)
+      expect(cents(payments(after)[0].captures[0].amount)).toBe(
+        cents(after.total)
+      )
+      const { data } = await query().graph({
+        entity: "payment",
+        fields: ["captured_at"],
+        filters: { id: payments(after)[0].id },
+      })
+      expect((data[0] as any).captured_at).toBeTruthy()
+      expect(await ordersForCart(container, cartId)).toHaveLength(1)
+    })
+
+    /** A cart paid at Stripe whose webhook is delivered while the cart is held. */
+    async function paidWhileCartHeld(holdMs: number) {
+      await setStock(SKU, 5)
+      const cartId = await readyCart(SKU, 1)
+      expect((await start(cartId)).status).toBe(200)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const session = stripe.markPaid(ps.data.checkout_session_id)
+      const ev = signedEvent("checkout.session.completed", session)
+      const release = await holdKey(cartId)
+      try {
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        await sleep(holdMs)
+      } finally {
+        await release()
+      }
+      return { cartId, psId: ps.id as string }
+    }
+
+    it("AG-015-12b: a webhook that gives up on the cart lock once is recovered by the event-bus retry", async () => {
+      // First attempt: 5 s delay + 30 s lock wait, fails. The Redis event bus
+      // retries at once (3 attempts); the cart is free by then.
+      const { cartId } = await paidWhileCartHeld(38_000)
+      expect(
+        logs.some((l) =>
+          l.includes(
+            "One or more subscribers of payment.webhook_received failed"
+          )
+        )
+      ).toBe(true)
+      await waitFor(
+        async () =>
+          payments((await orderFor(cartId)) ?? {})[0]?.captures?.length === 1,
+        { timeoutMs: 60_000 }
+      )
+      expect(await ordersForCart(container, cartId)).toHaveLength(1)
+      const order = await orderFor(cartId)
+      expect(payments(order)).toHaveLength(1)
+      expect(payments(order)[0].captures).toHaveLength(1)
+      expect(cents(payments(order)[0].captures[0].amount)).toBe(
+        cents(order.total)
+      )
+    })
+
+    it("AG-015-12b: a webhook that exhausts its retries on the cart lock raises the unreconciled-payment alert", async () => {
+      // Held past all 3 attempts (5 s + 3 x 30 s): Stripe has the money,
+      // Medusa has neither capture nor order. Nothing is lost silently: the
+      // detection job finds the paid Checkout Session and alerts once.
+      const { cartId, psId } = await paidWhileCartHeld(100_000)
+      await sleep(2000)
+      expect(await ordersForCart(container, cartId)).toHaveLength(0)
+      const { data: pays } = await query().graph({
+        entity: "payment",
+        fields: ["id"],
+        filters: { payment_session_id: psId },
+      })
+      expect(pays).toHaveLength(0)
+
+      const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
+      process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+      try {
+        const later = Date.now() + 6 * 60_000
+        expect(await detectUnreconciledPayments(container, later)).toEqual([
+          psId,
+        ])
+        // Once per payment session.
+        expect(await detectUnreconciledPayments(container, later)).toEqual([])
+      } finally {
+        if (previous === undefined)
+          delete process.env.PAYMENT_UNRECONCILED_MINUTES
+        else process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+      }
+      expect(
+        logs.some((l) => l.includes("payment.unreconciled") && l.includes(psId))
+      ).toBe(true)
     })
 
     it("parallel cancels of an unpaid order release its stock exactly once", async () => {
