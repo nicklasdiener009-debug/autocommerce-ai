@@ -45,6 +45,7 @@ import { requestIdMiddleware } from "../lib/request-context"
 import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { orderMoneyLock } from "./guards/order-money-lock"
+import { guestCustomerLock } from "./guards/guest-customer-lock"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -469,6 +470,18 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id/line-items/:line_id",
       middlewares: [requireLineProductAvailableOnRaise],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [guestCustomerLock],
+    },
+    // Parallel first use of one guest e-mail would make Medusa answer 400
+    // "customer already exists" (AG-007-21).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [guestCustomerLock],
     },
     {
       method: ["POST", "DELETE"],
