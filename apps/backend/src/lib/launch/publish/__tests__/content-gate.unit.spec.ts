@@ -172,6 +172,31 @@ describe("content gate rules", () => {
     expect(JSON.stringify(r)).not.toContain("10%")
   })
 
+  it("ignores zero-width characters in length checks and alt text", () => {
+    const zw = "\u200b".repeat(12)
+    expect(
+      codes(withContent({ title: zw + "kort", description: NL_DESC }))
+    ).toContain("title_too_short")
+    expect(
+      evaluateContentGate(
+        good(),
+        { ...goodFacts(), images: [{ url: "/a.jpg", alt: "a\u200b\u200bb" }] },
+        store
+      )
+    ).toContainEqual({ code: "image_alt_missing", field: "image:0" })
+  })
+
+  it("stays fast on long whitespace runs after a price word", () => {
+    const t = Date.now()
+    codes(
+      withContent({
+        title: NL_TITLE,
+        description: NL_DESC + " now" + " ".repeat(5000) + "x",
+      })
+    )
+    expect(Date.now() - t).toBeLessThan(500)
+  })
+
   it("needs an image with alt text", () => {
     expect(codes(good(), { ...goodFacts(), images: [] })).toContain("no_images")
     expect(
@@ -180,7 +205,7 @@ describe("content gate rules", () => {
         { ...goodFacts(), images: [{ url: "/a.jpg", alt: " " }] },
         store
       )
-    ).toContainEqual({ code: "image_alt_missing", field: "image:/a.jpg" })
+    ).toContainEqual({ code: "image_alt_missing", field: "image:0" })
   })
 
   it("needs a price for the store's market, per variant", () => {

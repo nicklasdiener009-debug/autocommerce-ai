@@ -332,19 +332,45 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       // One Medusa notification record per attempt (idempotency_key carries
       // the attempt number). createNotifications throws when the provider
       // fails; anything but a fresh `success` record counts as not sent.
-      const created = (await notifications.createNotifications({
-        to,
-        channel: "email",
-        template,
-        data,
-        idempotency_key,
-      })) as unknown as { status?: string; external_id?: string | null }
+      let created: { status?: string; external_id?: string | null }
+      try {
+        created = (await notifications.createNotifications({
+          to,
+          channel: "email",
+          template,
+          data,
+          idempotency_key,
+        })) as unknown as { status?: string; external_id?: string | null }
+      } finally {
+        // The signed order-status link is a bearer URL: keep it out of the
+        // saved notification row (IR-W2-79 L1). Best effort, never throws.
+        if (typeof (data as { status_url?: unknown }).status_url === "string")
+          await stripStatusUrl(container, idempotency_key)
+      }
       if (created?.status !== "success") {
         throw new Error("ac-mail:not_confirmed")
       }
       return { external_id: created.external_id ?? null }
     },
     logger,
+  }
+}
+
+/** Removes `status_url` from the stored notification row; never throws. */
+async function stripStatusUrl(
+  container: MedusaContainer,
+  idempotencyKey: string
+): Promise<void> {
+  try {
+    const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION) as {
+      raw(sql: string, bindings: unknown[]): Promise<unknown>
+    }
+    await pg.raw(
+      `update "notification" set "data" = "data" - 'status_url' where "idempotency_key" = ?`,
+      [idempotencyKey]
+    )
+  } catch {
+    // the row keeps the link; the link expires on its own
   }
 }
 

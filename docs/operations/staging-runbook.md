@@ -245,6 +245,9 @@ General journeys: [troubleshooting.md](troubleshooting.md).
 | Disk full | `df -h`, `docker system df` | prune old image tags (section 7); logs rotate at 5 x 10 MB per container |
 | VM gone or stopped by Oracle | OCI console | section 10, "Lost VM" |
 
+### Revoking an order-status link (AG-015-44)
+A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for one order: it is not stored. To invalidate a leaked link, rotate `ORDER_LINK_SECRET`; that kills every outstanding link (customers then use display id + e-mail). The link is not kept in the saved notification row after sending.
+
 ## 12. Oracle Ampere run C (A4, closes R-014)
 Only after the CEO confirms owner approval and access. Run through Remote Control on the owner's Mac (`ssh deploy@<vm-ip> ...`), record each result and time in [arm-compatibility.md](arm-compatibility.md) as run C:
 1. Host facts: `uname -m`, `lscpu | grep -E 'Model name|^CPU\(s\)'`, `getconf PAGESIZE`, `free -h`, `df -h /`, `docker version`, `docker compose version`, `cat /etc/os-release`.

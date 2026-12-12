@@ -1,6 +1,10 @@
 import { validateGtin } from "../../supplier/normalise/gtin"
 import { screenClaims } from "../../validation/rules/claims"
-import { isBlank, prepareText } from "../../validation/rules/helpers"
+import {
+  isBlank,
+  prepareText,
+  stripInvisible,
+} from "../../validation/rules/helpers"
 import {
   LOCALES,
   type Locale,
@@ -32,7 +36,7 @@ export type ProductContentFacts = {
 
 export type GateReason = {
   code: string
-  /** `nl-NL.title`, `image:<url>`, `variant:<id>` ... never the text itself. */
+  /** `nl-NL.title`, `image:<index>`, `variant:<id>` ... never the text itself. */
   field?: string
   detail?: string
 }
@@ -41,14 +45,15 @@ export const TITLE_MIN_CHARS = 10
 export const DESCRIPTION_MIN_CHARS = 60
 export const ALT_MIN_CHARS = 3
 
-const norm = (s: string) => s.normalize("NFC").trim().toLowerCase()
+const norm = (s: string) =>
+  stripInvisible(s).normalize("NFC").trim().toLowerCase()
 const words = (s: string) => norm(s).match(/[\p{L}\p{N}']+/gu) ?? []
 
 // --- Language leftovers ------------------------------------------------------
 
 /** Function words that are English only; "in", "an", "is", "on" are not. */
 const EN = new Set(
-  "the and with for this that your you are our from have will can which these those its please".split(
+  "the and with for this that your you are our from have can which these those its please".split(
     " "
   )
 )
@@ -100,7 +105,7 @@ const DISCOUNT: readonly RegExp[] = [
   /\b(?:korting\w*|kortings\w*|aanbieding\w*|uitverkoop|opruiming|actieprijs|stuntprijs)\b/i,
   /\b(?:rabatt\w*|ausverkauf|schnäppchen|aktionspreis|knallerpreis|sonderpreis|gutschein\w*)\b/i,
   /\b(?:statt|vorher|früher|voorheen|was|instead of)\s*(?:nur\s*)?(?:[€$]\s?\d|\d[\d.,]*\s?(?:€|eur\b))/i,
-  /\b(?:jetzt|nu|now)\s+(?:nur|voor|für|only)?\s*(?:[€$]\s?\d|\d[\d.,]*\s?(?:€|eur\b))/i,
+  /\b(?:jetzt|nu|now)\s+(?:(?:nur|voor|für|only)\s*)?(?:[€$]\s?\d|\d[\d.,]*\s?(?:€|eur\b))/i,
 ]
 
 /** Reason codes of one text. */
@@ -152,7 +157,7 @@ export function evaluateContentGate(
         r.push({ code: `${name}_missing`, field })
         continue
       }
-      const trimmed = (text as string).trim()
+      const trimmed = stripInvisible(text as string).trim()
       if (trimmed.length < min) r.push({ code: `${name}_too_short`, field })
       if (name === "description") bodies[locale] = norm(trimmed)
       r.push(...textReasons(trimmed, locale, field, { englishMin: english }))
@@ -172,9 +177,13 @@ export function evaluateContentGate(
     r.push({ code: "product_facts_unavailable" })
   } else {
     if (facts.images.length === 0) r.push({ code: "no_images" })
-    for (const img of facts.images)
-      if (isBlank(img.alt) || (img.alt as string).trim().length < ALT_MIN_CHARS)
-        r.push({ code: "image_alt_missing", field: `image:${img.url}` })
+    facts.images.forEach((img, i) => {
+      if (
+        isBlank(img.alt) ||
+        stripInvisible(img.alt as string).trim().length < ALT_MIN_CHARS
+      )
+        r.push({ code: "image_alt_missing", field: `image:${i}` })
+    })
   }
 
   // Price for this store's market, shipping data per variant.
