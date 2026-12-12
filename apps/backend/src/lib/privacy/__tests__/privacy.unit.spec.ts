@@ -89,7 +89,7 @@ describe("assertLogHashSecret", () => {
     [{ LOG_HASH_SECRET: "" }],
     [{ LOG_HASH_SECRET: "short" }],
     [{ LOG_HASH_SECRET: "replace-with-local-random-value" }],
-    [{ JWT_SECRET: "0123456789abcdef0123456789abcdef" }],
+    [{ JWT_SECRET: "x".repeat(32) }],
   ])("production refuses %j", (extra) => {
     expect(() =>
       assertLogHashSecret({ AC_ENVIRONMENT: "production", ...extra })
@@ -99,7 +99,7 @@ describe("assertLogHashSecret", () => {
     expect(() =>
       assertLogHashSecret({
         AC_ENVIRONMENT: "production",
-        LOG_HASH_SECRET: "d41d8cd98f00b204e9800998ecf8427e",
+        LOG_HASH_SECRET: "y".repeat(32),
       })
     ).not.toThrow()
   })
