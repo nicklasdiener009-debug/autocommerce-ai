@@ -1,0 +1,136 @@
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { GET } from "../route"
+import { STORE_LAUNCH_MODULE } from "../../../../../modules/store-launch/setup"
+import { GOVERNANCE_PORT_KEY } from "../../../../../lib/ops/governance-port"
+
+/** GET /store/ac/feed with every service faked; synthetic data only. */
+
+const STORE = {
+  id: "acstore_1",
+  sales_channel_id: "sc_a",
+  price_list_id: "plist_1",
+  market: "nl",
+  currency: "eur",
+  locales: ["nl"],
+  storefront_url: "https://shop.example.test",
+  publication_enabled: true,
+}
+let w: { store: any; paused: boolean; pauseScope?: any }
+
+const prod = (id: string, channel: string, status = "published") => ({
+  id,
+  handle: id,
+  title: `T ${id}`,
+  description: "d",
+  thumbnail: "https://img.example.test/x.jpg",
+  status,
+  metadata: {},
+  sales_channels: [{ id: channel }],
+  variants: [
+    { id: `v_${id}`, sku: `SKU-${id}`, price_set: { id: `ps_${id}` } },
+  ],
+})
+
+const run = async (channels: string[] | undefined, query: any = {}) => {
+  const registry: Record<string, unknown> = {
+    [ContainerRegistrationKeys.QUERY]: {
+      graph: async () => ({
+        data: [
+          prod("p1", "sc_a"),
+          prod("p2", "sc_b"),
+          prod("p3", "sc_a", "draft"),
+        ],
+      }),
+    },
+    [STORE_LAUNCH_MODULE]: { findStoreByChannel: async () => w.store },
+    [Modules.PRICING]: {
+      listPrices: async () => [
+        { price_set_id: "ps_p1", currency_code: "eur", amount: 9.99 },
+        { price_set_id: "ps_p2", currency_code: "eur", amount: 5 },
+      ],
+    },
+    [GOVERNANCE_PORT_KEY]: {
+      authorize: async () => ({}),
+      confirm: async () => undefined,
+      isPaused: async (s: any) => ((w.pauseScope = s), w.paused),
+    },
+  }
+  const req: any = {
+    query,
+    publishable_key_context: channels && { sales_channel_ids: channels },
+    scope: { resolve: (k: string) => registry[k] },
+  }
+  const res: any = {
+    code: 0,
+    body: undefined as unknown,
+    ct: "",
+    status(c: number) {
+      this.code = c
+      return this
+    },
+    json(b: unknown) {
+      this.body = b
+    },
+    type(t: string) {
+      this.ct = t
+      return this
+    },
+    send(b: unknown) {
+      this.body = b
+    },
+  }
+  await GET(req, res)
+  return res
+}
+
+describe("GET /store/ac/feed", () => {
+  const OLD = process.env.STOREFRONT_INDEXING
+  beforeEach(() => {
+    w = { store: { ...STORE }, paused: false }
+    process.env.STOREFRONT_INDEXING = "1"
+  })
+  afterAll(() => {
+    if (OLD === undefined) delete process.env.STOREFRONT_INDEXING
+    else process.env.STOREFRONT_INDEXING = OLD
+  })
+
+  it("serves only the key store's published, priced products as XML", async () => {
+    const res = await run(["sc_a"])
+    expect(res.code).toBe(200)
+    expect(res.ct).toBe("application/xml")
+    expect(res.body).toContain("<g:id>SKU-p1</g:id>")
+    expect(res.body).toContain("9.99 EUR")
+    expect(res.body).not.toContain("SKU-p2")
+    expect(res.body).not.toContain("SKU-p3")
+    expect(w.pauseScope).toEqual({
+      action: "publication.publish",
+      store_id: "acstore_1",
+    })
+  })
+  it("serves TSV on request", async () => {
+    const res = await run(["sc_a"], { format: "tsv" })
+    expect(res.ct).toBe("text/tab-separated-values")
+    expect(res.body.split("\n")[1]).toContain("SKU-p1\t")
+  })
+  it("refuses a key without exactly one store", async () => {
+    expect((await run(undefined)).code).toBe(400)
+    expect((await run(["a", "b"])).code).toBe(400)
+  })
+  it("404 for an unknown store", async () => {
+    w.store = null
+    expect((await run(["sc_a"])).code).toBe(404)
+  })
+  it("403 when indexing is off or publication is disabled", async () => {
+    delete process.env.STOREFRONT_INDEXING
+    expect((await run(["sc_a"])).code).toBe(403)
+    process.env.STOREFRONT_INDEXING = "1"
+    w.store = { ...STORE, publication_enabled: false }
+    expect((await run(["sc_a"])).code).toBe(403)
+  })
+  it("423 when paused", async () => {
+    w.paused = true
+    const res = await run(["sc_a"])
+    expect(res.code).toBe(423)
+    expect(res.body).toMatchObject({ code: "feed_paused" })
+  })
+})
