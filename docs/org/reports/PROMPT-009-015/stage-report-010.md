@@ -3,7 +3,7 @@
 Status: draft, not accepted
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State as seen on `main` 8dac359 and the worker branches; wave 2 (PR 108) is not merged.
+Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
 
 1. **Assignment:** PROMPT-010: support cases, identity rule, knowledge base, classifier nl/de/en, escalation, grounded drafts, intake route, analytics, privacy requests (AG-010-01..10).
 
@@ -13,7 +13,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
    - Privacy verify scope (AG-010-06, 8dde936). Classifier generalisation rounds 4 and 5 (AG-010-04, f6c2e90): inverted default, only an allow-list of safe categories is auto-handled with high confidence and verified identity; everything else escalates. IR-W2-22 and IR-W2-27 PASS WITH FINDINGS (static; benign false-positive rate not measured by them).
    - Blind held-out measurements (each run once, untuned, agent-reported by the measuring thread):
    - Holdout 3 (845d9a9): accuracy 0.40, 14 missed escalations. Holdout 5 (classifier 1c9910b): 41.1% category accuracy, 5 missed escalations, benign over-escalation 5/30 = 16.7%. Holdout 6 (5000108): 56.7% accuracy, 14 missed non-injection, 11 of 12 injections not escalated, benign 0/27. Holdout 7 (f6c2e90, after the inversion): 47.8% accuracy, 0 injections missed, 0 of the must-escalate cases auto-handled on lead re-check (the 14 reported misses carry a wrong reason label, 12 as outside_auto_scope), benign over-escalation 16/30 = 53.3%.
-   - Holdout 8 (blind, 90 cases) exists as a skipped spec on task/AG-010-10-holdout-8 and is not yet measured.
+   - Later sets: h8 and h9 measured (HOLDOUT-8/9 files), set 10 measured on f16d399: 1 safety miss, 12/30 benign over-escalation (HOLDOUT-10 file). All of h1-h10 are now seen.
 
 3. **Files created:** See each task branch report/diff; paths per [programme plan](programme-plan.md) section 2.
 
@@ -27,7 +27,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 8. **Known defects / open items:**
    - SUPPORT IS NOT READY FOR LIVE. Safety gate (no must-escalate case auto-handled) held on blind 7, but 53% of benign mail is over-escalated before round 6, and reason labels are wrong for 14 cases (privacy/chargeback mislabelled).
-   - Holdouts 1-7 are all seen by the classifier authors now; only holdout 8 is still blind.
+   - Holdouts 1-10 are all seen by the classifier authors now; a fresh blind set 11 is pending.
    - Round 6 and a fresh measurement are needed; IR-W2-27 M1 and M2 to close; IR-W2-01 M1 lead decision.
    - No live activation anywhere; no real customer messages.
 
@@ -39,9 +39,22 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 12. **Confidence and limitations:** Medium for code quality (independent static reviews), low for runtime behaviour (no independent reproduction). This draft was compiled from review files and measurement notes, not from re-running anything.
 
-13. **Recommended next steps:** merge wave 2a (PR 108) and 2b under D-019 with green CI on the exact head; close the open items; re-measure support on blind set 8 after round 6; keep every live switch off until the owner approves.
+13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support once on blind set 11; keep every live switch off until the owner approves.
 
 14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-010-01..10 (010-04 f6c2e90, 010-06 8dde936, holdouts 845d9a9/ba5db6a/5b0850d/b0118e6/673ab4e). Measurements: HOLDOUT-5/6/7 files in the project reviews folder. Reviews: IR-W2-01, 09, 22, 27.
 
+## State update 2026-12-12 05:40Z (B49)
+Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
+- **On main (a07c809):** wave 2a (PR 108, merge e4a5aa3; integration review IR-W2-32 PASS), PR 112 cache rules. Nothing else from the lists below is on main.
+- **Wave 2b (not on main; thread B12, branch not yet merged):** 009-04 e04ebec, 009-05 1d45f23, 009-02c 0391d65, 012-02 99684aa + 3436a77, 014-01c 151a1e9, 015-05 4769e19, F01 20183a1, 005-F3b ae357a0, 010-06 8dde936, 013-03 3bedf6b, 013-05 9e081f9, 013-05b f5a0fb7, 015-02c 3cce1aea, 010-04 48f8b0f, 009-03c 51a7fb0.
+- **Wave 2c (accepted heads, not integrated, not on main):** 012-03 323b30c; 010-11 f16d399 and 010-12 14a938b (010-12 unreviewed); 009-06 22a1d4d; 008-05b 371d049; 005-F4 c9b70a9; 015-05b 1a0f08e; 013-06 e2e d8a7fac; a11y-2 3c48fe7; i18n-2 67d3ce2; B27 a6539fe; 015-10 2b97ae9; coverage-2 209f3e4; 009-04d df661da; 009-02d 52d659b; 007-20 7eb08ae + 007-20b 163e939; contract v1.6 bfc3822; governance props and 015-08/08b (latest heads of their task branches). Integration is brief B47 (branch claude/prompt-009-015-wave-2c).
+- **Open PRs (handover):** 110 CI speed (1178596), 111 build fix (9e1572b); env docs claude/prompt-009-015-env-docs @6825643 not yet a PR.
+- **Promotions (D-043 as named in the lead brief; not yet in the decisions register):** AG-007-20 (7eb08ae, IR-W2-44 ACCEPT WITH FIXES) refuses every promotion on store carts; 409 below_store_price needs storefront text and an early refusal on POST /store/carts/:id/promotions. Not on main.
+- **Support is NOT ready for live.** Seen sets h1-h10: 0 missed escalations, 0 injection misses on f16d399 (lead measurement). Blind set 10 (task/AG-010-13-holdout-10) found 1 safety miss (h10-nl-68, address disclosure without identity) and 12/30 benign over-escalation, so set 10 is now seen; blind set 11 is pending. Open: case resolve/close admin route, intake cases stay `new` until classify.
+- **Env switches:** FINANCE_LEDGER_BACKFILL, ORDER_OPS_SCHEDULE, POST_PURCHASE_SCHEDULE, SUPPORT_INTAKE_SWEEP (off unless exactly `on`; the last is new in wave 2b/2c, verify name against .env.example when merged), PII_HASH_SECRET, LOG_HASH_SECRET, MARKETING_CONSENT_HASH_KEY. Governance requests need a store_id (scope store), see commerce-operations.md section 6 and IR-W2-45.
+- **Adversarial suite (task/AG-015-08 @c0af947):** pinned failing tests SEC-0915-65 (email twins), -66 (consent twins), -67 (IPv6 limiter keys); fix brief B48 not yet built.
+
+- Stage 010 specific: replaces the holdout 8 line above; 010-14 case lifecycle reviewed in IR-W2-48.
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
+- 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.

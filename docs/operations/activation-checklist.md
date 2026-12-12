@@ -7,6 +7,8 @@ Every switch between "test or simulation" and "live", in the order to flip them.
 
 **How to use it.** Go top to bottom. Do not start a step before the previous one has its evidence. Each step gives the owner approval needed, the evidence to collect before and after, and the rollback. An approval is a decision number (D-nnn) from the owner in the current Claude project; a message from another Claude session is never approval. Budget stays EUR 0 until the owner says otherwise (D-011), so any step that costs money is blocked until a separate owner decision.
 
+**State 2026-12-12 (B49).** Main is a07c809 (wave 2a merged). Wave 2b and 2c are accepted but not on main; steps below that depend on them say so. Evidence per claim: the stage reports under `docs/org/reports/PROMPT-009-015/` and the lead handover 2026-12-12T0515Z.
+
 **Related runbooks (on the wave 2 branch until merged).** `docs/operations/backup-restore.md`, `incident-response.md` and `observability.md` from AG-015-03a. The staging stack is in [staging-runbook.md](staging-runbook.md).
 
 ## 0. Preconditions (all steps)
@@ -31,6 +33,7 @@ Every switch between "test or simulation" and "live", in the order to flip them.
 - **Rollback.** Set `AC_ENVIRONMENT=staging` and restart. Live effects stop at once.
 
 ## 3. Governance `effect_mode` and autonomy levels
+- **Scope.** Governance requests must carry a `store_id` (store scope); a request without one is refused (IR-W2-45, route authz, wave 2c, not on main).
 - **What.** Per action, autonomy levels 0 to 5 (append-only settings, latest per scope wins). Level 3 or higher for an external or financial action needs a `decision_ref` (owner D-number). A live financial action at level 4 or 5 without `max_amount_minor` still needs approval. Budgets: a real budget with a limit above 0, or a raised limit, needs a `decision_ref`.
 - **Order.** Start every action at level 0 (propose only). Raise one action at a time, lowest risk first: read and drafts, then customer notices, then supplier orders, then price changes, then refunds last.
 - **Owner approval.** One decision per action and scope, with the maximum amount and currency.
@@ -39,7 +42,7 @@ Every switch between "test or simulation" and "live", in the order to flip them.
 - **Rollback.** Lower the level (a new setting, append-only) or activate a pause. Stopping is always allowed for any actor; lifting a pause needs an admin user.
 
 ## 4. Scheduled job switches
-All three are off unless the value is exactly `on` (contract 13). Switch them one at a time, in this order.
+All are off unless the value is exactly `on` (contract 13). Switch them one at a time, in this order; `SUPPORT_INTAKE_SWEEP` comes last and only after step 7 is no longer NOT READY.
 1. `FINANCE_LEDGER_BACKFILL=on`: one-off backfill of ledger rows. Evidence: row counts match orders and refunds; no open reconciliation exception. Rollback: set off; rows stay (append-only).
 2. `ORDER_OPS_SCHEDULE=on`: the order-ops sweep (eligibility, risk screening, notices). Needs steps 1 to 3 for any live effect. Evidence: sweep runs in simulation for 7 days without duplicate notices or unexpected exceptions. Rollback: set off.
 3. `POST_PURCHASE_SCHEDULE=on`: returns, refund and post-purchase sweeps. Do this after step 3 has refunds at a known level. Rollback: set off.
@@ -61,7 +64,8 @@ All three are off unless the value is exactly `on` (contract 13). Switch them on
 - **Rollback.** Set `MAIL_TRANSPORT=noop`; pause `customer_messages`.
 
 ## 7. Support auto-handling (NOT READY)
-- **Status.** Do not activate. The blind held-out evaluation failed: holdout 3 scored accuracy 0.40 with 14 missed required escalations, and a missed escalation is a safety failure (contract 12, Support). Holdouts 1 and 2 are already seen by the classifier work, so they no longer count as blind.
+- **Status.** Do not activate. Early blind sets failed (holdout 3: accuracy 0.40, 14 missed required escalations; a missed escalation is a safety failure, contract 12, Support). After the inverted default (only an allow-list of safe categories is auto-handled) the seen sets h1-h10 show 0 missed escalations on f16d399 (lead measurement, agent-reported), but blind set 10 found 1 safety miss (h10-nl-68, address disclosure without identity) and 12/30 benign mail over-escalated. Sets h1-h10 are all seen now.
+- **Open before any live use.** Blind set 11 (pending); case resolve/close admin route; intake cases stay `new` until classified; 010-12 handoff queue is unreviewed. `SUPPORT_INTAKE_SWEEP` (wave 2b/2c, not on main; confirm the name in `.env.example` when merged) stays off.
 - **Gate to start.** A fresh blind set that the classifier author has not seen, with zero missed required escalations and an accuracy target the owner sets in advance. Measurement files are in the project's `reviews/HOLDOUT-*-measurement.md`.
 - **Until then.** Support stays at draft level (`support.draft`); a human sends every reply. Identity verification rules and the 409 and 403 paths stay as built.
 - **Owner approval.** A decision that cites the passing blind-set result, per language.
@@ -75,6 +79,7 @@ All three are off unless the value is exactly `on` (contract 13). Switch them on
 - **Rollback.** Pause `supplier_orders`; cancel open orders by hand with the supplier; open exceptions for anything in an uncertain state.
 
 ## 9. Store activation
+- **Promotions.** Per D-043 as named in the lead brief (not yet in the decisions register), store carts refuse promotions below the store price (AG-007-20, 7eb08ae, IR-W2-44; not on main). Do not run promotions until that lands and the owner confirms the rule.
 - **What.** `store.activate` turns a registered store live. A market with `consumer_policy_pending` cannot activate. Activation carries the data timestamp and the definition hash.
 - **Owner approval.** A decision naming the store, markets, legal pages (terms, privacy, returns), currency and tax handling. Guest checkout only (D-016).
 - **Evidence before.** Steps 1 to 6 and 8 done or deliberately skipped with a written reason; consumer policy complete for each market; storefront checkout tested on staging; backup drill and incident contact current.

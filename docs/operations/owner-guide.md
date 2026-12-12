@@ -3,7 +3,7 @@
 Status: proposed
 Owner: CEO (PROMPT-009..015 lead)
 
-A plain-language guide for the shop owner. It explains what you see in the Medusa admin under "Control centre", what needs your decision, how to stop things, and how to read the reports. Nothing here switches anything on. To go live, follow [activation-checklist.md](activation-checklist.md). The technical rules are in [commerce-operations.md](../architecture/commerce-operations.md).
+A plain-language guide for the shop owner. It explains what you see in the Medusa admin under "Control centre", what needs your decision, how to stop things, and how to read the reports. Nothing here switches anything on. State 2026-12-12: only wave 2a is on main; some pages described here arrive with waves 2b and 2c. To go live, follow [activation-checklist.md](activation-checklist.md). The technical rules are in [commerce-operations.md](../architecture/commerce-operations.md).
 
 ## The idea in one minute
 The system proposes and does routine work. Anything that spends money, changes a price, contacts a customer or orders from a supplier is checked by a rule engine ("governance") first. The rule engine says allow, ask the owner, or deny. Today everything runs in simulation or Stripe TEST mode, so no real money moves and no real customer is contacted.
@@ -60,6 +60,7 @@ Profit lines say what they leave out. A figure with something left out is capped
 
 ## What it will not do
 - It will not spend above a budget limit, and an overrun opens an exception.
-- It will not use a live Stripe key (D-020) or send support replies on its own; support auto-handling is not ready.
+- It will not use a live Stripe key (D-020) or send support replies on its own; support auto-handling is not ready (blind set 10 found a safety miss; see the activation checklist step 7).
+- It will not apply promotions below the store price (D-043 as named in the lead brief; not on main yet).
 - It will not message customers for marketing without proven consent.
 - It will not change anything you did not approve at the level you set.
