@@ -7,6 +7,7 @@ import {
   rejectSalesChannelChange,
   requireKeyChannelOnCartCreate,
   PRODUCT_NOT_AVAILABLE,
+  requireLineProductAvailableOnRaise,
   requireVariantInCartChannel,
   SALES_CHANNEL_NOT_ALLOWED,
   storeChannel,
@@ -288,8 +289,12 @@ describe("requireVariantInCartChannel", () => {
     expect(ok.next).toHaveBeenCalledTimes(1)
   })
 
-  it("does nothing without a variant or without a channel", async () => {
+  it("does nothing without a variant", async () => {
     const a = await run({ params: { id: "c" }, body: {}, variants: [] })
+    expect(a.next).toHaveBeenCalledTimes(1)
+  })
+
+  it("fails closed with 409 when no channel resolves", async () => {
     const b = await run({
       params: { id: "c" },
       body: { variant_id: "v1" },
@@ -300,6 +305,103 @@ describe("requireVariantInCartChannel", () => {
       body: { items: [{ variant_id: "v1" }] },
       variants: [],
     })
-    for (const r of [a, b, c]) expect(r.next).toHaveBeenCalledTimes(1)
+    for (const r of [b, c]) {
+      expect(r.next).not.toHaveBeenCalled()
+      expect(r.res.status).toHaveBeenCalledWith(409)
+    }
   })
+
+  it("refuses cart creation with a mix of good and draft items", async () => {
+    const r = await run({
+      body: {
+        items: [
+          { variant_id: "v1", quantity: 1 },
+          { variant_id: "v2", quantity: 1 },
+        ],
+      },
+      keyChannels: ["sc_a"],
+      variants: [
+        { id: "v1", status: "published", channels: ["sc_a"] },
+        { id: "v2", status: "draft", channels: ["sc_a"] },
+      ],
+    })
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.status).toHaveBeenCalledWith(409)
+  })
+})
+
+describe("requireLineProductAvailableOnRaise", () => {
+  function run(opts: {
+    quantity: unknown
+    cartChannel?: string | null
+    status?: string
+    channels?: string[]
+    lineQty?: number
+  }) {
+    const json = jest.fn()
+    const res = { status: jest.fn(() => ({ json })) }
+    const next = jest.fn()
+    const graph = jest.fn(async ({ entity }: { entity: string }) =>
+      entity === "cart"
+        ? {
+            data: [
+              {
+                sales_channel_id: opts.cartChannel,
+                items: [
+                  { id: "li1", quantity: opts.lineQty ?? 2, variant_id: "v1" },
+                ],
+              },
+            ],
+          }
+        : {
+            data: [
+              {
+                id: "v1",
+                product: {
+                  status: opts.status ?? "published",
+                  sales_channels: (opts.channels ?? ["sc_a"]).map((id) => ({
+                    id,
+                  })),
+                },
+              },
+            ],
+          }
+    )
+    const req = {
+      params: { id: "cart_1", line_id: "li1" },
+      body: { quantity: opts.quantity },
+      scope: { resolve: () => ({ graph }) },
+    }
+    return requireLineProductAvailableOnRaise(
+      req as any,
+      res as any,
+      next
+    ).then(() => ({ res, json, next }))
+  }
+
+  it("refuses raising the quantity of an unpublished product", async () => {
+    const r = await run({ quantity: 3, cartChannel: "sc_a", status: "draft" })
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.status).toHaveBeenCalledWith(409)
+    expect(r.json).toHaveBeenCalledWith(PRODUCT_NOT_AVAILABLE)
+  })
+
+  it("refuses a raise when the product left the cart's channel", async () => {
+    const r = await run({ quantity: 3, cartChannel: "sc_a", channels: ["sc_b"] })
+    expect(r.res.status).toHaveBeenCalledWith(409)
+  })
+
+  it("fails closed when the cart has no channel", async () => {
+    const r = await run({ quantity: 3, cartChannel: null })
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.status).toHaveBeenCalledWith(409)
+  })
+
+  it("allows a raise of a published product and any lowering", async () => {
+    const ok = await run({ quantity: 3, cartChannel: "sc_a" })
+    const lower = await run({ quantity: 1, cartChannel: "sc_a", status: "draft" })
+    const same = await run({ quantity: 2, cartChannel: null, status: "draft" })
+    for (const r of [ok, lower, same]) expect(r.next).toHaveBeenCalledTimes(1)
+  })
+
 })

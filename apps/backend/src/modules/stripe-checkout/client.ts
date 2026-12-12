@@ -42,6 +42,15 @@ export function stripeOptionsFromEnv(
   const returnSecret = env.CHECKOUT_RETURN_SECRET || undefined
   const returnSecretPrevious = env.CHECKOUT_RETURN_SECRET_PREVIOUS || undefined
   assertReturnSecret(returnSecret, "CHECKOUT_RETURN_SECRET")
+  assertReturnSecret(returnSecretPrevious, "CHECKOUT_RETURN_SECRET_PREVIOUS")
+  if (env.NODE_ENV === "production" && apiKey && !returnSecret) {
+    // Without a dedicated secret the return links would be signed with the
+    // Stripe key itself; production must not start that way.
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "CHECKOUT_RETURN_SECRET is required in production when Stripe is configured"
+    )
+  }
   let apiEndpoint: StripeEndpoint | undefined
   if (env.NODE_ENV === "test" && env.STRIPE_FIXTURE_API_URL) {
     const url = new URL(env.STRIPE_FIXTURE_API_URL)

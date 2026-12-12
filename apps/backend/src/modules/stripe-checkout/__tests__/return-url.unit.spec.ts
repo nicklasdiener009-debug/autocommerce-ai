@@ -364,4 +364,30 @@ describe("return URL key rotation", () => {
     expect(message).toContain("CHECKOUT_RETURN_SECRET")
     expect(message).not.toContain("short-secret-value")
   })
+
+  it("refuses a short CHECKOUT_RETURN_SECRET_PREVIOUS by name only", () => {
+    let message = ""
+    try {
+      stripeOptionsFromEnv({
+        CHECKOUT_RETURN_SECRET: SECRET,
+        CHECKOUT_RETURN_SECRET_PREVIOUS: "short-previous-value",
+      })
+    } catch (e) {
+      message = (e as Error).message
+    }
+    expect(message).toContain("CHECKOUT_RETURN_SECRET_PREVIOUS")
+    expect(message).not.toContain("short-previous-value")
+  })
+
+  it("requires CHECKOUT_RETURN_SECRET in production when a Stripe key is set", () => {
+    const env = {
+      NODE_ENV: "production",
+      STRIPE_TEST_SECRET_KEY: "sk_test_" + "a".repeat(24),
+    }
+    expect(() => stripeOptionsFromEnv(env)).toThrow(/CHECKOUT_RETURN_SECRET/)
+    expect(() =>
+      stripeOptionsFromEnv({ ...env, CHECKOUT_RETURN_SECRET: SECRET })
+    ).not.toThrow()
+    expect(() => stripeOptionsFromEnv({ NODE_ENV: "production" })).not.toThrow()
+  })
 })
