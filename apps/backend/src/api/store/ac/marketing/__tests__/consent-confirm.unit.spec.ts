@@ -78,4 +78,20 @@ describe("POST /store/ac/marketing/consent/confirm", () => {
     expect(r.statusCode).toBe(429)
     expect(Number(r.headers["Retry-After"])).toBeGreaterThan(0)
   })
+
+  it("L-1: a client over the limit gets 429 without the token being evaluated", async () => {
+    process.env.CONSENT_CONFIRM_RATE_LIMIT = "2"
+    ;(confirmFlow as jest.Mock).mockResolvedValue({ status: "confirmed", written: true })
+    const bad = { store_id: "sc_B", subject_key: SUBJECT, token: TOKEN }
+    const good = { store_id: "sc_A", subject_key: SUBJECT, token: TOKEN }
+    const ip = "198.51.100.88"
+    await call(bad, ["sc_A"], ip)
+    await call(bad, ["sc_A"], ip)
+    ;(confirmFlow as jest.Mock).mockClear()
+    const r = await call(good, ["sc_A"], ip)
+    expect(r.statusCode).toBe(429)
+    expect(confirmFlow).not.toHaveBeenCalled()
+    // another client is unaffected
+    expect((await call(good, ["sc_A"], "198.51.100.89")).statusCode).toBe(200)
+  })
 })

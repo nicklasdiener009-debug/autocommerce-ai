@@ -234,4 +234,14 @@ describe("rateLimit middleware", () => {
     await mw({ headers: {} } as any, res(), next)
     expect(next).toHaveBeenCalledTimes(2)
   })
+
+  it("isOver reads the counter without counting a hit", async () => {
+    const limiter = new RateLimiter(new MemoryRateLimitStore(), { name: "peek_t", limit: 2, windowSeconds: 60, failMode: "closed" })
+    expect((await limiter.isOver("x")).over).toBe(false)
+    await limiter.hit("x")
+    expect((await limiter.isOver("x")).over).toBe(false)
+    await limiter.hit("x")
+    expect((await limiter.isOver("x")).over).toBe(true)
+    expect((await limiter.isOver("y")).over).toBe(false)
+  })
 })
