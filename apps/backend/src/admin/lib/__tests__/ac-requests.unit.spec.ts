@@ -20,6 +20,14 @@ import {
   orderRefundBody,
   reportBody,
 } from "../../../api/admin/ac/measurement/shared"
+import {
+  alertsQuery as pricingAlertsQuery,
+  applyBody as pricingApplyBody,
+  historyQuery as pricingHistoryQuery,
+  observationsQuery as pricingProfilesQuery,
+  proposalsQuery as pricingProposalsQuery,
+  storeBody as pricingStoreBody,
+} from "../../../api/admin/ac/pricing/shared"
 import { SOURCE_NOTE_CODES } from "../../../modules/commerce-analytics"
 import { MARKETS } from "../../../lib/validation/types"
 import {
@@ -160,6 +168,17 @@ describe("control centre requests match the wave 1 routes", () => {
       [reads.ledgerCsv(S), exportQuery],
       [reads.reconciliationRun(S, ID), financeStoreQuery],
       [reads.supportCases(S, { status: "escalated", limit: 1 }), casesQuery],
+      [
+        reads.pricingProposals(S, { status: "proposed", limit: 100 }),
+        pricingProposalsQuery,
+      ],
+      [reads.pricingProposals(S), pricingProposalsQuery],
+      [reads.pricingHistory(S, { limit: 100 }), pricingHistoryQuery],
+      [
+        reads.pricingAlerts(S, { status: "open", limit: 100 }),
+        pricingAlertsQuery,
+      ],
+      [reads.pricingCostProfiles(S, 20), pricingProfilesQuery],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("GET")
@@ -223,6 +242,10 @@ describe("control centre requests match the wave 1 routes", () => {
       ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
+      [actions.applyPriceProposal(S, ID), pricingApplyBody],
+      [actions.applyPriceProposal(S, ID, "appr_01"), pricingApplyBody],
+      [actions.rejectPriceProposal(S, ID), pricingStoreBody],
+      [actions.rollbackPrice(S, ID), pricingStoreBody],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("POST")
@@ -296,6 +319,8 @@ describe("control centre requests match the wave 1 routes", () => {
       actions.resolveException(S, "../../auth", "investigated")
     ).toThrow()
     expect(() => reads.supportCase(S, "a/b")).toThrow()
+    expect(() => actions.applyPriceProposal(S, "../x")).toThrow()
+    expect(() => actions.rollbackPrice(S, "a/b")).toThrow()
   })
 
   it("query keys separate store scopes and headers", () => {

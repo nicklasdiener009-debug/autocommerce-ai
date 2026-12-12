@@ -142,6 +142,35 @@ export const reads = {
     method: "GET",
     path: "/admin/ac/alerts",
   }),
+  pricingProposals: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/proposals",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  pricingHistory: (
+    store_id: string,
+    f: { limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/history",
+    query: { store_id, ...page(f.limit, f.offset) },
+  }),
+  pricingAlerts: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/alerts",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  pricingCostProfiles: (store_id: string, limit = 20): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/cost-profiles",
+    query: { store_id, limit },
+  }),
   salesChannels: (): AcRequest => ({
     method: "GET",
     path: "/admin/sales-channels",
@@ -420,6 +449,27 @@ export const actions = {
       idempotency_key,
       source_note_code,
     },
+  }),
+  /** Apply an open price proposal; governance and approval stay with the route. */
+  applyPriceProposal: (
+    store_id: string,
+    proposal_id: string,
+    approval_id?: string | null
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/proposals/${seg(proposal_id)}/apply`,
+    body: { store_id, ...(approval_id ? { approval_id } : {}) },
+  }),
+  rejectPriceProposal: (store_id: string, proposal_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/proposals/${seg(proposal_id)}/reject`,
+    body: { store_id },
+  }),
+  /** Creates a rollback proposal; apply it like any other proposal. */
+  rollbackPrice: (store_id: string, history_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/history/${seg(history_id)}/rollback`,
+    body: { store_id },
   }),
   approveDraft: (
     store_id: string,
