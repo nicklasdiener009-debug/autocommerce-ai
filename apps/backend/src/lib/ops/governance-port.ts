@@ -105,13 +105,24 @@ export const DenyAllGovernance: GovernancePort = {
  */
 export const GOVERNANCE_PORT_KEY = "governance"
 
-/** Environment names read by the policy from AC_ENVIRONMENT (default development). */
-export type AcEnvironment = "development" | "test" | "staging" | "production"
+/**
+ * Environment names read by the policy from AC_ENVIRONMENT (contract 12.8).
+ * `misconfigured` is never configured directly: it stands for an unknown
+ * value, or for a missing value on a host with NODE_ENV=production. The
+ * policy denies every governed action there, live and simulation alike.
+ */
+export type AcEnvironment =
+  "development" | "test" | "staging" | "production" | "misconfigured"
 
 export function acEnvironment(
   env: Record<string, string | undefined> = process.env
 ): AcEnvironment {
-  const value = env.AC_ENVIRONMENT ?? "development"
+  const value = env.AC_ENVIRONMENT
+  if (value === undefined || value === "") {
+    // A production host that forgot the variable must not fall back to
+    // development (simulation connectors, simulation budgets).
+    return env.NODE_ENV === "production" ? "misconfigured" : "development"
+  }
   if (
     value === "development" ||
     value === "test" ||
@@ -120,8 +131,9 @@ export function acEnvironment(
   ) {
     return value
   }
-  // An unknown value is treated as production, the most restrictive setting.
-  return "production"
+  // Unknown values ("prod", "Staging", "production ") fail closed for both
+  // live and simulation effects instead of becoming production (SEC-0915-02).
+  return "misconfigured"
 }
 
 type Resolver = { resolve: (key: string) => unknown }
