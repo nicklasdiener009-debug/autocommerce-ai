@@ -1,6 +1,11 @@
-import { Modules } from "@medusajs/framework/utils"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { formatLog } from "../../../../../lib/log"
+import {
+  ORDER_BUSY_CODE,
+  ORDER_BUSY_MESSAGE,
+  OrderBusyError,
+  withOrderMoneyLock,
+} from "../../../../../lib/order-ops/order-lock"
 import {
   NOT_FOUND,
   SELF_SERVICE_ACTOR_ID,
@@ -8,13 +13,8 @@ import {
   returnBody,
   returnKey,
 } from "../../../../../lib/self-service"
-import { POST_PURCHASE_MODULE } from "../../../../../modules/post-purchase"
-import type PostPurchaseModuleService from "../../../../../modules/post-purchase/service"
 import { createReturn } from "../../../../../workflows/post-purchase/flows"
-import { resolveOrderPayments } from "../../../../../workflows/post-purchase/sources"
-import { begin, parseBody, proven } from "../shared"
-
-const LOCK_TIMEOUT_S = 10
+import { begin, parseBody, proven, readReturnState } from "../shared"
 
 const MESSAGES: Record<string, string> = {
   line_not_in_order: "a returned line is not part of the order",
@@ -49,79 +49,88 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   const order = await proven(req, res, ctx.store, ctx.logger, body.order)
   if (!order) return
-  const locking = req.scope.resolve(Modules.LOCKING)
+  type Created = Awaited<ReturnType<typeof createReturn>>
+  let saved: Created | undefined
   let started = false
+  let outcome: { refused: string } | Created
   try {
-    // One request per order at a time: the open-quantity check and the
-    // insert run under the lock, so a concurrent twin sees the first
-    // request and gets return_already_requested.
-    const r = await locking.execute(
-      `ac:self-service-return:${order.order_id}`,
-      async () => {
-        started = true
-        const facts = await resolveOrderPayments(req.scope).read(order.order_id)
-        const existing = await req.scope
-          .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
-          .listReturns({
-            store_id: ctx.store,
-            order_id: order.order_id,
-            limit: 200,
-          })
-        const plan = planReturn(facts?.lines ?? [], existing, body.lines)
-        if (!plan.ok) return { refused: plan.code }
-        return await createReturn(req.scope, {
-          store_id: ctx.store,
-          order_id: order.order_id,
-          lines: plan.lines,
-          reason_code: body.reason_code,
-          idempotency_key: returnKey(
-            order.order_id,
-            plan.lines,
-            body.reason_code
-          ),
-          actor: {
-            type: "system",
-            id: `${SELF_SERVICE_ACTOR_ID}:${order.identity}`,
-          },
-        })
-      },
-      { timeout: LOCK_TIMEOUT_S }
-    )
-    if ("refused" in r) {
-      refuse(res, r.refused)
-      return
-    }
-    ctx.logger.info(
-      formatLog("self-service", "return.requested", {
+    // One money or stock change per order at a time (IR-W2-70): the
+    // open-quantity check and the insert run under the order's money lock
+    // (`ac:order-money:<order>` and its cart keys, explicit lease), shared
+    // with admin cancels, refunds and webhook captures. A concurrent twin
+    // waits, then sees the first request: return_already_requested.
+    outcome = await withOrderMoneyLock(req.scope, order.order_id, async () => {
+      started = true
+      const { items, returns } = await readReturnState(
+        req.scope,
+        ctx.store,
+        order.order_id
+      )
+      const plan = planReturn(items, returns, body.lines)
+      if (!plan.ok) return { refused: plan.code }
+      saved = await createReturn(req.scope, {
         store_id: ctx.store,
         order_id: order.order_id,
-        return_request_id: r.return_request.id,
-        identity: order.identity,
-        created: r.created,
+        lines: plan.lines,
+        reason_code: body.reason_code,
+        idempotency_key: returnKey(order.order_id, plan.lines, body.reason_code),
+        actor: {
+          type: "system",
+          id: `${SELF_SERVICE_ACTOR_ID}:${order.identity}`,
+        },
       })
-    )
-    res.status(202).json({
-      status: r.return_request.status,
-      return_request_id: r.return_request.id,
+      return saved
     })
   } catch (e) {
-    if (!started) {
-      res.status(503).json({
-        code: "busy",
-        message: "another request for this order is running, try again",
-      })
+    if (saved) {
+      // The request is stored; only releasing the lock failed (its lease
+      // frees the key). The customer's request stands (IR-W2-70 low).
+      ctx.logger.warn(
+        formatLog("self-service", "return.lock_release_failed", {
+          store_id: ctx.store,
+          order_id: order.order_id,
+        })
+      )
+      outcome = saved
+    } else if (e instanceof OrderBusyError) {
+      res.status(409).json({ code: ORDER_BUSY_CODE, message: ORDER_BUSY_MESSAGE })
       return
-    }
-    const x = e as { code?: unknown; status?: unknown } | null
-    if (
-      typeof x?.code === "string" &&
-      typeof x.status === "number" &&
-      x.status >= 400 &&
-      x.status < 500
-    ) {
-      refuse(res, x.code)
+    } else if (!started) {
+      // Locking or lookup failed before anything ran (Redis or DB down).
+      res
+        .status(503)
+        .json({ code: "unavailable", message: "Try again later" })
       return
+    } else {
+      const x = e as { code?: unknown; status?: unknown } | null
+      if (
+        typeof x?.code === "string" &&
+        typeof x.status === "number" &&
+        x.status >= 400 &&
+        x.status < 500
+      ) {
+        refuse(res, x.code)
+        return
+      }
+      throw e
     }
-    throw e
   }
+  if ("refused" in outcome) {
+    refuse(res, outcome.refused)
+    return
+  }
+  const r = outcome
+  ctx.logger.info(
+    formatLog("self-service", "return.requested", {
+      store_id: ctx.store,
+      order_id: order.order_id,
+      return_request_id: r.return_request.id,
+      identity: order.identity,
+      created: r.created,
+    })
+  )
+  res.status(202).json({
+    status: r.return_request.status,
+    return_request_id: r.return_request.id,
+  })
 }

@@ -18,11 +18,14 @@ import {
   selfServiceProofEmailLimiter,
   selfServiceStoreProofLimiter,
   tokenOrder,
+  type OrderLine,
   type OrderProof,
   type ProvenOrder,
 } from "../../../../lib/self-service"
 import { ORDER_ACCESS_MODULE } from "../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../modules/order-access/service"
+import { POST_PURCHASE_MODULE } from "../../../../modules/post-purchase"
+import type PostPurchaseModuleService from "../../../../modules/post-purchase/service"
 import { keyStore } from "../support/shared"
 import type { z } from "@medusajs/framework/zod"
 
@@ -33,6 +36,7 @@ import type { z } from "@medusajs/framework/zod"
 
 export const SELF_SERVICE_PATHS = [
   "/store/ac/self-service/cancel-request",
+  "/store/ac/self-service/order-lines",
   "/store/ac/self-service/return-request",
   "/store/ac/self-service/privacy-request",
   "/store/ac/marketing/consent/signup",
@@ -140,4 +144,49 @@ export async function proven(
     return undefined
   }
   return order
+}
+
+type Resolver = { resolve: <T = unknown>(key: string) => T }
+
+/**
+ * The order's lines (with titles) in `store` and its return requests: the
+ * inputs of `planReturn` and `returnableLines`. A return request must call
+ * this inside the order's money lock, so the open quantity it checks is the
+ * one its insert sees (IR-W2-54 M2, IR-W2-70).
+ */
+export async function readReturnState(
+  scope: Resolver,
+  store: string,
+  order_id: string
+): Promise<{
+  items: OrderLine[]
+  returns: Awaited<ReturnType<PostPurchaseModuleService["listReturns"]>>
+}> {
+  const query = scope.resolve<{
+    graph: (q: Record<string, unknown>) => Promise<{ data: any[] }>
+  }>(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      "id",
+      "items.id",
+      "items.title",
+      "items.variant_title",
+      "items.quantity",
+    ],
+    filters: { id: order_id, sales_channel_id: store },
+  })
+  const items: OrderLine[] = ((data ?? [])[0]?.items ?? [])
+    .map((i: any) => ({
+      order_line_id: String(i?.id),
+      title: String(i?.title ?? ""),
+      variant_title:
+        typeof i?.variant_title === "string" ? i.variant_title : null,
+      quantity: Number(i?.quantity?.numeric ?? i?.quantity),
+    }))
+    .filter((i: OrderLine) => Number.isFinite(i.quantity) && i.quantity > 0)
+  const returns = await scope
+    .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
+    .listReturns({ store_id: store, order_id, limit: 200 })
+  return { items, returns }
 }
