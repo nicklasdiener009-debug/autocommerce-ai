@@ -58,17 +58,57 @@ medusaIntegrationTestRunner({
     })
 
     // RS-L1 (fixed): a deleted admin user's still-valid token cannot record
-    // an assumption; approvals re-check the user (lifecycle decideApproval).
-    // Also covers the other research writes (generate, score, report).
-    it("RS-L1: a deleted admin user cannot record an assumption", async () => {
+    // an assumption or run any other research write; approvals re-check the
+    // user too (lifecycle decideApproval). A secret API key is still allowed.
+    it("RS-L1: a deleted admin user gets 403 on every research write; a secret key still writes", async () => {
       const gone = await userToken("sec-gone@example.test")
       await container.resolve(Modules.USER).deleteUsers([gone.user.id])
-      const r = await api.post(
-        `${BASE}/candidates/${candidateId}/assumptions`,
-        { key: "cost_vat_basis", value: "net" },
-        { ...ok, ...gone }
+      const writes: [string, unknown][] = [
+        [
+          `/candidates/${candidateId}/assumptions`,
+          { key: "cost_vat_basis", value: "net" },
+        ],
+        ["/candidates/generate", {}],
+        ["/candidates/score", { candidate_ids: [candidateId] }],
+        ["/reports", { candidate_ids: [candidateId] }],
+      ]
+      for (const [p, b] of writes) {
+        const r = await api.post(`${BASE}${p}`, b, { ...ok, ...gone })
+        expect([p, r.status, r.data.code]).toEqual([p, 403, "forbidden"])
+      }
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "research security test key",
+        type: "secret",
+        created_by: "sec-test",
+      })
+      const apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
+      const gen = await api.post(
+        `${BASE}/candidates/generate`,
+        {},
+        {
+          ...ok,
+          ...apiKey,
+        }
       )
-      expect(r.status).toBe(403)
+      expect(gen.status).toBe(200)
+      const rep = await api.post(
+        `${BASE}/reports`,
+        { candidate_ids: [candidateId] },
+        { ...ok, ...apiKey }
+      )
+      expect(rep.status).toBe(201)
+      // LOW from IR-W2-23: the text rendering is never sniffed as HTML.
+      const text = await api.get(
+        `${BASE}/reports/${rep.data.report.id}?format=text`,
+        { ...ok, ...admin }
+      )
+      expect(text.status).toBe(200)
+      expect(text.headers["content-type"]).toMatch(/^text\/plain/)
+      expect(text.headers["x-content-type-options"]).toBe("nosniff")
     })
 
     // Runs last: it exhausts the shared per-IP research limiter.

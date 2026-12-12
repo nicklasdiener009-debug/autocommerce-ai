@@ -46,6 +46,6 @@ Areas checked: authorisation, injection, SSRF, data exposure, rate limits and au
 
 ## Follow-up (task/AG-005-F3b-research-lows)
 
-- RS-L1 fixed: `requireUser` (assumptions) and the new `requireActiveActor` (generate, score, report create) refuse a deleted admin user with 403. The pinned test is now a normal test and also covers the three write routes. Targeted run: `research-security.spec.ts` and `research.spec.ts`, 6 passed (agent-reported, cloud).
-- Informational nosniff: `?format=text` now sends `x-content-type-options: nosniff`.
+- RS-L1 fixed: `requireUser` (assumptions) and the new `requireActiveActor` (generate, score, report create) refuse a deleted admin user with 403. `requireActiveActor` passes only an existing user or a secret API key (`api-key`). Any other actor type, or a missing auth context, gets 403 (fail closed; IR-W2-23 fix round). The RS-L1 test posts to all four write routes with a deleted user's token and expects 403 each time. It also checks that a secret key can still generate (200) and create a report (201). Targeted run after the fix round: `research-security.spec.ts` and `research.spec.ts`, 6 passed (cloud, real Postgres and Redis).
+- Informational nosniff: `?format=text` now sends `x-content-type-options: nosniff`. The RS-L1 test asserts the header.
 - Not done: RS-L2 (owner decision), RS-L3 (needs a migration), RS-L4 (changes score history semantics), RS-L5 (needs a lock design).
