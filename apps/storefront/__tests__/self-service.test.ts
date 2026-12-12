@@ -132,6 +132,12 @@ describe("outcomes", () => {
       outcomeFromResponse({ ok: false, status: 400, code: "invalid_request" })
     ).toBe("invalid")
     expect(
+      outcomeFromResponse({ ok: false, status: 409, code: "order_busy" })
+    ).toBe("unavailable")
+    expect(
+      outcomeFromResponse({ ok: false, status: 409, code: "line_not_in_order" })
+    ).toBe("invalid")
+    expect(
       outcomeFromResponse({
         ok: false,
         status: 400,

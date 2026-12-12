@@ -136,6 +136,8 @@ export async function submitOrderRequest(
     if (res.status === 429) return "rate_limited"
     if (res.status === 409) {
       const code = res.code
+      // Order lock held by a concurrent request: retry later (B120-07).
+      if (code === "order_busy") return "unavailable"
       return code === "not_cancellable" || code === "return_already_requested"
         ? code
         : "return_not_possible"

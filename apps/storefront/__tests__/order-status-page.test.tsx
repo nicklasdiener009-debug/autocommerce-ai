@@ -164,6 +164,7 @@ describe("request form and submit", () => {
       [409, { code: "not_cancellable" }, "not_cancellable"],
       [409, { code: "return_already_requested" }, "return_already_requested"],
       [409, { code: "line_not_in_order" }, "return_not_possible"],
+      [409, { code: "order_busy" }, "unavailable"],
       [429, { code: "rate_limited" }, "rate_limited"],
       [400, { code: "invalid_request" }, "invalid"],
       [503, {}, "unavailable"],
