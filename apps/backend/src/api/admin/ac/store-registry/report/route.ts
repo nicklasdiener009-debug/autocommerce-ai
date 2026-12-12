@@ -4,7 +4,10 @@ import {
   CONVERSION_ROUNDINGS,
   SUPPORTED_CURRENCIES,
 } from "../../../../../lib/currency"
-import { crossStoreReport } from "../../../../../lib/store-registry"
+import {
+  crossStoreReport,
+  type StoreFigure,
+} from "../../../../../lib/store-registry"
 import {
   registry,
   storeFigure,
@@ -54,7 +57,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         if (!entries.length || ids.length >= count) break
       }
     }
-    const figures = []
+    const figures: StoreFigure[] = []
     for (const id of ids) {
       const { entry, profile } = await storeView(req.scope, id)
       figures.push(await storeFigure(req.scope, entry, profile))
