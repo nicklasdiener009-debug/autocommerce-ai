@@ -15,6 +15,7 @@ const users = {
   name: "users",
   listUsers: async ({ id }: { id: string }) => [{ id }],
 }
+const channels = { listSalesChannels: jest.fn() }
 const req = (over: Record<string, unknown> = {}) =>
   ({
     params: { id: "apr_1" },
@@ -23,7 +24,11 @@ const req = (over: Record<string, unknown> = {}) =>
     auth_context: { actor_type: "user", actor_id: "user_1" },
     scope: {
       resolve: (k: string) =>
-        k === LIFECYCLE_MODULE ? svc : k === "user" ? users : undefined,
+        k === LIFECYCLE_MODULE ? svc : k === "user"
+            ? users
+            : k === "sales_channel"
+              ? channels
+              : undefined,
     },
     ...over,
   }) as any
@@ -48,6 +53,25 @@ describe("GET /admin/ac/approvals", () => {
       limit: 50,
       offset: 0,
     })
+  })
+
+  it("passes a known store_id to the filter", async () => {
+    channels.listSalesChannels.mockResolvedValue([{ id: "sc_a" }])
+    svc.listApprovals.mockResolvedValue({ approvals: [], count: 0 })
+    const r = res()
+    await list(req({ query: { store_id: "sc_a" } }), r)
+    expect(svc.listApprovals).toHaveBeenCalledWith(
+      { store_id: "sc_a" },
+      { limit: 50, offset: 0 }
+    )
+  })
+
+  it("answers 400 store_not_found for an unknown store", async () => {
+    channels.listSalesChannels.mockResolvedValue([])
+    const r = res()
+    await list(req({ query: { store_id: "sc_x" } }), r)
+    expect([r.statusCode, r.body.code]).toEqual([400, "store_not_found"])
+    expect(svc.listApprovals).not.toHaveBeenCalled()
   })
 
   it("rejects unknown filters, bad enums and over-large pages", async () => {

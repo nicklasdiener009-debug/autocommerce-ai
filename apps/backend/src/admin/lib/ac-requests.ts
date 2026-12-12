@@ -211,11 +211,12 @@ export const reads = {
   }),
   packageApprovals: (
     subject_type: "launch" | "publication",
-    subject_id: string
+    subject_id: string,
+    store_id: string
   ): AcRequest => ({
     method: "GET",
     path: "/admin/ac/approvals",
-    query: { subject_type, subject_id, ...page(20) },
+    query: { subject_type, subject_id, store_id, ...page(20) },
   }),
   /** AG-015-41: the aggregate owner overview (one read, per store tiles). */
   overview: (): AcRequest => ({

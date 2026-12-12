@@ -285,9 +285,10 @@ describe("launch requests use existing routes and always carry the store", () =>
       path: "/admin/ac/validation/links/l1",
       query: { store_id: "s1" },
     })
-    expect(reads.packageApprovals("publication", "p1").query).toMatchObject({
+    expect(reads.packageApprovals("publication", "p1", "s1").query).toMatchObject({
       subject_type: "publication",
       subject_id: "p1",
+      store_id: "s1",
     })
   })
   it("actions", () => {
