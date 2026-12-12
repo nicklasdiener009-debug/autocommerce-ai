@@ -1037,6 +1037,38 @@ moduleIntegrationTestRunner<SupportModuleService>({
           redacted: 0,
         })
       })
+
+      it("refuses a cutoff inside the 30 day floor, dry or not", async () => {
+        await expect(service.redactExpiredInbound(new Date())).rejects.toThrow(
+          /floor/
+        )
+        await expect(
+          service.redactExpiredInbound(new Date(Date.now() - 86400000), {
+            dry: true,
+          })
+        ).rejects.toThrow(/floor/)
+      })
+
+      it("leaves order, invoice and ledger tables untouched", async () => {
+        const tables = ["order", "invoice", "financial_entry"]
+        for (const t of tables) {
+          await sql(`create table "${t}" ("id" text primary key, "note" text)`)
+          await sql(`insert into "${t}" values ('1', 'call 0612345678')`)
+        }
+        const c = await newCase()
+        await sql(
+          `update "support_case" set "status" = 'closed', "updated_at" = '2020-01-01' where "id" = ?`,
+          [c.id]
+        )
+        const r = await service.redactExpiredInbound(
+          new Date("2024-01-01T00:00:00Z")
+        )
+        expect(r.redacted).toBeGreaterThanOrEqual(1)
+        for (const t of tables)
+          expect(await sql(`select * from "${t}"`)).toEqual([
+            { id: "1", note: "call 0612345678" },
+          ])
+      })
     })
 
     describe("migration", () => {

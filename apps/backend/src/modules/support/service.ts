@@ -1,4 +1,5 @@
 import type { Context } from "@medusajs/framework/types"
+import { DAY_MS, MIN_DAYS } from "../../lib/retention/policy"
 import {
   InjectManager,
   InjectTransactionManager,
@@ -781,6 +782,9 @@ class SupportModuleService extends MedusaService({
       exclude_case_ids?: readonly string[]
     } = {}
   ): Promise<{ cases: number; redacted: number }> {
+    // Hard floor (IR-W2-93): never redact cases newer than MIN_DAYS, whatever the caller passes.
+    if (!(before.getTime() <= Date.now() - MIN_DAYS * DAY_MS))
+      throw new Error("redactExpiredInbound: cutoff is newer than the 30 day floor")
     const batch = Math.min(Math.max(Math.trunc(opts.batch ?? 500), 1), 5000)
     const exclude = [...(opts.exclude_case_ids ?? [])]
     if (opts.dry) return this.countExpiredInbound(before, exclude)
