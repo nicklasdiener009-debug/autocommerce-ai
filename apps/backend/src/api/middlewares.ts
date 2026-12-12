@@ -8,6 +8,16 @@ import {
 } from "./guards/store-hardening"
 import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
+  authIdentifierRateLimit,
+  authIpRateLimit,
+  capCartLines,
+  capStorePagination,
+  storeCartCreateRateLimit,
+  storeCartWriteRateLimit,
+  storePromotionRateLimit,
+  validateCartCreateItems,
+} from "./guards/public-abuse"
+import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
 } from "./guards/stripe-webhook"
@@ -413,6 +423,45 @@ export default defineMiddlewares({
         requireOwnOrder,
       ],
     },
+    // Public abuse limits (AG-015-38): bounded store pages, cart and
+    // promotion write limits per client IP, a line cap per cart, and login,
+    // register and reset limits per IP and per account identifier. All fail
+    // closed. Registered before the cart guards, so a refused call costs no
+    // database read.
+    {
+      method: ["GET"],
+      matcher: "/store/*",
+      middlewares: [capStorePagination],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [storeCartCreateRateLimit, validateCartCreateItems],
+    },
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [storeCartWriteRateLimit],
+    })),
+    {
+      method: ["POST", "DELETE"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [storePromotionRateLimit],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [capCartLines],
+    },
+    ...[
+      "/auth/:actor_type/:auth_provider",
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/reset-password",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [authIpRateLimit, authIdentifierRateLimit],
+    })),
     // No metadata in any store cart or line-item body.
     {
       method: ["POST"],

@@ -24,3 +24,15 @@ export const contactEmailLimiter = createLimiter(() => ({
   windowSeconds: contactWindowSeconds(),
   failMode: "closed",
 }))
+
+/**
+ * Valid contact requests per store (AG-015-38): a ceiling that a flood from
+ * many IPs and addresses cannot pass, so a store's support queue (and the
+ * classifier behind it) stays usable.
+ */
+export const contactStoreLimiter = createLimiter(() => ({
+  name: "support_contact_store",
+  limit: envInt("SUPPORT_CONTACT_STORE_RATE_LIMIT", 100),
+  windowSeconds: contactWindowSeconds(),
+  failMode: "closed",
+}))
