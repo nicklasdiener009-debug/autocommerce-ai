@@ -1755,6 +1755,61 @@ describe("consent flows", () => {
     expect(log[0].step[3]).toEqual({ kind: "confirm", token: "tok" })
     expect(log[0].step[6]).toBe(true)
   })
+  describe("consent mail live switch (AG-013-20)", () => {
+    const saved = process.env.MAIL_TRANSPORT
+    afterEach(() => {
+      if (saved === undefined) delete process.env.MAIL_TRANSPORT
+      else process.env.MAIL_TRANSPORT = saved
+    })
+    it("confirm is real (simulated=false) when smtp is on and not paused", async () => {
+      process.env.MAIL_TRANSPORT = "smtp"
+      const log: Row[] = []
+      const t = setup([], { svc: consentSvc(log) })
+      await confirmFlow(t.ctx.container as never, t.ctx.store_id, {
+        subject_key: "msub_x",
+        token: "tok",
+      })
+      expect(log[0].step[6]).toBe(false)
+    })
+    it("confirm stays simulated when smtp is on but customer messages are paused", async () => {
+      process.env.MAIL_TRANSPORT = "smtp"
+      const log: Row[] = []
+      const t = setup([], {
+        svc: consentSvc(log),
+        gov: { isPaused: async () => true },
+      })
+      await confirmFlow(t.ctx.container as never, t.ctx.store_id, {
+        subject_key: "msub_x",
+        token: "tok",
+      })
+      expect(log[0].step[6]).toBe(true)
+    })
+    it("confirm stays simulated when the switch is off (noop, memory)", async () => {
+      for (const v of [undefined, "noop", "memory"]) {
+        if (v === undefined) delete process.env.MAIL_TRANSPORT
+        else process.env.MAIL_TRANSPORT = v
+        const log: Row[] = []
+        const t = setup([], { svc: consentSvc(log) })
+        await confirmFlow(t.ctx.container as never, t.ctx.store_id, {
+          subject_key: "msub_x",
+          token: "tok",
+        })
+        expect(log[0].step[6]).toBe(true)
+      }
+    })
+    it("signup rows and result carry the same flag as confirm", async () => {
+      process.env.MAIL_TRANSPORT = "smtp"
+      const log: Row[] = []
+      const t = setup([], { svc: consentSvc(log) })
+      const out = await signupFlow(t.ctx, {
+        address: "jane@example.com",
+        source: "signup_form",
+        evidence_ref: "ev",
+      })
+      expect(out.simulated).toBe(false)
+      expect(log[0].step[6]).toBe(false)
+    })
+  })
   it("unsubscribe and suppress accept a subject key or an address", async () => {
     const log: Row[] = []
     const t = setup([], { svc: consentSvc(log) })

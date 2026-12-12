@@ -72,6 +72,7 @@ import {
   MarketingOpsError,
 } from "../../modules/marketing-ops"
 import { pauseCheck } from "../../lib/ops/pause-guard"
+import { mailOptionsFromEnv } from "../../modules/notifications/providers/email/options"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -1498,6 +1499,28 @@ function hashKey(): string {
 }
 
 /**
+ * Whether double opt-in mail really goes out for this store (AG-013-20): the
+ * project's live-send switch is on (MAIL_TRANSPORT=smtp, the same switch the
+ * order notices use) and customer messages are not paused. Signup and confirm
+ * both derive `simulated` from this, so a request and its confirm always agree.
+ * A pause-check error fails closed (simulated).
+ */
+export async function consentMailIsLive(
+  container: Resolver,
+  store_id: string
+): Promise<boolean> {
+  if (mailOptionsFromEnv(process.env).transport !== "smtp") return false
+  try {
+    return !(await pauseCheck(container)({
+      action: CUSTOMER_MESSAGE_ACTION,
+      store_id,
+    }))
+  } catch {
+    return false
+  }
+}
+
+/**
  * Signup with double opt-in. The address is turned into the store's subject
  * key at once and never stored. The token travels only in the confirmation
  * mail (mock outbox), never back to the caller, and rows made under mock mail
@@ -1534,6 +1557,7 @@ export async function signupFlow(
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
   const mailer = resolveMailer(ctx.container)
+  const simulated = !(await consentMailIsLive(ctx.container, ctx.store_id))
   const step = await svc.consentStep(
     ctx.store_id,
     key,
@@ -1541,7 +1565,7 @@ export async function signupFlow(
     { kind: "request", token_hash: tokenHash(token) },
     ctx.actor,
     input.evidence_ref,
-    mailer.kind === "mock"
+    simulated
   )
   if (step.written) {
     await mailer.send({
@@ -1566,7 +1590,7 @@ export async function signupFlow(
   return {
     subject_key: key,
     status: step.status,
-    simulated: mailer.kind === "mock",
+    simulated,
   }
 }
 
@@ -1587,7 +1611,7 @@ export async function confirmFlow(
     { kind: "confirm", token: input.token },
     { type: "customer", id: "double_opt_in_link" },
     null,
-    resolveMailer(container).kind === "mock"
+    !(await consentMailIsLive(container, store_id))
   )
 }
 
