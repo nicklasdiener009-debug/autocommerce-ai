@@ -4,6 +4,8 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
+import { GOVERNANCE_PORT_KEY } from "../../src/lib/ops/governance-port"
+import type GovernanceModuleService from "../../src/modules/governance/service"
 
 /**
  * Route authorization sweep (AG-015-08, commerce-operations.md 2.1, 2.2).
@@ -14,8 +16,10 @@ import { applyTestEnv, TEST_ENV } from "../helpers"
  *   `requireUser` helper or the exceptions `decide`) answers 403 to a secret
  *   API key and to the token of a user that no longer exists;
  * - every /store/ac route refuses a request without a publishable key.
- * Store isolation (another store's ids answer 404) is tested per area in
- * finance-exceptions, governance, supplier-orders and support specs.
+ * - every governance by-id route (AG-015-08b, contract 12) answers 400
+ *   store_required without a store scope and 404 for another store's record.
+ * Further store isolation is tested per area in finance-exceptions,
+ * governance, supplier-orders and support specs.
  */
 
 applyTestEnv()
@@ -75,6 +79,23 @@ const STORE = routes("store/ac")
 const DECISIONS = ADMIN.filter(
   (r) => r.method !== "GET" && DECISION.test(r.source)
 )
+/** Governance routes that address one record by id (`[id]` in the path). */
+const GOVERNANCE_BY_ID = routeFiles(join(API_DIR, "admin/ac/governance"))
+  .filter((f) => f.includes("[id]"))
+  .flatMap((file) => {
+    const source = readFileSync(file, "utf8")
+    const rel = relative(API_DIR, file).split(sep).slice(0, -1).join("/")
+    return [...source.matchAll(METHOD)].map((m) => ({
+      method: m[1],
+      template: `/${rel}`,
+    }))
+  })
+/** A valid body per by-id POST route, so only the store scope is missing. */
+const BY_ID_BODY: Record<string, Record<string, unknown>> = {
+  decide: { decision: "rejected", reason_code: "outside_policy" },
+  cancel: {},
+  resolve: { state: "released" },
+}
 const label = (r: Route) => `${r.method} ${r.path}`
 
 medusaIntegrationTestRunner({
@@ -174,6 +195,112 @@ medusaIntegrationTestRunner({
         }
         const g = await call(r, ghost.headers)
         if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every governance by-id route needs a store scope and hides another store's record", async () => {
+      const admin = await token(`authz-scope-${Date.now()}@example.test`)
+      const gov =
+        container.resolve<GovernanceModuleService>(GOVERNANCE_PORT_KEY)
+      const approval = await gov.requestApproval(
+        {
+          action: "return.authorise",
+          effect_mode: "live",
+          store_id: "store_a",
+          resource: { type: "return_request", id: "ret_authz" },
+          params: {},
+          reason_code: "approval_required",
+        },
+        { type: "system", id: "route_authz" }
+      )
+      const budget = await api.post(
+        "/admin/ac/governance/budgets",
+        {
+          category: "refund",
+          period: "month",
+          period_start: "2026-01-01T00:00:00.000Z",
+          currency: "eur",
+          limit_minor: 5000,
+          decision_ref: "D-051",
+          store_id: "store_a",
+        },
+        { ...ok, headers: admin.headers }
+      )
+      expect(budget.status).toBe(201)
+      const key = `authz-scope-${Date.now()}`
+      await gov.authorize({
+        actor: { type: "system", id: "route_authz" },
+        action: "supplier_order.submit",
+        store_id: "store_a",
+        market: "nl",
+        resource: { type: "supplier_order", id: "so_authz" },
+        effect_mode: "simulation",
+        amount_minor: 10,
+        currency: "eur",
+        data_observed_at: new Date().toISOString(),
+        params: {},
+        idempotency_key: key,
+      })
+      const reservations = (
+        await api.get("/admin/ac/governance/reservations", {
+          ...ok,
+          headers: admin.headers,
+        })
+      ).data.reservations as { id: string; store_id: string | null }[]
+      expect(reservations.length).toBeGreaterThan(0)
+      const records: Record<string, { id: string; store_id: string | null }> = {
+        approvals: { id: approval.id, store_id: "store_a" },
+        budgets: {
+          id: budget.data.budget.id,
+          store_id: budget.data.budget.store_id,
+        },
+        reservations: reservations[0],
+      }
+
+      expect(GOVERNANCE_BY_ID.length).toBeGreaterThanOrEqual(5)
+      const wrong: string[] = []
+      for (const r of GOVERNANCE_BY_ID) {
+        const area = /governance\/([a-z-]+)\/\[id\]/.exec(r.template)?.[1] ?? ""
+        const record = records[area]
+        const action = r.template.split("/").pop() ?? ""
+        const body = r.method === "GET" ? undefined : BY_ID_BODY[action]
+        if (!record || (r.method !== "GET" && !body)) {
+          wrong.push(`${r.method} ${r.template}: no test record or body`)
+          continue
+        }
+        const own = record.store_id ?? "global"
+        const other = own === "store_b" ? "store_a" : "store_b"
+        const url = r.template.replace("[id]", record.id)
+        const send = (store?: string) =>
+          r.method === "GET"
+            ? api.get(store ? `${url}?store_id=${store}` : url, {
+                ...ok,
+                headers: admin.headers,
+              })
+            : api.request({
+                method: r.method,
+                url,
+                data: store ? { ...body, store_id: store } : body,
+                headers: admin.headers,
+                ...ok,
+              })
+        const missing = await send()
+        if (missing.status !== 400 || missing.data.code !== "store_required") {
+          wrong.push(
+            `no scope ${r.method} ${r.template} -> ${missing.status} ${missing.data.code}`
+          )
+        }
+        const cross = await send(other)
+        if (cross.status !== 404) {
+          wrong.push(`${other} ${r.method} ${r.template} -> ${cross.status}`)
+        }
+        if (r.method === "GET") {
+          const mine = await send(own)
+          if (mine.status !== 200) {
+            wrong.push(`${own} ${r.method} ${r.template} -> ${mine.status}`)
+          }
+        }
       }
       expect(wrong).toEqual([])
     })

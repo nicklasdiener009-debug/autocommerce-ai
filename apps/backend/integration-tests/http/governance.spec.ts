@@ -208,7 +208,10 @@ medusaIntegrationTestRunner({
             .approvals
         ).toHaveLength(1)
         // the admin sees the bound params (redacted copy)
-        expect((await get(`/approvals/${a.id}`)).data.approval.params).toEqual({
+        expect(
+          (await get(`/approvals/${a.id}?store_id=store_a`)).data.approval
+            .params
+        ).toEqual({
           lines: 1,
         })
         expect(
@@ -249,20 +252,23 @@ medusaIntegrationTestRunner({
         const again = await post(`/approvals/${a.id}/decide`, {
           decision: "rejected",
           reason_code: "outside_policy",
+          store_id: "store_a",
         })
         expect([again.status, again.data.code]).toEqual([
           409,
           "approval_already_decided",
         ])
-        expect((await get(`/approvals/${a.id}`)).data.approval.decision).toBe(
-          "approved"
-        )
+        expect(
+          (await get(`/approvals/${a.id}?store_id=store_a`)).data.approval
+            .decision
+        ).toBe("approved")
         expect((await get(`/approvals/bad%20id`)).status).toBe(404)
         expect(
           (
             await post(`/approvals/gapr_none/decide`, {
               decision: "approved",
               reason_code: "within_policy",
+              store_id: "store_a",
             })
           ).status
         ).toBe(404)
@@ -282,7 +288,8 @@ medusaIntegrationTestRunner({
           200
         )
         expect(
-          (await post(`/approvals/${b.id}/cancel`, {})).data.approval.decision
+          (await post(`/approvals/${b.id}/cancel`, { store_id: "global" })).data
+            .approval.decision
         ).toBe("cancelled")
       })
 
@@ -305,7 +312,9 @@ medusaIntegrationTestRunner({
         })
         const id = created.data.budget.id
         expect((await get(`/budgets/${id}?store_id=store_b`)).status).toBe(404)
-        expect((await get(`/budgets/${id}`)).data.budget.limits).toHaveLength(1)
+        expect(
+          (await get(`/budgets/${id}?store_id=store_a`)).data.budget.limits
+        ).toHaveLength(1)
         expect(
           (await get(`/budgets?store_id=store_a`)).data.budgets
         ).toHaveLength(1)
@@ -400,16 +409,26 @@ medusaIntegrationTestRunner({
         )
         const [row] = (await get("/reservations?state=uncertain")).data
           .reservations
+        const scope = row.store_id ?? "global"
+        expect(
+          (await post(`/reservations/${row.id}/resolve`, { state: "released" }))
+            .data.code
+        ).toBe("store_required")
         const res = await post(`/reservations/${row.id}/resolve`, {
           state: "released",
+          store_id: scope,
         })
         expect([res.status, res.data.reservations[0].state]).toEqual([
           200,
           "released",
         ])
         expect(
-          (await post(`/reservations/${row.id}/resolve`, { state: "released" }))
-            .status
+          (
+            await post(`/reservations/${row.id}/resolve`, {
+              state: "released",
+              store_id: scope,
+            })
+          ).status
         ).toBe(409)
       })
     })
