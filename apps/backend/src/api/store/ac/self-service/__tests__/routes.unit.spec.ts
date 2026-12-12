@@ -1,5 +1,6 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { POST as cancel } from "../cancel-request/route"
+import { POST as orderLines } from "../order-lines/route"
 import { POST as returnRequest } from "../return-request/route"
 import { POST as privacy, DEFAULT_PRIVACY_TEXT } from "../privacy-request/route"
 import { POST as signup } from "../../marketing/consent/signup/route"
@@ -9,6 +10,7 @@ import {
 } from "../../marketing/consent/confirm/route"
 import { SELF_SERVICE_PATHS, sendKnown } from "../shared"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
+import { POST_PURCHASE_MODULE } from "../../../../../modules/post-purchase"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
 import { NOT_FOUND, RECEIVED } from "../../../../../lib/self-service"
 
@@ -21,7 +23,7 @@ import { NOT_FOUND, RECEIVED } from "../../../../../lib/self-service"
 
 const mocks = {
   createReturn: jest.fn(),
-  read: jest.fn(),
+  listReturns: jest.fn(),
   handleContact: jest.fn(),
   signupFlow: jest.fn(),
   confirmFlow: jest.fn(),
@@ -30,9 +32,6 @@ const mocks = {
 
 jest.mock("../../../../../workflows/post-purchase/flows", () => ({
   createReturn: (...a: unknown[]) => mocks.createReturn(...a),
-}))
-jest.mock("../../../../../workflows/post-purchase/sources", () => ({
-  resolveOrderPayments: () => ({ read: (id: string) => mocks.read(id) }),
 }))
 jest.mock("../../../../../lib/support-intake/intake", () => ({
   handleContact: (...a: unknown[]) => mocks.handleContact(...a),
@@ -51,6 +50,7 @@ jest.mock("../../../../../lib/support-intake/email", () => {
 
 type Order = { id: string; email: string; sales_channel_id: string }
 let orders: Order[]
+let items: unknown[]
 let opsStatus: string | null
 let transitions: unknown[]
 let logger: Record<string, jest.Mock>
@@ -63,6 +63,13 @@ const scope = () => {
       graph: async (cfg: any) => {
         if (cfg.entity === "order_cart")
           return { data: [{ order_id: "order_1" }] }
+        if (cfg.entity === "order" && cfg.filters.id)
+          return {
+            data:
+              cfg.filters.sales_channel_id === "sc_a"
+                ? [{ id: cfg.filters.id, items }]
+                : [],
+          }
         return {
           data: orders.filter(
             (o) => o.sales_channel_id === cfg.filters.sales_channel_id
@@ -73,6 +80,9 @@ const scope = () => {
     [ORDER_ACCESS_MODULE]: {
       resolveAccess: async (ref: string, token: string) =>
         ref === "REF_GOOD" && token === "tok" ? "cart_1" : null,
+    },
+    [POST_PURCHASE_MODULE]: {
+      listReturns: async (f: unknown) => mocks.listReturns(f),
     },
     [ORDER_OPS_MODULE]: {
       get: async () => {
@@ -141,6 +151,16 @@ beforeEach(() => {
   orders = [
     { id: "order_1", email: "guest@example.test", sales_channel_id: "sc_a" },
   ]
+  items = [
+    { id: "ordli_1", title: "Mug", variant_title: "Blue", quantity: 2 },
+    {
+      id: "ordli_2",
+      title: "Plate",
+      variant_title: null,
+      quantity: { numeric: 1 },
+    },
+  ]
+  mocks.listReturns.mockResolvedValue([])
   opsStatus = "routed"
   transitions = []
   logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
@@ -157,8 +177,8 @@ afterAll(() => {
 })
 
 describe("shared steps", () => {
-  it("lists the five paths", () => {
-    expect(SELF_SERVICE_PATHS).toHaveLength(5)
+  it("lists the six paths", () => {
+    expect(SELF_SERVICE_PATHS).toHaveLength(6)
   })
 
   it("refuses over the per-IP limit before anything else", async () => {
@@ -263,13 +283,19 @@ describe("POST return-request", () => {
     return_request: { id: "pprtn_1", status: "under_review" },
   }
 
-  it("returns the whole order when no lines are given", async () => {
-    mocks.read.mockResolvedValue({
-      lines: [
-        { order_line_id: "ordli_1", quantity: 2 },
-        { order_line_id: "ordli_0", quantity: 0 },
-      ],
-    })
+  it("returns the whole returnable remainder when no lines are given", async () => {
+    mocks.listReturns.mockResolvedValue([
+      {
+        status: "under_review",
+        idempotency_key: "other",
+        lines: [{ order_line_id: "ordli_1", quantity: 1 }],
+      },
+      {
+        status: "rejected",
+        idempotency_key: "other2",
+        lines: [{ order_line_id: "ordli_2", quantity: 1 }],
+      },
+    ])
     mocks.createReturn.mockResolvedValue(created)
     const r = await send(returnRequest, {
       order: proof(),
@@ -283,13 +309,108 @@ describe("POST return-request", () => {
     expect(input).toMatchObject({
       store_id: "sc_a",
       order_id: "order_1",
-      lines: [{ order_line_id: "ordli_1", quantity: 2 }],
+      lines: [
+        { order_line_id: "ordli_1", quantity: 1 },
+        { order_line_id: "ordli_2", quantity: 1 },
+      ],
       actor: { type: "system", id: "customer_self_service:order_email" },
     })
     expect(input.idempotency_key).toMatch(/^selfsvc:[0-9a-f]{40}$/)
   })
 
-  it("uses the given lines and maps the workflow's refusals", async () => {
+  it("accepts lines from the order-lines list", async () => {
+    mocks.createReturn.mockResolvedValue(created)
+    const r = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+      lines: [{ order_line_id: "ordli_1", quantity: 2 }],
+    })
+    expect(r.code).toBe(202)
+    expect(mocks.createReturn.mock.calls[0][1].lines).toEqual([
+      { order_line_id: "ordli_1", quantity: 2 },
+    ])
+  })
+
+  it("refuses unknown lines and over-quantity before the workflow", async () => {
+    mocks.listReturns.mockResolvedValue([
+      {
+        status: "authorised",
+        idempotency_key: "other",
+        lines: [{ order_line_id: "ordli_1", quantity: 1 }],
+      },
+    ])
+    const over = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+      lines: [{ order_line_id: "ordli_1", quantity: 2 }],
+    })
+    expect([over.code, over.body.code]).toEqual([409, "quantity_exceeds_order"])
+    const unknown = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+      lines: [{ order_line_id: "ordli_other", quantity: 1 }],
+    })
+    expect([unknown.code, unknown.body.code]).toEqual([
+      409,
+      "line_not_in_order",
+    ])
+    const twice = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+      lines: [
+        { order_line_id: "ordli_2", quantity: 1 },
+        { order_line_id: "ordli_2", quantity: 1 },
+      ],
+    })
+    expect([twice.code, twice.body.code]).toEqual([409, "line_not_in_order"])
+    expect(mocks.createReturn).not.toHaveBeenCalled()
+  })
+
+  it("answers a repeat of an accepted request without checking the held quantity", async () => {
+    mocks.createReturn.mockResolvedValue({ ...created, created: false })
+    const lines = [{ order_line_id: "ordli_1", quantity: 2 }]
+    const { returnKey } = jest.requireActual("../../../../../lib/self-service")
+    mocks.listReturns.mockResolvedValue([
+      {
+        status: "under_review",
+        idempotency_key: `sc_a:${returnKey("order_1", lines, "damaged")}`,
+        lines,
+      },
+    ])
+    const r = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+      lines,
+    })
+    expect(r.code).toBe(202)
+  })
+
+  it("answers 409 nothing_returnable when every line is held, 404 without lines", async () => {
+    mocks.listReturns.mockResolvedValue([
+      {
+        status: "closed",
+        idempotency_key: "other",
+        lines: [
+          { order_line_id: "ordli_1", quantity: 2 },
+          { order_line_id: "ordli_2", quantity: 1 },
+        ],
+      },
+    ])
+    const held = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+    })
+    expect([held.code, held.body.code]).toEqual([409, "nothing_returnable"])
+    items = []
+    const none = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+    })
+    expect([none.code, none.body]).toEqual([404, NOT_FOUND])
+    expect(mocks.createReturn).not.toHaveBeenCalled()
+  })
+
+  it("maps the workflow's refusals", async () => {
     mocks.createReturn.mockRejectedValue(
       Object.assign(new Error("too many"), {
         code: "quantity_exceeds_order",
@@ -299,20 +420,9 @@ describe("POST return-request", () => {
     const r = await send(returnRequest, {
       order: proof(),
       reason_code: "damaged",
-      lines: [{ order_line_id: "ordli_1", quantity: 9 }],
+      lines: [{ order_line_id: "ordli_1", quantity: 1 }],
     })
     expect([r.code, r.body.code]).toEqual([409, "quantity_exceeds_order"])
-    expect(mocks.read).not.toHaveBeenCalled()
-  })
-
-  it("answers 404 when the order has no lines to return", async () => {
-    mocks.read.mockResolvedValue(null)
-    const r = await send(returnRequest, {
-      order: proof(),
-      reason_code: "damaged",
-    })
-    expect([r.code, r.body]).toEqual([404, NOT_FOUND])
-    expect(mocks.createReturn).not.toHaveBeenCalled()
   })
 
   it("stops at a failed proof and rethrows unknown errors", async () => {
@@ -324,14 +434,56 @@ describe("POST return-request", () => {
     orders = [
       { id: "order_1", email: "guest@example.test", sales_channel_id: "sc_a" },
     ]
-    mocks.read.mockResolvedValue({
-      lines: [{ order_line_id: "l", quantity: 1 }],
-    })
     mocks.createReturn.mockRejectedValue(new Error("db down"))
     await expect(
       returnRequest(req({ order: proof(), reason_code: "damaged" }), res())
     ).rejects.toThrow("db down")
     expect((await send(returnRequest, { order: proof() })).code).toBe(400)
+  })
+})
+
+describe("POST order-lines", () => {
+  it("lists ids, titles, quantities and the returnable quantity", async () => {
+    mocks.listReturns.mockResolvedValue([
+      {
+        status: "requested",
+        idempotency_key: "k",
+        lines: [{ order_line_id: "ordli_1", quantity: 1 }],
+      },
+      {
+        status: "cancelled",
+        idempotency_key: "k2",
+        lines: [{ order_line_id: "ordli_2", quantity: 1 }],
+      },
+    ])
+    const r = await send(orderLines, { order: proof() })
+    expect([r.code, r.body]).toEqual([
+      200,
+      {
+        lines: [
+          {
+            order_line_id: "ordli_1",
+            title: "Mug",
+            variant_title: "Blue",
+            quantity: 2,
+            returnable_quantity: 1,
+          },
+          {
+            order_line_id: "ordli_2",
+            title: "Plate",
+            variant_title: null,
+            quantity: 1,
+            returnable_quantity: 1,
+          },
+        ],
+      },
+    ])
+  })
+
+  it("gives the same 404 for a failed proof and refuses a bad body", async () => {
+    orders = []
+    expect((await send(orderLines, { order: proof() })).body).toEqual(NOT_FOUND)
+    expect((await send(orderLines, {})).code).toBe(400)
   })
 })
 

@@ -81,6 +81,8 @@ export const CANCEL_REASONS = [
   "other",
 ] as const
 
+export const orderLinesBody = z.strictObject({ order: orderProof })
+
 export const cancelBody = z.strictObject({
   order: orderProof,
   reason: z.enum(CANCEL_REASONS).default("other"),
@@ -310,4 +312,61 @@ export function returnKey(
     .update(`${order_id}\n${norm}\n${reason_code}`)
     .digest("hex")
   return `selfsvc:${h.slice(0, 40)}`
+}
+
+// ----- returnable lines (AG-016-03) --------------------------------------------------
+
+export type OrderLine = {
+  order_line_id: string
+  title: string
+  variant_title: string | null
+  quantity: number
+}
+export type ReturnableLine = OrderLine & { returnable_quantity: number }
+
+/** Return statuses that no longer hold quantity: the goods stay with the customer. */
+const RELEASED_RETURN_STATUSES = new Set(["rejected", "cancelled"])
+
+/**
+ * Ordered quantity minus the quantity held by every return request that is
+ * not rejected or cancelled (open, authorised and closed returns all count).
+ */
+export function returnableLines(
+  items: OrderLine[],
+  returns: {
+    status: string
+    lines: { order_line_id: string; quantity: number }[]
+  }[]
+): ReturnableLine[] {
+  const held = new Map<string, number>()
+  for (const r of returns) {
+    if (RELEASED_RETURN_STATUSES.has(r.status)) continue
+    for (const l of r.lines ?? [])
+      held.set(l.order_line_id, (held.get(l.order_line_id) ?? 0) + l.quantity)
+  }
+  return items.map((i) => ({
+    ...i,
+    returnable_quantity: Math.max(
+      0,
+      i.quantity - (held.get(i.order_line_id) ?? 0)
+    ),
+  }))
+}
+
+/**
+ * The first refusal for a requested list against the returnable lines, or
+ * null. A line id may appear once; quantities are per line.
+ */
+export function checkReturnLines(
+  available: ReturnableLine[],
+  lines: { order_line_id: string; quantity: number }[]
+): "line_not_in_order" | "quantity_exceeds_order" | null {
+  const seen = new Set<string>()
+  for (const l of lines) {
+    const line = available.find((a) => a.order_line_id === l.order_line_id)
+    if (!line || seen.has(l.order_line_id)) return "line_not_in_order"
+    seen.add(l.order_line_id)
+    if (l.quantity > line.returnable_quantity) return "quantity_exceeds_order"
+  }
+  return null
 }

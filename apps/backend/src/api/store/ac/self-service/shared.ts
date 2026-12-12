@@ -10,14 +10,18 @@ import {
   issues,
   proofKey,
   proveOrder,
+  returnableLines,
   selfServiceIpLimiter,
   selfServiceOrderLimiter,
+  type OrderLine,
   type OrderProof,
   type ProvenOrder,
 } from "../../../../lib/self-service"
 import { ORDER_ACCESS_MODULE } from "../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../modules/order-access/service"
 import { keyStore } from "../support/shared"
+import { POST_PURCHASE_MODULE } from "../../../../modules/post-purchase"
+import type PostPurchaseModuleService from "../../../../modules/post-purchase/service"
 import type { z } from "@medusajs/framework/zod"
 
 /**
@@ -27,6 +31,7 @@ import type { z } from "@medusajs/framework/zod"
 
 export const SELF_SERVICE_PATHS = [
   "/store/ac/self-service/cancel-request",
+  "/store/ac/self-service/order-lines",
   "/store/ac/self-service/return-request",
   "/store/ac/self-service/privacy-request",
   "/store/ac/marketing/consent/signup",
@@ -133,4 +138,44 @@ export function sendKnown(
     return
   }
   throw e
+}
+
+/**
+ * The order's lines with the quantity still open for a return (contract 15):
+ * ordered minus every return request that is not rejected or cancelled.
+ */
+export async function loadReturnable(
+  req: MedusaRequest,
+  store: string,
+  order_id: string
+) {
+  const { data } = await (
+    req.scope.resolve(ContainerRegistrationKeys.QUERY) as any
+  ).graph({
+    entity: "order",
+    fields: [
+      "id",
+      "items.id",
+      "items.title",
+      "items.variant_title",
+      "items.quantity",
+    ],
+    filters: { id: order_id, sales_channel_id: store },
+  })
+  const items: OrderLine[] = ((data ?? [])[0]?.items ?? [])
+    .map((i: any) => ({
+      order_line_id: String(i.id),
+      title: String(i.title ?? ""),
+      variant_title: i.variant_title ?? null,
+      quantity: Number(i.quantity?.numeric ?? i.quantity),
+    }))
+    .filter((i: OrderLine) => Number.isFinite(i.quantity) && i.quantity > 0)
+  const service =
+    req.scope.resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
+  const returns = await service.listReturns({
+    store_id: store,
+    order_id,
+    limit: 200,
+  })
+  return { lines: returnableLines(items, returns), returns }
 }

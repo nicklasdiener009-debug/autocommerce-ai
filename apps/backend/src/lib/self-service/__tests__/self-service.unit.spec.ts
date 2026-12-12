@@ -1,6 +1,8 @@
 import {
   cancelBody,
+  checkReturnLines,
   proveOrder,
+  returnableLines,
   requestCancel,
   returnBody,
   returnKey,
@@ -210,5 +212,29 @@ describe("returnKey and bodies", () => {
         reason_code: "nope",
       }).success
     ).toBe(false)
+  })
+})
+
+describe("returnable lines", () => {
+  const items = [
+    { order_line_id: "a", title: "A", variant_title: null, quantity: 3 },
+  ]
+  it("subtracts every return that is not rejected or cancelled", () => {
+    const lines = returnableLines(items, [
+      { status: "under_review", lines: [{ order_line_id: "a", quantity: 1 }] },
+      { status: "closed", lines: [{ order_line_id: "a", quantity: 1 }] },
+      { status: "rejected", lines: [{ order_line_id: "a", quantity: 1 }] },
+      { status: "cancelled", lines: [{ order_line_id: "a", quantity: 1 }] },
+    ])
+    expect(lines[0].returnable_quantity).toBe(1)
+    expect(checkReturnLines(lines, [{ order_line_id: "a", quantity: 1 }])).toBe(
+      null
+    )
+    expect(checkReturnLines(lines, [{ order_line_id: "a", quantity: 2 }])).toBe(
+      "quantity_exceeds_order"
+    )
+    expect(checkReturnLines(lines, [{ order_line_id: "b", quantity: 1 }])).toBe(
+      "line_not_in_order"
+    )
   })
 })

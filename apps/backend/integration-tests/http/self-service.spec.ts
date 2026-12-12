@@ -35,6 +35,7 @@ process.env.MARKETING_CONSENT_HASH_KEY =
 jest.setTimeout(240 * 1000)
 
 const CANCEL = "/store/ac/self-service/cancel-request"
+const LINES = "/store/ac/self-service/order-lines"
 const RETURN = "/store/ac/self-service/return-request"
 const PRIVACY = "/store/ac/self-service/privacy-request"
 const SIGNUP = "/store/ac/marketing/consent/signup"
@@ -336,6 +337,86 @@ medusaIntegrationTestRunner({
         expect(await count("return_request", "order_id = ?", [order.id])).toBe(
           0
         )
+      })
+    })
+
+    describe("partial returns (AG-016-03)", () => {
+      it("lists the lines of a proven order with the returnable quantity", async () => {
+        const r = await post(LINES, { order: proof() })
+        expect(r.status).toBe(200)
+        expect(r.data.lines).toEqual([
+          {
+            order_line_id: order.line,
+            title: "Synthetic item",
+            variant_title: null,
+            quantity: 2,
+            returnable_quantity: 2,
+          },
+        ])
+        const withToken = await post(LINES, {
+          order: proof({ order_ref: order.ref, token: order.token }),
+        })
+        expect(withToken.data.lines).toHaveLength(1)
+      })
+
+      it("answers one 404 for a wrong proof, another store and a wrong token", async () => {
+        for (const [body, key] of [
+          [{ order: proof({ email: "someone@example.test" }) }, keyA],
+          [{ order: proof() }, keyB],
+          [
+            { order: proof({ order_ref: order.ref, token: "wrong-token" }) },
+            keyA,
+          ],
+        ] as const) {
+          const r = await post(LINES, body, key)
+          expect([r.status, r.data]).toEqual([404, NOT_FOUND])
+        }
+        expect((await post(LINES, { order: proof() }, keyAB)).status).toBe(400)
+      })
+
+      it("takes a partial return out of the returnable quantity", async () => {
+        const part = await post(RETURN, {
+          order: proof(),
+          reason_code: "damaged",
+          lines: [{ order_line_id: order.line, quantity: 1 }],
+        })
+        expect(part.status).toBe(202)
+        const after = await post(LINES, { order: proof() })
+        expect(after.data.lines[0]).toMatchObject({
+          quantity: 2,
+          returnable_quantity: 1,
+        })
+        const over = await post(RETURN, {
+          order: proof(),
+          reason_code: "damaged",
+          lines: [{ order_line_id: order.line, quantity: 2 }],
+        })
+        expect([over.status, over.data.code]).toEqual([
+          409,
+          "quantity_exceeds_order",
+        ])
+        const repeat = await post(RETURN, {
+          order: proof(),
+          reason_code: "damaged",
+          lines: [{ order_line_id: order.line, quantity: 1 }],
+        })
+        expect(repeat.data.return_request_id).toBe(part.data.return_request_id)
+        const rest = await post(RETURN, {
+          order: proof(),
+          reason_code: "damaged",
+        })
+        expect(rest.status).toBe(202)
+        expect(rest.data.return_request_id).not.toBe(
+          part.data.return_request_id
+        )
+        const none = await post(RETURN, {
+          order: proof(),
+          reason_code: "changed_mind",
+        })
+        expect([none.status, none.data.code]).toEqual([
+          409,
+          "nothing_returnable",
+        ])
       })
     })
 
