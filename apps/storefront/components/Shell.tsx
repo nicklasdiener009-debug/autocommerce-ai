@@ -4,6 +4,7 @@ import { locales, type Locale } from "@/i18n/config"
 import { dictionaries, fill } from "@/i18n"
 import type { Dictionary } from "@/i18n/types"
 import { LocaleSwitcher } from "./LocaleSwitcher"
+import switcherStyles from "./LocaleSwitcher.module.css"
 import styles from "./Shell.module.css"
 
 export function DemoBanner({ text }: { text: string }) {
@@ -34,7 +35,22 @@ export function SiteHeader({
             {dict.nav.home}
           </Link>
           {cartLink}
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <div className={switcherStyles.switcher} aria-hidden inert>
+                <span className={switcherStyles.current}>
+                  {dict.nav.languageCurrent}
+                </span>
+                {locales
+                  .filter((other) => other !== locale)
+                  .map((other) => (
+                    <span key={other} className={switcherStyles.option}>
+                      {dictionaries[other].nav.ownLanguageName}
+                    </span>
+                  ))}
+              </div>
+            }
+          >
             <LocaleSwitcher
               current={locale}
               groupLabel={dict.nav.language}
