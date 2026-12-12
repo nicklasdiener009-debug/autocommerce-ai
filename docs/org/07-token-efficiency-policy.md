@@ -100,8 +100,8 @@ Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read toke
 79. **Fewer, larger packages:** merge small related briefs into one worker per module area (context is loaded once). Target 8 to 10 cloud sessions at once unless that many launch-path items exist.
 80. **Report/review/measurement jobs are subagents:** report-only, review-only and measurement-only jobs run as subagents inside the lead session, not as threads, unless the report must be long-lived.
 81. **Mac one-shot runs:** short context (context pack only), several tasks batched in one run (cache writes dominated cost on 11 Dec).
-83. **ZERO FREE SLOTS:** cloud max capacity and Mac 4 are always busy; leads keep at least 6 ready briefs queued and write the next brief file when the queue drops below 6, without waiting; briefs are larger packages, still token-efficient (sonnet, exact files, end at push and report). Owner, 12 Dec 19:11Z.
 82. **Touched spec only:** never re-run a full suite to confirm a one-line fix; run only the touched spec.
+83. **ZERO FREE SLOTS:** cloud max capacity and Mac 4 are always busy; leads keep at least 6 ready briefs queued and write the next brief file when the queue drops below 6, without waiting; briefs are larger packages, still token-efficient (sonnet, exact files, end at push and report). Owner, 12 Dec 19:11Z.
 
 Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
 
