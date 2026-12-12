@@ -258,6 +258,25 @@ describe.each([
     expect(html).not.toContain("/request/cancel")
   })
 
+  it("never prints a raw carrier status code the dictionary does not know", () => {
+    const html = render(
+      paid({
+        shipments: [
+          {
+            carrier: "postnl",
+            tracking_number: null,
+            tracking_url: null,
+            status: "customs_hold_xyz",
+            estimated_delivery: null,
+            delivered_at: null,
+          },
+        ],
+      })
+    )
+    expect(text(html)).not.toContain("customs_hold_xyz")
+    expect(text(html)).toContain(dict.orderStatus.shipmentStatusUnknown)
+  })
+
   it("offers no request when none is allowed, and notes a pending cancellation", () => {
     expect(render(paid())).not.toContain('data-testid="order-requests"')
     const html = render(

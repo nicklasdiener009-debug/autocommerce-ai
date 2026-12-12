@@ -285,6 +285,7 @@ export interface Dictionary {
     expectedDelivery: string
     deliveredOn: string
     shipmentStatus: Record<string, string>
+    shipmentStatusUnknown: string
     requestsTitle: string
     cancelCta: string
     returnCta: string
