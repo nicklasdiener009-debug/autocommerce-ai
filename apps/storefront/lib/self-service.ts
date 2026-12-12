@@ -24,9 +24,7 @@ export const RETURN_REASONS = [
 export const PRIVACY_KINDS = ["access", "deletion"] as const
 
 export type ServiceFieldError =
-  | "required"
-  | "invalid_email"
-  | "invalid_order_number"
+  "required" | "invalid_email" | "invalid_order_number"
 
 export type ServiceOutcome =
   | "received"
@@ -38,11 +36,7 @@ export type ServiceOutcome =
   | "unavailable"
 
 export type ServiceField =
-  | "display_id"
-  | "email"
-  | "reason"
-  | "kind"
-  | "message"
+  "display_id" | "email" | "reason" | "kind" | "message"
 
 export interface ServiceState {
   outcome: ServiceOutcome | null

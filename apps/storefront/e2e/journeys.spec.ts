@@ -240,7 +240,10 @@ for (const locale of LOCALES) {
   })
 }
 
-async function chooseFooter(page: import("@playwright/test").Page, locale: Locale) {
+async function chooseFooter(
+  page: import("@playwright/test").Page,
+  locale: Locale
+) {
   await page.goto(`/${locale}`)
   await expect(tid(page, T.demoBanner)).toBeVisible()
 }

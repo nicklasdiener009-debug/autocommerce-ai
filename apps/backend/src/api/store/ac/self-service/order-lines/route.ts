@@ -1,8 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import {
-  orderLinesBody,
-  remainingUnits,
-} from "../../../../../lib/self-service"
+import { orderLinesBody, remainingUnits } from "../../../../../lib/self-service"
 import { POST_PURCHASE_MODULE } from "../../../../../modules/post-purchase"
 import type PostPurchaseModuleService from "../../../../../modules/post-purchase/service"
 import { resolveOrderPayments } from "../../../../../workflows/post-purchase/sources"

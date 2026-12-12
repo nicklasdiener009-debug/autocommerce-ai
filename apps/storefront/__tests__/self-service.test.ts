@@ -60,7 +60,12 @@ describe("buildServiceBody", () => {
       language: "nl",
     })
     expect(
-      buildServiceBody("cancel", parsed, { orderRef: "r".repeat(20), token: "t" }, "nl")
+      buildServiceBody(
+        "cancel",
+        parsed,
+        { orderRef: "r".repeat(20), token: "t" },
+        "nl"
+      )
     ).toEqual({
       order: {
         display_id: 7,
@@ -102,13 +107,35 @@ describe("buildServiceBody", () => {
 
 describe("outcomes", () => {
   it("maps backend answers", () => {
-    expect(outcomeFromResponse({ ok: true, status: 202, code: null })).toBe("received")
-    expect(outcomeFromResponse({ ok: false, status: 404, code: "not_found" })).toBe("not_found")
-    expect(outcomeFromResponse({ ok: false, status: 429, code: "rate_limited" })).toBe("rate_limited")
-    expect(outcomeFromResponse({ ok: false, status: 409, code: "not_cancellable" })).toBe("not_cancellable")
-    expect(outcomeFromResponse({ ok: false, status: 409, code: "return_already_requested" })).toBe("already_requested")
-    expect(outcomeFromResponse({ ok: false, status: 400, code: "invalid_request" })).toBe("invalid")
-    expect(outcomeFromResponse({ ok: false, status: 400, code: "store_scope_required" })).toBe("unavailable")
+    expect(outcomeFromResponse({ ok: true, status: 202, code: null })).toBe(
+      "received"
+    )
+    expect(
+      outcomeFromResponse({ ok: false, status: 404, code: "not_found" })
+    ).toBe("not_found")
+    expect(
+      outcomeFromResponse({ ok: false, status: 429, code: "rate_limited" })
+    ).toBe("rate_limited")
+    expect(
+      outcomeFromResponse({ ok: false, status: 409, code: "not_cancellable" })
+    ).toBe("not_cancellable")
+    expect(
+      outcomeFromResponse({
+        ok: false,
+        status: 409,
+        code: "return_already_requested",
+      })
+    ).toBe("already_requested")
+    expect(
+      outcomeFromResponse({ ok: false, status: 400, code: "invalid_request" })
+    ).toBe("invalid")
+    expect(
+      outcomeFromResponse({
+        ok: false,
+        status: 400,
+        code: "store_scope_required",
+      })
+    ).toBe("unavailable")
   })
   it("uses one identical not-found text per language", () => {
     for (const d of [nl, de]) {

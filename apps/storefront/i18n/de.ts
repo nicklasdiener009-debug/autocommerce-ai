@@ -124,8 +124,7 @@ export const de: Dictionary = {
     fieldErrors: {
       required: "Dieses Feld ist erforderlich.",
       invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
-      invalid_order_number:
-        "Gib nur die Bestellnummer ein, ohne Buchstaben.",
+      invalid_order_number: "Gib nur die Bestellnummer ein, ohne Buchstaben.",
     },
     outcomes: {
       cancelReceived:

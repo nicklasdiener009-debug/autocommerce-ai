@@ -126,7 +126,7 @@ medusaIntegrationTestRunner({
         ref: access.order_ref,
         token: access.access_token,
         email,
-        line: data[0].items[0].id as string,
+        line: (data[0] as any).items[0].id as string,
       }
     }
 

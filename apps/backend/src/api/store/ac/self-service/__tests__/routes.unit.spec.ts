@@ -5,6 +5,7 @@ import { POST as returnRequest } from "../return-request/route"
 import { POST as orderLines } from "../order-lines/route"
 import { POST as privacy, DEFAULT_PRIVACY_TEXT } from "../privacy-request/route"
 import { POST as signup } from "../../marketing/consent/signup/route"
+import { MarketingOpsError } from "../../../../../modules/marketing-ops/errors"
 import { SELF_SERVICE_PATHS } from "../shared"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
@@ -574,6 +575,22 @@ describe("POST marketing/consent/signup", () => {
       source: "signup_form",
     })
     expect(input.evidence_ref).toMatch(/^storefront_signup:\d+:[0-9a-f-]{36}$/)
+  })
+
+  it("answers 503 while a pause blocks the mail, keeps the cooldown free, and rethrows other errors", async () => {
+    mocks.signupFlow.mockRejectedValueOnce(
+      new MarketingOpsError("paused", 409, "paused")
+    )
+    const paused = await send(signup, { email: "p@example.test" })
+    expect([paused.code, paused.body.code]).toEqual([503, "signup_unavailable"])
+    mocks.signupFlow.mockResolvedValue({ simulated: true })
+    const after = await send(signup, { email: "p@example.test" })
+    expect([after.code, after.body]).toEqual([202, RECEIVED])
+    expect(mocks.signupFlow).toHaveBeenCalledTimes(2)
+    mocks.signupFlow.mockRejectedValueOnce(new Error("db"))
+    await expect(
+      signup(req({ email: "q@example.test" }), res())
+    ).rejects.toThrow("db")
   })
 
   it("answers 503 without a consent key and 429 over the address limit", async () => {

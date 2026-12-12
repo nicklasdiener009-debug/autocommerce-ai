@@ -5,7 +5,12 @@ import {
   consentHashKey,
   subjectKey,
 } from "../../../../../../lib/marketing-ops/consent"
-import { checkLimit, sendRateLimited } from "../../../../../../lib/rate-limit"
+import {
+  checkLimit,
+  peekLimit,
+  sendRateLimited,
+} from "../../../../../../lib/rate-limit"
+import { MarketingOpsError } from "../../../../../../modules/marketing-ops/errors"
 import {
   RECEIVED,
   SELF_SERVICE_ACTOR_ID,
@@ -51,8 +56,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     return
   }
   // One confirmation mail per address and store per cooldown (IR-W2-54 L1):
-  // a repeat neither writes nor mails, so earlier links stay valid.
-  const fresh = await checkLimit(signupCooldownLimiter, subject, ctx.logger)
+  // a repeat neither writes nor mails, so earlier links stay valid. The
+  // cooldown is only used up once the request went through, so a customer
+  // refused during a pause can sign up again after it is lifted.
+  const fresh = await peekLimit(signupCooldownLimiter, subject, ctx.logger)
   if (!fresh.allowed) {
     ctx.logger.info(
       formatLog("self-service", "signup.cooldown", { store_id: ctx.store })
@@ -60,18 +67,34 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     res.status(202).json(RECEIVED)
     return
   }
-  const out = await signupFlow(
-    {
-      container: req.scope as any,
-      store_id: ctx.store,
-      actor: { type: "system", id: SELF_SERVICE_ACTOR_ID },
-    },
-    {
-      address: body.email,
-      source: "signup_form",
-      evidence_ref: `storefront_signup:${Date.now()}:${randomUUID()}`,
+  let out: Awaited<ReturnType<typeof signupFlow>>
+  try {
+    out = await signupFlow(
+      {
+        container: req.scope as any,
+        store_id: ctx.store,
+        actor: { type: "system", id: SELF_SERVICE_ACTOR_ID },
+      },
+      {
+        address: body.email,
+        source: "signup_form",
+        evidence_ref: `storefront_signup:${Date.now()}:${randomUUID()}`,
+      }
+    )
+  } catch (e) {
+    // A customer_messages (or wider) pause means no confirmation mail can go
+    // out: nothing was written, so say the sign-up is unavailable instead of
+    // promising a mail (found in AG-016-04: this was a 500).
+    if (e instanceof MarketingOpsError && e.code === "paused") {
+      ctx.logger.info(
+        formatLog("self-service", "signup.paused", { store_id: ctx.store })
+      )
+      res.status(503).json(UNAVAILABLE)
+      return
     }
-  )
+    throw e
+  }
+  await checkLimit(signupCooldownLimiter, subject, ctx.logger)
   ctx.logger.info(
     formatLog("self-service", "signup.received", {
       store_id: ctx.store,

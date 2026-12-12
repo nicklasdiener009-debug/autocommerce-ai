@@ -15,7 +15,12 @@ import { nl } from "@/i18n/nl"
 import { emptyServiceState, type ServiceState } from "@/lib/self-service"
 
 const noop = () => {}
-const render = (kind: "cancel" | "return" | "privacy", state: ServiceState, orderRef: string | null = null, locale: "nl" | "de" = "nl") =>
+const render = (
+  kind: "cancel" | "return" | "privacy",
+  state: ServiceState,
+  orderRef: string | null = null,
+  locale: "nl" | "de" = "nl"
+) =>
   renderToStaticMarkup(
     <SelfServiceFormView
       kind={kind}
@@ -48,7 +53,9 @@ describe("self-service form", () => {
     expect(html).toContain('href="#svc-email"')
   })
   it("shows the received outcome as a status, errors as alerts", () => {
-    expect(render("privacy", { ...emptyServiceState, outcome: "received" })).toContain('role="status"')
+    expect(
+      render("privacy", { ...emptyServiceState, outcome: "received" })
+    ).toContain('role="status"')
     const nf = render("cancel", { ...emptyServiceState, outcome: "not_found" })
     expect(nf).toContain('role="alert"')
     expect(nf).toContain(nl.service.outcomes.notFound)
@@ -68,7 +75,13 @@ describe("self-service form", () => {
 describe("newsletter form", () => {
   it("announces the outcome politely", () => {
     const html = renderToStaticMarkup(
-      <NewsletterFormView locale="nl" text={nl.newsletterSignup} state={{ outcome: "received" }} pending={false} action={noop} />
+      <NewsletterFormView
+        locale="nl"
+        text={nl.newsletterSignup}
+        state={{ outcome: "received" }}
+        pending={false}
+        action={noop}
+      />
     )
     expect(html).toContain('aria-live="polite"')
     expect(html).toContain(nl.newsletterSignup.received)

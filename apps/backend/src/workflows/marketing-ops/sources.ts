@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
   createMockAdapter,
@@ -106,11 +107,31 @@ export const defaultAdapterId = (channel: string) => `mock_${channel}`
 
 // ----- mailer --------------------------------------------------------------------
 
+/**
+ * Local mail catcher for browser e2e only (AG-016-04): the mock outbox is in
+ * process memory, so a test that drives a running server cannot read the
+ * double opt-in token. With AC_E2E_FIXTURES=1 outside AC_ENVIRONMENT=production
+ * (`medusa start` itself sets NODE_ENV=production) and
+ * MARKETING_MAIL_CATCHER_FILE set, every mock mail is also appended to that
+ * file as one JSON line (subject key and token, never an address).
+ */
+export function catchMail(mail: MockMail) {
+  const file = process.env.MARKETING_MAIL_CATCHER_FILE
+  if (
+    !file ||
+    process.env.AC_E2E_FIXTURES !== "1" ||
+    process.env.AC_ENVIRONMENT === "production"
+  )
+    return
+  appendFileSync(file, JSON.stringify(mail) + "\n")
+}
+
 export class MockMailOutbox implements MarketingMailer {
   readonly kind = "mock" as const
   readonly sent: MockMail[] = []
   async send(mail: MockMail) {
     this.sent.push({ ...mail, kind: "mock" })
+    catchMail(mail)
     if (this.sent.length > 10_000)
       this.sent.splice(0, this.sent.length - 10_000)
   }

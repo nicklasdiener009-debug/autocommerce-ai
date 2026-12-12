@@ -45,7 +45,10 @@ export function OrderStatusSection({
         }
       />
       {data.view === "paid" && data.ref ? (
-        <nav aria-label={dict.statusLinks.heading} data-testid="order-service-links">
+        <nav
+          aria-label={dict.statusLinks.heading}
+          data-testid="order-service-links"
+        >
           <p>{dict.statusLinks.heading}</p>
           <ul>
             <li>

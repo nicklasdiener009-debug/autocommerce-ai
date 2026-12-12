@@ -35,8 +35,8 @@ export const T = {
   serviceSubmit: "service-submit",
   serviceOutcome: "service-outcome",
   serviceErrors: "service-errors",
-  newsletterSubmit: "newsletter-submit",
-  newsletterOutcome: "newsletter-outcome",
+  newsletterSubmit: "newsletter-signup-submit",
+  newsletterOutcome: "newsletter-signup-outcome",
   footerService: "footer-service",
 } as const
 
