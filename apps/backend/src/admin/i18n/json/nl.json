@@ -340,9 +340,10 @@
         "idempotency_key_reused": "Deze verzending is al gebruikt voor een ander bedrag. Wijzig een veld en verstuur opnieuw.",
         "refund_precondition_failed": "De vastgelegde terugbetaling van de bestelling is niet het bedrag dat je als tot nu toe vastgelegd invulde. Iemand heeft die intussen gewijzigd; controleer en probeer opnieuw.",
         "order_not_found": "Deze bestelling is niet gevonden in de gekozen winkel.",
-        "order_not_measurable": "Deze bestelling kan niet worden verdeeld: ze is niet in EUR, of een regel heeft geen leesbaar bedrag of btw-tarief.",
+        "order_not_measurable": "Deze bestelling kan niet worden verdeeld: ze is niet in EUR, of een regel heeft geen leesbaar bedrag of tegenstrijdige btw-gegevens (een regel zonder btw telt als 0 %).",
         "refund_exceeds_lines": "De terugbetaling is hoger dan het totaal van de bestelregels (verzending is geen regel)."
-      }
+      },
+      "orderLine": "Orderregel"
     }
   }
 }

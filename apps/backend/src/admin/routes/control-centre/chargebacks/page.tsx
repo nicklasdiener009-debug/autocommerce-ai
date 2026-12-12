@@ -95,6 +95,8 @@ const ChargebacksPage = () => {
     (v: V) => {
       set(v)
       setRefundKey(newRefundKey())
+      // A new attempt: an older split result would read as this one's.
+      setSplit(undefined)
     }
   const setOrderId = changed(setOrderIdRaw)
   const setGross = changed(setGrossRaw)
@@ -471,7 +473,7 @@ const ChargebacksPage = () => {
                 columns={[
                   {
                     key: "line",
-                    header: t("acControl.chargebacks.line"),
+                    header: t("acControl.chargebacks.orderLine"),
                     cell: (l) => (
                       <span className="font-mono txt-compact-xsmall">
                         {l.line_id}

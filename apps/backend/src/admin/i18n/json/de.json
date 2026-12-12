@@ -340,9 +340,10 @@
         "idempotency_key_reused": "Diese Übermittlung wurde bereits für einen anderen Betrag verwendet. Ändern Sie ein Feld und senden Sie erneut.",
         "refund_precondition_failed": "Die erfasste Erstattung der Bestellung entspricht nicht dem eingegebenen bisherigen Betrag. Sie wurde inzwischen geändert; prüfen Sie sie und versuchen Sie es erneut.",
         "order_not_found": "Diese Bestellung wurde im gewählten Shop nicht gefunden.",
-        "order_not_measurable": "Diese Bestellung kann nicht aufgeteilt werden: Sie ist nicht in EUR, oder eine Position hat keinen lesbaren Betrag oder Steuersatz.",
+        "order_not_measurable": "Diese Bestellung kann nicht aufgeteilt werden: Sie ist nicht in EUR, oder eine Position hat keinen lesbaren Betrag oder widersprüchliche Steuerdaten (eine Position ohne Steuer zählt als 0 %).",
         "refund_exceeds_lines": "Die Erstattung ist größer als die Summe der Bestellpositionen (Versand ist keine Position)."
-      }
+      },
+      "orderLine": "Bestellposition"
     }
   }
 }
