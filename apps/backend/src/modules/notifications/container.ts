@@ -12,7 +12,6 @@ import { AC_NOTIFICATIONS_MODULE } from "."
 import { prepareCustomer } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
-import { enqueueAndAttempt } from "./dispatch"
 import { openUnreconciledException } from "./unreconciled-exception"
 import type AcNotificationsModuleService from "./service"
 import {
