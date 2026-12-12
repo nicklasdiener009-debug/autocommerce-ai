@@ -874,11 +874,12 @@ medusaIntegrationTestRunner({
           code: "earlier_attempt_unchecked",
           attempt: 1,
         })
+        // Found pending at Stripe: blocked, never confirmed failed.
         executor.lookupNext = {
           kind: "found",
           refund: {
             id: "re_first_try",
-            status: "succeeded",
+            status: "pending",
             amount_minor: 4_000,
             currency: "eur",
           },
@@ -888,6 +889,11 @@ medusaIntegrationTestRunner({
           attempt: 1,
         })
         expect(
+          exceptions.opened.find(
+            (e) => e.reason_code === "earlier_attempt_refund_found"
+          )
+        ).toMatchObject({ severity: "critical", subject_id: a })
+        expect(
           (await get(`/refunds/${a}?store_id=${STORE_A}`)).data.refund.status
         ).toBe("failed")
         executor.lookupNext = { kind: "absent" }
@@ -896,13 +902,145 @@ medusaIntegrationTestRunner({
         expect(executor.lookups.slice(-1)[0]).toMatchObject({
           idempotency_key: `ac-refund:${a}:a1`,
         })
-        // The final outcome reached governance before the cancel.
+        // The rejection's outcome reached governance once, as failed.
         expect(governance.confirms).toEqual([
           { key: `refund:${a}:attempt:1:g1`, status: "failed" },
         ])
         expect(
           (await post("/refunds", refundBody(order_id, 5_000))).status
         ).toBe(201)
+      })
+
+      it("IR-W2-31 M2: a failed refund found succeeded at Stripe is resolved as succeeded, not cancelled", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 4_000))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        // Governance was down: the failed outcome was never confirmed.
+        const realConfirm = governance.confirm.bind(governance)
+        governance.confirm = async () => {
+          throw new Error("governance down")
+        }
+        await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        governance.confirm = realConfirm
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_late",
+            status: "succeeded",
+            amount_minor: 4_000,
+            currency: "eur",
+          },
+        }
+        const res = await post(`/refunds/${a}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "provider_checked",
+        })
+        expect(res.data.refund).toMatchObject({
+          status: "succeeded",
+          provider_refund_id: "re_found_late",
+          outcome_code: "provider_found_a1",
+        })
+        expect(res.data.refund.ledger_entry_id).toBeTruthy()
+        expect(res.data.refund.governance_confirmed_at).not.toBeNull()
+        // Looked up before any confirm: governance got succeeded, never failed.
+        expect(governance.confirms).toEqual([
+          {
+            key: `refund:${a}:attempt:1:g1`,
+            status: "succeeded",
+            amount_minor: 4_000,
+          },
+        ])
+        const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
+        expect(
+          (await ledger.listEntries({ store_id: STORE_A, order_id })).entries
+        ).toHaveLength(1)
+        // Settled: no more cancel, and the amount stays committed.
+        expect(
+          (
+            await post(`/refunds/${a}/cancel`, {
+              store_id: STORE_A,
+              reason_code: "provider_checked",
+            })
+          ).data.code
+        ).toBe("invalid_transition")
+        expect(
+          (await post("/refunds", refundBody(order_id, 1_001))).data.code
+        ).toBe("refund_exceeds_captured")
+
+        // Already confirmed failed in governance: resolved and booked, and a
+        // discrepancy asks an admin to correct the budget when confirm fails.
+        const { order_id: o2 } = await paidOrder(STORE_A, 50)
+        const b = (await post("/refunds", refundBody(o2, 900))).data.refund.id
+        await post(`/refunds/${b}/execute`, { store_id: STORE_A })
+        governance.confirm = async () => {
+          throw new Error("confirm_conflict")
+        }
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_b",
+            status: "succeeded",
+            amount_minor: 900,
+            currency: "eur",
+          },
+        }
+        const rb = await post(`/refunds/${b}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "provider_checked",
+        })
+        governance.confirm = realConfirm
+        expect(rb.data.refund.status).toBe("succeeded")
+        expect(
+          exceptions.opened.find(
+            (e) => e.reason_code === "governance_budget_needs_correction"
+          )
+        ).toMatchObject({ subject_id: b, kind: "reconciliation_discrepancy" })
+        // A found refund in another amount is not resolved.
+        const { order_id: o3 } = await paidOrder(STORE_A, 50)
+        const c = (await post("/refunds", refundBody(o3, 800))).data.refund.id
+        await post(`/refunds/${c}/execute`, { store_id: STORE_A })
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_c",
+            status: "succeeded",
+            amount_minor: 700,
+            currency: "eur",
+          },
+        }
+        expect(
+          (
+            await post(`/refunds/${c}/cancel`, {
+              store_id: STORE_A,
+              reason_code: "provider_checked",
+            })
+          ).data.code
+        ).toBe("earlier_attempt_found")
+      })
+
+      it("IR-W2-31 L3: a refund refused locally before sending is cancelled without a lookup", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 600))).data
+          .refund.id
+        const realCreate = executor.create.bind(executor)
+        executor.create = async () => {
+          throw new StripeRefundRefused("stripe_not_configured")
+        }
+        const ex = await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        expect(ex.data.refund).toMatchObject({
+          status: "failed",
+          outcome_code: "stripe_not_configured",
+        })
+        executor.create = realCreate
+        executor.lookupNext = { kind: "unknown", code: "stripe_not_configured" }
+        const before = executor.lookups.length
+        const c = await post(`/refunds/${a}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "stripe_off",
+        })
+        expect(c.data.refund.status).toBe("cancelled")
+        expect(executor.lookups.length).toBe(before)
       })
 
       it("SEC-0915-58: a refund approval decided by its requester is refused", async () => {
@@ -1340,6 +1478,10 @@ medusaIntegrationTestRunner({
             })
           ).data.code
         ).toBe("self_approval")
+        // Refused before authorize (IR-W2-31 L4): the approval is not consumed.
+        expect(
+          governance.calls.filter((c) => c.approval_id === "apr_self_return")
+        ).toHaveLength(0)
         const auth = await post(`/returns/${r.id}/decide`, {
           store_id: STORE_A,
           decision: "authorise",

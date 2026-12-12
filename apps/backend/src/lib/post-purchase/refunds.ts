@@ -94,6 +94,16 @@ export function checkRefundAmount(amount_minor: number, capacity: number) {
     )
 }
 
+/**
+ * Outcome codes of an attempt the executor refused before any request to
+ * Stripe (StripeRefundRefused): nothing can exist at the provider for it,
+ * so it needs no lookup (IR-W2-31 L3).
+ */
+export const LOCAL_REFUSAL_CODES: readonly string[] = [
+  "stripe_not_configured",
+  "stripe_key_not_test",
+]
+
 /** Provider idempotency key of one submission attempt (new per attempt, contract 4.1). */
 export const refundProviderKey = (refund_request_id: string, attempt: number) =>
   `ac-refund:${refund_request_id}:a${attempt}`

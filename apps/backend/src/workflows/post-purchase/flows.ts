@@ -19,8 +19,10 @@ import {
 } from "../../lib/order-ops/risk"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
+  LOCAL_REFUSAL_CODES,
   REFUND_LEDGER_SOURCE,
   checkEarlierAttempt,
+  classifyProviderOutcome,
   refundGovernanceKey,
   refundGovernanceParams,
   refundLedgerKey,
@@ -526,9 +528,40 @@ async function assertEarlierAttemptsClear(
   container: Resolver,
   r: RefundRow
 ): Promise<void> {
-  if (!r.provider_payment_ref) return
+  await checkAttempts(container, r, "retry")
+}
+
+type FoundSucceeded = {
+  attempt: number
+  refund: Extract<ProviderLookup, { kind: "found" }>["refund"]
+}
+
+/**
+ * Looks up every attempt of a failed refund at the provider by its own key.
+ * An attempt that failed with a local refusal (nothing was sent, IR-W2-31
+ * L3) needs no lookup. Throws `earlier_attempt_unchecked` while an attempt
+ * cannot be checked. Money that may have moved opens a critical discrepancy
+ * and throws `earlier_attempt_found`, except in "cancel" mode when exactly
+ * one attempt's refund is found succeeded in the exact amount and currency:
+ * that one is returned, so the caller resolves the request as succeeded
+ * (IR-W2-31 M2).
+ */
+async function checkAttempts(
+  container: Resolver,
+  r: RefundRow,
+  mode: "retry" | "cancel"
+): Promise<FoundSucceeded | null> {
+  if (!r.provider_payment_ref) return null
   const executor = resolveRefundExecutor(container)
+  // One submitted -> failed transition per attempt, in attempt order.
+  const failedCodes = (
+    await postPurchase(container).getRefund(r.id, r.store_id)
+  ).transitions
+    .filter((t) => t.from_status === "submitted" && t.to_status === "failed")
+    .map((t) => t.reason_code)
+  const moved: { attempt: number; lookup: ProviderLookup }[] = []
   for (let attempt = 1; attempt <= r.attempt; attempt++) {
+    if (LOCAL_REFUSAL_CODES.includes(failedCodes[attempt - 1] ?? "")) continue
     let lookup: ProviderLookup
     try {
       lookup = await executor.lookup({
@@ -540,38 +573,114 @@ async function assertEarlierAttemptsClear(
     }
     const check = checkEarlierAttempt(lookup)
     if (check === "clear") continue
-    if (check === "money_may_have_moved") {
-      await openException(container, {
-        kind: "reconciliation_discrepancy",
-        severity: "critical",
-        store_id: r.store_id,
-        order_id: r.order_id,
-        subject_type: "refund_request",
-        subject_id: r.id,
-        dedupe_key: `refund_retry_blocked:${r.id}:a${attempt}`,
-        reason_code: "earlier_attempt_refund_found",
-        evidence: {
-          attempt,
-          current_attempt: r.attempt,
-          provider_status:
-            lookup.kind === "found" ? lookup.refund.status : null,
-        },
-        recommended_action: "check_refund_in_stripe_dashboard",
-      })
+    if (check === "unknown")
       throw new PostPurchaseError(
-        "earlier_attempt_found",
+        "earlier_attempt_unchecked",
         409,
-        "an earlier attempt of this refund exists at the provider; it is not retried",
+        "an earlier attempt could not be checked at the provider; try again later",
         { attempt }
       )
-    }
-    throw new PostPurchaseError(
-      "earlier_attempt_unchecked",
-      409,
-      "an earlier attempt could not be checked at the provider; try again later",
-      { attempt }
-    )
+    moved.push({ attempt, lookup })
+    if (mode === "retry") break
   }
+  if (!moved.length) return null
+  const only = moved[0]
+  if (
+    mode === "cancel" &&
+    moved.length === 1 &&
+    only.lookup.kind === "found" &&
+    classifyProviderOutcome(
+      { amount_minor: r.amount_minor, currency: r.currency },
+      { kind: "refund", refund: only.lookup.refund }
+    ).next === "succeeded"
+  )
+    return { attempt: only.attempt, refund: only.lookup.refund }
+  await openException(container, {
+    kind: "reconciliation_discrepancy",
+    severity: "critical",
+    store_id: r.store_id,
+    order_id: r.order_id,
+    subject_type: "refund_request",
+    subject_id: r.id,
+    dedupe_key: `refund_${mode}_blocked:${r.id}:a${only.attempt}`,
+    reason_code: "earlier_attempt_refund_found",
+    evidence: {
+      attempt: only.attempt,
+      attempts_found: moved.map((m) => m.attempt).slice(0, 10),
+      current_attempt: r.attempt,
+      provider_status:
+        only.lookup.kind === "found" ? only.lookup.refund.status : null,
+    },
+    recommended_action: "check_refund_in_stripe_dashboard",
+  })
+  throw new PostPurchaseError(
+    "earlier_attempt_found",
+    409,
+    mode === "retry"
+      ? "an earlier attempt of this refund exists at the provider; it is not retried"
+      : "a refund of this request exists at the provider; it is not cancelled",
+    { attempt: only.attempt }
+  )
+}
+
+/**
+ * IR-W2-31 M2: a failed refund whose Stripe refund was found succeeded is
+ * resolved as succeeded, booked to the ledger (idempotent key) and confirmed
+ * to governance as succeeded. When governance already holds `failed` for that
+ * key (the reservation was released) or the attempt's key is not the current
+ * one, only an admin can correct the budget: a discrepancy says so.
+ */
+async function resolveFoundSucceeded(
+  container: Resolver,
+  r: RefundRow,
+  found: FoundSucceeded,
+  actor: Actor
+): Promise<RefundRow> {
+  const wasConfirmed = !!r.governance_confirmed_at
+  let resolved = await postPurchase(container).resolveFailedAsSucceeded({
+    refund_request_id: r.id,
+    store_id: r.store_id,
+    checked_attempt: r.attempt,
+    found_attempt: found.attempt,
+    refund: found.refund,
+    actor,
+  })
+  let budgetFixed = false
+  if (found.attempt === r.attempt && r.governance_key) {
+    if (!wasConfirmed) {
+      resolved = await confirmFinal(container, resolved)
+      budgetFixed = !!resolved.governance_confirmed_at
+    } else {
+      try {
+        await resolveGovernance(container).confirm(
+          { idempotency_key: r.governance_key },
+          { status: "succeeded", amount_minor: r.amount_minor }
+        )
+        budgetFixed = true
+      } catch {
+        budgetFixed = false
+      }
+    }
+  }
+  if (!budgetFixed)
+    await openException(container, {
+      kind: "reconciliation_discrepancy",
+      severity: "high",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_found_budget:${r.id}`,
+      reason_code: "governance_budget_needs_correction",
+      evidence: {
+        found_attempt: found.attempt,
+        current_attempt: r.attempt,
+        amount_minor: r.amount_minor,
+        currency: r.currency,
+      },
+      recommended_action: "resolve_governance_reservation",
+    })
+  return book(container, resolved)
 }
 
 async function confirmFinal(
@@ -724,9 +833,12 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
 
 /**
  * Cancels a refund. A failed refund holds its amount until it is cancelled
- * (SEC-0915-56): first the final outcome is confirmed to governance, then
- * every attempt is looked up at the provider by its own key, and only when
- * none moved money is it cancelled (bound to the attempt that was checked).
+ * (SEC-0915-56): every attempt is first looked up at the provider by its own
+ * key (except attempts refused locally before sending). Only when none moved
+ * money is the final outcome confirmed to governance and the request
+ * cancelled (bound to the attempt that was checked). When exactly one
+ * attempt's refund is found succeeded, the request is resolved as succeeded
+ * instead (IR-W2-31 M2); any other money found blocks the cancel.
  */
 export async function cancelRefund(
   container: Resolver,
@@ -743,8 +855,10 @@ export async function cancelRefund(
     input.store_id
   )
   if (refund.status !== "failed") return service.cancelRefund(input)
+  // Look up first (IR-W2-31 M2): a found refund must not be confirmed failed.
+  const found = await checkAttempts(container, refund, "cancel")
+  if (found) return resolveFoundSucceeded(container, refund, found, input.actor)
   const r = await confirmFinal(container, refund)
-  await assertEarlierAttemptsClear(container, r)
   return service.cancelRefund({ ...input, checked_attempt: r.attempt })
 }
 
@@ -835,6 +949,13 @@ export async function decideReturn(
   let authorization: Authorization | null = null
   if (input.decision === "authorise") {
     const ret = await service.getReturn(input.return_request_id, input.store_id)
+    // SEC-0915-58: refused before governance consumes the approval (IR-W2-31 L4).
+    if (input.approval_id)
+      await assertNotSelfApproved(container, {
+        approval_id: input.approval_id,
+        store_id: input.store_id,
+        requested_by_id: ret.requested_by_id,
+      })
     const governance = resolveGovernance(container)
     try {
       authorization = await governance.authorize({

@@ -899,6 +899,86 @@ class PostPurchaseModuleService extends MedusaService({
   }
 
   /**
+   * failed -> succeeded (IR-W2-31 M2): the provider lookup of attempt
+   * `found_attempt` found its refund succeeded, in exactly the requested
+   * amount and currency, after the request was recorded failed. Bound to the
+   * current attempt that was checked; the caller books and confirms it.
+   */
+  @InjectManager()
+  async resolveFailedAsSucceeded(
+    input: {
+      refund_request_id: string
+      store_id: string
+      checked_attempt: number
+      found_attempt: number
+      refund: {
+        id: string
+        status: string
+        amount_minor: number
+        currency: string
+      }
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow> {
+    return this.resolveFailedAsSucceeded_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async resolveFailedAsSucceeded_(
+    input: {
+      refund_request_id: string
+      store_id: string
+      checked_attempt: number
+      found_attempt: number
+      refund: {
+        id: string
+        status: string
+        amount_minor: number
+        currency: string
+      }
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow> {
+    const actor = check(actorSchema, input.actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    let r = await this.lockRefund(sql, input.refund_request_id, input.store_id)
+    if (r.status !== "failed" || input.checked_attempt !== r.attempt)
+      throw invalidState("the refund changed; reload it")
+    if (
+      !Number.isSafeInteger(input.found_attempt) ||
+      input.found_attempt < 1 ||
+      input.found_attempt > r.attempt
+    )
+      throw invalidState("no such attempt")
+    const f = input.refund
+    if (
+      classifyProviderOutcome(
+        { amount_minor: r.amount_minor, currency: r.currency },
+        { kind: "refund", refund: f as never }
+      ).next !== "succeeded"
+    )
+      throw invalidState(
+        "only a succeeded provider refund of the exact amount resolves it"
+      )
+    const ref = requireId(f.id, "provider_refund_id")
+    r = await this.moveRefund(
+      sql,
+      r,
+      "succeeded",
+      actor,
+      "provider_refund_found",
+      ref
+    )
+    const rows = await sql.execute(
+      `update "refund_request" set "attempt_state" = 'succeeded', "outcome_code" = ?, "provider_refund_id" = ?, "provider_status" = ?, "succeeded_at" = now(), "updated_at" = now() where "id" = ? returning *`,
+      [`provider_found_a${input.found_attempt}`, ref, f.status, r.id]
+    )
+    return toRefund(rows[0])
+  }
+
+  /**
    * Claims the next governance call number of a refund (SEC-0915-57). Every
    * authorize call uses its own key `refundGovernanceKey(id, attempt, seq)`,
    * so a stored allow is never replayed after a refused or lost submission.

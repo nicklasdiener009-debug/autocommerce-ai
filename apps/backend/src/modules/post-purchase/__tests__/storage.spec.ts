@@ -742,6 +742,81 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         expect((await create(o, { amount_minor: 5_000 })).created).toBe(true)
       })
 
+      it("IR-W2-31 M2: failed -> succeeded only for the checked attempt and an exact succeeded refund", async () => {
+        const s = await submitted(order(), 1_000)
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: { kind: "rejected", code: "stripe_refused" },
+          },
+          actor: SYSTEM,
+        })
+        const resolve = (over: Record<string, unknown> = {}) =>
+          service.resolveFailedAsSucceeded({
+            refund_request_id: s.id,
+            store_id: STORE,
+            checked_attempt: 1,
+            found_attempt: 1,
+            refund: {
+              id: "re_found",
+              status: "succeeded",
+              amount_minor: 1_000,
+              currency: "eur",
+            },
+            actor: ADMIN,
+            ...over,
+          } as never)
+        expect((await failure(resolve({ checked_attempt: 2 }))).code).toBe(
+          "invalid_state"
+        )
+        expect((await failure(resolve({ found_attempt: 2 }))).code).toBe(
+          "invalid_state"
+        )
+        for (const refund of [
+          {
+            id: "re_x",
+            status: "pending",
+            amount_minor: 1_000,
+            currency: "eur",
+          },
+          {
+            id: "re_x",
+            status: "succeeded",
+            amount_minor: 999,
+            currency: "eur",
+          },
+          {
+            id: "re_x",
+            status: "succeeded",
+            amount_minor: 1_000,
+            currency: "usd",
+          },
+        ])
+          expect((await failure(resolve({ refund }))).code).toBe(
+            "invalid_state"
+          )
+        const r = await resolve()
+        expect(r).toMatchObject({
+          status: "succeeded",
+          attempt_state: "succeeded",
+          provider_refund_id: "re_found",
+          outcome_code: "provider_found_a1",
+        })
+        expect(r.succeeded_at).toBeInstanceOf(Date)
+        expect((await failure(resolve())).code).toBe("invalid_state")
+        expect(
+          (await service.getRefund(s.id, STORE)).transitions.slice(-1)[0]
+        ).toMatchObject({
+          from_status: "failed",
+          to_status: "succeeded",
+          reason_code: "provider_refund_found",
+          evidence_ref: "re_found",
+        })
+      })
+
       it("SEC-0915-57: every governance call claims a new number", async () => {
         const { refund } = await create(order())
         expect(refund.governance_seq).toBe(0)

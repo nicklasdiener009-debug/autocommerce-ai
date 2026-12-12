@@ -5,7 +5,7 @@ import { Migration } from "@medusajs/framework/mikro-orm/migrations"
  * authorize call claims the next number, so its idempotency key is never
  * reused and a stored allow is never replayed.
  */
-export class Migration20261212040000 extends Migration {
+export class Migration20261212040500 extends Migration {
   override async up(): Promise<void> {
     this.addSql(
       `alter table if exists "refund_request" add column if not exists "governance_seq" integer not null default 0;`
