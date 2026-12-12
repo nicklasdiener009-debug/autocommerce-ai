@@ -171,14 +171,36 @@ export function allocateRefund(
   )
   return remaining.map((g, i) => {
     const gross = first[i] + second[i]
-    // Taking a group's whole remainder takes its exact remaining VAT, so the
-    // credit notes of one rate sum to the invoice's VAT (no 1-cent drift).
     return {
       rate_bp: g.rate_bp,
       gross_minor: gross,
-      ...(gross === g.gross_minor
-        ? { net_minor: g.net_minor, vat_minor: g.vat_minor }
-        : splitGross(gross, g.rate_bp)),
+      ...creditSplit(g, gross),
     }
   })
+}
+
+/**
+ * Net/VAT of a credit of `gross` against a group's remainder `g` (B111-09).
+ * The VAT credited is what makes the group's remaining VAT equal the VAT of
+ * its remaining gross: vat(R) - vat(R - gross). Splitting each partial credit
+ * on its own let rounding drift add up, so partial credits could take more
+ * net (or VAT) than the invoice had for that rate. This way the credit notes
+ * of a rate never exceed the invoice, each is within 1 cent of the VAT of its
+ * own gross, and the whole remainder takes the exact remaining VAT. The clamp
+ * keeps a remainder left inconsistent by older credit notes within bounds.
+ */
+export function creditSplit(
+  g: VatGroup,
+  gross: number
+): { net_minor: number; vat_minor: number } {
+  if (gross === g.gross_minor) {
+    return { net_minor: g.net_minor, vat_minor: g.vat_minor }
+  }
+  const after = g.gross_minor - gross
+  const ideal = g.vat_minor - splitGross(after, g.rate_bp).vat_minor
+  // Bounds: 0 <= vat <= min(gross, remaining VAT); net <= remaining net.
+  const lo = Math.max(0, g.vat_minor - after)
+  const hi = Math.min(gross, g.vat_minor)
+  const vat = Math.min(hi, Math.max(lo, ideal))
+  return { net_minor: gross - vat, vat_minor: vat }
 }
