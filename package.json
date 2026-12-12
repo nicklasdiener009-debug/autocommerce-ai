@@ -18,8 +18,8 @@
     "services:down": "docker compose down"
   },
   "devDependencies": {
-    "prettier": "^3.2.5",
-    "turbo": "^2.0.14"
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14"
   },
   "pnpm": {
     "overrides": {

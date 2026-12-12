@@ -91,7 +91,7 @@ medusaIntegrationTestRunner({
           ],
           filters: { id: order_id },
         })
-      const pays = data[0].payment_collections.flatMap((pc: any) => pc.payments)
+      const pays = data[0].payment_collections!.flatMap((pc: any) => pc.payments)
       return {
         status: data[0].status,
         captures: pays.flatMap((p: any) => p.captures ?? []).length,
