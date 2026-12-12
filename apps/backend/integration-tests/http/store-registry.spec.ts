@@ -10,6 +10,11 @@ import {
   type AuthorizeRequest,
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
+import {
+  EXCEPTION_PORT_KEY,
+  RecordingExceptionPort,
+} from "../../src/lib/ops/exception-port"
+import { STORE_REGISTRY_MODULE } from "../../src/modules/store-registry"
 import { linkProductsToSalesChannelWorkflow } from "@medusajs/medusa/core-flows"
 import { storeSetup } from "../../src/modules/store-launch"
 
@@ -488,6 +493,182 @@ medusaIntegrationTestRunner({
           ])
         } finally {
           container.register(GOVERNANCE_PORT_KEY, asValue(original))
+        }
+      })
+
+      it("fails closed when the sales channel or the registry write fails (IR-W2-29)", async () => {
+        const originals = {
+          gov: container.resolve(GOVERNANCE_PORT_KEY),
+          exc: container.resolve(EXCEPTION_PORT_KEY),
+          sc: container.resolve(Modules.SALES_CHANNEL),
+          reg: container.resolve(STORE_REGISTRY_MODULE),
+        }
+        const sc = originals.sc as any
+        const exceptions = new RecordingExceptionPort()
+        const fake: GovernancePort = {
+          authorize: async () => ({
+            decision: "allow",
+            policy_version: "fake-v1",
+            approval_id: "gappr_fake",
+          }),
+          confirm: async () => undefined,
+          isPaused: async () => false,
+        }
+        // a proxy that delegates to the real service except for one method
+        const override = (key: string, target: any, method: string, fn: any) =>
+          container.register(
+            key,
+            asValue(
+              new Proxy(target, {
+                get(t, k) {
+                  if (k === method) return fn
+                  const v = Reflect.get(t, k, t)
+                  return typeof v === "function" ? v.bind(t) : v
+                },
+              })
+            )
+          )
+        const restore = () => {
+          container.register(Modules.SALES_CHANNEL, asValue(originals.sc))
+          container.register(STORE_REGISTRY_MODULE, asValue(originals.reg))
+        }
+        const failChannel = (when: (d: boolean) => boolean) =>
+          override(
+            Modules.SALES_CHANNEL,
+            sc,
+            "updateSalesChannels",
+            async (id: string, data: { is_disabled: boolean }) => {
+              if (when(data.is_disabled))
+                throw new Error("sales channel unavailable")
+              return sc.updateSalesChannels(id, data)
+            }
+          )
+        const failRegistry = (method: string) =>
+          override(STORE_REGISTRY_MODULE, originals.reg, method, async () => {
+            throw new Error("registry unavailable")
+          })
+        const disabled = async (channel: string) =>
+          (await sc.retrieveSalesChannel(channel)).is_disabled
+        const status = async (id: string) =>
+          (await get(`${P}/${id}`)).data.store.status
+        container.register(GOVERNANCE_PORT_KEY, asValue(fake))
+        container.register(EXCEPTION_PORT_KEY, asValue(exceptions))
+        try {
+          const { store, profile } = await provision("Fail closed", {
+            initial_status: "staging",
+          })
+          const id = store.store_id
+          const ch = profile.sales_channel_id
+          const act = await post(`${P}/${id}/activate`, {
+            idempotency_key: "fc-a",
+          })
+          expect(act.data.store.status).toBe("active")
+
+          // 1. the channel cannot be closed: nothing changes, no live paused store
+          failChannel(() => true)
+          const noClose = await post(`${P}/${id}/status`, { to: "paused" })
+          expect(noClose.status).toBeGreaterThanOrEqual(500)
+          restore()
+          expect([await status(id), await disabled(ch)]).toEqual([
+            "active",
+            false,
+          ])
+          expect(exceptions.opened).toHaveLength(0)
+
+          // 2. the status write fails and the channel cannot be reopened:
+          // partial failure, the channel stays closed, an exception is opened
+          failRegistry("changeStatus")
+          failChannel((d) => !d)
+          const partial = await post(`${P}/${id}/status`, { to: "paused" })
+          restore()
+          expect([
+            partial.status,
+            partial.data.code,
+            partial.data.registry_status,
+            partial.data.exception_id,
+          ]).toEqual([409, "store_partial_failure", "active", "exc_1"])
+          expect([await status(id), await disabled(ch)]).toEqual([
+            "active",
+            true,
+          ])
+          expect(exceptions.opened[0]).toMatchObject({
+            kind: "reconciliation_discrepancy",
+            reason_code: "channel_closed_status_unchanged",
+            store_id: ch,
+            subject_id: id,
+          })
+
+          // 2b. the status write fails but the reopen works: the original error, channel open again
+          failRegistry("changeStatus")
+          const reopened = await post(`${P}/${id}/status`, { to: "paused" })
+          restore()
+          expect(reopened.status).toBeGreaterThanOrEqual(500)
+          // the channel was already closed before this call, so it stays closed
+          expect([await status(id), await disabled(ch)]).toEqual([
+            "active",
+            true,
+          ])
+          await sc.updateSalesChannels(ch, { is_disabled: false })
+          failRegistry("changeStatus")
+          const reopened2 = await post(`${P}/${id}/status`, { to: "paused" })
+          restore()
+          expect(reopened2.status).toBeGreaterThanOrEqual(500)
+          expect([await status(id), await disabled(ch)]).toEqual([
+            "active",
+            false,
+          ])
+
+          // 3. activation fails after the channel was reopened and the
+          // re-close fails too: logged and an exception, not swallowed
+          const paused = await post(`${P}/${id}/status`, { to: "paused" })
+          expect([paused.data.store.status, await disabled(ch)]).toEqual([
+            "paused",
+            true,
+          ])
+          failRegistry("activate")
+          failChannel((d) => d)
+          const failedAct = await post(`${P}/${id}/activate`, {
+            idempotency_key: "fc-b",
+          })
+          restore()
+          expect(failedAct.status).toBeGreaterThanOrEqual(500)
+          expect(await status(id)).toBe("paused")
+          expect(exceptions.opened.map((e) => e.reason_code)).toContain(
+            "channel_open_store_paused"
+          )
+          await sc.updateSalesChannels(ch, { is_disabled: true })
+
+          // 4. back to staging with a failing reopen: partial failure + exception
+          failChannel((d) => !d)
+          const stuck = await post(`${P}/${id}/status`, { to: "staging" })
+          restore()
+          expect([
+            stuck.status,
+            stuck.data.code,
+            stuck.data.registry_status,
+          ]).toEqual([409, "store_partial_failure", "staging"])
+          expect(exceptions.opened.map((e) => e.reason_code)).toContain(
+            "channel_not_reopened"
+          )
+          expect(await disabled(ch)).toBe(true)
+          // a staging repeat reopens the channel this store's pause closed
+          const retry = await post(`${P}/${id}/status`, { to: "staging" })
+          expect([retry.status, await disabled(ch)]).toEqual([200, false])
+
+          // 5. a staging repeat never reopens a channel this store did not close
+          const other = await provision("Closed elsewhere", {
+            initial_status: "staging",
+          })
+          const och = other.profile.sales_channel_id
+          await sc.updateSalesChannels(och, { is_disabled: true })
+          const rep = await post(`${P}/${other.store.store_id}/status`, {
+            to: "staging",
+          })
+          expect([rep.status, await disabled(och)]).toEqual([200, true])
+        } finally {
+          restore()
+          container.register(GOVERNANCE_PORT_KEY, asValue(originals.gov))
+          container.register(EXCEPTION_PORT_KEY, asValue(originals.exc))
         }
       })
     })

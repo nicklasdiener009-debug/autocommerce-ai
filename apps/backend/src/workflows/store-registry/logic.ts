@@ -1,5 +1,4 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { updateSalesChannelsWorkflow } from "@medusajs/medusa/core-flows"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { StoreProfile } from "../../lib/launch/types"
 import type { MarketDefinition } from "../../lib/markets"
@@ -11,6 +10,7 @@ import {
   STORE_ACTIVATE_ACTION,
   StoreRegistryError,
   assertActivatable,
+  assertPlainTransition,
   medusaAmountToMinor,
   parseProvisionSpec,
   planProvisioning,
@@ -21,6 +21,10 @@ import {
   type StoreFigure,
   type StoreStatus,
 } from "../../lib/store-registry"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionPort,
+} from "../../lib/ops/exception-port"
 import { STORE_LAUNCH_MODULE, storeSetup } from "../../modules/store-launch"
 import type StoreLaunchModuleService from "../../modules/store-launch/service"
 import { STORE_REGISTRY_MODULE } from "../../modules/store-registry"
@@ -204,23 +208,102 @@ export async function storeView(
   return { entry, profile }
 }
 
-/** Enables or disables the store's Medusa sales channel; idempotent. A disabled channel refuses new carts and checkout. */
+const PLAIN_CLOSING: readonly StoreStatus[] = ["paused", "archived"]
+
+const logger = (c: MedusaContainer) =>
+  c.resolve(ContainerRegistrationKeys.LOGGER) as { warn(m: string): void }
+
+/**
+ * Enables or disables the store's Medusa sales channel through the sales
+ * channel module (resolved from the container, so a test can make it fail).
+ * Idempotent. A disabled channel refuses new carts; AG-014-02 refuses
+ * checkout start for paused and archived stores.
+ */
 async function setChannelDisabled(
   c: MedusaContainer,
   sales_channel_id: string,
   is_disabled: boolean
 ) {
-  await updateSalesChannelsWorkflow(c).run({
-    input: { selector: { id: sales_channel_id }, update: { is_disabled } },
-  })
+  await c
+    .resolve(Modules.SALES_CHANNEL)
+    .updateSalesChannels(sales_channel_id, { is_disabled })
+}
+
+async function channelDisabled(c: MedusaContainer, sales_channel_id: string) {
+  const [ch] = await c
+    .resolve(Modules.SALES_CHANNEL)
+    .listSalesChannels({ id: sales_channel_id }, { take: 1 })
+  return Boolean(ch?.is_disabled)
 }
 
 /**
- * Plain status change (SEC-0915-46). The registry status is written first;
- * pausing or archiving then disables the sales channel, and moving a paused
- * store back to staging enables it again. A failing channel update surfaces
- * as an error and leaves the registry status as written; repeating the same
- * status skips the (already done) registry write and re-runs the channel update.
+ * Opens one ops exception (deduped per store and reason) when the registry
+ * status and the sales channel disagree after a partial failure. A failing
+ * exception port is logged, never thrown, so the caller's error stands.
+ */
+async function openChannelMismatch(
+  c: MedusaContainer,
+  entry: RegistryEntry,
+  reason_code: string,
+  evidence: Record<string, unknown>
+): Promise<string | null> {
+  logger(c).warn(
+    `[store-registry] sales channel state mismatch store_id=${entry.store_id} reason=${reason_code}`
+  )
+  try {
+    const port = c.resolve<ExceptionPort>(EXCEPTION_PORT_KEY)
+    const r = await port.open({
+      kind: "reconciliation_discrepancy",
+      severity: "high",
+      store_id: entry.sales_channel_id,
+      subject_type: "store",
+      subject_id: entry.store_id,
+      dedupe_key: `store-channel:${entry.store_id}:${reason_code}`,
+      reason_code,
+      evidence: { store_id: entry.store_id, ...evidence },
+      responsible_role: "operations",
+      recommended_action: "align_sales_channel_with_store_status",
+      retry_eligible: true,
+      approval_required: false,
+    })
+    return r.id
+  } catch {
+    logger(c).warn(
+      `[store-registry] could not open the channel mismatch exception store_id=${entry.store_id}`
+    )
+    return null
+  }
+}
+
+const partialFailure = (
+  message: string,
+  exception_id: string | null,
+  status: string
+) =>
+  new StoreRegistryError("store_partial_failure", 409, message, {
+    exception_id,
+    registry_status: status,
+  })
+
+/** Whether this store's own pause or archive disabled the channel (last status change came from paused). */
+async function disabledByRegistry(c: MedusaContainer, entry: RegistryEntry) {
+  const events = (await registry(c).listEvents(entry.store_id, {
+    limit: 100,
+  })) as { kind: string; from_status: string | null }[]
+  const last = events.find((e) => e.kind === "status_changed")
+  return last?.from_status === "paused"
+}
+
+/**
+ * Plain status change (SEC-0915-46, IR-W2-29).
+ * - paused / archived fail closed: the channel is disabled first, then the
+ *   status is written. If the status write fails, the channel's previous
+ *   state is restored; if that restore fails too, an exception is opened and
+ *   409 `store_partial_failure` says so. A repeat re-runs the disable.
+ * - paused → staging writes the status, then re-enables the channel (a store
+ *   left in staging with a closed channel is safe); a failed enable opens an
+ *   exception and returns 409 `store_partial_failure`. A staging repeat
+ *   re-enables only a channel this store's own pause disabled.
  */
 export async function changeStoreStatus(
   c: MedusaContainer,
@@ -230,16 +313,71 @@ export async function changeStoreStatus(
   expected_version?: number
 ): Promise<RegistryEntry> {
   const { entry: before, profile } = await storeView(c, store_id)
+  const channel = profile.sales_channel_id
   const repeat =
-    before.status === to &&
-    (to === "paused" || to === "archived" || to === "staging")
+    before.status === to && (PLAIN_CLOSING.includes(to) || to === "staging")
+
+  if (PLAIN_CLOSING.includes(to)) {
+    if (!repeat) {
+      assertPlainTransition(before.status, to)
+      if (expected_version !== undefined && before.version !== expected_version)
+        throw new StoreRegistryError(
+          "version_conflict",
+          409,
+          "the store changed since it was read"
+        )
+    }
+    const wasDisabled = await channelDisabled(c, channel)
+    await setChannelDisabled(c, channel, true)
+    if (repeat) return before
+    try {
+      return await registry(c).changeStatus(
+        store_id,
+        to,
+        actor,
+        expected_version
+      )
+    } catch (e) {
+      if (wasDisabled) throw e
+      try {
+        await setChannelDisabled(c, channel, false)
+      } catch {
+        const id = await openChannelMismatch(
+          c,
+          before,
+          "channel_closed_status_unchanged",
+          { status: before.status, wanted: to }
+        )
+        throw partialFailure(
+          `the status was not changed and the sales channel could not be reopened; an exception was opened`,
+          id,
+          before.status
+        )
+      }
+      throw e
+    }
+  }
+
+  const reopen =
+    to === "staging" &&
+    (repeat ? await disabledByRegistry(c, before) : before.status === "paused")
   const entry = repeat
     ? before
     : await registry(c).changeStatus(store_id, to, actor, expected_version)
-  if (to === "paused" || to === "archived")
-    await setChannelDisabled(c, profile.sales_channel_id, true)
-  else if (to === "staging" && (repeat || before.status === "paused"))
-    await setChannelDisabled(c, profile.sales_channel_id, false)
+  if (reopen) {
+    try {
+      await setChannelDisabled(c, channel, false)
+    } catch {
+      const id = await openChannelMismatch(c, entry, "channel_not_reopened", {
+        status: entry.status,
+      })
+      throw partialFailure(
+        `the store is ${entry.status} but its sales channel could not be reopened; an exception was opened`,
+        id,
+        entry.status
+      )
+    }
+  }
   return entry
 }
 
@@ -348,7 +486,11 @@ export async function activateStore(
     // then release the reservation.
     if (reenabled)
       await setChannelDisabled(c, profile.sales_channel_id, true).catch(
-        () => undefined
+        async () => {
+          await openChannelMismatch(c, entry, "channel_open_store_paused", {
+            status: entry.status,
+          })
+        }
       )
     await registry(c)
       .recordActivationFailure(input.store_id, authorizeKey, input.actor)
@@ -366,10 +508,7 @@ export async function activateStore(
       { status: "succeeded" }
     )
   } catch {
-    const logger = c.resolve(ContainerRegistrationKeys.LOGGER) as {
-      warn(m: string): void
-    }
-    logger.warn(
+    logger(c).warn(
       `[store-registry] store.activate confirm failed store_id=${input.store_id}`
     )
   }
