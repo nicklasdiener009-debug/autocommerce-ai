@@ -128,10 +128,15 @@ export function toMinorString(v: unknown): string | null {
 
 /** Medusa stores major units: 2500 (cents) -> 25 (EUR). Exact for <= 15 digits. */
 export function minorToMajor(minor: string): number {
+  return Number(minorToMajorString(minor))
+}
+
+/** Exact decimal string of a minor amount, e.g. "2500" -> "25.00". */
+export function minorToMajorString(minor: string): string {
   if (!MINOR.test(minor)) throw invalidRequest("amount is invalid")
   const whole = minor.length > 2 ? minor.slice(0, -2) : "0"
   const cents = minor.padStart(2, "0").slice(-2)
-  return Number(`${whole}.${cents}`)
+  return `${whole}.${cents}`
 }
 
 /**

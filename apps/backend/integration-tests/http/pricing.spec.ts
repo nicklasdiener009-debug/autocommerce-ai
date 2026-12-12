@@ -20,7 +20,10 @@ import {
 } from "../../src/lib/ops/governance-port"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import { storeSetup } from "../../src/modules/store-launch/setup"
-import { MedusaStorePrices } from "../../src/workflows/pricing/store-prices"
+import {
+  MedusaStorePrices,
+  STORE_PRICE_GATEWAY_KEY,
+} from "../../src/workflows/pricing/store-prices"
 import { COMPETITOR_SOURCE_KEY } from "../../src/workflows/pricing/competitors"
 
 /**
@@ -376,6 +379,83 @@ medusaIntegrationTestRunner({
         })
         expect(await livePrice()).toBe(2650)
         expect(governance.confirms[0].status).toBe("failed")
+      })
+
+      it("a writer between the re-read and the write (AG-012-02d): the database compare-and-set refuses, 409, the other price stays", async () => {
+        await setPrice(PRICE)
+        const p = await propose(2700)
+        const real = new MedusaStorePrices(container)
+        // A writer outside pricing lands after apply's re-read, right before its write.
+        const racing = Object.create(real)
+        racing.write = async (...a: Parameters<typeof real.write>) => {
+          await setPrice(2650)
+          return real.write(...a)
+        }
+        container.register(STORE_PRICE_GATEWAY_KEY, asValue(racing))
+        try {
+          const r = await applyIt(p.id)
+          expect(r.status).toBe(409)
+          expect(r.data).toMatchObject({
+            code: "price_changed_since_proposal",
+            expected_minor: PRICE,
+            current_minor: 2650,
+          })
+        } finally {
+          container.register(STORE_PRICE_GATEWAY_KEY, asValue(undefined))
+        }
+        expect(await livePrice()).toBe(2650)
+        expect(governance.confirms).toEqual([
+          { key: `price.apply:${p.id}:1`, status: "failed" },
+        ])
+        expect(
+          (await get(`/proposals/${p.id}?store_id=${storeA}`)).data.proposal
+            .status
+        ).toBe("stale")
+      })
+
+      it("store_launch compare-and-set is atomic in the database: a concurrent row update wins, the stale write is refused", async () => {
+        await setPrice(PRICE)
+        const setup = storeSetup(container)
+        const row = { variant_id: variant, amount: 2700, currency: "eur" }
+        // Wrong expectation: refused, nothing written.
+        await expect(
+          setup.setStorePriceIfUnchanged(storeA, row, 2400)
+        ).rejects.toMatchObject({
+          code: "price_changed_since_proposal",
+          status: 409,
+        })
+        expect(await livePrice()).toBe(PRICE)
+
+        // Another writer holds the row and changes it; our write waits on the
+        // row lock and, once it commits, finds another amount.
+        const db = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        const store = await (container.resolve("store_launch") as any).getStore(
+          storeA
+        )
+        const trx = await db.transaction()
+        const [{ id }] = (
+          await trx.raw(
+            `select id from price where price_list_id = ? and deleted_at is null for update`,
+            [store.price_list_id]
+          )
+        ).rows
+        await trx.raw(
+          `update price set amount = 26.50, raw_amount = '{"value":"26.50","precision":20}'::jsonb where id = ?`,
+          [id]
+        )
+        const cas = setup.setStorePriceIfUnchanged(storeA, row, PRICE).then(
+          () => "written",
+          (e) => e.code
+        )
+        await new Promise((r) => setTimeout(r, 750))
+        await trx.commit()
+        expect(await cas).toBe("price_changed_since_proposal")
+        expect(await livePrice()).toBe(2650)
+
+        // Right expectation: written, and it reads back exactly.
+        await setup.setStorePriceIfUnchanged(storeA, row, 2650)
+        expect(await livePrice()).toBe(2700)
+        await setPrice(PRICE)
       })
 
       it("an existing order keeps its price", async () => {
