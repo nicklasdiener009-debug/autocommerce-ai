@@ -60,6 +60,24 @@ medusaIntegrationTestRunner({
       api.post(path, body, { ...ok, headers: storeHeaders() })
     const adminPost = (path: string, body: unknown = {}) =>
       api.post(path, body, { ...ok, ...admin })
+    const adminDelete = (path: string) => api.delete(path, { ...ok, ...admin })
+    /** Holds an order's money lock (as another instance would) until released. */
+    async function holdOrderLock(orderId: string) {
+      const locking = container.resolve(Modules.LOCKING) as any
+      let release!: () => void
+      const held = new Promise<void>((r) => (release = r))
+      let taken!: () => void
+      const acquired = new Promise<void>((r) => (taken = r))
+      const done = locking.execute(`ac:order-money:${orderId}`, () => {
+        taken()
+        return held
+      })
+      await acquired
+      return async () => {
+        release()
+        await done
+      }
+    }
     const deliver = (payload: string, header: string) =>
       api.post(WEBHOOK_PATH, payload, {
         ...ok,
@@ -551,6 +569,140 @@ medusaIntegrationTestRunner({
       expect(
         logs.filter((l) => l.includes("payment.refund_required")).length
       ).toBeGreaterThan(0)
+    })
+
+    it("every locked route answers 409 order_busy while the order's lock is held", async () => {
+      await setStock(SKU, 5)
+      const cartId = await readyCart(SKU, 2)
+      expect((await start(cartId)).status).toBe(200)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const session = stripe.markPaid(ps.data.checkout_session_id)
+      const ev = signedEvent("checkout.session.completed", session)
+      expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+      await waitFor(async () => {
+        const o = await orderFor(cartId)
+        return payments(o ?? {})[0]?.captures?.length === 1
+      })
+      const order = await orderFor(cartId)
+      const { data } = await query().graph({
+        entity: "order",
+        fields: ["items.id", "payment_collections.id"],
+        filters: { id: order.id },
+      })
+      const lineId = (data[0] as any).items[0].id
+      const pcId = (data[0] as any).payment_collections[0].id
+      const payId = payments(order)[0].id
+
+      const previous = process.env.ORDER_LOCK_WAIT_SECONDS
+      process.env.ORDER_LOCK_WAIT_SECONDS = "1"
+      const release = await holdOrderLock(order.id)
+      try {
+        const calls: [string, () => Promise<any>][] = [
+          ["cancel", () => adminPost(`/admin/orders/${order.id}/cancel`)],
+          [
+            "fulfilment",
+            () =>
+              adminPost(`/admin/orders/${order.id}/fulfillments`, {
+                items: [{ id: lineId, quantity: 1 }],
+              }),
+          ],
+          ["order update", () => adminPost(`/admin/orders/${order.id}`, {})],
+          [
+            "order edit",
+            () => adminPost("/admin/order-edits", { order_id: order.id }),
+          ],
+          [
+            "order edit request",
+            () => adminPost(`/admin/order-edits/${order.id}/request`),
+          ],
+          [
+            "claim",
+            () =>
+              adminPost("/admin/claims", {
+                order_id: order.id,
+                type: "refund",
+              }),
+          ],
+          [
+            "exchange",
+            () => adminPost("/admin/exchanges", { order_id: order.id }),
+          ],
+          ["return", () => adminPost("/admin/returns", { order_id: order.id })],
+          [
+            "refund",
+            () => adminPost(`/admin/payments/${payId}/refund`, { amount: 1 }),
+          ],
+          ["capture", () => adminPost(`/admin/payments/${payId}/capture`, {})],
+          [
+            "mark as paid",
+            () =>
+              adminPost(`/admin/payment-collections/${pcId}/mark-as-paid`, {
+                order_id: order.id,
+              }),
+          ],
+          [
+            "delete collection",
+            () => adminDelete(`/admin/payment-collections/${pcId}`),
+          ],
+        ]
+        const answers: Record<string, string> = {}
+        for (const [name, call] of calls) {
+          const r = await call()
+          answers[name] = `${r.status} ${r.data?.code ?? ""}`.trim()
+        }
+        expect(answers).toEqual(
+          Object.fromEntries(calls.map(([n]) => [n, "409 order_busy"]))
+        )
+      } finally {
+        await release()
+        if (previous === undefined) delete process.env.ORDER_LOCK_WAIT_SECONDS
+        else process.env.ORDER_LOCK_WAIT_SECONDS = previous
+      }
+      // Nothing ran: still paid, captured once, stock still reserved.
+      const after = await orderFor(cartId)
+      expect(after.status).toBe("pending")
+      expect(payments(after)[0].captures).toHaveLength(1)
+      expect((await stock(SKU)).reserved).toBe(2)
+
+      // Unknown targets reach Medusa's own answer (the lookups are valid).
+      for (const path of [
+        "/admin/claims/claim_missing/request",
+        "/admin/exchanges/exchange_missing/request",
+        "/admin/returns/return_missing/request",
+        "/admin/payments/pay_missing/refund",
+        "/admin/payment-collections/pc_missing/mark-as-paid",
+      ]) {
+        const r = await adminPost(path, {})
+        expect([400, 404]).toContain(r.status)
+      }
+    })
+
+    it("a cancel waiting for the order's lock runs once it is released", async () => {
+      await setStock(SKU, 5)
+      const { createOrderWorkflow } =
+        await import("@medusajs/medusa/core-flows")
+      const v = await variant(SKU)
+      const { result: order } = await createOrderWorkflow(container).run({
+        input: {
+          region_id: seed.region_ids.nl,
+          sales_channel_id: seed.sales_channel_id,
+          email: nextEmail(),
+          currency_code: "eur",
+          shipping_address: NL_ADDRESS,
+          billing_address: NL_ADDRESS,
+          items: [{ variant_id: v.id, quantity: 1 }],
+        } as any,
+      })
+      const release = await holdOrderLock(order.id)
+      const t0 = Date.now()
+      const pending = adminPost(`/admin/orders/${order.id}/cancel`)
+      await sleep(1000)
+      await release()
+      const r = await pending
+      expect(r.status).toBe(200)
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1000)
+      expect(r.data.order.status).toBe("canceled")
     })
 
     it("parallel cancels of an unpaid order release its stock exactly once", async () => {

@@ -374,6 +374,41 @@ medusaIntegrationTestRunner({
     })
 
     describe("refunds", () => {
+      it("execute waits for the order's money lock: busy is 409 order_busy, then it runs (AG-015-12)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const created = await post("/refunds", refundBody(order_id, 1_250))
+        expect(created.status).toBe(201)
+        const id = created.data.refund.id
+        const locking = container.resolve(Modules.LOCKING) as any
+        let release!: () => void
+        const held = new Promise<void>((r) => (release = r))
+        let holding!: () => void
+        const taken = new Promise<void>((r) => (holding = r))
+        const holder = locking.execute(`ac:order-money:${order_id}`, () => {
+          holding()
+          return held
+        })
+        await taken
+        const previous = process.env.ORDER_LOCK_WAIT_SECONDS
+        process.env.ORDER_LOCK_WAIT_SECONDS = "1"
+        try {
+          const busy = await post(`/refunds/${id}/execute`, {
+            store_id: STORE_A,
+          })
+          expect(busy.status).toBe(409)
+          expect(busy.data.code).toBe("order_busy")
+          expect(executor.creates).toHaveLength(0)
+        } finally {
+          release()
+          await holder
+          if (previous === undefined) delete process.env.ORDER_LOCK_WAIT_SECONDS
+          else process.env.ORDER_LOCK_WAIT_SECONDS = previous
+        }
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.status).toBe(200)
+        expect(ex.data).toMatchObject({ outcome: "succeeded" })
+      })
+
       it("creates, executes through governance and Stripe TEST, books the ledger once", async () => {
         const { order_id } = await paidOrder(STORE_A, 50)
         const body = refundBody(order_id, 1_250)

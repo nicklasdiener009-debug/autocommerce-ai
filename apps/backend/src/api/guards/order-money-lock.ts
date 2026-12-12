@@ -1,3 +1,4 @@
+import { finished } from "node:stream"
 import type {
   MedusaNextFunction,
   MedusaRequest,
@@ -6,63 +7,113 @@ import type {
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { envInt } from "../../lib/rate-limit"
 import { formatLog } from "../../lib/log"
+import {
+  ORDER_BUSY_CODE,
+  ORDER_BUSY_MESSAGE,
+  isLockTimeout,
+  lockWaitSeconds,
+  orderMoneyLockKey,
+  type Locking,
+} from "../../lib/order-ops/order-lock"
+
+export { ORDER_BUSY_CODE, orderMoneyLockKey }
 
 /**
  * One order's money and stock actions run one at a time (AG-015-12).
  *
- * Medusa's admin cancel (cancelOrderWorkflow) and payment refund routes take
- * no lock on the order. The load test found two races on main:
- * 1. a cancel next to a refund: the refund's pending row counts as refunded,
- *    so the cancel refunds nothing and cancels a paid order whose money stays
- *    captured (the provider then refuses the refund, and the row is dropped);
- * 2. two cancels: the loser fails on the order change and its compensation
- *    puts back the reservations the winner had released, so a cancelled order
- *    keeps its stock reserved for ever.
- * This middleware holds a Redis lock on the order (`ac:order-money:<order>`)
- * from before the route runs until its response is sent, across backend
- * instances. A call that cannot get the lock in time answers 409
- * `order_busy` and changes nothing.
+ * Medusa's admin order routes (cancel, fulfilments, order changes) and
+ * payment routes (refund, capture, mark-as-paid) take no lock on the order.
+ * The load test found that a cancel racing a refund or another cancel left a
+ * cancelled order with its stock still reserved (the losing cancel's
+ * compensation puts the released reservations back). This middleware holds
+ * the order's lock (`ac:order-money:<order>`, shared with the post-purchase
+ * refund execute) from before the route runs until the route has finished.
+ *
+ * - Not free within ORDER_LOCK_WAIT_SECONDS (20): 409 `order_busy`, nothing
+ *   runs. A locking error other than the timeout (Redis down): 503.
+ * - The client went away while waiting: the route does not run.
+ * - The client goes away while the route runs: the lock is held until the
+ *   route ends its response (Medusa keeps running the workflow), at most
+ *   ORDER_LOCK_MAX_HOLD_SECONDS (180).
+ * - The target (payment, claim, ...) does not exist: Medusa's route answers
+ *   (404). It exists but belongs to no order: 409 `order_not_found`, nothing
+ *   runs (fail closed).
+ * - Across instances only with Redis locking (REDIS_URL, a production
+ *   requirement). Stripe webhook captures run outside this lock; the cart
+ *   lock and the payment module's row lock serialise those.
  */
 
 type Query = { graph: (c: Record<string, unknown>) => Promise<{ data: any[] }> }
-type Locking = {
-  execute<T>(
-    keys: string | string[],
-    job: () => Promise<T>,
-    args?: { timeout?: number; expire?: number }
-  ): Promise<T>
+
+/** How the route names its order. */
+export type OrderTarget =
+  | "order"
+  | "body_order"
+  | "payment"
+  | "payment_collection"
+  | "claim"
+  | "exchange"
+  | "return"
+
+const ENTITY: Record<"claim" | "exchange" | "return", string> = {
+  claim: "order_claim",
+  exchange: "order_exchange",
+  return: "return",
 }
 
-export const ORDER_BUSY_CODE = "order_busy"
-export const orderMoneyLockKey = (orderId: string) =>
-  `ac:order-money:${orderId}`
-
-/** The order behind the request: the route's id, or the payment's order. */
+/**
+ * The order behind the request. `undefined`: no such target (the route
+ * answers). `null`: the target exists but has no order.
+ */
 export async function orderIdFor(
   req: MedusaRequest,
-  kind: "order" | "payment"
-): Promise<string | null> {
+  target: OrderTarget
+): Promise<string | null | undefined> {
+  if (target === "body_order") {
+    const id = (req.body as any)?.order_id
+    return typeof id === "string" && id ? id : undefined
+  }
   const id = String(req.params?.id ?? "")
-  if (!id) return null
-  if (kind === "order") return id
+  if (!id) return undefined
+  if (target === "order") return id
   const query = req.scope.resolve<Query>(ContainerRegistrationKeys.QUERY)
-  const { data: payments } = await query.graph({
-    entity: "payment",
-    fields: ["id", "payment_collection_id"],
-    filters: { id },
-  })
-  const pc = payments[0]?.payment_collection_id
-  if (typeof pc !== "string") return null
+  if (target === "claim" || target === "exchange" || target === "return") {
+    const { data } = await query.graph({
+      entity: ENTITY[target],
+      fields: ["id", "order_id"],
+      filters: { id },
+    })
+    if (!data.length) return undefined
+    return typeof data[0].order_id === "string" ? data[0].order_id : null
+  }
+  let collectionId = id
+  if (target === "payment") {
+    const { data } = await query.graph({
+      entity: "payment",
+      fields: ["id", "payment_collection_id"],
+      filters: { id },
+    })
+    if (!data.length) return undefined
+    if (typeof data[0].payment_collection_id !== "string") return null
+    collectionId = data[0].payment_collection_id
+  } else {
+    const { data } = await query.graph({
+      entity: "payment_collection",
+      fields: ["id"],
+      filters: { id },
+    })
+    if (!data.length) return undefined
+  }
   const { data: links } = await query.graph({
     entity: "order_payment_collection",
     fields: ["order_id"],
-    filters: { payment_collection_id: pc },
+    filters: { payment_collection_id: collectionId },
   })
   const orderId = links[0]?.order_id
   return typeof orderId === "string" ? orderId : null
 }
 
-export function orderMoneyLock(kind: "order" | "payment") {
+export function orderMoneyLock(target: OrderTarget) {
   return async function orderMoneyLockMiddleware(
     req: MedusaRequest,
     res: MedusaResponse,
@@ -71,43 +122,96 @@ export function orderMoneyLock(kind: "order" | "payment") {
     const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER) as {
       warn(m: string): void
     }
-    let orderId: string | null
+    let orderId: string | null | undefined
     try {
-      orderId = await orderIdFor(req, kind)
+      orderId = await orderIdFor(req, target)
     } catch {
-      // Fail closed: without the order we cannot serialize the action.
-      logger.warn(formatLog("order-lock", "lookup_failed", { kind }))
+      // Fail closed: without the order we cannot serialise the action.
+      logger.warn(formatLog("order-lock", "lookup_failed", { target }))
       res.status(503).json({ code: "unavailable", message: "Try again later" })
       return
     }
-    // Unknown payment or order: Medusa's own route answers (404).
-    if (!orderId) return next()
+    if (orderId === undefined) return next()
+    if (orderId === null) {
+      res.status(409).json({
+        code: "order_not_found",
+        message: "This target belongs to no order",
+      })
+      return
+    }
 
+    const gone = () =>
+      res.destroyed || res.writableEnded || !!req.socket?.destroyed
     const locking = req.scope.resolve<Locking>(Modules.LOCKING)
     let started = false
+    let abandoned = false
     try {
       await locking.execute(
         orderMoneyLockKey(orderId),
         () =>
           new Promise<void>((resolve) => {
-            res.once("finish", () => resolve())
-            res.once("close", () => resolve())
+            if (gone()) {
+              abandoned = true
+              resolve()
+              return
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const done = () => {
+              if (timer) clearTimeout(timer)
+              resolve()
+            }
+            timer = setTimeout(
+              () => {
+                logger.warn(
+                  formatLog("order-lock", "max_hold_reached", {
+                    order_id: orderId,
+                  })
+                )
+                done()
+              },
+              envInt("ORDER_LOCK_MAX_HOLD_SECONDS", 180) * 1000
+            )
+            // The route has finished when it ends its response, also on a
+            // socket the client already closed (then "finish" never comes).
+            const end = res.end
+            res.end = function (this: unknown, ...args: unknown[]) {
+              res.end = end
+              done()
+              return (end as (...a: unknown[]) => unknown).apply(this, args)
+            } as typeof res.end
+            finished(res, () => {
+              if (res.writableFinished) done()
+            })
             started = true
             next()
           }),
-        { timeout: envInt("ORDER_LOCK_WAIT_SECONDS", 20) }
+        { timeout: lockWaitSeconds() }
       )
-    } catch {
+    } catch (e) {
       if (started) {
         // The route ran (or runs); its own answer stands.
         logger.warn(formatLog("order-lock", "lock_lost", { order_id: orderId }))
         return
       }
-      logger.warn(formatLog("order-lock", "busy", { order_id: orderId, kind }))
-      res.status(409).json({
-        code: ORDER_BUSY_CODE,
-        message: "Another change to this order is running; try again",
-      })
+      if (isLockTimeout(e)) {
+        logger.warn(
+          formatLog("order-lock", "busy", { order_id: orderId, target })
+        )
+        res
+          .status(409)
+          .json({ code: ORDER_BUSY_CODE, message: ORDER_BUSY_MESSAGE })
+        return
+      }
+      logger.warn(
+        formatLog("order-lock", "unavailable", { order_id: orderId, target })
+      )
+      res.status(503).json({ code: "unavailable", message: "Try again later" })
+      return
+    }
+    if (abandoned) {
+      logger.warn(
+        formatLog("order-lock", "client_gone", { order_id: orderId, target })
+      )
     }
   }
 }
