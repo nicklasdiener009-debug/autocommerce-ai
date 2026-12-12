@@ -73,13 +73,22 @@ Evidence class of everything below: **agent-reported** (run by the AG-012-02 wor
 14. **Git branch and commit reference:** `task/AG-012-02-price-proposals` from `c39b4e8`; head and commit list in the lead message. Wiring is the last commit.
 
 ## Fix round 1 (IR-W2-03 ACCEPT WITH FIXES, plus SEC-W2-01)
-- **HIGH-1:** governance key per attempt `price.apply:<id>:<n>`. Columns `apply_attempt` (default 1) and `claimed_by`. Every attempt that ends without a write (price changed, certain write failure, crash recovery that finds the old price) releases the claim and bumps the attempt, so a retry is evaluated afresh (pauses, autonomy, approvals). Finishing a claimed attempt reuses its key and needs no new authorize. The request hash does not contain the actor, so another admin can finish a stuck apply. Unit test: allow → failed write → pause → retry denied.
+- **HIGH-1:** governance key per attempt `price.apply:<id>:<n>`. Columns `apply_attempt` (default 1) and `claimed_by`. Every attempt that ends without a write (price changed, certain write failure, crash recovery that finds the old price) releases the claim and bumps the attempt, so a retry is evaluated afresh (pauses, autonomy, approvals). Finishing a claimed attempt reuses its key and needs no new authorize. Correction (IR-W2-16): the governance request hash does contain the actor and `approval_id`; another admin can finish a claimed attempt because finishing needs no `authorize`. Unit test: allow → failed write → pause → retry denied.
 - **MEDIUM-1:** cost time in the future (more than 300 s) refused at create; at apply 409 `cost_stale` when older than `PRICING_COST_MAX_AGE_S` (default 86400, in `.env.example`); `data_observed_at` passed to governance.
 - **MEDIUM-2:** rollback of the head entry only.
 - **MEDIUM-3:** re-read of the store price inside the apply lock immediately before the write; mismatch → 409 `price_changed_since_proposal`, proposal stale, `confirm(failed)`. Window noted in item 8.
 - **LOWs:** the write uses the store's currency; GET lists 404 `store_not_found`; a `recordApplied` failure after the write gives `confirm(uncertain)` and an exception (kind `price_changed`, reason `price_apply_inconsistent`, the kind list is frozen); experiments check the variant exists (404 `variant_not_found`).
 - **SEC-W2-01:** the request no longer supplies cost model, rule set, evidence or cost time (strict schema, 400). `cost-source.ts` derives them, the proposal stores them with `sources`, and `inputs_hash` (sha-256 over canonical JSON of the inputs and cost time) is bound into the governance params. `GET /proposals/:id` returns `approval_view` with old and new price, both margins, minimum, rule results, cost time, cost age and its limit, sources and hash. SEC-W2-06: every pricing route checks the store exists.
 
+## Fix round 2 (IR-W2-16 ACCEPT WITH FIXES)
+- **F1:** every apply takes its attempt number before `authorize` (`beginAttempt`: `apply_attempt + 1` where the proposal is `proposed`, returning the number; the column now starts at 0). An `allow` stored for an attempt that never claimed (crash or DB error between allow and claim) is never replayed. Two concurrent applies get different keys and only the newest attempt can claim. `releaseApply` still bumps the attempt as a second guard, so attempt numbers are not consecutive.
+- **F2 (SEC-0915-29):** the proposal stores only `auth.approval_id`, never the caller's `approval_id`.
+- **F3:** the unit fake governance stores an `allow` per key and replays it like the real module; the HIGH-1 test and a new crash-between-allow-and-claim test now prove the replay is gone.
+- **F6:** apply answers 409 `currency_changed` before `authorize` when the store's currency differs from the proposal's.
+- MEDIUM-3 / F7: the lead accepted the window against writers outside pricing as a residual risk (item 8). F4, F5, F9 are deferred to the lows batch; F8 (`max_data_age_s` for `price.apply`) is added by the lead in contract v1.5.
+- Tests (targeted, agent-reported): pricing unit 114 passed, pricing module 13 passed, pricing HTTP 23 passed, typecheck clean, eslint and prettier clean on the pricing paths.
+
 ## Change log
 - 2026-12-11 AG-012-02 worker: created.
 - 2026-12-11 AG-012-02 worker: fix round 1 (IR-W2-03, SEC-W2-01).
+- 2026-12-12 AG-012-02 worker: fix round 2 (IR-W2-16 F1, F2, F3, F6).

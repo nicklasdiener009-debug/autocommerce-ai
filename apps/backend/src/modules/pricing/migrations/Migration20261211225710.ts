@@ -13,7 +13,7 @@ export class Migration20261211225710 extends Migration {
     )
 
     this.addSql(
-      `alter table if exists "price_proposal" add column if not exists "apply_attempt" integer not null default 1, add column if not exists "claimed_by" text null;`
+      `alter table if exists "price_proposal" add column if not exists "apply_attempt" integer not null default 0, add column if not exists "claimed_by" text null;`
     )
 
     // Cost profiles are insert only (SEC-W2-01): a change is a new row, so a

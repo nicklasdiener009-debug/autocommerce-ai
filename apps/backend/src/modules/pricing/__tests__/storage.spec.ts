@@ -74,7 +74,8 @@ moduleIntegrationTestRunner<PricingModuleService>({
       old_minor = 2500,
       new_minor = 2700
     ) => {
-      await service.claimApply(p.store_id, p.id, 1, {
+      const n = await service.beginAttempt(p.store_id, p.id)
+      await service.claimApply(p.store_id, p.id, n, {
         claimed_by: "user_1",
         policy_version: "fake-v1",
         approval_id: null,
@@ -152,6 +153,8 @@ moduleIntegrationTestRunner<PricingModuleService>({
 
       it("moves only from the allowed statuses", async () => {
         const { proposal: p } = await service.createProposal(proposal())
+        expect(p.apply_attempt).toBe(0)
+        expect(await service.beginAttempt(p.store_id, p.id)).toBe(1)
         const claimed = await service.claimApply(p.store_id, p.id, 1, {
           claimed_by: "user_1",
           policy_version: "v1",
@@ -189,9 +192,20 @@ moduleIntegrationTestRunner<PricingModuleService>({
             })
           )
         ).toMatchObject({ code: "proposal_not_open" })
+        // An attempt taken but superseded by a newer one cannot claim.
+        expect(await service.beginAttempt(p.store_id, p.id)).toBe(3)
+        expect(
+          await failure(
+            service.claimApply(p.store_id, p.id, 2, {
+              claimed_by: "user_2",
+              policy_version: "v3",
+              approval_id: null,
+            })
+          )
+        ).toMatchObject({ code: "proposal_not_open" })
         expect(
           (
-            await service.claimApply(p.store_id, p.id, 2, {
+            await service.claimApply(p.store_id, p.id, 3, {
               claimed_by: "user_2",
               policy_version: "v3",
               approval_id: null,
@@ -202,6 +216,9 @@ moduleIntegrationTestRunner<PricingModuleService>({
         expect(
           (await service.rejectProposal(p.store_id, p.id, "user_2")).status
         ).toBe("rejected")
+        expect(
+          await failure(service.beginAttempt(p.store_id, p.id))
+        ).toMatchObject({ code: "proposal_not_open", status: 409 })
         expect(
           await failure(
             service.claimApply(p.store_id, p.id, 1, {

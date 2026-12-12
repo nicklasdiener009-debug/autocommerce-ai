@@ -271,8 +271,21 @@ export async function applyProposal(
       { cost_observed_at: p.cost_observed_at.toISOString(), max_age_s: maxAge }
     )
 
-  // Step 3: governance, one key per attempt.
-  const key = applyIdempotencyKey(p.id, p.apply_attempt)
+  // The store's currency must still be the proposal's (IR-W2-16 F6).
+  const store = await prices.store(p.store_id)
+  if (store.currency !== p.currency)
+    throw new PricingError(
+      "currency_changed",
+      409,
+      "the store's currency differs from the proposal's",
+      { proposal_currency: p.currency, store_currency: store.currency }
+    )
+
+  // Step 3: governance, one key per attempt. The attempt number is taken
+  // before authorize, so a stored allow is never replayed (IR-W2-16 F1).
+  const attempt = await pricing.beginAttempt(p.store_id, p.id)
+  p = { ...p, apply_attempt: attempt }
+  const key = applyIdempotencyKey(p.id, attempt)
   const auth = await ctx.governance.authorize({
     actor: input.actor,
     action: PRICE_APPLY_ACTION,
@@ -308,7 +321,8 @@ export async function applyProposal(
   // Step 4: claim this attempt.
   await pricing.claimApply(p.store_id, p.id, p.apply_attempt, {
     policy_version: auth.policy_version,
-    approval_id: auth.approval_id ?? input.approval_id ?? null,
+    // Only an approval governance checked is stored (SEC-0915-29).
+    approval_id: auth.approval_id ?? null,
     claimed_by: input.actor.id,
   })
 

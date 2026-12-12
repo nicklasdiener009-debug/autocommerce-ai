@@ -464,6 +464,37 @@ class PricingModuleService extends MedusaService({
   }
 
   /**
+   * Takes the next governance attempt of an open proposal (IR-W2-16 F1): the
+   * number goes up before `authorize`, so an `allow` stored for an attempt
+   * that never claimed (crash, DB error) is never replayed, and two
+   * concurrent applies never share a key. 409 when the proposal is not open.
+   */
+  @InjectManager()
+  async beginAttempt(
+    store_id: string,
+    id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const current = await this.getProposal(store_id, id, sharedContext)
+    const sql = sharedContext.manager as unknown as Sql
+    const [row] = await sql.execute(
+      `update "price_proposal" set "apply_attempt" = "apply_attempt" + 1, "updated_at" = now()
+       where "id" = ? and "store_id" = ? and "status" = 'proposed' and "deleted_at" is null returning "apply_attempt"`,
+      [current.id, store_id]
+    )
+    if (row) return Number(row.apply_attempt)
+    const now = await this.getProposal(store_id, id, sharedContext)
+    throw new PricingError(
+      "proposal_not_open",
+      409,
+      "the proposal is not open",
+      {
+        status: now.status,
+      }
+    )
+  }
+
+  /**
    * `applying` -> `proposed` after a write that certainly did not happen.
    * The attempt number goes up, so the next apply is a new governance
    * attempt (`price.apply:<id>:<n+1>`) that is evaluated afresh.
