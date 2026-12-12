@@ -160,6 +160,8 @@ export const nl: Dictionary = {
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       price_changed:
         "Het totaal van je bestelling is gewijzigd. Controleer het nieuwe totaal en ga daarna opnieuw door naar betalen.",
+      below_store_price:
+        "Kortingscodes kunnen op dit moment niet in deze winkel worden gebruikt. Verwijder de code uit je winkelwagen en probeer het opnieuw.",
       generic: "Er is iets misgegaan. Probeer het opnieuw.",
       backend_unavailable:
         "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",

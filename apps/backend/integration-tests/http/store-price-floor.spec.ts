@@ -14,6 +14,7 @@ import {
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   createPromotionsWorkflow,
+  updateCartPromotionsWorkflow,
   updateShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { applyTestEnv, FIXTURE_PORT, NL_ADDRESS, TEST_EMAIL } from "../helpers"
@@ -228,7 +229,7 @@ medusaIntegrationTestRunner({
       stripe.reset()
     })
 
-    it("refuses a store cart discounted by a promotion, and starts once it is removed", async () => {
+    it("refuses a promotion on a store cart when applied, and the cart still starts", async () => {
       const store = stores[0]
       const cart = await readyCart(store.key)
       expect(cart.items[0].unit_price).toBe(store.price)
@@ -240,20 +241,11 @@ medusaIntegrationTestRunner({
           promo_codes: ["TENOFF"],
         }
       )
-      expect(applied.status).toBe(200)
-      expect(applied.data.cart.discount_total).toBeGreaterThan(0)
-
-      const refused = await start(store.key, cart.id)
-      expect(refused.status).toBe(409)
-      expect(refused.data.code).toBe("below_store_price")
-      expect(stripe.sessions.size).toBe(0)
-
-      const removed = await api.delete(`/store/carts/${cart.id}/promotions`, {
-        ...request(store.key),
-        data: { promo_codes: ["TENOFF"] },
-      })
-      expect(removed.status).toBe(200)
-      expect(removed.data.cart.discount_total).toBe(0)
+      // AG-007-20b (owner decision): store carts take no promotions at all.
+      expect(applied.status).toBe(409)
+      expect(applied.data.code).toBe("below_store_price")
+      const after = await api.get(`/store/carts/${cart.id}`, request(store.key))
+      expect(after.data.cart.discount_total).toBe(0)
 
       const started = await start(store.key, cart.id)
       expect(started.status).toBe(200)
@@ -261,6 +253,27 @@ medusaIntegrationTestRunner({
       expect(session.amount_total).toBe(
         Math.round((store.price + SHIPPING) * 100)
       )
+    })
+
+    it("still refuses at checkout start a store cart that got a promotion by another path", async () => {
+      const store = stores[0]
+      const cart = await readyCart(store.key)
+      await updateCartPromotionsWorkflow(container).run({
+        input: { cart_id: cart.id, promo_codes: ["TENOFF"] },
+      })
+      const refused = await start(store.key, cart.id)
+      expect(refused.status).toBe(409)
+      expect(refused.data.code).toBe("below_store_price")
+      expect(stripe.sessions.size).toBe(0)
+    })
+
+    it("lets a cart in a channel outside the stores take a promotion code", async () => {
+      const side = stores[1]
+      const cart = await readyCart(side.key)
+      const applied = await post(side.key, `/store/carts/${cart.id}/promotions`, {
+        promo_codes: ["TENOFF"],
+      })
+      expect(applied.status).toBe(200)
     })
 
     it("refuses a store product sold through a channel outside the stores", async () => {

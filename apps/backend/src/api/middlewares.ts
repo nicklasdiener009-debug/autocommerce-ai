@@ -41,6 +41,7 @@ import {
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
 import { requestIdMiddleware } from "../lib/request-context"
+import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -441,6 +442,13 @@ export default defineMiddlewares({
       method: ["GET", "POST", "DELETE"],
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
+    },
+    // Promotions are blocked on store carts (owner decision 2026-12-12)
+    // before Medusa applies them (AG-007-20b).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [refuseStoreCartPromotion],
     },
     // Line quantity 1 to 10.
     {

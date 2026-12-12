@@ -146,6 +146,7 @@ export interface Dictionary {
       no_shipping_method: string
       payment_pending: string
       price_changed: string
+      below_store_price: string
       rate_limited: string
       generic: string
       backend_unavailable: string
