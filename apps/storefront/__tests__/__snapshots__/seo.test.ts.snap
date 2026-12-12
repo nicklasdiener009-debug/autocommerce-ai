@@ -1,0 +1,29 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`seo launch switch (B130-04) > de product tags snapshot 1`] = `
+{
+  "alternates": {
+    "canonical": "/de/products/mug",
+    "languages": {
+      "de-DE": "/de/products/mug",
+      "nl-NL": "/nl/products/mug",
+      "x-default": "/nl/products/mug",
+    },
+  },
+  "jsonLd": "{"@context":"https://schema.org","@type":"Product","name":"Mug \\u003c/script>\\u003cb>","description":"A mug","image":["https://shop.example/img/a.jpg"],"inLanguage":"de-DE","offers":[{"@type":"Offer","price":"19.90","priceCurrency":"EUR","availability":"https://schema.org/InStock","url":"https://shop.example/de/products/mug"},{"@type":"Offer","price":"24.00","priceCurrency":"EUR","availability":"https://schema.org/OutOfStock","url":"https://shop.example/de/products/mug"}]}",
+}
+`;
+
+exports[`seo launch switch (B130-04) > nl product tags snapshot 1`] = `
+{
+  "alternates": {
+    "canonical": "/nl/products/mug",
+    "languages": {
+      "de-DE": "/de/products/mug",
+      "nl-NL": "/nl/products/mug",
+      "x-default": "/nl/products/mug",
+    },
+  },
+  "jsonLd": "{"@context":"https://schema.org","@type":"Product","name":"Mug \\u003c/script>\\u003cb>","description":"A mug","image":["https://shop.example/img/a.jpg"],"inLanguage":"nl-NL","offers":[{"@type":"Offer","price":"19.90","priceCurrency":"EUR","availability":"https://schema.org/InStock","url":"https://shop.example/nl/products/mug"},{"@type":"Offer","price":"24.00","priceCurrency":"EUR","availability":"https://schema.org/OutOfStock","url":"https://shop.example/nl/products/mug"}]}",
+}
+`;

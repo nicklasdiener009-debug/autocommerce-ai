@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ProductView } from "@/lib/catalogue"
 import {
   alternatesFor,
   indexingEnabled,
   jsonLdString,
+  organizationJsonLd,
   productJsonLd,
   robotsFor,
   siteUrl,
@@ -79,5 +80,77 @@ describe("seo", () => {
     expect(ld.image).toEqual(["https://shop.example/img/a.jpg"])
     expect(jsonLdString(ld)).not.toContain("</script>")
     expect(productJsonLd(product, "nl", {})).toBeNull()
+  })
+})
+
+// B130-04: one launch switch; off must look exactly like today's staging.
+const staging = { STOREFRONT_PUBLIC_URL: "https://shop.example" }
+
+describe("seo launch switch (B130-04)", () => {
+  it("off with a public URL: noindex, no canonical/hreflang, no JSON-LD", () => {
+    for (const env of [
+      staging,
+      { ...staging, STOREFRONT_INDEXING: "true" },
+      {},
+    ]) {
+      expect(robotsFor(env)).toEqual({ index: false, follow: false })
+      expect(alternatesFor("nl", "/products/mug", env)).toBeUndefined()
+      expect(productJsonLd(product, "nl", env)).toBeNull()
+      expect(organizationJsonLd("Shop", env)).toBeNull()
+    }
+  })
+
+  it("on: Organization JSON-LD on home with the store origin", () => {
+    expect(organizationJsonLd("AutoCommerce Demo", on)).toEqual({
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: "AutoCommerce Demo",
+      url: "https://shop.example",
+    })
+  })
+
+  it("escapes line separators in JSON-LD", () => {
+    const s = jsonLdString({ name: "a\u2028b\u2029c" })
+    expect(s).not.toMatch(/[\u2028\u2029]/)
+    expect(JSON.parse(s).name).toBe("a\u2028b\u2029c")
+  })
+
+  it.each(["nl", "de"] as const)("%s product tags snapshot", (locale) => {
+    expect({
+      alternates: alternatesFor(locale, "/products/mug", on),
+      jsonLd: jsonLdString(productJsonLd(product, locale, on)!),
+    }).toMatchSnapshot()
+  })
+})
+
+vi.mock("@/lib/store", () => ({
+  listProducts: vi.fn(async () => []),
+}))
+
+describe("robots.txt and sitemap follow the switch (B130-04)", () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it("off: disallow all, empty sitemap", async () => {
+    vi.stubEnv("STOREFRONT_PUBLIC_URL", "https://shop.example")
+    vi.stubEnv("STOREFRONT_INDEXING", "")
+    const robots = (await import("@/app/robots")).default
+    const sitemap = (await import("@/app/sitemap")).default
+    expect(robots()).toEqual({ rules: { userAgent: "*", disallow: "/" } })
+    expect(await sitemap()).toEqual([])
+  })
+
+  it("on: allow with private paths blocked, sitemap lists both locales", async () => {
+    vi.stubEnv("STOREFRONT_PUBLIC_URL", "https://shop.example")
+    vi.stubEnv("STOREFRONT_INDEXING", "on")
+    const robots = (await import("@/app/robots")).default
+    const sitemap = (await import("@/app/sitemap")).default
+    expect(robots()).toMatchObject({
+      rules: { allow: "/", disallow: expect.arrayContaining(["/*/checkout"]) },
+      sitemap: "https://shop.example/sitemap.xml",
+    })
+    expect((await sitemap()).map((e) => e.url)).toEqual([
+      "https://shop.example/nl",
+      "https://shop.example/de",
+    ])
   })
 })

@@ -74,7 +74,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 | File | Consumer | Variables |
 |---|---|---|
 | `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL` (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
-| `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1` |
+| `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1`; leave `STOREFRONT_INDEXING` unset on staging (B130-04: off = noindex, robots.txt disallows all, no canonical, hreflang or JSON-LD; `on` plus `STOREFRONT_PUBLIC_URL` only at a public launch the owner approved) |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 | `secrets/postgres_password`, `secrets/redis_password` | Postgres, Redis | one random value each |

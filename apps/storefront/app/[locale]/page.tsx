@@ -7,7 +7,7 @@ import { getDictionary } from "@/i18n"
 import { toProductViews, type ProductView } from "@/lib/catalogue"
 import { BackendUnavailableError } from "@/lib/medusa/client"
 import { pageLocale } from "@/lib/page-locale"
-import { alternatesFor } from "@/lib/seo"
+import { alternatesFor, jsonLdString, organizationJsonLd } from "@/lib/seo"
 import { listProducts } from "@/lib/store"
 
 async function Catalogue({ locale }: { locale: Locale }) {
@@ -35,8 +35,15 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function HomePage() {
   const locale = await pageLocale()
   const dict = getDictionary(locale)
+  const orgLd = organizationJsonLd(dict.meta.siteName)
   return (
     <>
+      {orgLd ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdString(orgLd) }}
+        />
+      ) : null}
       <h1>{dict.catalogue.heading}</h1>
       <p>{dict.catalogue.intro}</p>
       <Suspense fallback={<LoadingState label={dict.states.loading} />}>
