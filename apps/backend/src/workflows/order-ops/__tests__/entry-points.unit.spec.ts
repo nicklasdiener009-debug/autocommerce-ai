@@ -44,11 +44,12 @@ import orderOpsSweep, {
 import supplierOrderSweep, {
   config as supplierOrderSweepConfig,
 } from "../../../jobs/supplier-order-sweep"
-import { JOB_TTL_MS } from "../jobs"
+import { JOB_TTL_MS, scheduleEnabled } from "../jobs"
 
 const container = { resolve: jest.fn() } as any
 
 beforeEach(() => {
+  process.env.ORDER_OPS_SCHEDULE = "on"
   jest.clearAllMocks()
   logs.length = 0
   store.acquireJobLease.mockResolvedValue(true)
@@ -142,6 +143,17 @@ describe("sweep jobs", () => {
       expect.objectContaining({ limit: 50 })
     )
     expect(settle).toHaveBeenCalledWith(container, { events: [] })
+  })
+
+  it("are off unless ORDER_OPS_SCHEDULE=on", async () => {
+    expect(scheduleEnabled({})).toBe(false)
+    expect(scheduleEnabled({ ORDER_OPS_SCHEDULE: "true" })).toBe(false)
+    expect(scheduleEnabled({ ORDER_OPS_SCHEDULE: "on" })).toBe(true)
+    delete process.env.ORDER_OPS_SCHEDULE
+    await orderOpsSweep(container)
+    await supplierOrderSweep(container)
+    expect(orderOpsDeps).not.toHaveBeenCalled()
+    expect(store.acquireJobLease).not.toHaveBeenCalled()
   })
 
   it("skip while another worker holds the lease", async () => {

@@ -31,6 +31,7 @@ import {
   type OrderFactsSource,
 } from "../supplier-orders/sources"
 import { resolveExceptionPort, supplierOrders } from "../supplier-orders/steps"
+import { DEAD } from "./rules"
 
 /**
  * Everything the order operations flows reach, behind one object so unit
@@ -99,8 +100,11 @@ export type OrderOpsDeps = {
       idempotency_key: string
     ): Promise<"success" | "failure" | "pending" | null>
   }
-  /** Ids of Medusa orders created since `since` (newest first, bounded). */
-  recentOrderIds(since: Date, limit: number): Promise<string[]>
+  /** One page of ids of Medusa orders created since `since`, oldest first (stable under new inserts). */
+  recentOrderIds(
+    since: Date,
+    page: { skip: number; take: number }
+  ): Promise<string[]>
   log(
     level: "info" | "warn",
     event: string,
@@ -191,7 +195,9 @@ async function prepareNotice(
   if (typeof order.email !== "string" || !EMAIL.test(order.email))
     return { kind: "skip", reason: "invalid_recipient" }
   const trace = await supplier.getTrace(n.order_id, n.store_id)
+  // Parcels of rejected or cancelled supplier orders are never shown (review L1).
   const shipments = trace.supplier_orders
+    .filter((so) => !DEAD.has(so.status))
     .flatMap((so) => so.shipments)
     .filter(
       (s) =>
@@ -298,14 +304,18 @@ export function orderOpsDeps(
             : null
       },
     },
-    async recentOrderIds(since, limit) {
+    async recentOrderIds(since, page) {
       const { data } = await resolve<Query>(
         ContainerRegistrationKeys.QUERY
       ).graph({
         entity: "order",
         fields: ["id"],
         filters: { created_at: { $gte: since } },
-        pagination: { take: limit, order: { created_at: "DESC" } },
+        pagination: {
+          skip: page.skip,
+          take: page.take,
+          order: { created_at: "ASC", id: "ASC" },
+        },
       })
       return data.map((o) => String(o.id))
     },

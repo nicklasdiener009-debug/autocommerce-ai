@@ -75,6 +75,9 @@ function setup() {
     listDueNotices: jest.fn(async () =>
       [...rows.values()].filter((n) => n.status === "pending").map((n) => n.id)
     ),
+    history: jest.fn(async (order_id: string) => ({
+      notices: [...rows.values()].filter((n) => n.order_id === order_id),
+    })),
     listExpiredNotices: jest.fn(async () =>
       [...rows.values()].filter((n) => n.status === "sending")
     ),
@@ -103,6 +106,7 @@ function setup() {
       }),
       lookup: jest.fn(async () => lookup),
     },
+    openException: jest.fn(async () => true),
     log: (...a: unknown[]) => logs.push(a),
     now: () => NOW,
     config: { notice_lease_ms: 1000 },
@@ -171,6 +175,16 @@ describe("sendNotice", () => {
       reason: "level_0",
       effect_mode: "simulation",
     })
+    expect(t.deps.openException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "governance_denied",
+        subject_type: "store",
+        subject_id: "sc_a",
+        dedupe_key: "governance_denied:sc_a:customer_message.send",
+        reason_code: "customer_notices_denied",
+      })
+    )
+    expect(t.logs.map((l) => l[1])).toContain("notice.parked")
     t.rows.set("ordntc_1", notice())
     t.set.decision({
       decision: "require_approval",
@@ -186,12 +200,38 @@ describe("sendNotice", () => {
       status: "awaiting_approval",
       approval_request_id: "apr_1",
     })
-    t.rows.set("ordntc_1", notice())
+    expect(t.sends).toHaveLength(0)
+  })
+
+  it("retries while governance is unavailable (fail closed) and alerts once it keeps failing", async () => {
+    const t = setup()
     t.deps.governance.authorize = async () => {
       throw new Error("down")
     }
-    expect(await sendNotice(t.deps, "ordntc_1")).toBe("denied")
-    expect(last(t.finishes).reason).toBe("governance_unavailable")
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("retry")
+    expect(last(t.finishes)).toMatchObject({
+      status: "pending",
+      reason: "governance_unavailable",
+      next_attempt_at: new Date(NOW.getTime() + 60_000),
+    })
+    expect(t.deps.openException).not.toHaveBeenCalled()
+    t.rows.set("ordntc_1", notice({ attempts: NOTICE_MAX_ATTEMPTS - 1 }))
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
+    expect(t.deps.openException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "governance_denied",
+        reason_code: "governance_unavailable",
+        subject_type: "order_notice",
+        subject_id: "ordntc_1",
+        dedupe_key: "governance_denied:ordntc_1:governance_unavailable",
+        retry_eligible: true,
+      })
+    )
+    // An alert that cannot be opened is logged, never thrown.
+    t.rows.set("ordntc_1", notice({ attempts: NOTICE_MAX_ATTEMPTS - 1 }))
+    ;(t.deps.openException as jest.Mock).mockResolvedValueOnce(false)
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
+    expect(last(t.logs)[1]).toBe("exception.open_failed")
     expect(t.sends).toHaveLength(0)
   })
 
@@ -228,6 +268,89 @@ describe("sendNotice", () => {
     t.set.sendError(new Error("no code"))
     expect(await sendNotice(t.deps, "ordntc_1")).toBe("retry")
     expect(last(t.finishes).reason).toBe("send_failed")
+  })
+
+  it("settles an ambiguous send error from Medusa's record before any retry", async () => {
+    const t = setup()
+    t.set.sendError(new Error("ac-mail:ETIMEDOUT"))
+    t.set.lookup("success")
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("sent")
+    expect(t.deps.mail.lookup).toHaveBeenCalledWith(
+      "fulfilment-shipped:ordntc_1:1"
+    )
+    expect(last(t.finishes)).toMatchObject({
+      status: "sent",
+      reason: "sent_after_error",
+    })
+    expect(last(t.confirms)[1]).toEqual({ status: "succeeded" })
+    expect(t.rows.get("ordntc_1")!.status).toBe("sent")
+
+    t.rows.set("ordntc_1", notice())
+    t.set.lookup("pending")
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
+    expect(last(t.finishes)).toMatchObject({
+      status: "uncertain",
+      reason: "send_outcome_unknown",
+    })
+    expect(last(t.confirms)[1]).toEqual({ status: "uncertain" })
+    // An uncertain notice is never picked up for another attempt.
+    expect(await t.deps.store.listDueNotices({ limit: 10 })).toEqual([])
+
+    t.rows.set("ordntc_1", notice())
+    t.deps.mail.lookup = jest.fn(async () => {
+      throw new Error("db down")
+    })
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
+
+    // A permanent rejection is a definite failure: no lookup needed.
+    t.rows.set("ordntc_1", notice())
+    t.set.sendError(new Error("ac-mail:smtp_5xx"))
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("failed")
+    expect(t.deps.mail.lookup).toHaveBeenCalledTimes(1)
+  })
+
+  it("never sends a notice that later events made untrue", async () => {
+    const t = setup()
+    t.rows.set("ordntc_1", notice({ kind: "partially_shipped" }))
+    t.rows.set("ordntc_2", notice({ id: "ordntc_2", kind: "shipped" }))
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("skipped")
+    expect(last(t.finishes)).toMatchObject({
+      status: "skipped",
+      reason: "superseded",
+    })
+    expect(t.auths).toHaveLength(0)
+    expect(t.sends).toHaveLength(0)
+    // A store failure while checking is a retryable preparation failure.
+    t.rows.set("ordntc_3", notice({ id: "ordntc_3", order_id: "order_3" }))
+    ;(t.deps.store.history as jest.Mock).mockRejectedValueOnce(new Error("x"))
+    expect(await sendNotice(t.deps, "ordntc_3")).toBe("retry")
+  })
+
+  it("treats not_confirmed as uncertain without a lookup, and denies log when the alert cannot open", async () => {
+    const t = setup()
+    t.set.sendError(new Error("ac-mail:not_confirmed"))
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("uncertain")
+    expect(t.deps.mail.lookup).not.toHaveBeenCalled()
+    t.set.sendError(null)
+    t.rows.set("ordntc_1", notice())
+    t.set.decision({ decision: "deny", policy_version: "v", reasons: [] })
+    ;(t.deps.openException as jest.Mock).mockResolvedValueOnce(false)
+    expect(await sendNotice(t.deps, "ordntc_1")).toBe("denied")
+    expect(last(t.logs)[1]).toBe("exception.open_failed")
+  })
+
+  it("uses the admin as the governance actor of an admin-requested attempt", async () => {
+    const t = setup()
+    await sendNotice(t.deps, "ordntc_1", {
+      actor: { type: "admin", id: "user_1" },
+    })
+    expect(last(t.auths)!.actor).toEqual({ type: "admin", id: "user_1" })
+    t.rows.set("ordntc_1", notice())
+    await sendNotice(t.deps, "ordntc_1")
+    expect(last(t.auths)!.actor).toEqual({
+      type: "system",
+      id: "order_ops_notices",
+    })
   })
 
   it("reports busy when the store fails, and logs a lost lease", async () => {

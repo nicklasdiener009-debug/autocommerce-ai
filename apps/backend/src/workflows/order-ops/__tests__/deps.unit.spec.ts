@@ -33,6 +33,20 @@ function container(over: Record<string, unknown> = {}) {
   const trace = {
     supplier_orders: [
       {
+        // A cancelled supplier order's parcel is never shown (review L1).
+        status: "cancelled",
+        shipments: [
+          {
+            id: "shpm_dead",
+            carrier_code: "ups",
+            tracking_number: "DEAD1",
+            tracking_url: "https://ups.example/dead",
+            estimated_delivery: null,
+          },
+        ],
+      },
+      {
+        status: "shipped",
         shipments: [
           {
             id: "shpm_1",
@@ -258,11 +272,18 @@ describe("orderOpsDeps", () => {
     expect(d.mail.effectMode()).toBe("simulation")
     process.env.MAIL_TRANSPORT = before
     const since = new Date("2026-12-10T00:00:00Z")
-    expect(await d.recentOrderIds(since, 7)).toEqual(["order_1", "order_2"])
+    expect(await d.recentOrderIds(since, { skip: 500, take: 7 })).toEqual([
+      "order_1",
+      "order_2",
+    ])
     expect(graph).toHaveBeenLastCalledWith(
       expect.objectContaining({
         filters: { created_at: { $gte: since } },
-        pagination: { take: 7, order: { created_at: "DESC" } },
+        pagination: {
+          skip: 500,
+          take: 7,
+          order: { created_at: "ASC", id: "ASC" },
+        },
       })
     )
   })

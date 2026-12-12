@@ -13,7 +13,7 @@ import {
 /**
  * POST /admin/ac/order-ops/:order_id/advance {store_id} — an admin asks the
  * orchestration to look at the order now (same steps and governance as the
- * sweep). 200 with the resulting status; 409 `busy` while another worker
+ * sweep; its steps are recorded as the system actor). 200 with the resulting status; 409 `busy` while another worker
  * holds the order.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -27,7 +27,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const deps = orderOpsDeps(req.scope)
     await deps.store.get(order_id, body.store_id)
-    const r = await advanceOrder(deps, { order_id, actor })
+    const r = await advanceOrder(deps, { order_id })
     if (r.status === "busy") {
       res
         .status(409)
