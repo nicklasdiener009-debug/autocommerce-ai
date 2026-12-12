@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -298,9 +296,7 @@
         },
         {
           "keyName": "order_ops_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -424,9 +420,7 @@
         },
         {
           "keyName": "order_ops_job_lease_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -500,12 +494,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "shipped",
-            "partially_shipped",
-            "delayed",
-            "delivered"
-          ],
+          "enumItems": ["shipped", "partially_shipped", "delayed", "delivered"],
           "mappedType": "enum"
         },
         "subject_ref": {
@@ -783,9 +772,7 @@
         },
         {
           "keyName": "order_ops_notice_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -934,9 +921,7 @@
         },
         {
           "keyName": "order_ops_processed_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1042,11 +1027,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -1185,9 +1166,7 @@
         },
         {
           "keyName": "order_ops_transition_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

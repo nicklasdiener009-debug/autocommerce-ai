@@ -181,6 +181,9 @@ function containerOf(map: Record<string, unknown>) {
   return {
     resolve: (k: string) => {
       if (k === "locking" && !(k in map)) return passThroughLocking
+      // Order lock keys look up the order's carts (AG-015-12b): none here.
+      if (k === "query" && !(k in map))
+        return { graph: async () => ({ data: [] }) }
       if (!(k in map)) throw new Error(`unregistered ${k}`)
       return map[k]
     },

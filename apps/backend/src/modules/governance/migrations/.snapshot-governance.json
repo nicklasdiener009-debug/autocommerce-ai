@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -51,10 +49,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "live",
-            "simulation"
-          ],
+          "enumItems": ["live", "simulation"],
           "mappedType": "enum"
         },
         "actor_type": {
@@ -70,11 +65,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -462,9 +453,7 @@
         },
         {
           "keyName": "action_approval_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -554,11 +543,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -786,9 +771,7 @@
         },
         {
           "keyName": "authorization_decision_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -926,11 +909,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "low",
-            "medium",
-            "high"
-          ],
+          "enumItems": ["low", "medium", "high"],
           "mappedType": "enum"
         },
         "level": {
@@ -1117,9 +1096,7 @@
         },
         {
           "keyName": "autonomy_setting_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1200,10 +1177,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "real",
-            "simulation"
-          ],
+          "enumItems": ["real", "simulation"],
           "mappedType": "enum"
         },
         "store_id": {
@@ -1235,11 +1209,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "day",
-            "month",
-            "total"
-          ],
+          "enumItems": ["day", "month", "total"],
           "mappedType": "enum"
         },
         "period_start": {
@@ -1355,9 +1325,7 @@
         },
         {
           "keyName": "budget_account_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1570,9 +1538,7 @@
         },
         {
           "keyName": "budget_limit_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1859,9 +1825,7 @@
         },
         {
           "keyName": "budget_reservation_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1993,11 +1957,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "set_by": {
@@ -2104,9 +2064,7 @@
         },
         {
           "keyName": "pause_switch_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

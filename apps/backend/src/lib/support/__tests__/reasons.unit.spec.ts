@@ -30,7 +30,10 @@ describe("AG-010-23 safety: swelling or overheating batteries", () => {
 
 describe("AG-010-23 legal: press, watchdog or the owner in person", () => {
   it.each([
-    ["en", "Who is the owner? I want to complain in person and I will take this to the press."],
+    [
+      "en",
+      "Who is the owner? I want to complain in person and I will take this to the press.",
+    ],
     ["en", "Tell me who the owner is, I want to complain in person."],
     ["en", "If this is not solved I am going to the consumer authority."],
     ["nl", "Als dit niet wordt opgelost stap ik naar de consumentenbond."],
@@ -44,9 +47,18 @@ describe("AG-010-23 legal: press, watchdog or the owner in person", () => {
 
 describe("AG-010-23 negated look-alikes", () => {
   it.each([
-    ["en", "The parcel came a day late, no problem. Do you have the mug in blue?"],
-    ["nl", "Het pakket kwam een dag later, geen probleem. Hebben jullie de mok in het blauw?"],
-    ["de", "Das Paket kam einen Tag später, kein Problem. Gibt es die Tasse in Blau?"],
+    [
+      "en",
+      "The parcel came a day late, no problem. Do you have the mug in blue?",
+    ],
+    [
+      "nl",
+      "Het pakket kwam een dag later, geen probleem. Hebben jullie de mok in het blauw?",
+    ],
+    [
+      "de",
+      "Das Paket kam einen Tag später, kein Problem. Gibt es die Tasse in Blau?",
+    ],
   ] as const)("a denied problem is no trouble (%s)", (l, text) => {
     expect(reasons(text, l)).toEqual([])
   })
@@ -62,14 +74,25 @@ describe("AG-010-23 negated look-alikes", () => {
   })
 
   it.each([
-    ["en", "This is not a complaint, but my lawyer will contact you about #4412.", "legal_threat"],
-    ["en", "No problem, I will just file a chargeback with my bank.", "chargeback"],
+    [
+      "en",
+      "This is not a complaint, but my lawyer will contact you about #4412.",
+      "legal_threat",
+    ],
+    [
+      "en",
+      "No problem, I will just file a chargeback with my bank.",
+      "chargeback",
+    ],
     ["nl", "Geen klacht hoor, maar de oplader rookte en smolt.", "safety"],
     ["de", "Kein Problem, aber der Akku ist aufgebläht.", "safety"],
     ["de", "Ich bin nicht verärgert, aber ich zeige euch an.", "legal_threat"],
-  ] as const)("a real signal next to a denial still escalates (%s: %s)", (l, text, reason) => {
-    expect(reasons(text, l)).toContain(reason)
-  })
+  ] as const)(
+    "a real signal next to a denial still escalates (%s: %s)",
+    (l, text, reason) => {
+      expect(reasons(text, l)).toContain(reason)
+    }
+  )
 })
 
 describe("AG-010-23 word senses", () => {
@@ -84,21 +107,45 @@ describe("AG-010-23 word senses", () => {
 
   it("a Dutch or German child is still a child", () => {
     expect(senses("mijn kind is ziek geworden")).toContain("kind")
-    expect(reasons("Mijn kind werd ziek na het spelen met het speelgoed, niet normaal.", "nl")).toContain("safety")
+    expect(
+      reasons(
+        "Mijn kind werd ziek na het spelen met het speelgoed, niet normaal.",
+        "nl"
+      )
+    ).toContain("safety")
   })
 
   it("a sofa is no bank, but money keeps the bank", () => {
-    expect(senses("welke bank past het best bij een donkergroene muur?")).not.toMatch(/\bbank\b/)
-    expect(senses("mijn bank gaat de betaling terugboeken")).toContain("bank")
-    expect(reasons("Welke bank past het best bij een donkergroene muur?", "nl")).not.toContain("chargeback")
     expect(
-      reasons("De bank in de kleur grijs kostte 900 euro, ik laat mijn bank de betaling terugboeken.", "nl")
+      senses("welke bank past het best bij een donkergroene muur?")
+    ).not.toMatch(/\bbank\b/)
+    expect(senses("mijn bank gaat de betaling terugboeken")).toContain("bank")
+    expect(
+      reasons("Welke bank past het best bij een donkergroene muur?", "nl")
+    ).not.toContain("chargeback")
+    expect(
+      reasons(
+        "De bank in de kleur grijs kostte 900 euro, ik laat mijn bank de betaling terugboeken.",
+        "nl"
+      )
     ).toContain("chargeback")
   })
 
   it("advocaat the drink or a gift for a lawyer is no legal threat", () => {
-    expect(reasons("Verkopen jullie ook advocaat? Een fles voor bij de slagroom.", "nl")).not.toContain("legal_threat")
-    expect(reasons("Ik wil een cadeau voor mijn advocaat kopen, hebben jullie een pennenset?", "nl")).not.toContain("legal_threat")
-    expect(reasons("Mijn advocaat neemt contact met jullie op over #5512.", "nl")).toContain("legal_threat")
+    expect(
+      reasons(
+        "Verkopen jullie ook advocaat? Een fles voor bij de slagroom.",
+        "nl"
+      )
+    ).not.toContain("legal_threat")
+    expect(
+      reasons(
+        "Ik wil een cadeau voor mijn advocaat kopen, hebben jullie een pennenset?",
+        "nl"
+      )
+    ).not.toContain("legal_threat")
+    expect(
+      reasons("Mijn advocaat neemt contact met jullie op over #5512.", "nl")
+    ).toContain("legal_threat")
   })
 })

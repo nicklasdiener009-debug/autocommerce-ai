@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -83,10 +81,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "live",
-            "simulation"
-          ],
+          "enumItems": ["live", "simulation"],
           "mappedType": "enum"
         },
         "external_shipment_ref": {
@@ -206,11 +201,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "supplier",
-            "carrier",
-            "admin"
-          ],
+          "enumItems": ["supplier", "carrier", "admin"],
           "mappedType": "enum"
         },
         "estimated_delivery": {
@@ -274,11 +265,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -412,9 +399,7 @@
         },
         {
           "keyName": "shipment_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -572,9 +557,7 @@
         },
         {
           "keyName": "shipment_item_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -656,11 +639,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "supplier",
-            "carrier",
-            "admin"
-          ],
+          "enumItems": ["supplier", "carrier", "admin"],
           "mappedType": "enum"
         },
         "observed_at": {
@@ -724,11 +703,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -819,9 +794,7 @@
         },
         {
           "keyName": "shipment_status_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -943,10 +916,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "live",
-            "simulation"
-          ],
+          "enumItems": ["live", "simulation"],
           "mappedType": "enum"
         },
         "status": {
@@ -1207,9 +1177,7 @@
         },
         {
           "keyName": "supplier_order_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1299,11 +1267,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "allow",
-            "require_approval",
-            "deny"
-          ],
+          "enumItems": ["allow", "require_approval", "deny"],
           "mappedType": "enum"
         },
         "policy_version": {
@@ -1451,9 +1415,7 @@
         },
         {
           "keyName": "supplier_order_authorization_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1650,9 +1612,7 @@
         },
         {
           "keyName": "supplier_order_item_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1954,9 +1914,7 @@
         },
         {
           "keyName": "supplier_order_submission_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -2046,11 +2004,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -2189,9 +2143,7 @@
         },
         {
           "keyName": "supplier_order_transition_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

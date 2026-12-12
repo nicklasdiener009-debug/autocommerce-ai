@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -175,12 +173,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "low",
-            "medium",
-            "high",
-            "critical"
-          ],
+          "enumItems": ["low", "medium", "high", "critical"],
           "mappedType": "enum"
         },
         "store_id": {
@@ -544,9 +537,7 @@
         },
         {
           "keyName": "ops_exception_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -620,11 +611,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -755,9 +742,7 @@
         },
         {
           "keyName": "ops_exception_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

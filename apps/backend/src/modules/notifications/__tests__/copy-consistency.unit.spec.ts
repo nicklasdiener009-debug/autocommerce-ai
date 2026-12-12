@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { renderOrderConfirmation } from "../templates"
-import {
-  CUSTOMER_TEMPLATES,
-  renderCustomerEmail,
-} from "../templates/customer"
+import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "../templates/customer"
 import { renderAck } from "../../../lib/support-intake/templates"
 
 /**
@@ -13,7 +10,8 @@ import { renderAck } from "../../../lib/support-intake/templates"
  * for the places to change if the owner picks Sie.
  */
 const opts = { envLabel: "TEST", supportContact: "support@example.test" }
-const EN = /\b(the|and|your|please|order|payment|refund|return|shipped|cancelled|thank|you|we have|hello)\b/i
+const EN =
+  /\b(the|and|your|please|order|payment|refund|return|shipped|cancelled|thank|you|we have|hello)\b/i
 const DE_FORMAL = /\b(Sie|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihnen|Ihres)\b/
 const NL_FORMAL = /\b(u|uw)\b/i
 
@@ -77,7 +75,8 @@ describe("nl/de e-mail copy", () => {
   it("is not English and nl and de differ", () => {
     for (const k of Object.keys(nl)) {
       // strip the placeholder env label and contact before checking
-      const strip = (s: string) => s.replace(/support@example\.test|\[TEST\]/g, "")
+      const strip = (s: string) =>
+        s.replace(/support@example\.test|\[TEST\]/g, "")
       expect(EN.test(strip(nl[k]))).toBe(false)
       expect(EN.test(strip(de[k]))).toBe(false)
       expect(nl[k]).not.toBe(de[k])
@@ -85,8 +84,10 @@ describe("nl/de e-mail copy", () => {
   })
 
   it("de uses du everywhere, nl uses je (no Sie / u)", () => {
-    for (const [k, v] of Object.entries(de)) expect(DE_FORMAL.test(v)).toBe(false)
-    for (const [k, v] of Object.entries(nl)) expect(NL_FORMAL.test(v)).toBe(false)
+    for (const [k, v] of Object.entries(de))
+      expect(DE_FORMAL.test(v)).toBe(false)
+    for (const [k, v] of Object.entries(nl))
+      expect(NL_FORMAL.test(v)).toBe(false)
   })
 
   it("de support draft templates use du", () => {
@@ -94,7 +95,10 @@ describe("nl/de e-mail copy", () => {
       join(__dirname, "../../../lib/support/draft.ts"),
       "utf8"
     )
-    const de = src.slice(src.indexOf("  de: {\n    greeting"), src.indexOf("/** Shapes accepted"))
+    const de = src.slice(
+      src.indexOf("  de: {\n    greeting"),
+      src.indexOf("/** Shapes accepted")
+    )
     expect(de.length).toBeGreaterThan(500)
     expect(DE_FORMAL.test(de)).toBe(false)
   })

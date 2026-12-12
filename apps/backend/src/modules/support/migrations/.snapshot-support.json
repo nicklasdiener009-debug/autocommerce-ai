@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -83,11 +81,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "nl",
-            "de",
-            "en"
-          ],
+          "enumItems": ["nl", "de", "en"],
           "mappedType": "enum"
         },
         "version": {
@@ -119,11 +113,7 @@
           "scale": null,
           "default": "'draft'",
           "comment": null,
-          "enumItems": [
-            "draft",
-            "approved",
-            "retired"
-          ],
+          "enumItems": ["draft", "approved", "retired"],
           "mappedType": "enum"
         },
         "body": {
@@ -342,9 +332,7 @@
         },
         {
           "keyName": "knowledge_item_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -418,11 +406,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "nl",
-            "de",
-            "en"
-          ],
+          "enumItems": ["nl", "de", "en"],
           "mappedType": "enum"
         },
         "channel": {
@@ -438,12 +422,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "email",
-            "contact_form",
-            "chat",
-            "other"
-          ],
+          "enumItems": ["email", "contact_form", "chat", "other"],
           "mappedType": "enum"
         },
         "category": {
@@ -491,12 +470,7 @@
           "scale": null,
           "default": "'normal'",
           "comment": null,
-          "enumItems": [
-            "low",
-            "normal",
-            "high",
-            "urgent"
-          ],
+          "enumItems": ["low", "normal", "high", "urgent"],
           "mappedType": "enum"
         },
         "status": {
@@ -552,11 +526,7 @@
           "scale": null,
           "default": "'none'",
           "comment": null,
-          "enumItems": [
-            "none",
-            "verified_order_token",
-            "failed"
-          ],
+          "enumItems": ["none", "verified_order_token", "failed"],
           "mappedType": "enum"
         },
         "identity_failures": {
@@ -786,9 +756,7 @@
         },
         {
           "keyName": "support_case_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -878,11 +846,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "admin",
-            "system",
-            "agent"
-          ],
+          "enumItems": ["admin", "system", "agent"],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -989,9 +953,7 @@
         },
         {
           "keyName": "support_case_event_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1102,11 +1064,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "nl",
-            "de",
-            "en"
-          ],
+          "enumItems": ["nl", "de", "en"],
           "mappedType": "enum"
         },
         "created_by": {
@@ -1325,9 +1283,7 @@
         },
         {
           "keyName": "support_message_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

@@ -163,6 +163,8 @@ function setup(
       // Order money lock (AG-015-12): a pass-through lock in unit tests.
       if (k === "locking")
         return { execute: async (_k: unknown, fn: () => unknown) => fn() }
+      // Order lock keys look up the order's carts (AG-015-12b): none here.
+      if (k === "query") return { graph: async () => ({ data: [] }) }
       throw new Error(`not registered: ${k}`)
     },
   }
