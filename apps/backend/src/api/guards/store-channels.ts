@@ -148,6 +148,15 @@ export const guardProductBatch = guard(async (req, stores) => {
 })
 
 /**
+ * True for .../variants/batch as Express routes it (B122-10): the router is
+ * case-insensitive and ignores one trailing slash, so a case-sensitive
+ * endsWith("/batch") would treat /BATCH or /batch/ as a single create.
+ */
+export function isBatchPath(path: string | undefined): boolean {
+  return /\/batch\/?$/i.test(String(path ?? "").split("?")[0])
+}
+
+/**
  * POST /admin/products/:id/variants and /variants/batch: a new variant of a
  * store-linked product has no store price, so it would sell at the general
  * price. Updates and deletes of existing variants stay open (base prices do
@@ -157,7 +166,7 @@ export const guardVariantCreate = guard(async (req, stores) => {
   const id = req.params.id
   if (!(await storeLinkedProducts(req.scope, [id], stores)).has(id)) return true
   const body = (req.body ?? {}) as any
-  if (req.path.endsWith("/batch"))
+  if (isBatchPath(req.path))
     return !(Array.isArray(body.create) && body.create.length)
   return false
 })

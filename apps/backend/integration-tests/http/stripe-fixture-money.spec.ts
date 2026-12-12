@@ -326,16 +326,22 @@ medusaIntegrationTestRunner({
       expect(ex.data.refund.provider_refund_id).toBe(refund.id)
 
       const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
-      const { entries } = await ledger.listEntries({
+      const { entries: all } = await ledger.listEntries({
         store_id: store(),
         order_id,
       })
+      // The capture producer books customer_capture_ref when the order is
+      // placed; the refund adds exactly one customer_refund_ref.
+      expect(
+        all.filter((e: any) => e.kind === "customer_capture_ref")
+      ).toHaveLength(1)
+      const entries = all.filter((e: any) => e.kind !== "customer_capture_ref")
       expect(entries).toHaveLength(1)
       expect(entries[0]).toMatchObject({
         kind: "customer_refund_ref",
         amount_minor: -1_000,
         refund_request_id: id,
-        source: "simulation",
+        source: "stripe_test",
         source_ref: `stripe_test:${refund.id}`,
         status: "confirmed",
       })
@@ -349,7 +355,9 @@ medusaIntegrationTestRunner({
       expect(refundCalls("POST")).toHaveLength(1)
       expect(stripe.refunds.size).toBe(1)
       expect(
-        (await ledger.listEntries({ store_id: store(), order_id })).entries
+        (
+          await ledger.listEntries({ store_id: store(), order_id })
+        ).entries.filter((e: any) => e.kind === "customer_refund_ref")
       ).toHaveLength(1)
     })
 
@@ -385,7 +393,9 @@ medusaIntegrationTestRunner({
       expect(refundCalls("POST")).toHaveLength(sent)
       const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
       expect(
-        (await ledger.listEntries({ store_id: store(), order_id })).entries
+        (
+          await ledger.listEntries({ store_id: store(), order_id })
+        ).entries.filter((e: any) => e.kind === "customer_refund_ref")
       ).toHaveLength(1)
     })
 
@@ -403,7 +413,9 @@ medusaIntegrationTestRunner({
       expect(refundExceptions()).toEqual([["refund_failed", id]])
       const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
       expect(
-        (await ledger.listEntries({ store_id: store(), order_id })).entries
+        (
+          await ledger.listEntries({ store_id: store(), order_id })
+        ).entries.filter((e: any) => e.kind === "customer_refund_ref")
       ).toHaveLength(0)
     })
   },

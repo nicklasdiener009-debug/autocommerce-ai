@@ -1021,6 +1021,7 @@ medusaIntegrationTestRunner({
           {
             state: "confirmed",
             amount_minor: rec.data.supplier_order.confirmed_cost_minor,
+            store_id: STORE_A,
           }
         )
         expect(resolved.status).toBe(200)

@@ -30,6 +30,7 @@ medusaIntegrationTestRunner({
     let admin: { headers: Record<string, string> }
     let apiKey: { headers: Record<string, string> }
     let ghost: { headers: Record<string, string> }
+    let reviewer: { headers: Record<string, string> }
     let storeA = ""
     let storeB = ""
     let order = { id: "", ref: "", token: "" }
@@ -106,6 +107,10 @@ medusaIntegrationTestRunner({
         },
       })
       admin = bearer(user.id)
+      const second = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "support-routes-reviewer@example.test" })
+      reviewer = bearer(second.id)
       ghost = bearer("user_deleted")
       const key = await container.resolve(Modules.API_KEY).createApiKeys({
         title: "support test key",
@@ -180,8 +185,9 @@ medusaIntegrationTestRunner({
       const read = await get(`/cases/${id}`)
       expect(read.data.case.messages[0]).toMatchObject({
         direction: "inbound",
-        body: "Where is my order?",
+        body_redacted: "Where is my order?",
       })
+      expect(read.data.case.messages[0]).not.toHaveProperty("body")
       // A case of store A is invisible and immutable from store B.
       expect((await get(`/cases/${id}`, storeB)).status).toBe(404)
       expect(
@@ -543,12 +549,22 @@ medusaIntegrationTestRunner({
       expect(
         (await post(`/cases/${id}/drafts/${mid}/approve`, {}, storeB)).status
       ).toBe(404)
-      const a = await post(`/cases/${id}/drafts/${mid}/approve`)
+      // Four eyes (IR-W2-79 L1): the draft's author cannot approve it.
+      expect((await post(`/cases/${id}/drafts/${mid}/approve`)).status).toBe(
+        403
+      )
+      const a = await post(
+        `/cases/${id}/drafts/${mid}/approve`,
+        {},
+        storeA,
+        reviewer
+      )
       expect(a.status).toBe(200)
       expect(a.data.message.direction).toBe("outbound_approved")
-      expect((await post(`/cases/${id}/drafts/${mid}/approve`)).status).toBe(
-        409
-      )
+      expect(
+        (await post(`/cases/${id}/drafts/${mid}/approve`, {}, storeA, reviewer))
+          .status
+      ).toBe(409)
       expect(
         (await post(`/cases/${id}/drafts/${mid}/reject`, { reason: "other" }))
           .status

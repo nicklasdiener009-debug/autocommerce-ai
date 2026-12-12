@@ -197,3 +197,14 @@ export async function refusePaidOrderCancel(
     exception_id: check.exception_id,
   })
 }
+
+/**
+ * True for POST /admin/orders/:id/cancel as Express routes it (IR-W2-103 H1):
+ * Medusa's router is case-insensitive and ignores one trailing slash, so this
+ * check must be too, or /admin/ORDERS/:id/CANCEL would skip the guard.
+ */
+export function isAdminOrderCancelPath(url: string | undefined): boolean {
+  return /^\/admin\/orders\/[^/]+\/cancel\/?$/i.test(
+    String(url ?? "").split("?")[0]
+  )
+}
