@@ -37,6 +37,42 @@ export const MEASUREMENT_NOTE_CODES = [
 ] as const
 export type MeasurementNoteCode = (typeof MEASUREMENT_NOTE_CODES)[number]
 
+/** Order operations statuses (lib/order-ops/states.ts ORDER_OPS_STATUSES). */
+export const ORDER_OPS_STATUS_FILTERS = [
+  "received",
+  "payment_pending",
+  "payment_verified",
+  "eligibility_pending",
+  "ready_for_routing",
+  "routed",
+  "in_fulfilment",
+  "partially_fulfilled",
+  "fulfilled",
+  "completed",
+  "risk_review",
+  "awaiting_approval",
+  "blocked_by_policy",
+  "cancellation_requested",
+  "manual_intervention",
+  "cancelled",
+] as const
+
+/** Privacy request statuses and decisions (modules/privacy-request/rules.ts). */
+export const PRIVACY_STATUS_FILTERS = [
+  "received",
+  "verified",
+  "in_progress",
+  "completed",
+  "rejected",
+] as const
+export const PRIVACY_REJECT_REASONS = [
+  "identity_not_verified",
+  "duplicate",
+  "not_applicable",
+  "withdrawn",
+] as const
+export type PrivacyRejectReason = (typeof PRIVACY_REJECT_REASONS)[number]
+
 export const MEASUREMENT_MARKETS = ["nl", "de"] as const
 export type MeasurementMarket = (typeof MEASUREMENT_MARKETS)[number]
 
@@ -411,6 +447,41 @@ export const reads = {
       ...page(f.limit ?? 100),
     },
   }),
+  /** All order operations of a store, newest first (4.1). */
+  orderOps: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/order-ops",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  orderOpsStatus: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/order-ops/status",
+    query: { store_id },
+  }),
+  /** Privacy requests, earliest due first; the store comes from the header. */
+  privacyRequests: (
+    store_id: string,
+    f: {
+      status?: string
+      kind?: string
+      overdue?: boolean
+      limit?: number
+      offset?: number
+    } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/privacy-requests",
+    query: {
+      status: f.status,
+      kind: f.kind,
+      overdue: f.overdue === undefined ? undefined : String(f.overdue),
+      ...page(f.limit, f.offset),
+    },
+    headers: { [STORE_HEADER]: store_id },
+  }),
   supportCases: (
     store_id: string,
     f: { status?: string; limit?: number; offset?: number } = {}
@@ -710,6 +781,35 @@ export const actions = {
   ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/support/cases/${seg(case_id)}/drafts/${seg(message_id)}/reject`,
+    body: { reason },
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  /** Asks the orchestration to look at the order now (admin user only). */
+  advanceOrder: (store_id: string, order_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/order-ops/${seg(order_id)}/advance`,
+    body: { store_id },
+  }),
+  /** Returns a blocked or manual-intervention order to its recorded state. */
+  resumeOrder: (store_id: string, order_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/order-ops/${seg(order_id)}/resume`,
+    body: { store_id },
+  }),
+  /** verified -> in_progress (admin user only). */
+  startPrivacyRequest: (store_id: string, id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/privacy-requests/${seg(id)}/start`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  rejectPrivacyRequest: (
+    store_id: string,
+    id: string,
+    reason: PrivacyRejectReason
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/privacy-requests/${seg(id)}/reject`,
     body: { reason },
     headers: { [STORE_HEADER]: store_id },
   }),

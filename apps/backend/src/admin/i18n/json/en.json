@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce CEO",
       "chargebacks": "Chargebacks and refunds",
       "audit": "Audit log",
-      "launch": "Product launch"
+      "launch": "Product launch",
+      "privacy": "Privacy requests"
     },
     "intro": {
       "overview": "Business state, freshness and labels at a glance.",
@@ -42,7 +43,8 @@
       "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split.",
       "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted.",
       "selfService": "Customer return and cancel requests waiting for an admin decision. Nothing is sent to the customer from here.",
-      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish."
+      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish.",
+      "privacy": "Access, deletion and correction requests with their deadline. Start a verified request or reject one; nothing is sent to the customer from here."
     },
     "store": {
       "label": "Store",
@@ -601,6 +603,31 @@
       },
       "prevCandidates": "Earlier products",
       "nextCandidates": "Next products"
+    },
+    "orderOps": {
+      "status": "Status",
+      "all": "All",
+      "order": "Order",
+      "reason": "Last reason",
+      "changed": "Changed",
+      "attempts": "Attempts",
+      "advance": "Advance now",
+      "resume": "Resume",
+      "count": "{{count}} orders",
+      "resumeNote": "Resume only after the cause (a blocked supplier order, a missing offer) is fixed; otherwise the order stops again."
+    },
+    "privacy": {
+      "due": "Due",
+      "kind": "Type",
+      "status": "Status",
+      "identity": "Identity",
+      "overdue": "Overdue",
+      "start": "Start",
+      "reject": "Reject",
+      "reason": "Reject reason",
+      "count": "{{count}} requests",
+      "onlyOverdue": "Only overdue",
+      "note": "Completing and exporting a request stays in the API for now; starting or rejecting needs a signed-in admin user."
     }
   }
 }
