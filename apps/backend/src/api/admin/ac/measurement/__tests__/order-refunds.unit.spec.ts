@@ -245,9 +245,18 @@ describe("refundLinesOf", () => {
     expect(refundLinesOf({ ...ORDER, currency_code: "usd" })).toBeNull()
     expect(refundLinesOf({ ...ORDER, items: [] })).toBeNull()
     expect(refundLinesOf({ ...ORDER, items: undefined })).toBeNull()
-    expect(
-      refundLinesOf({ ...ORDER, items: [{ id: "l", total: 1, tax_lines: [] }] })
-    ).toBeNull()
+    // An untaxed line whose tax total is missing, unreadable or not 0, or
+    // whose tax lines were not read, is inconsistent: fail closed.
+    for (const item of [
+      { id: "l", total: 1, tax_lines: [] },
+      { id: "l", total: 1, tax_lines: [], tax_total: "x" },
+      { id: "l", total: 1, tax_lines: [], tax_total: 0.21 },
+      { id: "l", total: 1, tax_total: 0 },
+      { id: "l", total: 1, tax_lines: null, tax_total: 0 },
+      { id: "l", total: 1, tax_lines: [{ rate: 0 }], tax_total: 0.21 },
+      { id: "l", total: 1, tax_lines: [{ rate: -1 }], tax_total: 0 },
+    ])
+      expect(refundLinesOf({ ...ORDER, items: [item as any] })).toBeNull()
     expect(
       refundLinesOf({
         ...ORDER,
@@ -260,5 +269,94 @@ describe("refundLinesOf", () => {
         items: [{ id: "l", total: "1.005", tax_lines: [{ rate: 21 }] }],
       })
     ).toBeNull()
+  })
+})
+
+describe("untaxed lines (0 % bucket)", () => {
+  const MIXED = {
+    ...ORDER,
+    items: [
+      {
+        id: "ordli_a",
+        total: "12.10",
+        tax_total: "2.10",
+        tax_lines: [{ rate: 21 }],
+      },
+      { id: "ordli_b", total: 5, tax_total: 0, tax_lines: [] },
+      {
+        id: "ordli_c",
+        total: "2.00",
+        tax_total: { value: "0" },
+        tax_lines: [{ rate: 0 }],
+      },
+      { id: "ordli_d", total: "1.00", tax_lines: [{ rate: "0" }] },
+    ],
+  }
+
+  it("reads an untaxed line with a 0 tax total, and an explicit 0 % line, as 0 %", () => {
+    expect(refundLinesOf(MIXED)).toEqual([
+      { line_id: "ordli_a", total: "1210", vat_bp: "2100" },
+      { line_id: "ordli_b", total: "500", vat_bp: "0" },
+      { line_id: "ordli_c", total: "200", vat_bp: "0" },
+      { line_id: "ordli_d", total: "100", vat_bp: "0" },
+    ])
+  })
+
+  it("splits a mixed order per rate, the lines adding up to the refund to the cent", async () => {
+    for (const gross of ["1", "999", "1000", "1337", "2009", "2010"]) {
+      const r = await call({ ...BODY, gross_refund_minor: gross }, MIXED)
+      expect(r.status).toBe(201)
+      const lines = r.body.lines as any[]
+      const sum = (k: string) => lines.reduce((a, l) => a + BigInt(l[k]), 0n)
+      expect(String(sum("gross_minor"))).toBe(gross)
+      expect(sum("excl_vat_minor") + sum("vat_minor")).toBe(BigInt(gross))
+      // 0 % lines carry no VAT; the 21 % line's credit is one rounding.
+      for (const l of lines.filter((l) => l.line_id !== "ordli_a"))
+        expect(l.vat_minor).toBe("0")
+      const a = lines.find((l) => l.line_id === "ordli_a")
+      const g = BigInt(a.gross_minor)
+      expect(BigInt(a.excl_vat_minor)).toBe((2n * g * 10000n + 12100n) / 24200n)
+    }
+    const full = await call({ ...BODY, gross_refund_minor: "2010" }, MIXED)
+    expect(full.body.lines).toEqual([
+      {
+        line_id: "ordli_a",
+        gross_minor: "1210",
+        excl_vat_minor: "1000",
+        vat_minor: "210",
+      },
+      {
+        line_id: "ordli_b",
+        gross_minor: "500",
+        excl_vat_minor: "500",
+        vat_minor: "0",
+      },
+      {
+        line_id: "ordli_c",
+        gross_minor: "200",
+        excl_vat_minor: "200",
+        vat_minor: "0",
+      },
+      {
+        line_id: "ordli_d",
+        gross_minor: "100",
+        excl_vat_minor: "100",
+        vat_minor: "0",
+      },
+    ])
+    const fields = (full.graph.mock.calls[0] as any)[0].fields as string[]
+    expect(fields).toContain("items.tax_total")
+  })
+
+  it("refuses an order whose untaxed line has a non-zero tax total (409)", async () => {
+    const bad = await call(BODY, {
+      ...ORDER,
+      items: [
+        ...ORDER.items,
+        { id: "ordli_z", total: 5, tax_total: 0.5, tax_lines: [] },
+      ],
+    })
+    expect([bad.status, bad.body.code]).toEqual([409, "order_not_measurable"])
+    expect(bad.addOrderRefund).not.toHaveBeenCalled()
   })
 })
