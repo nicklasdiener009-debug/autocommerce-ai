@@ -42,7 +42,45 @@ export const selfServiceOrderLimiter = createLimiter(() => ({
   failMode: "closed",
 }))
 
-/** Newsletter sign-ups per address hash (never the address itself). */
+/** Order proofs per canonical e-mail, counted before the check (IR-W2-54 M1). */
+export const selfServiceProofEmailLimiter = createLimiter(() => ({
+  name: "self_service_proof_email",
+  limit: envInt("SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT", 10),
+  windowSeconds: selfServiceWindowSeconds(),
+  failMode: "closed",
+}))
+
+/** All order proofs of one store: a global budget against spraying (IR-W2-54 M1). */
+export const selfServiceStoreProofLimiter = createLimiter(() => ({
+  name: "self_service_store_proof",
+  limit: envInt("SELF_SERVICE_STORE_PROOF_RATE_LIMIT", 300),
+  windowSeconds: selfServiceWindowSeconds(),
+  failMode: "closed",
+}))
+
+/**
+ * One confirmation mail per address and store per cooldown (IR-W2-54 L1);
+ * a refused hit answers the normal 202 without writing or mailing.
+ */
+export const signupCooldownLimiter = createLimiter(() => ({
+  name: "self_service_signup_cooldown",
+  limit: 1,
+  windowSeconds: envInt("SELF_SERVICE_SIGNUP_COOLDOWN_SECONDS", 86_400),
+  failMode: "closed",
+}))
+
+/**
+ * One privacy request per address, kind and store per cooldown (IR-W2-54
+ * L2); a refused hit answers the normal 202 without creating anything.
+ */
+export const privacyCooldownLimiter = createLimiter(() => ({
+  name: "self_service_privacy_cooldown",
+  limit: 1,
+  windowSeconds: envInt("SELF_SERVICE_PRIVACY_COOLDOWN_SECONDS", 604_800),
+  failMode: "closed",
+}))
+
+/** Newsletter sign-ups and privacy requests per address (never the address itself). */
 export const selfServiceEmailLimiter = createLimiter(() => ({
   name: "self_service_email",
   limit: envInt("SELF_SERVICE_EMAIL_RATE_LIMIT", 3),
@@ -84,7 +122,17 @@ export const CANCEL_REASONS = [
 export const cancelBody = z.strictObject({
   order: orderProof,
   reason: z.enum(CANCEL_REASONS).default("other"),
+  language: z.enum(["nl", "de", "en"]).default("en"),
 })
+
+/**
+ * Case text for a cancel request proven by e-mail only (IR-W2-54 M1): it
+ * becomes a support case for an admin and never parks supplier submission.
+ * Ids and codes only, no personal data.
+ */
+export function cancelCaseText(order_id: string, reason: string): string {
+  return `Cancellation request (self-service, e-mail proof only) for order ${order_id}, reason ${reason}. Fulfilment was not paused; an admin decides.`
+}
 
 export const returnBody = z.strictObject({
   order: orderProof,
@@ -98,6 +146,10 @@ export const returnBody = z.strictObject({
     )
     .min(1)
     .max(100)
+    .refine(
+      (ls) => new Set(ls.map((l) => l.order_line_id)).size === ls.length,
+      "each order line appears once"
+    )
     .optional(),
 })
 
@@ -166,15 +218,57 @@ export function sameEmail(a: unknown, b: unknown): boolean {
   }
 }
 
+/** Limiter identifier for an address: canonical form, else trimmed lower case. */
+export function emailLimitKey(email: string): string {
+  try {
+    return normaliseEmail(email)
+  } catch {
+    return email.trim().toLowerCase()
+  }
+}
+
 /**
- * The order of `store_id` with this display id and e-mail (and, when given,
- * this order reference and token), or null. Every failure is the same null,
- * so the caller answers one 404 for all of them.
+ * The order a reference and token resolve to, if it is the order with the
+ * proof's display id; else null. Always runs all three lookups when a
+ * reference is given, so the time does not depend on whether the token or
+ * e-mail matched (IR-W2-54 L3). Holding a token of one order therefore never
+ * helps against another order's limits (L4).
+ */
+export async function tokenOrder(
+  deps: ProofDeps,
+  proof: Pick<OrderProof, "order_ref" | "token" | "display_id">
+): Promise<string | null> {
+  if (!proof.order_ref) return null
+  const cart = await deps.resolveAccess(proof.order_ref, proof.token)
+  const { data: links } = await deps.query.graph({
+    entity: "order_cart",
+    fields: ["order_id"],
+    filters: { cart_id: cart ?? "cart_none" },
+  })
+  const linked = cart ? links?.[0]?.order_id : undefined
+  const { data } = await deps.query.graph({
+    entity: "order",
+    fields: ["id", "display_id"],
+    filters: {
+      id: typeof linked === "string" && linked ? linked : "order_none",
+    },
+  })
+  const o = data?.[0]
+  return o && o.id === linked && Number(o.display_id) === proof.display_id
+    ? o.id
+    : null
+}
+
+/**
+ * The order of `store_id` with this display id and e-mail, or null. When a
+ * reference was given, `token_order_id` (from `tokenOrder`) must be this
+ * order. Every failure is the same null, so the caller answers one 404.
  */
 export async function proveOrder(
-  deps: ProofDeps,
+  deps: Pick<ProofDeps, "query">,
   store_id: string,
-  proof: OrderProof
+  proof: OrderProof,
+  token_order_id: string | null
 ): Promise<ProvenOrder | null> {
   const { data } = await deps.query.graph({
     entity: "order",
@@ -186,14 +280,7 @@ export async function proveOrder(
   )
   if (!order || !sameEmail(order.email, proof.email)) return null
   if (!proof.order_ref) return { order_id: order.id, identity: "order_email" }
-  const cart = await deps.resolveAccess(proof.order_ref, proof.token)
-  if (!cart) return null
-  const { data: links } = await deps.query.graph({
-    entity: "order_cart",
-    fields: ["order_id"],
-    filters: { cart_id: cart },
-  })
-  return links?.[0]?.order_id === order.id
+  return token_order_id === order.id
     ? { order_id: order.id, identity: "order_token" }
     : null
 }
@@ -310,4 +397,72 @@ export function returnKey(
     .update(`${order_id}\n${norm}\n${reason_code}`)
     .digest("hex")
   return `selfsvc:${h.slice(0, 40)}`
+}
+
+/** Return states whose units are no longer available for another request. */
+const CLOSED_WITHOUT_RETURN = new Set(["rejected", "cancelled"])
+
+type Line = { order_line_id: string; quantity: number }
+
+/**
+ * Units still returnable per order line: ordered minus every return request
+ * that is not rejected or cancelled (IR-W2-54 M2).
+ */
+export function remainingUnits(
+  ordered: Line[],
+  returns: { status: string; lines: Line[] }[]
+): Map<string, number> {
+  const left = new Map<string, number>()
+  for (const l of ordered)
+    left.set(l.order_line_id, (left.get(l.order_line_id) ?? 0) + l.quantity)
+  for (const r of returns) {
+    if (CLOSED_WITHOUT_RETURN.has(r.status)) continue
+    for (const l of r.lines ?? [])
+      if (left.has(l.order_line_id))
+        left.set(
+          l.order_line_id,
+          (left.get(l.order_line_id) as number) - l.quantity
+        )
+  }
+  return left
+}
+
+export type ReturnPlan =
+  | { ok: true; lines: Line[] }
+  | {
+      ok: false
+      code: "not_found" | "line_not_in_order" | "return_already_requested"
+    }
+
+/**
+ * The lines to request: the given ones if every unit is still returnable,
+ * else (no lines given) every unit still returnable.
+ */
+export function planReturn(
+  ordered: Line[],
+  returns: { status: string; lines: Line[] }[],
+  requested: Line[] | undefined
+): ReturnPlan {
+  const left = remainingUnits(ordered, returns)
+  if (!requested) {
+    if (!ordered.some((l) => l.quantity > 0))
+      return { ok: false, code: "not_found" }
+    const lines = [...left]
+      .filter(([, q]) => q > 0)
+      .map(([order_line_id, quantity]) => ({ order_line_id, quantity }))
+    return lines.length
+      ? { ok: true, lines }
+      : { ok: false, code: "return_already_requested" }
+  }
+  for (const l of requested) {
+    const q = left.get(l.order_line_id)
+    if (q === undefined) return { ok: false, code: "line_not_in_order" }
+    const ordered_q = ordered
+      .filter((o) => o.order_line_id === l.order_line_id)
+      .reduce((n, o) => n + o.quantity, 0)
+    // More than was ever ordered stays the workflow's quantity_exceeds_order.
+    if (l.quantity <= ordered_q && l.quantity > q)
+      return { ok: false, code: "return_already_requested" }
+  }
+  return { ok: true, lines: requested }
 }

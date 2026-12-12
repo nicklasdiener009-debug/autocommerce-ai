@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { formatLog } from "../../../../../../lib/log"
 import {
@@ -10,6 +11,7 @@ import {
   SELF_SERVICE_ACTOR_ID,
   selfServiceEmailLimiter,
   signupBody,
+  signupCooldownLimiter,
 } from "../../../../../../lib/self-service"
 import { signupFlow } from "../../../../../../workflows/marketing-ops/flows"
 import { begin, parseBody } from "../../../self-service/shared"
@@ -48,6 +50,16 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     sendRateLimited(res, perAddress.retryAfterSeconds)
     return
   }
+  // One confirmation mail per address and store per cooldown (IR-W2-54 L1):
+  // a repeat neither writes nor mails, so earlier links stay valid.
+  const fresh = await checkLimit(signupCooldownLimiter, subject, ctx.logger)
+  if (!fresh.allowed) {
+    ctx.logger.info(
+      formatLog("self-service", "signup.cooldown", { store_id: ctx.store })
+    )
+    res.status(202).json(RECEIVED)
+    return
+  }
   const out = await signupFlow(
     {
       container: req.scope as any,
@@ -57,7 +69,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     {
       address: body.email,
       source: "signup_form",
-      evidence_ref: `storefront_signup:${Date.now()}`,
+      evidence_ref: `storefront_signup:${Date.now()}:${randomUUID()}`,
     }
   )
   ctx.logger.info(

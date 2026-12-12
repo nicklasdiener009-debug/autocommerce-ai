@@ -1,14 +1,25 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { formatLog } from "../../../../../lib/log"
-import { cancelBody, requestCancel } from "../../../../../lib/self-service"
+import {
+  RECEIVED,
+  SELF_SERVICE_ACTOR_ID,
+  cancelBody,
+  cancelCaseText,
+  requestCancel,
+} from "../../../../../lib/self-service"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
 import type { OrderOpsModuleService } from "../../../../../modules/order-ops"
+import { SUPPORT_MODULE } from "../../../../../modules/support"
+import type SupportModuleService from "../../../../../modules/support/service"
 import { begin, parseBody, proven } from "../shared"
 
 /**
  * POST /store/ac/self-service/cancel-request (commerce-operations.md 15).
- * Records the customer's wish: order_ops moves to `cancellation_requested`
- * and an admin decides. Never cancels the Medusa order, never refunds.
+ * Never cancels the Medusa order and never refunds; an admin decides.
+ * - Proven with reference and token: order_ops moves to
+ *   `cancellation_requested`, which parks supplier submission.
+ * - Proven by e-mail only: a support case for an admin, fulfilment is not
+ *   paused (IR-W2-54 M1), answer 202 `received`.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const ctx = await begin(req, res)
@@ -17,6 +28,34 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   const order = await proven(req, res, ctx.store, ctx.logger, body.order)
   if (!order) return
+  const log = (outcome: string, extra: Record<string, string> = {}) =>
+    ctx.logger.info(
+      formatLog("self-service", "cancel.requested", {
+        store_id: ctx.store,
+        order_id: order.order_id,
+        identity: order.identity,
+        outcome,
+        ...extra,
+      })
+    )
+
+  if (order.identity === "order_email") {
+    const kase = await req.scope
+      .resolve<SupportModuleService>(SUPPORT_MODULE)
+      .createCase(
+        ctx.store,
+        {
+          language: body.language,
+          channel: "other",
+          body: cancelCaseText(order.order_id, body.reason),
+        },
+        { type: "system", id: SELF_SERVICE_ACTOR_ID }
+      )
+    log("support_case", { case_id: kase.id })
+    res.status(202).json(RECEIVED)
+    return
+  }
+
   const ops = req.scope.resolve<OrderOpsModuleService>(ORDER_OPS_MODULE)
   const out = await requestCancel(
     {
@@ -31,14 +70,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       reason: body.reason,
     }
   )
-  ctx.logger.info(
-    formatLog("self-service", "cancel.requested", {
-      store_id: ctx.store,
-      order_id: order.order_id,
-      identity: order.identity,
-      outcome: out.ok ? out.status : out.code,
-    })
-  )
+  log(out.ok ? out.status : out.code)
   if (!out.ok) {
     res.status(409).json({
       code: out.code,
