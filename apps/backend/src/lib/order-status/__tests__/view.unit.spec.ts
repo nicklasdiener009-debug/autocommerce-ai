@@ -1,4 +1,10 @@
-import { customerActions, presentShipments } from "../view"
+import {
+  customerActions,
+  customerOrderState,
+  customerRefundState,
+  customerReturnState,
+  presentShipments,
+} from "../view"
 import {
   isLinkToken,
   orderStatusUrl,
@@ -88,5 +94,31 @@ describe("customer view of an order", () => {
     expect(
       customerActions("cancellation_requested", []).cancellation_requested
     ).toBe(true)
+  })
+})
+
+describe("coarse customer states (B118-01)", () => {
+  it("order state", () => {
+    expect(customerOrderState("cancelled")).toBe("cancelled")
+    expect(customerOrderState("cancellation_requested")).toBe(
+      "cancellation_requested"
+    )
+    expect(customerOrderState("manual_intervention")).toBe("active")
+    expect(customerOrderState(null)).toBe("active")
+  })
+  it("return state: newest non-cancelled return decides", () => {
+    expect(customerReturnState([])).toBeNull()
+    expect(customerReturnState([{ status: "cancelled" }])).toBeNull()
+    expect(customerReturnState([{ status: "in_transit" }])).toBe("accepted")
+    expect(customerReturnState([{ status: "rejected" }])).toBe("rejected")
+    expect(customerReturnState([{ status: "closed" }])).toBe("completed")
+  })
+  it("refund state: succeeded wins, failed reads pending", () => {
+    expect(customerRefundState([])).toBeNull()
+    expect(customerRefundState([{ status: "cancelled" }])).toBeNull()
+    expect(customerRefundState([{ status: "submitted" }])).toBe("pending")
+    expect(
+      customerRefundState([{ status: "failed" }, { status: "succeeded" }])
+    ).toBe("refunded")
   })
 })

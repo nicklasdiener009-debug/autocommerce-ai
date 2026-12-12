@@ -87,3 +87,59 @@ export function customerActions(
     cancellation_requested: opsStatus === "cancellation_requested",
   }
 }
+
+/**
+ * Coarse, customer-safe states for the order page (B118-01, contract v1.x
+ * additive). Internal ops states, reason codes, risk and supplier data never
+ * leave here; a failed refund attempt still reads "pending".
+ */
+export type CustomerOrderState =
+  "active" | "cancellation_requested" | "cancelled"
+export type CustomerReturnState =
+  "requested" | "accepted" | "rejected" | "completed"
+export type CustomerRefundState = "pending" | "refunded"
+
+export function customerOrderState(
+  opsStatus: string | null
+): CustomerOrderState {
+  if (opsStatus === "cancelled") return "cancelled"
+  if (opsStatus === "cancellation_requested") return "cancellation_requested"
+  return "active"
+}
+
+/** Rows are newest first; cancelled returns are ignored. */
+export function customerReturnState(
+  rows: { status?: string | null }[]
+): CustomerReturnState | null {
+  for (const r of rows) {
+    switch (r.status) {
+      case "requested":
+      case "under_review":
+      case "escalated":
+        return "requested"
+      case "authorised":
+      case "in_transit":
+      case "received":
+        return "accepted"
+      case "rejected":
+        return "rejected"
+      case "closed":
+        return "completed"
+    }
+  }
+  return null
+}
+
+export function customerRefundState(
+  rows: { status?: string | null }[]
+): CustomerRefundState | null {
+  if (rows.some((r) => r.status === "succeeded")) return "refunded"
+  const open = [
+    "requested",
+    "awaiting_approval",
+    "approved",
+    "submitted",
+    "failed",
+  ]
+  return rows.some((r) => open.includes(String(r.status))) ? "pending" : null
+}

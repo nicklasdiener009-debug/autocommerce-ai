@@ -258,6 +258,30 @@ describe.each([
     expect(html).not.toContain("/request/cancel")
   })
 
+  it.each(["nl", "de"] as const)(
+    "cancelled, return and refund states",
+    () => {
+      const html = render(
+        paid({
+          orderState: "cancelled",
+          returnState: "accepted",
+          refundState: "refunded",
+        })
+      )
+      expect(text(html)).toContain(dict.payment.orderCancelledTitle)
+      expect(text(html)).not.toContain(dict.payment.paidTitle)
+      expect(html).toContain('data-testid="order-cancelled"')
+      expect(text(html)).toContain(dict.orderStatus.returnState.accepted)
+      expect(text(html)).toContain(dict.orderStatus.refundState.refunded)
+    }
+  )
+
+  it("an active order keeps the thank-you and shows no after-sales panel", () => {
+    const html = render(paid({ orderState: "active" }))
+    expect(text(html)).toContain(dict.payment.paidTitle)
+    expect(html).not.toContain('data-testid="order-aftersales"')
+  })
+
   it("never prints a raw carrier status code the dictionary does not know", () => {
     const html = render(
       paid({

@@ -306,6 +306,9 @@ export const nl: Dictionary = {
       "De betaalsessie is verlopen. Er is niets afgeschreven. Start het afrekenen opnieuw vanuit je winkelwagen.",
     canceledTitle: "Betaling geannuleerd",
     canceledText: "De betaling is geannuleerd. Er is niets afgeschreven.",
+    orderCancelledTitle: "Je bestelling is geannuleerd",
+    orderCancelledText:
+      "Deze bestelling is geannuleerd. Heb je al betaald, dan zie je hieronder de stand van je terugbetaling.",
     needsAttentionTitle: "Betaling ontvangen",
     needsAttentionText:
       "We hebben je betaling ontvangen, maar konden je bestelling nog niet afronden. We nemen contact met je op. Je hoeft niet opnieuw te betalen.",
@@ -339,6 +342,19 @@ export const nl: Dictionary = {
       returned_to_sender: "Terug naar afzender",
     },
     shipmentStatusUnknown: "Status wordt bijgewerkt",
+    aftersalesTitle: "Retour en terugbetaling",
+    returnState: {
+      requested: "Je retouraanvraag is ontvangen en wordt bekeken.",
+      accepted:
+        "Je retour is goedgekeurd. We houden je per e-mail op de hoogte.",
+      rejected:
+        "Je retouraanvraag is afgewezen. Je krijgt hierover een e-mail.",
+      completed: "Je retour is afgerond.",
+    },
+    refundState: {
+      pending: "Je terugbetaling is onderweg. Dit kan enkele dagen duren.",
+      refunded: "Je terugbetaling is verwerkt.",
+    },
     requestsTitle: "Iets aanpassen?",
     cancelCta: "Annulering aanvragen",
     returnCta: "Retour aanvragen",

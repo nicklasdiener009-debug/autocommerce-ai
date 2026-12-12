@@ -41,6 +41,7 @@ export function OrderStatusSection({
         dict={dict}
         view={data.view}
         order={data.order}
+        orderState={data.orderState}
         orderLink={
           showOrderLink && data.ref ? `/${locale}/order/${data.ref}` : undefined
         }
@@ -52,6 +53,8 @@ export function OrderStatusSection({
           orderRef={data.ref}
           shipments={data.shipments}
           actions={data.actions}
+          returnState={data.returnState}
+          refundState={data.refundState}
         />
       ) : data.view === "paid" && data.ref ? (
         <nav

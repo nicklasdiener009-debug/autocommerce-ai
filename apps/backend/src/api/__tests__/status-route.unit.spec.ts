@@ -6,6 +6,7 @@ import {
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 
 /**
@@ -243,6 +244,50 @@ describe("status: with an order", () => {
       can_return: false,
       cancellation_requested: false,
     })
+  })
+
+  it("paid: coarse cancelled, return and refund states, no internal fields (B118-01)", async () => {
+    world.orderId = "order_1"
+    world.order = order({ id: "order_1", sales_channel_id: "sc_a" })
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: { listShipments: async () => [] },
+      [ORDER_OPS_MODULE]: {
+        get: async () => ({ status: "cancelled", last_reason: "risk_fraud_x" }),
+      },
+      [POST_PURCHASE_MODULE]: {
+        listReturns: async () => [
+          { status: "cancelled", reason_code: "secret" },
+          { status: "under_review", supplier_return_ref: "SUP-1" },
+        ],
+        listRefunds: async () => [{ status: "failed", provider_status: "x" }],
+      },
+    }
+    const r = await status()
+    expect(r.body.order_state).toBe("cancelled")
+    expect(r.body.return_state).toBe("requested")
+    expect(r.body.refund_state).toBe("pending")
+    const json = JSON.stringify(r.body)
+    for (const leak of ["risk_fraud_x", "SUP-1", "secret", "provider_status"])
+      expect(json).not.toContain(leak)
+  })
+
+  it("paid: post-purchase module down still answers, with null return and refund", async () => {
+    world.orderId = "order_1"
+    world.order = order({ id: "order_1", sales_channel_id: "sc_a" })
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: { listShipments: async () => [] },
+      [ORDER_OPS_MODULE]: { get: async () => ({ status: "fulfilled" }) },
+      [POST_PURCHASE_MODULE]: {
+        listReturns: async () => {
+          throw new Error("down")
+        },
+      },
+    }
+    const r = await status()
+    expect(r.body.state).toBe("paid")
+    expect(r.body.order_state).toBe("active")
+    expect(r.body.return_state).toBeNull()
+    expect(r.body.refund_state).toBeNull()
   })
 
   it("paid: a failing shipment module still answers paid, with no requests offered", async () => {

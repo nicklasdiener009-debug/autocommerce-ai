@@ -310,6 +310,9 @@ export const de: Dictionary = {
       "Die Zahlungssitzung ist abgelaufen. Es wurde nichts abgebucht. Starte den Bezahlvorgang erneut über deinen Warenkorb.",
     canceledTitle: "Zahlung storniert",
     canceledText: "Die Zahlung wurde storniert. Es wurde nichts abgebucht.",
+    orderCancelledTitle: "Deine Bestellung wurde storniert",
+    orderCancelledText:
+      "Diese Bestellung wurde storniert. Hast du schon bezahlt, siehst du unten den Stand deiner Erstattung.",
     needsAttentionTitle: "Zahlung erhalten",
     needsAttentionText:
       "Wir haben deine Zahlung erhalten, konnten deine Bestellung aber noch nicht abschließen. Wir melden uns bei dir. Du musst nicht erneut bezahlen.",
@@ -343,6 +346,17 @@ export const de: Dictionary = {
       returned_to_sender: "Zurück an den Absender",
     },
     shipmentStatusUnknown: "Status wird aktualisiert",
+    aftersalesTitle: "Rückgabe und Erstattung",
+    returnState: {
+      requested: "Deine Rückgabe ist eingegangen und wird geprüft.",
+      accepted: "Deine Rückgabe wurde angenommen. Wir melden uns per E-Mail.",
+      rejected: "Deine Rückgabe wurde abgelehnt. Dazu bekommst du eine E-Mail.",
+      completed: "Deine Rückgabe ist abgeschlossen.",
+    },
+    refundState: {
+      pending: "Deine Erstattung ist unterwegs. Das kann einige Tage dauern.",
+      refunded: "Deine Erstattung wurde ausgeführt.",
+    },
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",
     returnCta: "Rückgabe beantragen",

@@ -2,7 +2,12 @@ import Link from "next/link"
 import { StatusMessage } from "@/components/StatusMessage"
 import { localeTag, type Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
-import type { OrderActions, OrderShipment } from "@/lib/medusa/types"
+import type {
+  OrderActions,
+  OrderShipment,
+  RefundState,
+  ReturnState,
+} from "@/lib/medusa/types"
 import styles from "./OrderFulfilment.module.css"
 
 function day(iso: string | null, locale: Locale): string | null {
@@ -26,17 +31,43 @@ export function OrderFulfilment({
   orderRef,
   shipments,
   actions,
+  returnState,
+  refundState,
 }: {
   locale: Locale
   dict: Dictionary
   orderRef: string
   shipments: OrderShipment[]
   actions?: OrderActions
+  returnState?: ReturnState | null
+  refundState?: RefundState | null
 }) {
   const t = dict.orderStatus
   const base = `/${locale}/order/${orderRef}/request`
   return (
     <>
+      {returnState || refundState ? (
+        <section
+          className={styles.panel}
+          data-testid="order-aftersales"
+          aria-labelledby="aftersales-heading"
+        >
+          <h2 id="aftersales-heading">{t.aftersalesTitle}</h2>
+          {returnState ? (
+            <StatusMessage tone="info" testId="return-state">
+              <p>{t.returnState[returnState]}</p>
+            </StatusMessage>
+          ) : null}
+          {refundState ? (
+            <StatusMessage
+              tone={refundState === "refunded" ? "success" : "info"}
+              testId="refund-state"
+            >
+              <p>{t.refundState[refundState]}</p>
+            </StatusMessage>
+          ) : null}
+        </section>
+      ) : null}
       <section
         className={styles.panel}
         data-testid="order-shipments"

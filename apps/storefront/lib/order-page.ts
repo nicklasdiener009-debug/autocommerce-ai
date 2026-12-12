@@ -1,7 +1,14 @@
 import { cookies } from "next/headers"
 import { isValidOrderRef, orderCookieName } from "./cookies"
 import { BackendUnavailableError } from "./medusa/client"
-import type { OrderActions, OrderShipment, OrderSummary } from "./medusa/types"
+import type {
+  OrderActions,
+  OrderShipment,
+  OrderState,
+  OrderSummary,
+  RefundState,
+  ReturnState,
+} from "./medusa/types"
 import { paymentView, type PaymentView } from "./payment-state"
 import { getOrderStatus } from "./store"
 
@@ -12,6 +19,9 @@ export type OrderPageData =
       order?: OrderSummary
       shipments?: OrderShipment[]
       actions?: OrderActions
+      orderState?: OrderState
+      returnState?: ReturnState | null
+      refundState?: RefundState | null
       ref: string | null
     }
   | { kind: "unavailable" }
@@ -34,6 +44,9 @@ export async function loadOrderStatus(ref: unknown): Promise<OrderPageData> {
       order: view === "paid" ? status?.order : undefined,
       shipments: view === "paid" ? (status?.shipments ?? []) : undefined,
       actions: view === "paid" ? status?.actions : undefined,
+      orderState: view === "paid" ? status?.order_state : undefined,
+      returnState: view === "paid" ? status?.return_state : undefined,
+      refundState: view === "paid" ? status?.refund_state : undefined,
       ref,
     }
   } catch (error) {

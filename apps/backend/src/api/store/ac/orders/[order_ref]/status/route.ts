@@ -13,10 +13,14 @@ import { flagAttention } from "../../../../../../lib/checkout/cart-binding"
 import { maskEmail } from "../../../order-status"
 import {
   customerActions,
+  customerOrderState,
+  customerRefundState,
+  customerReturnState,
   presentShipments,
 } from "../../../../../../lib/order-status/view"
 import { SUPPLIER_ORDER_MODULE } from "../../../../../../modules/supplier-order"
 import { ORDER_OPS_MODULE } from "../../../../../../modules/order-ops"
+import { POST_PURCHASE_MODULE } from "../../../../../../modules/post-purchase"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
   checkLimit,
@@ -192,9 +196,30 @@ async function fulfilmentView(req: MedusaRequest, order: any, logger: any) {
       )
     }
   }
+  let returnState = null as ReturnType<typeof customerReturnState>
+  let refundState = null as ReturnType<typeof customerRefundState>
+  try {
+    const pp = req.scope.resolve(POST_PURCHASE_MODULE) as any
+    const filter = {
+      store_id: (order.sales_channel_id as string | undefined) ?? "",
+      order_id: order.id as string,
+      limit: 20,
+    }
+    returnState = customerReturnState(await pp.listReturns(filter))
+    refundState = customerRefundState(await pp.listRefunds(filter))
+  } catch (e) {
+    logger.warn(
+      formatLog("order-status", "post_purchase_unavailable", {
+        code: (e as { code?: string })?.code ?? "unknown",
+      })
+    )
+  }
   const shipments = presentShipments(rows)
   return {
     shipments,
+    order_state: customerOrderState(opsStatus),
+    return_state: returnState,
+    refund_state: refundState,
     actions: known
       ? customerActions(opsStatus, shipments)
       : { can_cancel: false, can_return: false, cancellation_requested: false },

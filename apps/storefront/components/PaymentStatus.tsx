@@ -2,7 +2,7 @@ import Link from "next/link"
 import type { Locale } from "@/i18n/config"
 import { localeTag } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
-import type { OrderSummary } from "@/lib/medusa/types"
+import type { OrderState, OrderSummary } from "@/lib/medusa/types"
 import { formatMoney } from "@/lib/money"
 import type { PaymentView } from "@/lib/payment-state"
 import { PendingPoller } from "./PendingPoller"
@@ -114,6 +114,7 @@ export function PaymentStatus({
   view,
   order,
   orderLink,
+  orderState,
 }: {
   locale: Locale
   dict: Dictionary
@@ -121,6 +122,8 @@ export function PaymentStatus({
   order?: OrderSummary
   /** Link to the bookmarkable order page, shown on the return page. */
   orderLink?: string
+  /** Order page only: a cancelled order is not thanked (B118-01). */
+  orderState?: OrderState
 }) {
   const p = dict.payment
   const back = (
@@ -142,10 +145,18 @@ export function PaymentStatus({
     case "paid":
       return (
         <section data-state="paid" data-testid="order-state">
-          <h1>{p.paidTitle}</h1>
-          <StatusMessage tone="success">
-            <p>{p.paidText}</p>
-          </StatusMessage>
+          <h1>
+            {orderState === "cancelled" ? p.orderCancelledTitle : p.paidTitle}
+          </h1>
+          {orderState === "cancelled" ? (
+            <StatusMessage tone="info" testId="order-cancelled">
+              <p>{p.orderCancelledText}</p>
+            </StatusMessage>
+          ) : (
+            <StatusMessage tone="success">
+              <p>{p.paidText}</p>
+            </StatusMessage>
+          )}
           {order ? (
             <OrderConfirmation locale={locale} dict={dict} order={order} />
           ) : null}

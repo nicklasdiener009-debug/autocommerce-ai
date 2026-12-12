@@ -265,6 +265,8 @@ export interface Dictionary {
     expiredText: string
     canceledTitle: string
     canceledText: string
+    orderCancelledTitle: string
+    orderCancelledText: string
     needsAttentionTitle: string
     needsAttentionText: string
     noAccessTitle: string
@@ -286,6 +288,12 @@ export interface Dictionary {
     deliveredOn: string
     shipmentStatus: Record<string, string>
     shipmentStatusUnknown: string
+    aftersalesTitle: string
+    returnState: Record<
+      "requested" | "accepted" | "rejected" | "completed",
+      string
+    >
+    refundState: Record<"pending" | "refunded", string>
     requestsTitle: string
     cancelCta: string
     returnCta: string

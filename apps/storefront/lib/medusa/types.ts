@@ -168,9 +168,17 @@ export interface OrderActions {
   cancellation_requested: boolean
 }
 
+/** Coarse customer-safe states (B118-01); all optional so older backends still work. */
+export type OrderState = "active" | "cancellation_requested" | "cancelled"
+export type ReturnState = "requested" | "accepted" | "rejected" | "completed"
+export type RefundState = "pending" | "refunded"
+
 export interface CheckoutStatusResponse {
   state: PaymentState
   order?: OrderSummary
   shipments?: OrderShipment[]
   actions?: OrderActions
+  order_state?: OrderState
+  return_state?: ReturnState | null
+  refund_state?: RefundState | null
 }
