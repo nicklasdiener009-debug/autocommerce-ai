@@ -71,6 +71,21 @@ export type MedusaPaymentFacts = {
   refunds: { refund_id: string; amount_minor: number }[]
 }
 
+/**
+ * One succeeded refund made through the post-purchase Stripe TEST method
+ * (AG-009-03), read from `post_purchase.refund_request` in the app
+ * container. Medusa holds no refund record for these (the method calls
+ * Stripe directly), so recon-v1 matches their ledger references against
+ * this source instead of Medusa (AG-009-08). `source_ref` is the ledger
+ * reference the refund books: `stripe_test:<re_...>`.
+ */
+export type ProviderRefundFact = {
+  refund_request_id: string
+  source_ref: string
+  currency: string
+  amount_minor: number
+}
+
 /** An accepted supplier order a confirmed cost must exist for (from AG-009-01 later). */
 export type AcceptedSupplierOrder = {
   supplier_order_id: string

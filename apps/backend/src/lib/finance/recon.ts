@@ -6,6 +6,7 @@ import type {
   Discrepancy,
   LedgerEntry,
   MedusaPaymentFacts,
+  ProviderRefundFact,
 } from "./types"
 
 /**
@@ -25,7 +26,29 @@ export type ReconOrderInput = {
   facts_reason?: FactsReason | null
   /** Accepted supplier orders, or null when no source is wired (check not run). */
   supplier_orders: readonly AcceptedSupplierOrder[] | null
+  /**
+   * Succeeded post-purchase Stripe TEST refunds of this order (AG-009-08),
+   * or null/absent when that source was not read: their ledger references
+   * are then reported as `refund_ref_unmatched` (fail closed).
+   */
+  provider_refunds?: readonly ProviderRefundFact[] | null
 }
+
+/**
+ * Ledger references of post-purchase refunds start with this prefix
+ * (`refundLedgerSourceRef` in lib/post-purchase/refunds.ts). Medusa refund
+ * ids (`ref_...`) never do, so the two sets cannot collide.
+ */
+export const PROVIDER_REFUND_REF_PREFIX = "stripe_test:"
+
+/**
+ * A post-purchase refund reference: source `stripe_test` AND the prefix.
+ * Anything else is matched against Medusa refunds as before, so a wrongly
+ * labelled entry is still reported, never silently accepted.
+ */
+export const isProviderRefundRef = (e: LedgerEntry) =>
+  e.source === "stripe_test" &&
+  e.source_ref.startsWith(PROVIDER_REFUND_REF_PREFIX)
 
 /** Why Medusa facts are missing; anything but `no_payments` is always reported. */
 export type FactsReason =
@@ -131,11 +154,38 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
         )
       )
     }
+    // Post-purchase refunds (AG-009-08): Medusa has no record of them, so
+    // their truth is the succeeded refund_request rows; they add to the
+    // refunded total and are matched apart from Medusa refunds.
+    const pFacts = input.provider_refunds ?? null
+    for (const p of pFacts ?? []) {
+      if (p.currency !== cur) {
+        out.push(
+          d(
+            order_id,
+            "customer_currency_mismatch",
+            p.source_ref,
+            null,
+            p.amount_minor,
+            p.currency,
+            {
+              medusa_currency: cur,
+              refund_request_id: p.refund_request_id,
+            }
+          )
+        )
+      }
+    }
+    const pInCur = (pFacts ?? []).filter((p) => p.currency === cur)
+    const medusaRefs = refs.filter((r) => !isProviderRefundRef(r.entry))
+    const providerRefs = refs.filter((r) => isProviderRefundRef(r.entry))
     const medusaRefunded = bigSum(facts.refunds.map((r) => r.amount_minor))
+    const providerRefunded = bigSum(pInCur.map((p) => p.amount_minor))
+    const truthRefunded = medusaRefunded + providerRefunded
     // Refund references are money out (negative); compare magnitudes.
     const ledgerRefunded = -bigSum(refs.map((r) => r.net))
     const worst =
-      medusaRefunded > ledgerRefunded ? medusaRefunded : ledgerRefunded
+      truthRefunded > ledgerRefunded ? truthRefunded : ledgerRefunded
     if (worst > BigInt(facts.captured_minor)) {
       out.push(
         d(
@@ -147,6 +197,7 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
           cur,
           {
             medusa_refunded_minor: toSafe(medusaRefunded),
+            provider_refunded_minor: toSafe(providerRefunded),
             ledger_refunded_minor: toSafe(ledgerRefunded),
           }
         )
@@ -203,7 +254,9 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
     const medusaIds = new Set<string>()
     for (const mr of facts.refunds) {
       medusaIds.add(mr.refund_id)
-      const matched = refs.filter((r) => r.entry.source_ref === mr.refund_id)
+      const matched = medusaRefs.filter(
+        (r) => r.entry.source_ref === mr.refund_id
+      )
       if (matched.length === 0) {
         out.push(
           d(
@@ -233,20 +286,68 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
         )
       }
     }
-    const unmatched = new Map<string, bigint[]>()
-    for (const r of refs) {
-      if (medusaIds.has(r.entry.source_ref)) continue
-      const list = unmatched.get(r.entry.source_ref) ?? []
-      list.push(r.net)
-      unmatched.set(r.entry.source_ref, list)
+    const unmatched = new Map<string, { nets: bigint[]; reason?: string }>()
+    const addUnmatched = (r: Root, reason?: string) => {
+      const u = unmatched.get(r.entry.source_ref) ?? { nets: [], reason }
+      u.nets.push(r.net)
+      unmatched.set(r.entry.source_ref, u)
     }
-    for (const [source_ref, nets] of [...unmatched].sort(([a], [b]) =>
+    for (const r of medusaRefs) {
+      if (!medusaIds.has(r.entry.source_ref)) addUnmatched(r)
+    }
+    if (pFacts === null) {
+      for (const r of providerRefs) addUnmatched(r, "provider_refunds_not_read")
+    } else {
+      const byRef = new Map<string, { amount: bigint; ids: Set<string> }>()
+      for (const p of pInCur) {
+        const g = byRef.get(p.source_ref) ?? { amount: 0n, ids: new Set() }
+        g.amount += BigInt(p.amount_minor)
+        g.ids.add(p.refund_request_id)
+        byRef.set(p.source_ref, g)
+      }
+      for (const [ref, g] of [...byRef].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const ids = [...g.ids].sort()
+        const matched = providerRefs.filter((r) => r.entry.source_ref === ref)
+        if (matched.length === 0) {
+          out.push(
+            d(order_id, "refund_ref_missing", ref, g.amount, 0, cur, {
+              source_ref: ref,
+              refund_request_ids: ids.join(","),
+            })
+          )
+          continue
+        }
+        const got = -bigSum(matched.map((r) => r.net))
+        const foreign = matched.some(
+          (r) => !g.ids.has(r.entry.refund_request_id ?? "")
+        )
+        if (got !== g.amount || foreign) {
+          out.push(
+            d(order_id, "refund_ref_mismatch", ref, g.amount, got, cur, {
+              source_ref: ref,
+              refund_request_ids: ids.join(","),
+              ...(foreign ? { reason: "refund_request_mismatch" } : {}),
+            })
+          )
+        }
+      }
+      for (const r of providerRefs) {
+        if (!byRef.has(r.entry.source_ref)) addUnmatched(r)
+      }
+    }
+    for (const [source_ref, u] of [...unmatched].sort(([a], [b]) =>
       a < b ? -1 : 1
     )) {
       out.push(
-        d(order_id, "refund_ref_unmatched", source_ref, 0, -bigSum(nets), cur, {
+        d(
+          order_id,
+          "refund_ref_unmatched",
           source_ref,
-        })
+          0,
+          -bigSum(u.nets),
+          cur,
+          u.reason ? { source_ref, reason: u.reason } : { source_ref }
+        )
       )
     }
   }

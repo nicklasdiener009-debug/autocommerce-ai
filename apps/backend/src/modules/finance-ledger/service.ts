@@ -11,6 +11,7 @@ import {
   ENTRY_KINDS,
   ENTRY_STATUSES,
   FinanceError,
+  PROVIDER_REFUND_REF_PREFIX,
   RECON_RULE_VERSION,
   checkCorrection,
   checkEntryInput,
@@ -22,6 +23,7 @@ import {
   sameEntry,
   toDate,
   type AcceptedSupplierOrder,
+  type ProviderRefundFact,
   type CheckedEntry,
   type CorrectionInput,
   type Discrepancy,
@@ -62,6 +64,40 @@ export type ReconOrderFacts = {
   facts: MedusaPaymentFacts | null
   facts_reason?: FactsReason | null
   supplier_orders: AcceptedSupplierOrder[] | null
+  /** Succeeded post-purchase refunds; null/absent = source not read (AG-009-08). */
+  provider_refunds?: ProviderRefundFact[] | null
+}
+
+/** Refuses malformed post-purchase refund facts (fail closed, money exact). */
+function checkProviderRefunds(
+  list: ProviderRefundFact[] | null | undefined
+): ProviderRefundFact[] | null {
+  if (list === null || list === undefined) return null
+  if (!Array.isArray(list))
+    throw new FinanceError(
+      "invalid_request",
+      400,
+      "provider_refunds is invalid"
+    )
+  for (const p of list) {
+    const ok =
+      typeof p?.refund_request_id === "string" &&
+      p.refund_request_id.length > 0 &&
+      typeof p.source_ref === "string" &&
+      p.source_ref.startsWith(PROVIDER_REFUND_REF_PREFIX) &&
+      p.source_ref.length > PROVIDER_REFUND_REF_PREFIX.length &&
+      typeof p.currency === "string" &&
+      /^[a-z]{3}$/.test(p.currency) &&
+      Number.isSafeInteger(p.amount_minor) &&
+      p.amount_minor > 0
+    if (!ok)
+      throw new FinanceError(
+        "invalid_request",
+        400,
+        "provider_refunds is invalid"
+      )
+  }
+  return list
 }
 
 export type RunReconciliationInput = {
@@ -477,6 +513,7 @@ class FinanceLedgerModuleService extends MedusaService({
           facts: o.facts,
           facts_reason: o.facts_reason ?? null,
           supplier_orders: o.supplier_orders,
+          provider_refunds: checkProviderRefunds(o.provider_refunds),
         })
       )
     }
@@ -490,6 +527,13 @@ class FinanceLedgerModuleService extends MedusaService({
       supplier_cost_check: input.orders.every((o) => o.supplier_orders === null)
         ? "not_run_no_source"
         : input.orders.some((o) => o.supplier_orders === null)
+          ? "partial"
+          : "run",
+      provider_refund_check: input.orders.every(
+        (o) => (o.provider_refunds ?? null) === null
+      )
+        ? "not_run_no_source"
+        : input.orders.some((o) => (o.provider_refunds ?? null) === null)
           ? "partial"
           : "run",
       medusa: "read_only_reference",

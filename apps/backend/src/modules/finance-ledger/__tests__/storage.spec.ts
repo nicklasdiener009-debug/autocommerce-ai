@@ -450,6 +450,84 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         expect((await failure(service.getRun(run.id, "sc_b"))).status).toBe(404)
       })
 
+      it("matches a booked post-purchase Stripe TEST refund (AG-009-08)", async () => {
+        const capture = cost({
+          kind: "customer_capture_ref",
+          amount_minor: 5000,
+          status: "confirmed",
+          source: "stripe_test",
+          source_ref: "pay_1",
+          idempotency_key: "pp:cap",
+          supplier_order_id: null,
+        })
+        await service.record(capture)
+        await service.record(
+          cost({
+            kind: "customer_refund_ref",
+            amount_minor: -1500,
+            status: "confirmed",
+            source: "stripe_test",
+            source_ref: "stripe_test:re_1",
+            refund_request_id: "pprfd_1",
+            idempotency_key: "sc_a:customer_refund_ref:pprfd_1:v1",
+            supplier_order_id: null,
+          })
+        )
+        const order = (provider_refunds: unknown) => ({
+          store_id: "sc_a",
+          from: "2026-12-01T00:00:00Z",
+          to: "2026-12-02T00:00:00Z",
+          started_at: T,
+          created_by: "user_1",
+          orders: [
+            {
+              order_id: "order_1",
+              facts: {
+                order_id: "order_1",
+                currency: "eur",
+                captured_minor: 5000,
+                refunds: [],
+              },
+              supplier_orders: null,
+              provider_refunds: provider_refunds as never,
+            },
+          ],
+        })
+        const fact = {
+          refund_request_id: "pprfd_1",
+          source_ref: "stripe_test:re_1",
+          currency: "eur",
+          amount_minor: 1500,
+        }
+        const ok = await service.runReconciliation(order([fact]))
+        expect(ok.discrepancies).toEqual([])
+        expect(ok.run.summary).toMatchObject({
+          discrepancies: 0,
+          provider_refund_check: "run",
+        })
+        // Without the source the reference is still reported (fail closed).
+        const unread = await service.runReconciliation(order(null))
+        expect(unread.run.summary).toMatchObject({
+          provider_refund_check: "not_run_no_source",
+        })
+        expect(
+          unread.discrepancies.map((d) => [d.code, d.ref, d.actual_minor])
+        ).toEqual([["refund_ref_unmatched", "stripe_test:re_1", 1500]])
+        // Malformed facts are refused, never half-matched.
+        for (const bad of [
+          { ...fact, amount_minor: 15.5 },
+          { ...fact, amount_minor: 0 },
+          { ...fact, source_ref: "re_1" },
+          { ...fact, currency: "EUR" },
+          { ...fact, refund_request_id: "" },
+          "x",
+        ]) {
+          expect(
+            (await failure(service.runReconciliation(order([bad])))).code
+          ).toBe("invalid_request")
+        }
+      })
+
       it("validates the run input", async () => {
         const base = {
           store_id: "sc_a",

@@ -28,6 +28,7 @@ import {
   type StripeRefundRequest,
 } from "../../src/modules/stripe-checkout/refund"
 import { assertSupplierSubmissionAllowed } from "../../src/workflows/post-purchase/flows"
+import { reconcileFinanceWorkflow } from "../../src/workflows/finance/reconcile"
 import {
   ORDER_PAYMENT_FACTS_KEY,
   REFUND_EXECUTOR_KEY,
@@ -557,6 +558,64 @@ medusaIntegrationTestRunner({
             store_id: STORE_A,
           })
         ).resolves.toBeUndefined()
+        // AG-009-08: a reconciliation run matches the refund against the
+        // succeeded refund request (Medusa has no record of it); before, it
+        // was flagged refund_ref_unmatched.
+        const day = 24 * 60 * 60 * 1000
+        const { result: recon } = await reconcileFinanceWorkflow(container).run(
+          {
+            input: {
+              store_id: STORE_A,
+              from: new Date(Date.now() - day).toISOString(),
+              to: new Date(Date.now() + day).toISOString(),
+              order_ids: [order_id],
+              requested_by: "system_test",
+              started_at: new Date().toISOString(),
+            },
+          }
+        )
+        expect(recon.run.summary).toMatchObject({
+          provider_refund_check: "run",
+        })
+        const mine = recon.discrepancies.filter(
+          (x: any) => x.order_id === order_id
+        )
+        expect(mine.filter((x: any) => /^refund/.test(x.code))).toEqual([])
+        // Counter-check: a second ledger reference for the same refund is a
+        // money-exact mismatch, not silently accepted.
+        await ledger.record({
+          store_id: STORE_A,
+          order_id,
+          refund_request_id: id,
+          kind: "customer_refund_ref",
+          amount_minor: -1,
+          currency: "eur",
+          status: "confirmed",
+          source: "stripe_test",
+          source_ref: entries[0].source_ref,
+          idempotency_key: `test:extra:${id}`,
+          occurred_at: new Date().toISOString(),
+          recorded_by: "system_test",
+        })
+        const { result: recon2 } = await reconcileFinanceWorkflow(container).run(
+          {
+            input: {
+              store_id: STORE_A,
+              from: new Date(Date.now() - day).toISOString(),
+              to: new Date(Date.now() + day).toISOString(),
+              order_ids: [order_id],
+              requested_by: "system_test",
+              started_at: new Date().toISOString(),
+            },
+          }
+        )
+        expect(
+          recon2.discrepancies
+            .filter(
+              (x: any) => x.order_id === order_id && /^refund/.test(x.code)
+            )
+            .map((x: any) => [x.code, x.expected_minor, x.actual_minor])
+        ).toEqual([["refund_ref_mismatch", 1_250, 1_251]])
       })
 
       it("governance require_approval, deny and an unbound port never reach Stripe", async () => {
