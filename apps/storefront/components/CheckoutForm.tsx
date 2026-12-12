@@ -235,6 +235,9 @@ export function CheckoutFormView({
             </a>
           </li>
           <li>
+            <a href={legalHref(locale, "shipping")}>{legal.shipping}</a>
+          </li>
+          <li>
             <a href={legalHref(locale, "imprint")}>{legal.imprint}</a>
           </li>
         </ul>

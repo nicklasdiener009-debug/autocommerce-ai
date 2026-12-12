@@ -98,7 +98,7 @@ describe("sitemap", () => {
       { nl: [{ handle: "a" }, { handle: "b" }], de: [{ handle: "a" }] },
       on
     )
-    const urls = entries.map((e) => e.url)
+    const urls = entries.map((e) => e.url).filter((u) => !u.includes("/legal/"))
     expect(urls).toEqual([
       "https://shop.example/nl",
       "https://shop.example/de",
@@ -110,6 +110,10 @@ describe("sitemap", () => {
       "https://shop.example/de/products/a"
     )
     expect(entries[4].alternates).toBeUndefined()
+    const all = entries.map((e) => e.url)
+    for (const l of ["nl", "de"])
+      for (const p of ["imprint", "terms", "shipping", "cookies"])
+        expect(all).toContain(`https://shop.example/${l}/legal/${p}`)
     expect(urls.some((u) => /cart|checkout|order|account/.test(u))).toBe(false)
   })
 })

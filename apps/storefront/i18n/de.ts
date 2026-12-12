@@ -31,15 +31,13 @@ export const de: Dictionary = {
     terms: "Allgemeine Geschäftsbedingungen",
     withdrawal: "Widerrufsbelehrung",
     orderWithObligation: "Zahlungspflichtig bestellen",
-    imprintBody: "[PLATZHALTER] Das Impressum folgt vor dem Livegang.",
-    privacyBody:
-      "[PLATZHALTER] Die Datenschutzerklärung folgt vor dem Livegang.",
-    termsBody: "[PLATZHALTER] Die AGB folgen vor dem Livegang.",
-    withdrawalBody:
-      "[PLATZHALTER] Die Widerrufsbelehrung (14 Tage) folgt vor dem Livegang.",
+    shipping: "Versand und Rückgabe",
+    cookies: "Cookies",
+    draftNote:
+      "[PLATZHALTER] Entwurf: Dieser Text wurde noch nicht anwaltlich geprüft und gilt nicht für echte Verkäufe.",
+    sellerIncompleteNote:
+      "Achtung: Die Verkäuferangaben sind noch nicht ausgefüllt; Werte wie […] sind Platzhalter.",
     withdrawalFormLink: "Muster-Widerrufsformular",
-    withdrawalFormBody:
-      "[PLATZHALTER] Das Muster-Widerrufsformular folgt vor dem Livegang.",
     checkoutIntro: "Bitte lies vor deiner Bestellung:",
     checkoutPricesNote:
       "Alle Preise inklusive MwSt. Die Versandkosten siehst du in der Zusammenfassung, bevor du bestellst.",
