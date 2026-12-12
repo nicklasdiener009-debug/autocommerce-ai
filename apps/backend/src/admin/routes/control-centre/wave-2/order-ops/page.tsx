@@ -1,6 +1,7 @@
 import { Text } from "@medusajs/ui"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { Link } from "react-router-dom"
 import { formatDateTime } from "../../../../lib/ac-format"
 import { useAcQuery, useStoreScope } from "../../../../lib/ac-hooks"
 import { ORDER_OPS_STATUS_FILTERS } from "../../../../lib/ac-requests"
@@ -115,6 +116,12 @@ const OrderOpsPage = () => {
               ]}
             />
           </QueryState>
+          <Link
+            to="/control-centre/wave-2/order-ops/notices"
+            className="txt-compact-small text-ui-fg-interactive"
+          >
+            {t("acControl.orderNotices.title")}
+          </Link>
           <Text size="xsmall" className="text-ui-fg-muted">
             {t("acControl.orderOps.resumeNote")}
           </Text>

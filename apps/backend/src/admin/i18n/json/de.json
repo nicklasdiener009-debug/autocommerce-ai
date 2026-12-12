@@ -628,6 +628,26 @@
       "count": "{{count}} Anfragen",
       "onlyOverdue": "Nur überfällig",
       "note": "Abschließen und Exportieren einer Anfrage bleibt vorerst in der API; Starten oder Ablehnen braucht einen angemeldeten Admin-Benutzer."
+    },
+    "privacyComplete": {
+      "title": "Laufende Anfragen abschließen",
+      "resolution": "Erledigung",
+      "email": "Korrigierte E-Mail",
+      "complete": "Abschließen",
+      "apiOnly": "Auskunftsanfragen benötigen einen erzeugten Export: nur per API.",
+      "note": "Bestellungen, Zahlungen und Rechnungen werden nie gelöscht (gesetzliche Aufbewahrung). Erfordert einen angemeldeten Admin.",
+      "res": {
+        "contact_data_erased": "Kontaktdaten gelöscht",
+        "corrected": "Korrigiert",
+        "nothing_to_correct": "Nichts zu korrigieren"
+      }
+    },
+    "orderNotices": {
+      "title": "Bestellhinweis senden",
+      "noticeId": "Hinweis-ID",
+      "approvalId": "Freigabe-ID (optional)",
+      "send": "Hinweis senden",
+      "note": "Stellt einen abgelehnten, auf Freigabe wartenden oder fehlgeschlagenen Hinweis erneut ein und versucht es einmal. Governance entscheidet weiterhin; ein gesendeter Hinweis wird nie zweimal gesendet."
     }
   }
 }

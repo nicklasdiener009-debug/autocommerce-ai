@@ -628,6 +628,26 @@
       "count": "{{count}} requests",
       "onlyOverdue": "Only overdue",
       "note": "Completing and exporting a request stays in the API for now; starting or rejecting needs a signed-in admin user."
+    },
+    "privacyComplete": {
+      "title": "Complete in-progress requests",
+      "resolution": "Resolution",
+      "email": "Corrected email",
+      "complete": "Complete",
+      "apiOnly": "Access requests need a generated export: API only.",
+      "note": "Orders, payments and invoices are never deleted (legal retention). Needs a signed-in admin user.",
+      "res": {
+        "contact_data_erased": "Contact data erased",
+        "corrected": "Corrected",
+        "nothing_to_correct": "Nothing to correct"
+      }
+    },
+    "orderNotices": {
+      "title": "Send an order notice",
+      "noticeId": "Notice id",
+      "approvalId": "Approval id (optional)",
+      "send": "Send notice",
+      "note": "Re-queues a denied, awaiting-approval or failed notice and tries once. Governance still decides; a sent notice is never sent twice."
     }
   }
 }
