@@ -1,5 +1,7 @@
 {
-  "namespaces": ["public"],
+  "namespaces": [
+    "public"
+  ],
   "name": "public",
   "tables": [
     {
@@ -286,8 +288,19 @@
           "expression": "CREATE INDEX IF NOT EXISTS \"IDX_order_ops_status_next_attempt_at\" ON \"order_ops\" (\"status\", \"next_attempt_at\") WHERE deleted_at IS NULL"
         },
         {
+          "keyName": "IDX_order_ops_store_id_created_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_order_ops_store_id_created_at\" ON \"order_ops\" (\"store_id\", \"created_at\") WHERE deleted_at IS NULL"
+        },
+        {
           "keyName": "order_ops_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -411,7 +424,9 @@
         },
         {
           "keyName": "order_ops_job_lease_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -485,7 +500,12 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["shipped", "partially_shipped", "delayed", "delivered"],
+          "enumItems": [
+            "shipped",
+            "partially_shipped",
+            "delayed",
+            "delivered"
+          ],
           "mappedType": "enum"
         },
         "subject_ref": {
@@ -763,7 +783,9 @@
         },
         {
           "keyName": "order_ops_notice_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -912,7 +934,9 @@
         },
         {
           "keyName": "order_ops_processed_event_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1018,7 +1042,11 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["admin", "system", "agent"],
+          "enumItems": [
+            "admin",
+            "system",
+            "agent"
+          ],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -1157,7 +1185,9 @@
         },
         {
           "keyName": "order_ops_transition_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,

@@ -36,6 +36,16 @@ const SupportCase = model
     /** Set when an order verifies: null = unknown, false escalates. */
     sender_matches_order: model.boolean().nullable(),
   })
-  .indexes([{ on: ["store_id", "status", "created_at"] }])
+  .indexes([
+    { on: ["store_id", "status", "created_at"] },
+    // AG-015-27: cross-store sweeps (new cases past the SLA, retention redaction of closed cases).
+    { on: ["status", "created_at"] },
+    { on: ["status", "updated_at"] },
+    // AG-015-27: privacy erasure finds a store's cases by sender hash (that query has no deleted_at filter, so the index is not limited to live rows).
+    {
+      on: ["store_id", "sender_email_hash"],
+      where: "sender_email_hash IS NOT NULL",
+    },
+  ])
 
 export default SupportCase
