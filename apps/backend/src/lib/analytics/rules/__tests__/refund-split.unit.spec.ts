@@ -1,4 +1,5 @@
 import {
+  highestAverages,
   largestRemainder,
   REFUND_SPLIT_RULE,
   splitOrderRefund,
@@ -7,6 +8,54 @@ import {
 /** contribution-v1 net-of-VAT, half up, written out independently. */
 const net = (g: number, bp: number) =>
   Math.floor((2 * g * 10000 + (10000 + bp)) / (2 * (10000 + bp)))
+
+describe("highestAverages (MP-2C-02)", () => {
+  /** Reference: one cent at a time from 0, to max w/(p+1), ties earlier. */
+  const greedy = (t: bigint, w: bigint[]) => {
+    const p = w.map(() => 0n)
+    for (let c = 0n; c < t; c++) {
+      let b = -1
+      w.forEach((x, i) => {
+        if (x > 0n && (b < 0 || x * (p[b] + 1n) > w[b] * (p[i] + 1n))) b = i
+      })
+      p[b] += 1n
+    }
+    return p
+  }
+  it("equals the cent-by-cent greedy (so it is house-monotone), stays within its weights", () => {
+    let s = 7
+    const r = () => (
+      (s = (s * 1103515245 + 12345) % 2147483648),
+      s / 2147483648
+    )
+    for (let k = 0; k < 300; k++) {
+      const w = Array.from({ length: 1 + Math.floor(r() * 6) }, () =>
+        BigInt(Math.floor(r() * (r() < 0.2 ? 3 : 400)))
+      )
+      const sum = w.reduce((a, b) => a + b, 0n)
+      if (sum === 0n) continue
+      const t = BigInt(Math.floor(r() * (Number(sum) + 1)))
+      const got = highestAverages(t, w)
+      expect(got).toEqual(greedy(t, w))
+      got.forEach((x, i) => {
+        expect(x <= w[i]).toBe(true)
+        expect(x >= (t * w[i]) / sum).toBe(true)
+      })
+    }
+  })
+  it("worked example, ties to the earlier part, zero weights, full amount", () => {
+    expect(highestAverages(250n, [333n, 1002n])).toEqual([62n, 188n])
+    expect(highestAverages(1n, [5n, 5n])).toEqual([1n, 0n])
+    expect(highestAverages(3n, [0n, 4n, 0n])).toEqual([0n, 3n, 0n])
+    expect(highestAverages(9n, [2n, 7n])).toEqual([2n, 7n])
+    expect(highestAverages(0n, [0n, 0n])).toEqual([0n, 0n])
+  })
+  it("refuses a negative total or weight and a total above the weights", () => {
+    expect(() => highestAverages(-1n, [1n])).toThrow(/non-negative/)
+    expect(() => highestAverages(1n, [2n, -1n])).toThrow(/non-negative/)
+    expect(() => highestAverages(4n, [1n, 2n])).toThrow(/within/)
+  })
+})
 
 describe("largestRemainder", () => {
   it("is cent-exact, gives leftovers to the largest remainders, ties to the earlier part", () => {

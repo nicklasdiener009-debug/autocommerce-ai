@@ -318,6 +318,20 @@ medusaIntegrationTestRunner({
           return res.data?.state === "paid" ? res.data : undefined
         })
         expect(cents(shown.order.total)).toBe(session!.amount_total)
+        // MP-2C-04: the page's totals add up in cents, VAT included, and
+        // every amount is a whole cent in major units (Medusa's own
+        // `subtotal` is items and shipping without VAT, unrounded).
+        const o = shown.order
+        expect(cents(o.subtotal)).toBe(cents(store.price))
+        expect(cents(o.shipping_total)).toBe(cents(SHIPPING))
+        expect(cents(o.subtotal) + cents(o.shipping_total)).toBe(cents(o.total))
+        expect(
+          cents(o.items.reduce((a: number, i: any) => a + i.total, 0))
+        ).toBe(cents(o.subtotal))
+        for (const x of [o.subtotal, o.shipping_total, o.tax_total, o.total])
+          expect(Math.abs(x * 100 - cents(x))).toBeLessThan(1e-6)
+        // 21 % VAT contained in the total, rounded once on the order.
+        expect(cents(o.tax_total)).toBe(Math.round((cents(o.total) * 21) / 121))
       }
       // Same variant, same shipping: the two amounts differ by the prices.
       expect(amounts[1] - amounts[0]).toBe(cents(30 - 25))

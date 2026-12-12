@@ -16,6 +16,15 @@ import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
 
+/**
+ * Raw-body limit for the Stripe webhook route (B115-05, B112-04 O1). Without
+ * it Express's 100 KB JSON default applies, and a larger Stripe event would
+ * get 413 and be retried until Stripe gives up. Checkout events are a few KB;
+ * 1 MB leaves room for large events (GUESS: Stripe publishes no hard maximum)
+ * while still bounding memory. Over the limit: 413 before the guard runs.
+ */
+export const STRIPE_WEBHOOK_BODY_LIMIT = "1mb"
+
 type Logger = {
   info(m: string): void
   warn(m: string): void

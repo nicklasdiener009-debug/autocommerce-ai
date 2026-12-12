@@ -80,6 +80,7 @@ export interface StoreCart {
         shipping_option_id?: string
       }[]
     | null
+  item_total?: number | null
   item_subtotal?: number | null
   subtotal?: number | null
   shipping_total?: number | null

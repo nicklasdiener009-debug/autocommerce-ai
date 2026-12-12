@@ -58,7 +58,13 @@ export function toCartView(
     id: cart.id,
     itemCount: lines.reduce((count, line) => count + line.quantity, 0),
     lines,
-    subtotal: readMoney(cart.item_subtotal ?? cart.subtotal, currency),
+    // MP-2C-04: in Medusa 2.x `item_subtotal` and `subtotal` exclude VAT for
+    // tax-inclusive prices, so "subtotal + shipping" did not add up to the
+    // total. `item_total` is the VAT-inclusive item sum after discounts.
+    subtotal: readMoney(
+      cart.item_total ?? cart.item_subtotal ?? cart.subtotal,
+      currency
+    ),
     shippingTotal: readMoney(cart.shipping_total, currency),
     hasShippingMethod: (cart.shipping_methods ?? []).length > 0,
     taxTotal: readMoney(cart.tax_total, currency),

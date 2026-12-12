@@ -64,6 +64,7 @@ export interface Dictionary {
     serviceNav: string
     cancelLink: string
     returnLink: string
+    withdrawLink: string
     privacyLink: string
   }
   newsletterSignup: {
@@ -223,6 +224,12 @@ export interface Dictionary {
     submitting: string
     summary: string
     shippingMethod: string
+    retryHint: string
+    retry: string
+    orderSummaryLegend: string
+    shippingFree: string
+    shippingPending: string
+    totalInclShipping: string
     testPaymentNote: string
     emptyCart: string
     errorSummary: string
@@ -287,6 +294,7 @@ export interface Dictionary {
     expectedDelivery: string
     deliveredOn: string
     shipmentStatus: Record<string, string>
+    shipmentStatusUnknown: string
     requestsTitle: string
     cancelCta: string
     returnCta: string

@@ -202,6 +202,14 @@ describe("cart", () => {
   })
 })
 
+const readyQuote = {
+  state: "ready" as const,
+  shipping: 4.95,
+  total: 25.01,
+  currencyCode: "eur",
+  free: false,
+}
+
 describe("checkout form", () => {
   it("renders labelled fields, the fixed country and no error initially", () => {
     const html = renderToStaticMarkup(
@@ -210,6 +218,7 @@ describe("checkout form", () => {
         text={de.checkout}
         legal={de.legal}
         shownTotalCents={2501}
+        quote={readyQuote}
         state={emptyCheckoutState}
         pending={false}
         action={noop}
@@ -238,6 +247,7 @@ describe("checkout form", () => {
         text={nl.checkout}
         legal={nl.legal}
         shownTotalCents={2501}
+        quote={readyQuote}
         state={{
           values: { email: "x" },
           fieldErrors: { email: "invalid_email" },
@@ -265,6 +275,7 @@ describe("checkout form", () => {
         text={nl.checkout}
         legal={nl.legal}
         shownTotalCents={cents}
+        quote={readyQuote}
         state={emptyCheckoutState}
         pending={false}
         action={noop}
@@ -287,6 +298,7 @@ describe("checkout form", () => {
           text={dict.checkout}
           legal={dict.legal}
           shownTotalCents={2501}
+          quote={readyQuote}
           state={emptyCheckoutState}
           pending={false}
           action={noop}
@@ -315,6 +327,7 @@ describe("checkout form", () => {
         text={nl.checkout}
         legal={nl.legal}
         shownTotalCents={2501}
+        quote={readyQuote}
         state={emptyCheckoutState}
         pending
         action={noop}
@@ -427,6 +440,7 @@ describe("a11y follow-up (AG-013-06)", () => {
         text={nl.checkout}
         legal={nl.legal}
         shownTotalCents={2501}
+        quote={readyQuote}
         state={{
           ...emptyCheckoutState,
           fieldErrors: { email: "required", city: "required" },
@@ -440,5 +454,32 @@ describe("a11y follow-up (AG-013-06)", () => {
     expect(html).toContain('href="#checkout-email"')
     expect(html).toContain('href="#checkout-city"')
     expect(html).not.toContain('href="#checkout-address_1"')
+  })
+
+  it("offers a retry for temporary checkout errors and guards double submit", () => {
+    const view = (
+      formError: "backend_unavailable" | "item_unavailable",
+      pending = false
+    ) =>
+      renderToStaticMarkup(
+        <CheckoutFormView
+          locale="de"
+          text={de.checkout}
+          legal={de.legal}
+          shownTotalCents={2501}
+          quote={readyQuote}
+          state={{ ...emptyCheckoutState, formError }}
+          pending={pending}
+          action={noop}
+        />
+      )
+    const temp = view("backend_unavailable")
+    expect(temp).toContain('data-testid="checkout-retry"')
+    expect(temp).toContain(de.checkout.retry)
+    expect(view("item_unavailable")).not.toContain("checkout-retry")
+    const busy = view("backend_unavailable", true)
+    expect(busy).toContain('aria-busy="true"')
+    expect(busy).toMatch(/data-testid="checkout-retry"/)
+    expect(busy).toContain("disabled")
   })
 })

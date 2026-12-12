@@ -65,6 +65,7 @@ export const de: Dictionary = {
     serviceNav: "Kundenservice",
     cancelLink: "Bestellung stornieren",
     returnLink: "Bestellung zurücksenden",
+    withdrawLink: "Vertrag widerrufen",
     privacyLink: "Datenschutzanfrage",
   },
   newsletterSignup: {
@@ -249,10 +250,17 @@ export const de: Dictionary = {
     submitting: "Einen Moment …",
     summary: "Deine Bestellung",
     shippingMethod: "Versand",
+    orderSummaryLegend: "Das zahlst du",
+    shippingFree: "Kostenlos",
+    shippingPending:
+      "Die Versandkosten werden noch berechnet. Bestellen ist möglich, sobald sie angezeigt werden.",
+    totalInclShipping: "Gesamtpreis inkl. MwSt. und Versandkosten",
     testPaymentNote:
       "Testmodus: Es wird kein echtes Geld abgebucht. Verwende eine Testkarte von Stripe.",
     emptyCart: "Dein Warenkorb ist leer. Lege zuerst ein Produkt hinein.",
     errorSummary: "Bitte prüfe die markierten Felder.",
+    retryHint: "Deine Angaben sind gespeichert. Es wurde nichts abgebucht.",
+    retry: "Erneut versuchen",
     errors: {
       required: "Dieses Feld ist erforderlich.",
       invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
@@ -344,6 +352,7 @@ export const de: Dictionary = {
       lost: "Paket verloren",
       returned_to_sender: "Zurück an den Absender",
     },
+    shipmentStatusUnknown: "Status wird aktualisiert",
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",
     returnCta: "Rückgabe beantragen",

@@ -184,7 +184,7 @@ describe("status: with an order", () => {
     created_at: "2026-11-27T10:00:00Z",
     email: "buyer@example.com",
     currency_code: "eur",
-    subtotal: { numeric: 10.7 },
+    item_total: { numeric: 12.95 },
     shipping_total: 0,
     tax_total: "2.25",
     total: { numeric: 12.95 },
@@ -273,7 +273,7 @@ describe("status: with an order", () => {
     expect(r.body.state).toBe("paid")
     expect(r.body.order).toMatchObject({
       display_id: 7,
-      subtotal: 10.7,
+      subtotal: 12.95,
       shipping_total: 0,
       tax_total: 2.25,
       total: 12.95,
@@ -291,12 +291,81 @@ describe("status: with an order", () => {
     })
   })
 
+  it("totals add up on the page: subtotal + shipping = total, cent-rounded major units (MP-2C-04)", async () => {
+    // Figures as Medusa 2.23 returns them for a paid NL order (25.00 mug +
+    // 4.95 shipping, 21 % VAT included), read in store-checkout-amount.spec:
+    // its `subtotal` is items AND shipping without VAT, unrounded.
+    world.orderId = "order_1"
+    world.order = order({
+      subtotal: 24.75206611570248,
+      item_total: 25,
+      shipping_total: 4.95,
+      tax_total: 5.1979338842975205,
+      total: { numeric: 29.95 },
+    })
+    const o = (await status()).body.order
+    expect([o.subtotal, o.shipping_total, o.tax_total, o.total]).toEqual([
+      25, 4.95, 5.2, 29.95,
+    ])
+    const c = (x: number) => Math.round(x * 100)
+    expect(c(o.subtotal) + c(o.shipping_total)).toBe(c(o.total))
+    for (const x of [o.subtotal, o.shipping_total, o.tax_total, o.total])
+      expect(Number.isInteger(c(x)) && Math.abs(x * 100 - c(x)) < 1e-6).toBe(
+        true
+      )
+    expect(c(o.tax_total)).toBeLessThan(c(o.total))
+  })
+
+  it("rounds half up to the cent and keeps nulls (MP-2C-04)", async () => {
+    world.orderId = "order_1"
+    world.order = order({
+      item_total: "10.005",
+      shipping_total: { numeric: 0.125 },
+      tax_total: null,
+      total: "10.13",
+    })
+    const o = (await status()).body.order
+    // Subtotal is total - shipping (10.13 - 0.13), not item_total rounded
+    // alone (10.01), so the three amounts add up to the cent (IR-W2-94 L1).
+    expect([o.subtotal, o.shipping_total, o.tax_total, o.total]).toEqual([
+      10,
+      0.13,
+      null,
+      10.13,
+    ])
+    expect(Math.round(o.subtotal * 100 + o.shipping_total * 100)).toBe(
+      Math.round(o.total * 100)
+    )
+  })
+
+  it("falls back to the rounded item total when shipping or total is missing; rounds line amounts (IR-W2-94 L1/L2)", async () => {
+    world.orderId = "order_1"
+    world.order = order({
+      item_total: "10.005",
+      shipping_total: null,
+      total: "10.13",
+      items: [
+        {
+          title: "Mug",
+          variant_title: null,
+          quantity: 1,
+          unit_price: 25.000000000000004,
+          total: 24.999999999999996,
+        },
+      ],
+    })
+    const o = (await status()).body.order
+    expect(o.subtotal).toBe(10.01)
+    expect(o.items[0].unit_price).toBe(25)
+    expect(o.items[0].total).toBe(25)
+  })
+
   it("a sparse order still renders (no address, items or totals)", async () => {
     world.orderId = "order_1"
     world.order = order({
       shipping_address: null,
       items: null,
-      subtotal: null,
+      item_total: null,
       total: undefined,
       email: null,
     })

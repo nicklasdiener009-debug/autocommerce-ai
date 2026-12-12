@@ -124,6 +124,11 @@ export function pauseExpiredException(container: {
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
 const SESSION_ID = /^payses_[A-Za-z0-9]{1,60}$/
 
+/** Major units rounded to the cent, half up (same rule as the status route). */
+function cents(n: number): number {
+  return Math.round(Number((n * 100).toFixed(6))) / 100
+}
+
 function num(v: unknown): number {
   const n =
     typeof v === "object" && v !== null && "numeric" in v
@@ -158,7 +163,7 @@ export async function prepareOrderConfirmation(
       "email",
       "locale",
       "currency_code",
-      "subtotal",
+      "item_total",
       "shipping_total",
       "tax_total",
       "total",
@@ -195,13 +200,21 @@ export async function prepareOrderConfirmation(
       title: String(i.title ?? ""),
       variant_title: i.variant_title ? String(i.variant_title) : null,
       quantity: num(i.quantity),
-      unit_price: num(i.unit_price),
-      total: num(i.total),
+      unit_price: cents(num(i.unit_price)),
+      total: cents(num(i.total)),
     })),
-    subtotal: num(order.subtotal),
-    shipping_total: num(order.shipping_total),
-    tax_total: num(order.tax_total),
-    total: num(order.total),
+    // MP-2C-04: Medusa 2.x `order.subtotal` is items AND shipping WITHOUT
+    // VAT (unrounded), so "subtotal + shipping" never matched the total.
+    // The mail shows the VAT-inclusive item total after discounts instead,
+    // like the order-status route; all amounts are rounded to the cent.
+    // total - shipping in cents, so the mail adds up (IR-W2-94 L1).
+    subtotal:
+      Math.round(
+        cents(num(order.total)) * 100 - cents(num(order.shipping_total)) * 100
+      ) / 100,
+    shipping_total: cents(num(order.shipping_total)),
+    tax_total: cents(num(order.tax_total)),
+    total: cents(num(order.total)),
   }
   const statusUrl = await statusLink?.(
     order.id,

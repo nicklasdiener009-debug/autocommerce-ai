@@ -14,6 +14,28 @@ describe("toCartView", () => {
     expect(view.hasShippingMethod).toBe(false)
   })
 
+  it("MP-2C-04: subtotal is the VAT-inclusive item_total, so subtotal + shipping = total", () => {
+    // Medusa 2.x, tax-inclusive NL price: item_subtotal / subtotal exclude VAT.
+    const view = toCartView({
+      ...cartFixture,
+      item_total: 25,
+      item_subtotal: 20.66,
+      subtotal: 24.75,
+      shipping_total: 4.95,
+      tax_total: 5.2,
+      total: 29.95,
+    })
+    expect(view.subtotal).toEqual({ amount: 25, currencyCode: "eur" })
+    expect(
+      Math.round((view.subtotal!.amount + view.shippingTotal!.amount) * 100)
+    ).toBe(Math.round(view.total!.amount * 100))
+  })
+
+  it("falls back to item_subtotal when item_total is missing", () => {
+    const view = toCartView({ ...cartFixture, item_total: undefined })
+    expect(view.subtotal).toEqual({ amount: 25, currencyCode: "eur" })
+  })
+
   it("uses product titles in the current locale when available", () => {
     const view = toCartView(
       cartFixture,

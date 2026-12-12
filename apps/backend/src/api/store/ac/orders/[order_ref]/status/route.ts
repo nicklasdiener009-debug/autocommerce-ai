@@ -75,6 +75,24 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/**
+ * A money amount in major units rounded to the cent (half up). Medusa
+ * computes tax-inclusive totals unrounded (e.g. tax 5.1979338842975205).
+ */
+function money(v: unknown): number | null {
+  const n = num(v)
+  return n === null ? null : Math.round(Number((n * 100).toFixed(6))) / 100
+}
+
+function subtotalOf(order: any): number | null {
+  const total = money(order.total)
+  const shipping = money(order.shipping_total)
+  if (total !== null && shipping !== null) {
+    return Math.round(total * 100 - shipping * 100) / 100
+  }
+  return money(order.item_total)
+}
+
 async function loadOrder(query: Query, cartId: string) {
   const { data: links } = await query.graph({
     entity: "order_cart",
@@ -94,7 +112,7 @@ async function loadOrder(query: Query, cartId: string) {
       "sales_channel_id",
       "email",
       "currency_code",
-      "subtotal",
+      "item_total",
       "shipping_total",
       "tax_total",
       "total",
@@ -138,13 +156,20 @@ function presentOrder(order: any) {
       title: i.title,
       variant_title: i.variant_title ?? null,
       quantity: num(i.quantity),
-      unit_price: num(i.unit_price),
-      total: num(i.total),
+      unit_price: money(i.unit_price),
+      total: money(i.total),
     })),
-    subtotal: num(order.subtotal),
-    shipping_total: num(order.shipping_total),
-    tax_total: num(order.tax_total),
-    total: num(order.total),
+    // Totals in major units, rounded to the cent, VAT included (MP-2C-04):
+    // `subtotal` is the items after discounts (Medusa's `item_total`), not
+    // Medusa's `subtotal`, which is items AND shipping without VAT, so that
+    // subtotal + shipping_total = total on the page. `tax_total` is the VAT
+    // contained in the total.
+    // When total and shipping are both known the subtotal is their cent
+    // difference, so the three shown amounts always add up (IR-W2-94 L1).
+    subtotal: subtotalOf(order),
+    shipping_total: money(order.shipping_total),
+    tax_total: money(order.tax_total),
+    total: money(order.total),
     shipping_address: {
       name: [a.first_name, a.last_name].filter(Boolean).join(" "),
       city: a.city ?? null,

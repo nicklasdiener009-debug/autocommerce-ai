@@ -56,6 +56,8 @@ import {
 import {
   cancelDecisionBody,
   listQuery as orderOpsListQuery,
+  storeBody as orderOpsStoreBody,
+  storeQuery as orderOpsStoreQuery,
 } from "../../../api/admin/ac/order-ops/shared"
 import {
   returnDecideBody,
@@ -69,7 +71,19 @@ import {
   ESCALATION_REASONS,
   SUPPORT_SIGNALS,
 } from "../../../lib/support/types"
-import { SUPPLIER_ORDER_STATUSES } from "../../../lib/order-ops/states"
+import {
+  emptyBody as privacyEmptyBody,
+  listQuery as privacyListQuery,
+  rejectBody as privacyRejectBody,
+} from "../../../api/admin/ac/privacy-requests/shared"
+import {
+  ORDER_OPS_STATUSES,
+  SUPPLIER_ORDER_STATUSES,
+} from "../../../lib/order-ops/states"
+import {
+  PRIVACY_STATUSES,
+  REJECT_REASONS as PRIVACY_REJECT_REASONS_BACKEND,
+} from "../../../modules/privacy-request/rules"
 import {
   EXCEPTION_SEVERITIES,
   EXCEPTION_STATUSES,
@@ -123,6 +137,9 @@ describe("control centre requests match the wave 1 routes", () => {
     expect(R.DRAFT_REJECT_REASONS).toEqual(DRAFT_REJECT_REASONS)
     expect(R.ACTION_CATEGORIES).toEqual(ACTION_CATEGORIES)
     for (const s of R.PAUSE_SCOPES) expect(PAUSE_SCOPES).toContain(s)
+    expect(R.ORDER_OPS_STATUS_FILTERS).toEqual(ORDER_OPS_STATUSES)
+    expect(R.PRIVACY_STATUS_FILTERS).toEqual(PRIVACY_STATUSES)
+    expect(R.PRIVACY_REJECT_REASONS).toEqual(PRIVACY_REJECT_REASONS_BACKEND)
     expect(R.STORE_HEADER).toBe(STORE_HEADER)
     expect(R.DECIDE_REASONS).toEqual(DECIDE_REASONS)
   })
@@ -192,6 +209,23 @@ describe("control centre requests match the wave 1 routes", () => {
           ]
       ),
       [reads.cancelRequests(S), orderOpsListQuery],
+      [reads.orderOps(S), orderOpsListQuery],
+      ...R.ORDER_OPS_STATUS_FILTERS.map(
+        (st) =>
+          [
+            reads.orderOps(S, { status: st, limit: 100 }),
+            orderOpsListQuery,
+          ] as [AcRequest, Schema]
+      ),
+      [reads.orderOpsStatus(S), orderOpsStoreQuery],
+      [reads.privacyRequests(S), privacyListQuery],
+      ...R.PRIVACY_STATUS_FILTERS.map(
+        (st) =>
+          [
+            reads.privacyRequests(S, { status: st, overdue: true }),
+            privacyListQuery,
+          ] as [AcRequest, Schema]
+      ),
       [reads.supportQueue(S, { reason: "safety", limit: 50 }), queueQuery],
       [reads.supportQueue(S), queueQuery],
       [
@@ -291,6 +325,16 @@ describe("control centre requests match the wave 1 routes", () => {
               Schema,
             ]
         )
+      ),
+      [actions.advanceOrder(S, ID), orderOpsStoreBody],
+      [actions.resumeOrder(S, ID), orderOpsStoreBody],
+      [actions.startPrivacyRequest(S, ID), privacyEmptyBody],
+      ...R.PRIVACY_REJECT_REASONS.map(
+        (r) =>
+          [actions.rejectPrivacyRequest(S, ID, r), privacyRejectBody] as [
+            AcRequest,
+            Schema,
+          ]
       ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.generateDraft(S, ID), emptyBody],

@@ -8,9 +8,9 @@ import {
   type FeedProduct,
 } from "../../../../lib/product-feed/build"
 import { STORE_LAUNCH_MODULE } from "../../../../modules/store-launch/setup"
+import { checkLimit, sendRateLimited } from "../../../../lib/rate-limit"
 import { keyStore } from "../support/shared"
-
-export const FEED_PATH = "/store/ac/feed"
+import { feedStoreLimiter } from "./shared"
 
 /**
  * GET /store/ac/feed[?format=tsv] (AG-013-16): the Google Merchant free
@@ -44,6 +44,16 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   })
   if (paused) {
     res.status(423).json({ code: "feed_paused", message: "feed is paused" })
+    return
+  }
+  // IR-W2-97 F-1: per-store ceiling before the full catalogue scan.
+  const perStore = await checkLimit(
+    feedStoreLimiter,
+    stores.id,
+    req.scope.resolve(ContainerRegistrationKeys.LOGGER)
+  )
+  if (!perStore.allowed) {
+    sendRateLimited(res, perStore.retryAfterSeconds)
     return
   }
 

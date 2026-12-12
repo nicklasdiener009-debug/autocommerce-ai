@@ -65,6 +65,7 @@ export const nl: Dictionary = {
     serviceNav: "Klantenservice",
     cancelLink: "Bestelling annuleren",
     returnLink: "Bestelling retourneren",
+    withdrawLink: "Overeenkomst herroepen",
     privacyLink: "Privacyverzoek",
   },
   newsletterSignup: {
@@ -245,10 +246,17 @@ export const nl: Dictionary = {
     submitting: "Even geduld…",
     summary: "Je bestelling",
     shippingMethod: "Verzending",
+    orderSummaryLegend: "Wat je betaalt",
+    shippingFree: "Gratis",
+    shippingPending:
+      "De verzendkosten worden nog berekend. Bestellen kan zodra ze zichtbaar zijn.",
+    totalInclShipping: "Totaal incl. btw en verzendkosten",
     testPaymentNote:
       "Testmodus: er wordt geen echt geld afgeschreven. Gebruik een testkaart van Stripe.",
     emptyCart: "Je winkelwagen is leeg. Voeg eerst een product toe.",
     errorSummary: "Controleer de gemarkeerde velden.",
+    retryHint: "Je gegevens zijn bewaard. Er is niets afgeschreven.",
+    retry: "Opnieuw proberen",
     errors: {
       required: "Dit veld is verplicht.",
       invalid_email: "Vul een geldig e-mailadres in.",
@@ -340,6 +348,7 @@ export const nl: Dictionary = {
       lost: "Pakket kwijt",
       returned_to_sender: "Terug naar afzender",
     },
+    shipmentStatusUnknown: "Status wordt bijgewerkt",
     requestsTitle: "Iets aanpassen?",
     cancelCta: "Annulering aanvragen",
     returnCta: "Retour aanvragen",
