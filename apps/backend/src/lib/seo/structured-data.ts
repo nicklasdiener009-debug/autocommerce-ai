@@ -161,6 +161,18 @@ export function buildProductJsonLd(
   return out
 }
 
+/**
+ * Serialises JSON-LD for an inline <script type="application/ld+json"> tag.
+ * Product text is untrusted: "<" and the JS line separators are escaped so
+ * "</script>" or "<!--" in a name can never end the script block.
+ */
+export function serializeJsonLd(value: Record<string, unknown>): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029")
+}
+
 const offerSchema = z.looseObject({
   "@type": z.literal("Offer"),
   price: z.union([z.string(), z.number()]),

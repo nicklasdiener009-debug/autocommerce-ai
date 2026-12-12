@@ -1,0 +1,78 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`structured data: storefront-shaped data (B128-04) nl and de pages are reciprocal alternates and a one-sided hreflang is caught: sitemap 1`] = `
+[
+  {
+    "alternates": [
+      {
+        "href": "https://shop.example/nl/products/lamp",
+        "hreflang": "nl",
+      },
+    ],
+    "lastmod": null,
+    "loc": "https://shop.example/de/products/lamp",
+  },
+  {
+    "alternates": [
+      {
+        "href": "https://shop.example/de/products/lamp",
+        "hreflang": "de",
+      },
+    ],
+    "lastmod": null,
+    "loc": "https://shop.example/nl/products/lamp",
+  },
+]
+`;
+
+exports[`structured data: storefront-shaped data (B128-04) product page JSON-LD snapshot (nl and de), price/currency/availability match: de 1`] = `
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "brand": {
+    "@type": "Brand",
+    "name": "Example",
+  },
+  "description": "A synthetic lamp.",
+  "gtin": "4006381333931",
+  "image": [
+    "https://shop.example/img/lamp.webp",
+  ],
+  "name": "Synthetic desk lamp",
+  "offers": {
+    "@type": "Offer",
+    "availability": "https://schema.org/InStock",
+    "price": "19.90",
+    "priceCurrency": "EUR",
+    "url": "https://shop.example/de/products/lamp",
+  },
+  "sku": "SKU-1",
+  "url": "https://shop.example/de/products/lamp",
+}
+`;
+
+exports[`structured data: storefront-shaped data (B128-04) product page JSON-LD snapshot (nl and de), price/currency/availability match: nl 1`] = `
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "brand": {
+    "@type": "Brand",
+    "name": "Example",
+  },
+  "description": "A synthetic lamp.",
+  "gtin": "4006381333931",
+  "image": [
+    "https://shop.example/img/lamp.webp",
+  ],
+  "name": "Synthetic desk lamp",
+  "offers": {
+    "@type": "Offer",
+    "availability": "https://schema.org/InStock",
+    "price": "19.90",
+    "priceCurrency": "EUR",
+    "url": "https://shop.example/nl/products/lamp",
+  },
+  "sku": "SKU-1",
+  "url": "https://shop.example/nl/products/lamp",
+}
+`;

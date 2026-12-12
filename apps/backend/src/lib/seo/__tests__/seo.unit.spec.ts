@@ -18,6 +18,7 @@ import {
   normaliseUrl,
   parsePriceToMinor,
   renderSitemapXml,
+  serializeJsonLd,
   runSeoChecks,
   shingles,
   similarityBp,
@@ -665,6 +666,78 @@ describe("structured data", () => {
     expect(validGtin("96385074")).toBe(true)
     expect(validGtin("4006381333930")).toBe(false)
     expect(validGtin("abc")).toBe(false)
+  })
+})
+
+describe("structured data: storefront-shaped data (B128-04)", () => {
+  // Store API prices are major-unit numbers (19.99), never minor units.
+  it.each([
+    [19.99, 1999],
+    [0.1, 10],
+    [1.15, 115],
+    [4.35, 435],
+    [1.005, null],
+    [1e21, null],
+  ])("converts major-unit price %p to %p minor units exactly", (n, minor) => {
+    expect(parsePriceToMinor(n, "EUR")).toBe(minor)
+  })
+
+  it("product page JSON-LD snapshot (nl and de), price/currency/availability match", () => {
+    for (const lang of ["nl", "de"] as const) {
+      const minor = parsePriceToMinor(19.9, "EUR")!
+      const facts = {
+        ...FACTS,
+        url: `${BASE}/${lang}/products/lamp`,
+        price: { amount_minor: minor, currency: "EUR" },
+      }
+      const ld = buildProductJsonLd(facts)
+      expect(ld).toMatchSnapshot(lang)
+      expect(validateProductJsonLd(ld, facts)).toEqual([])
+      const offer = ld.offers as Record<string, string>
+      expect(offer.price).toBe("19.90")
+      expect(offer.priceCurrency).toBe("EUR")
+      expect(offer.availability).toBe("https://schema.org/InStock")
+    }
+  })
+
+  it("omits offers (no guessed price) when the price is unavailable or in an unknown currency", () => {
+    for (const price of [null, { amount_minor: 100, currency: "xyz" }]) {
+      const ld = buildProductJsonLd({ ...FACTS, price })
+      expect("offers" in ld).toBe(false)
+      expect(
+        validateProductJsonLd(ld, { ...FACTS, price }).filter(
+          (f) => f.severity !== "info"
+        )
+      ).toEqual([])
+    }
+  })
+
+  it("serializes hostile product text so it cannot close the script tag", () => {
+    const facts = {
+      ...FACTS,
+      name: "</script><script>alert(1)</script> \u2028 <!--",
+    }
+    const out = serializeJsonLd(buildProductJsonLd(facts))
+    expect(out).not.toContain("<")
+    expect(out).not.toContain("\u2028")
+    expect(JSON.parse(out).name).toContain("</script><script>")
+  })
+
+  it("nl and de pages are reciprocal alternates and a one-sided hreflang is caught", () => {
+    const pages = [
+      page("nl", "/nl/products/lamp", {
+        alternates: [{ locale: "de", url: `${BASE}/de/products/lamp` }],
+      }),
+      page("de", "/de/products/lamp", {
+        locale: "de",
+        alternates: [{ locale: "nl", url: `${BASE}/nl/products/lamp` }],
+      }),
+    ]
+    expect(buildSitemap(pages, SITE).entries).toMatchSnapshot("sitemap")
+    const broken = [pages[0], { ...pages[1], alternates: [] }]
+    expect(
+      runSeoChecks({ site: SITE, pages: broken }).findings.map((f) => f.code)
+    ).toContain("hreflang_not_reciprocal")
   })
 })
 
