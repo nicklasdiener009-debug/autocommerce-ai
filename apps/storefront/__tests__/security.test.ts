@@ -1,6 +1,6 @@
 // Fixes from the PROMPT-002 security review (S-01..S-04, B-01, B-06).
 import { describe, expect, it } from "vitest"
-import nextConfig, { securityHeaders } from "@/next.config"
+import nextConfig, { HSTS, securityHeaders } from "@/next.config"
 import { readId } from "@/lib/ids"
 import { MAX_ORDER_COOKIES, rememberOrderRef } from "@/lib/cookies"
 import { isSameOriginPost } from "@/lib/same-origin"
@@ -24,6 +24,25 @@ describe("S-01 security headers", () => {
     )
     expect(byKey["X-Content-Type-Options"]).toBe("nosniff")
     expect(byKey["Referrer-Policy"]).toBe("strict-origin-when-cross-origin")
+  })
+
+  it("adds a report-only CSP, a Permissions-Policy and (production) HSTS", () => {
+    const byKey = Object.fromEntries(
+      securityHeaders.map((h) => [h.key, h.value])
+    )
+    const ro = byKey["Content-Security-Policy-Report-Only"]
+    for (const d of [
+      "default-src 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+    ])
+      expect(ro).toContain(d)
+    expect(ro).not.toMatch(/script-src[^;]*\*/)
+    expect(byKey["Permissions-Policy"]).toContain("camera=()")
+    expect(HSTS).toMatch(/^max-age=31536000; includeSubDomains$/)
+    // Under test NODE_ENV is "test": HSTS must be absent outside production.
+    expect(byKey["Strict-Transport-Security"]).toBeUndefined()
   })
 })
 
