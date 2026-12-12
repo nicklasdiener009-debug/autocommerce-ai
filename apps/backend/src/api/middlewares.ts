@@ -34,12 +34,7 @@ import {
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
-import {
-  LAUNCH_PATH,
-  launchAdminRateLimit,
-  STORES_PATH,
-  storesAdminRateLimit,
-} from "./admin/ac/launch/shared"
+import { LAUNCH_PATH, launchAdminRateLimit } from "./admin/ac/launch/shared"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -73,6 +68,11 @@ import {
   governanceAdminRateLimit,
 } from "./admin/ac/governance/shared"
 import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
+import { STORES_PATH, storesAdminRateLimit } from "./admin/ac/stores/shared"
+import {
+  STOREFRONT_CONFIG_PATH,
+  storefrontConfigRateLimit,
+} from "./store/ac/storefront-config/shared"
 import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
@@ -213,6 +213,12 @@ export default defineMiddlewares({
       matcher: `${PRICING_PATH}/*`,
       middlewares: [pricingAdminRateLimit],
     },
+    // Storefront config of the key's own store (AG-014-01): shared limiter.
+    {
+      method: ["GET"],
+      matcher: STOREFRONT_CONFIG_PATH,
+      middlewares: [storefrontConfigRateLimit],
+    },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
     {
@@ -260,8 +266,9 @@ export default defineMiddlewares({
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
     },
-    // Stores and launch admin API (product-lifecycle.md section 7.2):
-    // admin-only, shared limiters; store price bodies stay small.
+    // Stores, store registry and launch admin API (product-lifecycle.md
+    // section 7.2, commerce-operations.md 9.2): admin-only, shared limiters
+    // (one stores limiter, keyed by clientIpKey); store price bodies stay small.
     {
       method: ["GET", "POST"],
       matcher: STORES_PATH,
