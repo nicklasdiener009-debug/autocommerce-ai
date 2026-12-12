@@ -6,11 +6,13 @@ import { StripeRefundRefused } from "../../../modules/stripe-checkout/refund"
 import {
   advanceReturn,
   assertSupplierSubmissionAllowed,
+  cancelRefund,
   createRefund,
   createReturn,
   decideReturn,
   executeRefund,
   reconcileRefund,
+  retryRefund,
   riskRulesFromEnv,
   screenOrderRisk,
 } from "../flows"
@@ -886,5 +888,440 @@ describe("risk screening and supplier gate", () => {
         })
       )
     ).toMatchObject({ code: "order_not_found" })
+  })
+})
+
+describe("AG-015-11 gaps: cancel and retry wrappers, logging, requested refunds", () => {
+  const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
+  const failedRow = (over: Over = {}) =>
+    refundRow({
+      status: "failed",
+      attempt: 2,
+      governance_key: "gk2",
+      governance_confirmed_at: new Date(),
+      ...over,
+    })
+
+  it("cancelRefund hands the request to the module unchanged, with no governance call", async () => {
+    const cancel = jest.fn(async () => refundRow({ status: "cancelled" }))
+    const s = setup({ service: { cancelRefund: cancel } })
+    const out = await cancelRefund(s.container, {
+      refund_request_id: "ref_1",
+      store_id: STORE,
+      reason_code: "customer_withdrew",
+      actor: ADMIN,
+    })
+    expect(out.status).toBe("cancelled")
+    expect(cancel).toHaveBeenCalledWith({
+      refund_request_id: "ref_1",
+      store_id: STORE,
+      reason_code: "customer_withdrew",
+      actor: ADMIN,
+    })
+    expect(s.governance.authorize).not.toHaveBeenCalled()
+  })
+
+  it("retryRefund is executeRefund with retry: a non-admin is refused and nothing is sent", async () => {
+    const s = setup({
+      service: { getRefund: jest.fn(async () => failedRow()) },
+    })
+    expect(
+      await fail(retryRefund(s.container, { ...base, actor: SYSTEM }))
+    ).toMatchObject({ code: "admin_required", status: 403 })
+    expect(s.executor.create).not.toHaveBeenCalled()
+    expect(s.governance.authorize).not.toHaveBeenCalled()
+  })
+
+  it("a retry whose earlier attempts all moved no money goes on to a new attempt through governance", async () => {
+    const s = setup({
+      service: {
+        getRefund: jest.fn(async () => failedRow()),
+        beginRefundSubmission: jest.fn(async (i: any) =>
+          refundRow({ status: "submitted", attempt: i.attempt })
+        ),
+      },
+    })
+    // attempt 1: never reached the provider; attempt 2: a failed refund (no money moved)
+    s.executor.lookup
+      .mockResolvedValueOnce({ kind: "absent" })
+      .mockResolvedValueOnce({
+        kind: "found",
+        refund: {
+          id: "re_x",
+          status: "failed",
+          amount_minor: 1_000,
+          currency: "eur",
+        },
+      })
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    s.service.recordRefundOutcome.mockResolvedValue(outcome())
+    await retryRefund(s.container, base)
+    expect(s.executor.lookup).toHaveBeenCalledTimes(2)
+    expect(
+      s.executor.lookup.mock.calls.map((c: any) => c[0].idempotency_key)
+    ).toHaveLength(2)
+    expect(s.governance.authorize).toHaveBeenCalledTimes(1)
+    // the new attempt is number 3 and has its own governance key
+    expect(
+      (s.governance.authorize.mock.calls[0] as any)[0].idempotency_key
+    ).toContain("3")
+    expect(s.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it("a retry skips the provider check when the payment has no provider reference", async () => {
+    const s = setup({
+      service: {
+        getRefund: jest.fn(async () =>
+          failedRow({ provider_payment_ref: null })
+        ),
+      },
+    })
+    expect(
+      await fail(executeRefund(s.container, { ...base, retry: true }))
+    ).toMatchObject({ code: "payment_ref_missing" })
+    expect(s.executor.lookup).not.toHaveBeenCalled()
+  })
+
+  it("a refund still in `requested` is first submitted for approval", async () => {
+    const s = setup({
+      service: {
+        getRefund: jest.fn(async () => refundRow({ status: "requested" })),
+        submitRefundForApproval: jest.fn(async () =>
+          refundRow({ status: "awaiting_approval" })
+        ),
+      },
+    })
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    s.service.recordRefundOutcome.mockResolvedValue(outcome())
+    await executeRefund(s.container, { ...base })
+    expect(s.service.submitRefundForApproval).toHaveBeenCalledWith({
+      refund_request_id: "ref_1",
+      store_id: STORE,
+      actor: ADMIN,
+    })
+    expect(s.governance.authorize).toHaveBeenCalledTimes(1)
+  })
+
+  it("a failed answer confirms failed, opens refund_failed once per attempt and books nothing", async () => {
+    const s = setup()
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    const failed = refundRow({
+      status: "failed",
+      attempt: 1,
+      governance_key: "gk1",
+    })
+    s.service.getRefund
+      .mockResolvedValueOnce(refundRow({ status: "approved" }))
+      .mockResolvedValue(failed)
+    s.service.recordRefundOutcome.mockResolvedValue(
+      outcome({
+        refund: failed,
+        classified: {
+          next: "failed",
+          attempt_state: "failed",
+          code: "card_declined",
+        },
+      })
+    )
+    await executeRefund(s.container, base)
+    expect(s.governance.confirm).toHaveBeenCalledWith(
+      { idempotency_key: "gk1" },
+      { status: "failed" }
+    )
+    expect(s.exceptions.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "refund_failed",
+        severity: "high",
+        reason_code: "card_declined",
+        dedupe_key: "refund_failed:ref_1:a1",
+      })
+    )
+    expect(s.ledger.record).not.toHaveBeenCalled()
+  })
+
+  it("a failing governance confirm after a final answer is logged and leaves the refund for reconcile", async () => {
+    const warn = jest.fn()
+    const s = setup({
+      governance: {
+        confirm: jest.fn(async () => {
+          throw new Error("down")
+        }),
+      },
+    })
+    const container = {
+      resolve: (k: string) =>
+        k === "logger" ? { warn } : s.container.resolve(k),
+    }
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    s.service.recordRefundOutcome.mockResolvedValue(
+      outcome({
+        refund: refundRow({
+          status: "succeeded",
+          attempt: 1,
+          governance_key: "gk1",
+        }),
+        classified: { next: "succeeded", attempt_state: "sent", code: "ok" },
+      })
+    )
+    await executeRefund(container, base)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("governance.confirm_failed")
+    )
+    expect(s.service.markGovernanceConfirmed).not.toHaveBeenCalled()
+  })
+
+  it("a refund that is already confirmed, or not final, is not confirmed again", async () => {
+    const s = setup()
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    for (const refund of [
+      refundRow({
+        status: "succeeded",
+        attempt: 1,
+        governance_key: "gk1",
+        governance_confirmed_at: new Date(),
+        ledger_entry_id: "le_1",
+      }),
+      refundRow({ status: "submitted", attempt: 1, governance_key: "gk1" }),
+      refundRow({
+        status: "succeeded",
+        attempt: 1,
+        governance_key: null,
+        ledger_entry_id: "le_1",
+      }),
+    ]) {
+      s.service.recordRefundOutcome.mockResolvedValue(
+        outcome({
+          refund,
+          classified: { next: "succeeded", attempt_state: "sent", code: "ok" },
+        })
+      )
+      await executeRefund(s.container, base)
+    }
+    expect(s.governance.confirm).not.toHaveBeenCalled()
+  })
+
+  it("a missing exception port is logged with kind and subject only, and does not undo the step", async () => {
+    const warn = jest.fn()
+    const s = setup({ exceptions: null })
+    const container = {
+      resolve: (k: string) =>
+        k === "logger" ? { warn } : s.container.resolve(k),
+    }
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    s.service.recordRefundOutcome.mockResolvedValue(
+      outcome({ applied: false, late_refund: true })
+    )
+    await executeRefund(container, base)
+    const line = String(warn.mock.calls[0][0])
+    expect(line).toContain("exception.no_port")
+    expect(line).toContain("reconciliation_discrepancy")
+    expect(line).toContain("ref_1")
+  })
+
+  it("a throwing exception port is logged and does not fail the refund", async () => {
+    const warn = jest.fn()
+    const s = setup({ exceptions: "throw" })
+    const container = {
+      resolve: (k: string) =>
+        k === "logger" ? { warn } : s.container.resolve(k),
+    }
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    s.service.recordRefundOutcome.mockResolvedValue(
+      outcome({ applied: false, late_refund: true })
+    )
+    await expect(executeRefund(container, base)).resolves.toBeDefined()
+    expect(String(warn.mock.calls[0][0])).toContain("exception.open_failed")
+  })
+
+  it("a malformed exception port (no open function) counts as missing", async () => {
+    const s = setup({ exceptions: { open: undefined } })
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "x" })
+    s.service.recordRefundOutcome.mockResolvedValue(
+      outcome({ applied: false, late_refund: true })
+    )
+    await expect(executeRefund(s.container, base)).resolves.toBeDefined()
+  })
+})
+
+describe("AG-015-11 gaps: return policy and risk screening", () => {
+  const create = {
+    store_id: STORE,
+    order_id: "order_1",
+    reason_code: "damaged" as const,
+    idempotency_key: "k",
+    actor: ADMIN,
+    lines: [{ order_line_id: "line_1", quantity: 1 }],
+  }
+
+  it("evaluates the return window from the delivery date and the injected clock", async () => {
+    const s = setup({
+      facts: orderFacts({ delivered_at: "2026-12-01T00:00:00Z" }),
+    })
+    await createReturn(s.container, {
+      ...create,
+      now: new Date("2026-12-05T00:00:00Z"),
+    })
+    const stored = s.service.createReturnRequest.mock.calls[0][0] as any
+    expect(stored).toMatchObject({
+      store_id: STORE,
+      order_id: "order_1",
+      market: "nl",
+      reason_code: "damaged",
+      idempotency_key: "k",
+      actor: ADMIN,
+      lines: create.lines,
+    })
+    expect(stored.policy).toBeDefined()
+    expect(stored.policy_source).toBeDefined()
+    expect(stored.evaluation).toBeDefined()
+    const undelivered = setup({ facts: orderFacts({ delivered_at: null }) })
+    await createReturn(undelivered.container, create)
+    expect(
+      (undelivered.service.createReturnRequest.mock.calls[0][0] as any)
+        .evaluation
+    ).not.toEqual(stored.evaluation)
+  })
+
+  const riskRead = (facts: Record<string, unknown> = {}) => ({
+    store_id: STORE,
+    facts: {
+      order_id: "order_1",
+      order_total_minor: 4_999,
+      currency: "eur",
+      billing_country: "NL",
+      shipping_country: "NL",
+      orders_in_window: 1,
+      failed_payment_attempts: 0,
+      ...facts,
+    },
+  })
+  const assessment = (over: Over = {}) => ({
+    id: "ra_1",
+    decision: "risk_review",
+    level: "high",
+    score: 90,
+    reasons: ["amount_high"],
+    rule_version: "v1",
+    exception_id: null,
+    ...over,
+  })
+
+  it("a risk_review decision opens one exception bound to the order and links it", async () => {
+    const s = setup({
+      risk: riskRead(),
+      service: {
+        recordRiskAssessment: jest.fn(async () => ({
+          assessment: assessment(),
+          created: true,
+        })),
+        linkRiskException: jest.fn(async () =>
+          assessment({ exception_id: "exc_1" })
+        ),
+      },
+    })
+    const out = await screenOrderRisk(s.container, {
+      order_id: "order_1",
+      store_id: STORE,
+      actor: SYSTEM,
+    })
+    expect(s.exceptions.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "risk_review",
+        severity: "high",
+        subject_type: "order",
+        subject_id: "order_1",
+        dedupe_key: "risk_review:order_1",
+        reason_code: "amount_high",
+        recommended_action: "review_order_risk",
+      })
+    )
+    expect(s.service.linkRiskException).toHaveBeenCalledWith({
+      assessment_id: "ra_1",
+      store_id: STORE,
+      exception_id: "exc_1",
+    })
+    expect(out.assessment.exception_id).toBe("exc_1")
+  })
+
+  it("a medium risk gets medium severity and falls back to a generic reason", async () => {
+    const s = setup({
+      risk: riskRead(),
+      service: {
+        recordRiskAssessment: jest.fn(async () => ({
+          assessment: assessment({ level: "medium", reasons: [] }),
+          created: true,
+        })),
+        linkRiskException: jest.fn(async () => assessment()),
+      },
+    })
+    await screenOrderRisk(s.container, {
+      order_id: "order_1",
+      store_id: STORE,
+      actor: SYSTEM,
+    })
+    expect(s.exceptions.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "medium",
+        reason_code: "risk_review",
+      })
+    )
+  })
+
+  it("does not open a second exception for an assessment that has one, or for an approved order", async () => {
+    for (const a of [
+      assessment({ exception_id: "exc_old" }),
+      assessment({ decision: "approve" }),
+    ]) {
+      const s = setup({
+        risk: riskRead(),
+        service: {
+          recordRiskAssessment: jest.fn(async () => ({
+            assessment: a,
+            created: false,
+          })),
+        },
+      })
+      const out = await screenOrderRisk(s.container, {
+        order_id: "order_1",
+        store_id: STORE,
+        actor: SYSTEM,
+      })
+      expect(s.exceptions.open).not.toHaveBeenCalled()
+      expect(out.created).toBe(false)
+    }
+  })
+
+  it("keeps the assessment unlinked when the exception cannot be opened", async () => {
+    const s = setup({
+      risk: riskRead(),
+      exceptions: "throw",
+      service: {
+        recordRiskAssessment: jest.fn(async () => ({
+          assessment: assessment(),
+          created: true,
+        })),
+        linkRiskException: jest.fn(),
+      },
+    })
+    const out = await screenOrderRisk(s.container, {
+      order_id: "order_1",
+      store_id: STORE,
+      actor: SYSTEM,
+    })
+    expect(s.service.linkRiskException).not.toHaveBeenCalled()
+    expect(out.assessment.exception_id).toBeNull()
+  })
+
+  it("a missing risk read answers 404", async () => {
+    const s = setup({ risk: null })
+    expect(
+      await fail(
+        screenOrderRisk(s.container, {
+          order_id: "order_1",
+          store_id: STORE,
+          actor: SYSTEM,
+        })
+      )
+    ).toMatchObject({ code: "order_not_found", status: 404 })
   })
 })
