@@ -105,6 +105,7 @@ for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY; do
 sed -i '/^STRIPE_TEST_SECRET_KEY=/d; /^STRIPE_WEBHOOK_SECRET=/d' staging.env
 cp docs/operations/staging/storefront.env.example storefront.env
 ```
+`storefront-de.env` is the second store's shop (same image, its own key, written in 4.7).
 
 ### 4.4 Stripe TEST key (owner terminal)
 The key must not pass through Remote Control or chat:
@@ -138,6 +139,12 @@ docker build -f apps/storefront/Dockerfile --build-arg NEXT_PUBLIC_MEDUSA_BACKEN
 ```
 To show supplier images, add `--build-arg CATALOGUE_IMAGE_HOSTS=<same list as the backend>`. Without it only the demo images are shown. A changed list needs a new image.
 The seed is idempotent: a second run creates nothing and prints the same key.
+The second store's shop runs from the same image: the storefront reads its backend URL and key at run time (AG-015-42, F-03). Write its env file from the key the seed printed as `store2_publishable_key=`:
+```
+PK2=$(sed -n 's/.*store2_publishable_key=\(pk_[A-Za-z0-9]*\).*/\1/p' /tmp/seed.log | head -1)   # before removing seed.log
+sed "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK2/" storefront.env > storefront-de.env && chmod 600 storefront-de.env
+```
+Shops: `http://localhost:8000` is the default demo store (not a registry store: orders there are invisible to order operations, finance and support). `http://localhost:8001` is the "AutoCommerce Demo DE" registry store: use it for every launch rehearsal.
 
 ### 4.8 Stripe webhook secret
 ```
@@ -300,6 +307,17 @@ Not run here: Stripe TEST checkout and webhook delivery (blocked network; covere
 - 2026-11-27 PROMPT-003 AG-003-01: run C step 6a (X-Forwarded-For check) added.
 - 2026-11-27 PROMPT-003 AG-003-01: security review fixes. S3-01: backup fails loudly, dump size and table checks, OnFailure marker, drill assertions. S3-02: no delete on the VM, bucket lock, owner-run prune. S3-04: worker on the mail network. S3-08: admin invite instead of a password argument. S3-09: unfiltered egress accepted for staging.
 
+## Publishing a product on staging (AG-015-42)
+No product reaches a store by itself: it needs a supplier, an import, validation, a launch package and two approvals by **two different admin users** (four eyes stay on). Rehearse it with the synthetic feed:
+```
+# two admins (throwaway passwords), once
+docker compose run --rm backend npx --no-install medusa user -e owner-a@staging.test -p <password-a>
+docker compose run --rm backend npx --no-install medusa user -e owner-b@staging.test -p <password-b>
+ADMIN_A_EMAIL=owner-a@staging.test ADMIN_A_PASSWORD=... ADMIN_B_EMAIL=owner-b@staging.test ADMIN_B_PASSWORD=... \
+  scripts/ops/rehearse_publish.py --store-id <acstore_...> --shop-key <store2 pk_...>
+```
+The script stops twice with the exact command to run: (1) the lifecycle and research CLIs after the import (`medusa exec ./src/scripts/lifecycle-backfill.js`, `research-generate.js`, `research-score.js`), (2) after the store's first price, `restart_required` is cleared by stopping backend and worker, running `STORE_IDS=<acstore_...> medusa exec ./src/scripts/store-restarted.js`, and starting them again. Run the script again after each. Details of what each step checks: [launch-rehearsal.md](launch-rehearsal.md).
+
 ## Go-live preflight (AG-015-22)
 
-Before the first real start, run `python3 -I scripts/ops/preflight.py <env-file>`. It checks every secret and switch the backend needs (missing or weak secrets under 32 characters, live Stripe keys, CORS and URL schemes, job switches), lists which scheduled jobs would run, and never prints a value. Exit 1 means at least one BLOCK. A live Stripe key stays a BLOCK unless the owner approved it and `--owner-approved-live` is passed. Keep its `SPECS` table in step with the backend (a unit test fails when main reads an unlisted variable).
+Before the first real start, run `python3 -I scripts/ops/preflight.py <env-file>`. It checks every secret and switch the backend needs (missing or weak secrets under 32 characters, live Stripe keys, CORS and URL schemes, job switches), lists which scheduled jobs would run, and never prints a value. Exit 1 means at least one BLOCK. A live Stripe key stays a BLOCK unless the owner approved it and `--owner-approved-live` is passed. Keep its `SPECS` table in step with the backend (a unit test fails when main reads an unlisted variable). On the staging stack add `--staging`: NODE_ENV and MEDUSA_WORKER_MODE are provided by the image and compose, and `http://localhost` origins are a WARN; every secret, Stripe and mail check stays strict (AG-015-42, F-02).
