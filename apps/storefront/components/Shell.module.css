@@ -83,3 +83,17 @@
   color: var(--accent-contrast);
   font-size: 0.8rem;
 }
+
+.legalList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+
+.legalList a {
+  color: inherit;
+  text-decoration: underline;
+}

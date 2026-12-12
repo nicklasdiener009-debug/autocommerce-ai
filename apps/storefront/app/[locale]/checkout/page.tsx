@@ -3,6 +3,7 @@ import Link from "next/link"
 import { Suspense } from "react"
 import { CartNoticeMessage, CartTotals } from "@/components/CartContents"
 import { CheckoutForm } from "@/components/CheckoutForm"
+import { LegalLinks } from "@/components/LegalLinks"
 import { ForgetStaleCart } from "@/components/ForgetStaleCart"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
@@ -97,6 +98,14 @@ export default async function CheckoutPage() {
     <>
       <h1>{dict.checkout.title}</h1>
       <p>{dict.checkout.intro}</p>
+      <p>{dict.legal.checkoutNote}</p>
+      <LegalLinks
+        locale={locale}
+        dict={dict}
+        slugs={["terms", "withdrawal", "privacy", "shipping"]}
+        label={dict.legal.navLabel}
+        testId="checkout-legal"
+      />
       <Suspense fallback={<LoadingState label={dict.states.loading} />}>
         <Checkout locale={locale} />
       </Suspense>

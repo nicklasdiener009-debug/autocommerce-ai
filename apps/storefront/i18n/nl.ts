@@ -37,6 +37,22 @@ export const nl: Dictionary = {
       "Dit is een demowinkel. Producten zijn fictief en er wordt niets verzonden.",
     pricesNote: "Alle prijzen in euro, inclusief btw (testconfiguratie).",
   },
+  legal: {
+    navLabel: "Juridische informatie",
+    draftNote:
+      "Concept: deze tekst is nog niet door een jurist gecontroleerd en is niet geldig voor echte verkopen.",
+    placeholderNote:
+      "Let op: de verkopergegevens zijn nog niet ingevuld; waarden als […] zijn plaatshouders.",
+    checkoutNote: "Lees voor het bestellen onze:",
+    titles: {
+      imprint: "Colofon",
+      terms: "Algemene voorwaarden",
+      privacy: "Privacyverklaring",
+      withdrawal: "Herroepingsrecht",
+      shipping: "Verzending en retour",
+      cookies: "Cookies",
+    },
+  },
   states: {
     loading: "Bezig met laden…",
     backendUnavailable:

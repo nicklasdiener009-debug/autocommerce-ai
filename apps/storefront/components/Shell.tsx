@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react"
 import { locales, type Locale } from "@/i18n/config"
 import { dictionaries, fill } from "@/i18n"
 import type { Dictionary } from "@/i18n/types"
+import { LegalLinks } from "./LegalLinks"
 import { LocaleSwitcher } from "./LocaleSwitcher"
 import styles from "./Shell.module.css"
 
@@ -81,10 +82,22 @@ export function CartLinkView({
   )
 }
 
-export function SiteFooter({ dict }: { dict: Dictionary }) {
+export function SiteFooter({
+  dict,
+  locale,
+}: {
+  dict: Dictionary
+  locale: Locale
+}) {
   return (
     <footer className={styles.footer}>
       <div className={styles.footerInner}>
+        <LegalLinks
+          locale={locale}
+          dict={dict}
+          label={dict.legal.navLabel}
+          testId="footer-legal"
+        />
         <p>{dict.footer.demoNote}</p>
         <p>{dict.footer.pricesNote}</p>
       </div>

@@ -37,6 +37,22 @@ export const de: Dictionary = {
       "Dies ist ein Demoshop. Die Produkte sind fiktiv und es wird nichts versendet.",
     pricesNote: "Alle Preise in Euro, inklusive MwSt. (Testkonfiguration).",
   },
+  legal: {
+    navLabel: "Rechtliche Informationen",
+    draftNote:
+      "Entwurf: Dieser Text wurde noch nicht anwaltlich geprüft und gilt nicht für echte Verkäufe.",
+    placeholderNote:
+      "Achtung: Die Verkäuferangaben sind noch nicht ausgefüllt; Werte wie […] sind Platzhalter.",
+    checkoutNote: "Lies vor der Bestellung bitte:",
+    titles: {
+      imprint: "Impressum",
+      terms: "AGB",
+      privacy: "Datenschutzerklärung",
+      withdrawal: "Widerrufsbelehrung",
+      shipping: "Versand und Rückgabe",
+      cookies: "Cookies",
+    },
+  },
   states: {
     loading: "Wird geladen …",
     backendUnavailable:

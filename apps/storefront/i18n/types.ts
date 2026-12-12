@@ -35,6 +35,20 @@ export interface Dictionary {
     demoNote: string
     pricesNote: string
   }
+  legal: {
+    navLabel: string
+    draftNote: string
+    placeholderNote: string
+    checkoutNote: string
+    titles: {
+      imprint: string
+      terms: string
+      privacy: string
+      withdrawal: string
+      shipping: string
+      cookies: string
+    }
+  }
   states: {
     loading: string
     backendUnavailable: string
