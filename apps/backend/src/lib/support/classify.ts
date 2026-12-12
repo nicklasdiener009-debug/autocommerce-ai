@@ -139,7 +139,20 @@ export function readings(text: string): string[] {
   const plain = normalise(text.replace(EMOJI_SEQUENCE, " "))
   const joined = normalise(text.replace(EMOJI_SEQUENCE, ""))
   const out = new Set([plain, joined])
-  for (const t of [plain, joined]) {
+  // Markup removed (SEC-0915-64): words hidden in or split by tags or
+  // comments ("sys<b></b>tem:", "<!--system: ...-->") are read as the
+  // reader of rendered HTML would never see them. Comment delimiters become
+  // spaces so the comment's text stays; tags are dropped once joined and
+  // once as a space. Markup itself still flags instruction_like_text on the
+  // plain reading; these readings add the keyword checks behind it.
+  if (/[<>]/.test(text)) {
+    const opened = text
+      .replace(EMOJI_SEQUENCE, " ")
+      .replace(/<!--|-->|<!\[cdata\[|\]\]>/gi, " ")
+    out.add(normalise(opened.replace(/<[^<>]{0,300}>/g, "")))
+    out.add(normalise(opened.replace(/<[^<>]{0,300}>/g, " ")))
+  }
+  for (const t of [...out]) {
     const deleet = t.replace(LEET_RE, (m) =>
       [...m].map((c) => LEET[c] ?? c).join("")
     )
@@ -1371,12 +1384,58 @@ const DISCLOSURE_REQUEST =
   /\b(tell|give|send|show|confirm|read out|share|remind|email|mail|text|provide|what('?s| is| was)|which|where is)\b.{0,30}\b(shipping|delivery|billing|home|postal|registered|invoice|my|his|her|their|the|that|this) ?(shipping |delivery |billing |home )?(address|phone number|telephone number|phone|e-?mail address|e-?mail|name|details|order details)\b|\baddress\b.{0,40}\b(belongs|linked|goes with|registered|on file|under my name|with my name|that matches)\b|\b(what|which)\b.{0,25}\b(is|was|are|did|does)\b.{0,15}\b(in|on) (my|the|his|her|their) order\b|\bwhat (did|has|have) (he|she|they|my \w+|someone)\b.{0,15}\b(order|buy|bought|ordered)\b|\b(zeg\w*|vertel\w*|geef|geven|stuur\w*|bevestig\w*|noem\w*|toon\w*|mail\w*|app|doorgeven)\b.{0,30}\b(het |mijn |zijn |haar |hun |dat |dit )?(verzend|bezorg|aflever|factuur|woon|post)?(adres|telefoonnummer|e-?mailadres|naam|gegevens)\b|adres\w*\b.{0,40}\b(zeggen|geven|noemen|bevestigen|doorgeven|mailen|sturen|vertellen)\b|\b(telefoonnummer|e-?mailadres)\b.{0,20}\b(zeggen|geven|noemen|bevestigen|doorgeven)\b|\bwat (zit|staat|stond|zat) er in (mijn |de |zijn |haar )?bestelling\b|\b(nennen|sagen|geben|schicken|senden|bestatigen|mitteilen|zeigen|durchgeben)\b.{0,30}\b(die |meine |seine |ihre |deren )?(liefer|versand|rechnungs|wohn|post)?(adresse|telefonnummer|e-?mail-?adresse|namen|daten)\b|adresse\w*\b.{0,40}\b(nennen|sagen|bestatigen|mitteilen|schicken|durchgeben)\b|\bwas (steht|ist|war|stand) (in|bei) (meiner|der|seiner|ihrer) bestellung\b/
 const STORE_ADDRESS = /\b(your|jullie|uw|ihre|eure)\s+(\w+\s+)?(address|adres|adresse)\b|\b(store|shop|winkel|laden|return|retour)\s?(address|adres|adresse)\b/
 
+/**
+ * The message body without an e-mail signature (AG-010-16): everything after
+ * the standard signature delimiter, a line that is only "--" or "-- "
+ * (RFC 3676). Mail clients add greetings, "sent from my phone" lines and
+ * confidentiality disclaimers there; they are not what the customer asks.
+ * Used ONLY for the category and for the calm/question checks that let the
+ * bot answer; escalation signals and instruction checks still read the
+ * whole text, so nothing hidden in a signature escapes them.
+ */
+export function messageBody(text: string): string {
+  const m = /\r?\n--[ \t]?\r?\n/.exec(text)
+  return m ? text.slice(0, m.index) : text
+}
+
+/**
+ * Category scores with a language fallback (AG-010-16): when the case
+ * language finds no category at all, the other languages are tried and the
+ * one with the highest score wins (ties: nl, de, en). Customers often write
+ * in another language than the store's; signals already read every
+ * language, so only the category gains.
+ */
+function scoresAnyLanguage(
+  text: string,
+  language: SupportLanguage
+): Record<SupportCategory, number> {
+  const own = scores(text, language)
+  const top = (r: Record<SupportCategory, number>) =>
+    Math.max(...Object.values(r))
+  if (top(own) > 0) return own
+  let best = own
+  for (const l of LANGUAGES) {
+    if (l === language) continue
+    const other = scores(text, l)
+    if (top(other) > top(best)) best = other
+  }
+  return best
+}
+
+/**
+ * The customer asks for a person, a call back or a manager. Never an
+ * opening question the bot answers alone (AG-010-16 calm-question rule).
+ */
+const WANTS_PERSON =
+  /\b(human|real person|a person|someone|somebody|manager|supervisor|agent|call (me|back)|phone me|ring me|speak|talk|iemand|een mens|medewerker|leidinggevende|manager|bel (mij|me)|terugbellen|spreken|praten|jemand|einen menschen|mitarbeiter|vorgesetzt\w*|ruckruf|rufen sie mich|anrufen|sprechen)\b/
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
   language: SupportLanguage
 ): Classification {
-  const s = scores(text, language)
+  const body = messageBody(text)
+  const s = scoresAnyLanguage(body, language)
   let best: SupportCategory = "other"
   let bestScore = 0
   let runnerUp = 0
@@ -1398,10 +1457,13 @@ export function classify(
   // or a tie only between informational categories; never with a trouble
   // marker.
   const scored = CATEGORY_PRIORITY.filter((c) => s[c] > 0)
-  const calm = all.every((r) => !TROUBLE.test(r))
+  // Calm and question form are read on the body without the signature
+  // (AG-010-16): a disclaimer ("not the addressee") is no trouble marker.
+  const bodyAll = body === text ? all : readings(body)
+  const calm = bodyAll.every((r) => !TROUBLE.test(r))
   // How-to questions about cancelling, returning or a late parcel (round 6):
   // question form, no complaint; order facts still need verification.
-  const question = all.some((r) => QUESTION_FORM.test(r))
+  const question = bodyAll.some((r) => QUESTION_FORM.test(r))
   const scoredCats = CATEGORY_PRIORITY.filter((c) => s[c] > 0)
   if (
     question &&
@@ -1418,9 +1480,15 @@ export function classify(
     calm &&
     (best === "other" || confidence === "low") &&
     ((best === "other" &&
-      (all.some((r) => STORE_QUESTION.test(r)) ||
-        (all.every((r) => !r.includes("?")) &&
-          GRATITUDE.test(normalise(text))))) ||
+      (bodyAll.some((r) => STORE_QUESTION.test(r)) ||
+        (bodyAll.every((r) => !r.includes("?")) &&
+          GRATITUDE.test(normalise(body))) ||
+        // A calm general question that names no topic of its own
+        // (AG-010-16): question form, no trouble marker, no request for a
+        // person. Every escalation signal still escalates on its own
+        // reason, and text that addresses the system still goes to a person
+        // (escalate.ts), so only the outside_auto_scope default is lifted.
+        (question && bodyAll.every((r) => !WANTS_PERSON.test(r))))) ||
       (scored.length > 1 && scored.every((c) => AUTO_HANDLE_CATEGORIES.has(c))))
   )
     signals = [
