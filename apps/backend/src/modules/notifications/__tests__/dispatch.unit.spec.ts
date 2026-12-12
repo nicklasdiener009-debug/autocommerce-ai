@@ -706,3 +706,15 @@ describe("paused message age limit (IR-W2-55 L2)", () => {
     expect(await runDueDispatches(s.deps)).toMatchObject({ busy: 1 })
   })
 })
+
+describe("reasonFromError with non-Error values", () => {
+  it.each([undefined, null, "boom", 42, {}, { message: undefined }])(
+    "gives the generic code for %p",
+    (e) => {
+      expect(reasonFromError(e)).toBe("send_failed")
+    }
+  )
+  it("reads the code from a plain object message", () => {
+    expect(reasonFromError({ message: "x ac-mail:smtp_4xx" })).toBe("smtp_4xx")
+  })
+})

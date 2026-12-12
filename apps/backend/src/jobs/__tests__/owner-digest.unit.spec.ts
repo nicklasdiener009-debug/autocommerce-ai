@@ -86,4 +86,26 @@ describe("owner digest job", () => {
     expect(logger.error).toHaveBeenCalled()
     expect(failure).toHaveBeenCalledWith(container, "ac-owner-digest")
   })
+  it("logs error=unknown when sending rejects with a non-Error value", async () => {
+    send.mockRejectedValue("boom")
+    await job(container, {
+      OWNER_DIGEST_SCHEDULE: "on",
+      OWNER_DIGEST_EMAIL: "o@example.test",
+    })
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining("unknown")
+    )
+    expect(failure).toHaveBeenCalledWith(container, "ac-owner-digest")
+  })
+  it("reads the process environment when none is passed (off by default)", async () => {
+    const saved = process.env.OWNER_DIGEST_SCHEDULE
+    delete process.env.OWNER_DIGEST_SCHEDULE
+    try {
+      await job(container)
+      expect(assemble).not.toHaveBeenCalled()
+      expect(send).not.toHaveBeenCalled()
+    } finally {
+      if (saved !== undefined) process.env.OWNER_DIGEST_SCHEDULE = saved
+    }
+  })
 })

@@ -70,3 +70,19 @@ it("return: template follows the status, other states send nothing", async () =>
     "return-received",
   ])
 })
+it("refund, privacy and return ignore a missing payload and each non-string id", async () => {
+  const run = async (fn: any, data: unknown) =>
+    fn({ event: { data }, container: c } as any)
+  for (const data of [undefined, null]) {
+    await run(refund, data)
+    await run(privacy, data)
+    await run(ret, data)
+  }
+  await run(refund, { store_id: "s", refund_request_id: 7 })
+  await run(refund, { store_id: 7, refund_request_id: "r" })
+  await run(privacy, { store_id: "s", request_id: 7 })
+  await run(privacy, { store_id: 7, request_id: "q" })
+  await run(ret, { store_id: "s", return_request_id: 7, status: "received" })
+  await run(ret, { store_id: 7, return_request_id: "r", status: "received" })
+  expect(send).not.toHaveBeenCalled()
+})

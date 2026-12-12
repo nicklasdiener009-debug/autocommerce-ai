@@ -9,6 +9,7 @@ import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
+import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -581,6 +582,14 @@ describe("start: validation codes", () => {
         [{ id: "so_1", service_zone: { geo_zones: [{ country_code: "de" }] } }],
       ],
       [
+        "a shipping option without a service zone",
+        validCart(),
+        undefined,
+        "no_shipping_method",
+        "The shipping method is not available for this country",
+        [{ id: "so_1" }],
+      ],
+      [
         "an unknown shipping option",
         validCart(),
         undefined,
@@ -624,6 +633,22 @@ describe("start: validation codes", () => {
     mockAvailability.mockResolvedValue({})
     setup([validCart()])
     expect((await start()).body.code).toBe("item_unavailable")
+  })
+
+  it("a cart priced below the store price is refused with the documented code, and nothing is started", async () => {
+    setup([validCart()])
+    ;(evaluatePriceFloor as jest.Mock).mockReturnValueOnce({
+      reason: "below_store_price",
+    })
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("below_store_price")
+    expect(r.body.message).toMatch(/cannot be sold at this price/)
+    expect(JSON.stringify(world.logger.warn.mock.calls)).toContain(
+      "start.below_store_price"
+    )
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })
 
   it("a malformed cart id is refused before any read", async () => {
