@@ -119,9 +119,27 @@ export function dailyKeyedHash(
 
 const EMAIL = /[^\s@"'<>]+@[^\s@"'<>]+\.[^\s@"'<>]+/g
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g
-const IPV6_CANDIDATE = /[0-9a-fA-F:.]*:[0-9a-fA-F:.]*/g
+const IPV6_CANDIDATE = /[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(?:%[\w.-]+)?/g
 const UA =
-  /\bMozilla\/\d[^\n"]*|\b(?:curl|Wget|python-requests|Go-http-client)\/[\w.]+/g
+  /\b(?:Mozilla|Opera|Dalvik)\/\d[^\n"]*|\b(?:curl|Wget|python-requests|Go-http-client|okhttp|axios|node-fetch|PostmanRuntime|Googlebot|bingbot|libwww-perl|Java|Apache-HttpClient)\/[\w.]+/gi
+
+/**
+ * An IPv6 address, also when hex text is glued to its front ("id9f2001:db8::1"):
+ * the longest valid IPv6 suffix of the candidate is replaced.
+ */
+function redactV6(m: string): string {
+  const zone = m.indexOf("%")
+  const body = zone === -1 ? m : m.slice(0, zone)
+  for (let i = 0; i < body.length; i++) {
+    const rest = body.slice(i)
+    if (rest.includes("::") || (rest.match(/:/g)?.length ?? 0) >= 7) {
+      if (isIP(rest) === 6) {
+        return body.slice(0, i) + "[ip]"
+      }
+    }
+  }
+  return m
+}
 
 /** Free text for a log line: e-mails, IP addresses and user agents removed. */
 export function redactPersonalText(text: string): string {
@@ -129,5 +147,5 @@ export function redactPersonalText(text: string): string {
     .replace(EMAIL, "[email]")
     .replace(UA, "[user-agent]")
     .replace(IPV4, "[ip]")
-    .replace(IPV6_CANDIDATE, (m) => (isIP(m) === 6 ? "[ip]" : m))
+    .replace(IPV6_CANDIDATE, redactV6)
 }

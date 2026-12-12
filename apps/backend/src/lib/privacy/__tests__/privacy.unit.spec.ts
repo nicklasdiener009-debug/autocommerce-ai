@@ -71,6 +71,13 @@ describe("redactPersonalText", () => {
     expect(out).toContain("[ip]")
     expect(out).toContain("[user-agent]")
   })
+  it("covers more user agents and IPv6 next to hex", () => {
+    const out = redactPersonalText(
+      "ua=okhttp/4.12.0 PostmanRuntime/7.36 ip=fe80::1%eth0 id=9f2001:db8::1abc ua2=Opera/9.80 (X11)"
+    )
+    expect(out).not.toMatch(/okhttp|Postman|Opera|fe80|2001:db8/)
+    expect(out).toContain("id=9f[ip]")
+  })
   it("leaves identifiers and timestamps alone", () => {
     const s = "order_ref=ord_ABC123 at 2026-12-11T10:00:00Z"
     expect(redactPersonalText(s)).toBe(s)

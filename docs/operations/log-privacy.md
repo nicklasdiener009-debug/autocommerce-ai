@@ -16,6 +16,12 @@ Rule: no raw visitor IP address, e-mail address or user agent is stored in a log
 
 Rate limiting still counts the real client address (`clientIpKey` reads the socket and `X-Forwarded-For`, never `req.ip`), so limits behave as before.
 
+The /24 (or /48) that the access log records comes from `req.ip`. Behind the trusted proxy (Caddy) Express resolves `req.ip` from `X-Forwarded-For` only when `trust proxy` is configured for it; without that setting the logged prefix would be the proxy's own address. Check that setting when the proxy layout changes.
+
+Free text that can carry customer data goes through `redactPersonalText` before it is logged (today: the catalogue import report summary). Any new log call that includes free text must do the same.
+
+`scripts/ops/caddy_validate.sh` validates `Caddyfile.staging` with the official `caddy` Docker image (free); the lead wires it into a CI job.
+
 ## Configuration
 `LOG_HASH_SECRET` (16+ random characters, name only in `.env.example`) keys the daily hash. When `AC_ENVIRONMENT=production`, startup fails without it or with the `.env.example` placeholder. Elsewhere a random per-process key is used, so counters are not shared between instances and reset on restart. `RATE_LIMIT_WINDOW_SECONDS` is capped at 3600: the keys rotate at 00:00 UTC, so every counter restarts then, which is harmless for 60 s windows but would become a daily reset for windows of hours.
 
