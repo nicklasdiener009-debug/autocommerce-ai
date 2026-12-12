@@ -282,6 +282,7 @@ export interface Dictionary {
     carrier: string
     trackingNumber: string
     trackParcel: string
+    opensInNewTab: string
     expectedDelivery: string
     deliveredOn: string
     shipmentStatus: Record<string, string>
