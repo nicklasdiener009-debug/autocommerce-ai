@@ -802,7 +802,7 @@ medusaIntegrationTestRunner({
           reason_code: "checked",
         })
         expect(auth.data.return_request.status).toBe("authorised")
-        expect(callsOf("return.authorise").at(-1)).toMatchObject({
+        expect(callsOf("return.authorise").slice(-1)[0]).toMatchObject({
           action: "return.authorise",
           resource: { type: "return_request", id: r.id },
         })

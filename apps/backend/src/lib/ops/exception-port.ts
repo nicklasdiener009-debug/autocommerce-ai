@@ -58,7 +58,6 @@ export class RecordingExceptionPort implements ExceptionPort {
   readonly opened: OpenExceptionInput[] = []
   async open(input: OpenExceptionInput) {
     // lazy: the module's rules import from lib/ops
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("../../modules/ops-exception/rules").checkOpenInput(input)
     const index = this.opened.findIndex(
       (e) => e.dedupe_key === input.dedupe_key
