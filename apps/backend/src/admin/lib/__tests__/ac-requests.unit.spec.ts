@@ -24,6 +24,7 @@ import { SOURCE_NOTE_CODES } from "../../../modules/commerce-analytics"
 import { MARKETS } from "../../../lib/validation/types"
 import {
   approvalsQuery,
+  auditQuery,
   budgetsQuery,
   decideBody,
   pausesQuery,
@@ -123,6 +124,16 @@ describe("control centre requests match the wave 1 routes", () => {
         reservationsQuery,
       ],
       [reads.reservations(S, { overrun: false }), reservationsQuery],
+      [
+        reads.audit(S, {
+          actor_id: ID,
+          action: "x",
+          from: "2026-12-01T00:00:00.000Z",
+          limit: 10,
+        }),
+        auditQuery,
+      ],
+      [reads.audit(R.GLOBAL_SCOPE), auditQuery],
       [reads.pauses(), pausesQuery],
       [reads.pauses(true), pausesQuery],
       [

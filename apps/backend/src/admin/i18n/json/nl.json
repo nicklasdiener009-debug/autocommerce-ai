@@ -19,7 +19,8 @@
       "marketing": "Marketing",
       "stores": "Winkels",
       "commerceCeo": "Commerce-CEO",
-      "chargebacks": "Terugboekingen en restituties"
+      "chargebacks": "Terugboekingen en restituties",
+      "audit": "Auditlogboek"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -36,7 +37,8 @@
       "marketing": "Marketingplannen en campagnes.",
       "stores": "Winkelregister en inrichting.",
       "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli.",
-      "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties."
+      "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
+      "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd."
     },
     "store": {
       "label": "Winkel",
@@ -344,6 +346,19 @@
         "refund_exceeds_lines": "De terugbetaling is hoger dan het totaal van de bestelregels (verzending is geen regel)."
       },
       "orderLine": "Orderregel"
+    },
+    "audit": {
+      "when": "Wanneer",
+      "event": "Gebeurtenis",
+      "action": "Actie",
+      "actor": "Uitvoerder",
+      "resource": "Object",
+      "reason": "Reden",
+      "actorFilter": "Uitvoerder-id",
+      "actionFilter": "Actie of gebeurtenis",
+      "more": "Volgende pagina",
+      "prev": "Vorige pagina",
+      "note": "Alleen id's, uitvoerders, acties en redencodes worden getoond. Parameters en bewijs staan nooit in deze lijst. Winkelweergaven laten globale pauzes weg; de publicatieschakelaar toont alleen de laatste wijziging; uitvoerders van grootboekregels hebben geen type."
     }
   }
 }

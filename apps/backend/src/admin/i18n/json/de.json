@@ -19,7 +19,8 @@
       "marketing": "Marketing",
       "stores": "Shops",
       "commerceCeo": "Commerce-CEO",
-      "chargebacks": "Rückbuchungen und Erstattungen"
+      "chargebacks": "Rückbuchungen und Erstattungen",
+      "audit": "Audit-Protokoll"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -36,7 +37,8 @@
       "marketing": "Marketingpläne und Kampagnen.",
       "stores": "Shop-Register und Einrichtung.",
       "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
-      "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen."
+      "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
+      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt."
     },
     "store": {
       "label": "Shop",
@@ -344,6 +346,19 @@
         "refund_exceeds_lines": "Die Erstattung ist größer als die Summe der Bestellpositionen (Versand ist keine Position)."
       },
       "orderLine": "Bestellposition"
+    },
+    "audit": {
+      "when": "Wann",
+      "event": "Ereignis",
+      "action": "Aktion",
+      "actor": "Akteur",
+      "resource": "Objekt",
+      "reason": "Grund",
+      "actorFilter": "Akteur-ID",
+      "actionFilter": "Aktion oder Ereignis",
+      "more": "Nächste Seite",
+      "prev": "Vorherige Seite",
+      "note": "Nur IDs, Akteure, Aktionen und Grundcodes werden angezeigt. Parameter und Nachweise sind nie Teil dieser Liste. Shop-Ansichten blenden globale Pausen aus; der Veröffentlichungsschalter zeigt nur die letzte Änderung; Akteure von Hauptbuchzeilen haben keinen Typ."
     }
   }
 }
