@@ -1,0 +1,265 @@
+{
+  "acControl": {
+    "sidebar": "Kontrollzentrum",
+    "nav": {
+      "label": "Seiten des Kontrollzentrums"
+    },
+    "pages": {
+      "overview": "Übersicht",
+      "exceptions": "Ausnahmen",
+      "approvals": "Freigaben",
+      "budgets": "Budgets und Reservierungen",
+      "pauses": "Pausen",
+      "supplierOrders": "Lieferantenbestellungen",
+      "finance": "Finanzen",
+      "support": "Kundenservice",
+      "postPurchase": "Retouren und Erstattungen",
+      "orderOps": "Auftragsabwicklung",
+      "pricing": "Preise",
+      "marketing": "Marketing",
+      "stores": "Shops",
+      "commerceCeo": "Commerce-CEO"
+    },
+    "intro": {
+      "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
+      "exceptions": "Probleme, die eine Person brauchen: bestätigen, notieren, lösen oder verwerfen.",
+      "approvals": "Offene Freigaben mit geschwärzten Parametern. Nur ein angemeldeter Admin-Benutzer entscheidet.",
+      "budgets": "Budgetkonten, Ausgaben gegen Limits, Reservierungen und Überschreitungen.",
+      "pauses": "Stopp-Schalter für alles, einen Shop, eine Aktionskategorie oder einen Bereich.",
+      "supplierOrders": "Lieferantenbestellungen nach Status; unsichere Übermittlungen abgleichen.",
+      "finance": "Buchungseinträge, Abgleichsläufe und CSV-Export. Kein Buchhaltungssystem.",
+      "support": "Supportfälle und Entwürfe, die auf Freigabe warten. Von hier wird nichts gesendet.",
+      "postPurchase": "Retouren, Erstattungen und Risikoprüfungen.",
+      "orderOps": "Orchestrierungsstatus je Bestellung.",
+      "pricing": "Preisvorschläge, Verlauf und Warnungen.",
+      "marketing": "Marketingpläne und Kampagnen.",
+      "stores": "Shop-Register und Einrichtung.",
+      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen."
+    },
+    "store": {
+      "label": "Shop",
+      "choose": "Shop wählen",
+      "global": "Global (alle Shops)",
+      "needed": "Wählen Sie oben einen Shop, um diese Seite zu sehen. Das Backend filtert jede Abfrage nach dem gewählten Shop."
+    },
+    "labels": {
+      "actual": "TATSÄCHLICH",
+      "estimated": "GESCHÄTZT",
+      "pending": "AUSSTEHEND",
+      "incomplete": "UNVOLLSTÄNDIG",
+      "simulated": "SIMULIERT",
+      "unknown": "UNBEKANNT",
+      "aria": "Nachweis-Kennzeichnung: {{label}}"
+    },
+    "freshness": {
+      "fresh": "Vor {{seconds}} s gelesen",
+      "stale": "Veraltet: vor {{seconds}} s gelesen"
+    },
+    "state": {
+      "loading": "Wird geladen…",
+      "error": "Laden fehlgeschlagen ({{code}}): {{message}}",
+      "empty": "Nichts anzuzeigen.",
+      "notAvailableYet": "Noch nicht verfügbar: diese Backend-Route ist noch nicht zusammengeführt."
+    },
+    "filters": {
+      "all": "Alle",
+      "status": "Status",
+      "severity": "Schweregrad"
+    },
+    "common": {
+      "actions": "Aktionen",
+      "created": "Erstellt",
+      "id": "ID",
+      "label": "Kennzeichnung"
+    },
+    "confirm": {
+      "title": "Bestätigen: {{action}}",
+      "description": "Genau diese Anfrage geht an das Backend, das Rechte und Governance prüft und entscheidet.",
+      "requestAria": "Anfrage, die gesendet wird",
+      "cancel": "Abbrechen",
+      "send": "Anfrage senden",
+      "done": "Erledigt. Die Seite wurde neu aus dem Backend gelesen.",
+      "failed": "Abgelehnt ({{status}} {{code}}): {{message}}"
+    },
+    "overview": {
+      "pauses": "Pausen",
+      "globalPaused": "Alles ist pausiert (globale Pause aktiv).",
+      "activePauses": "Aktive Pausen: {{count}}",
+      "attention": "Braucht Aufmerksamkeit",
+      "globalOnly": "Globaler Bereich: nur Freigaben und Budgetüberschreitungen. Wählen Sie einen Shop für den Rest.",
+      "openExceptions": "Offene Ausnahmen",
+      "criticalExceptions": "Kritische Ausnahmen",
+      "pendingApprovals": "Offene Freigaben",
+      "overruns": "Budgetüberschreitungen",
+      "uncertainSupplier": "Unsichere Lieferantenübermittlungen",
+      "manualSupplier": "Lieferantenbestellungen mit Handarbeit",
+      "escalatedCases": "Eskalierte Supportfälle",
+      "attentionNote": "Zahlen kommen direkt aus den Backend-Listen. Ein Wert wie 100+ bedeutet, dass die Liste gekürzt wurde.",
+      "budgets": "Budgets",
+      "budgetSummary": "Über Limit: {{over}} · am Limit: {{at}} · innerhalb: {{within}} · ohne Limit: {{none}}",
+      "businessState": "Geschäftslage",
+      "businessStateOpen": "Geschäftslage des Commerce-CEO öffnen"
+    },
+    "exceptions": {
+      "queue": "Ausnahmen ({{count}})",
+      "acknowledgeNote": "Bestätigen fügt dem Verlauf eine Notiz 'untersucht' hinzu; einen eigenen Bestätigt-Status gibt es nicht.",
+      "noteCode": "Notizcode",
+      "acknowledge": "Bestätigen",
+      "addNote": "Notiz hinzufügen",
+      "resolve": "Lösen",
+      "dismiss": "Verwerfen",
+      "severity": "Schweregrad",
+      "kind": "Art",
+      "subject": "Gegenstand",
+      "reason": "Grund → empfohlen",
+      "attempts": "Versuche",
+      "noteCodes": {
+        "investigated": "Untersucht",
+        "fixed_upstream": "An der Quelle behoben",
+        "corrected_in_ledger": "Im Buch korrigiert",
+        "duplicate": "Duplikat",
+        "false_positive": "Fehlalarm",
+        "accepted_risk": "Akzeptiertes Risiko",
+        "waiting_on_supplier": "Wartet auf Lieferant",
+        "waiting_on_customer": "Wartet auf Kunde",
+        "needs_owner_decision": "Entscheidung des Inhabers nötig"
+      }
+    },
+    "approvals": {
+      "requestedBy": "Angefordert von {{type}} {{id}}",
+      "expires": "läuft ab {{at}}",
+      "amount": "Betrag",
+      "resource": "Objekt",
+      "reason": "Grund",
+      "decision": "Entscheidung",
+      "params": "Parameter (vom Backend geschwärzt)",
+      "reasonCode": "Grundcode",
+      "approve": "Freigeben",
+      "revision": "Überarbeitung anfordern",
+      "reject": "Ablehnen",
+      "note": "Eine Freigabe gilt für genau diese Parameter; ein anderer Betrag oder Shop braucht eine neue Freigabe. Eine Freigabe erhöht nie ein Budget."
+    },
+    "budgets": {
+      "accounts": "Budgetkonten",
+      "mode": "Modus",
+      "category": "Kategorie",
+      "scope": "Bereich",
+      "period": "Zeitraum",
+      "limit": "Limit",
+      "noLimit": "Kein Limit gesetzt",
+      "spent": "Ausgegeben",
+      "remaining": "Verbleibend",
+      "state": "Zustand",
+      "states": {
+        "over": "Über Limit",
+        "at_limit": "Am Limit",
+        "within": "Im Limit",
+        "no_limit": "Kein Limit"
+      },
+      "categories": {
+        "ai": "KI",
+        "advertising": "Werbung",
+        "supplier_purchase": "Lieferanteneinkauf",
+        "refund": "Erstattungen",
+        "infrastructure": "Infrastruktur",
+        "other": "Sonstiges"
+      },
+      "reservations": "Reservierungen",
+      "overrunOnly": "Nur Überschreitungen",
+      "settleNote": "Unsichere und gebundene Reservierungen kann ein Admin-Benutzer abschließen: Ausgabe bestätigen oder freigeben.",
+      "action": "Aktion",
+      "overrun": "Überschreitung",
+      "confirmSpend": "Ausgabe bestätigen",
+      "release": "Freigeben"
+    },
+    "pauses": {
+      "switches": "Pausenschalter",
+      "reason": "Grundcode",
+      "reasonHint": "Zuerst einen Grundcode eingeben: Kleinbuchstaben, Ziffern und _ (z. B. owner_stop).",
+      "storeHint": "Wählen Sie oben einen Shop für seinen Shop-Schalter.",
+      "paused": "Pausiert",
+      "running": "Läuft",
+      "activate": "Pausieren",
+      "lift": "Pause aufheben",
+      "note": "Eine Pause stoppt neue kontrollierte Aktionen binnen Sekunden. Bereits gesendete Aktionen werden nicht zurückgerufen.",
+      "history": "Pausenverlauf",
+      "at": "Wann",
+      "by": "Von",
+      "scopes": {
+        "global": "Alles (global)",
+        "store": "Shop",
+        "agent": "Agent",
+        "action_category": "Aktionskategorie",
+        "supplier_orders": "Lieferantenbestellungen",
+        "advertising": "Werbung",
+        "price_changes": "Preisänderungen",
+        "publication": "Veröffentlichung",
+        "customer_messages": "Kundennachrichten"
+      },
+      "categories": {
+        "read": "lesen",
+        "controlled": "kontrolliert",
+        "restricted": "eingeschränkt"
+      }
+    },
+    "supplierOrders": {
+      "list": "Lieferantenbestellungen ({{count}})",
+      "reconcileNote": "Abgleichen fragt den Lieferanten-Connector, ob eine unsichere Übermittlung angekommen ist. Zu früh ergibt reconcile_too_early.",
+      "order": "Bestellung",
+      "supplier": "Lieferant",
+      "expected": "Erwartete Kosten",
+      "confirmed": "Bestätigte Kosten",
+      "reconcile": "Abgleichen"
+    },
+    "finance": {
+      "period": "Zeitraum, Export und Abgleich",
+      "from": "Von (UTC-Tag)",
+      "to": "Bis (UTC-Tag, einschließlich)",
+      "export": "CSV exportieren",
+      "runReconciliation": "Abgleich ausführen",
+      "periodNeeded": "Zuerst einen Zeitraum wählen.",
+      "note": "Ein Abgleichslauf (recon-v1) liest Medusa-Zahlungen, speichert den Lauf und öffnet eine Ausnahme je Abweichung.",
+      "runs": "Abgleichsläufe",
+      "runsNote": "Das Backend hat noch keine Laufliste; öffnen Sie einen Lauf mit seiner ID (nach jedem Lauf angezeigt).",
+      "runId": "Lauf-ID",
+      "open": "Öffnen",
+      "run": "Lauf {{id}} ({{rule}})",
+      "discrepancies": "Abweichungen: {{count}}",
+      "code": "Code",
+      "expected": "Erwartet",
+      "actual": "Tatsächlich",
+      "entries": "Buchungseinträge ({{count}})",
+      "kind": "Art",
+      "occurred": "Datum",
+      "source": "Quelle",
+      "ref": "Referenz",
+      "notAccounting": "Medusa bleibt maßgeblich für Kundengeld. Dieses Buch ist kein Buchhaltungssystem."
+    },
+    "support": {
+      "cases": "Supportfälle ({{count}})",
+      "priority": "Priorität",
+      "category": "Kategorie",
+      "language": "Sprache",
+      "identity": "Identität",
+      "open": "Öffnen",
+      "case": "Fall {{id}}",
+      "sendNote": "Freigeben markiert einen Entwurf als freigegeben; Senden bleibt aus (customer_message.send steht auf Stufe 0).",
+      "drafts": "Entwürfe, die auf Freigabe warten: {{count}}",
+      "draftMeta": "Sprache {{language}} · Nachweise: {{refs}}",
+      "approve": "Entwurf freigeben",
+      "reject": "Entwurf ablehnen",
+      "rejectReason": "Ablehnungsgrund",
+      "history": "Nachrichten",
+      "untrusted": "Kundentext, nicht vertrauenswürdig"
+    },
+    "wave2": {
+      "status": "Verfügbarkeit",
+      "available": "Verfügbar: die Route antwortete mit HTTP {{status}}.",
+      "error": "Das Backend konnte nicht geprüft werden (HTTP {{status}}).",
+      "needsScope": "Die Route existiert, lehnte diese Abfrage aber ab ({{code}}). Wählen Sie einen Shop oder prüfen Sie die Parameter.",
+      "readOnly": "Nur lesend, bis eine eigene Ansicht für diesen Bereich gebaut ist; hier gibt es keine Bedienelemente.",
+      "guess": "Prüfpfad ist eine Annahme, bis die Route vorliegt",
+      "unknown": "Unbekannter Bereich"
+    }
+  }
+}

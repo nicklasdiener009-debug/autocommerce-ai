@@ -1253,6 +1253,7 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
                 shipment_id: p1.shipment.id,
                 status: "pending",
                 source: "admin",
+                actor: ADMIN,
                 observed_at: "2026-12-11T14:00:00Z",
               })
             )
@@ -1667,6 +1668,7 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
           const s = await service.recordShipment({
             ...base,
             source: "admin",
+            actor: ADMIN,
             external_shipment_ref: "admin:k1",
             estimated_delivery: "2026-12-15T00:00:00Z",
           })
@@ -1682,6 +1684,7 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
                 shipment_id: s.shipment.id,
                 status: "in_transit",
                 source: "admin",
+                actor: ADMIN,
                 observed_at: "2026-12-12T00:00:00Z",
                 raw_code: "NOT VALID",
               })
@@ -1693,6 +1696,7 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
             external_shipment_ref: "admin:k1",
             status: "in_transit",
             source: "admin",
+            actor: ADMIN,
             observed_at: "2026-12-12T00:00:00Z",
           })
           expect(byRef.applied).toBe(true)
@@ -1703,10 +1707,128 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
                 supplier_order_id: so.id,
                 status: "in_transit",
                 source: "admin",
+                actor: ADMIN,
                 observed_at: "2026-12-12T00:00:00Z",
               } as never)
             )
           ).toMatchObject({ status: 404 })
+        })
+
+        it("records the admin user on admin shipment facts and refuses them without one", async () => {
+          const so = await one()
+          await attempt(so.id, new SimulationSupplierOrderConnector())
+          const full = await service.getSupplierOrder(so.id, "store_a")
+          const entry = {
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            source: "admin" as const,
+            external_shipment_ref: "admin:audit-1",
+            carrier_code: "postnl",
+            tracking_number: "3SABC12345",
+            observed_at: "2026-12-11T10:00:00Z",
+            items: full.items.map((i) => ({
+              supplier_order_item_id: i.id,
+              quantity: i.quantity,
+            })),
+          }
+          for (const actor of [undefined, WORKER])
+            expect(
+              await failure(service.recordShipment({ ...entry, actor }))
+            ).toMatchObject({ code: "forbidden", status: 403 })
+          const s = await service.recordShipment({ ...entry, actor: ADMIN })
+          expect(s.shipment).toMatchObject({
+            actor_type: "admin",
+            actor_id: ADMIN.id,
+          })
+          expect(s.order.status).toBe("shipped")
+          const st = await service.recordShipmentStatus({
+            store_id: "store_a",
+            shipment_id: s.shipment.id,
+            status: "in_transit",
+            source: "admin",
+            observed_at: "2026-12-12T00:00:00Z",
+            actor: ADMIN,
+          })
+          expect(st.applied).toBe(true)
+          expect(
+            await failure(
+              service.recordShipmentStatus({
+                store_id: "store_a",
+                shipment_id: s.shipment.id,
+                status: "out_for_delivery",
+                source: "admin",
+                observed_at: "2026-12-12T01:00:00Z",
+              })
+            )
+          ).toMatchObject({ status: 403 })
+          const events = await sql(
+            `select "status", "actor_type", "actor_id" from "shipment_status_event" where "shipment_id" = ? order by "observed_at"`,
+            [s.shipment.id]
+          )
+          expect(events).toEqual([
+            { status: "pending", actor_type: "admin", actor_id: ADMIN.id },
+            { status: "in_transit", actor_type: "admin", actor_id: ADMIN.id },
+          ])
+          const [t] = await sql(
+            `select "actor_type", "actor_id" from "supplier_order_transition" where "supplier_order_id" = ? and "to_status" = 'shipped'`,
+            [so.id]
+          )
+          expect(t).toEqual({ actor_type: "admin", actor_id: ADMIN.id })
+          // Supplier data stays recorded as the system.
+          const so2 = (await create({ order_id: "order_2" })).supplier_orders[0]
+          await attempt(so2.id, new SimulationSupplierOrderConnector())
+          const full2 = await service.getSupplierOrder(so2.id, "store_a")
+          const sup = await service.recordShipment({
+            supplier_order_id: so2.id,
+            store_id: "store_a",
+            source: "supplier",
+            external_shipment_ref: "SUP-1",
+            observed_at: "2026-12-11T10:00:00Z",
+            items: [{ supplier_order_item_id: full2.items[0].id, quantity: 1 }],
+            actor: ADMIN,
+          })
+          expect(sup.shipment).toMatchObject({
+            actor_type: "system",
+            actor_id: "supplier_order",
+          })
+        })
+
+        it("an admin key reused with another parcel is a conflict; the same parcel is a repeat", async () => {
+          const so = await one()
+          await attempt(so.id, new SimulationSupplierOrderConnector())
+          const full = await service.getSupplierOrder(so.id, "store_a")
+          const entry = {
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            source: "admin" as const,
+            external_shipment_ref: "admin:k-reuse",
+            tracking_number: "3SABC12345",
+            observed_at: "2026-12-11T10:00:00Z",
+            items: [{ supplier_order_item_id: full.items[0].id, quantity: 1 }],
+            actor: ADMIN,
+          }
+          const first = await service.recordShipment(entry)
+          expect(first.created).toBe(true)
+          const again = await service.recordShipment({
+            ...entry,
+            observed_at: "2026-12-11T11:00:00Z",
+          })
+          expect([again.created, again.shipment.id]).toEqual([
+            false,
+            first.shipment.id,
+          ])
+          for (const changed of [
+            { tracking_number: "3SXYZ99999" },
+            {
+              items: [
+                { supplier_order_item_id: full.items[0].id, quantity: 2 },
+              ],
+            },
+            { status: "in_transit" as const },
+          ])
+            expect(
+              await failure(service.recordShipment({ ...entry, ...changed }))
+            ).toMatchObject({ code: "idempotency_key_reused", status: 409 })
         })
 
         it("stores a pending exception when none could be opened", async () => {

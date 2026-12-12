@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "pnpm run test:unit",
     "test:unit": "TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --silent --runInBand --forceExit --coverage",
-    "test:integration:http": "TEST_TYPE=integration:http NODE_OPTIONS=\"--experimental-vm-modules --max-old-space-size=4096\" jest --silent=false --runInBand --forceExit --coverage",
+    "test:integration:http": "TEST_TYPE=integration:http NODE_OPTIONS=\"--experimental-vm-modules --max-old-space-size=4096\" jest --silent=false --maxWorkers=1 --workerIdleMemoryLimit=1536MB --forceExit --coverage",
     "test:integration:modules": "TEST_TYPE=integration:modules NODE_OPTIONS=--experimental-vm-modules jest --silent=false --runInBand --forceExit",
     "seed:demo": "medusa exec ./src/scripts/seed-demo.ts",
     "catalogue:import": "medusa exec ./src/scripts/catalogue-import.ts",
@@ -22,6 +22,7 @@
     "research:report": "medusa exec ./src/scripts/research-report.ts",
     "validation:run": "medusa exec ./src/scripts/validation-run.ts",
     "validation:expire": "medusa exec ./src/scripts/validation-expire.ts",
+    "measurement:stripe-sync": "medusa exec ./src/scripts/measurement-stripe-sync.ts",
     "db:reset": "sh ./scripts/db-reset.sh"
   },
   "dependencies": {

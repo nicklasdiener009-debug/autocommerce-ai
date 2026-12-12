@@ -113,6 +113,45 @@ moduleIntegrationTestRunner<OpsExceptionModuleService>({
       expect(n).toBe(1)
     })
 
+    it("an approval-required exception is never dismissed and is resolved only with a resolution note (SEC-0915-08)", async () => {
+      const { id } = await service.open(
+        input({ kind: "operating_cycle_failed", approval_required: true })
+      )
+      const d = await failure(
+        service.dismiss(
+          id,
+          { store_id: "sc_a", note_code: "accepted_risk" },
+          admin
+        )
+      )
+      expect([d.code, d.status]).toEqual(["approval_required", 403])
+      const w = await failure(
+        service.resolve(
+          id,
+          { store_id: "sc_a", note_code: "waiting_on_supplier" },
+          admin
+        )
+      )
+      expect([w.code, w.status]).toEqual(["resolution_note_required", 400])
+      expect(
+        (
+          await failure(
+            service.resolve(
+              id,
+              { store_id: "sc_a", note_code: "investigated" },
+              system
+            )
+          )
+        ).status
+      ).toBe(403)
+      const done = await service.resolve(
+        id,
+        { store_id: "sc_a", note_code: "investigated" },
+        admin
+      )
+      expect(done.status).toBe("resolved")
+    })
+
     it("a resolved problem that recurs opens a new exception", async () => {
       const a = await service.open(input())
       await service.resolve(

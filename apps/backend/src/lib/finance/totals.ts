@@ -1,4 +1,4 @@
-import { sumMinor } from "../ops/money"
+import { bigSum, toSafe } from "./bigsum"
 import {
   ENTRY_KINDS,
   ENTRY_STATUSES,
@@ -7,7 +7,10 @@ import {
   type LedgerEntry,
 } from "./types"
 
-export type KindTotals = Record<BaseKind, number> & { net: number }
+/** A total, or null when it is outside the safe integer range (see `overflow`). */
+export type KindTotals = Record<BaseKind, number | null> & {
+  net: number | null
+}
 
 /** Ledger view of one order in one currency; statuses are never mixed. */
 export type OrderTotals = {
@@ -17,7 +20,9 @@ export type OrderTotals = {
   pending: KindTotals
   confirmed: KindTotals
   /** Corrections whose target is not in the given entries (should be 0). */
-  unresolved_corrections: number
+  unresolved_corrections: number | null
+  /** True when any total of this group is outside the safe range (shown as null). */
+  overflow: boolean
 }
 
 const BASE_KINDS = ENTRY_KINDS.filter((k) => k !== "correction") as BaseKind[]
@@ -45,7 +50,9 @@ export function countedAs(
 
 /**
  * Totals per (order, currency) over the given entries, estimated, pending and
- * confirmed kept apart. Pure; amounts are summed with integer arithmetic.
+ * confirmed kept apart. Pure; amounts are summed as BigInt, so a listing
+ * never fails on stored data: a total outside the safe range is null and the
+ * group says `overflow: true`.
  * Sorted by order id (null first), then currency.
  */
 export function orderTotals(entries: readonly LedgerEntry[]): OrderTotals[] {
@@ -75,13 +82,23 @@ export function orderTotals(entries: readonly LedgerEntry[]): OrderTotals[] {
       estimated: empty(),
       pending: empty(),
       confirmed: empty(),
-      unresolved_corrections: sumMinor(g.parts.get("unresolved") ?? []),
+      unresolved_corrections: null,
+      overflow: false,
     }
+    const safe = (b: bigint) => {
+      const n = toSafe(b)
+      if (n === null) t.overflow = true
+      return n
+    }
+    t.unresolved_corrections = safe(bigSum(g.parts.get("unresolved") ?? []))
     for (const status of ENTRY_STATUSES) {
-      for (const kind of BASE_KINDS) {
-        t[status][kind] = sumMinor(g.parts.get(`${status}:${kind}`) ?? [])
-      }
-      t[status].net = sumMinor(BASE_KINDS.map((k) => t[status][k]))
+      const sums = BASE_KINDS.map((kind) =>
+        bigSum(g.parts.get(`${status}:${kind}`) ?? [])
+      )
+      BASE_KINDS.forEach((kind, i) => {
+        t[status][kind] = safe(sums[i])
+      })
+      t[status].net = safe(bigSum(sums))
     }
     out.push(t)
   }

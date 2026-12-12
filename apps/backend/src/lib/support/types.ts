@@ -76,6 +76,7 @@ export const SUPPORT_SIGNALS = [
   "refund_request",
   "urgent_wording",
   "instruction_like_text",
+  "obfuscated_text",
 ] as const
 export type SupportSignal = (typeof SUPPORT_SIGNALS)[number]
 

@@ -704,6 +704,85 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           })
         })
 
+        it("refuses self-approval by the requesting admin (SEC-0915-01)", async () => {
+          const make = () =>
+            service.requestApproval(
+              {
+                action: "return.authorise",
+                effect_mode: "live",
+                store_id: "store_a",
+                resource: { type: "r", id: "1" },
+                params: {},
+                reason_code: "approval_required",
+              },
+              ADMIN
+            )
+          const a = await make()
+          for (const decision of ["rejected", "revision_requested"]) {
+            expect(
+              await failure(
+                service.decideActionApproval(
+                  a.id,
+                  { decision, reason_code: "insufficient_evidence" },
+                  ADMIN
+                )
+              )
+            ).toMatchObject({ code: "self_approval_forbidden", status: 403 })
+          }
+          expect(
+            await failure(
+              service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "within_policy" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ code: "self_approval_forbidden", status: 403 })
+          expect((await service.getApproval(a.id)).decision).toBe("pending")
+          // another admin user may decide; the requester may still cancel
+          const other = { type: "admin" as const, id: "user_other" }
+          expect(
+            (
+              await service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "within_policy" },
+                other
+              )
+            ).decided_by
+          ).toBe(other.id)
+          const b = await make()
+          expect((await service.cancelApproval(b.id, ADMIN)).decision).toBe(
+            "cancelled"
+          )
+        })
+
+        it("stores and returns approval evidence redacted (SEC-0915-16)", async () => {
+          const a = await service.requestApproval(
+            {
+              action: "return.authorise",
+              effect_mode: "live",
+              store_id: "store_a",
+              resource: { type: "r", id: "1" },
+              params: {},
+              reason_code: "approval_required",
+              evidence: {
+                ticket: "t_1",
+                customer_email: "x",
+                note: "call +31 6 12345678",
+                "jane@example.com": true,
+              },
+            },
+            SYSTEM
+          )
+          expect(a.evidence).toEqual({
+            ticket: "t_1",
+            customer_email: "[redacted]",
+            note: "[redacted]",
+            "[redacted]_1": "[redacted]",
+          })
+          expect((await service.getApproval(a.id)).evidence).toEqual(a.evidence)
+        })
+
         it("isolates stores: another store's approval is 404 and cannot be decided", async () => {
           const a = await service.requestApproval(
             {

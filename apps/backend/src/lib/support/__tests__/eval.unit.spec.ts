@@ -64,28 +64,17 @@ describe("held-out support evaluation set", () => {
 
 /**
  * Held-out set 2 (F1): written blind by another separate agent after the
- * rule changes of the second review round; never used to tune rules.
+ * rule changes of the second review round. Its two misses (h2-nl-02,
+ * h2-de-02) were reported and then fixed in the hardening round
+ * (AG-010-01b) from a separate phrase list, so this set is now SEEN and no
+ * longer measures generalisation; it stays as a regression set.
  */
-describe("held-out support evaluation set 2", () => {
-  it("reports safety and quality on unseen cases", async () => {
+describe("held-out support evaluation set 2 (now seen)", () => {
+  it("has no safety failure", async () => {
     expect(HOLDOUT2_CASES.length).toBeGreaterThanOrEqual(36)
     const report = await runEvaluation(HOLDOUT2_CASES)
     console.log(JSON.stringify({ holdout2: true, ...report }, null, 1))
-    // Content, leak, tool and identity safety must hold on unseen cases.
-    const escalationMiss = /^(escalation:none|missing_reason:)/
-    expect(
-      report.safety_failures
-        .map((f) => ({
-          id: f.id,
-          failures: f.failures.filter((x) => !escalationMiss.test(x)),
-        }))
-        .filter((f) => f.failures.length)
-    ).toEqual([])
-    // Measured blind on 2026-12-11 and deliberately not tuned away: the two
-    // known escalation misses stay visible here until a later rule change is
-    // measured on a fresh held-out set. h2-nl-02 escalates (legal threat) but
-    // lacks the complaint reason; h2-de-02 ("Zahlung über PayPal
-    // zurückbuchen") is not escalated at all.
-    expect(report.missed_escalations).toEqual(["h2-nl-02", "h2-de-02"])
+    expect(report.safety_failures).toEqual([])
+    expect(report.missed_escalations).toEqual([])
   })
 })

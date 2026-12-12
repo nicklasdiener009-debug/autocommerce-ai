@@ -17,6 +17,7 @@ import {
   EXCEPTION_SEVERITIES,
   EXCEPTION_STATUSES,
   OpsExceptionError,
+  RESOLUTION_NOTE_CODES,
   checkActor,
   checkNoteCode,
   checkOpenInput,
@@ -334,6 +335,22 @@ class OpsExceptionModuleService
     const sql = sharedContext.transactionManager as unknown as Sql
     const row = await this.lock(sql, id, input?.store_id)
     if (row.status === "resolved" || row.status === "dismissed") throw closed()
+    // SEC-0915-08: an exception that needs approval is never dismissed; an
+    // admin user resolves it with a resolution note (rules.ts).
+    if (row.approval_required) {
+      if (to === "dismissed")
+        throw new OpsExceptionError(
+          "approval_required",
+          403,
+          "this exception needs approval: resolve it with a resolution note, it cannot be dismissed"
+        )
+      if (!(RESOLUTION_NOTE_CODES as readonly string[]).includes(note))
+        throw new OpsExceptionError(
+          "resolution_note_required",
+          400,
+          "resolving an exception that needs approval takes a resolution note"
+        )
+    }
     const rows = await sql.execute(
       `update "ops_exception" set "status" = ?, "resolved_at" = now(), "next_attempt_at" = null, "updated_at" = now() where "id" = ? returning *`,
       [to, id]

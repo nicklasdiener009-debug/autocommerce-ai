@@ -158,6 +158,11 @@ function requireDate(v: unknown, field: string): Date {
   return d
 }
 
+/** What a redacted inbound message body says (privacy deletion). */
+export const REDACTED_BODY = "[redacted]"
+/** Most message ids one redaction call takes. */
+export const MAX_REDACT_IDS = 500
+
 const caseNotFound = () =>
   new SupportError("case_not_found", 404, "support case not found")
 const messageNotFound = () =>
@@ -281,7 +286,8 @@ const TERMINAL: readonly CaseStatus[] = ["closed"]
  *   case or item of another store answers 404, exactly like an unknown id.
  * - `order_id` and `identity_state: verified_order_token` are written only
  *   by `recordIdentity` with an order id that the caller verified (5.2).
- * - Case events are insert-only; message bodies never change after insert.
+ * - Case events are insert-only; message bodies never change after insert, except that
+ *   redactInbound replaces inbound bodies for privacy deletion.
  * - The generated CRUD writers are disabled (they throw `write_forbidden`),
  *   and so are the generated readers (`unscoped_read_forbidden`), which would
  *   ignore the store scope.
@@ -566,6 +572,81 @@ class SupportModuleService extends MedusaService({
         })
     }
     return m
+  }
+
+  /**
+   * Privacy deletion (AG-010-02 request (c)): replaces the body of inbound
+   * customer messages with REDACTED_BODY. `message_ids` null redacts every
+   * inbound message of the case; otherwise each id must be an inbound message
+   * of this case (404 `message_not_found` otherwise, nothing changed). Works
+   * on closed cases too. Only an admin user or the system may redact; the
+   * event records ids and a count, never text. Repeating it is harmless.
+   */
+  @InjectManager()
+  async redactInbound(
+    store_id: string,
+    case_id: string,
+    message_ids: readonly string[] | null,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ redacted: number; message_ids: string[] }> {
+    return this.redactInbound_(
+      store_id,
+      case_id,
+      message_ids,
+      actor,
+      sharedContext
+    )
+  }
+
+  @InjectTransactionManager()
+  protected async redactInbound_(
+    store_id: string,
+    case_id: string,
+    message_ids: readonly string[] | null,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ redacted: number; message_ids: string[] }> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    if (a.type === "agent")
+      throw new SupportError(
+        "actor_forbidden",
+        403,
+        "only an admin user or the system may redact"
+      )
+    if (message_ids !== null) {
+      if (
+        !Array.isArray(message_ids) ||
+        message_ids.length === 0 ||
+        message_ids.length > MAX_REDACT_IDS
+      )
+        throw bad("message_ids")
+      message_ids.forEach((id) => requireId(id, "message_ids"))
+    }
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    const wanted = message_ids === null ? null : [...new Set(message_ids)]
+    const found: { id: string }[] = await sql.execute(
+      `select "id" from "support_message" where "case_id" = ? and "store_id" = ? and "direction" = 'inbound' and "deleted_at" is null` +
+        (wanted ? ` and "id" in (?)` : "") +
+        ` order by "created_at", "id"`,
+      wanted ? [c.id, store_id, wanted] : [c.id, store_id]
+    )
+    if (wanted && found.length !== wanted.length) throw messageNotFound()
+    const ids = found.map((r) => r.id)
+    if (ids.length) {
+      await sql.execute(
+        `update "support_message" set "body" = ?, "updated_at" = now() where "id" in (?)`,
+        [REDACTED_BODY, ids]
+      )
+    }
+    await this.event(sql, c, "inbound_redacted", a, {
+      message_ids: ids,
+      count: ids.length,
+    })
+    return { redacted: ids.length, message_ids: ids }
   }
 
   /** A case with its messages and history, oldest first; 404 outside the store. */
@@ -1062,7 +1143,8 @@ class SupportModuleService extends MedusaService({
   /**
    * A draft is approved only while its evidence still holds: every knowledge
    * item it cites is still approved, effective and unexpired, and every order
-   * fact is of the order the case is still verified for (L8).
+   * fact is of the order the case is still verified for and the identity is
+   * not locked (L8, SEC-0915-06).
    */
   private async checkEvidence(sql: Sql, c: CaseRow, message_id: string) {
     const found = await sql.execute(
@@ -1085,7 +1167,11 @@ class SupportModuleService extends MedusaService({
       )
     if (
       orders.some(
-        (o) => c.identity_state !== "verified_order_token" || c.order_id !== o
+        (o) =>
+          c.identity_state !== "verified_order_token" ||
+          c.order_id !== o ||
+          // the identity is locked: no order fact holds (SEC-0915-06)
+          c.escalation_reasons.includes("identity_uncertain")
       )
     )
       throw stale()

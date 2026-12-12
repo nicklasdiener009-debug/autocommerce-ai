@@ -165,6 +165,24 @@ describe("generateDraft", () => {
     expect(calls.addDraft[0][2].evidence_refs).toContain("order:order_v:status")
   })
 
+  it("SEC-0915-06: a locked identity gives no order facts, even after an earlier verification", async () => {
+    const p = port()
+    const { store, calls } = fakeStore({
+      category: "order_status",
+      order_id: "order_v",
+      identity_state: "verified_order_token",
+      escalation_reasons: ["identity_uncertain"],
+      status: "escalated",
+    })
+    await generateDraft(store, p, "sc_a", "scase_1", actor, NOW)
+    expect(p.calls).toEqual([])
+    const draft = calls.addDraft[0][2]
+    expect(
+      draft.evidence_refs.some((r: string) => r.startsWith("order:"))
+    ).toBe(false)
+    expect(draft.template_id).toBe("tpl_order_status_en_basic_v1")
+  })
+
   it("escalates on conflicting knowledge and adds the hand-over sentence", async () => {
     const { store, calls } = fakeStore(
       { category: "order_status" },

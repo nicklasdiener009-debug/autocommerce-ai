@@ -1,6 +1,7 @@
 import { RecordingExceptionPort } from "../../../lib/ops/exception-port"
 import {
   EXCEPTION_KINDS,
+  RESOLUTION_NOTE_CODES,
   OpsExceptionError,
   checkActor,
   checkEvidence,
@@ -113,6 +114,8 @@ describe("ops exception rules", () => {
   })
   it("covers every kind of the port and the recording double dedupes", async () => {
     expect(EXCEPTION_KINDS).toContain("budget_overrun")
+    expect(EXCEPTION_KINDS).toContain("operating_cycle_failed")
+    expect(RESOLUTION_NOTE_CODES).not.toContain("waiting_on_supplier")
     const port = new RecordingExceptionPort()
     expect(await port.open(base)).toEqual({ id: "exc_1", created: true })
     expect(await port.open(base)).toEqual({ id: "exc_1", created: false })

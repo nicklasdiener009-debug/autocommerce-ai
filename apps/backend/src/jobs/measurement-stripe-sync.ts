@@ -1,0 +1,19 @@
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { runStripeSync } from "../lib/analytics/stripe"
+
+/**
+ * Daily read of payment fees and refunds from Stripe (AG-008-04, D-033 (8)).
+ * Read-only and TEST mode only; without STRIPE_TEST_SECRET_KEY it logs
+ * `missing_key` and writes nothing. `runStripeSync` never throws.
+ */
+export default async function measurementStripeSync(
+  container: MedusaContainer
+) {
+  await runStripeSync(container)
+}
+
+export const config = {
+  name: "ac-measurement-stripe-sync",
+  // 03:30 UTC: after the Amsterdam day has ended in both summer and winter.
+  schedule: "30 3 * * *",
+}

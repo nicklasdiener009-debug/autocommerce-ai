@@ -101,6 +101,10 @@ describe("evaluate: order of checks", () => {
     [{ amount_minor: -1, currency: "eur" }],
     [{ amount_minor: 1, currency: "EUR" }],
     [{ risk: "extreme" }],
+    // SEC-0915-04: an upper-case or malformed market would skip market rules.
+    [{ market: "NL" }],
+    [{ market: "nld" }],
+    [{ market: 5 }],
   ])("denies a malformed request %j", (patch) => {
     expect(evaluate(input({ request: req(patch as never) }))).toMatchObject({
       decision: "deny",

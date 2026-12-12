@@ -523,5 +523,34 @@ medusaIntegrationTestRunner({
         (await post("/knowledge", { ...body, key: "Bad Key" })).status
       ).toBe(400)
     })
+
+    it("analytics: store-scoped counts with no text, and a bounded window", async () => {
+      await newCase("Where is my order? Call me on 0612345678.")
+      await newCase("Do you ship to Belgium?")
+      await newCase("Waar is mijn bestelling?", storeB, "nl")
+      expect((await get("/analytics", null)).status).toBe(400)
+      const r = await get("/analytics")
+      expect(r.status).toBe(200)
+      expect(r.data.analytics.cases_total).toMatchObject({
+        value: 2,
+        label: "actual",
+      })
+      expect(JSON.stringify(r.data)).not.toMatch(/0612345678|scase_|Belgium/)
+      expect(
+        (await get("/analytics", storeB)).data.analytics.cases_total.value
+      ).toBe(1)
+      const past = await get(
+        "/analytics?from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z"
+      )
+      expect(past.status).toBe(200)
+      expect(past.data.analytics.cases_total.value ?? 0).toBe(0)
+      for (const q of [
+        "?from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z",
+        "?from=2020-01-01T00:00:00Z&to=2026-01-01T00:00:00Z",
+        "?from=yesterday",
+        "?store_id=x",
+      ])
+        expect((await get(`/analytics${q}`)).status).toBe(400)
+    })
   },
 })
