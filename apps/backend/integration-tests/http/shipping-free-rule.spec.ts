@@ -23,6 +23,15 @@ jest.setTimeout(180 * 1000)
 
 const SKU = "DEMO-MUG-STD"
 const NL_RATE = SHIPPING_RATES.nl.amount_minor / 100
+const DE_RATE = SHIPPING_RATES.de.amount_minor / 100
+const DE_ADDRESS = {
+  first_name: "Testa",
+  last_name: "Kunde",
+  address_1: "Teststraße 1",
+  postal_code: "10115",
+  city: "Berlin",
+  country_code: "de",
+}
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -47,10 +56,11 @@ medusaIntegrationTestRunner({
       })
     }
 
-    /** A guest NL cart with `quantity` mugs and the cheapest option set. */
-    async function cartWith(quantity: number) {
+    /** A guest cart with `quantity` mugs (NL unless `de`). */
+    async function cartWith(quantity: number, market: "nl" | "de" = "nl") {
+      const address = market === "de" ? DE_ADDRESS : NL_ADDRESS
       const created = await post("/store/carts", {
-        region_id: seed.region_ids.nl,
+        region_id: seed.region_ids[market],
       })
       expect(created.status).toBe(200)
       const id = created.data.cart.id as string
@@ -61,8 +71,8 @@ medusaIntegrationTestRunner({
       expect(add.status).toBe(200)
       const upd = await post(`/store/carts/${id}`, {
         email: TEST_EMAIL,
-        shipping_address: NL_ADDRESS,
-        billing_address: NL_ADDRESS,
+        shipping_address: address,
+        billing_address: address,
       })
       expect(upd.status).toBe(200)
       return id
@@ -82,6 +92,7 @@ medusaIntegrationTestRunner({
           id: string
           item_total: number
           shipping_total: number
+          shipping_tax_total: number
           items: { id: string }[]
         },
       }
@@ -91,6 +102,7 @@ medusaIntegrationTestRunner({
       (await get(`/store/carts/${id}`)).data.cart as {
         item_total: number
         shipping_total: number
+        shipping_tax_total: number
         items: { id: string }[]
       }
 
@@ -168,6 +180,47 @@ medusaIntegrationTestRunner({
       const after = await readCart(id)
       expect(after.item_total).toBe(30)
       expect(after.shipping_total).toBe(NL_RATE)
+    })
+
+    it("NL rate carries 21 % VAT inside the 4.95 (tax-inclusive region)", async () => {
+      await setPrice(49.99)
+      const { cart } = await shipping(await cartWith(1))
+      expect(cart.shipping_total).toBe(NL_RATE)
+      // 4.95 - 4.95 / 1.21 = 0.859 -> 0.86
+      expect(cart.shipping_tax_total).toBeCloseTo(0.86, 2)
+    })
+
+    it("DE charges 5.95 (19 % VAT inside) at EUR 49.99 and ships free at EUR 50.00", async () => {
+      await setPrice(49.99)
+      const below = await shipping(await cartWith(1, "de"))
+      expect(below.cart.item_total).toBe(49.99)
+      expect(below.listed).toBe(DE_RATE)
+      expect(below.cart.shipping_total).toBe(DE_RATE)
+      // 5.95 / 1.19 = 5.00 exactly, so 0.95 VAT
+      expect(below.cart.shipping_tax_total).toBeCloseTo(0.95, 2)
+
+      await setPrice(50)
+      const at = await shipping(await cartWith(1, "de"))
+      expect(at.cart.item_total).toBe(50)
+      expect(at.listed).toBe(0)
+      expect(at.cart.shipping_total).toBe(0)
+      expect(at.cart.shipping_tax_total).toBe(0)
+    })
+
+    it("stays free when removing an item leaves exactly EUR 50.00, charges below it", async () => {
+      await setPrice(25)
+      const { cart } = await shipping(await cartWith(3))
+      expect(cart.item_total).toBe(75)
+      expect(cart.shipping_total).toBe(0)
+      const line = `/store/carts/${cart.id}/line-items/${cart.items[0].id}`
+      expect((await post(line, { quantity: 2 })).status).toBe(200)
+      const at = await readCart(cart.id)
+      expect(at.item_total).toBe(50)
+      expect(at.shipping_total).toBe(0)
+      expect((await post(line, { quantity: 1 })).status).toBe(200)
+      const below = await readCart(cart.id)
+      expect(below.item_total).toBe(25)
+      expect(below.shipping_total).toBe(NL_RATE)
     })
   },
 })

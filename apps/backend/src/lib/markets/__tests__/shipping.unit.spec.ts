@@ -23,6 +23,20 @@ describe("shipping rates (D-045)", () => {
     expect(shippingPriceMinor("de", 12345)).toBe(0)
     expect(shippingPriceMinor("de", 0)).toBe(595)
   })
+  it("threshold boundary is inclusive at 50.00 for both markets (B105-09)", () => {
+    for (const c of ["nl", "de"] as const) {
+      expect(shippingPriceMinor(c, 4999)).toBe(SHIPPING_RATES[c].amount_minor)
+      expect(shippingPriceMinor(c, 5000)).toBe(0)
+      expect(shippingPriceMinor(c, 5001)).toBe(0)
+    }
+    // DE and NL differ only in the rate, never in the threshold
+    expect(
+      SHIPPING_RATES.de.amount_minor - SHIPPING_RATES.nl.amount_minor
+    ).toBe(100)
+    expect(SHIPPING_RATES.de.free_from_minor).toBe(
+      SHIPPING_RATES.nl.free_from_minor
+    )
+  })
   it("builds Medusa price rows in major units with a free-from rule", () => {
     const rows = shippingOptionPrices("de", "reg_de")
     const free = { attribute: "item_total", operator: "gte", value: 50 }
