@@ -388,7 +388,7 @@
     "launch": {
       "store": "Store",
       "products": "Products in this store",
-      "note": "Rows come from this store's validation runs, launch packages and publication events. Approvals are decided by a second signed-in admin on the approval route; this page only asks.",
+      "note": "Rows come from this store's validation runs, launch packages and publication events, plus evaluated products that are not live here yet. Approvals are decided by a second signed-in admin on the approval route; this page only asks.",
       "switchOn": "Publishing on",
       "switchOff": "Publishing off",
       "restartRequired": "Restart required",
@@ -451,7 +451,9 @@
         "run_expired": "Validation has expired",
         "run_requires_owner_approval": "Validation needs an owner approval",
         "store_required": "Choose a store"
-      }
+      },
+      "prevCandidates": "Earlier products",
+      "nextCandidates": "Next products"
     }
   }
 }

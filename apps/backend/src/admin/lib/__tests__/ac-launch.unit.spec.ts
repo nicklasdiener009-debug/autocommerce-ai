@@ -87,6 +87,32 @@ describe("launch rows", () => {
     expect(rows[1].pkg?.id).toBe("k1")
   })
 
+  it("a candidate with no run, package or event is a row that needs validation", () => {
+    const rows = deriveRows(
+      [],
+      [],
+      [],
+      [{ link_id: "l9", product_id: "p9", lifecycle_state: 4 }]
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      link_id: "l9",
+      product_id: "p9",
+      run: null,
+      live: false,
+    })
+    expect(nextStep(rows[0])).toBe("validate")
+    // a candidate that already has a run is one row, not two
+    expect(
+      deriveRows(
+        [run({})],
+        [],
+        [],
+        [{ link_id: "l1", product_id: "p1", lifecycle_state: 5 }]
+      )
+    ).toHaveLength(1)
+  })
+
   it("an unfinished run is not a validation result", () => {
     const rows = deriveRows(
       [run({ finished_at: null, effective_status: "pending" })],
@@ -251,6 +277,10 @@ describe("launch requests use existing routes and always carry the store", () =>
     })
     expect(reads.launchPackages("s1").path).toBe("/admin/ac/launch/packages")
     expect(reads.launchEvents("s1").path).toBe("/admin/ac/launch/events")
+    expect(reads.launchCandidates("s1", 50)).toMatchObject({
+      path: "/admin/ac/launch/candidates",
+      query: { store_id: "s1", offset: 50 },
+    })
     expect(reads.eligibility("s1", "l1")).toMatchObject({
       path: "/admin/ac/validation/links/l1",
       query: { store_id: "s1" },

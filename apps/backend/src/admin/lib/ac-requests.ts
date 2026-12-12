@@ -155,6 +155,12 @@ export const reads = {
     path: "/admin/ac/launch/events",
     query: { store_id, ...page(100) },
   }),
+  /** Products research evaluated that are not live in the store; `offset` is a catalogue position. */
+  launchCandidates: (store_id: string, offset = 0): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch/candidates",
+    query: { store_id, limit: 20, offset },
+  }),
   eligibility: (store_id: string, link_id: string): AcRequest => ({
     method: "GET",
     path: `/admin/ac/validation/links/${seg(link_id)}`,

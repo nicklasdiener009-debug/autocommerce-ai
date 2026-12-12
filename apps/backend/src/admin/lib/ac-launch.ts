@@ -58,6 +58,12 @@ export type ApprovalRow = {
   created_at?: string
 }
 
+export type CandidateRow = {
+  link_id: string
+  product_id: string
+  lifecycle_state: number
+}
+
 export type LaunchRow = {
   link_id: string
   product_id: string
@@ -83,13 +89,15 @@ function newestByLink<T extends { link_id: string }>(list: T[]) {
 export function deriveRows(
   runs: RunRow[],
   packages: PackageRow[],
-  events: EventRow[]
+  events: EventRow[],
+  candidates: CandidateRow[] = []
 ): LaunchRow[] {
   const r = newestByLink(runs.filter((x) => x.finished_at !== null))
   const p = newestByLink(packages)
   const e = newestByLink(events)
   const applied = newestByLink(events.filter((x) => x.status === "applied"))
-  const ids = new Set([...r.keys(), ...p.keys(), ...e.keys()])
+  const cand = new Map(candidates.map((c) => [c.link_id, c]))
+  const ids = new Set([...r.keys(), ...p.keys(), ...e.keys(), ...cand.keys()])
   const rows: LaunchRow[] = [...ids].map((link_id) => {
     const run = r.get(link_id) ?? null
     const pkg = p.get(link_id) ?? null
@@ -97,16 +105,22 @@ export function deriveRows(
     const last = applied.get(link_id)
     return {
       link_id,
-      product_id: pkg?.product_id ?? run?.product_id ?? event?.product_id ?? "",
+      product_id:
+        pkg?.product_id ??
+        run?.product_id ??
+        event?.product_id ??
+        cand.get(link_id)?.product_id ??
+        "",
       run,
       pkg,
       event,
       live: last?.after?.store?.linked === true,
       pending: e.get(link_id)?.status === "pending",
-      activity: [run?.finished_at, pkg?.created_at, event?.created_at]
-        .filter((x): x is string => typeof x === "string")
-        .sort()
-        .pop() as string,
+      activity:
+        [run?.finished_at, pkg?.created_at, event?.created_at]
+          .filter((x): x is string => typeof x === "string")
+          .sort()
+          .pop() ?? "",
     }
   })
   return rows.sort((a, b) => (a.activity < b.activity ? 1 : -1))

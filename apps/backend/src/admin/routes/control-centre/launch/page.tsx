@@ -1,4 +1,4 @@
-import { Badge, Text } from "@medusajs/ui"
+import { Badge, Button, Text } from "@medusajs/ui"
 import { useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import {
@@ -9,6 +9,7 @@ import {
 import { useAcQuery } from "../../../lib/ac-hooks"
 import {
   approvalState,
+  type CandidateRow,
   deriveRows,
   failureLines,
   minMarginBp,
@@ -323,24 +324,39 @@ function StoreProducts({ store }: { store: Store }) {
     reads.launchEvents(store.id),
     { refetchMs: 30_000 }
   )
+  // Catalogue position of the shown candidates; the stack lets "previous" go back.
+  const [offsets, setOffsets] = useState<number[]>([0])
+  const cands = useAcQuery<{
+    candidates: CandidateRow[]
+    next_offset: number | null
+  }>(reads.launchCandidates(store.id, offsets[offsets.length - 1]), {
+    refetchMs: 30_000,
+  })
   const rows = deriveRows(
     runs.data?.runs ?? [],
     packages.data?.packages ?? [],
-    events.data?.events ?? []
+    events.data?.events ?? [],
+    cands.data?.candidates ?? []
   )
-  const failed = [runs, packages, events].find((q) => q.error)
+  const failed = [runs, packages, events, cands].find((q) => q.error)
   const q = {
-    isLoading: runs.isLoading || packages.isLoading || events.isLoading,
+    isLoading:
+      runs.isLoading ||
+      packages.isLoading ||
+      events.isLoading ||
+      cands.isLoading,
     error: failed?.error ?? null,
     dataUpdatedAt: Math.min(
       runs.dataUpdatedAt,
       packages.dataUpdatedAt,
-      events.dataUpdatedAt
+      events.dataUpdatedAt,
+      cands.dataUpdatedAt
     ),
     refetch: () => {
       void runs.refetch()
       void packages.refetch()
       void events.refetch()
+      void cands.refetch()
     },
   }
   return (
@@ -373,6 +389,32 @@ function StoreProducts({ store }: { store: Store }) {
           ))}
         </ul>
       </QueryState>
+      {(offsets.length > 1 || cands.data?.next_offset != null) && (
+        <div className="flex items-center gap-2">
+          <Button
+            size="small"
+            variant="secondary"
+            disabled={offsets.length < 2}
+            onClick={() => setOffsets((o) => o.slice(0, -1))}
+          >
+            {t("acControl.launch.prevCandidates")}
+          </Button>
+          <Button
+            size="small"
+            variant="secondary"
+            disabled={cands.data?.next_offset == null}
+            onClick={() =>
+              setOffsets((o) =>
+                cands.data?.next_offset != null
+                  ? [...o, cands.data.next_offset]
+                  : o
+              )
+            }
+          >
+            {t("acControl.launch.nextCandidates")}
+          </Button>
+        </div>
+      )}
     </Section>
   )
 }
@@ -421,7 +463,7 @@ const LaunchPage = () => {
           {null}
         </QueryState>
       </Section>
-      {store && <StoreProducts store={store} />}
+      {store && <StoreProducts key={store.id} store={store} />}
     </CcShell>
   )
 }
