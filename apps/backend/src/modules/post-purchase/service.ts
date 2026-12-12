@@ -1016,6 +1016,41 @@ class PostPurchaseModuleService extends MedusaService({
     return rows.map(toRefund)
   }
 
+  /** Marks a refund as just looked at by the sweep (orders the queue fairly). */
+  @InjectManager()
+  async touchRefundChecked(
+    refund_request_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const sql = sharedContext.manager as unknown as Sql
+    await sql.execute(
+      `update "refund_request" set "updated_at" = clock_timestamp() where "id" = ?`,
+      [requireId(refund_request_id, "refund_request_id")]
+    )
+  }
+
+  /**
+   * Refunds a sweep must look at, across stores (oldest first, bounded): sent
+   * but unresolved (`submitted`), and final ones whose governance confirm or
+   * ledger entry may have been lost.
+   */
+  @InjectManager()
+  async listRefundsToReconcile(
+    limit = 25,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow[]> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "refund_request" where "deleted_at" is null and (
+         "status" = 'submitted'
+         or ("status" in ('succeeded', 'failed') and "governance_confirmed_at" is null)
+         or ("status" = 'succeeded' and "ledger_entry_id" is null)
+       ) order by "updated_at" asc, "id" asc limit ?`,
+      [page(limit, 25, 100)]
+    )
+    return rows.map(toRefund)
+  }
+
   // ===== returns =====================================================================
 
   /** Creates a return (requested -> under_review by intake), idempotent on the caller's key. */

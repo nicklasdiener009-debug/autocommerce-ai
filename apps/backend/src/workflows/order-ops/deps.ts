@@ -20,6 +20,7 @@ import type OrderOpsModuleService from "../../modules/order-ops/service"
 import type { NoticeRow } from "../../modules/order-ops/service"
 import type SupplierOrderModuleService from "../../modules/supplier-order/service"
 import type { Actor } from "../../modules/supplier-order/service"
+import { screenOrderRisk } from "../post-purchase/flows"
 import {
   createSupplierOrdersForOrder,
   submitSupplierOrder,
@@ -69,6 +70,18 @@ export type OrderOpsDeps = {
       supplier_order_id: string
       store_id: string
     }): Promise<unknown>
+  }
+  /**
+   * Risk screening (contract 4.8, AG-009-03 `screenOrderRisk`). Optional so a
+   * deployment or test without the post-purchase module keeps the old
+   * "not configured" step; the real deps always provide it.
+   */
+  risk?: {
+    screen(input: {
+      order_id: string
+      store_id: string
+      actor: Actor
+    }): Promise<{ decision: string; exception_id?: string | null }>
   }
   /** Opens through the ExceptionPort; false when no port is bound or it failed. */
   openException(input: OpenExceptionInput): Promise<boolean>
@@ -237,6 +250,9 @@ export function orderOpsDeps(
       createForOrder: (i) => createSupplierOrdersForOrder(container, i),
       submit: (i) => submitSupplierOrder(container, i),
       sync: (i) => syncShipmentsFromSupplier(container, i),
+    },
+    risk: {
+      screen: async (i) => (await screenOrderRisk(container, i)).assessment,
     },
     async openException(input) {
       const port = resolveExceptionPort(container)

@@ -383,6 +383,41 @@ medusaIntegrationTestRunner({
         expect(exceptions.opened).toEqual([])
       })
 
+      it("stops a risky order at risk_review before routing and opens one risk_review exception", async () => {
+        const saved = process.env.POST_PURCHASE_RISK_RULES
+        process.env.POST_PURCHASE_RISK_RULES = JSON.stringify({
+          high_value_minor: { eur: 1 },
+          velocity_max_orders: 3,
+          failed_payments_max: 3,
+          review_score: 30,
+        })
+        try {
+          const order = await paidOrder(STORE_A, true)
+          await orderPlaced({
+            event: { data: { id: order.id } },
+            container,
+          } as any)
+          await post(`/${order.id}/advance`, { store_id: STORE_A })
+          expect(await status(order.id)).toBe("risk_review")
+          await runOrderOpsSweep(orderOpsDeps(container), { limit: 50 })
+          expect(await status(order.id)).toBe("risk_review")
+          expect(
+            (
+              await soService().listScoped({
+                store_id: STORE_A,
+                order_id: order.id,
+              })
+            ).count
+          ).toBe(0)
+          expect(
+            exceptions.opened.filter((e: any) => e.kind === "risk_review")
+          ).toHaveLength(1)
+        } finally {
+          if (saved === undefined) delete process.env.POST_PURCHASE_RISK_RULES
+          else process.env.POST_PURCHASE_RISK_RULES = saved
+        }
+      })
+
       it("waits for a verified payment and never routes before it", async () => {
         const order = await paidOrder(STORE_A, false)
         await orderPlaced({

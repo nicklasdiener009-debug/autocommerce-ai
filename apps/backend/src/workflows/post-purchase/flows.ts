@@ -38,6 +38,7 @@ import {
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
+import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import type PostPurchaseModuleService from "../../modules/post-purchase/service"
 import type {
@@ -931,7 +932,32 @@ export async function screenOrderRisk(
 // ----- supplier submission gate -------------------------------------------------------
 
 /**
- * The cancelled-order and pending-refund check for supplier submission
+ * True while order operations holds the order in `risk_review`. An order
+ * without an order_ops row (created by an admin directly) is not held; any
+ * other read error propagates, so the gate fails closed.
+ */
+async function orderHeldForRisk(
+  container: Resolver,
+  input: { order_id: string; store_id: string }
+): Promise<boolean> {
+  let ops: { get(o: string, s: string): Promise<{ status: string }> }
+  try {
+    ops = container.resolve(ORDER_OPS_MODULE) as typeof ops
+  } catch {
+    return false
+  }
+  try {
+    return (
+      (await ops.get(input.order_id, input.store_id)).status === "risk_review"
+    )
+  } catch (e) {
+    if ((e as { code?: unknown })?.code === "not_found") return false
+    throw e
+  }
+}
+
+/**
+ * The cancelled-order, pending-refund and risk-review check for supplier submission
  * (brief item 5). For the lead to call from the supplier order submission
  * step; refuses with 409 `supplier_submission_blocked` and the reasons.
  */
@@ -941,6 +967,7 @@ export async function assertSupplierSubmissionAllowed(
 ): Promise<void> {
   const facts = await orderFacts(container, input.order_id, input.store_id)
   const reasons = supplierSubmissionBlockers({
+    risk_review_open: await orderHeldForRisk(container, input),
     order_status: facts.status,
     order_canceled_at: facts.canceled_at,
     has_pending_refund: await postPurchase(container).hasPendingRefund(
@@ -951,7 +978,51 @@ export async function assertSupplierSubmissionAllowed(
     throw new PostPurchaseError(
       "supplier_submission_blocked",
       409,
-      "the order is cancelled or has a refund in progress",
+      "the order is cancelled, held for risk review or has a refund in progress",
       { reasons }
     )
+}
+
+// ----- reconcile sweep ------------------------------------------------------------------
+
+/** The sweep runs only when `POST_PURCHASE_SCHEDULE=on` (default off). */
+export const postPurchaseScheduleOn = (
+  env: Record<string, string | undefined> = process.env
+) => env.POST_PURCHASE_SCHEDULE === "on"
+
+/**
+ * Reconciles refunds that need it (submitted, or final with a lost confirm or
+ * ledger entry). Bounded, one refund failing never stops the others, and it
+ * never re-sends a refund (reconcileRefund only looks up).
+ */
+export async function reconcileRefundsSweep(
+  container: Resolver,
+  limit = 25,
+  env: Record<string, string | undefined> = process.env
+) {
+  if (!postPurchaseScheduleOn(env))
+    return { ran: false as const, checked: 0, failed: 0 }
+  const rows = await postPurchase(container).listRefundsToReconcile(limit)
+  let failed = 0
+  for (const r of rows) {
+    try {
+      await reconcileRefund(container, {
+        refund_request_id: r.id,
+        store_id: r.store_id,
+        actor: { type: "system", id: "job_refund_reconcile" },
+      })
+    } catch (e) {
+      failed++
+      warn(container, "refund_reconcile_sweep.failed", {
+        refund_request_id: r.id,
+        error: e instanceof Error ? e.name : "unknown",
+      })
+    }
+    // Fair order: a refund that keeps failing goes to the back of the queue
+    // instead of starving newer ones (the list is oldest-checked first).
+    await postPurchase(container)
+      .touchRefundChecked(r.id)
+      .catch(() => undefined)
+  }
+  return { ran: true as const, checked: rows.length, failed }
 }
