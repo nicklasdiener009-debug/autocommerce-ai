@@ -33,7 +33,7 @@ describe("verifyOrderAccess (5.2)", () => {
         { order_ref: "REF_OK_REF_OK_REF_OK_1", token: "good" },
         "sc_a"
       )
-    ).toEqual({ verified: true, order_id: "order_1" })
+    ).toEqual({ verified: true, order_id: "order_1", order_email_hash: null })
   })
 
   it("never verifies an order number alone, a wrong token or a missing token", async () => {
@@ -97,6 +97,7 @@ describe("medusaOrderForCart", () => {
     expect(await f("cart_1")).toEqual({
       order_id: "order_1",
       sales_channel_id: "sc_a",
+      email: null,
     })
     expect(await f("cart_2")).toBeNull()
     const missingOrder = medusaOrderForCart({
@@ -113,6 +114,7 @@ describe("medusaOrderForCart", () => {
     expect(await noChannel("cart_1")).toEqual({
       order_id: "o",
       sales_channel_id: null,
+      email: null,
     })
     expect(calls[0]).toEqual({
       entity: "order_cart",

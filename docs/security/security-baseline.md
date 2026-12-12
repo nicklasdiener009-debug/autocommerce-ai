@@ -54,6 +54,7 @@ This describes the test-only first shopping journey ([contract](../architecture/
 | Cart ID | Cart continuity | httpOnly cookie `ac_cart`; never in URLs | Storefront server | Opaque Medusa ID | 30-day cookie |
 | Card data | Payment | Stripe only (hosted Checkout) | Stripe | Never touches our servers | Stripe's policy |
 | Stripe webhook payloads (contain email/address) | Payment verification | Redis job data while queued | Backend process | Not logged; failed jobs removed (`removeOnFail`, finding B-02) | Minutes; UNRESOLVED for completed jobs (check Medusa defaults before staging) |
+| Support sender e-mail hash (`support_case.sender_email_hash`) and `sender_matches_order` | Sender check: a case escalates `identity_uncertain` when the sender is not the verified order's customer (contract 5.4, AG-010-04) | Medusa Postgres, support module | Never returned by the API; admin users see only `sender_matches_order` | Keyed hash (HMAC-SHA256 with `PII_HASH_SECRET`); the address itself is never stored; production refuses to start without a private key | Kept with the case; the support erasure flow must null it (no erasure flow exists yet, ticket needed). Period UNRESOLVED (owner) |
 
 Not collected: phone, date of birth, account password, IP-based location. Logs carry Stripe event ID, event type, payment session ID and `order_ref` only.
 

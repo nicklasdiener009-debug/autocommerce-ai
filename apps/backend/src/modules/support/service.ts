@@ -43,6 +43,7 @@ import KnowledgeItem from "./models/knowledge-item"
 import SupportCase from "./models/support-case"
 import SupportCaseEvent from "./models/support-case-event"
 import SupportMessage from "./models/support-message"
+import { emailHash } from "../../lib/support/sender"
 
 type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
 
@@ -65,8 +66,17 @@ export type CaseRow = {
   classifier_version: string | null
   escalation_reasons: ManualEscalationReason[]
   assigned_to: string | null
+  /** Sender e-mail matches the verified order's; null = unknown (5.4). */
+  sender_matches_order: boolean | null
   created_at: Date
   updated_at: Date
+}
+
+/** A verified identity check; the order e-mail hash feeds the sender check. */
+export type VerifiedIdentity = {
+  verified: true
+  order_id: string
+  order_email_hash?: string | null
 }
 
 export type MessageRow = {
@@ -198,6 +208,10 @@ const toCase = (r: Record<string, any>): CaseRow => ({
   classifier_version: r.classifier_version ?? null,
   escalation_reasons: json(r.escalation_reasons) ?? [],
   assigned_to: r.assigned_to ?? null,
+  sender_matches_order:
+    r.sender_matches_order === null || r.sender_matches_order === undefined
+      ? null
+      : Boolean(r.sender_matches_order),
   created_at: new Date(r.created_at),
   updated_at: new Date(r.updated_at),
 })
@@ -436,6 +450,8 @@ class SupportModuleService extends MedusaService({
       language: SupportLanguage
       channel: SupportChannel
       body: string
+      /** Hashed at once; the address itself is never stored (5.4). */
+      sender_email?: string | null
     },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
@@ -451,6 +467,7 @@ class SupportModuleService extends MedusaService({
       language: SupportLanguage
       channel: SupportChannel
       body: string
+      sender_email?: string | null
     },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
@@ -467,13 +484,14 @@ class SupportModuleService extends MedusaService({
     const body = requireText(input?.body, "body", MAX_BODY_CHARS)
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows = await sql.execute(
-      `insert into "support_case" ("id", "store_id", "market", "language", "channel") values (?, ?, ?, ?, ?) returning *`,
+      `insert into "support_case" ("id", "store_id", "market", "language", "channel", "sender_email_hash") values (?, ?, ?, ?, ?, ?) returning *`,
       [
         generateEntityId(undefined, "scase"),
         store_id,
         market,
         language,
         channel,
+        emailHash(input?.sender_email),
       ]
     )
     const c = toCase(rows[0])
@@ -829,7 +847,7 @@ class SupportModuleService extends MedusaService({
   async recordIdentity(
     store_id: string,
     case_id: string,
-    result: { verified: true; order_id: string } | { verified: false },
+    result: VerifiedIdentity | { verified: false },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<CaseRow> {
@@ -840,7 +858,7 @@ class SupportModuleService extends MedusaService({
   protected async recordIdentity_(
     store_id: string,
     case_id: string,
-    result: { verified: true; order_id: string } | { verified: false },
+    result: VerifiedIdentity | { verified: false },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<CaseRow> {
@@ -851,7 +869,8 @@ class SupportModuleService extends MedusaService({
     const c = await this.lockCase(sql, store_id, case_id)
     if (TERMINAL.includes(c.status))
       throw new SupportError("case_closed", 409, "support case is closed")
-    if (c.escalation_reasons.includes("identity_uncertain"))
+    // Locked only after repeated failures (IR-W2-27 M3).
+    if (c.identity_failures >= MAX_IDENTITY_FAILURES)
       throw new SupportError(
         "identity_locked",
         409,
@@ -859,9 +878,17 @@ class SupportModuleService extends MedusaService({
       )
     if (result?.verified === true) {
       const order_id = requireId(result.order_id, "order_id")
+      // Sender check (5.4 amendment): compare hashes; unknown stays null.
       const rows = await sql.execute(
-        `update "support_case" set "identity_state" = 'verified_order_token', "order_id" = ?, "updated_at" = now() where "id" = ? returning *`,
-        [order_id, c.id]
+        `update "support_case" set "identity_state" = 'verified_order_token', "order_id" = ?,
+           "sender_matches_order" = case when "sender_email_hash" is null or ?::text is null then null else "sender_email_hash" = ?::text end,
+           "updated_at" = now() where "id" = ? returning *`,
+        [
+          order_id,
+          result.order_email_hash ?? null,
+          result.order_email_hash ?? null,
+          c.id,
+        ]
       )
       if (
         c.identity_state === "verified_order_token" &&
@@ -873,7 +900,13 @@ class SupportModuleService extends MedusaService({
           order_id,
         })
       else await this.event(sql, c, "identity_verified", a, { order_id })
-      return toCase(rows[0])
+      const verified = toCase(rows[0])
+      // A sender who is not the order's customer goes to a person; order
+      // facts stay withheld (identity_uncertain), but the case is not locked
+      // (IR-W2-27 M3): a person decides.
+      return verified.sender_matches_order === false
+        ? this.escalateLocked(sql, verified, ["identity_uncertain"], a)
+        : verified
     }
     const rows = await sql.execute(
       `update "support_case" set "identity_failures" = "identity_failures" + 1,

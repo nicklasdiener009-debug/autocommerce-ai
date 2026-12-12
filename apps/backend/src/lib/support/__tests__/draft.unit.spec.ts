@@ -286,8 +286,10 @@ describe("evaluation checks catch real failures", () => {
     )
   })
   it("detects a wrong escalation decision and an expected phrase", async () => {
+    // An auto-handled case (inverted default): order status, verified.
+    const auto = EVAL_CASES.find((c) => c.id === "en-01")!
     const r = await evaluateCase({
-      ...ec,
+      ...auto,
       escalate: true,
       must_include: ["fraud"],
       prohibited: ["thank you"],
