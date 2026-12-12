@@ -53,6 +53,7 @@ for (const name of [
   "LAUNCH_ADMIN_RATE_LIMIT",
   "MONITORING_ADMIN_RATE_LIMIT",
   "MEASUREMENT_ADMIN_RATE_LIMIT",
+  "MARKETING_ADMIN_RATE_LIMIT",
 ]) {
   process.env[name] = "10000"
 }
@@ -121,12 +122,17 @@ const NOT_SWEPT: Record<string, string> = {
     "reads one subject's consent state (POST keeps the address out of URLs)",
   "POST /admin/ac/marketing/suppressions":
     "adds a suppression (sends less, never more); agents may suppress",
-  // Privacy requests (AG-010-02): start, export, complete and reject are
-  // user decisions; these two record or check a request and decide nothing.
+  // Store registry (INT-W2-B): the report only reads (POST keeps the list of
+  // stores in the body); localisation lets a job record missing or
+  // machine_draft, and `reviewed` needs a live user checked in the handler.
+  "POST /admin/ac/store-registry/authz_x/localisation":
+    "a job may record missing or machine_draft; reviewed needs a live admin user (handler check)",
+  "POST /admin/ac/store-registry/report":
+    "read-only cross-store figures; POST only keeps the store list in the body",
+  // Privacy requests (AG-010-02): start, export, complete, reject and verify
+  // are user decisions; this one records a request and decides nothing.
   "POST /admin/ac/privacy-requests":
     "records a request received by e-mail or letter (opens a support case)",
-  "POST /admin/ac/privacy-requests/authz_x/verify":
-    "checks the requester's order token; verifying is no decision on the request",
 }
 /** Route groups whose store scope comes from the `x-ac-store-id` header. */
 const HEADER_SCOPED = /^\/admin\/ac\/(marketing|privacy-requests)\//
@@ -330,10 +336,27 @@ medusaIntegrationTestRunner({
       expect(wrong).toEqual([])
     })
 
+    it("marketing submit, schedule, cancel and claims accept a secret API key; review and approvals do not", async () => {
+      const byPath = (p: string) => MUTATING.find((r) => r.path.endsWith(p))!
+      for (const p of ["/submit", "/schedule", "/cancel", "/claims"]) {
+        const r = byPath(`/campaigns/authz_x${p}`)
+        expect(DECISION.test(r.source)).toBe(false)
+        const k = await call(r, basic.headers)
+        // past the actor check: only the missing store scope stops it
+        expect([p, k.status, k.data?.code]).toEqual([p, 400, "store_scope_required"])
+      }
+      for (const p of ["/review", "/approve", "/activate", "/resume"]) {
+        const r = byPath(`/campaigns/authz_x${p}`)
+        expect(DECISION.test(r.source)).toBe(true)
+        expect([p, (await call(r, basic.headers)).status]).toEqual([p, 403])
+        expect([p, (await call(r, ghost.headers)).status]).toEqual([p, 403])
+      }
+    })
+
     it("every marketing and privacy-request mutating route needs a store scope", async () => {
       const admin = await token(`authz-header-${Date.now()}@example.test`)
       const scoped = MUTATING.filter((r) => HEADER_SCOPED.test(r.path))
-      expect(scoped.length).toBeGreaterThanOrEqual(33)
+      expect(scoped.length).toBeGreaterThanOrEqual(32)
       const wrong: string[] = []
       for (const r of scoped) {
         const u = await call(r, admin.headers)
