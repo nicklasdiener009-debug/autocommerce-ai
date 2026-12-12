@@ -56,7 +56,21 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    # Scratch services for the snapshot drift step (AG-015-31); throwaway, CI only.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +95,13 @@ jobs:
         run: pnpm build
       - name: Typecheck with generated Medusa types
         run: pnpm typecheck
+      # AG-015-31: db:generate for every custom module must create nothing
+      # (a stale snapshot would otherwise surface as a surprise migration later).
+      - name: Migration snapshot drift
+        env:
+          ADMIN_DATABASE_URL: postgres://postgres:ci-only@localhost:5432/postgres
+          REDIS_URL: redis://localhost:6379
+        run: python3 scripts/ops/snapshot_drift.py
 
   # Required check `stack`: always reports success or failure, never skipped.
   stack:
