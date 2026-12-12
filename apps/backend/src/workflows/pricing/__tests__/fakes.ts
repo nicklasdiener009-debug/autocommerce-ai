@@ -105,9 +105,21 @@ export class FakePrices implements StorePriceGateway {
   async variantExists(v: string) {
     return this.variants.has(v)
   }
-  async write(s: string, v: string, r: string | null, amount: number) {
+  /** Runs between the apply's re-read and its write (a concurrent writer). */
+  beforeWrite: ((key: string) => void) | null = null
+  async write(
+    s: string,
+    v: string,
+    r: string | null,
+    amount: number,
+    expected: number
+  ) {
     const k = this.key(s, v, r)
+    this.beforeWrite?.(k)
     if (this.failWrite) this.failWrite(k, amount)
+    // Compare-and-set, as the store_launch conditional UPDATE.
+    if (this.prices.get(k) !== expected)
+      throw new PricingError("price_changed_since_proposal", 409, "x")
     this.prices.set(k, amount)
     this.writes.push(amount)
     this.afterWrite?.(k)

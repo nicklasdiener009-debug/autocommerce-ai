@@ -6,10 +6,10 @@ import {
   resolveStorePrices,
 } from "../store-prices"
 
-const setStorePrices = jest.fn(async () => undefined)
+const setStorePriceIfUnchanged = jest.fn(async (..._a: unknown[]) => undefined)
 jest.mock("../../../modules/store-launch/setup", () => ({
   ...jest.requireActual("../../../modules/store-launch/setup"),
-  storeSetup: () => ({ setStorePrices }),
+  storeSetup: () => ({ setStorePriceIfUnchanged }),
 }))
 
 const store = {
@@ -110,11 +110,39 @@ describe("MedusaStorePrices.read", () => {
 })
 
 describe("MedusaStorePrices.write and variantExists", () => {
-  it("writes through the store_launch service in the store's currency", async () => {
-    await new MedusaStorePrices(c([])).write("acstore_a", "v1", "reg_de", 2700)
-    expect(setStorePrices).toHaveBeenCalledWith("acstore_a", [
+  it("writes through the store_launch compare-and-set in the store's currency", async () => {
+    await new MedusaStorePrices(c([])).write(
+      "acstore_a",
+      "v1",
+      "reg_de",
+      2700,
+      2500
+    )
+    expect(setStorePriceIfUnchanged).toHaveBeenCalledWith(
+      "acstore_a",
       { variant_id: "v1", amount: 2700, currency: "eur", region_id: "reg_de" },
-    ])
+      2500
+    )
+  })
+
+  it("maps a compare-and-set mismatch to a pricing 409; other errors pass through", async () => {
+    setStorePriceIfUnchanged.mockRejectedValueOnce(
+      Object.assign(new Error("x"), {
+        code: "price_changed_since_proposal",
+      })
+    )
+    await expect(
+      new MedusaStorePrices(c([])).write("acstore_a", "v1", null, 2700, 2500)
+    ).rejects.toMatchObject({
+      name: "PricingError",
+      code: "price_changed_since_proposal",
+      status: 409,
+    })
+    const other = Object.assign(new Error("y"), { code: "store_busy" })
+    setStorePriceIfUnchanged.mockRejectedValueOnce(other)
+    await expect(
+      new MedusaStorePrices(c([])).write("acstore_a", "v1", null, 2700, 2500)
+    ).rejects.toBe(other)
   })
 
   it("checks that a variant exists", async () => {

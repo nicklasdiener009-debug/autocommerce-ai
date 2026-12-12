@@ -17,6 +17,7 @@ import {
   openException,
   pricingService,
   resolveStorePrices,
+  PRICE_CHANGED,
   withPriceLock,
   type Resolver,
 } from "./store-prices"
@@ -41,13 +42,11 @@ import {
  *    price is read immediately before the write and must equal the
  *    proposal's from-price, else 409 `price_changed_since_proposal`
  *    (proposal `stale`, governance `failed`). Then the write through the
- *    store_launch service, read back, history + `applied` in one
+ *    store_launch compare-and-set (`setStorePriceIfUnchanged`, one
+ *    conditional UPDATE ... WHERE amount = from-price), so a writer that
+ *    lands after the re-read is never overwritten: the write answers the
+ *    same 409 (AG-012-02d). Then read back, history + `applied` in one
  *    transaction, governance outcome.
- *
- * Known limitation: store_launch writes take their own lock, so a store
- * price write outside pricing that lands between the read in step 5 and the
- * write is overwritten (verification still passes). The window is one
- * read and one call long.
  *
  * Orders are never touched: Medusa order lines keep their bought price.
  */
@@ -324,28 +323,37 @@ export async function applyProposal(
         throw notOpen(live.status)
       const read = () => prices.read(p.store_id, p.variant_id, p.region_id)
 
-      const before = await read()
-      if (before !== p.current_minor) {
-        await pricing.markStale(p.store_id, p.id, before)
+      // Not written: the proposal is stale and the attempt failed.
+      const changed = async (current: number | null) => {
+        await pricing.markStale(p.store_id, p.id, current)
         await ctx.governance.confirm(
           { idempotency_key: key },
           { status: "failed" }
         )
-        throw new PricingError(
-          "price_changed_since_proposal",
+        return new PricingError(
+          PRICE_CHANGED,
           409,
           "the store price is no longer the price the proposal started from",
-          { expected_minor: p.current_minor, current_minor: before }
+          { expected_minor: p.current_minor, current_minor: current }
         )
       }
+
+      const before = await read()
+      if (before !== p.current_minor) throw await changed(before)
       try {
+        // Compare-and-set in the database (AG-012-02d): the write happens
+        // only if the price still is `current_minor`, so a writer between
+        // this re-read and the write cannot be overwritten.
         await prices.write(
           p.store_id,
           p.variant_id,
           p.region_id,
-          p.proposed_minor
+          p.proposed_minor,
+          p.current_minor
         )
       } catch (e) {
+        if ((e as { code?: string })?.code === PRICE_CHANGED)
+          throw await changed(await read().catch(() => null))
         const after = await read().catch(() => null)
         if (after === p.current_minor) {
           // Certainly not written: release the attempt; a retry is a new attempt.
