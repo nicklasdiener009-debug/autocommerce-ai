@@ -59,7 +59,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 
 | group | route files | HTTP spec (`pnpm test:integration:http -- integration-tests/http/<spec>.spec.ts`) |
 |---|---|---|
-| alerts | 1 | alerts |
+| alerts | 1 | alerts, supplier-stock-alerts |
 | approvals | 2 | - |
 | catalogue-import | 3 | catalogue-import |
 | commerce-ceo | 11 | commerce-ceo |
@@ -79,7 +79,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | store-registry | 13 | store-registry |
 | stores | 5 | seed-two-stores |
 | supplier-orders | 9 | supplier-orders, supplier-orders-governance |
-| suppliers | 15 | supplier-stock-cost |
+| suppliers | 15 | supplier-stock-alerts, supplier-stock-cost |
 | support | 16 | support, support-handoff, support-intake |
 | validation | 6 | validation, validation-expiry |
 
