@@ -17,7 +17,14 @@ import type { GovernanceActor } from "../../lib/ops/governance-port"
 
 export const ID = /^[A-Za-z0-9_.:-]{1,128}$/
 export const CODE = /^[a-z][a-z0-9_]{0,63}$/
-export const DECISION_REF = /^D-[0-9]{3,4}$/
+/**
+ * Decision reference in the decisions register's format (D-NNN,
+ * docs/org/registers/decisions.md). Review SEC-0915-09: this is a FORMAT
+ * check only. The service does not verify that the decision exists in the
+ * register or that the owner made it; admins are trusted to cite a real one,
+ * and the reference is stored for audit.
+ */
+export const DECISION_REF = /^D-[0-9]{3}$/
 export const CURRENCY = /^[a-z]{3}$/
 export const MARKET = /^[a-z]{2}(-[a-z]{2})?$/
 

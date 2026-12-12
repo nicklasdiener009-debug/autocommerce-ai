@@ -2,6 +2,7 @@ import { loadEnv, defineConfig } from "@medusajs/framework/utils"
 import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
+import { agentActionsMap } from "./src/lib/governance/agents"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -178,6 +179,7 @@ module.exports = defineConfig({
       // implements GovernancePort under the key "governance"
       // (docs/architecture/commerce-operations.md section 6)
       resolve: "./src/modules/governance",
+      options: { agent_actions: agentActionsMap() },
     },
     {
       // Support cases, messages, case history, versioned knowledge
@@ -188,6 +190,25 @@ module.exports = defineConfig({
       // Supplier orders, submissions, shipments and tracking
       // (docs/architecture/commerce-operations.md sections 4.4 and 4.5)
       resolve: "./src/modules/supplier-order",
+    },
+    {
+      // Privacy requests and storefront intake contacts (AG-010-02,
+      // docs/architecture/commerce-operations.md section 5, owner prompt 28/37)
+      resolve: "./src/modules/privacy-request",
+    },
+    {
+      // Runtime commerce CEO: objectives, decisions, operating cycles,
+      // learning records, reports (commerce-operations.md 6.7, 6.8)
+      resolve: "./src/modules/commerce-ceo",
+    },
+    {
+      // marketing plans, campaigns, consent, attribution (AG-013-02, simulation only)
+      resolve: "./src/modules/marketing-ops",
+    },
+    {
+      // Risk assessments, returns and governed TEST refund requests
+      // (docs/architecture/commerce-operations.md sections 4.1 and 4.8)
+      resolve: "./src/modules/post-purchase",
     },
   ],
 })

@@ -190,6 +190,12 @@ describe("governance rules", () => {
       parseInput(budgetLimitInput, { ...limit, limit_minor: -1 })
     ).toThrow("limit_minor")
     expect(() => parseInput(budgetLimitInput, undefined)).toThrow()
+    // SEC-0915-09: register format D-NNN only (format check, not register lookup).
+    for (const ref of ["D-1234", "D-60", "d-060", "D-060 ", "X-060"]) {
+      expect(() =>
+        parseInput(budgetLimitInput, { ...limit, decision_ref: ref })
+      ).toThrow("decision_ref")
+    }
     expect(() =>
       parseInput(autonomyInput, { action: "refund.execute", level: 4 })
     ).toThrow("decision_ref")

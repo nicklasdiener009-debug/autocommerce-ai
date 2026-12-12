@@ -1,4 +1,5 @@
-import { assertCurrency, assertMinor, sumMinor } from "../ops/money"
+import { assertCurrency, assertMinor } from "../ops/money"
+import { bigSum, toSafe } from "./bigsum"
 import { FinanceError, bad } from "./errors"
 import {
   ENTRY_KINDS,
@@ -54,7 +55,7 @@ export type ProgressInput = {
 }
 
 const ID = /^[A-Za-z0-9_:.-]{1,128}$/
-const KEY = /^[A-Za-z0-9_:.\/-]{1,200}$/
+const KEY = /^[A-Za-z0-9_:.\/-]{1,320}$/
 
 export function requireId(value: unknown, field: string): string {
   if (typeof value !== "string" || !ID.test(value))
@@ -158,12 +159,12 @@ export function checkEntryInput(input: EntryInput) {
 }
 export type CheckedEntry = ReturnType<typeof checkEntryInput>
 
-/** Net amount of an entry: its own amount plus every correction pointing at it. */
-export function netOf(
+/** Net amount of an entry as BigInt: its own amount plus every correction pointing at it. Never fails. */
+export function netOfBig(
   target: LedgerEntry,
   entries: readonly LedgerEntry[]
-): number {
-  return sumMinor([
+): bigint {
+  return bigSum([
     target.amount_minor,
     ...entries
       .filter(
@@ -172,6 +173,23 @@ export function netOf(
       .map((e) => e.amount_minor),
   ])
 }
+
+/** Net amount as a safe integer, for write checks; 409 when out of range. */
+export function netOf(
+  target: LedgerEntry,
+  entries: readonly LedgerEntry[]
+): number {
+  const net = toSafe(netOfBig(target, entries))
+  if (net === null) throw outOfRange()
+  return net
+}
+
+const outOfRange = () =>
+  new FinanceError(
+    "amount_out_of_range",
+    409,
+    "the corrected amount would leave the safe integer range"
+  )
 
 /**
  * A correction of `target`, given the corrections already stored for it.
@@ -223,7 +241,8 @@ export function checkCorrection(
       409,
       "this entry no longer counts; record a new entry instead of reviving it"
     )
-  const next = sumMinor([current, delta])
+  const next = toSafe(bigSum([current, delta]))
+  if (next === null) throw outOfRange()
   if (
     Math.sign(next) !== 0 &&
     Math.sign(next) !== Math.sign(target.amount_minor)

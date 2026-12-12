@@ -67,6 +67,21 @@ The owner asked on 2026-12-11 (PROMPT-009..015 programme) to "find a way to opti
 49. **Compact handovers:** worker reports follow a fixed template of at most 40 lines; the SHA is the single source of truth.
 50. **Policy review per wave:** each lead closes a wave by adding measured wins and observed waste to this file.
 
+Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read tokens used, "optimise that in every way possible"). Cache reads grow with context size times the number of turns, so every rule below cuts one of the two.
+
+51. **Lead rotation:** a lead hands over to a fresh lead thread at about 100k tokens of context or every 2 hours, whichever comes first, with a handover file of at most 80 lines in `/mnt/project-files/handover/`.
+52. **No status-only turns:** never check CI, PRs or threads in a turn that does nothing else. Use a PR subscription or one one-shot wake-up, never polling.
+53. **Short-lived threads:** one brief, one thread. Reuse a worker only for a fix round on its own change while its context is small; otherwise start a fresh thread with a 10-line handover.
+54. **Self-contained short briefs:** a message carries only its own brief section (at most about 40 lines), never a whole multi-brief file to read.
+55. **Read narrowly:** grep, then read line ranges; never read whole large files, lockfiles, generated files or full logs.
+56. **Batch tool calls:** independent calls go in one turn; no narration turns between them.
+57. **Quiet output:** tests and builds print failures and a summary only (`--silent`, `| tail -n 40`); setup scripts run quietly.
+58. **Reviews and measurements in subagents:** their reading never enters a lead's or worker's main context; they return at most 10 lines and write details to a file.
+59. **Models:** sonnet for routine work, opus only for payments, security, concurrency and architecture; no long-context variants unless the task needs them.
+60. **Fewer, larger briefs:** each new thread pays to load the context pack, so prefer well-scoped larger work units over many tiny ones.
+61. **Terse relays:** coordinator, lead and worker messages carry only results, blockers and decisions; no acknowledgements, no status-only round trips, no repeated context the reader already has.
+62. **Small memory:** memory files and handovers hold current state only; prune superseded lines when writing, so every session that loads them pays less.
+
 Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
 
 ## Owner text (verbatim)
@@ -253,3 +268,10 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
+
+## CI speed (AG-015-07)
+
+- Heavy workflows (`stack-ci.yml`, `e2e.yml`) no longer use workflow-level `paths:` filters, which leave required checks pending on docs-only PRs. A small `changes` job decides, and heavy jobs are skipped through `if:` so every check still reports.
+- Required checks (`stack`, `e2e`, `stripe-gate`, `backend-integration`) are `always()` aggregate jobs that end success or failure, never skipped; the real work runs in `stack-run`, `e2e-run`, `stripe-gate-run` and the shard jobs. The two `changes` jobs have distinct names.
+- Backend integration runs as a matrix (modules plus 4 HTTP shards, one fresh process each, to avoid the V8 heap OOM) with an aggregate job that keeps the required name `backend-integration`.
+- Dependency caching stays on via `setup-node` `cache: pnpm`.

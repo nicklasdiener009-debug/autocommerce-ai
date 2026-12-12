@@ -84,8 +84,13 @@ export async function generateDraft(
   if (c.status === "closed")
     throw new SupportError("case_closed", 409, "support case is closed")
   const knowledge = await store.approvedKnowledge(store_id, c.language)
+  // A locked identity (identity_uncertain) gives no order facts, even when an
+  // earlier attempt verified an order (SEC-0915-06).
   const verified_order_id =
-    c.identity_state === "verified_order_token" ? c.order_id : null
+    c.identity_state === "verified_order_token" &&
+    !c.escalation_reasons.includes("identity_uncertain")
+      ? c.order_id
+      : null
   const reasonsFor = (d: Draft | null) =>
     escalate({
       category: c.category,
