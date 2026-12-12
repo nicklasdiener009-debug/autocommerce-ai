@@ -203,6 +203,17 @@ async function stepEligibility(
         store_id: row.store_id,
         actor: SYSTEM,
       })
+      if (a.decision === "risk_review" && !a.exception_id)
+        // The port was unbound or failed inside the screening: open it here,
+        // and log an error if that fails too, so the hold is never silent.
+        await exception(
+          deps,
+          row,
+          "risk_review",
+          "risk_review",
+          "medium",
+          "review_order_risk"
+        )
       return a.decision === "risk_review"
         ? move(["risk_review"], "risk_review")
         : move(["eligibility_pending"], "risk_screened")

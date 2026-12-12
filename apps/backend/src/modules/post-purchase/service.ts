@@ -1016,6 +1016,19 @@ class PostPurchaseModuleService extends MedusaService({
     return rows.map(toRefund)
   }
 
+  /** Marks a refund as just looked at by the sweep (orders the queue fairly). */
+  @InjectManager()
+  async touchRefundChecked(
+    refund_request_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const sql = sharedContext.manager as unknown as Sql
+    await sql.execute(
+      `update "refund_request" set "updated_at" = clock_timestamp() where "id" = ?`,
+      [requireId(refund_request_id, "refund_request_id")]
+    )
+  }
+
   /**
    * Refunds a sweep must look at, across stores (oldest first, bounded): sent
    * but unresolved (`submitted`), and final ones whose governance confirm or

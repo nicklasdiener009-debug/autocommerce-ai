@@ -11,6 +11,7 @@ const row = (id: string) => ({ id, store_id: "sc_a" })
 const setup = (rows: unknown[]) => {
   const service = {
     listRefundsToReconcile: jest.fn(async () => rows),
+    touchRefundChecked: jest.fn(async () => undefined),
     // reconcileRefund starts with getRefund; failing it counts as one failure.
     getRefund: jest.fn(async () => {
       throw new Error("db down")
@@ -52,6 +53,8 @@ describe("reconcileRefundsSweep", () => {
     expect(t.service.getRefund).toHaveBeenCalledTimes(2)
     expect(r).toEqual({ ran: true, checked: 2, failed: 2 })
     expect(t.warn).toHaveBeenCalledTimes(2)
+    // Failed refunds go to the back of the queue so they cannot starve others.
+    expect(t.service.touchRefundChecked.mock.calls).toEqual([["r1"], ["r2"]])
     expect(String(t.warn.mock.calls[0][0])).toContain("Error")
   })
 })

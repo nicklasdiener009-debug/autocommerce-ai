@@ -81,7 +81,7 @@ export type OrderOpsDeps = {
       order_id: string
       store_id: string
       actor: Actor
-    }): Promise<{ decision: string }>
+    }): Promise<{ decision: string; exception_id?: string | null }>
   }
   /** Opens through the ExceptionPort; false when no port is bound or it failed. */
   openException(input: OpenExceptionInput): Promise<boolean>

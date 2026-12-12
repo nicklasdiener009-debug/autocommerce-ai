@@ -542,6 +542,22 @@ describe("submit", () => {
     expect(t.governance.authorize).not.toHaveBeenCalled()
   })
 
+  it("a block that appears after governance allowed stops the send: governance hears failed, nothing is marked sent or sent", async () => {
+    const t = setup()
+    const blocked = Object.assign(new Error("blocked"), {
+      code: "supplier_submission_blocked",
+      status: 409,
+    })
+    gate.mockResolvedValueOnce(undefined).mockRejectedValueOnce(blocked)
+    expect(await failure(submit(t.container))).toBe(blocked)
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(t.governance.authorize).toHaveBeenCalledTimes(1)
+    expect(t.service.markSent).not.toHaveBeenCalled()
+    expect(t.governance.confirm).toHaveBeenCalledWith(expect.anything(), {
+      status: "failed",
+    })
+  })
+
   it("a refused claim settles its events and rethrows", async () => {
     const err = Object.assign(new Error("busy"), {
       code: "claim_conflict",

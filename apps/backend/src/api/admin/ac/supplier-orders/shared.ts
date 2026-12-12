@@ -8,6 +8,7 @@ import {
 } from "../../../../lib/order-ops/states"
 import { SupplierOrderModuleError } from "../../../../modules/supplier-order/errors"
 import type { Actor } from "../../../../modules/supplier-order/service"
+import { PostPurchaseError } from "../../../../lib/post-purchase/errors"
 import { SupplierOrderFlowError } from "../../../../workflows/supplier-orders/flows"
 
 /**
@@ -147,6 +148,13 @@ export async function requireUser(
 /** Coded errors to their status and `{code, message}` (plus details); anything else to Medusa's 500. */
 export function sendError(res: MedusaResponse, e: unknown) {
   if (e instanceof SupplierOrderFlowError) {
+    res
+      .status(e.status)
+      .json({ code: e.code, message: e.message, ...e.details })
+    return
+  }
+  if (e instanceof PostPurchaseError) {
+    // The post-purchase gate (supplier_submission_blocked, order_not_found).
     res
       .status(e.status)
       .json({ code: e.code, message: e.message, ...e.details })

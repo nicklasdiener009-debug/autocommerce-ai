@@ -108,6 +108,16 @@ describe("return policy", () => {
 })
 
 describe("supplier submission gate", () => {
+  it("blocks an order held in risk_review", () => {
+    expect(
+      supplierSubmissionBlockers({
+        order_status: "pending",
+        has_pending_refund: false,
+        risk_review_open: true,
+      })
+    ).toEqual(["risk_review"])
+  })
+
   it("blocks cancelled orders, unknown status and pending refunds", () => {
     expect(
       supplierSubmissionBlockers({

@@ -371,6 +371,13 @@ export async function submitSupplierOrder(
   const timeout_ms = input.timeout_ms ?? SEND_TIMEOUT_MS
   const ref = { idempotency_key: submission.governance_key }
   try {
+    // A refund or cancellation that landed after the first gate stops the
+    // purchase here, before anything is committed as sent. Governance hears
+    // `failed`; the claim expires by its lease and the sweep resolves it.
+    await assertSupplierSubmissionAllowed(container, {
+      order_id: order.order_id,
+      store_id: input.store_id,
+    })
     const sent = await service.markSent({
       submission_id: submission.id,
       store_id: input.store_id,
