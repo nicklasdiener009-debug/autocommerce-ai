@@ -95,6 +95,12 @@ Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read toke
 74. **No filler work:** idle slots stay idle and are reported, not filled with low-value work.
 75. **Model by role:** coordinator and leads run on Sonnet, briefs default to sonnet, opus only for payments, security and concurrency.
 76. **Quiet output:** run noisy gates through `scripts/org/quiet.sh` (full log to a file, short summary in chat; AG-015-49).
+77. **Files and commands in the brief:** every brief lists the exact files to touch and the exact test commands; workers do not explore the repo (exploring is the largest unmeasured cost). If a brief cannot name files, the lead greps first and puts the paths in.
+78. **End at push + report:** a worker session ends as soon as it has pushed and reported. No waiting for acknowledgements, no CI polling: one blocking watch command, then stop. Follow-ups are new short sessions.
+79. **Fewer, larger packages:** merge small related briefs into one worker per module area (context is loaded once). Target 8 to 10 cloud sessions at once unless that many launch-path items exist.
+80. **Report/review/measurement jobs are subagents:** report-only, review-only and measurement-only jobs run as subagents inside the lead session, not as threads, unless the report must be long-lived.
+81. **Mac one-shot runs:** short context (context pack only), several tasks batched in one run (cache writes dominated cost on 11 Dec).
+82. **Touched spec only:** never re-run a full suite to confirm a one-line fix; run only the touched spec.
 
 Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
 
