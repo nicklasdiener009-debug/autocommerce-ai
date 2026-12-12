@@ -43,6 +43,7 @@ import {
 import { requestIdMiddleware } from "../lib/request-context"
 import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
+import { orderMoneyLock } from "./guards/order-money-lock"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -364,6 +365,41 @@ export default defineMiddlewares({
       method: ["POST" as const],
       matcher,
       middlewares: [rejectMedusaProductImport],
+    })),
+    // AG-015-12: one money or stock action per order at a time
+    // (guards/order-money-lock.ts). Authenticated here as well, so no
+    // anonymous call can hold an order's lock. Each path must match exactly
+    // one of these entries: two would take the same lock twice and wait.
+    // F-01 (paidOrderCancel) must come AFTER orderMoneyLock("order") on the
+    // cancel route, so its paid check runs inside the lock (IR-W2-51 F4).
+    ...(
+      [
+        ["/admin/orders/:id", "order"],
+        ["/admin/orders/:id/*", "order"],
+        ["/admin/order-edits", "body_order"],
+        ["/admin/order-edits/:id", "order"],
+        ["/admin/order-edits/:id/*", "order"],
+        ["/admin/claims", "body_order"],
+        ["/admin/claims/:id", "claim"],
+        ["/admin/claims/:id/*", "claim"],
+        ["/admin/exchanges", "body_order"],
+        ["/admin/exchanges/:id", "exchange"],
+        ["/admin/exchanges/:id/*", "exchange"],
+        ["/admin/returns", "body_order"],
+        ["/admin/returns/:id", "return"],
+        ["/admin/returns/:id/*", "return"],
+        ["/admin/payments/:id/*", "payment"],
+        ["/admin/payment-collections", "body_order"],
+        ["/admin/payment-collections/:id", "payment_collection"],
+        ["/admin/payment-collections/:id/*", "payment_collection"],
+      ] as const
+    ).map(([matcher, target]) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [
+        authenticate("user", ["session", "bearer", "api-key"]),
+        orderMoneyLock(target),
+      ],
     })),
     // Running or completing workflows by hand would bypass every guard above.
     {

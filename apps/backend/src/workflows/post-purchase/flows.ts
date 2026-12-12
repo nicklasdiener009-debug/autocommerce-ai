@@ -18,6 +18,11 @@ import {
 } from "../../lib/order-ops/risk"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
+  ORDER_BUSY_CODE,
+  OrderBusyError,
+  withOrderMoneyLock,
+} from "../../lib/order-ops/order-lock"
+import {
   REFUND_LEDGER_SOURCE,
   checkEarlierAttempt,
   refundGovernanceKey,
@@ -236,6 +241,27 @@ export async function executeRefund(
     retry?: boolean
     actor: Actor
   }
+) {
+  // AG-015-12 (IR-W2-51 F3): the money move runs under the order's lock,
+  // like Medusa's admin cancel, refund and capture routes.
+  const { order_id } = await postPurchase(container).getRefund(
+    input.refund_request_id,
+    input.store_id
+  )
+  try {
+    return await withOrderMoneyLock(container, order_id, () =>
+      executeRefundLocked(container, input)
+    )
+  } catch (e) {
+    if (e instanceof OrderBusyError)
+      throw new PostPurchaseError(ORDER_BUSY_CODE, 409, e.message)
+    throw e
+  }
+}
+
+async function executeRefundLocked(
+  container: Resolver,
+  input: Parameters<typeof executeRefund>[1]
 ) {
   const service = postPurchase(container)
   let refund: RefundRow = await service.getRefund(
