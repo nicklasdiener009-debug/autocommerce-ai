@@ -760,30 +760,35 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           /trigger|function/i.test(q)
         ))
           await sql(q)
-        const { entry } = await service.record(cost())
-        await expect(
-          sql(`update financial_entry set amount_minor = 0 where id = ?`, [
-            entry.id,
-          ])
-        ).rejects.toThrow(/finance_ledger_insert_only/)
-        await expect(
-          sql(`delete from financial_entry where id = ?`, [entry.id])
-        ).rejects.toThrow(/finance_ledger_insert_only/)
-        const [{ amount_minor }] = await sql(
-          `select amount_minor from financial_entry where id = ?`,
-          [entry.id]
-        )
-        expect(Number(amount_minor)).toBe(-1000)
-        await expect(sql(`truncate financial_entry`)).rejects.toThrow(
-          /finance_ledger_insert_only/
-        )
-        for (const t of [
-          "financial_entry",
-          "reconciliation_run",
-          "reconciliation_discrepancy",
-        ]) {
-          await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
-          await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
+        // IR-W2-36 L3: always drop the triggers, also when an assertion fails,
+        // so later tests' cleanup (delete/truncate) is not blocked.
+        try {
+          const { entry } = await service.record(cost())
+          await expect(
+            sql(`update financial_entry set amount_minor = 0 where id = ?`, [
+              entry.id,
+            ])
+          ).rejects.toThrow(/finance_ledger_insert_only/)
+          await expect(
+            sql(`delete from financial_entry where id = ?`, [entry.id])
+          ).rejects.toThrow(/finance_ledger_insert_only/)
+          const [{ amount_minor }] = await sql(
+            `select amount_minor from financial_entry where id = ?`,
+            [entry.id]
+          )
+          expect(Number(amount_minor)).toBe(-1000)
+          await expect(sql(`truncate financial_entry`)).rejects.toThrow(
+            /finance_ledger_insert_only/
+          )
+        } finally {
+          for (const t of [
+            "financial_entry",
+            "reconciliation_run",
+            "reconciliation_discrepancy",
+          ]) {
+            await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
+            await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
+          }
         }
       })
     })
