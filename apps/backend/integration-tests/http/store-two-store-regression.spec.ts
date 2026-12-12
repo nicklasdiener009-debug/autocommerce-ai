@@ -345,7 +345,8 @@ medusaIntegrationTestRunner({
       server.products = acmeCatalogue(1).map((p, i) => ({
         ...p,
         updated_at: new Date(Date.now() - 60_000).toISOString(),
-        description_nl: `Synthetisch testproduct nummer ${i + 1}.`,
+        description_de: `Synthetisches Testprodukt Nummer ${i + 1}, ein stabiler Becher aus Keramik für den Alltag.`,
+        description_nl: `Synthetisch testproduct nummer ${i + 1}, een stevige mok van keramiek voor dagelijks gebruik.`,
         variants: p.variants.map((v, j) => ({
           ...v,
           ...(j === 0 ? { ean: "4006381333931" } : {}),
@@ -398,7 +399,14 @@ medusaIntegrationTestRunner({
         await updateProductVariantsWorkflow(container).run({
           input: {
             product_variants: [
-              { id, prices: [{ currency_code: "eur", amount: 39.95 }] },
+              {
+                id,
+                prices: [{ currency_code: "eur", amount: 39.95 }],
+                weight: 350,
+                length: 120,
+                width: 90,
+                height: 100,
+              },
             ],
           },
         })
@@ -455,7 +463,12 @@ medusaIntegrationTestRunner({
           selector: { id: good.product_id },
           update: {
             thumbnail: "/demo/mug.svg",
-            images: [{ url: "/demo/mug.svg" }],
+            images: [
+              {
+                url: "/demo/mug.svg",
+                metadata: { alt: "Witte keramische mok" },
+              },
+            ],
           },
         },
       })

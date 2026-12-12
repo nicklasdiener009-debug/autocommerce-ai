@@ -14,6 +14,7 @@ import {
   type PauseLike,
 } from "../../lib/ac-overview"
 import { GLOBAL_SCOPE, reads } from "../../lib/ac-requests"
+import { OwnerOverview } from "./components/owner-overview"
 import {
   CcShell,
   LabelBadge,
@@ -117,7 +118,8 @@ const OverviewPage = () => {
       : null
   )
   const ceoArea = wave2Area("commerce-ceo")!
-  const ceo = useCapability(ceoArea, storeId ?? undefined)
+  // The state read needs a store (400 store_id otherwise): no call in the global view.
+  const ceo = useCapability(ceoArea, storeId ?? undefined, !!storeId)
 
   const activePauses = (pauses.data?.current ?? []).filter((p) => p.active)
   const budgetRows = budgets.data?.budgets ?? []
@@ -126,6 +128,7 @@ const OverviewPage = () => {
 
   return (
     <CcShell page="overview" allowGlobal>
+      <OwnerOverview />
       <Section title={t("acControl.overview.alerts")}>
         <QueryState query={alerts}>
           {(alerts.data?.alerts ?? []).length === 0 ? (

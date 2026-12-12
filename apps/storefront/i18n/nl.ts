@@ -31,14 +31,13 @@ export const nl: Dictionary = {
     terms: "Algemene voorwaarden",
     withdrawal: "Herroepingsrecht",
     orderWithObligation: "Bestelling met betalingsverplichting",
-    imprintBody: "[PLACEHOLDER] Bedrijfsgegevens volgen voor de livegang.",
-    privacyBody: "[PLACEHOLDER] Privacyverklaring volgt voor de livegang.",
-    termsBody: "[PLACEHOLDER] Algemene voorwaarden volgen voor de livegang.",
-    withdrawalBody:
-      "[PLACEHOLDER] Tekst over het herroepingsrecht (14 dagen) volgt voor de livegang.",
+    shipping: "Verzending en retour",
+    cookies: "Cookies",
+    draftNote:
+      "[PLACEHOLDER] Concept: deze tekst is nog niet door een jurist gecontroleerd en is niet geldig voor echte verkopen.",
+    sellerIncompleteNote:
+      "Let op: de verkopergegevens zijn nog niet ingevuld; waarden als […] zijn plaatshouders.",
     withdrawalFormLink: "Modelformulier voor herroeping",
-    withdrawalFormBody:
-      "[PLACEHOLDER] Het modelformulier voor herroeping volgt voor de livegang.",
     checkoutIntro: "Lees dit voordat je bestelt:",
     checkoutPricesNote:
       "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
@@ -87,7 +86,14 @@ export const nl: Dictionary = {
       "Je kunt hier vragen om je bestelling te annuleren. Dit is een verzoek: we beoordelen het en e-mailen je het resultaat. Er wordt niet automatisch geld teruggestort.",
     returnTitle: "Bestelling retourneren",
     returnIntro:
-      "Je kunt hier een retour aanvragen voor je hele bestelling. We beoordelen je verzoek en e-mailen je wat de volgende stap is.",
+      "Je kunt hier een retour aanvragen voor je hele bestelling of voor een deel ervan. We beoordelen je verzoek en e-mailen je wat de volgende stap is.",
+    loadItems: "Kies welke producten je retourneert",
+    loadingItems: "Producten ophalen…",
+    pickerHint:
+      "Vul eerst het bestelnummer en e-mailadres in. Wil je maar een deel retourneren? Kies dan hier je producten. Doe je dat niet, dan geldt de retour voor de hele bestelling.",
+    pickerLegend: "Hoeveel stuks wil je retourneren?",
+    item: "Product",
+    pickedOf: "maximaal {max}",
     privacyTitle: "Privacyverzoek",
     privacyIntro:
       "Vraag inzage in je gegevens of verwijdering ervan. We controleren eerst of het verzoek van jou komt en e-mailen je daarna.",
@@ -122,6 +128,7 @@ export const nl: Dictionary = {
       required: "Dit veld is verplicht.",
       invalid_email: "Vul een geldig e-mailadres in.",
       invalid_order_number: "Vul alleen het bestelnummer in, zonder letters.",
+      no_items: "Kies minstens één stuk om te retourneren.",
     },
     outcomes: {
       cancelReceived:
@@ -199,6 +206,7 @@ export const nl: Dictionary = {
     subtotal: "Subtotaal",
     shipping: "Verzendkosten",
     shippingAtCheckout: "Bij het afrekenen",
+    freeShippingHint: "Gratis verzending vanaf € {amount}",
     tax: "Waarvan btw",
     total: "Totaal",
     inclVatNote: "Prijzen inclusief btw (testconfiguratie).",
@@ -312,6 +320,77 @@ export const nl: Dictionary = {
     backToCart: "Naar de winkelwagen",
     backToShop: "Terug naar de winkel",
     items: "Artikelen",
+  },
+  orderStatus: {
+    shipmentsTitle: "Verzending",
+    notShippedYet:
+      "Je bestelling is betaald en wordt voorbereid. Zodra er een pakket onderweg is, zie je het hier met een volglink.",
+    parcel: "Pakket",
+    carrier: "Vervoerder",
+    trackingNumber: "Trackingnummer",
+    trackParcel: "Volg je pakket",
+    expectedDelivery: "Verwachte bezorging",
+    deliveredOn: "Bezorgd op",
+    shipmentStatus: {
+      pending: "Wordt voorbereid",
+      in_transit: "Onderweg",
+      out_for_delivery: "Wordt vandaag bezorgd",
+      delivered: "Bezorgd",
+      exception: "Probleem met de levering",
+      lost: "Pakket kwijt",
+      returned_to_sender: "Terug naar afzender",
+    },
+    requestsTitle: "Iets aanpassen?",
+    cancelCta: "Annulering aanvragen",
+    returnCta: "Retour aanvragen",
+    cancellationRequested:
+      "Je annuleringsverzoek is ontvangen. We bekijken het en laten het je weten per e-mail.",
+    backToOrder: "Terug naar je bestelling",
+    cancelTitle: "Annulering aanvragen",
+    cancelIntro:
+      "We kunnen annuleren zolang je bestelling nog niet is verzonden. Een medewerker beoordeelt je verzoek; een terugbetaling volgt alleen na die beoordeling.",
+    returnTitle: "Retour aanvragen",
+    returnIntro:
+      "Vraag een retour aan voor de artikelen die je hebt ontvangen. Een medewerker beoordeelt je verzoek en laat je weten hoe je kunt terugsturen.",
+    emailLabel: "E-mailadres van je bestelling",
+    emailHint: "Ter controle: het adres waarmee je hebt besteld.",
+    reasonLabel: "Reden",
+    submit: "Verzoek versturen",
+    cancelReasons: {
+      changed_mind: "Ik bedoel iets anders",
+      ordered_by_mistake: "Per ongeluk besteld",
+      delivery_too_slow: "Levering duurt te lang",
+      other: "Andere reden",
+    },
+    returnReasons: {
+      changed_mind: "Ik wil het toch niet",
+      damaged: "Beschadigd ontvangen",
+      defective: "Werkt niet goed",
+      wrong_item: "Verkeerd artikel ontvangen",
+      not_as_described: "Anders dan beschreven",
+      late_delivery: "Te laat geleverd",
+      other: "Andere reden",
+    },
+    results: {
+      cancellation_requested:
+        "Annuleringsverzoek ontvangen. We laten het je per e-mail weten.",
+      received: "Verzoek ontvangen. We laten het je per e-mail weten.",
+      under_review:
+        "Retourverzoek ontvangen. We bekijken het en laten het je per e-mail weten.",
+      not_found:
+        "We konden je bestelling niet vinden met dit e-mailadres. Controleer het adres en probeer het opnieuw.",
+      not_cancellable:
+        "Deze bestelling kan niet meer worden geannuleerd. Is je pakket ontvangen? Vraag dan een retour aan.",
+      return_already_requested:
+        "Voor deze artikelen is al een retour aangevraagd.",
+      return_not_possible:
+        "Een retour is voor deze bestelling nu niet mogelijk. Neem contact met ons op als je vragen hebt.",
+      rate_limited:
+        "Je hebt te vaak geprobeerd. Wacht even en probeer het later opnieuw.",
+      unavailable:
+        "Dit lukt nu even niet. Probeer het over een paar minuten opnieuw.",
+      invalid: "Controleer je invoer en probeer het opnieuw.",
+    },
   },
   newsletter: {
     title: "Aanmelding bevestigen",

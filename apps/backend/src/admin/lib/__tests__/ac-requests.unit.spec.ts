@@ -20,6 +20,14 @@ import {
   orderRefundBody,
   reportBody,
 } from "../../../api/admin/ac/measurement/shared"
+import {
+  alertsQuery as pricingAlertsQuery,
+  applyBody as pricingApplyBody,
+  historyQuery as pricingHistoryQuery,
+  observationsQuery as pricingProfilesQuery,
+  proposalsQuery as pricingProposalsQuery,
+  storeBody as pricingStoreBody,
+} from "../../../api/admin/ac/pricing/shared"
 import { SOURCE_NOTE_CODES } from "../../../modules/commerce-analytics"
 import { MARKETS } from "../../../lib/validation/types"
 import {
@@ -40,12 +48,27 @@ import {
 import {
   casesQuery,
   emptyBody,
+  manualDraftBody,
+  queueQuery,
   rejectBody,
   STORE_HEADER,
 } from "../../../api/admin/ac/support/shared"
+import {
+  cancelDecisionBody,
+  listQuery as orderOpsListQuery,
+} from "../../../api/admin/ac/order-ops/shared"
+import {
+  returnDecideBody,
+  returnListQuery,
+} from "../../../api/admin/ac/post-purchase/shared"
 import { ACTION_CATEGORIES } from "../../../lib/governance/catalogue"
 import { PAUSE_SCOPES } from "../../../lib/governance/policy"
-import { CASE_STATUSES, DRAFT_REJECT_REASONS } from "../../../lib/support/types"
+import {
+  CASE_STATUSES,
+  DRAFT_REJECT_REASONS,
+  ESCALATION_REASONS,
+  SUPPORT_SIGNALS,
+} from "../../../lib/support/types"
 import { SUPPLIER_ORDER_STATUSES } from "../../../lib/order-ops/states"
 import {
   EXCEPTION_SEVERITIES,
@@ -160,6 +183,28 @@ describe("control centre requests match the wave 1 routes", () => {
       [reads.ledgerCsv(S), exportQuery],
       [reads.reconciliationRun(S, ID), financeStoreQuery],
       [reads.supportCases(S, { status: "escalated", limit: 1 }), casesQuery],
+      [reads.returns(S, { status: "requested", limit: 100 }), returnListQuery],
+      ...R.RETURN_STATUS_FILTERS.map(
+        (st) =>
+          [reads.returns(S, { status: st }), returnListQuery] as [
+            AcRequest,
+            Schema,
+          ]
+      ),
+      [reads.cancelRequests(S), orderOpsListQuery],
+      [reads.supportQueue(S, { reason: "safety", limit: 50 }), queueQuery],
+      [reads.supportQueue(S), queueQuery],
+      [
+        reads.pricingProposals(S, { status: "proposed", limit: 100 }),
+        pricingProposalsQuery,
+      ],
+      [reads.pricingProposals(S), pricingProposalsQuery],
+      [reads.pricingHistory(S, { limit: 100 }), pricingHistoryQuery],
+      [
+        reads.pricingAlerts(S, { status: "open", limit: 100 }),
+        pricingAlertsQuery,
+      ],
+      [reads.pricingCostProfiles(S, 20), pricingProfilesQuery],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("GET")
@@ -221,8 +266,44 @@ describe("control centre requests match the wave 1 routes", () => {
             orderRefundBody,
           ] as [AcRequest, Schema]
       ),
+      ...R.RETURN_DECISIONS.flatMap((d) =>
+        R.RETURN_DECISION_REASONS[d].map(
+          (r) =>
+            [actions.decideReturn(S, ID, d, r), returnDecideBody] as [
+              AcRequest,
+              Schema,
+            ]
+        )
+      ),
+      [
+        actions.decideReturn(S, ID, "authorise", "within_policy", "apr_1"),
+        returnDecideBody,
+      ],
+      [
+        actions.decideCancel(S, ID, "approve", "customer_request", "apr_1"),
+        cancelDecisionBody,
+      ],
+      ...R.CANCEL_DECISIONS.flatMap((d) =>
+        R.CANCEL_DECISION_REASONS[d].map(
+          (r) =>
+            [actions.decideCancel(S, ID, d, r), cancelDecisionBody] as [
+              AcRequest,
+              Schema,
+            ]
+        )
+      ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
+      [actions.generateDraft(S, ID), emptyBody],
+      [actions.resolveCase(S, ID), emptyBody],
+      [actions.closeCase(S, ID), emptyBody],
+      [actions.manualDraft(S, ID, "Hello"), manualDraftBody],
+      [actions.manualDraft(S, ID, "Hello", true), manualDraftBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
+      [actions.applyPriceProposal(S, ID), pricingApplyBody],
+      [actions.applyPriceProposal(S, ID, "appr_01"), pricingApplyBody],
+      [actions.rejectPriceProposal(S, ID), pricingStoreBody],
+      [actions.rollbackPrice(S, ID), pricingStoreBody],
+      [actions.acknowledgePriceAlert(S, ID), pricingStoreBody],
     ]
     for (const [req, schema] of cases) {
       expect(req.method).toBe("POST")
@@ -236,6 +317,12 @@ describe("control centre requests match the wave 1 routes", () => {
       store_id: S,
       note_code: "investigated",
     })
+  })
+
+  it("support lists match the backend's", () => {
+    expect([...R.ESCALATION_REASONS]).toEqual([...ESCALATION_REASONS])
+    for (const s of R.INJECTION_SIGNALS)
+      expect(SUPPORT_SIGNALS as readonly string[]).toContain(s)
   })
 
   it("the measurement lists match the backend's", () => {
@@ -296,6 +383,9 @@ describe("control centre requests match the wave 1 routes", () => {
       actions.resolveException(S, "../../auth", "investigated")
     ).toThrow()
     expect(() => reads.supportCase(S, "a/b")).toThrow()
+    expect(() => actions.applyPriceProposal(S, "../x")).toThrow()
+    expect(() => actions.rollbackPrice(S, "a/b")).toThrow()
+    expect(() => actions.acknowledgePriceAlert(S, "a/b")).toThrow()
   })
 
   it("query keys separate store scopes and headers", () => {

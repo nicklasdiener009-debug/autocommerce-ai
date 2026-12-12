@@ -2,6 +2,7 @@
 // are testable without a server. One storefront serves one market per locale
 // (nl = Netherlands, de = Germany), so "per store" means per locale here.
 import { localeTag, locales, type Locale } from "@/i18n/config"
+import { legalPages } from "@/lib/legal"
 import type { ProductView } from "./catalogue"
 
 /** Paths that must never be indexed, relative to the locale prefix. */
@@ -146,6 +147,15 @@ export function sitemapFor(
     for (const l of locales) {
       if (paths[l])
         entries.push({ url: `${origin}${paths[l]}`, alternates: langs(paths) })
+    }
+  }
+  // Legal pages (AG-013-19b): same URL set in both locales, with alternates.
+  for (const page of legalPages) {
+    const paths = Object.fromEntries(
+      locales.map((l) => [l, `/${l}/legal/${page}`])
+    ) as Record<Locale, string>
+    for (const l of locales) {
+      entries.push({ url: `${origin}${paths[l]}`, alternates: langs(paths) })
     }
   }
   return entries

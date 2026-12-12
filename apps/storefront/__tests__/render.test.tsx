@@ -153,7 +153,38 @@ describe("cart", () => {
     expect(html).toContain("Mok")
     expect(html).toContain("€ 25,01")
     expect(html).toContain(nl.cart.shippingAtCheckout)
+    expect(html).toContain("Gratis verzending vanaf € 50")
     expect(markup).toContain('aria-label="Mok verwijderen"')
+  })
+
+  it("shows the free-shipping hint in German and hides it once shipping is free", () => {
+    const view = toCartView(cartFixture)
+    const deHtml = renderToStaticMarkup(
+      <CartContents
+        locale="de"
+        dict={de}
+        cart={view}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(deHtml).toContain("Kostenloser Versand ab 50 €")
+    const free = renderToStaticMarkup(
+      <CartContents
+        locale="de"
+        dict={de}
+        cart={{
+          ...view,
+          hasShippingMethod: true,
+          shippingTotal: { amount: 0, currencyCode: "eur" },
+        }}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(free).not.toContain("free-shipping-hint")
   })
 
   it("renders the update error", () => {

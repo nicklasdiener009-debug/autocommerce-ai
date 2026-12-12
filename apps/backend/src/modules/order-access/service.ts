@@ -6,6 +6,7 @@ import {
   MedusaError,
   MedusaService,
 } from "@medusajs/framework/utils"
+import { isLinkToken, verifyOrderLink } from "../../lib/order-link"
 import OrderAccess from "./models/order-access"
 import ProcessedStripeEvent from "./models/processed-stripe-event"
 
@@ -101,6 +102,12 @@ class OrderAccessModuleService extends MedusaService({
       return null
     }
     const [record] = await this.listOrderAccesses({ order_ref: orderRef })
+    if (isLinkToken(token)) {
+      // Signed link from the order e-mails (AG-016-05): no stored token.
+      return record && verifyOrderLink(orderRef, token, Date.now() / 1000)
+        ? record.cart_id
+        : null
+    }
     const ok = tokenMatches(token, record?.token_hash ?? "0".repeat(64))
     return record && ok ? record.cart_id : null
   }

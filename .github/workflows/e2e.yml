@@ -187,8 +187,7 @@ jobs:
       DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
       REDIS_URL: redis://localhost:6379
       MEDUSA_WORKER_MODE: shared
-      # The E2E run needs no admin UI; the Admin API still works.
-      DISABLE_MEDUSA_ADMIN: "true"
+      # The admin UI is served: apps/storefront/e2e/admin-smoke.spec.ts (AG-015-34).
       STORE_CORS: http://localhost:8000,http://localhost:8001
       ADMIN_CORS: http://localhost:9000
       AUTH_CORS: http://localhost:9000,http://localhost:8000,http://localhost:8001
@@ -199,11 +198,25 @@ jobs:
       E2E_STOREFRONT_URL: http://localhost:8000
       # PROMPT-007 (AG-007-10): second store build for the two-store spec.
       E2E_STOREFRONT_B_URL: http://localhost:8001
+      # AG-015-38: the e2e journeys create many carts from one IP.
+      STORE_CART_CREATE_RATE_LIMIT: "1000"
+      STORE_CART_WRITE_RATE_LIMIT: "5000"
       E2E_ADMIN_EMAIL: ci-admin@example.test
       E2E_STRIPE: "1"
       # A listed host that is never fetched: the image test reads the markup only.
       CATALOGUE_IMAGE_HOSTS: img.example.test
       E2E_IMAGE_HOST: img.example.test
+      # Customer self-service journeys (AG-016-06): in-process order fixtures
+      # and a local mail catcher. Fixtures refuse to run when AC_ENVIRONMENT
+      # is production; this job is never production. Rate limits are raised
+      # because one run makes many requests from one IP.
+      AC_E2E_FIXTURES: "1"
+      AC_ENVIRONMENT: development
+      SELF_SERVICE_IP_RATE_LIMIT: "10000"
+      SELF_SERVICE_ORDER_RATE_LIMIT: "10000"
+      SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT: "10000"
+      SELF_SERVICE_STORE_PROOF_RATE_LIMIT: "10000"
+      SELF_SERVICE_EMAIL_RATE_LIMIT: "10000"
     steps:
       - name: Record job start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -227,11 +240,19 @@ jobs:
           # Every secret a production boot requires (scripts/ops/preflight.py, medusa-config.ts).
           for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD \
             CHECKOUT_RETURN_SECRET LOG_HASH_SECRET PII_HASH_SECRET SUPPORT_EMAIL_HASH_KEY \
-            MARKETING_CONSENT_HASH_KEY; do
+            MARKETING_CONSENT_HASH_KEY ORDER_LINK_SECRET; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
           done
+
+      # runner.temp is not available in job-level env, so the mail catcher
+      # file (read by the backend and by the self-service spec) is set here.
+      - name: Set the mail catcher file (self-service journeys)
+        run: |
+          : > "$RUNNER_TEMP/mail-catcher.jsonl"
+          echo "E2E_MAIL_CATCHER_FILE=$RUNNER_TEMP/mail-catcher.jsonl" >> "$GITHUB_ENV"
+          echo "MARKETING_MAIL_CATCHER_FILE=$RUNNER_TEMP/mail-catcher.jsonl" >> "$GITHUB_ENV"
 
       - name: Install Stripe CLI (pinned version, checksum verified)
         run: |
@@ -268,6 +289,9 @@ jobs:
 
       - name: Build backend
         run: pnpm --dir apps/backend run build
+
+      - name: Serve the built admin UI (medusa start looks in ./public/admin)
+        run: ln -sfn .medusa/server/public apps/backend/public
 
       - name: Start backend and measure startup time
         env:
@@ -356,6 +380,11 @@ jobs:
 
       - name: Run Playwright (desktop + mobile, real Stripe test mode)
         run: pnpm --dir apps/storefront run e2e
+
+      # A self-skipping spec is not a pass: fail when any self-service test
+      # was skipped or none ran, on either project (AG-016-06).
+      - name: Require the self-service journeys to have run (not skipped)
+        run: node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json self-service.spec.ts desktop mobile
 
       - name: Performance and minutes summary
         if: always()

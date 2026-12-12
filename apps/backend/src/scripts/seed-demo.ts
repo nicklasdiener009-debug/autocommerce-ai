@@ -21,6 +21,10 @@ import {
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { StoreSetup } from "../modules/store-launch/setup"
+import {
+  SHIPPING_TYPE_CODE,
+  shippingOptionPrices,
+} from "../lib/markets/shipping"
 import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
 
 /**
@@ -40,7 +44,8 @@ export const SALES_CHANNEL_NAME = "AutoCommerce Demo"
 export const API_KEY_TITLE = "AutoCommerce Demo storefront"
 export const STOCK_LOCATION_NAME = "Demo warehouse (virtual)"
 export const FULFILLMENT_SET_NAME = "Demo shipping NL+DE (test only)"
-export const SHIPPING_OPTION_NAME = "Demo shipping (test only)"
+export const SHIPPING_OPTION_NAME = "Standard shipping"
+export const LEGACY_SHIPPING_OPTION_NAME = "Demo shipping (test only)"
 export const SHIPPING_PROFILE_NAME = "Demo shipping profile"
 export const STRIPE_PROVIDER = "pp_stripe-checkout_stripe-checkout"
 export const LOCALES = ["nl-NL", "de-DE"] as const
@@ -299,7 +304,7 @@ export async function seedDemo(
     count("stock_location_channel_link")
   }
 
-  // 7. Shipping profile, fulfilment set with NL and DE zones, EUR 0.00 options
+  // 7. Shipping profile, fulfilment set with NL and DE zones, D-045 rates
   let [profile] = await fulfillment.listShippingProfiles({
     name: SHIPPING_PROFILE_NAME,
   })
@@ -353,6 +358,18 @@ export async function seedDemo(
     if (option) {
       continue
     }
+    const [legacy] = await fulfillment.listShippingOptions({
+      name: LEGACY_SHIPPING_OPTION_NAME,
+      service_zone: { id: zone.id },
+    })
+    if (legacy) {
+      // An older seed made a EUR 0.00 demo option; the cheapest option wins at
+      // checkout, so it would hide the real rate. Do not seed over it.
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `zone ${m.zone} still has the legacy "${LEGACY_SHIPPING_OPTION_NAME}" option (EUR 0.00); delete it or reset the database (db:reset), then seed again`
+      )
+    }
     await createShippingOptionsWorkflow(container).run({
       input: [
         {
@@ -363,13 +380,10 @@ export async function seedDemo(
           shipping_profile_id: profile.id,
           type: {
             label: SHIPPING_OPTION_NAME,
-            description: "Test only: no delivery promise, nothing is shipped",
-            code: "demo-test",
+            description: "Carrier-neutral, no delivery promise (D-045)",
+            code: SHIPPING_TYPE_CODE,
           },
-          prices: [
-            { currency_code: "eur", amount: 0 },
-            { region_id: regionIds[m.country], amount: 0 },
-          ],
+          prices: shippingOptionPrices(m.country, regionIds[m.country]),
           rules: [
             { attribute: "enabled_in_store", value: "true", operator: "eq" },
             { attribute: "is_return", value: "false", operator: "eq" },

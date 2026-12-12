@@ -1,12 +1,19 @@
+import type { Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
+import { deDoc } from "./legal-content/content-de"
+import { nlDoc } from "./legal-content/content-nl"
+import type { Seller } from "./legal-content/seller"
+import type { LegalDoc } from "./legal-content/types"
 
-/** EU legal pages. Texts are PLACEHOLDERS (see i18n legal.*Body); owner/counsel supply the real ones. */
+/** EU legal pages. Texts are DRAFTS (lib/legal-content); counsel must review before any real sale. */
 export const legalPages = [
   "terms",
   "privacy",
   "imprint",
   "withdrawal",
   "withdrawal-form",
+  "shipping",
+  "cookies",
 ] as const
 export type LegalPage = (typeof legalPages)[number]
 
@@ -21,18 +28,23 @@ export function legalHref(locale: string, page: LegalPage): string {
   return `/${locale}/legal/${page}`
 }
 
-export function legalCopy(dict: Dictionary, page: LegalPage) {
+export function legalDoc(
+  locale: Locale,
+  page: LegalPage,
+  seller: Seller
+): LegalDoc {
+  return locale === "de" ? deDoc(page, seller) : nlDoc(page, seller)
+}
+
+export function legalTitle(dict: Dictionary, page: LegalPage): string {
   const l = dict.legal
-  switch (page) {
-    case "terms":
-      return { title: l.terms, body: l.termsBody }
-    case "privacy":
-      return { title: l.privacy, body: l.privacyBody }
-    case "imprint":
-      return { title: l.imprint, body: l.imprintBody }
-    case "withdrawal":
-      return { title: l.withdrawal, body: l.withdrawalBody }
-    case "withdrawal-form":
-      return { title: l.withdrawalFormLink, body: l.withdrawalFormBody }
-  }
+  return {
+    terms: l.terms,
+    privacy: l.privacy,
+    imprint: l.imprint,
+    withdrawal: l.withdrawal,
+    "withdrawal-form": l.withdrawalFormLink,
+    shipping: l.shipping,
+    cookies: l.cookies,
+  }[page]
 }

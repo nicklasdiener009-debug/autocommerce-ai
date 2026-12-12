@@ -16,6 +16,7 @@ import { handleContact } from "../../../../../lib/support-intake/intake"
 import {
   contactEmailLimiter,
   contactIpLimiter,
+  contactStoreLimiter,
 } from "../../../../../lib/support-intake/limits"
 import {
   contactBody,
@@ -41,7 +42,8 @@ type Query = {
  * - The publishable key decides the store; a key with no or several sales
  *   channels gets 400.
  * - Every call counts against the per-IP limit before anything else; valid
- *   bodies also count against the per-address-hash limit (both fail closed).
+ *   bodies also count against the per-address-hash limit and the per-store
+ *   ceiling (all fail closed).
  * - A filled honeypot gets the normal answer and creates nothing.
  * - The answer is always 202 `{status: "received"}`: it never says whether
  *   an order, a token or an address exists, nor whether the
@@ -104,6 +106,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const perAddress = await checkLimit(contactEmailLimiter, hash, logger)
   if (!perAddress.allowed) {
     sendRateLimited(res, perAddress.retryAfterSeconds)
+    return
+  }
+  const perStore = await checkLimit(contactStoreLimiter, store, logger)
+  if (!perStore.allowed) {
+    sendRateLimited(res, perStore.retryAfterSeconds)
     return
   }
 

@@ -73,6 +73,23 @@ describe("storeFetch forwards the client IP", () => {
     expect(sent[0].get("x-forwarded-for")).toBe("203.0.113.7")
   })
 
+  it("forwards on every cart route the backend limits per IP (AG-015-38)", async () => {
+    incoming.xff = "203.0.113.8"
+    for (const path of [
+      "/store/carts",
+      "/store/carts?fields=id",
+      "/store/carts/cart_1",
+      "/store/carts/cart_1/line-items",
+      "/store/carts/cart_1/promotions",
+    ])
+      await storeFetch(path, { method: "POST" })
+    expect(sent).toHaveLength(5)
+    for (const h of sent) expect(h.get("x-forwarded-for")).toBe("203.0.113.8")
+    sent.length = 0
+    await storeFetch("/store/cartsx", { method: "POST" })
+    expect(sent[0].get("x-forwarded-for")).toBeNull()
+  })
+
   it("other routes, no trusted hop, junk or no request: no X-Forwarded-For at all", async () => {
     incoming.xff = "203.0.113.7"
     await storeFetch("/store/products", {

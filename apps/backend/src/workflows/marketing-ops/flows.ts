@@ -72,6 +72,7 @@ import {
   MarketingOpsError,
 } from "../../modules/marketing-ops"
 import { pauseCheck } from "../../lib/ops/pause-guard"
+import { consentSimulated } from "../../lib/marketing-ops/mail-boot"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -471,7 +472,7 @@ async function audiencePlan(ctx: FlowCtx, keys: string[]) {
     ctx.store_id,
     keys,
     "marketing_email",
-    resolveMailer(ctx.container).kind === "mock"
+    consentSimulated()
   )
   const suppressed = await svc.suppressedKeys(ctx.store_id, keys)
   return planAudience(
@@ -1534,6 +1535,7 @@ export async function signupFlow(
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
   const mailer = resolveMailer(ctx.container)
+  const simulated = consentSimulated()
   const step = await svc.consentStep(
     ctx.store_id,
     key,
@@ -1541,7 +1543,7 @@ export async function signupFlow(
     { kind: "request", token_hash: tokenHash(token) },
     ctx.actor,
     input.evidence_ref,
-    mailer.kind === "mock"
+    simulated
   )
   if (step.written) {
     await mailer.send({
@@ -1566,7 +1568,7 @@ export async function signupFlow(
   return {
     subject_key: key,
     status: step.status,
-    simulated: mailer.kind === "mock",
+    simulated,
   }
 }
 
@@ -1587,7 +1589,8 @@ export async function confirmFlow(
     { kind: "confirm", token: input.token },
     { type: "customer", id: "double_opt_in_link" },
     null,
-    resolveMailer(container).kind === "mock"
+    // Ignored for a confirm: the module follows the request row's own flag.
+    true
   )
 }
 

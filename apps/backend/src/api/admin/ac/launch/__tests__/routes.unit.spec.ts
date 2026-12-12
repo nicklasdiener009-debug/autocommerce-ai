@@ -128,7 +128,7 @@ describe("publish, unpublish, rollback", () => {
       "publish",
       publishRoute,
       lib.publish,
-      { package_id: "pkg_1", approval_id: "apr_1" },
+      { package_id: "pkg_1", approval_id: "apr_1", store_id: "s_1" },
     ],
     [
       "unpublish",
@@ -136,7 +136,12 @@ describe("publish, unpublish, rollback", () => {
       lib.unpublish,
       { link_id: "l_1", store_id: "s_1" },
     ],
-    ["rollback", rollbackRoute, lib.rollback, { event_id: "ev_1" }],
+    [
+      "rollback",
+      rollbackRoute,
+      lib.rollback,
+      { event_id: "ev_1", store_id: "s_1" },
+    ],
   ]
   it.each(cases)(
     "%s: API key gets 403 and nothing runs",
@@ -165,6 +170,18 @@ describe("publish, unpublish, rollback", () => {
         await route(req({ body: bad }), r)
         expect(r.statusCode).toBe(400)
       }
+      expect(fn).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(cases.slice(0, 1).concat(cases.slice(2)))(
+    "%s: a body without store_id answers 400 store_required and nothing runs",
+    async (_n, route, fn, body) => {
+      const { store_id: _s, ...rest } = body
+      const r = res()
+      await route(req({ body: rest }), r)
+      expect(r.statusCode).toBe(400)
+      expect(r.body.code).toBe("store_required")
       expect(fn).not.toHaveBeenCalled()
     }
   )
@@ -257,15 +274,28 @@ describe("packages", () => {
     await getPkg(req({ params: { id: "a b" } }), r)
     expect(r.statusCode).toBe(404)
     expect(lib.getPackage).not.toHaveBeenCalled()
-    lib.getPackage.mockResolvedValueOnce({ id: "pkg_1" })
+    // the store is required (contract 12)
     r = res()
     await getPkg(req({ params: { id: "pkg_1" } }), r)
+    expect(r.statusCode).toBe(400)
+    expect(r.body.code).toBe("store_required")
+    expect(lib.getPackage).not.toHaveBeenCalled()
+    lib.getPackage.mockResolvedValueOnce({ id: "pkg_1" })
+    r = res()
+    await getPkg(
+      req({ params: { id: "pkg_1" }, query: { store_id: "s_1" } }),
+      r
+    )
     expect(r.body).toEqual({ package: { id: "pkg_1" } })
+    expect(lib.getPackage.mock.calls[0].slice(1)).toEqual(["pkg_1", "s_1"])
     lib.getPackage.mockRejectedValueOnce(
       new LaunchError("package_not_found", 404, "package not found")
     )
     r = res()
-    await getPkg(req({ params: { id: "pkg_2" } }), r)
+    await getPkg(
+      req({ params: { id: "pkg_2" }, query: { store_id: "s_1" } }),
+      r
+    )
     expect(r.statusCode).toBe(404)
     expect(r.body.code).toBe("package_not_found")
   })
@@ -279,18 +309,28 @@ describe("packages", () => {
     expect(r.statusCode).toBe(404)
     for (const body of [
       {},
-      { approval_id: "apr_1", x: 1 },
-      { approval_id: "a b" },
+      { approval_id: "apr_1", store_id: "s_1", x: 1 },
+      { approval_id: "a b", store_id: "s_1" },
     ]) {
       r = res()
       await accept(req({ params: { id: "pkg_1" }, body }), r)
       expect(r.statusCode).toBe(400)
     }
+    r = res()
+    await accept(
+      req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }),
+      r
+    )
+    expect(r.statusCode).toBe(400)
+    expect(r.body.code).toBe("store_required")
     expect(lib.acceptLaunch).not.toHaveBeenCalled()
     lib.acceptLaunch.mockResolvedValueOnce({ state: 6 })
     r = res()
     await accept(
-      req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }),
+      req({
+        params: { id: "pkg_1" },
+        body: { approval_id: "apr_1", store_id: "s_1" },
+      }),
       r
     )
     expect(r.body).toEqual({ state: 6 })
@@ -298,12 +338,16 @@ describe("packages", () => {
       "pkg_1",
       "apr_1",
     ])
+    expect(lib.acceptLaunch.mock.calls[0][4]).toBe("s_1")
     lib.acceptLaunch.mockRejectedValueOnce(
       new LaunchError("approval_not_decided", 409, "m")
     )
     r = res()
     await accept(
-      req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }),
+      req({
+        params: { id: "pkg_1" },
+        body: { approval_id: "apr_1", store_id: "s_1" },
+      }),
       r
     )
     expect(r.statusCode).toBe(409)
@@ -335,6 +379,7 @@ describe("packages", () => {
         params: { id: "pkg_1" },
         body: {
           subject_type: "publication",
+          store_id: "s_1",
           expires_at: "2027-01-01T00:00:00+01:00",
         },
       }),
@@ -346,15 +391,57 @@ describe("packages", () => {
     expect(c[1]).toBe("pkg_1")
     expect(c[2]).toBe("publication")
     expect(c[4]).toBe("2027-01-01T00:00:00+01:00")
+    expect(c[5]).toBe("s_1")
     lib.requestPackageApproval.mockRejectedValueOnce(
       new LaunchError("expiry_too_far", 400, "m")
     )
     r = res()
     await requestApproval(
-      req({ params: { id: "pkg_1" }, body: { subject_type: "launch" } }),
+      req({
+        params: { id: "pkg_1" },
+        body: { subject_type: "launch", store_id: "s_1" },
+      }),
       r
     )
     expect(r.statusCode).toBe(400)
+    r = res()
+    await requestApproval(
+      req({ params: { id: "pkg_1" }, body: { subject_type: "launch" } }),
+      r
+    )
+    expect(r.body.code).toBe("store_required")
+  })
+
+  it("accept and approvals refuse a deleted user's token (403) but let an API key through", async () => {
+    users.listUsers.mockResolvedValue([])
+    const accepted = {
+      params: { id: "pkg_1" },
+      body: { approval_id: "apr_1", store_id: "s_1" },
+    }
+    let r = res()
+    await accept(req(accepted), r)
+    expect(r.statusCode).toBe(403)
+    r = res()
+    await requestApproval(
+      req({
+        params: { id: "pkg_1" },
+        body: { subject_type: "launch", store_id: "s_1" },
+      }),
+      r
+    )
+    expect(r.statusCode).toBe(403)
+    expect(lib.acceptLaunch).not.toHaveBeenCalled()
+    expect(lib.requestPackageApproval).not.toHaveBeenCalled()
+    lib.acceptLaunch.mockResolvedValueOnce({ state: 6 })
+    r = res()
+    await accept(
+      req({
+        ...accepted,
+        auth_context: { actor_type: "api-key", actor_id: "k" },
+      }),
+      r
+    )
+    expect(r.statusCode).toBe(200)
   })
 })
 
@@ -386,13 +473,29 @@ describe("events", () => {
     let r = res()
     await getEvent(req({ params: { id: "a b" } }), r)
     expect(r.statusCode).toBe(404)
+    r = res()
+    await getEvent(req({ params: { id: "ev_1" } }), r)
+    expect(r.statusCode).toBe(400)
+    expect(r.body.code).toBe("store_required")
+    const q = { store_id: "s_1" }
     stores.getPublicationEvent.mockResolvedValueOnce(null)
     r = res()
-    await getEvent(req({ params: { id: "ev_1" } }), r)
+    await getEvent(req({ params: { id: "ev_1" }, query: q }), r)
     expect(r.statusCode).toBe(404)
-    stores.getPublicationEvent.mockResolvedValueOnce({ id: "ev_1" })
+    // another store's event answers like an unknown one
+    stores.getPublicationEvent.mockResolvedValueOnce({
+      id: "ev_1",
+      store_id: "s_2",
+    })
     r = res()
-    await getEvent(req({ params: { id: "ev_1" } }), r)
-    expect(r.body).toEqual({ event: { id: "ev_1" } })
+    await getEvent(req({ params: { id: "ev_1" }, query: q }), r)
+    expect(r.statusCode).toBe(404)
+    stores.getPublicationEvent.mockResolvedValueOnce({
+      id: "ev_1",
+      store_id: "s_1",
+    })
+    r = res()
+    await getEvent(req({ params: { id: "ev_1" }, query: q }), r)
+    expect(r.body).toEqual({ event: { id: "ev_1", store_id: "s_1" } })
   })
 })

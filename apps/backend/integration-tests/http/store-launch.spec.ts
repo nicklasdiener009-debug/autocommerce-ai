@@ -346,7 +346,8 @@ medusaIntegrationTestRunner({
       server.products = acmeCatalogue(1).map((p, i) => ({
         ...p,
         updated_at: new Date(Date.now() - 60_000).toISOString(),
-        description_nl: `Synthetisch testproduct nummer ${i + 1}.`,
+        description_de: `Synthetisches Testprodukt Nummer ${i + 1}, ein stabiler Becher aus Keramik für den Alltag.`,
+        description_nl: `Synthetisch testproduct nummer ${i + 1}, een stevige mok van keramiek voor dagelijks gebruik.`,
         variants: p.variants.map((v, j) => ({
           ...v,
           ...(j === 0 ? { ean: "4006381333931" } : {}),
@@ -399,7 +400,14 @@ medusaIntegrationTestRunner({
         await updateProductVariantsWorkflow(container).run({
           input: {
             product_variants: [
-              { id, prices: [{ currency_code: "eur", amount: 39.95 }] },
+              {
+                id,
+                prices: [{ currency_code: "eur", amount: 39.95 }],
+                weight: 350,
+                length: 120,
+                width: 90,
+                height: 100,
+              },
             ],
           },
         })
@@ -456,7 +464,12 @@ medusaIntegrationTestRunner({
           selector: { id: good.product_id },
           update: {
             thumbnail: "/demo/mug.svg",
-            images: [{ url: "/demo/mug.svg" }],
+            images: [
+              {
+                url: "/demo/mug.svg",
+                metadata: { alt: "Witte keramische mok" },
+              },
+            ],
           },
         },
       })
@@ -661,6 +674,43 @@ medusaIntegrationTestRunner({
       ])
       const cross = await publishVia(a.pkg.id, a.publication, admin, storeB.id)
       expect(cross.status).toBe(404)
+      // Content gate (AG-007-22): no alt text and no weight refuses the
+      // publication with reason codes and leaves the approval unused.
+      const setFacts = (alt: string | null, weight: number | null) =>
+        Promise.all([
+          updateProductsWorkflow(container).run({
+            input: {
+              selector: { id: good.product_id },
+              update: {
+                images: [
+                  {
+                    url: "/demo/mug.svg",
+                    metadata: alt === null ? {} : { alt },
+                  },
+                ],
+              },
+            },
+          }),
+          ...good.variants.map((id) =>
+            updateProductVariantsWorkflow(container).run({
+              input: {
+                product_variants: [{ id, weight: weight as any }],
+              },
+            })
+          ),
+        ])
+      await setFacts(null, null)
+      const gated = await publishVia(a.pkg.id, a.publication)
+      expect([gated.status, gated.data.code]).toEqual([
+        409,
+        "content_gate_failed",
+      ])
+      expect(gated.data.reasons.map((r: { code: string }) => r.code)).toEqual(
+        expect.arrayContaining(["image_alt_missing", "weight_missing"])
+      )
+      expect(await product()).toMatchObject({ status: "draft" })
+      await setFacts("Witte keramische mok", 350)
+
       const pa = await publishVia(a.pkg.id, a.publication)
       expect([pa.status, pa.data.code]).toEqual([201, undefined])
       expect(pa.data.event).toMatchObject({
@@ -1030,6 +1080,7 @@ medusaIntegrationTestRunner({
           ...real,
           catalogue: {
             product: guard(c.product.bind(c)),
+            contentFacts: guard(c.contentFacts.bind(c)),
             setStorePrices: guard(c.setStorePrices.bind(c), true),
             removeStorePrices: guard(c.removeStorePrices.bind(c), true),
             link: guard(c.link.bind(c), true),
@@ -1349,6 +1400,7 @@ medusaIntegrationTestRunner({
         ...real,
         catalogue: {
           product: alive(c.product),
+          contentFacts: alive(c.contentFacts),
           setStorePrices: async () => stopped(),
           removeStorePrices: async () => stopped(),
           link: async () => stopped(),

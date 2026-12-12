@@ -3,6 +3,7 @@ import {
   cancelCaseText,
   emailLimitKey,
   planReturn,
+  returnableLines,
   proveOrder,
   tokenOrder,
   requestCancel,
@@ -54,18 +55,28 @@ describe("tokenOrder and proveOrder", () => {
   const withToken = { ...proof, order_ref: "REF", token: "tok" }
 
   it("tokenOrder names the token's order only when its display id matches", async () => {
-    expect(await tokenOrder(deps(), proof)).toBeNull()
-    expect(await tokenOrder(deps(), withToken)).toBe("order_1")
-    expect(await tokenOrder(deps(), { ...withToken, display_id: 8 })).toBeNull()
-    expect(await tokenOrder(deps(), { ...withToken, token: "bad" })).toBeNull()
-    expect(await tokenOrder(deps([order], "order_2"), withToken)).toBeNull()
-    expect(await tokenOrder(deps([order], ""), withToken)).toBeNull()
+    expect(await tokenOrder(deps(), proof, "sc_a")).toBeNull()
+    expect(await tokenOrder(deps(), withToken, "sc_a")).toBe("order_1")
+    expect(
+      await tokenOrder(deps(), { ...withToken, display_id: 8 }, "sc_a")
+    ).toBeNull()
+    expect(
+      await tokenOrder(deps(), { ...withToken, token: "bad" }, "sc_a")
+    ).toBeNull()
+    expect(
+      await tokenOrder(deps([order], "order_2"), withToken, "sc_a")
+    ).toBeNull()
+    expect(await tokenOrder(deps([order], ""), withToken, "sc_a")).toBeNull()
+  })
+
+  it("a token of another store's order names nothing (IR-W2-87 Low-1)", async () => {
+    expect(await tokenOrder(deps(), withToken, "sc_b")).toBeNull()
   })
 
   it("always runs all lookups when a reference is given", async () => {
     const d = deps()
     const spy = jest.spyOn(d.query, "graph")
-    await tokenOrder(d, { ...withToken, token: "bad" })
+    await tokenOrder(d, { ...withToken, token: "bad" }, "sc_a")
     expect(spy).toHaveBeenCalledTimes(2)
   })
 
@@ -328,5 +339,22 @@ describe("returnKey and bodies", () => {
         reason_code: "nope",
       }).success
     ).toBe(false)
+  })
+})
+
+describe("returnableLines", () => {
+  it("counts like planReturn and never goes below 0", () => {
+    const items = [
+      { order_line_id: "a", title: "A", variant_title: null, quantity: 2 },
+      { order_line_id: "b", title: "B", variant_title: "x", quantity: 1 },
+    ]
+    const returns = [
+      { status: "closed", lines: [{ order_line_id: "a", quantity: 1 }] },
+      { status: "cancelled", lines: [{ order_line_id: "b", quantity: 1 }] },
+      { status: "under_review", lines: [{ order_line_id: "b", quantity: 3 }] },
+    ]
+    expect(
+      returnableLines(items, returns).map((l) => l.returnable_quantity)
+    ).toEqual([1, 0])
   })
 })

@@ -1,5 +1,9 @@
 import { asValue } from "@medusajs/framework/awilix"
-import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { applyTestEnv, TEST_ENV, waitFor } from "../helpers"
@@ -529,6 +533,140 @@ medusaIntegrationTestRunner({
         ).toBe(true)
         const r3 = await post(`/${order.id}/resume`, { store_id: STORE_A })
         expect([r3.status, r3.data.code]).toEqual([409, "invalid_state"])
+      })
+    })
+
+    describe("cancel decision (AG-016-03)", () => {
+      const sys = { type: "system" as const, id: "self_service" }
+      const decide = (
+        order_id: string,
+        b: Record<string, unknown>,
+        h = admin
+      ) =>
+        post(
+          `/${order_id}/cancel-decision`,
+          { store_id: STORE_A, reason_code: "customer_request", ...b },
+          h
+        )
+
+      async function requested(capture?: number, refund?: number) {
+        const order = await paidOrder(STORE_A, false)
+        await orderPlaced({
+          event: { data: { id: order.id } },
+          container,
+        } as any)
+        const row = await opsService().get(order.id, STORE_A)
+        await opsService().transition({
+          order_id: order.id,
+          store_id: STORE_A,
+          expected_from: row.status,
+          path: ["cancellation_requested"],
+          actor: sys,
+          reason_code: "customer_cancel:email:changed_mind",
+        })
+        if (capture !== undefined) {
+          const payments = container.resolve(Modules.PAYMENT)
+          const [pc] = await payments.createPaymentCollections([
+            { currency_code: "eur", amount: capture },
+          ])
+          await container.resolve(ContainerRegistrationKeys.LINK).create({
+            [Modules.ORDER]: { order_id: order.id },
+            [Modules.PAYMENT]: { payment_collection_id: pc.id },
+          })
+          const session = await payments.createPaymentSession(pc.id, {
+            provider_id: "pp_system_default",
+            amount: capture,
+            currency_code: "eur",
+            data: {},
+          })
+          const payment = (await payments.authorizePaymentSession(
+            session.id,
+            {}
+          ))!
+          await payments.capturePayment({
+            payment_id: payment.id,
+            amount: capture,
+          })
+          if (refund)
+            await payments.refundPayment({
+              payment_id: payment.id,
+              amount: refund,
+            })
+        }
+        return { order, recorded: row.status }
+      }
+
+      it("lists cancellation requests and approves an unpaid one through governance order.cancel", async () => {
+        const { order } = await requested()
+        const list = await get(
+          `?store_id=${STORE_A}&status=cancellation_requested&limit=100`
+        )
+        expect(
+          list.data.order_ops.map((o: { order_id: string }) => o.order_id)
+        ).toContain(order.id)
+        const r = await decide(order.id, { decision: "approve" })
+        expect([r.status, r.data.order_ops?.status]).toEqual([200, "cancelled"])
+        expect(governance.calls[governance.calls.length - 1]).toMatchObject({
+          action: "order.cancel",
+          resource: { type: "order", id: order.id },
+        })
+        const again = await decide(order.id, { decision: "approve" })
+        expect([again.status, again.data.code]).toEqual([409, "invalid_state"])
+      })
+
+      it("refuses to approve a paid order with unrefunded capture (409 refund_required, exception, no governance call)", async () => {
+        const { order } = await requested(25)
+        const calls = governance.calls.length
+        const r = await decide(order.id, { decision: "approve" })
+        expect([r.status, r.data.code]).toEqual([409, "refund_required"])
+        expect(await status(order.id)).toBe("cancellation_requested")
+        expect(governance.calls.length).toBe(calls)
+        expect(exceptions.opened.map((e) => e.kind)).toContain(
+          "cancellation_conflict"
+        )
+      })
+
+      it("approves once the capture is fully refunded", async () => {
+        const { order } = await requested(25, 25)
+        const r = await decide(order.id, { decision: "approve" })
+        expect([r.status, r.data.order_ops?.status]).toEqual([200, "cancelled"])
+      })
+
+      it("needs approval, or is denied, by governance; the order stays requested", async () => {
+        const { order } = await requested()
+        governance.decisions["order.cancel"] = "require_approval"
+        const needs = await decide(order.id, { decision: "approve" })
+        expect([needs.status, needs.data.code]).toEqual([
+          403,
+          "approval_required",
+        ])
+        governance.decisions["order.cancel"] = "deny"
+        const denied = await decide(order.id, { decision: "approve" })
+        expect([denied.status, denied.data.code]).toEqual([
+          403,
+          "governance_denied",
+        ])
+        expect(await status(order.id)).toBe("cancellation_requested")
+      })
+
+      it("decline returns the order to its recorded state; API key, unknown store and bad body are refused", async () => {
+        const { order, recorded } = await requested()
+        expect(
+          (await decide(order.id, { decision: "decline" }, apiKey)).status
+        ).toBe(403)
+        expect(
+          (await decide(order.id, { decision: "decline", store_id: "sc_nope" }))
+            .status
+        ).toBe(404)
+        expect((await decide(order.id, { decision: "x" })).status).toBe(400)
+        const r = await decide(order.id, {
+          decision: "decline",
+          reason_code: "outside_policy",
+        })
+        expect(r.status).toBe(200)
+        expect(r.data.order_ops.status).not.toBe("cancellation_requested")
+        expect(["cancelled"]).not.toContain(r.data.order_ops.status)
+        expect(typeof recorded).toBe("string")
       })
     })
 

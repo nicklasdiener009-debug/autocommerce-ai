@@ -1,5 +1,7 @@
 import {
+  FEED_SHIPPING_PRICE,
   buildFeed,
+  feedShippingPrice,
   formatPrice,
   toTsv,
   toXml,
@@ -43,6 +45,7 @@ describe("product feed mapping", () => {
       brand: "Acme",
       gtin: "4006381333931",
       shipping_country: "NL",
+      shipping_price: "4.95 EUR",
     })
   })
   it("uses DE shipping for a DE store and drops invalid gtin / brand", () => {
@@ -53,10 +56,23 @@ describe("product feed mapping", () => {
       }),
     ])
     expect(i.shipping_country).toBe("DE")
+    expect(i.shipping_price).toBe(FEED_SHIPPING_PRICE.DE)
     expect(i.id).toBe("var_2")
     expect(i.link).toContain("/de/products/")
     expect(i).not.toHaveProperty("gtin")
     expect(i).not.toHaveProperty("brand")
+  })
+  it("writes free shipping from the D-045 threshold (IR-W2-77 M1)", () => {
+    const at = (amount: number, market: "nl" | "de" = "nl") =>
+      buildFeed({ ...store, market }, [
+        product({ variants: [{ id: "v", sku: "S", amount }] }),
+      ])[0].shipping_price
+    expect(at(49.99)).toBe("4.95 EUR")
+    expect(at(50)).toBe("0.00 EUR")
+    expect(at(120)).toBe("0.00 EUR")
+    expect(at(49.99, "de")).toBe("5.95 EUR")
+    expect(at(50, "de")).toBe("0.00 EUR")
+    expect(feedShippingPrice("nl", "50.00 EUR")).toBe("0.00 EUR")
   })
   it.each([
     ["draft", { status: "draft" }],
@@ -106,7 +122,9 @@ describe("product feed mapping", () => {
     const xml = toXml(store, items)
     expect(xml).toContain("Mug &lt;big&gt; &amp; blue")
     expect(xml).toContain("<g:price>12.50 EUR</g:price>")
-    expect(xml).toContain("<g:country>NL</g:country>")
+    expect(xml).toContain(
+      "<g:shipping><g:country>NL</g:country><g:price>4.95 EUR</g:price></g:shipping>"
+    )
     const lines = toTsv(items).trim().split("\n")
     expect(lines).toHaveLength(2)
     expect(lines[1].split("\t")[3]).toBe("a b c")

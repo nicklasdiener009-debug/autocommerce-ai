@@ -10,11 +10,13 @@ export const CC_PAGES = [
   { path: "/control-centre/finance", key: "finance" },
   { path: "/control-centre/chargebacks", key: "chargebacks" },
   { path: "/control-centre/support", key: "support" },
+  { path: "/control-centre/self-service", key: "selfService" },
   { path: "/control-centre/wave-2/post-purchase", key: "postPurchase" },
   { path: "/control-centre/wave-2/order-ops", key: "orderOps" },
   { path: "/control-centre/wave-2/pricing", key: "pricing" },
   { path: "/control-centre/wave-2/marketing", key: "marketing" },
   { path: "/control-centre/wave-2/stores", key: "stores" },
+  { path: "/control-centre/launch", key: "launch" },
   { path: "/control-centre/wave-2/commerce-ceo", key: "commerceCeo" },
 ] as const
 

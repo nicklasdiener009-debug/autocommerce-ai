@@ -120,14 +120,13 @@ medusaIntegrationTestRunner({
           fields: ["id", "display_id", "items.id"],
           filters: { id: created.id },
         })
-      const row = data[0] as any
       return {
         id: created.id,
-        display_id: Number(row.display_id),
+        display_id: Number(data[0].display_id),
         ref: access.order_ref,
         token: access.access_token,
         email,
-        line: row.items[0].id as string,
+        line: (data[0] as any).items[0].id as string,
       }
     }
 
@@ -341,6 +340,20 @@ medusaIntegrationTestRunner({
           requested_by_id: "customer_self_service:order_email",
         })
         expect(row.lines).toEqual([{ order_line_id: order.line, quantity: 2 }])
+      })
+
+      it("two simultaneous requests for the same units make one return", async () => {
+        const rs = await Promise.all(
+          ["changed_mind", "damaged", "changed_mind", "damaged"].map(
+            (reason_code) => post(RETURN, { order: proof(), reason_code })
+          )
+        )
+        expect(rs.map((r) => r.status).sort()).toEqual([202, 409, 409, 409])
+        for (const r of rs.filter((x) => x.status === 409))
+          expect(r.data.code).toBe("return_already_requested")
+        expect(await count("return_request", "order_id = ?", [order.id])).toBe(
+          1
+        )
       })
 
       it("checks lines against the order and isolates stores", async () => {

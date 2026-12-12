@@ -46,6 +46,8 @@ export type CustomerEmailData = {
   amount?: number
   carrier?: string | null
   tracking_url?: string | null
+  /** Signed order-status link (AG-016-05); https only. */
+  status_url?: string | null
   /** Short reason shown for a rejected return. */
   reason?: string | null
   /** Newsletter confirmation link (https only). */
@@ -255,6 +257,9 @@ export function renderCustomerEmail(
   const url = safeHttps(
     template === NEWSLETTER_CONFIRM ? d.confirm_url : d.tracking_url
   )
+  const statusUrl = template === ORDER_SHIPPED ? safeHttps(d.status_url) : null
+  const statusLabel =
+    l === "nl-NL" ? "Bekijk je bestelling" : "Bestellung ansehen"
   const support = l === "nl-NL" ? "Vragen?" : "Fragen?"
   const lines = c.lines.map(oneLine)
 
@@ -263,6 +268,7 @@ export function renderCustomerEmail(
     "",
     ...lines,
     ...(c.action && url ? ["", `${c.action}: ${url}`] : []),
+    ...(statusUrl ? ["", `${statusLabel}: ${statusUrl}`] : []),
     "",
     `${support} ${opts.supportContact}`,
     store,
@@ -273,6 +279,7 @@ export function renderCustomerEmail(
 <h1>${e(c.heading)}</h1>
 ${lines.map((x) => `<p>${e(x)}</p>`).join("\n")}
 ${c.action && url ? `<p><a href="${e(url)}">${e(c.action)}</a></p>` : ""}
+${statusUrl ? `<p><a href="${e(statusUrl)}">${e(statusLabel)}</a></p>` : ""}
 <p>${e(support)} ${e(opts.supportContact)}</p>
 <p>${e(store)}</p>
 </body></html>`

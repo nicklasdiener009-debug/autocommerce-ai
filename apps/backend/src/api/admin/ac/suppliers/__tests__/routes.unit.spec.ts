@@ -49,6 +49,8 @@ const store = {
   getRun: jest.fn(),
 }
 const logger = { warn: jest.fn() }
+const appLogger = { info: jest.fn() }
+const users = { listUsers: jest.fn() }
 const d = { ports: { registry, offers, links }, store, logger }
 const executeRun = jest.fn()
 const validateSupplierConnection = jest.fn()
@@ -84,7 +86,10 @@ const req = (over: Record<string, unknown> = {}) =>
     query: {},
     body: {},
     auth_context: { actor_type: "user", actor_id: "user_1" },
-    scope: { s: 1 },
+    scope: {
+      resolve: (k: string) =>
+        k === "user" ? users : k === "logger" ? appLogger : undefined,
+    },
     ...over,
   }) as any
 const apiKey = { actor_type: "api-key", actor_id: "apk_1" }
@@ -92,6 +97,7 @@ const apiKey = { actor_type: "api-key", actor_id: "apk_1" }
 beforeEach(() => {
   jest.resetAllMocks()
   registry.secretStatus.mockResolvedValue({ api_key_ref: { set: true } })
+  users.listUsers.mockResolvedValue([{ id: "user_1" }])
 })
 
 describe("helpers", () => {
@@ -118,13 +124,23 @@ describe("helpers", () => {
       expect(intQuery(v, 20, 1, 100)).toBe(20)
   })
 
-  it("requireUser: API key and anonymous are 403", () => {
-    for (const auth_context of [apiKey, undefined, { actor_type: "user" }]) {
+  it("requireUser: API key, anonymous, malformed id and a deleted user are 403", async () => {
+    for (const auth_context of [
+      apiKey,
+      undefined,
+      { actor_type: "user" },
+      { actor_type: "user", actor_id: "a b" },
+    ]) {
       const r = res()
-      expect(requireUser(req({ auth_context }), r)).toBeUndefined()
+      expect(await requireUser(req({ auth_context }), r)).toBeUndefined()
       expect(r.statusCode).toBe(403)
     }
-    expect(requireUser(req(), res())).toBe("user_1")
+    users.listUsers.mockResolvedValue([])
+    const r = res()
+    expect(await requireUser(req(), r)).toBeUndefined()
+    expect(r.statusCode).toBe(403)
+    users.listUsers.mockResolvedValue([{ id: "user_1" }])
+    expect(await requireUser(req(), res())).toBe("user_1")
   })
 
   it("syncErrorStatus: not_found 404, invalid_ 400, else 409", () => {
@@ -287,6 +303,21 @@ describe("registry routes", () => {
     expect(r.body.supplier.id).toBe("acme-feed")
   })
 
+  it("status: an API key or a deleted user gets 403 and nothing changes", async () => {
+    let r = res()
+    await setStatus(
+      req({ auth_context: apiKey, body: { status: "paused" } }),
+      r
+    )
+    expect(r.statusCode).toBe(403)
+    users.listUsers.mockResolvedValue([])
+    r = res()
+    await setStatus(req({ body: { status: "paused" } }), r)
+    expect(r.statusCode).toBe(403)
+    expect(registry.getSupplier).not.toHaveBeenCalled()
+    expect(registry.setStatus).not.toHaveBeenCalled()
+  })
+
   it("status: only active, paused and disabled (failing/configured are not settable)", async () => {
     for (const status of ["failing", "configured", "gone", undefined]) {
       const r = res()
@@ -309,6 +340,9 @@ describe("registry routes", () => {
     await setStatus(req({ body: { status: "paused" } }), r)
     expect(registry.setStatus).toHaveBeenCalledWith("acme-feed", "paused")
     expect(r.body.supplier.status).toBe("paused")
+    expect(appLogger.info).toHaveBeenCalledWith(
+      expect.stringContaining("supplier=acme-feed status=paused actor=user_1")
+    )
   })
 
   it("validate and metrics: id check, unknown supplier, window bounds", async () => {
@@ -625,6 +659,24 @@ describe("operator decisions", () => {
     )
     expect(r.statusCode).toBe(404)
     expect(checkAfterCostAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it("a deleted user's token cannot decide alerts or candidates", async () => {
+    users.listUsers.mockResolvedValue([])
+    let r = res()
+    await decideAlert(
+      req({ params: { id: "alert_1" }, body: { decision: "accept" } }),
+      r
+    )
+    expect(r.statusCode).toBe(403)
+    r = res()
+    await decideCandidate(
+      req({ params: { id: "mc_1" }, body: { decision: "ignored" } }),
+      r
+    )
+    expect(r.statusCode).toBe(403)
+    expect(offers.acknowledgePriceAlert).not.toHaveBeenCalled()
+    expect(links.decideMatchCandidate).not.toHaveBeenCalled()
   })
 
   it("match candidate: user only, three decisions, unknown is 404", async () => {

@@ -209,3 +209,39 @@ describe("Stripe event claims", () => {
     )
   })
 })
+
+describe("resolveAccess with a signed link token (AG-016-05)", () => {
+  const REF = "AbCdEfGhIjKlMnOpQrStUv"
+  const { signOrderLink } = jest.requireActual("../../../lib/order-link")
+  const prev = process.env.ORDER_LINK_SECRET
+  beforeAll(() => {
+    process.env.ORDER_LINK_SECRET = "k".repeat(40)
+  })
+  afterAll(() => {
+    if (prev === undefined) delete process.env.ORDER_LINK_SECRET
+    else process.env.ORDER_LINK_SECRET = prev
+  })
+  const row = { id: "oa_1", cart_id: CART, order_ref: REF, token_hash: HASH }
+
+  it("accepts the link for its own order and no other", async () => {
+    const svc = fakeService([
+      row,
+      {
+        ...row,
+        id: "oa_2",
+        cart_id: "cart_other",
+        order_ref: "ZyXwVuTsRqPoNmLkJiHgFe",
+      },
+    ])
+    const t = signOrderLink(REF, Date.now() / 1000)
+    expect(await svc.resolveAccess(REF, t)).toBe(CART)
+    expect(await svc.resolveAccess("ZyXwVuTsRqPoNmLkJiHgFe", t)).toBeNull()
+    expect(await svc.resolveAccess(REF, t + "x")).toBeNull()
+  })
+
+  it("refuses an expired link", async () => {
+    const svc = fakeService([row])
+    const t = signOrderLink(REF, Date.now() / 1000 - 91 * 86400)
+    expect(await svc.resolveAccess(REF, t)).toBeNull()
+  })
+})

@@ -119,6 +119,9 @@ export const CANCEL_REASONS = [
   "other",
 ] as const
 
+/** POST /store/ac/self-service/order-lines (AG-016-02; needs an order_token proof). */
+export const orderLinesBody = z.strictObject({ order: orderProof })
+
 export const cancelBody = z.strictObject({
   order: orderProof,
   reason: z.enum(CANCEL_REASONS).default("other"),
@@ -236,7 +239,8 @@ export function emailLimitKey(email: string): string {
  */
 export async function tokenOrder(
   deps: ProofDeps,
-  proof: Pick<OrderProof, "order_ref" | "token" | "display_id">
+  proof: Pick<OrderProof, "order_ref" | "token" | "display_id">,
+  store_id: string
 ): Promise<string | null> {
   if (!proof.order_ref) return null
   const cart = await deps.resolveAccess(proof.order_ref, proof.token)
@@ -248,13 +252,19 @@ export async function tokenOrder(
   const linked = cart ? links?.[0]?.order_id : undefined
   const { data } = await deps.query.graph({
     entity: "order",
-    fields: ["id", "display_id"],
+    fields: ["id", "display_id", "sales_channel_id"],
     filters: {
       id: typeof linked === "string" && linked ? linked : "order_none",
+      sales_channel_id: store_id,
     },
   })
   const o = data?.[0]
-  return o && o.id === linked && Number(o.display_id) === proof.display_id
+  // The token must belong to an order of the key's own store (IR-W2-87 Low-1),
+  // else it would skip this store's proof limits.
+  return o &&
+    o.id === linked &&
+    o.sales_channel_id === store_id &&
+    Number(o.display_id) === proof.display_id
     ? o.id
     : null
 }
@@ -465,4 +475,24 @@ export function planReturn(
       return { ok: false, code: "return_already_requested" }
   }
   return { ok: true, lines: requested }
+}
+
+// ----- order lines (AG-016-02, partial returns) --------------------------------------
+
+export type OrderLine = Line & { title: string; variant_title: string | null }
+export type ReturnableLine = OrderLine & { returnable_quantity: number }
+
+/**
+ * The order's lines with the quantity still open for a return, counted by
+ * `remainingUnits` (the same count `planReturn` uses), never below 0.
+ */
+export function returnableLines(
+  items: OrderLine[],
+  returns: { status: string; lines: Line[] }[]
+): ReturnableLine[] {
+  const left = remainingUnits(items, returns)
+  return items.map((i) => ({
+    ...i,
+    returnable_quantity: Math.max(0, left.get(i.order_line_id) ?? 0),
+  }))
 }

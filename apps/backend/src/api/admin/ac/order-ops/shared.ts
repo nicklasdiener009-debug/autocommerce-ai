@@ -34,6 +34,14 @@ export const listQuery = z.strictObject({
 })
 export const storeQuery = z.strictObject({ store_id: id })
 export const storeBody = z.strictObject({ store_id: id })
+export const CANCEL_DECISIONS = ["approve", "decline"] as const
+/** An admin decides a customer's cancellation request (AG-016-03). */
+export const cancelDecisionBody = z.strictObject({
+  store_id: id,
+  decision: z.enum(CANCEL_DECISIONS),
+  reason_code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+  approval_id: id.optional(),
+})
 export const sendBody = z.strictObject({
   store_id: id,
   approval_id: id.optional(),

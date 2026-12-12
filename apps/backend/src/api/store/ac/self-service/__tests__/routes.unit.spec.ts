@@ -1,8 +1,11 @@
+import { Modules } from "@medusajs/framework/utils"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { POST as cancel } from "../cancel-request/route"
 import { POST as returnRequest } from "../return-request/route"
+import { POST as orderLines } from "../order-lines/route"
 import { POST as privacy, DEFAULT_PRIVACY_TEXT } from "../privacy-request/route"
 import { POST as signup } from "../../marketing/consent/signup/route"
+import { MarketingOpsError } from "../../../../../modules/marketing-ops/errors"
 import { SELF_SERVICE_PATHS } from "../shared"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
@@ -63,6 +66,7 @@ let opsStatus: string | null
 let transitions: unknown[]
 let logger: Record<string, jest.Mock>
 let ipSeq = 0
+let lockBusy = false
 
 const scope = () => {
   const registry: Record<string, unknown> = {
@@ -91,6 +95,12 @@ const scope = () => {
     },
     [SUPPORT_MODULE]: {
       createCase: async (...a: unknown[]) => (cases.push(a), { id: "scase_1" }),
+    },
+    [Modules.LOCKING]: {
+      execute: async (_k: string, fn: () => Promise<unknown>) => {
+        if (lockBusy) throw new Error("lock timeout")
+        return fn()
+      },
     },
     [POST_PURCHASE_MODULE]: {
       listReturns: async () => returns,
@@ -172,6 +182,7 @@ beforeEach(() => {
   cases = []
   opsStatus = "routed"
   transitions = []
+  lockBusy = false
   logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   delete process.env.REDIS_URL
   process.env.SELF_SERVICE_IP_RATE_LIMIT = "1000"
@@ -190,8 +201,8 @@ afterAll(() => {
 })
 
 describe("shared steps", () => {
-  it("lists the five paths", () => {
-    expect(SELF_SERVICE_PATHS).toHaveLength(5)
+  it("lists the six paths", () => {
+    expect(SELF_SERVICE_PATHS).toHaveLength(6)
   })
 
   it("refuses over the per-IP limit before anything else", async () => {
@@ -571,6 +582,35 @@ describe("POST marketing/consent/signup", () => {
     expect(input.evidence_ref).toMatch(/^storefront_signup:\d+:[0-9a-f-]{36}$/)
   })
 
+  it("answers 503 while a pause blocks the mail, keeps the cooldown free, and rethrows other errors", async () => {
+    mocks.signupFlow.mockRejectedValueOnce(
+      new MarketingOpsError("paused", 409, "paused")
+    )
+    const paused = await send(signup, { email: "p@example.test" })
+    expect([paused.code, paused.body.code]).toEqual([503, "signup_unavailable"])
+    mocks.signupFlow.mockResolvedValue({ simulated: true })
+    const after = await send(signup, { email: "p@example.test" })
+    expect([after.code, after.body]).toEqual([202, RECEIVED])
+    expect(mocks.signupFlow).toHaveBeenCalledTimes(2)
+    mocks.signupFlow.mockRejectedValueOnce(new Error("db"))
+    await expect(
+      signup(req({ email: "q@example.test" }), res())
+    ).rejects.toThrow("db")
+  })
+
+  it("answers received without a second mail when the address is locked, and 202 within the cooldown", async () => {
+    mocks.signupFlow.mockResolvedValue({ simulated: true })
+    lockBusy = true
+    const busy = await send(signup, { email: "l@example.test" })
+    expect([busy.code, busy.body]).toEqual([202, RECEIVED])
+    expect(mocks.signupFlow).not.toHaveBeenCalled()
+    lockBusy = false
+    expect((await send(signup, { email: "l@example.test" })).code).toBe(202)
+    const again = await send(signup, { email: "l@example.test" })
+    expect([again.code, again.body]).toEqual([202, RECEIVED])
+    expect(mocks.signupFlow).toHaveBeenCalledTimes(1)
+  })
+
   it("answers 503 without a consent key and 429 over the address limit", async () => {
     process.env.MARKETING_CONSENT_HASH_KEY = "short"
     const r = await send(signup, { email: "news@example.test" })
@@ -585,6 +625,59 @@ describe("POST marketing/consent/signup", () => {
   })
 })
 
-// The consent confirm route stays main's SEC-0915-21 route (one 400
-// `confirmation_failed`, IP failure limit); its tests are in
-// ../../marketing/__tests__/consent-confirm.unit.spec.ts (INT-W2-C).
+describe("POST order-lines", () => {
+  const facts = {
+    lines: [
+      { order_line_id: "ordli_1", quantity: 3 },
+      { order_line_id: "ordli_0", quantity: 0 },
+    ],
+  }
+
+  it("with the order's token: ordered and returnable quantity per line", async () => {
+    mocks.read.mockResolvedValue(facts)
+    returns = [
+      {
+        status: "under_review",
+        lines: [{ order_line_id: "ordli_1", quantity: 1 }],
+      },
+      {
+        status: "cancelled",
+        lines: [{ order_line_id: "ordli_1", quantity: 2 }],
+      },
+    ]
+    const ok = await send(orderLines, { order: proof(TOKEN) })
+    expect([ok.code, ok.body]).toEqual([
+      200,
+      {
+        lines: [
+          { order_line_id: "ordli_1", quantity: 3, returnable_quantity: 2 },
+        ],
+      },
+    ])
+    mocks.read.mockResolvedValue(null)
+    const none = await send(orderLines, { order: proof(TOKEN) })
+    expect([none.code, none.body]).toEqual([200, { lines: [] }])
+    expect((await send(orderLines, {})).code).toBe(400)
+  })
+
+  it("e-mail-only proof answers the same 404 as a failed proof and reads nothing", async () => {
+    mocks.read.mockResolvedValue(facts)
+    const r = await send(orderLines, { order: proof() })
+    expect([r.code, r.body]).toEqual([404, NOT_FOUND])
+    expect(mocks.read).not.toHaveBeenCalled()
+  })
+
+  it("a token of another order, or a wrong e-mail, answers 404 and reads nothing", async () => {
+    mocks.read.mockResolvedValue(facts)
+    orders = [ORDER, { ...ORDER, id: "order_2", display_id: 8 }]
+    const other = await send(orderLines, {
+      order: proof({ ...TOKEN, display_id: 8 }),
+    })
+    expect([other.code, other.body]).toEqual([404, NOT_FOUND])
+    const bad = await send(orderLines, {
+      order: proof({ ...TOKEN, email: "x@y.test" }),
+    })
+    expect([bad.code, bad.body]).toEqual([404, NOT_FOUND])
+    expect(mocks.read).not.toHaveBeenCalled()
+  })
+})

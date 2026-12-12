@@ -15,6 +15,16 @@ import {
 } from "./guards/store-hardening"
 import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
+  authFailureLimit,
+  authIpRateLimit,
+  capCartLines,
+  capStorePagination,
+  storeCartCreateRateLimit,
+  storeCartWriteRateLimit,
+  storePromotionRateLimit,
+  validateCartCreateItems,
+} from "./guards/public-abuse"
+import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
 } from "./guards/stripe-webhook"
@@ -43,6 +53,7 @@ import {
 } from "./admin/ac/validation/shared"
 import { ALERTS_PATH } from "./admin/ac/alerts/route"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import { OVERVIEW_PATH, overviewRateLimit } from "./admin/ac/overview/route"
 import {
   LAUNCH_PATH,
   launchAdminRateLimit,
@@ -358,6 +369,12 @@ export default defineMiddlewares({
       matcher: ALERTS_PATH,
       middlewares: [monitoringAdminRateLimit],
     },
+    // Owner overview (AG-015-41): read only, own limiter.
+    {
+      method: ["GET"],
+      matcher: OVERVIEW_PATH,
+      middlewares: [overviewRateLimit],
+    },
     // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
     // read-only, one validation read per link and store, so limited.
     {
@@ -503,6 +520,45 @@ export default defineMiddlewares({
         requireOwnOrder,
       ],
     },
+    // Public abuse limits (AG-015-38): bounded store pages, cart and
+    // promotion write limits per client IP, a line cap per cart, and login,
+    // register and reset limits per IP, and failed attempts per account. All fail
+    // closed. Registered before the cart guards, so a refused call costs no
+    // database read.
+    {
+      method: ["GET"],
+      matcher: "/store/*",
+      middlewares: [capStorePagination],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [storeCartCreateRateLimit, validateCartCreateItems],
+    },
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [storeCartWriteRateLimit],
+    })),
+    {
+      method: ["POST", "DELETE"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [storePromotionRateLimit],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [capCartLines],
+    },
+    ...[
+      "/auth/:actor_type/:auth_provider",
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/reset-password",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [authIpRateLimit, authFailureLimit],
+    })),
     // No metadata in any store cart or line-item body.
     {
       method: ["POST"],

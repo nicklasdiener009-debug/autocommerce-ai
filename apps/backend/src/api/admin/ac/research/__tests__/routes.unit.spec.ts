@@ -45,17 +45,21 @@ const res = () => {
   r.send = (b: unknown) => ((r.body = b), r)
   return r
 }
+const users = { listUsers: jest.fn() }
 const req = (over: Record<string, unknown> = {}) =>
   ({
     params: {},
     query: {},
     body: {},
     auth_context: { actor_type: "user", actor_id: "user_1" },
-    scope: {},
+    scope: { resolve: (k: string) => (k === "user" ? users : undefined) },
     ...over,
   }) as any
 const apiKey = { actor_type: "api-key", actor_id: "apk_1" }
-beforeEach(() => jest.resetAllMocks())
+beforeEach(() => {
+  jest.resetAllMocks()
+  users.listUsers.mockResolvedValue([{ id: "user_1" }])
+})
 
 describe("shared helpers", () => {
   it("intQuery falls back instead of clamping out-of-range input", () => {
@@ -243,6 +247,42 @@ describe("candidates", () => {
   })
 })
 
+describe("writes need an existing user or a secret API key (RS-L1)", () => {
+  const writes: [string, any, Record<string, unknown>][] = [
+    ["generate", generate, {}],
+    ["score", score, {}],
+    ["report", createReportRoute, {}],
+    [
+      "assumption",
+      addAssumptionRoute,
+      {
+        params: { id: "c1" },
+        body: { key: "selling_price_eur_minor", value: "1999" },
+      },
+    ],
+  ]
+  it.each(writes)(
+    "%s: a deleted user's token, an unknown actor type and no auth get 403",
+    async (_n, route, over) => {
+      users.listUsers.mockResolvedValue([])
+      for (const auth_context of [
+        undefined,
+        { actor_type: "service", actor_id: "x" },
+        { actor_type: "user", actor_id: "user_1" },
+        { actor_type: "user", actor_id: "a b" },
+      ]) {
+        const r = res()
+        await route(req({ ...over, auth_context }), r)
+        expect(r.statusCode).toBe(403)
+      }
+      expect(run.generateCandidates).not.toHaveBeenCalled()
+      expect(run.scoreCandidates).not.toHaveBeenCalled()
+      expect(run.createReport).not.toHaveBeenCalled()
+      expect(run.addAssumption).not.toHaveBeenCalled()
+    }
+  )
+})
+
 describe("reports", () => {
   it("create: validates ids, 201, errors mapped", async () => {
     let r = res()
@@ -252,6 +292,9 @@ describe("reports", () => {
     r = res()
     await createReportRoute(req(), r)
     expect(r.statusCode).toBe(201)
+    expect(run.createReport.mock.calls[0][1]).toEqual({
+      actor: { actor_type: "admin", actor_id: "user_1" },
+    })
     run.createReport.mockRejectedValueOnce(
       new ResearchError("no_scores", "none", 409)
     )

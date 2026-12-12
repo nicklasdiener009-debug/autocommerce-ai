@@ -139,7 +139,16 @@ function scope(withStores = true) {
           ? { data: [theCart] }
           : cfg.entity === "product_variant"
             ? { data: [variant] }
-            : { data: [] },
+            : cfg.entity === "shipping_option"
+              ? {
+                  data: [
+                    {
+                      id: "so_1",
+                      service_zone: { geo_zones: [{ country_code: "nl" }] },
+                    },
+                  ],
+                }
+              : { data: [] },
     },
     [Modules.LOCKING]: {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),

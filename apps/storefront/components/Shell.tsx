@@ -124,6 +124,10 @@ export function SiteFooter({
           <Link href={legalHref(locale, "withdrawal")}>
             {dict.legal.withdrawal}
           </Link>{" "}
+          <Link href={legalHref(locale, "shipping")}>
+            {dict.legal.shipping}
+          </Link>{" "}
+          <Link href={legalHref(locale, "cookies")}>{dict.legal.cookies}</Link>{" "}
           <Link href={legalHref(locale, "imprint")}>{dict.legal.imprint}</Link>
         </nav>
         <nav aria-label={dict.footer.serviceNav} data-testid="footer-service">

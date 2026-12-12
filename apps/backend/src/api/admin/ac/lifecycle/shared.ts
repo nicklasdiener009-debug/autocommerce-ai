@@ -42,6 +42,8 @@ export const approvalsQuery = z.strictObject({
     .enum(["launch", "publication", "price", "campaign", "policy"])
     .optional(),
   subject_id: z.string().regex(ROUTE_ID).optional(),
+  /** Optional store scope (AG-015-50); omitted = all stores. */
+  store_id: z.string().regex(ROUTE_ID).optional(),
   decision: z.enum(["pending", "approved", "rejected", "expired"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).optional(),

@@ -888,7 +888,7 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
       })
 
       it("works in batches and dry mode deletes nothing; rejects a bad policy", async () => {
-        const cs = []
+        const cs: string[] = []
         for (let i = 0; i < 5; i++) {
           const c = await contact("sc_a", H1)
           await old(c.id)

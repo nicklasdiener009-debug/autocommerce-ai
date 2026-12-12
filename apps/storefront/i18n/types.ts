@@ -26,7 +26,7 @@ export interface Dictionary {
   }
   /**
    * EU legal wording. PLACEHOLDERS ONLY (market-and-checkout-rules.md): the
-   * real texts come from counsel before any live launch. Every `*Body` value
+   * real texts come from counsel before any live launch. `draftNote`
    * must start with the placeholder marker; nothing here is legal advice.
    */
   legal: {
@@ -35,12 +35,11 @@ export interface Dictionary {
     terms: string
     withdrawal: string
     orderWithObligation: string
-    imprintBody: string
-    privacyBody: string
-    termsBody: string
-    withdrawalBody: string
     withdrawalFormLink: string
-    withdrawalFormBody: string
+    shipping: string
+    cookies: string
+    draftNote: string
+    sellerIncompleteNote: string
     checkoutIntro: string
     checkoutPricesNote: string
     checkoutWithdrawalNote: string
@@ -83,6 +82,12 @@ export interface Dictionary {
     cancelIntro: string
     returnTitle: string
     returnIntro: string
+    loadItems: string
+    loadingItems: string
+    pickerHint: string
+    pickerLegend: string
+    item: string
+    pickedOf: string
     privacyTitle: string
     privacyIntro: string
     orderNumber: string
@@ -116,6 +121,7 @@ export interface Dictionary {
       required: string
       invalid_email: string
       invalid_order_number: string
+      no_items: string
     }
     outcomes: {
       cancelReceived: string
@@ -182,6 +188,7 @@ export interface Dictionary {
     subtotal: string
     shipping: string
     shippingAtCheckout: string
+    freeShippingHint: string
     tax: string
     total: string
     inclVatNote: string
@@ -268,6 +275,33 @@ export interface Dictionary {
     backToCart: string
     backToShop: string
     items: string
+  }
+  orderStatus: {
+    shipmentsTitle: string
+    notShippedYet: string
+    parcel: string
+    carrier: string
+    trackingNumber: string
+    trackParcel: string
+    expectedDelivery: string
+    deliveredOn: string
+    shipmentStatus: Record<string, string>
+    requestsTitle: string
+    cancelCta: string
+    returnCta: string
+    cancellationRequested: string
+    backToOrder: string
+    cancelTitle: string
+    cancelIntro: string
+    returnTitle: string
+    returnIntro: string
+    emailLabel: string
+    emailHint: string
+    reasonLabel: string
+    submit: string
+    cancelReasons: Record<string, string>
+    returnReasons: Record<string, string>
+    results: Record<string, string>
   }
   newsletter: {
     title: string

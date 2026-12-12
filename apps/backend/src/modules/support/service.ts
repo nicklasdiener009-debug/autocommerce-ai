@@ -890,6 +890,34 @@ class SupportModuleService extends MedusaService({
   }
 
   /** Cases of the store, newest first. */
+  /**
+   * Counts of the store's cases created in [from, to): all, and those that
+   * were escalated (reasons recorded or status escalated). Two integers, no
+   * case rows (owner overview, AG-015-41).
+   */
+  @InjectManager()
+  async countWindow(
+    store_id: string,
+    from: Date,
+    to: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ total: number; escalated: number }> {
+    requireId(store_id, "store_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*)::int as total,
+         (count(*) filter (where "status" = 'escalated'
+            or ("escalation_reasons" is not null and "escalation_reasons"::text not in ('[]', 'null'))))::int as escalated
+       from "support_case"
+       where "store_id" = ? and "deleted_at" is null and "created_at" >= ? and "created_at" < ?`,
+      [store_id, from, to]
+    )
+    return {
+      total: Number(rows[0].total),
+      escalated: Number(rows[0].escalated),
+    }
+  }
+
   @InjectManager()
   async listCases(
     store_id: string,
@@ -1457,6 +1485,17 @@ class SupportModuleService extends MedusaService({
     if (TERMINAL.includes(c.status))
       throw new SupportError("case_closed", 409, "support case is closed")
     await this.checkEvidence(sql, c, message_id)
+    // Four eyes (IR-W2-79 L1): the author of a draft cannot approve it.
+    const own = await sql.execute(
+      `select 1 from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "created_by" = ? and "deleted_at" is null`,
+      [message_id, c.id, store_id, user]
+    )
+    if (own[0])
+      throw new SupportError(
+        "self_approval",
+        403,
+        "a draft cannot be approved by its author"
+      )
     const rows = await sql.execute(
       `update "support_message" set "direction" = 'outbound_approved', "approved_by" = ?, "approved_at" = now(), "updated_at" = now()
        where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null

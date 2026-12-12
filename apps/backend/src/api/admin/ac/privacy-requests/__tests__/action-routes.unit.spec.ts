@@ -5,6 +5,8 @@ import {
   RESOLUTIONS,
 } from "../../../../../modules/privacy-request/rules"
 import { SUPPORT_MODULE, SupportError } from "../../../../../modules/support"
+import { MARKETING_OPS_MODULE } from "../../../../../modules/marketing-ops"
+import { CONSENT_HASH_KEY_ENV } from "../../../../../lib/marketing-ops/consent"
 import { EmailHashKeyMissing } from "../../../../../lib/support-intake/email"
 import {
   completeBody,
@@ -23,6 +25,13 @@ import { POST as verify } from "../[id]/verify/route"
 import { POST as complete } from "../[id]/complete/route"
 import { POST as exportRoute } from "../[id]/export/route"
 
+const emitCustomerEvent = jest.fn()
+jest.mock("../../../../../modules/notifications/customer-container", () => ({
+  ...jest.requireActual(
+    "../../../../../modules/notifications/customer-container"
+  ),
+  emitCustomerEvent: (...a: unknown[]) => emitCustomerEvent(...a),
+}))
 const hashKey = jest.fn()
 const checkOrderToken = jest.fn()
 jest.mock("../../../../../lib/support-intake/email", () => ({
@@ -43,8 +52,11 @@ const privacy = {
   recordVerification: jest.fn(),
   completeRequest: jest.fn(),
   exportContacts: jest.fn(),
+  erasureTargets: jest.fn(),
+  exportRequests: jest.fn(),
 }
-const support = { getCase: jest.fn() }
+const support = { getCase: jest.fn(), eraseRequester: jest.fn() }
+const marketing = { consentHistory: jest.fn() }
 const users = { listUsers: jest.fn() }
 const channels = { listSalesChannels: jest.fn() }
 const orderAccess = { resolveAccess: jest.fn() }
@@ -65,6 +77,7 @@ const req = (over: Record<string, unknown> = {}) =>
       resolve: (k: string) =>
         ({
           [PRIVACY_REQUEST_MODULE]: privacy,
+          [MARKETING_OPS_MODULE]: marketing,
           [SUPPORT_MODULE]: support,
           user: users,
           sales_channel: channels,
@@ -255,10 +268,11 @@ describe("start, reject, complete", () => {
 
   it("complete without a corrected address never hashes; with one it passes the hash", async () => {
     privacy.completeRequest.mockResolvedValue({ id: "pr_1" })
-    await complete(req({ body: { resolution: "contact_data_erased" } }), res())
+    await complete(req({ body: { resolution: "nothing_to_correct" } }), res())
     expect(privacy.completeRequest.mock.calls[0][2]).toEqual({
-      resolution: "contact_data_erased",
+      resolution: "nothing_to_correct",
     })
+    expect(support.eraseRequester).not.toHaveBeenCalled()
     expect(hashKey).not.toHaveBeenCalled()
     hashKey.mockReturnValue("k")
     await complete(
@@ -273,6 +287,120 @@ describe("start, reject, complete", () => {
       corrected_email_hash: "hash(new@example.nl)",
     })
     expect(privacy.completeRequest.mock.calls[1][3]).toEqual(admin)
+  })
+
+  describe("contact_data_erased redacts support data first", () => {
+    const targets = { case_ids: ["c1"], emails: ["a@example.nl"] }
+    const erase = { resolution: "contact_data_erased" }
+    beforeEach(() => {
+      privacy.erasureTargets.mockResolvedValue(targets)
+      support.eraseRequester.mockResolvedValue({
+        case_ids: ["c1"],
+        redacted: 3,
+      })
+      privacy.completeRequest.mockResolvedValue({ id: "pr_1" })
+    })
+
+    it("redacts, completes with the count, redacts again for late messages, then notifies the customer", async () => {
+      const order: string[] = []
+      privacy.erasureTargets.mockImplementation(
+        async () => (order.push("targets"), targets)
+      )
+      support.eraseRequester.mockImplementation(
+        async () => (order.push("erase"), { case_ids: ["c1"], redacted: 3 })
+      )
+      privacy.completeRequest.mockImplementation(
+        async () => (order.push("complete"), { id: "pr_1" })
+      )
+      emitCustomerEvent.mockImplementation(
+        async () => void order.push("notify")
+      )
+      const r = res()
+      await complete(req({ body: erase }), r)
+      expect(order).toEqual(["targets", "erase", "complete", "erase", "notify"])
+      expect(privacy.erasureTargets).toHaveBeenCalledWith(
+        "store_1",
+        "pr_1",
+        admin
+      )
+      expect(support.eraseRequester).toHaveBeenCalledWith(
+        "store_1",
+        targets,
+        admin
+      )
+      expect(privacy.completeRequest.mock.calls[0][2]).toEqual({
+        resolution: "contact_data_erased",
+        erasure: { case_ids: ["c1"], messages_redacted: 3 },
+      })
+      expect(emitCustomerEvent.mock.calls[0].slice(1)).toEqual([
+        "ac.privacy.completed",
+        { store_id: "store_1", request_id: "pr_1" },
+        { template: "privacy-completed", subject: "store_1:pr_1" },
+      ])
+      expect(r.body).toEqual({ request: { id: "pr_1" } })
+    })
+
+    it("a contact that arrives between redaction and completion triggers a new round, at most three", async () => {
+      const changed = new PrivacyRequestError(
+        "erasure_targets_changed",
+        409,
+        "changed"
+      )
+      privacy.completeRequest
+        .mockRejectedValueOnce(changed)
+        .mockResolvedValueOnce({ id: "pr_1" })
+      let r = res()
+      await complete(req({ body: erase }), r)
+      expect(r.statusCode).toBe(200)
+      expect(privacy.erasureTargets).toHaveBeenCalledTimes(2)
+      jest.clearAllMocks()
+      privacy.erasureTargets.mockResolvedValue(targets)
+      support.eraseRequester.mockResolvedValue({
+        case_ids: ["c1"],
+        redacted: 1,
+      })
+      privacy.completeRequest.mockRejectedValue(changed)
+      r = res()
+      await complete(req({ body: erase }), r)
+      expect(r.statusCode).toBe(409)
+      expect(r.body.code).toBe("erasure_targets_changed")
+      expect(privacy.completeRequest).toHaveBeenCalledTimes(3)
+      expect(emitCustomerEvent).not.toHaveBeenCalled()
+    })
+
+    it("other completion errors are not retried and send no notice", async () => {
+      privacy.completeRequest.mockRejectedValue(
+        new PrivacyRequestError("invalid_status", 409, "no")
+      )
+      const r = res()
+      await complete(req({ body: erase }), r)
+      expect(r.statusCode).toBe(409)
+      expect(privacy.completeRequest).toHaveBeenCalledTimes(1)
+      expect(emitCustomerEvent).not.toHaveBeenCalled()
+    })
+
+    it("a failing redaction stops before the request is completed", async () => {
+      support.eraseRequester.mockRejectedValue(
+        new SupportError("case_not_found", 404, "x")
+      )
+      const r = res()
+      await complete(req({ body: erase }), r)
+      expect(r.statusCode).toBe(404)
+      expect(privacy.completeRequest).not.toHaveBeenCalled()
+    })
+  })
+
+  it("a correction notifies the customer and does not redact", async () => {
+    hashKey.mockReturnValue("k")
+    privacy.completeRequest.mockResolvedValue({ id: "pr_1" })
+    await complete(
+      req({
+        body: { resolution: "corrected", corrected_email: "n@example.nl" },
+      }),
+      res()
+    )
+    expect(emitCustomerEvent).toHaveBeenCalledTimes(1)
+    expect(support.eraseRequester).not.toHaveBeenCalled()
   })
 
   it("complete with a corrected address and no hash key is 503 and changes nothing", async () => {
@@ -305,7 +433,21 @@ describe("verify", () => {
   const body = { order_ref: "ord", token: "SECRET-TOKEN" }
   beforeEach(() => hashKey.mockReturnValue("k"))
 
-  it("needs no admin user but does need store, id and a valid body", async () => {
+  it("is a human admin's act (SEC-0915-23): API key and deleted user get 403 before anything else", async () => {
+    for (const auth_context of [apiKey, undefined]) {
+      const r = res()
+      await verify(req({ body, auth_context, get: () => undefined }), r)
+      expect(r.statusCode).toBe(403)
+    }
+    users.listUsers.mockResolvedValue([])
+    const r = res()
+    await verify(req({ body }), r)
+    expect(r.statusCode).toBe(403)
+    expect(channels.listSalesChannels).not.toHaveBeenCalled()
+    expect(checkOrderToken).not.toHaveBeenCalled()
+  })
+
+  it("needs store, id and a valid body", async () => {
     for (const [over, status] of [
       [{ get: () => undefined }, 400],
       [{ params: { id: "a b" }, body }, 404],
@@ -359,16 +501,18 @@ describe("verify", () => {
       status: "verified",
     })
     r = res()
-    await verify(req({ body, auth_context: apiKey }), r)
+    await verify(req({ body }), r)
     expect(r.body.verified).toBe(true)
-    expect(privacy.recordVerification.mock.calls[1][3]).toEqual({
-      type: "system",
-      id: "api_key:apk_1",
-    })
+    expect(privacy.recordVerification.mock.calls[1][3]).toEqual(admin)
   })
 })
 
 describe("export", () => {
+  beforeEach(() => {
+    marketing.consentHistory.mockResolvedValue([])
+    privacy.exportRequests.mockResolvedValue([])
+  })
+
   const contacts = [{ case_id: "c1" }, { case_id: "c1" }, { case_id: "c2" }]
   it("returns only inbound messages of linked cases, once per case, and skips cases that vanished", async () => {
     privacy.exportContacts.mockResolvedValue({
@@ -417,6 +561,54 @@ describe("export", () => {
       "pr_1",
       admin
     )
+  })
+
+  it("adds the requester's privacy requests and consent records, matched by store-scoped subject keys", async () => {
+    privacy.exportContacts.mockResolvedValue({
+      request: { id: "pr_1", order_id: null },
+      contacts: [
+        { id: "ic1", case_id: "c1", email: "a@example.nl" },
+        { id: "ic2", case_id: "c1", email: null },
+      ],
+    })
+    support.getCase.mockResolvedValue({ id: "c1", messages: [] })
+    marketing.consentHistory.mockResolvedValue([{ purpose: "marketing_email" }])
+    privacy.exportRequests.mockResolvedValue([{ id: "pr_1" }])
+    const r = res()
+    await exportRoute(req(), r)
+    expect(marketing.consentHistory).toHaveBeenCalledTimes(1)
+    const [store, keys] = marketing.consentHistory.mock.calls[0]
+    expect(store).toBe("store_1")
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^msub_[0-9a-f]{64}$/)
+    expect(privacy.exportRequests).toHaveBeenCalledWith("store_1", [
+      "ic1",
+      "ic2",
+    ])
+    expect(r.body.export.consent_records).toEqual([
+      { purpose: "marketing_email" },
+    ])
+    expect(r.body.export.privacy_requests).toEqual([{ id: "pr_1" }])
+    expect(r.body.export.consent_records_note).toBeNull()
+  })
+
+  it("without a usable consent hash key the export says so instead of omitting silently", async () => {
+    const saved = process.env[CONSENT_HASH_KEY_ENV]
+    process.env[CONSENT_HASH_KEY_ENV] = "too-short"
+    try {
+      privacy.exportContacts.mockResolvedValue({
+        request: { id: "pr_1", order_id: null },
+        contacts: [{ id: "ic1", case_id: "c1", email: "a@example.nl" }],
+      })
+      support.getCase.mockResolvedValue({ id: "c1", messages: [] })
+      const r = res()
+      await exportRoute(req(), r)
+      expect(marketing.consentHistory).toHaveBeenCalledWith("store_1", [])
+      expect(r.body.export.consent_records_note).toMatch(/no consent hash key/)
+    } finally {
+      if (saved === undefined) delete process.env[CONSENT_HASH_KEY_ENV]
+      else process.env[CONSENT_HASH_KEY_ENV] = saved
+    }
   })
 
   it("no order id means order is null; other support errors propagate as their status", async () => {

@@ -3,6 +3,11 @@ import { EXCEPTION_PORT_KEY } from "../../../lib/ops/exception-port"
 import { GOVERNANCE_PORT_KEY } from "../../../lib/ops/governance-port"
 import { MARKETING_OPS_MODULE } from "../../../modules/marketing-ops"
 import {
+  bootMailIsLive,
+  consentSimulated,
+  setBootMailIsLiveForTest,
+} from "../../../lib/marketing-ops/mail-boot"
+import {
   CAMPAIGN_ACTION,
   STALE_IN_FLIGHT_MS,
   activateFlow,
@@ -1754,6 +1759,88 @@ describe("consent flows", () => {
     })
     expect(log[0].step[3]).toEqual({ kind: "confirm", token: "tok" })
     expect(log[0].step[6]).toBe(true)
+  })
+  describe("consent mail live switch (AG-013-20)", () => {
+    afterEach(() => setBootMailIsLiveForTest(false))
+    it("signup flag and audience read use the same boot-time predicate", async () => {
+      for (const live of [true, false]) {
+        setBootMailIsLiveForTest(live)
+        const log: Row[] = []
+        const reads: unknown[] = []
+        const t = setup([], {
+          svc: {
+            ...consentSvc(log),
+            consentStatuses: async (...a: unknown[]) => {
+              reads.push(a[3])
+              return new Map()
+            },
+          },
+        })
+        const out = await signupFlow(t.ctx, {
+          address: "jane@example.com",
+          source: "signup_form",
+          evidence_ref: "ev",
+        })
+        expect(out.simulated).toBe(!live)
+        expect(log[0].step[6]).toBe(!live)
+        expect(consentSimulated()).toBe(!live)
+      }
+    })
+    it("requires smtp plus an explicit SMTP_HOST at boot", () => {
+      setBootMailIsLiveForTest({ env: { MAIL_TRANSPORT: "smtp" } })
+      expect(bootMailIsLive()).toBe(false)
+      setBootMailIsLiveForTest({
+        env: { MAIL_TRANSPORT: "smtp", SMTP_HOST: "smtp.example.test" },
+      })
+      expect(bootMailIsLive()).toBe(true)
+      for (const v of [undefined, "noop", "memory"]) {
+        setBootMailIsLiveForTest({
+          env: { MAIL_TRANSPORT: v, SMTP_HOST: "smtp.example.test" },
+        })
+        expect(bootMailIsLive()).toBe(false)
+      }
+    })
+    it("a pause neither flips the flag nor writes: signup refuses with 409", async () => {
+      setBootMailIsLiveForTest(true)
+      const log: Row[] = []
+      const t = setup([], {
+        svc: consentSvc(log),
+        gov: { isPaused: async () => true },
+      })
+      await rejects(
+        signupFlow(t.ctx, {
+          address: "a@b.nl",
+          source: "signup_form",
+          evidence_ref: "e",
+        }),
+        "paused",
+        409
+      )
+      expect(log).toEqual([])
+      expect(consentSimulated()).toBe(false)
+    })
+    it("signup fails closed when the pause check throws", async () => {
+      setBootMailIsLiveForTest(true)
+      const log: Row[] = []
+      const t = setup([], {
+        svc: consentSvc(log),
+        gov: {
+          isPaused: async () => {
+            throw new Error("down")
+          },
+        },
+      })
+      await rejects(
+        signupFlow(t.ctx, {
+          address: "a@b.nl",
+          source: "signup_form",
+          evidence_ref: "e",
+        }),
+        "paused",
+        409
+      )
+      expect(log).toEqual([])
+    })
   })
   it("unsubscribe and suppress accept a subject key or an address", async () => {
     const log: Row[] = []

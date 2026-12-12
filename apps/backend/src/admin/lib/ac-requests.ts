@@ -90,6 +90,28 @@ export const PAUSE_SCOPES = [
 export type PauseScope = (typeof PAUSE_SCOPES)[number]
 export const ACTION_CATEGORIES = ["read", "controlled", "restricted"] as const
 
+export const RETURN_DECISIONS = ["authorise", "reject", "escalate"] as const
+export type ReturnDecision = (typeof RETURN_DECISIONS)[number]
+/** Reason codes offered per return decision (route accepts any code-shaped value). */
+export const RETURN_DECISION_REASONS = {
+  authorise: ["within_policy", "evidence_reviewed"],
+  reject: ["outside_policy", "insufficient_evidence"],
+  escalate: ["needs_owner_decision"],
+} as const satisfies Record<ReturnDecision, readonly string[]>
+export const RETURN_STATUS_FILTERS = [
+  "requested",
+  "under_review",
+  "escalated",
+  "authorised",
+  "rejected",
+] as const
+export const CANCEL_DECISIONS = ["approve", "decline"] as const
+export type CancelDecision = (typeof CANCEL_DECISIONS)[number]
+export const CANCEL_DECISION_REASONS = {
+  approve: ["customer_request"],
+  decline: ["already_shipped", "outside_policy"],
+} as const satisfies Record<CancelDecision, readonly string[]>
+
 export const DRAFT_REJECT_REASONS = [
   "inaccurate",
   "incomplete",
@@ -126,6 +148,27 @@ export const CASE_STATUSES = [
   "closed",
 ] as const
 
+/** Escalation reasons of the hand-off queue (contract 5.4); mirrors lib/support/types. */
+export const ESCALATION_REASONS = [
+  "identity_uncertain",
+  "complaint",
+  "safety",
+  "fraud",
+  "legal_threat",
+  "chargeback",
+  "privacy_request",
+  "refund_above_limit",
+  "conflicting_knowledge",
+  "repeated_failure",
+  "outside_auto_scope",
+] as const
+
+/** Classifier signals that mean the customer text tries to steer the system. */
+export const INJECTION_SIGNALS = [
+  "instruction_like_text",
+  "obfuscated_text",
+] as const
+
 const CODE = /^[a-z][a-z0-9_]{0,63}$/
 
 /** A reason code the governance routes accept (snake_case). */
@@ -138,9 +181,80 @@ const page = (limit = 50, offset = 0) => ({ limit, offset })
 // ----- reads ----------------------------------------------------------------
 
 export const reads = {
+  /** Store profiles (launch routes use these ids, not sales channel ids). */
+  stores: (): AcRequest => ({ method: "GET", path: "/admin/ac/stores" }),
+  launchRuns: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/validation/runs",
+    query: { store_id, ...page(100) },
+  }),
+  launchPackages: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch/packages",
+    query: { store_id, ...page(100) },
+  }),
+  launchEvents: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch/events",
+    query: { store_id, ...page(100) },
+  }),
+  /** Products research evaluated that are not live in the store; `offset` is a catalogue position. */
+  launchCandidates: (store_id: string, offset = 0): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch/candidates",
+    query: { store_id, limit: 20, offset },
+  }),
+  eligibility: (store_id: string, link_id: string): AcRequest => ({
+    method: "GET",
+    path: `/admin/ac/validation/links/${seg(link_id)}`,
+    query: { store_id },
+  }),
+  packageApprovals: (
+    subject_type: "launch" | "publication",
+    subject_id: string,
+    store_id: string
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/approvals",
+    query: { subject_type, subject_id, store_id, ...page(20) },
+  }),
+  /** AG-015-41: the aggregate owner overview (one read, per store tiles). */
+  overview: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/overview",
+  }),
   alerts: (): AcRequest => ({
     method: "GET",
     path: "/admin/ac/alerts",
+  }),
+  pricingProposals: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/proposals",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  pricingHistory: (
+    store_id: string,
+    f: { limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/history",
+    query: { store_id, ...page(f.limit, f.offset) },
+  }),
+  pricingAlerts: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/alerts",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  pricingCostProfiles: (store_id: string, limit = 20): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/pricing/cost-profiles",
+    query: { store_id, limit },
   }),
   salesChannels: (): AcRequest => ({
     method: "GET",
@@ -276,6 +390,27 @@ export const reads = {
     path: `/admin/ac/finance/reconciliations/${seg(id)}`,
     query: { store_id },
   }),
+  returns: (
+    store_id: string,
+    f: { status?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/post-purchase/returns",
+    query: { store_id, status: f.status, ...page(f.limit, f.offset) },
+  }),
+  /** Customer cancellation requests: order_ops rows in `cancellation_requested`. */
+  cancelRequests: (
+    store_id: string,
+    f: { limit?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/order-ops",
+    query: {
+      store_id,
+      status: "cancellation_requested",
+      ...page(f.limit ?? 100),
+    },
+  }),
   supportCases: (
     store_id: string,
     f: { status?: string; limit?: number; offset?: number } = {}
@@ -283,6 +418,15 @@ export const reads = {
     method: "GET",
     path: "/admin/ac/support/cases",
     query: { status: f.status, ...page(f.limit, f.offset) },
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  supportQueue: (
+    store_id: string,
+    f: { reason?: string; limit?: number; offset?: number } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/support/queue",
+    query: { reason: f.reason, ...page(f.limit, f.offset) },
     headers: { [STORE_HEADER]: store_id },
   }),
   supportCase: (store_id: string, id: string): AcRequest => ({
@@ -295,6 +439,49 @@ export const reads = {
 // ----- controls (all POST to existing routes) ------------------------------
 
 export const actions = {
+  validateLink: (store_id: string, link_id: string): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/validation/runs",
+    body: { link_id, store_id },
+  }),
+  buildPackage: (store_id: string, link_id: string): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/launch/packages",
+    body: { link_id, store_id },
+  }),
+  /** Only asks; a different signed-in admin decides (four-eyes stays as it is). */
+  requestPackageApproval: (
+    store_id: string,
+    package_id: string,
+    subject_type: "launch" | "publication"
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/launch/packages/${seg(package_id)}/approvals`,
+    body: { subject_type, store_id },
+  }),
+  acceptPackage: (
+    store_id: string,
+    package_id: string,
+    approval_id: string
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/launch/packages/${seg(package_id)}/accept`,
+    body: { approval_id, store_id },
+  }),
+  publishPackage: (
+    store_id: string,
+    package_id: string,
+    approval_id: string
+  ): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/launch/publish",
+    body: { package_id, approval_id, store_id },
+  }),
+  unpublishLink: (store_id: string, link_id: string): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/launch/unpublish",
+    body: { link_id, store_id },
+  }),
   /** "Acknowledge" = an investigated note on the exception's history (4.6). */
   acknowledgeException: (store_id: string, id: string): AcRequest => ({
     method: "POST",
@@ -337,6 +524,32 @@ export const actions = {
     method: "POST",
     path: `/admin/ac/governance/approvals/${seg(id)}/decide`,
     body: { decision, reason_code, store_id },
+  }),
+  decideReturn: (
+    store_id: string,
+    id: string,
+    decision: ReturnDecision,
+    reason_code: string,
+    approval_id?: string
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/post-purchase/returns/${seg(id)}/decide`,
+    body: approval_id
+      ? { store_id, decision, reason_code, approval_id }
+      : { store_id, decision, reason_code },
+  }),
+  decideCancel: (
+    store_id: string,
+    order_id: string,
+    decision: CancelDecision,
+    reason_code: string,
+    approval_id?: string
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/order-ops/${seg(order_id)}/cancel-decision`,
+    body: approval_id
+      ? { store_id, decision, reason_code, approval_id }
+      : { store_id, decision, reason_code },
   }),
   setPause: (
     scope: PauseScope,
@@ -421,6 +634,33 @@ export const actions = {
       source_note_code,
     },
   }),
+  /** Apply an open price proposal; governance and approval stay with the route. */
+  applyPriceProposal: (
+    store_id: string,
+    proposal_id: string,
+    approval_id?: string | null
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/proposals/${seg(proposal_id)}/apply`,
+    body: { store_id, ...(approval_id ? { approval_id } : {}) },
+  }),
+  rejectPriceProposal: (store_id: string, proposal_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/proposals/${seg(proposal_id)}/reject`,
+    body: { store_id },
+  }),
+  /** Records that this admin saw a pricing alert (append only, idempotent). */
+  acknowledgePriceAlert: (store_id: string, alert_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/alerts/${seg(alert_id)}/acknowledge`,
+    body: { store_id },
+  }),
+  /** Creates a rollback proposal; apply it like any other proposal. */
+  rollbackPrice: (store_id: string, history_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/pricing/history/${seg(history_id)}/rollback`,
+    body: { store_id },
+  }),
   approveDraft: (
     store_id: string,
     case_id: string,
@@ -428,6 +668,37 @@ export const actions = {
   ): AcRequest => ({
     method: "POST",
     path: `/admin/ac/support/cases/${seg(case_id)}/drafts/${seg(message_id)}/approve`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  /** Composes a draft from approved knowledge and verified order facts. */
+  generateDraft: (store_id: string, case_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/drafts`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  /** A staff-written or edited draft; `dry_run` only runs the copy check. */
+  manualDraft: (
+    store_id: string,
+    case_id: string,
+    body: string,
+    dry_run = false
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/drafts/manual`,
+    body: dry_run ? { body, dry_run: true } : { body },
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  resolveCase: (store_id: string, case_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/resolve`,
+    body: {},
+    headers: { [STORE_HEADER]: store_id },
+  }),
+  closeCase: (store_id: string, case_id: string): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/support/cases/${seg(case_id)}/close`,
     body: {},
     headers: { [STORE_HEADER]: store_id },
   }),

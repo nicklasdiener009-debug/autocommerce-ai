@@ -4,6 +4,8 @@ import {
   unreconciledAfterSeconds,
 } from "../store/ac/orders/[order_ref]/status/route"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
+import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 
 /**
@@ -41,6 +43,7 @@ type World = {
   marked: boolean
   emitted: unknown[]
   logger: Record<string, jest.Mock>
+  extra?: Record<string, unknown>
 }
 let world: World
 
@@ -81,6 +84,7 @@ function req(ip = "198.51.100.20", ref = REF) {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
     [ORDER_ACCESS_MODULE]: orderAccess,
+    ...(world.extra ?? {}),
     [Modules.EVENT_BUS]: {
       emit: async (e: unknown) => {
         world.emitted.push(e)
@@ -206,6 +210,59 @@ describe("status: with an order", () => {
       },
     ],
     ...over,
+  })
+
+  it("paid: lists shipments with https tracking and the allowed requests (AG-016-05)", async () => {
+    world.orderId = "order_1"
+    world.order = order({ id: "order_1", sales_channel_id: "sc_a" })
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: {
+        listShipments: async () => [
+          {
+            carrier_code: "postnl",
+            tracking_number: "3S1",
+            tracking_url: "https://t.example/3S1",
+            status: "in_transit",
+          },
+          { tracking_url: "http://insecure.example/x", status: "pending" },
+        ],
+      },
+      [ORDER_OPS_MODULE]: { get: async () => ({ status: "in_fulfilment" }) },
+    }
+    const r = await status()
+    expect(r.body.shipments).toEqual([
+      expect.objectContaining({
+        carrier: "postnl",
+        tracking_url: "https://t.example/3S1",
+        status: "in_transit",
+      }),
+      expect.objectContaining({ tracking_url: null, status: "pending" }),
+    ])
+    expect(r.body.actions).toEqual({
+      can_cancel: true,
+      can_return: false,
+      cancellation_requested: false,
+    })
+  })
+
+  it("paid: a failing shipment module still answers paid, with no requests offered", async () => {
+    world.orderId = "order_1"
+    world.order = order({ id: "order_1", sales_channel_id: "sc_a" })
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: {
+        listShipments: async () => {
+          throw new Error("db down")
+        },
+      },
+      [ORDER_OPS_MODULE]: { get: async () => ({ status: "fulfilled" }) },
+    }
+    const r = await status()
+    expect([r.code, r.body.state, r.body.shipments]).toEqual([200, "paid", []])
+    expect(r.body.actions).toEqual({
+      can_cancel: false,
+      can_return: false,
+      cancellation_requested: false,
+    })
   })
 
   it("captured: paid with a masked, numeric summary", async () => {

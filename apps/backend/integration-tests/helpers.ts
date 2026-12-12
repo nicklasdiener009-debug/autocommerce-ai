@@ -21,6 +21,10 @@ export const TEST_ENV = {
   AUTH_CORS: "http://localhost:9000",
   JWT_SECRET: "test-only-jwt",
   COOKIE_SECRET: "test-only-cookie",
+  // Suites create many carts from one local IP; public-abuse.spec sets
+  // its own low limits per test (AG-015-38).
+  STORE_CART_CREATE_RATE_LIMIT: "100000",
+  STORE_CART_WRITE_RATE_LIMIT: "100000",
   // Fresh rate limit counters per run (shared Redis, R-024).
   RATE_LIMIT_PREFIX: `ac:rl:test:${randomBytes(6).toString("hex")}`,
 }

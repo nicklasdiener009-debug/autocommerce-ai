@@ -83,7 +83,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 ### 4.2 Environment files (names only; templates in [`docs/operations/staging/`](staging/))
 | File | Consumer | Variables |
 |---|---|---|
-| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL` (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
+| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL`, `ORDER_LINK_SECRET` (>= 32 chars; signs the order-status link in mails) (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
 | `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1` |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
@@ -252,6 +252,9 @@ General journeys: [troubleshooting.md](troubleshooting.md).
 | Disk full | `df -h`, `docker system df` | prune old image tags (section 7); logs rotate at 5 x 10 MB per container |
 | VM gone or stopped by Oracle | OCI console | section 10, "Lost VM" |
 
+### Revoking an order-status link (AG-015-44)
+A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for one order: it is not stored. To invalidate a leaked link, rotate `ORDER_LINK_SECRET`; that kills every outstanding link (customers then use display id + e-mail). The link is not kept in the saved notification row after sending.
+
 ## 12. Oracle Ampere run C (A4, closes R-014)
 Only after the CEO confirms owner approval and access. Run through Remote Control on the owner's Mac (`ssh deploy@<vm-ip> ...`), record each result and time in [arm-compatibility.md](arm-compatibility.md) as run C:
 1. Host facts: `uname -m`, `lscpu | grep -E 'Model name|^CPU\(s\)'`, `getconf PAGESIZE`, `free -h`, `df -h /`, `docker version`, `docker compose version`, `cat /etc/os-release`.
@@ -281,7 +284,7 @@ Cloud session, x86_64, Docker 29.9.3, Compose 5.7.1, images built from main at 1
 | Users | backend, worker, storefront uid 1000; caddy, mailpit uid 65534; redis-server as `redis` |
 | Crash recovery | `kill -9` of the backend process: restarted (`RestartCount` 1), `healthy`, `/health` OK |
 | Stripe forwarder guard | `sk_live_...` refused, exit 1; `sk_test_...` passes the guard (then fails on the blocked network, expected) |
-| Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB |
+| Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB; Caddy request log in tmpfs `/var/log/caddy` (14 days, see data-retention.md) |
 | Backup / restore drill (local restic repo) | backup + `restic check` "no errors" (6 s); drill restored `products=8 orders=0`, matching live (7 s) |
 | Idle memory | backend 218 MiB, worker 188 MiB, storefront 67 MiB, postgres 81 MiB, caddy 11 MiB, mailpit 8 MiB, redis 5 MiB |
 Security-review fixes, re-run 2026-11-27 09:20-09:26 UTC with the backend image from main at cc8ec51 (includes guest order emails), local restic repo:

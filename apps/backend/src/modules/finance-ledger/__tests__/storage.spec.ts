@@ -513,7 +513,8 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         expect(
           unread.discrepancies.map((d) => [d.code, d.ref, d.actual_minor])
         ).toEqual([["refund_ref_unmatched", "stripe_test:re_1", 1500]])
-        // Malformed facts are refused, never half-matched.
+        // Malformed facts mark only that order not read, never half-matched
+        // and never failing the whole run (IR-W2-68 L1).
         for (const bad of [
           { ...fact, amount_minor: 15.5 },
           { ...fact, amount_minor: 0 },
@@ -522,9 +523,13 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           { ...fact, refund_request_id: "" },
           "x",
         ]) {
-          expect(
-            (await failure(service.runReconciliation(order([bad])))).code
-          ).toBe("invalid_request")
+          const r = await service.runReconciliation(order([bad]))
+          expect(r.run.summary).toMatchObject({
+            provider_refund_check: "not_run_no_source",
+          })
+          expect(r.discrepancies.map((d) => d.code)).toEqual([
+            "refund_ref_unmatched",
+          ])
         }
       })
 

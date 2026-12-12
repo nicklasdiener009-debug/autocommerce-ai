@@ -151,7 +151,26 @@ export interface OrderSummary {
   email: string
 }
 
+export interface OrderShipment {
+  carrier: string | null
+  tracking_number: string | null
+  /** https only (the backend drops anything else). */
+  tracking_url: string | null
+  status: string
+  estimated_delivery: string | null
+  delivered_at: string | null
+}
+
+/** Which requests the order page may offer; the backend still decides each. */
+export interface OrderActions {
+  can_cancel: boolean
+  can_return: boolean
+  cancellation_requested: boolean
+}
+
 export interface CheckoutStatusResponse {
   state: PaymentState
   order?: OrderSummary
+  shipments?: OrderShipment[]
+  actions?: OrderActions
 }

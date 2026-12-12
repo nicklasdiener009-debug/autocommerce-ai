@@ -4,6 +4,7 @@ import { fill, type Dictionary } from "@/i18n/types"
 import { MAX_LINE_QUANTITY, type CartView } from "@/lib/cart"
 import type { Money } from "@/lib/catalogue"
 import { formatMoney } from "@/lib/money"
+import { freeShippingAmount } from "@/lib/shipping"
 import { CatalogueImage } from "./CatalogueImage"
 import { QuantitySelect } from "./QuantitySelect"
 import { StatusMessage } from "./StatusMessage"
@@ -63,6 +64,13 @@ export function CartTotals({
           {cart.hasShippingMethod
             ? show(cart.shippingTotal, locale)
             : dict.cart.shippingAtCheckout}
+          {!cart.hasShippingMethod || (cart.shippingTotal?.amount ?? 0) > 0 ? (
+            <small data-testid="free-shipping-hint" className={styles.hint}>
+              {fill(dict.cart.freeShippingHint, {
+                amount: freeShippingAmount(locale),
+              })}
+            </small>
+          ) : null}
         </dd>
       </div>
       <div className={styles.total}>

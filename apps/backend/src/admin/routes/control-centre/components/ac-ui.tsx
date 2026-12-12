@@ -358,7 +358,11 @@ export function ConfirmButton({
   disabledReason?: string
   onDone?: (data: unknown) => void
   /** A clear message for a known error code; the generic text otherwise. */
-  errorText?: (code: string | undefined, status: number) => string | undefined
+  errorText?: (
+    code: string | undefined,
+    status: number,
+    body?: Record<string, unknown>
+  ) => string | undefined
 }) {
   const { t } = useTranslation()
   const action = useAcAction()
@@ -411,7 +415,7 @@ export function ConfirmButton({
                   onDone?.(r.data)
                 } else {
                   const msg =
-                    errorText?.(r.code, r.status) ??
+                    errorText?.(r.code, r.status, r.body) ??
                     t("acControl.confirm.failed", {
                       status: r.status,
                       code: r.code,
@@ -427,7 +431,10 @@ export function ConfirmButton({
           </Prompt.Footer>
         </Prompt.Content>
       </Prompt>
-      <span aria-live="polite" className="txt-compact-xsmall text-ui-fg-subtle">
+      <span
+        aria-live="polite"
+        className="txt-compact-xsmall whitespace-pre-line text-ui-fg-subtle"
+      >
         {result}
       </span>
     </span>
