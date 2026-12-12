@@ -91,7 +91,7 @@ function copyFor(
         ? {
             subject: `Je bestelling ${ref} is geannuleerd`,
             heading: "Bestelling geannuleerd",
-            lines: [`Bestelling ${ref} is geannuleerd.`, "Als er al is betaald, ontvang je hiervan apart bericht over de terugbetaling."],
+            lines: [`Bestelling ${ref} is geannuleerd.`, "Als er al is betaald, ontvang je hierover een apart bericht over de terugbetaling."],
           }
         : {
             subject: `Deine Bestellung ${ref} wurde storniert`,
