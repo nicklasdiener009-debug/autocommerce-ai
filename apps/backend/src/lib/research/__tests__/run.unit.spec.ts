@@ -606,6 +606,22 @@ describe("RS-L3 actor, RS-L4 unchanged scores, RS-L5 run lock", () => {
     expect(store.locks.size).toBe(0)
   })
 
+  it("a failed lock release neither masks the run's error nor fails a good run", async () => {
+    const { deps, store } = setup(1)
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {})
+    store.releaseRunLock = async () => {
+      throw new Error("db down")
+    }
+    await expect(scoreCandidates(deps, { actor: ACTOR })).resolves.toBeTruthy()
+    store.locks.clear()
+    deps.source.listLinksWithProduct = async () => {
+      throw new Error("boom")
+    }
+    await expect(generateCandidates(deps, ACTOR)).rejects.toThrow("boom")
+    expect(spy).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
+  })
+
   it("an invalid score request never takes the lock", async () => {
     const { deps, store } = setup(1)
     const token = await store.acquireRunLock("research_run:store", 60_000)

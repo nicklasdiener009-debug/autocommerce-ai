@@ -59,7 +59,19 @@ async function withRunLock<T>(
   try {
     return await fn()
   } finally {
-    await deps.store.releaseRunLock(token)
+    // A failed release must not mask the run's own error. The lock then
+    // expires on its own after RUN_LOCK_TTL_MS.
+    try {
+      await deps.store.releaseRunLock(token)
+    } catch (e) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          message: "research run lock release failed",
+          error: e instanceof Error ? e.name : "unknown",
+        })
+      )
+    }
   }
 }
 
