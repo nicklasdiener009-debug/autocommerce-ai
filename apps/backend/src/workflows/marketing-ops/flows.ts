@@ -17,6 +17,7 @@ import {
 import type {
   CampaignSnapshot,
   MarketingChannelAdapter,
+  SpendReport,
 } from "../../lib/marketing-channels/types"
 import {
   summariseAttribution,
@@ -1231,7 +1232,7 @@ export async function syncCampaignFlow(
   let versions = c.budget_versions
   for (const v of versions) {
     if (v.state !== "committed") continue
-    let spend = null
+    let spend: SpendReport | null = null
     if (adapter.capabilities.get_spend && v.to >= v.from) {
       try {
         spend = await adapter.getSpend(ref, { from: v.from, to: v.to })

@@ -36,7 +36,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
     const support = req.scope.resolve<SupportModuleService>(SUPPORT_MODULE)
     const caseIds = [...new Set(contacts.map((c) => c.case_id))]
-    const cases = []
+    const cases: Record<string, unknown>[] = []
     for (const case_id of caseIds) {
       try {
         const c = await support.getCase(store, case_id)
