@@ -87,7 +87,14 @@ export const nl: Dictionary = {
       "Je kunt hier vragen om je bestelling te annuleren. Dit is een verzoek: we beoordelen het en e-mailen je het resultaat. Er wordt niet automatisch geld teruggestort.",
     returnTitle: "Bestelling retourneren",
     returnIntro:
-      "Je kunt hier een retour aanvragen voor je hele bestelling. We beoordelen je verzoek en e-mailen je wat de volgende stap is.",
+      "Je kunt hier een retour aanvragen voor je hele bestelling of voor een deel ervan. We beoordelen je verzoek en e-mailen je wat de volgende stap is.",
+    loadItems: "Kies welke producten je retourneert",
+    loadingItems: "Producten ophalen…",
+    pickerHint:
+      "Vul eerst het bestelnummer en e-mailadres in. Wil je maar een deel retourneren? Kies dan hier je producten. Doe je dat niet, dan geldt de retour voor de hele bestelling.",
+    pickerLegend: "Hoeveel stuks wil je retourneren?",
+    item: "Product",
+    pickedOf: "maximaal {max}",
     privacyTitle: "Privacyverzoek",
     privacyIntro:
       "Vraag inzage in je gegevens of verwijdering ervan. We controleren eerst of het verzoek van jou komt en e-mailen je daarna.",
@@ -122,6 +129,7 @@ export const nl: Dictionary = {
       required: "Dit veld is verplicht.",
       invalid_email: "Vul een geldig e-mailadres in.",
       invalid_order_number: "Vul alleen het bestelnummer in, zonder letters.",
+      no_items: "Kies minstens één stuk om te retourneren.",
     },
     outcomes: {
       cancelReceived:

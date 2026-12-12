@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("@/lib/self-service-actions", () => ({
   cancelRequestAction: vi.fn(),
   returnRequestAction: vi.fn(),
+  orderLinesAction: vi.fn(),
   privacyRequestAction: vi.fn(),
   newsletterSignupAction: vi.fn(),
 }))
@@ -85,5 +86,45 @@ describe("newsletter form", () => {
     )
     expect(html).toContain('aria-live="polite"')
     expect(html).toContain(nl.newsletterSignup.received)
+  })
+})
+
+describe("return picker render (AG-016-06)", () => {
+  const lines = {
+    outcome: null,
+    lines: [
+      { order_line_id: "ordli_1", quantity: 2, returnable_quantity: 2 },
+      { order_line_id: "ordli_2", quantity: 1, returnable_quantity: 0 },
+    ],
+  }
+  for (const locale of ["nl", "de"] as const) {
+    it(`labels each quantity field and caps it (${locale})`, () => {
+      const html = renderToStaticMarkup(
+        <SelfServiceFormView
+          kind="return"
+          locale={locale}
+          text={(locale === "nl" ? nl : de).service}
+          orderRef={null}
+          state={emptyServiceState}
+          pending={false}
+          action={noop}
+          linesState={lines}
+          loadLines={noop}
+        />
+      )
+      expect(html).toContain('for="svc-qty-1"')
+      expect(html).toContain('for="svc-qty-2"')
+      expect(html).toContain('name="qty_ordli_1"')
+      expect(html).toContain('max="2"')
+      expect(html).toContain('name="lines_loaded"')
+      // A line with nothing left cannot be picked.
+      expect(html).toMatch(/id="svc-qty-2"[^>]*disabled/)
+      expect(html).toContain("<legend>")
+    })
+  }
+  it("shows no picker for cancel, or before the items were loaded", () => {
+    expect(render("cancel", emptyServiceState)).not.toContain("svc-qty-")
+    expect(render("return", emptyServiceState)).not.toContain("svc-qty-")
+    expect(render("return", emptyServiceState)).not.toContain("service-load-lines")
   })
 })

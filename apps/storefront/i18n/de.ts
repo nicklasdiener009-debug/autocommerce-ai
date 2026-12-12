@@ -90,7 +90,14 @@ export const de: Dictionary = {
       "Hier kannst du die Stornierung deiner Bestellung beantragen. Das ist eine Anfrage: Wir prüfen sie und schicken dir das Ergebnis per E-Mail. Es wird nicht automatisch Geld erstattet.",
     returnTitle: "Bestellung zurücksenden",
     returnIntro:
-      "Hier kannst du eine Rücksendung für deine gesamte Bestellung beantragen. Wir prüfen deine Anfrage und schicken dir per E-Mail den nächsten Schritt.",
+      "Hier kannst du eine Rücksendung für deine gesamte Bestellung oder für einen Teil davon beantragen. Wir prüfen deine Anfrage und schicken dir per E-Mail den nächsten Schritt.",
+    loadItems: "Artikel für die Rücksendung auswählen",
+    loadingItems: "Artikel werden geladen…",
+    pickerHint:
+      "Gib zuerst Bestellnummer und E-Mail-Adresse ein. Möchtest du nur einen Teil zurücksenden? Dann wähle hier deine Artikel aus. Wenn nicht, gilt die Rücksendung für die gesamte Bestellung.",
+    pickerLegend: "Wie viele Stücke möchtest du zurücksenden?",
+    item: "Artikel",
+    pickedOf: "höchstens {max}",
     privacyTitle: "Datenschutzanfrage",
     privacyIntro:
       "Beantrage Auskunft über deine Daten oder deren Löschung. Wir prüfen zuerst, ob die Anfrage von dir kommt, und melden uns danach per E-Mail.",
@@ -124,6 +131,7 @@ export const de: Dictionary = {
     fieldErrors: {
       required: "Dieses Feld ist erforderlich.",
       invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
+      no_items: "Wähle mindestens ein Stück für die Rücksendung aus.",
       invalid_order_number: "Gib nur die Bestellnummer ein, ohne Buchstaben.",
     },
     outcomes: {

@@ -204,6 +204,17 @@ jobs:
       # A listed host that is never fetched: the image test reads the markup only.
       CATALOGUE_IMAGE_HOSTS: img.example.test
       E2E_IMAGE_HOST: img.example.test
+      # Customer self-service journeys (AG-016-06): in-process order fixtures
+      # and a local mail catcher. Fixtures refuse to run when AC_ENVIRONMENT
+      # is production; this job is never production. Rate limits are raised
+      # because one run makes many requests from one IP.
+      AC_E2E_FIXTURES: "1"
+      AC_ENVIRONMENT: development
+      SELF_SERVICE_IP_RATE_LIMIT: "10000"
+      SELF_SERVICE_ORDER_RATE_LIMIT: "10000"
+      SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT: "10000"
+      SELF_SERVICE_STORE_PROOF_RATE_LIMIT: "10000"
+      SELF_SERVICE_EMAIL_RATE_LIMIT: "10000"
     steps:
       - name: Record job start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -232,6 +243,14 @@ jobs:
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
           done
+
+      # runner.temp is not available in job-level env, so the mail catcher
+      # file (read by the backend and by the self-service spec) is set here.
+      - name: Set the mail catcher file (self-service journeys)
+        run: |
+          : > "$RUNNER_TEMP/mail-catcher.jsonl"
+          echo "E2E_MAIL_CATCHER_FILE=$RUNNER_TEMP/mail-catcher.jsonl" >> "$GITHUB_ENV"
+          echo "MARKETING_MAIL_CATCHER_FILE=$RUNNER_TEMP/mail-catcher.jsonl" >> "$GITHUB_ENV"
 
       - name: Install Stripe CLI (pinned version, checksum verified)
         run: |
@@ -356,6 +375,11 @@ jobs:
 
       - name: Run Playwright (desktop + mobile, real Stripe test mode)
         run: pnpm --dir apps/storefront run e2e
+
+      # A self-skipping spec is not a pass: fail when any self-service test
+      # was skipped or none ran, on either project (AG-016-06).
+      - name: Require the self-service journeys to have run (not skipped)
+        run: node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json self-service.spec.ts desktop mobile
 
       - name: Performance and minutes summary
         if: always()

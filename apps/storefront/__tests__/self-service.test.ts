@@ -3,7 +3,9 @@ import {
   buildServiceBody,
   outcomeFromResponse,
   outcomeText,
+  parsePickedLines,
   parseServiceForm,
+  readReturnLines,
 } from "@/lib/self-service"
 import { de } from "@/i18n/de"
 import { nl } from "@/i18n/nl"
@@ -142,6 +144,61 @@ describe("outcomes", () => {
       expect(outcomeText("cancel", "not_found", d.service.outcomes)).toBe(
         outcomeText("return", "not_found", d.service.outcomes)
       )
+    }
+  })
+})
+
+describe("return picker (AG-016-06)", () => {
+  it("reads picked quantities, ignores zero, junk and bad ids", () => {
+    const entries: [string, unknown][] = [
+      ["qty_ordli_1", "2"],
+      ["qty_ordli_2", "0"],
+      ["qty_ordli_3", "1.5"],
+      ["qty_ordli_4", "-1"],
+      ["qty_bad id", "1"],
+      ["qty_ordli_5", " 3 "],
+      ["email", "x@example.test"],
+      ["qty_ordli_6", new Blob([])],
+    ]
+    expect(parsePickedLines(entries)).toEqual([
+      { order_line_id: "ordli_1", quantity: 2 },
+      { order_line_id: "ordli_5", quantity: 3 },
+    ])
+  })
+  it("keeps only well-formed lines from the backend answer", () => {
+    expect(
+      readReturnLines({
+        lines: [
+          { order_line_id: "a", quantity: 2, returnable_quantity: 1 },
+          { order_line_id: "b c", quantity: 1, returnable_quantity: 1 },
+          { order_line_id: "d", quantity: "1", returnable_quantity: 1 },
+          { order_line_id: "e", quantity: 1, returnable_quantity: -4 },
+        ],
+      })
+    ).toEqual([
+      { order_line_id: "a", quantity: 2, returnable_quantity: 1 },
+      { order_line_id: "e", quantity: 1, returnable_quantity: 0 },
+    ])
+    expect(readReturnLines(null)).toEqual([])
+  })
+  it("sends lines only when some were picked", () => {
+    const parsed = parseServiceForm(
+      "return",
+      form({ display_id: "7", email: "a@example.test", reason: "damaged" })
+    )
+    const whole = buildServiceBody("return", parsed, {}, "nl")
+    expect(whole).not.toHaveProperty("lines")
+    const part = buildServiceBody("return", parsed, {}, "nl", [
+      { order_line_id: "ordli_1", quantity: 1 },
+    ])
+    expect(part.lines).toEqual([{ order_line_id: "ordli_1", quantity: 1 }])
+  })
+  it("has picker and no_items copy in nl and de", () => {
+    for (const d of [nl, de]) {
+      for (const k of ["loadItems", "pickerHint", "pickerLegend", "item"] as const)
+        expect(d.service[k].length).toBeGreaterThan(2)
+      expect(d.service.pickedOf).toContain("{max}")
+      expect(d.service.fieldErrors.no_items.length).toBeGreaterThan(5)
     }
   })
 })

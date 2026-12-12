@@ -83,6 +83,12 @@ export interface Dictionary {
     cancelIntro: string
     returnTitle: string
     returnIntro: string
+    loadItems: string
+    loadingItems: string
+    pickerHint: string
+    pickerLegend: string
+    item: string
+    pickedOf: string
     privacyTitle: string
     privacyIntro: string
     orderNumber: string
@@ -116,6 +122,7 @@ export interface Dictionary {
       required: string
       invalid_email: string
       invalid_order_number: string
+      no_items: string
     }
     outcomes: {
       cancelReceived: string

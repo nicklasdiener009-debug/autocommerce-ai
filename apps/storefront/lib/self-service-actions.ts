@@ -8,7 +8,10 @@ import { BackendUnavailableError, storeFetch } from "./medusa/client"
 import {
   buildServiceBody,
   outcomeFromResponse,
+  parsePickedLines,
   parseServiceForm,
+  readReturnLines,
+  type LinesState,
   type ServiceKind,
   type ServiceOutcome,
   type ServiceState,
@@ -38,20 +41,24 @@ async function submit(
       fieldErrors: parsed.fieldErrors,
     }
   }
-  const ref = formData.get("order_ref")
-  const proof: { orderRef?: string; token?: string } = {}
-  if (isValidOrderRef(ref)) {
-    const token = (await cookies()).get(orderCookieName(ref))?.value
-    if (token) {
-      proof.orderRef = ref
-      proof.token = token
+  // The picker was shown: the customer must choose at least one unit.
+  const picked =
+    kind === "return" && formData.get("lines_loaded") === "1"
+      ? parsePickedLines(formData.entries())
+      : undefined
+  if (picked && picked.length === 0) {
+    return {
+      outcome: null,
+      values: parsed.values,
+      fieldErrors: { lines: "no_items" },
     }
   }
+  const proof = await orderProof(formData)
   let outcome: ServiceOutcome
   try {
     const res = await storeFetch<unknown>(PATHS[kind], {
       method: "POST",
-      body: buildServiceBody(kind, parsed, proof, locale),
+      body: buildServiceBody(kind, parsed, proof, locale, picked),
       locale,
     })
     outcome = outcomeFromResponse(res)
@@ -64,6 +71,56 @@ async function submit(
     outcome,
     values: outcome === "received" ? {} : parsed.values,
     fieldErrors: {},
+  }
+}
+
+async function orderProof(formData: FormData) {
+  const ref = formData.get("order_ref")
+  const proof: { orderRef?: string; token?: string } = {}
+  if (isValidOrderRef(ref)) {
+    const token = (await cookies()).get(orderCookieName(ref))?.value
+    if (token) {
+      proof.orderRef = ref
+      proof.token = token
+    }
+  }
+  return proof
+}
+
+/** Asks the backend which units of the order can still be returned. */
+export async function orderLinesAction(
+  _prev: LinesState,
+  formData: FormData
+): Promise<LinesState> {
+  const locale = readLocale(formData)
+  const parsed = parseServiceForm("return", formData)
+  if (parsed.fieldErrors.display_id || parsed.fieldErrors.email) {
+    return { lines: null, outcome: "invalid" }
+  }
+  const proof = await orderProof(formData)
+  try {
+    const res = await storeFetch<unknown>("/store/ac/self-service/order-lines", {
+      method: "POST",
+      body: {
+        order: {
+          display_id: parsed.display_id,
+          email: parsed.email,
+          ...(proof.orderRef && proof.token
+            ? { order_ref: proof.orderRef, token: proof.token }
+            : {}),
+        },
+      },
+      locale,
+    })
+    const outcome = outcomeFromResponse(res)
+    if (outcome !== "received") return { lines: null, outcome }
+    const lines = readReturnLines(res.data)
+    return lines.length > 0
+      ? { lines, outcome: null }
+      : { lines: null, outcome: "not_found" }
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error
+    return { lines: null, outcome: "unavailable" }
   }
 }
 
