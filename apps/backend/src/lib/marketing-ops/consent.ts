@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto"
+import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { acEnvironment } from "../ops/governance-port"
 import {
   CONSENT_SOURCES,
@@ -177,7 +177,7 @@ export function nextConsent(
       if (current?.status !== "pending" || !current.token_hash) {
         throw new ConsentRuleError("not_pending", "no pending signup")
       }
-      if (tokenHash(step.token) !== current.token_hash) {
+      if (!hashesEqual(tokenHash(step.token), current.token_hash)) {
         throw new ConsentRuleError("invalid_token", "token does not match")
       }
       if (now.getTime() - current.recorded_at.getTime() > DOUBLE_OPT_IN_TTL_MS) {
@@ -255,4 +255,11 @@ export function planAudience(
     else excluded[e.reason] += 1
   }
   return { eligible, excluded, requested: unique.length }
+}
+
+/** Constant-time compare of two hex hashes (length mismatch is simply false). */
+function hashesEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
 }

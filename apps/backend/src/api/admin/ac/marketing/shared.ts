@@ -225,10 +225,6 @@ export const signupBody = z.strictObject({
   source: z.string().min(1).max(40),
   evidence_ref: z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9_:.-]+$/),
 })
-export const confirmBody = z.strictObject({
-  subject_key: z.string().regex(SUBJECT_KEY),
-  token: z.string().min(16).max(200),
-})
 const subjectOrAddress = {
   subject_key: z.string().regex(SUBJECT_KEY).optional(),
   address: z.string().min(3).max(320).optional(),
