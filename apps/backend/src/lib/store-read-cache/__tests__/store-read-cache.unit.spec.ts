@@ -19,7 +19,9 @@ const base: KeyParts = {
   locale: "nl-NL",
 }
 
-function make(over: Partial<ConstructorParameters<typeof StoreReadCache>[0]> = {}) {
+function make(
+  over: Partial<ConstructorParameters<typeof StoreReadCache>[0]> = {}
+) {
   let t = 1_000_000
   const clock = { now: () => t, advance: (ms: number) => (t += ms) }
   const cache = new StoreReadCache({

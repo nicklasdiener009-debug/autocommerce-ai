@@ -1,4 +1,5 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../lib/log"
 import { storeReadCache } from "../api/guards/store-read-cache"
 
@@ -61,7 +62,7 @@ export default async function storeReadCacheInvalidate({
     await storeReadCache().invalidate()
   } catch {
     try {
-      ;(container.resolve("logger") as any).warn(
+      ;(container.resolve(ContainerRegistrationKeys.LOGGER) as any).warn(
         formatLog("store-read-cache", "store_read_cache.invalidate_failed", {
           event: event?.name,
         })

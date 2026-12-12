@@ -99,8 +99,7 @@ export function makeStoreReadCacheMiddleware(get: () => StoreReadCache) {
     if (!cache.enabled || req.method !== "GET") return next()
 
     const ctx = (req as any).publishable_key_context as
-      | { key?: string; sales_channel_ids?: string[] }
-      | undefined
+      { key?: string; sales_channel_ids?: string[] } | undefined
     if (carriesCredentials(req) || !ctx?.key || !ctx.sales_channel_ids) {
       res.setHeader("Cache-Control", NO_STORE)
       res.setHeader("x-ac-cache", "bypass")
@@ -155,6 +154,5 @@ export function makeStoreReadCacheMiddleware(get: () => StoreReadCache) {
   }
 }
 
-export const storeReadCacheMiddleware = makeStoreReadCacheMiddleware(
-  storeReadCache
-)
+export const storeReadCacheMiddleware =
+  makeStoreReadCacheMiddleware(storeReadCache)

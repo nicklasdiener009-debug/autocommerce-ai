@@ -4,7 +4,10 @@ import {
   setStoreReadCacheForTests,
   storeReadCache,
 } from "../store-read-cache"
-import { MemoryGenerationStore, StoreReadCache } from "../../../lib/store-read-cache"
+import {
+  MemoryGenerationStore,
+  StoreReadCache,
+} from "../../../lib/store-read-cache"
 import storeReadCacheInvalidate, {
   config as subscriberConfig,
 } from "../../../subscribers/store-read-cache-invalidate"
@@ -118,7 +121,10 @@ describe("store read cache middleware", () => {
     for (const r of [
       req({ locale: "de-DE" }),
       req({ originalUrl: "/store/products?limit=50&region_id=reg_de" }),
-      req({ path: "/store/products/prod_1", originalUrl: "/store/products/prod_1" }),
+      req({
+        path: "/store/products/prod_1",
+        originalUrl: "/store/products/prod_1",
+      }),
     ]) {
       expect((await run(r, { v: 2 })).routed).toBe(true)
     }
@@ -153,7 +159,9 @@ describe("store read cache middleware", () => {
   })
 
   it("ignores non-GET requests and a disabled cache", async () => {
-    expect((await run(req({ method: "POST" }), {})).out.headers["x-ac-cache"]).toBeUndefined()
+    expect(
+      (await run(req({ method: "POST" }), {})).out.headers["x-ac-cache"]
+    ).toBeUndefined()
     cache = new StoreReadCache({ ttlMs: 0, maxEntries: 1, maxBytes: 1 })
     await run(req(), { v: 1 })
     expect((await run(req(), { v: 2 })).served).toEqual({ v: 2 })
@@ -180,14 +188,15 @@ describe("store read cache middleware", () => {
 
   it("a follower computes its own answer when the leader fails", async () => {
     const leader = res()
-    const p1 = mw(req(), leader, () => undefined)
+    await mw(req(), leader, () => undefined) // fill registered, no answer
     const follower = res()
     let followerRouted = false
     const p2 = mw(req(), follower, () => {
       followerRouted = true
     })
-    leader.emit("close")
-    await Promise.all([p1, p2])
+    await new Promise((r) => setImmediate(r)) // follower now waits
+    leader.emit("close") // client went away before the route answered
+    await p2
     expect(followerRouted).toBe(true)
   })
 
