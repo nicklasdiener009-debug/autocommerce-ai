@@ -11,6 +11,9 @@ export type {
   EntriesAsOfInput,
   MeasurementEntryRow,
   MeasurementReportRow,
+  OrderRefundInput,
+  OrderRefundResult,
+  OrderRefundRow,
   StoreReportInput,
 } from "./service"
 export type { CommerceAnalyticsModuleService }

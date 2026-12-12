@@ -106,8 +106,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       return
     }
     const split = splitOrderRefund(body.gross_refund_minor, lines)
-    const entries = await analytics(req).addEntries(
-      split.map((s) => ({
+    const out = await analytics(req).addOrderRefund({
+      store_id: body.store_id,
+      order_id: body.order_id,
+      gross_refund_minor: body.gross_refund_minor,
+      expected_previous_gross_minor: body.expected_previous_gross_minor ?? null,
+      idempotency_key: body.idempotency_key,
+      source_note_code: body.source_note_code,
+      entered_by: user,
+      entries: split.map((s) => ({
         kind: "refund_minor" as const,
         store_id: body.store_id,
         order_id: body.order_id,
@@ -115,13 +122,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         value: s.excl_vat_minor,
         source_note_code: body.source_note_code,
         entered_by: user,
-      }))
-    )
+      })),
+    })
+    const refund = {
+      ...out.refund,
+      entered_at: out.refund.entered_at.toISOString(),
+    }
+    if (out.replayed) {
+      // A replay writes nothing and answers with what was stored then.
+      res.status(200).json({ rule: REFUND_SPLIT_RULE, replayed: true, refund })
+      return
+    }
     res.status(201).json({
       rule: REFUND_SPLIT_RULE,
+      replayed: false,
+      refund,
       gross_refund_minor: body.gross_refund_minor,
       lines: split,
-      entries: entries.map((e) => ({
+      entries: out.entries.map((e) => ({
         ...e,
         entered_at: e.entered_at.toISOString(),
       })),

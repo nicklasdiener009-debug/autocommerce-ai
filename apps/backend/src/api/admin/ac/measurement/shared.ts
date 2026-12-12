@@ -88,6 +88,13 @@ export const orderRefundBody = z.strictObject({
   store_id: id,
   order_id: id,
   gross_refund_minor: z.string().regex(/^(0|[1-9][0-9]{0,11})$/),
+  /** The order's refund the caller saw before; 409 when it changed since. */
+  expected_previous_gross_minor: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,11})$/)
+    .optional(),
+  /** Unique per store; a replay with the same key writes nothing. */
+  idempotency_key: z.string().regex(/^[A-Za-z0-9_:.-]{8,128}$/),
   source_note_code: z.enum(SOURCE_NOTE_CODES),
 })
 

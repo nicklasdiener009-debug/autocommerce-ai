@@ -12,6 +12,8 @@ export const ENTRY_KINDS = [
   "supplier_shipping",
   "supplier_refund",
   "chargeback",
+  // AG-008-06: a won dispute (money back in); see commerce-operations.md 4.7.1.
+  "chargeback_reversal",
   "adjustment",
   "correction",
 ] as const

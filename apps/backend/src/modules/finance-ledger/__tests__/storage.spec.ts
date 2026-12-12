@@ -520,7 +520,7 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           source: "stripe",
           ...over,
         })
-      it("stores a chargeback and a reversal; refuses a zero chargeback", async () => {
+      it("stores a chargeback and a reversal, each with its sign checked", async () => {
         const { entry: out } = await service.record(
           cb({
             amount_minor: -500,
@@ -530,19 +530,24 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         )
         const { entry: back } = await service.record(
           cb({
+            kind: "chargeback_reversal",
             amount_minor: 500,
             source_ref: "dp_1r",
             idempotency_key: "cb:1r",
           })
         )
         expect([out.amount_minor, back.amount_minor]).toEqual([-500, 500])
-        expect(
-          (
-            await failure(
-              service.record(cb({ amount_minor: 0, idempotency_key: "cb:0" }))
-            )
-          ).code
-        ).toBe("invalid_direction")
+        for (const bad of [
+          cb({ amount_minor: 5, idempotency_key: "cb:bad1" }),
+          cb({
+            kind: "chargeback_reversal",
+            amount_minor: -5,
+            idempotency_key: "cb:bad2",
+          }),
+        ])
+          expect((await failure(service.record(bad))).code).toBe(
+            "invalid_direction"
+          )
       })
       it("reads chargebacks and corrections of the given orders of one store only", async () => {
         const { entry: a } = await service.record(
@@ -612,6 +617,24 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         await ins("chargeback_reversal_unmatched", "d2")
         await ins("refund_ref_missing", "d3")
         await expect(ins("made_up_code", "d4")).rejects.toThrow(/check/)
+        // The entry kind check takes chargeback_reversal.
+        const { entry } = await service.record(
+          cb({
+            kind: "chargeback_reversal",
+            amount_minor: 1,
+            idempotency_key: "cb:mig",
+          })
+        )
+        expect(entry.kind).toBe("chargeback_reversal")
+        // down still runs once rows use the new values (NOT VALID checks),
+        // and new rows are checked against the narrower lists again.
+        const d = new Migration20261212091500({} as never, {} as never)
+        await d.down()
+        for (const q of d.getQueries() as unknown as string[]) await sql(q)
+        await expect(ins("chargebacks_exceed_captures", "d5")).rejects.toThrow(
+          /check/
+        )
+        await ins("refund_ref_missing", "d6")
       })
     })
 

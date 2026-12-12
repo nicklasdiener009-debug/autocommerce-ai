@@ -80,7 +80,10 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
   const captures = confirmedRoots(entries, "customer_capture_ref")
   const refunds = confirmedRoots(entries, "customer_refund_ref")
   // Chargebacks and reversals (4.7.1): ledger-only customer money.
-  const chargebacks = confirmedRoots(entries, "chargeback")
+  const chargebacks = [
+    ...confirmedRoots(entries, "chargeback"),
+    ...confirmedRoots(entries, "chargeback_reversal"),
+  ]
   const references = captures.length + refunds.length + chargebacks.length
 
   if (!facts) {
@@ -152,8 +155,14 @@ export function reconcileOrder(input: ReconOrderInput): Discrepancy[] {
     // Chargebacks: a reversal never exceeds the chargebacks of the order,
     // and refunds plus net chargebacks never exceed the captured money.
     const cbs = chargebacks.filter((r) => r.entry.currency === cur)
-    const cbOut = -bigSum(cbs.filter((r) => r.net < 0n).map((r) => r.net))
-    const cbIn = bigSum(cbs.filter((r) => r.net > 0n).map((r) => r.net))
+    const cbOut = -bigSum(
+      cbs.filter((r) => r.entry.kind === "chargeback").map((r) => r.net)
+    )
+    const cbIn = bigSum(
+      cbs
+        .filter((r) => r.entry.kind === "chargeback_reversal")
+        .map((r) => r.net)
+    )
     if (cbIn > cbOut) {
       out.push(
         d(

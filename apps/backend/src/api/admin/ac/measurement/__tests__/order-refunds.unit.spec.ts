@@ -22,7 +22,12 @@ const ORDER = {
   ],
 }
 
-function call(body: unknown, order: unknown = ORDER, auth?: unknown) {
+function call(
+  body: unknown,
+  order: unknown = ORDER,
+  auth?: unknown,
+  replayed = false
+) {
   const out: { status: number; body: any } = { status: 200, body: undefined }
   const res = {
     status(s: number) {
@@ -34,20 +39,33 @@ function call(body: unknown, order: unknown = ORDER, auth?: unknown) {
       return res
     },
   }
-  const addEntries = jest.fn(async (inputs: any[]) =>
-    inputs.map((i, n) => ({
-      id: `ment_${n}`,
-      ...i,
-      entered_at: new Date("2026-12-12T00:00:00Z"),
-    }))
-  )
+  const at = new Date("2026-12-12T00:00:00Z")
+  const addOrderRefund = jest.fn(async (input: any) => ({
+    refund: {
+      id: "mordref_1",
+      store_id: input.store_id,
+      order_id: input.order_id,
+      gross_refund_minor: input.gross_refund_minor,
+      idempotency_key: input.idempotency_key,
+      entered_by: input.entered_by,
+      entered_at: at,
+    },
+    entries: replayed
+      ? []
+      : input.entries.map((i: any, n: number) => ({
+          id: `ment_${n}`,
+          ...i,
+          entered_at: at,
+        })),
+    replayed,
+  }))
   const graph = jest.fn(async () => ({ data: order ? [order] : [] }))
   const modules: Record<string, unknown> = {
     [Modules.USER]: {
       listUsers: async ({ id }: { id: string }) =>
         id === "user_1" ? [{ id }] : [],
     },
-    commerce_analytics: { addEntries },
+    commerce_analytics: { addOrderRefund },
     [ContainerRegistrationKeys.QUERY]: { graph },
   }
   const req = {
@@ -59,7 +77,7 @@ function call(body: unknown, order: unknown = ORDER, auth?: unknown) {
   }
   return POST(req as any, res as any).then(() => ({
     ...out,
-    addEntries,
+    addOrderRefund,
     graph,
   }))
 }
@@ -68,6 +86,8 @@ const BODY = {
   store_id: "sc_1",
   order_id: "order_1",
   gross_refund_minor: "250",
+  expected_previous_gross_minor: "0",
+  idempotency_key: "refund:order_1:1",
   source_note_code: "stripe_dashboard",
 }
 
@@ -90,8 +110,18 @@ describe("POST /admin/ac/measurement/order-refunds (refund-split-v1)", () => {
         vat_minor: "32",
       },
     ])
-    expect(r.addEntries).toHaveBeenCalledTimes(1)
-    expect(r.addEntries.mock.calls[0][0]).toEqual([
+    expect(r.body.replayed).toBe(false)
+    expect(r.addOrderRefund).toHaveBeenCalledTimes(1)
+    const call0 = (r.addOrderRefund.mock.calls[0] as any[])[0]
+    expect(call0).toMatchObject({
+      store_id: "sc_1",
+      order_id: "order_1",
+      gross_refund_minor: "250",
+      expected_previous_gross_minor: "0",
+      idempotency_key: "refund:order_1:1",
+      entered_by: "user_1",
+    })
+    expect(call0.entries).toEqual([
       {
         kind: "refund_minor",
         store_id: "sc_1",
@@ -125,7 +155,7 @@ describe("POST /admin/ac/measurement/order-refunds (refund-split-v1)", () => {
     expect([none.status, none.body.code]).toEqual([404, "order_not_found"])
     const other = await call(BODY, { ...ORDER, sales_channel_id: "sc_2" })
     expect([other.status, other.body.code]).toEqual([404, "order_not_found"])
-    expect(other.addEntries).not.toHaveBeenCalled()
+    expect(other.addOrderRefund).not.toHaveBeenCalled()
   })
 
   it("refuses an unmeasurable order (409) and a refund above the line totals (400)", async () => {
@@ -133,7 +163,56 @@ describe("POST /admin/ac/measurement/order-refunds (refund-split-v1)", () => {
     expect([usd.status, usd.body.code]).toEqual([409, "order_not_measurable"])
     const big = await call({ ...BODY, gross_refund_minor: "1336" })
     expect([big.status, big.body.code]).toEqual([400, "refund_exceeds_lines"])
-    expect(big.addEntries).not.toHaveBeenCalled()
+    expect(big.addOrderRefund).not.toHaveBeenCalled()
+  })
+
+  it("answers a replay with 200 and what was stored, writing nothing", async () => {
+    const r = await call(BODY, ORDER, undefined, true)
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({
+      rule: "refund-split-v1",
+      replayed: true,
+      refund: expect.objectContaining({
+        gross_refund_minor: "250",
+        entered_at: "2026-12-12T00:00:00.000Z",
+      }),
+    })
+  })
+
+  it("passes the module's 409s on (reused key, failed precondition)", async () => {
+    const { CommerceAnalyticsError } = jest.requireActual(
+      "../../../../../modules/commerce-analytics"
+    )
+    for (const code of [
+      "idempotency_key_reused",
+      "refund_precondition_failed",
+    ]) {
+      const out: any = {}
+      const res: any = {
+        status: (s: number) => ((out.status = s), res),
+        json: (b: unknown) => ((out.body = b), res),
+      }
+      const modules: Record<string, unknown> = {
+        [Modules.USER]: { listUsers: async () => [{ id: "user_1" }] },
+        commerce_analytics: {
+          addOrderRefund: async () => {
+            throw new CommerceAnalyticsError(code, 409, "x")
+          },
+        },
+        [ContainerRegistrationKeys.QUERY]: {
+          graph: async () => ({ data: [ORDER] }),
+        },
+      }
+      await POST(
+        {
+          body: BODY,
+          auth_context: { actor_type: "user", actor_id: "user_1" },
+          scope: { resolve: (k: string) => modules[k] },
+        } as any,
+        res
+      )
+      expect([out.status, out.body.code]).toEqual([409, code])
+    }
   })
 
   it("needs a signed-in user and a strict body", async () => {
@@ -147,6 +226,9 @@ describe("POST /admin/ac/measurement/order-refunds (refund-split-v1)", () => {
       { ...BODY, gross_refund_minor: "2.50" },
       { ...BODY, extra: 1 },
       { ...BODY, order_id: undefined },
+      { ...BODY, idempotency_key: undefined },
+      { ...BODY, idempotency_key: "short" },
+      { ...BODY, expected_previous_gross_minor: "-1" },
     ])
       expect(orderRefundBody.safeParse(bad).success).toBe(false)
   })

@@ -401,7 +401,7 @@ class FinanceLedgerModuleService extends MedusaService({
     const out: LedgerEntry[] = []
     for (let i = 0; i < ids.length; i += 500) {
       const rows = await sql.execute(
-        `select * from "financial_entry" where "store_id" = ? and "order_id" in (?) and "kind" in ('chargeback', 'correction') and "deleted_at" is null order by "id"`,
+        `select * from "financial_entry" where "store_id" = ? and "order_id" in (?) and "kind" in ('chargeback', 'chargeback_reversal', 'correction') and "deleted_at" is null order by "id"`,
         [store_id, ids.slice(i, i + 500)]
       )
       out.push(...rows.map(toEntry))

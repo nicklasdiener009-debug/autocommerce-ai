@@ -143,6 +143,55 @@ describe("orderLinesFrom", () => {
     // The foreign provider's order is flagged, not silently skipped (4.7.1).
     expect(r.unknown_providers).toEqual(new Map([["pp_paypal_paypal", 1]]))
     expect(r.providers).toEqual(new Map())
+    // A captured payment with an unreadable time is flagged, not dropped.
+    expect(r.unreadable_capture_orders).toBe(1)
+  })
+
+  it("checks the provider before the capture time, and sums captured money per provider", () => {
+    const pay = (id: string, payments: Record<string, unknown>[]) =>
+      order({
+        id,
+        items: [{ ...order().items![0], id: `line_${id}` }],
+        payment_collections: [
+          { status: "completed", payments: payments as any },
+        ],
+      })
+    const r = orderLinesFrom(
+      [
+        pay("order_u", [
+          { provider_id: "pp_odd", captured_at: "garbage", amount: 1 },
+        ]),
+        pay("order_s1", [
+          {
+            provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+            captured_at: "2026-10-01T10:00:00Z",
+            amount: 10,
+          },
+        ]),
+        pay("order_s2", [
+          {
+            provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+            captured_at: "2026-10-02T10:00:00Z",
+            amount: "2.50",
+          },
+        ]),
+        pay("order_m", [
+          {
+            provider_id: "pp_system_default",
+            captured_at: "2026-10-02T10:00:00Z",
+            amount: "1.005",
+          },
+        ]),
+      ],
+      OCT
+    )
+    expect(r.unknown_providers).toEqual(new Map([["pp_odd", 1]]))
+    expect(r.provider_captured).toEqual(
+      new Map<string, bigint | null>([
+        [STRIPE_CHECKOUT_PROVIDER_ID, 1250n],
+        ["pp_system_default", null],
+      ])
+    )
   })
 
   it("counts Stripe Checkout and Medusa system payments and names them (4.7.1)", () => {
@@ -475,6 +524,8 @@ describe("readOrderLines", () => {
       orders: new Map(),
       skipped_lines: 0,
       providers: new Map(),
+      provider_captured: new Map(),
+      unreadable_capture_orders: 0,
       unknown_providers: new Map(),
     })
     expect(calls).toEqual([])

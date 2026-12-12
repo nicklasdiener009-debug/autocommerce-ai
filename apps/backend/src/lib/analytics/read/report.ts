@@ -70,8 +70,20 @@ export type MeasurementResult = {
    * no product and no total.
    */
   payment_providers: {
-    counted: { provider_id: string; label: string; paid_orders: number }[]
+    /**
+     * `captured_minor`: captured money of the counted orders through this
+     * provider, VAT and shipping included (null when an amount is
+     * unreadable), so revenue resting on an admin's "marked as paid" shows.
+     */
+    counted: {
+      provider_id: string
+      label: string
+      paid_orders: number
+      captured_minor: string | null
+    }[]
     unknown: { provider_id: string; uncounted_orders: number }[]
+    /** Orders of the scope with a captured payment whose time is unreadable (not counted). */
+    unreadable_capture_orders: number
   }
   /**
    * Chargebacks and reversals of the counted orders, from the finance
@@ -92,12 +104,31 @@ export type MeasurementResult = {
     unconfirmed_entries: number
     other_currency_entries: number
   }
-  /** Store lines: product revenue (VAT included) plus the net chargebacks. */
+  /**
+   * Store lines, all VAT included. `revenue` is the products' revenue
+   * (lines with a product, no shipping). `orders_gross_minor` is the counted
+   * orders' captured money (shipping and skipped lines included), the same
+   * basis as a chargeback; null when an amount is unreadable. Chargebacks
+   * count in the period the order was captured in (cohort view), not the
+   * dispute date. A negative result is flagged.
+   */
   store_totals: {
     revenue: string
+    orders_gross_minor: string | null
     chargebacks_net_minor: string
-    revenue_after_chargebacks: string
+    orders_gross_after_chargebacks_minor: string | null
+    flags: "chargebacks_exceed_orders_gross"[]
   }
+}
+
+/** A counted provider's captured money as text; "0" without orders, null when unreadable. */
+function capturedOf(
+  m: Map<string, bigint | null>,
+  provider_id: string
+): string | null {
+  if (!m.has(provider_id)) return "0"
+  const v = m.get(provider_id)
+  return v === null || v === undefined ? null : String(v)
 }
 
 const AMOUNT = /^(0|[1-9]\d*)$/
@@ -218,6 +249,13 @@ export async function buildMeasurement(
   })
 
   const revenue = products.reduce((a, p) => a + BigInt(p.revenue), 0n)
+  // Counted orders' captured money: the basis a chargeback is on.
+  let gross: bigint | null = 0n
+  for (const o of read.orders.values())
+    gross =
+      gross === null || o.order_total === null || !/^\d+$/.test(o.order_total)
+        ? null
+        : gross + BigInt(o.order_total)
 
   return {
     store_id: q.store_id,
@@ -240,11 +278,13 @@ export async function buildMeasurement(
           provider_id,
           label: COUNTED_PAYMENT_PROVIDERS[provider_id],
           paid_orders: read.providers.get(provider_id) ?? 0,
+          captured_minor: capturedOf(read.provider_captured, provider_id),
         })),
       unknown: [...read.unknown_providers.keys()].sort().map((provider_id) => ({
         provider_id,
         uncounted_orders: read.unknown_providers.get(provider_id) as number,
       })),
+      unreadable_capture_orders: read.unreadable_capture_orders,
     },
     chargebacks: {
       source: "finance_ledger",
@@ -258,8 +298,14 @@ export async function buildMeasurement(
     },
     store_totals: {
       revenue: String(revenue),
+      orders_gross_minor: gross === null ? null : String(gross),
       chargebacks_net_minor: String(cb.net_minor),
-      revenue_after_chargebacks: String(revenue + cb.net_minor),
+      orders_gross_after_chargebacks_minor:
+        gross === null ? null : String(gross + cb.net_minor),
+      flags:
+        gross !== null && gross + cb.net_minor < 0n
+          ? ["chargebacks_exceed_orders_gross"]
+          : [],
     },
   }
 }

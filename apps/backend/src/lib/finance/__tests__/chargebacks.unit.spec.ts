@@ -32,6 +32,9 @@ const e = (over: Partial<LedgerEntry> = {}): LedgerEntry => ({
   recorded_by: "system",
   ...over,
 })
+/** A won dispute: money back in. */
+const rev = (amount: number, over: Partial<LedgerEntry> = {}) =>
+  e({ kind: "chargeback_reversal", amount_minor: amount, ...over })
 const cap = (amount: number) =>
   e({ kind: "customer_capture_ref", amount_minor: amount, source: "medusa" })
 const ref = (id: string, amount: number) =>
@@ -73,12 +76,17 @@ describe("chargeback entries", () => {
     recorded_by: "system",
     ...over,
   })
-  it("takes a chargeback (money out) and a reversal (money in), never zero", () => {
+  it("a chargeback is money out and a reversal money in; each sign is checked", () => {
     expect(checkEntryInput(input()).amount_minor).toBe(-500)
-    expect(checkEntryInput(input({ amount_minor: 500 })).amount_minor).toBe(500)
-    expect(() => checkEntryInput(input({ amount_minor: 0 }))).toThrow(
-      /a chargeback must not be zero/
-    )
+    expect(
+      checkEntryInput(input({ kind: "chargeback_reversal", amount_minor: 500 }))
+        .amount_minor
+    ).toBe(500)
+    for (const bad of [
+      input({ amount_minor: 500 }),
+      input({ kind: "chargeback_reversal", amount_minor: -500 }),
+    ])
+      expect(() => checkEntryInput(bad)).toThrow(/money (out|in)/)
   })
 })
 
@@ -90,7 +98,7 @@ describe("chargebackTotals", () => {
       amount_minor: 100,
       corrects_entry_id: cb.id,
     })
-    const rev = e({ amount_minor: 1500, order_id: "order_2" })
+    const back = rev(1500, { order_id: "order_2" })
     const superseded = e({ amount_minor: -300 })
     const gone = e({
       kind: "correction",
@@ -101,7 +109,7 @@ describe("chargebackTotals", () => {
     const usd = e({ currency: "usd", amount_minor: -10 })
     const other = e({ kind: "payment_fee", amount_minor: -99 })
     const t = chargebackTotals(
-      [cb, fix, rev, superseded, gone, pending, usd, other],
+      [cb, fix, back, superseded, gone, pending, usd, other],
       "eur"
     )
     expect(t).toEqual({
@@ -153,12 +161,7 @@ describe("recon-v1 with chargebacks (4.7.1)", () => {
   it("a reversal offsets its chargeback; refunds alone above captures stay refunds_exceed_captures", () => {
     expect(
       codes(
-        [
-          cap(1000),
-          ref("re_1", 400),
-          e({ amount_minor: -700 }),
-          e({ amount_minor: 700 }),
-        ],
+        [cap(1000), ref("re_1", 400), e({ amount_minor: -700 }), rev(700)],
         facts(1000, [{ refund_id: "re_1", amount_minor: 400 }])
       )
     ).toEqual([])
@@ -172,7 +175,7 @@ describe("recon-v1 with chargebacks (4.7.1)", () => {
 
   it("a reversal above the chargebacks is reported", () => {
     const out = codes(
-      [cap(1000), e({ amount_minor: -200 }), e({ amount_minor: 500 })],
+      [cap(1000), e({ amount_minor: -200 }), rev(500)],
       facts(1000)
     )
     expect(out.map((d) => [d.code, d.expected_minor, d.actual_minor])).toEqual([

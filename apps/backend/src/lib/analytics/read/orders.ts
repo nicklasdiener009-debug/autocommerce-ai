@@ -40,6 +40,10 @@ export type OrderRead = {
   skipped_lines: number
   /** Counted orders per counted provider id. */
   providers: Map<string, number>
+  /** Captured money of counted orders per counted provider; null when any amount is unreadable. */
+  provider_captured: Map<string, bigint | null>
+  /** Orders of the scope with a captured payment whose capture time cannot be read (not counted). */
+  unreadable_capture_orders: number
   /** Orders not counted because a captured payment is of an unknown provider, per provider id. */
   unknown_providers: Map<string, number>
 }
@@ -76,6 +80,8 @@ const empty = (): OrderRead => ({
   orders: new Map(),
   skipped_lines: 0,
   providers: new Map(),
+  provider_captured: new Map(),
+  unreadable_capture_orders: 0,
   unknown_providers: new Map(),
 })
 
@@ -158,17 +164,15 @@ export function marketRegionIds(
     .map((r) => r.id)
 }
 
-/** Captured payments of completed payment collections, any provider. */
+/** Payments of completed payment collections marked captured, any provider, readable time or not. */
 function captures(order: RawOrder) {
   return (order.payment_collections ?? [])
     .filter((pc) => pc?.status === "completed")
     .flatMap((pc) => pc.payments ?? [])
-    .filter(
-      (p) =>
-        !!p?.captured_at &&
-        !Number.isNaN(new Date(p.captured_at as string | Date).getTime())
-    )
+    .filter((p) => !!p?.captured_at)
 }
+const timeOf = (p: { captured_at?: string | Date | null }) =>
+  new Date(p.captured_at as string | Date).getTime()
 
 const bump = (m: Map<string, number>, k: string) =>
   m.set(k, (m.get(k) ?? 0) + 1)
@@ -204,19 +208,25 @@ export function orderLinesFrom(
       continue
     const all = captures(order)
     if (all.length === 0) continue
-    const captured_ms = Math.min(
-      ...all.map((p) => new Date(p.captured_at as string | Date).getTime())
-    )
-    if (
-      captured_ms < scope.start.getTime() ||
-      captured_ms >= scope.end.getTime()
-    )
-      continue
+    const times = all.map(timeOf).filter((t) => !Number.isNaN(t))
+    const captured_ms = times.length ? Math.min(...times) : null
+    // An order whose capture time is unreadable may belong to this period:
+    // it is flagged, never silently left out.
+    const maybeHere =
+      captured_ms === null ||
+      (captured_ms >= scope.start.getTime() &&
+        captured_ms < scope.end.getTime())
+    if (!maybeHere) continue
+    // Provider first: an unknown provider is flagged whatever its time.
     const unknown = all.filter((p) => !isCounted(p.provider_id))
     if (unknown.length > 0) {
       // Refused, not skipped: a part of the order's money cannot be read.
       for (const k of new Set(unknown.map((p) => providerKey(p.provider_id))))
         bump(out.unknown_providers, k)
+      continue
+    }
+    if (captured_ms === null || times.length < all.length) {
+      out.unreadable_capture_orders += 1
       continue
     }
     const paid = all
@@ -228,6 +238,14 @@ export function orderLinesFrom(
     for (const p of paid) {
       const m = minorOf(p.amount)
       total = m === null || total === null ? null : total + BigInt(m)
+      const k = String(p.provider_id)
+      const before = out.provider_captured.has(k)
+        ? (out.provider_captured.get(k) as bigint | null)
+        : 0n
+      out.provider_captured.set(
+        k,
+        m === null || before === null ? null : before + BigInt(m)
+      )
     }
     const shipping = minorOf(order.shipping_total)
     out.orders.set(order.id, {

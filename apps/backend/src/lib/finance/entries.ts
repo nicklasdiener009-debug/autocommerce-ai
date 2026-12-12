@@ -106,8 +106,8 @@ export function toDate(value: unknown, field: string): Date {
 /**
  * Direction per kind (money in positive, money out negative). `0` = either
  * direction, but never zero (an adjustment that changes nothing is refused).
- * A chargeback is money out; a won dispute is a chargeback reversal, booked
- * as a positive `chargeback` entry (commerce-operations.md 4.7.1).
+ * A chargeback is money out; a won dispute is a `chargeback_reversal`,
+ * money back in (commerce-operations.md 4.7.1).
  */
 export const KIND_SIGN: Record<Exclude<EntryKind, "correction">, 1 | -1 | 0> = {
   customer_capture_ref: 1,
@@ -116,7 +116,8 @@ export const KIND_SIGN: Record<Exclude<EntryKind, "correction">, 1 | -1 | 0> = {
   supplier_cost: -1,
   supplier_shipping: -1,
   supplier_refund: 1,
-  chargeback: 0,
+  chargeback: -1,
+  chargeback_reversal: 1,
   adjustment: 0,
 }
 
@@ -139,7 +140,7 @@ export function checkEntryInput(input: EntryInput) {
     throw bad(
       "invalid_direction",
       sign === 0
-        ? `${kind === "chargeback" ? "a chargeback" : "an adjustment"} must not be zero`
+        ? "an adjustment must not be zero"
         : `${kind} must be ${sign > 0 ? "money in (positive)" : "money out (negative)"}`
     )
   return {
