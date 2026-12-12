@@ -145,7 +145,7 @@ export function SiteFooter({
             </li>
           </ul>
         </nav>
-        <NewsletterForm locale={locale} text={dict.newsletter} />
+        <NewsletterForm locale={locale} text={dict.newsletterSignup} />
       </div>
     </footer>
   )

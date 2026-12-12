@@ -114,7 +114,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
     const r =
       body.decision === "decline"
-        ? await advanceOrder(deps, { order_id, actor })
+        ? await advanceOrder(deps, { order_id })
         : undefined
     res.json({
       order_ops: await deps.store.get(order_id, body.store_id),

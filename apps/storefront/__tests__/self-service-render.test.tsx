@@ -68,9 +68,9 @@ describe("self-service form", () => {
 describe("newsletter form", () => {
   it("announces the outcome politely", () => {
     const html = renderToStaticMarkup(
-      <NewsletterFormView locale="nl" text={nl.newsletter} state={{ outcome: "received" }} pending={false} action={noop} />
+      <NewsletterFormView locale="nl" text={nl.newsletterSignup} state={{ outcome: "received" }} pending={false} action={noop} />
     )
     expect(html).toContain('aria-live="polite"')
-    expect(html).toContain(nl.newsletter.received)
+    expect(html).toContain(nl.newsletterSignup.received)
   })
 })

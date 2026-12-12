@@ -9,7 +9,7 @@ import {
 import { StatusMessage } from "./StatusMessage"
 import styles from "./CheckoutForm.module.css"
 
-type Text = Dictionary["newsletter"]
+type Text = Dictionary["newsletterSignup"]
 
 export function NewsletterFormView({
   locale,

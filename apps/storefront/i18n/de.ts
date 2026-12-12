@@ -67,7 +67,7 @@ export const de: Dictionary = {
     returnLink: "Bestellung zurücksenden",
     privacyLink: "Datenschutzanfrage",
   },
-  newsletter: {
+  newsletterSignup: {
     heading: "Newsletter",
     label: "E-Mail-Adresse",
     hint: "Wir schicken dir zuerst eine E-Mail, um deine Anmeldung zu bestätigen.",
