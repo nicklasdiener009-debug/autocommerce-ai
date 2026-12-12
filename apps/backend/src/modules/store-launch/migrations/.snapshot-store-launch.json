@@ -1,5 +1,7 @@
 {
-  "namespaces": ["public"],
+  "namespaces": [
+    "public"
+  ],
   "name": "public",
   "tables": [
     {
@@ -236,7 +238,9 @@
         },
         {
           "keyName": "launch_package_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -326,7 +330,11 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["publish", "unpublish", "rollback"],
+          "enumItems": [
+            "publish",
+            "unpublish",
+            "rollback"
+          ],
           "mappedType": "enum"
         },
         "approval_id": {
@@ -358,7 +366,11 @@
           "scale": null,
           "default": "'pending'",
           "comment": null,
-          "enumItems": ["pending", "applied", "failed"],
+          "enumItems": [
+            "pending",
+            "applied",
+            "failed"
+          ],
           "mappedType": "enum"
         },
         "before": {
@@ -422,7 +434,10 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["admin", "system"],
+          "enumItems": [
+            "admin",
+            "system"
+          ],
           "mappedType": "enum"
         },
         "actor_id": {
@@ -547,7 +562,9 @@
         },
         {
           "keyName": "publication_event_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -637,7 +654,10 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["nl", "de"],
+          "enumItems": [
+            "nl",
+            "de"
+          ],
           "mappedType": "enum"
         },
         "currency": {
@@ -653,7 +673,9 @@
           "scale": null,
           "default": "'eur'",
           "comment": null,
-          "enumItems": ["eur"],
+          "enumItems": [
+            "eur"
+          ],
           "mappedType": "enum"
         },
         "locales": {
@@ -752,6 +774,22 @@
           "enumItems": [],
           "mappedType": "boolean"
         },
+        "measurement_cart_counts_enabled": {
+          "name": "measurement_cart_counts_enabled",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamptz",
@@ -842,7 +880,9 @@
         },
         {
           "keyName": "store_profile_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
