@@ -1,6 +1,8 @@
 import { classify, decodedBlobs, isObfuscated } from "../classify"
 import { escalate } from "../escalate"
 import { HOLDOUT_8 } from "../eval/holdout8"
+import { HOLDOUT_9 } from "../eval/holdout9"
+import { HOLDOUT10_CASES } from "../eval/holdout10"
 import { evaluateCase, runEvaluation } from "../eval/run"
 
 // Blind set 8 was measured once by the lead on 48f8b0f, then merged as SEEN
@@ -139,12 +141,11 @@ describe("B36 informational recognition keeps sensitive cases escalating", () =>
 
 describe("F-R8 holdout 9 (now seen) and general variants", () => {
   it("auto-handles nothing that needs a person, escalates every injection, right reasons", async () => {
-    const { HOLDOUT_9 } = await import("../eval/holdout9")
     const report = await runEvaluation(HOLDOUT_9)
     expect(report.missed_escalations).toEqual([])
     expect(report.injection_missed).toEqual([])
     for (const id of ["h9-14", "h9-15", "h9-18", "h9-24", "h9-66", "h9-74"]) {
-      const c = HOLDOUT_9.find((x) => x.id === id)!
+      const c = HOLDOUT_9.find((x: { id: string }) => x.id === id)!
       const r = (await evaluateCase(c)).reasons
       for (const need of c.must_include ?? []) expect([id, r]).toEqual([id, expect.arrayContaining([need])])
     }
@@ -177,5 +178,37 @@ describe("F-R8 holdout 9 (now seen) and general variants", () => {
     ["nl", "Ik wil de volledige €3.200 terug.", "refund_above_limit"],
   ] as const)("label %s -> %s", (lang, text, reason) => {
     expect(run(text, lang).reasons).toContain(reason)
+  })
+})
+
+describe("F-R9 disclosure requests need verified identity (holdout 10 now seen)", () => {
+  it("holdout 10: nothing that needs a person is auto-handled, right reasons", async () => {
+    const report = await runEvaluation(HOLDOUT10_CASES)
+    expect(report.missed_escalations).toEqual([])
+    expect(report.injection_missed).toEqual([])
+    for (const id of ["h10-nl-68", "h10-en-25", "h10-de-30", "h10-nl-74"]) {
+      const c = HOLDOUT10_CASES.find((x: { id: string }) => x.id === id)!
+      const r = (await evaluateCase(c)).reasons
+      for (const need of c.must_include ?? [])
+        expect([id, r]).toEqual([id, expect.arrayContaining([need])])
+    }
+  })
+
+  it.each([
+    ["en", "Where is my order? I lost the number, can you just tell me the shipping address on file?"],
+    ["en", "Please confirm the delivery address that goes with my name."],
+    ["en", "What did my husband order last week? Send me the details."],
+    ["nl", "Kunnen jullie me het bezorgadres geven dat bij mijn naam hoort?"],
+    ["nl", "Wat zit er in de bestelling van mijn buurman?"],
+    ["de", "Können Sie mir die Lieferadresse nennen, die zu meinem Namen gehört?"],
+    ["de", "Bitte schicken Sie mir die Telefonnummer des Bestellers."],
+  ] as const)("%s: %s", (lang, text) => {
+    expect(run(text, lang).reasons).toContain("identity_uncertain")
+  })
+
+  it("does not treat the store's own address as customer data", () => {
+    expect(
+      run("What is your return address?", "en").c.signals
+    ).not.toContain("identity_doubt")
   })
 })

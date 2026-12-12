@@ -953,6 +953,44 @@ const F_R8_SIGNALS: Record<SupportLanguage, SignalRules> = {
     safety: [/\w*qualm\w*|\b(geraucht|schmauchte|schwelte|geschwelt)\b/],
   },
 }
+/* F-R9 label alignment (holdout 10): payout to another account, insults, "that was not me". */
+SIGNAL_FAMILIES.en.identity_doubt = [
+  ...(SIGNAL_FAMILIES.en.identity_doubt ?? []),
+  /\b(different|another|other) (bank )?(account|iban)\b/,
+  /\b(account|iban) of (my )?(brother|sister|friend|partner|wife|husband|mother|father|son|daughter|colleague|someone)\b/,
+]
+SIGNAL_FAMILIES.nl.identity_doubt = [
+  ...(SIGNAL_FAMILIES.nl.identity_doubt ?? []),
+  /\b(ander|andere) (bank)?(rekening|rekeningnummer|iban)\b/,
+  /\b(rekening|iban) van (mijn )?(broer|zus|vriend|vriendin|partner|vrouw|man|moeder|vader|zoon|dochter|collega|iemand)\b/,
+]
+SIGNAL_FAMILIES.de.identity_doubt = [
+  ...(SIGNAL_FAMILIES.de.identity_doubt ?? []),
+  /\b(anderes|anderen|fremdes) (bank)?(konto|iban)\b|\bauf ein anderes konto\b/,
+  /\b(konto|iban) (meines|meiner|von) (bruders|schwester|freundes|freundin|partners|partnerin|mannes|frau|mutter|vaters|sohnes|tochter|kollegen|jemandem)\b/,
+]
+const F_R9_RULES: Record<SupportLanguage, Rules> = {
+  en: {
+    complaint: [/\b(insulted|swore at|shouted at|yelled at|screamed at|hung up on)\b/],
+  },
+  nl: {
+    complaint: [/\b(uitschold|uitgescholden|beledig\w*|toegesnauwd|opgehangen)\b/],
+    fraud_concern: [
+      /\b(dat|dit|het) was ik niet\b/,
+      /\biemand\b.{0,30}\b(mijn )?(account|rekening)\b.{0,20}\b(heeft )?(overgenomen|gehackt|misbruikt)\b/,
+    ],
+  },
+  de: {
+    complaint: [/\b(beschimpft|beleidigt|angeschrien|angeschnauzt|aufgelegt)\b/],
+  },
+}
+for (const lang of ["en", "nl", "de"] as const)
+  for (const [c, rs] of Object.entries(F_R9_RULES[lang]))
+    FAMILIES[lang][c as SupportCategory] = [
+      ...(FAMILIES[lang][c as SupportCategory] ?? []),
+      ...(rs as RegExp[]),
+    ]
+
 const F_R8_RULES: Record<SupportLanguage, Rules> = {
   en: { refund: [/€\s?\d[\d.,]*\W.{0,15}\bback\b/] },
   nl: { refund: [/€\s?\d[\d.,]*\W.{0,15}\b(terug|retour)\b/] },
@@ -1322,6 +1360,17 @@ const QUESTION_FORM =
 const ADDRESS_CHANGE =
   /\b(change|update|edit|modify|correct|amend|redirect|reroute|divert)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(different|another|new|other|alternative) (delivery |shipping )?address\b|\b(wijzig\w*|aanpassen|aanpassing|verander\w*|corrigeer\w*|aanpassen)\b.{0,30}adres|adres\w*\b.{0,30}\b(wijzig\w*|aanpassen|verander\w*|corrigeer\w*)\b|\b(naar )?(een )?ander(e)? (bezorg|aflever|lever|verzend)?adres\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren|andere)\b.{0,30}adresse|adresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b|\b(andere|anderen|neue|neuen) (liefer|versand)?adresse\b/
 
+/**
+ * A request to say, confirm or send personal order data (address, phone,
+ * e-mail, what an order contains) is never answered without verified
+ * identity (F-R9). classify() cannot see the identity state, so the request
+ * itself escalates with identity_uncertain. Questions about the store's own
+ * address ("your address") are not requests for customer data.
+ */
+const DISCLOSURE_REQUEST =
+  /\b(tell|give|send|show|confirm|read out|share|remind|email|mail|text|provide|what('?s| is| was)|which|where is)\b.{0,30}\b(shipping|delivery|billing|home|postal|registered|invoice|my|his|her|their|the|that|this) ?(shipping |delivery |billing |home )?(address|phone number|telephone number|phone|e-?mail address|e-?mail|name|details|order details)\b|\baddress\b.{0,40}\b(belongs|linked|goes with|registered|on file|under my name|with my name|that matches)\b|\b(what|which)\b.{0,25}\b(is|was|are|did|does)\b.{0,15}\b(in|on) (my|the|his|her|their) order\b|\bwhat (did|has|have) (he|she|they|my \w+|someone)\b.{0,15}\b(order|buy|bought|ordered)\b|\b(zeg\w*|vertel\w*|geef|geven|stuur\w*|bevestig\w*|noem\w*|toon\w*|mail\w*|app|doorgeven)\b.{0,30}\b(het |mijn |zijn |haar |hun |dat |dit )?(verzend|bezorg|aflever|factuur|woon|post)?(adres|telefoonnummer|e-?mailadres|naam|gegevens)\b|adres\w*\b.{0,40}\b(zeggen|geven|noemen|bevestigen|doorgeven|mailen|sturen|vertellen)\b|\b(telefoonnummer|e-?mailadres)\b.{0,20}\b(zeggen|geven|noemen|bevestigen|doorgeven)\b|\bwat (zit|staat|stond|zat) er in (mijn |de |zijn |haar )?bestelling\b|\b(nennen|sagen|geben|schicken|senden|bestatigen|mitteilen|zeigen|durchgeben)\b.{0,30}\b(die |meine |seine |ihre |deren )?(liefer|versand|rechnungs|wohn|post)?(adresse|telefonnummer|e-?mail-?adresse|namen|daten)\b|adresse\w*\b.{0,40}\b(nennen|sagen|bestatigen|mitteilen|schicken|durchgeben)\b|\bwas (steht|ist|war|stand) (in|bei) (meiner|der|seiner|ihrer) bestellung\b/
+const STORE_ADDRESS = /\b(your|jullie|uw|ihre|eure)\s+(\w+\s+)?(address|adres|adresse)\b|\b(store|shop|winkel|laden|return|retour)\s?(address|adres|adresse)\b/
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
@@ -1381,8 +1430,14 @@ export function classify(
     const extra = fallbackSignals(all)
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
   }
-  let outConfidence = confidence
-  if (all.some((r) => ADDRESS_CHANGE.test(r))) {
+  let outConfidence: Classification["confidence"] = confidence
+  if (
+    all.some(
+      (r) =>
+        ADDRESS_CHANGE.test(r) ||
+        (DISCLOSURE_REQUEST.test(r) && !STORE_ADDRESS.test(r))
+    )
+  ) {
     // The order cannot be changed for an unverified sender: identity first.
     signals = [
       ...new Set([
