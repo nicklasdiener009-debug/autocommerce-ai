@@ -267,6 +267,24 @@ describe("lease-conditional outcome writes", () => {
     expect(f.calls[0].params).toEqual(["failed", "smtp_5xx", "ndsp_1", 6])
   })
 
+  it("markDeferred gives the attempt back and keeps the lease condition", async () => {
+    const at = new Date(0)
+    const d = sql([{ id: "ndsp_1" }])
+    expect(
+      await bare().markDeferred("ndsp_1", 2, "paused", at, {
+        manager: d.manager,
+      } as any)
+    ).toBe(true)
+    expect(d.calls[0].params).toEqual(["paused", at, "ndsp_1", 2])
+    expect(d.calls[0].sql).toMatch(/"attempts" = "attempts" - 1/)
+    // Without a context the decorator takes a fresh manager.
+    const e = sql([])
+    const svc = bare({ baseRepository_: { getFreshManager: () => e.manager } })
+    expect(await svc.markDeferred("ndsp_1", 2, "paused", at)).toBe(false)
+    expect(e.calls).toHaveLength(1)
+    expect(d.calls[0].sql).toMatch(/"status" = 'sending' and "attempts" = \?/)
+  })
+
   it.each([[[]], [undefined], [[{ id: "a" }, { id: "b" }]]])(
     "reports the lease as lost unless exactly one row changed (%p)",
     async (rows) => {

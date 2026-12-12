@@ -3,6 +3,7 @@ import type { PublicationEvent, StoreProfile } from "../types"
 import { LaunchError } from "./errors"
 import type { LaunchDeps, PublicationActor } from "./ports"
 import {
+  PUBLISH_ACTION,
   applyEvent,
   leased,
   syncLifecycle,
@@ -46,6 +47,9 @@ async function publishMayFinish(
   store: StoreProfile
 ): Promise<boolean> {
   if (!store.publication_enabled || store.restart_required) return false
+  // A pause stops finishing a publication too: undo it instead (6.5).
+  if (await deps.isPaused({ action: PUBLISH_ACTION, store_id: store.id }))
+    return false
   if ((await deps.inspectStore(store.id)).length) return false
   const e = await readEligibility(deps.validation, event.link_id, store.id)
   return e.eligible

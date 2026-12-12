@@ -6,6 +6,7 @@ import {
   withProductLock,
 } from "../../../../../../lib/launch/publish/publish"
 import { liveStoreIds } from "../../../../../../lib/launch/publish/state"
+import { pauseCheck, pausedBody } from "../../../../../../lib/ops/pause-guard"
 import { storeSetup } from "../../../../../../modules/store-launch/setup"
 import { ROUTE_ID, notFound, parse } from "../../../lifecycle/shared"
 import { launchDeps, requireUser, sendError } from "../../../launch/shared"
@@ -42,7 +43,13 @@ const body = z.strictObject({
  * in the body (taken in id order), so a publication cannot link a product
  * between the check and the write. A held lock answers 423
  * `publication_busy`.
+ *
+ * A governance pause that stops `price.apply` for this store (global, store,
+ * restricted category or `price_changes`) answers 409 `paused` and writes
+ * nothing; it is checked under the locks, immediately before the write
+ * (commerce-operations.md 6.5, AG-015-09).
  */
+const PRICE_ACTION = "price.apply"
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.params.id ?? ""
   if (!ROUTE_ID.test(sid)) return notFound(res, "store")
@@ -87,7 +94,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     }
 
     const leases: ProductLease[] = []
-    const locked = async (i: number): Promise<"blocked" | object> => {
+    const isPaused = pauseCheck(req.scope)
+    const locked = async (
+      i: number
+    ): Promise<"blocked" | "paused" | object> => {
       if (i < ids.length)
         return withProductLock(deps.lock, ids[i], (lease) => {
           leases.push(lease)
@@ -97,10 +107,16 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       // can take long enough for the first leases to run short.
       for (const lease of leases) await lease.renew()
       if (await blocked()) return "blocked"
+      if (await isPaused({ action: PRICE_ACTION, store_id: sid }))
+        return "paused"
       for (const lease of leases) await lease.renew()
       return storeSetup(req.scope).setStorePrices(sid, input.prices)
     }
     const out = await locked(0)
+    if (out === "paused") {
+      res.status(409).json(pausedBody(PRICE_ACTION))
+      return
+    }
     if (out === "blocked") {
       res.status(409).json({
         code: "price_approval_required",

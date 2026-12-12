@@ -313,6 +313,62 @@ medusaIntegrationTestRunner({
       )
     })
 
+    it("a customer_messages pause holds the confirmation without using attempts; lifted, the job sends it once (AG-015-09)", async () => {
+      const gov = container.resolve("governance") as any
+      const admin = { type: "admin", id: "user_pause_test" }
+      // Another domain's pause does not stop customer messages.
+      await gov.setPause({ scope: "publication", reason: "incident" }, admin)
+      await gov.setPause(
+        { scope: "customer_messages", reason: "incident" },
+        admin
+      )
+      try {
+        const s = await startedCart("nl")
+        const ev = await pay(s)
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        const id = await orderId(s.cartId)
+        const row = await waitFor(async () => {
+          const r = (await dispatches()).find((d: any) => d.subject_id === id)
+          return r?.status === "retry" ? r : null
+        })
+        expect(row).toMatchObject({ last_error: "paused", attempts: 0 })
+        expect(customerMail()).toHaveLength(0)
+        expect(logs.some((l) => l.includes("notification.paused"))).toBe(true)
+        // The order itself is unaffected.
+        await waitFor(async () => (await status(s)).data.state === "paid")
+
+        // Still paused when due again: deferred again, no attempt used.
+        const svc = container.resolve(AC_NOTIFICATIONS_MODULE) as any
+        const due = () =>
+          svc.updateNotificationDispatches({
+            id: row.id,
+            next_attempt_at: new Date(Date.now() - 1000),
+          })
+        await due()
+        expect(await runDueDispatches(dispatchDeps(container))).toMatchObject({
+          paused: 1,
+          sent: 0,
+        })
+        expect(customerMail()).toHaveLength(0)
+
+        await gov.liftPause(
+          { scope: "customer_messages", reason: "resolved" },
+          admin
+        )
+        // The pause cache lives at most pause_cache_ms (default 1 s).
+        await new Promise((r) => setTimeout(r, 1100))
+        await due()
+        await runDueDispatches(dispatchDeps(container))
+        await runDueDispatches(dispatchDeps(container))
+        expect(customerMail()).toHaveLength(1)
+        const [after] = await svc.listNotificationDispatches({ id: row.id })
+        expect(after).toMatchObject({ status: "sent", attempts: 1 })
+      } finally {
+        for (const scope of ["customer_messages", "publication"])
+          await gov.liftPause({ scope, reason: "cleanup" }, admin)
+      }
+    })
+
     it("a crash mid-send (Medusa record left pending) is delivered after the lease, once (AG7-01)", async () => {
       failNextSends(1, "ECONNREFUSED")
       const s = await startedCart("nl")

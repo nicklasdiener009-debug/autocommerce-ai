@@ -20,8 +20,23 @@ export const LEASE_SECONDS = 120
 /** Codes that will not get better by retrying. */
 const PERMANENT = new Set(["smtp_5xx", "unknown_template", "invalid_recipient"])
 
+/**
+ * A customer message: the governance action and the order's sales channel,
+ * so a pause can stop it (commerce-operations.md 6.5, AG-015-09).
+ */
+export type PauseSubject = {
+  action: string
+  sales_channel_id: string | null
+}
+
 export type Prepared =
-  | { kind: "ready"; to: string; data: Record<string, unknown> }
+  | {
+      kind: "ready"
+      to: string
+      data: Record<string, unknown>
+      /** Set for messages to customers; operator alerts carry none. */
+      pause?: PauseSubject
+    }
   | { kind: "not_ready"; reason: string }
   | { kind: "skip"; reason: string }
 
@@ -50,7 +65,20 @@ export type DispatchStore = {
     status: "failed" | "skipped",
     reason: string
   ): Promise<boolean>
+  /**
+   * Puts the row back to `retry` at `at` and gives the claimed attempt back,
+   * so a pause never uses up the retry budget. False when the lease was lost.
+   */
+  markDeferred(
+    id: string,
+    attempt: number,
+    reason: string,
+    at: Date
+  ): Promise<boolean>
 }
+
+/** A paused message is looked at again after this many seconds. */
+export const PAUSE_DEFER_SECONDS = 60
 
 export type DispatchDeps = {
   store: DispatchStore
@@ -61,6 +89,12 @@ export type DispatchDeps = {
     data: Record<string, unknown>
     idempotency_key: string
   }): Promise<{ external_id: string | null }>
+  /**
+   * True while a governance pause stops this message. Required for any
+   * prepared message that carries `pause`; missing or throwing counts as
+   * paused (fail closed).
+   */
+  isPaused?(subject: PauseSubject): Promise<boolean>
   logger: {
     info(m: string): void
     warn(m: string): void
@@ -69,7 +103,8 @@ export type DispatchDeps = {
   now?: () => number
 }
 
-export type AttemptResult = "sent" | "retry" | "failed" | "skipped" | "busy"
+export type AttemptResult =
+  "sent" | "retry" | "failed" | "skipped" | "busy" | "paused"
 
 export function backoffSeconds(attempts: number): number {
   const i = Math.min(Math.max(attempts, 1), BACKOFF_SECONDS.length) - 1
@@ -206,6 +241,27 @@ export async function attemptDispatch(
       }
       return await retryOrFail(prepared.reason)
     }
+    if (prepared.pause) {
+      let paused = true
+      try {
+        paused = deps.isPaused
+          ? (await deps.isPaused(prepared.pause)) !== false
+          : true
+      } catch {
+        paused = true
+      }
+      if (paused) {
+        const at = new Date(now() + PAUSE_DEFER_SECONDS * 1000)
+        if (!held(await deps.store.markDeferred(row.id, attempt, "paused", at)))
+          return "busy"
+        log(deps, "warn", "notification.paused", {
+          ...fields,
+          action: prepared.pause.action,
+          next_attempt_at: at.toISOString(),
+        })
+        return "paused"
+      }
+    }
     try {
       const res = await deps.send({
         to: prepared.to,
@@ -271,6 +327,7 @@ export async function runDueDispatches(
     failed: 0,
     skipped: 0,
     busy: 0,
+    paused: 0,
   }
   let ids: string[]
   try {

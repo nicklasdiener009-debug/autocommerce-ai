@@ -121,6 +121,7 @@ describe("prepareOrderConfirmation", () => {
     expect(p).toEqual({
       kind: "ready",
       to: "guest@example.com",
+      pause: { action: "customer_message.send", sales_channel_id: null },
       data: {
         locale: "de-DE",
         display_id: 42,
@@ -297,6 +298,9 @@ function fakeContainer(
     created?: any
     createThrows?: boolean
     tables?: Record<string, any[]>
+    paused?: boolean
+    governance?: unknown
+    storeLaunch?: unknown
   } = {}
 ) {
   const q = fakeQuery(over.tables ?? {})
@@ -333,10 +337,30 @@ function fakeContainer(
     markSent: jest.fn(async () => true),
     markRetry: jest.fn(async () => true),
     markFinal: jest.fn(async () => true),
+    markDeferred: jest.fn(async () => true),
   }
+  const pauseScopes: unknown[] = []
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: q,
     [AC_NOTIFICATIONS_MODULE]: store,
+    governance:
+      "governance" in over
+        ? over.governance
+        : {
+            authorize: async () => ({ decision: "deny" }),
+            confirm: async () => undefined,
+            isPaused: async (scope: unknown) => {
+              pauseScopes.push(scope)
+              return over.paused ?? false
+            },
+          },
+    store_launch:
+      "storeLaunch" in over
+        ? over.storeLaunch
+        : {
+            findStoreByChannel: async (id: string) =>
+              id === "sc_store" ? { id: "store_1" } : null,
+          },
     [Modules.NOTIFICATION]: {
       createNotifications: async (n: any) => {
         notifications.push(n)
@@ -354,8 +378,13 @@ function fakeContainer(
       error: (m: string) => logs.push(m),
     },
   }
-  const container = { resolve: (k: string) => registry[k] } as any
-  return { container, q, logs, notifications, store }
+  const container = {
+    resolve: (k: string) => {
+      if (!(k in registry)) throw new Error(`not registered: ${k}`)
+      return registry[k]
+    },
+  } as any
+  return { container, q, logs, notifications, store, pauseScopes }
 }
 
 describe("dispatchDeps", () => {
@@ -498,6 +527,56 @@ describe("alertUnreconciled", () => {
     const warns = c.logs.filter((l) => l.includes("payment.unreconciled"))
     expect(warns).toEqual([
       "[notifications] payment.unreconciled payment_session_id=payses_1 source=event",
+    ])
+  })
+})
+
+describe("customer message pause (AG-015-09)", () => {
+  it("checks customer_message.send for the order's store before sending", async () => {
+    const c = fakeContainer({
+      tables: { order: [{ ...paidOrder(), sales_channel_id: "sc_store" }] },
+    })
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("sent")
+    expect(c.pauseScopes).toEqual([
+      { action: "customer_message.send", store_id: "store_1" },
+    ])
+  })
+
+  it("defers instead of sending while paused", async () => {
+    const c = fakeContainer({ tables: { order: [paidOrder()] }, paused: true })
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("paused")
+    expect(c.notifications).toHaveLength(0)
+    expect(c.store.markDeferred).toHaveBeenCalled()
+  })
+
+  it("fails closed without governance or when the store lookup fails", async () => {
+    const c1 = fakeContainer({
+      tables: { order: [paidOrder()] },
+      governance: undefined,
+    })
+    expect(await sendOrderConfirmation(c1.container, "order_1")).toBe("paused")
+    const c2 = fakeContainer({
+      tables: { order: [{ ...paidOrder(), sales_channel_id: "sc_x" }] },
+      storeLaunch: {
+        findStoreByChannel: async () => {
+          throw new Error("down")
+        },
+      },
+    })
+    expect(await sendOrderConfirmation(c2.container, "order_1")).toBe("paused")
+    expect(c1.notifications.length + c2.notifications.length).toBe(0)
+  })
+
+  it("an order without a store profile is checked with store_id null", async () => {
+    const c = fakeContainer({ tables: { order: [paidOrder()] } })
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("sent")
+    const o = fakeContainer({
+      tables: { order: [{ ...paidOrder(), sales_channel_id: "sc_other" }] },
+    })
+    expect(await sendOrderConfirmation(o.container, "order_1")).toBe("sent")
+    expect([...c.pauseScopes, ...o.pauseScopes]).toEqual([
+      { action: "customer_message.send", store_id: null },
+      { action: "customer_message.send", store_id: null },
     ])
   })
 })

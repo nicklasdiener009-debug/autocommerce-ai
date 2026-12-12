@@ -3,6 +3,7 @@ import {
   backoffSeconds,
   enqueueAndAttempt,
   MAX_ATTEMPTS,
+  PAUSE_DEFER_SECONDS,
   reasonFromError,
   runDueDispatches,
   type DispatchDeps,
@@ -95,6 +96,20 @@ class FakeStore {
     })
     return true
   }
+  async markDeferred(id: string, attempt: number, reason: string, at: Date) {
+    if (!this.held(id, attempt)) {
+      return false
+    }
+    const r = this.rows.get(id)!
+    Object.assign(r, {
+      status: "retry",
+      attempts: r.attempts - 1,
+      last_error: reason,
+      next: at.getTime(),
+      lockedUntil: null,
+    })
+    return true
+  }
   async markFinal(
     id: string,
     attempt: number,
@@ -115,7 +130,11 @@ class FakeStore {
 }
 
 function setup(
-  opts: { prepared?: () => Prepared; send?: () => Promise<any> } = {}
+  opts: {
+    prepared?: () => Prepared
+    send?: () => Promise<any>
+    isPaused?: DispatchDeps["isPaused"]
+  } = {}
 ) {
   const clock = { t: 1_000_000 }
   const store = new FakeStore(clock)
@@ -140,6 +159,7 @@ function setup(
       error: (m) => logs.push(m),
     },
     now: () => clock.t,
+    isPaused: opts.isPaused,
   }
   return { clock, store, logs, sends, deps }
 }
@@ -517,6 +537,7 @@ describe("notification dispatch failure paths", () => {
       failed: 0,
       skipped: 0,
       busy: 0,
+      paused: 0,
     })
     expect(s.logs.join("\n")).toContain("notification.store_unavailable")
   })
@@ -530,5 +551,86 @@ describe("notification dispatch failure paths", () => {
     expect(reasonFromError(new Error("x ac-mail:smtp_5xx y"))).toBe("smtp_5xx")
     expect(reasonFromError("not an error")).toBe("send_failed")
     expect(reasonFromError(undefined)).toBe("send_failed")
+  })
+})
+
+describe("governance pause (AG-015-09)", () => {
+  const customer = (): Prepared => ({
+    kind: "ready",
+    to: "guest@example.com",
+    data: { display_id: 1 },
+    pause: { action: "customer_message.send", sales_channel_id: "sc_1" },
+  })
+
+  it("a paused customer message is not sent, keeps its attempt and is retried after the pause", async () => {
+    let paused = true
+    const seen: unknown[] = []
+    const s = setup({
+      prepared: customer,
+      isPaused: async (subject) => {
+        seen.push(subject)
+        return paused
+      },
+    })
+    expect(
+      await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    ).toBe("paused")
+    const row = [...s.store.rows.values()][0]
+    expect(s.sends).toHaveLength(0)
+    expect(row).toMatchObject({
+      status: "retry",
+      attempts: 0,
+      last_error: "paused",
+    })
+    expect(row.next).toBe(s.clock.t + PAUSE_DEFER_SECONDS * 1000)
+    expect(seen[0]).toEqual({
+      action: "customer_message.send",
+      sales_channel_id: "sc_1",
+    })
+    // A long pause never uses up the retry budget.
+    for (let i = 0; i < MAX_ATTEMPTS + 2; i++) {
+      s.clock.t += PAUSE_DEFER_SECONDS * 1000
+      expect(await runDueDispatches(s.deps)).toMatchObject({ paused: 1 })
+    }
+    expect(row.attempts).toBe(0)
+    paused = false
+    s.clock.t += PAUSE_DEFER_SECONDS * 1000
+    expect(await runDueDispatches(s.deps)).toMatchObject({ sent: 1, paused: 0 })
+    expect(s.sends).toHaveLength(1)
+    expect(s.sends[0].idempotency_key).toBe("order-confirmation:order_1:1")
+  })
+
+  it("fails closed: no pause check, a throwing check or a non-boolean answer counts as paused", async () => {
+    for (const isPaused of [
+      undefined,
+      async () => {
+        throw new Error("db down")
+      },
+      async () => undefined as unknown as boolean,
+    ]) {
+      const s = setup({ prepared: customer, isPaused })
+      expect(
+        await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+      ).toBe("paused")
+      expect(s.sends).toHaveLength(0)
+    }
+  })
+
+  it("an operator alert without a pause subject is not checked", async () => {
+    const isPaused = jest.fn(async () => true)
+    const s = setup({ isPaused })
+    expect(
+      await enqueueAndAttempt(s.deps, "ops-payment-unreconciled", "payses_1")
+    ).toBe("sent")
+    expect(isPaused).not.toHaveBeenCalled()
+  })
+
+  it("a lost lease while deferring reports busy", async () => {
+    const s = setup({ prepared: customer, isPaused: async () => true })
+    s.store.markDeferred = async () => false
+    expect(
+      await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    ).toBe("busy")
+    expect(s.sends).toHaveLength(0)
   })
 })

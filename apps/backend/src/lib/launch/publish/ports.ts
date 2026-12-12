@@ -4,6 +4,7 @@ import type { SetupProblem } from "../../../modules/store-launch/rules"
 import type { SafeLogger } from "../../supplier/contract"
 import type { LockPort } from "../../supplier/orchestrator/lock"
 import type { ValidationDeps } from "../../validation/run/ports"
+import type { PauseCheck } from "../../ops/pause-guard"
 import type { ProductStatus, StorePrice, StoreProfile } from "../types"
 
 /**
@@ -64,6 +65,12 @@ export type LaunchDeps = {
   lock: LockPort
   logger: SafeLogger
   now(): Date
+  /**
+   * Governance pause check (commerce-operations.md 6.5, AG-015-09). A
+   * `publication` pause (or global, store, action category) stops new
+   * publications and the recovery job finishing one. Fails closed.
+   */
+  isPaused: PauseCheck
 }
 
 /** Who acts: a signed-in admin user (`admin`) or the recovery job (`system`). */

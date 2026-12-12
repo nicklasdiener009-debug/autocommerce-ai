@@ -211,6 +211,24 @@ class AcNotificationsModuleService extends MedusaService({
     )
   }
 
+  /** `retry` at `at` without using up the attempt (a governance pause). */
+  @InjectManager()
+  async markDeferred(
+    id: string,
+    attempt: number,
+    reason: string,
+    at: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    return this.finish_(
+      sharedContext,
+      id,
+      attempt,
+      `"status" = 'retry', "attempts" = "attempts" - 1, "last_error" = ?, "next_attempt_at" = ?`,
+      [reason, at]
+    )
+  }
+
   @InjectManager()
   async markFinal(
     id: string,
