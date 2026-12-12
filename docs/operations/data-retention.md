@@ -7,7 +7,7 @@ Audit of main 835b0ba plus the fixes in this change. Scope: every place AutoComm
 | Data | Where | Retention | Enforced by |
 |---|---|---|---|
 | Orders, order e-mail and addresses, payments, refunds, invoices, tax data | Medusa core tables | **Legal bookkeeping: NL 7 years, DE 10 years** (use 10 while both markets are served) from the end of the fiscal year | Never deleted by a job. Deletion requests keep them (`RETENTION_NOTE`). Delete manually only after the period, by an admin, outside this system. |
-| Finance ledger (`finance_ledger*`) | finance-ledger module | Same as orders. Append-only by DB trigger. Holds ids and amounts, no address. | DB triggers block update/delete |
+| Finance ledger (`financial_entry`, `reconciliation_*`; append-only tables) | finance modules | Same as orders. Append-only by DB trigger. Holds ids and amounts, no address. | DB triggers block update/delete |
 | Contact-form reply address | `intake_contact.email`, `email_hash` | **365 days** from creation (`RETENTION_CONTACT_EMAIL_DAYS`), kept while its support case is not resolved/closed or while any contact with the same address has an open privacy request | `ac-data-retention` job, `privacyRequest.purgeExpired` (new) |
 | Customer message text | `support_message.body` (inbound) | **730 days** after the case was last updated, only for `resolved`/`closed` cases without an open privacy request (`RETENTION_SUPPORT_INBOUND_DAYS`). Replaced by `[redacted]`; internal notes and drafts stay. | `ac-data-retention` job, `support.redactExpiredInbound` (new); on request: `redactInbound` |
 | Support cases and events | `support_case`, `support_case_event` | Kept (ids, categories, no free text; events record ids and counts only) | none needed |
