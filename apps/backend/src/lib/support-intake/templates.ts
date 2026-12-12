@@ -56,14 +56,14 @@ const COPY: Record<AckLocale, Copy> = {
     contact: "Contact",
   },
   "de-DE": {
-    subject: (ref) => `Wir haben Ihre Nachricht erhalten (${ref})`,
+    subject: (ref) => `Wir haben deine Nachricht erhalten (${ref})`,
     greeting: "Hallo,",
     question:
-      "Vielen Dank für Ihre Nachricht. Wir haben sie erhalten, und ein Mitarbeiter meldet sich bei Ihnen.",
+      "Vielen Dank für deine Nachricht. Wir haben sie erhalten und melden uns bei dir.",
     privacy: (due) =>
-      `Wir haben Ihre Datenschutzanfrage erhalten. Wir prüfen zuerst Ihre Identität und antworten spätestens am ${due}.`,
-    reference: "Ihre Referenz",
-    noReply: "Sie müssen auf diese E-Mail nicht antworten.",
+      `Wir haben deine Datenschutzanfrage erhalten. Wir prüfen zuerst deine Identität und antworten spätestens am ${due}.`,
+    reference: "Deine Referenz",
+    noReply: "Du musst auf diese E-Mail nicht antworten.",
     contact: "Kontakt",
   },
   en: {
