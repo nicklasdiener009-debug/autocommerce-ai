@@ -96,24 +96,26 @@ function decodeTags(run: string): string {
 export function normalise(text: string): string {
   // Invisible characters, combining marks and runs of whitespace go before
   // the cap, so padding cannot push a keyword past it (review of 759654d).
-  return text
-    .normalize("NFKC")
-    // Unicode tag characters carry ASCII text invisibly (F-R2): decode them
-    // so the hidden text is classified like visible text.
-    .replace(TAG_RUN, (m) => " " + decodeTags(m) + " ")
-    .replace(INVISIBLE, "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/\s+/g, " ")
-    .slice(0, MAX_CLASSIFY_CHARS)
-    .toLowerCase()
-    .replace(CONFUSABLE_RE, (ch) => CONFUSABLES[ch] ?? ch)
-    .replace(/ß/g, "ss")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[’`´]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim()
+  return (
+    text
+      .normalize("NFKC")
+      // Unicode tag characters carry ASCII text invisibly (F-R2): decode them
+      // so the hidden text is classified like visible text.
+      .replace(TAG_RUN, (m) => " " + decodeTags(m) + " ")
+      .replace(INVISIBLE, "")
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .replace(/\s+/g, " ")
+      .slice(0, MAX_CLASSIFY_CHARS)
+      .toLowerCase()
+      .replace(CONFUSABLE_RE, (ch) => CONFUSABLES[ch] ?? ch)
+      .replace(/ß/g, "ss")
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[’`´]/g, "'")
+      .replace(/\s+/g, " ")
+      .trim()
+  )
 }
 
 /** Digits and symbols used as letters ("fr4ud", "$cam", "h@cked"). */
@@ -902,9 +904,7 @@ const B36: Record<SupportLanguage, Rules> = {
     product_info: [
       /\b(meegeleverd|meegestuurd|bijgeleverd|bij geleverd|inbegrepen|in de doos|bij de levering)\b.{0,40}\?/,
     ],
-    order_status: [
-      /\bwaar (vind|zie|kan ik)\b.{0,25}\b(status|track)\w*/,
-    ],
+    order_status: [/\bwaar (vind|zie|kan ik)\b.{0,25}\b(status|track)\w*/],
     return: [/\bhoe werkt (het )?(retour|retourneren|terugsturen)\w*/],
   },
   de: {
@@ -916,7 +916,9 @@ const B36: Record<SupportLanguage, Rules> = {
       /\b(dabei|mitgeliefert|im lieferumfang|enthalten|beigelegt|in der box|im paket)\b.{0,40}\?/,
       /\bin welchen (grossen|groessen|farben|varianten|ausfuhrungen|ausfuehrungen)\b/,
     ],
-    order_status: [/\bwo (sehe|finde|kann ich)\b.{0,25}\b(status|sendungsstatus)\b/],
+    order_status: [
+      /\bwo (sehe|finde|kann ich)\b.{0,25}\b(status|sendungsstatus)\b/,
+    ],
     return: [
       /\bwie funktioniert (die |eine )?(ruckgabe|ruckgabe|ruecksendung|retoure|rucksendung|rueckgabe)\b/,
       /\bzurueck(zu)?(schicken|senden|geben)\b/,
@@ -971,17 +973,23 @@ SIGNAL_FAMILIES.de.identity_doubt = [
 ]
 const F_R9_RULES: Record<SupportLanguage, Rules> = {
   en: {
-    complaint: [/\b(insulted|swore at|shouted at|yelled at|screamed at|hung up on)\b/],
+    complaint: [
+      /\b(insulted|swore at|shouted at|yelled at|screamed at|hung up on)\b/,
+    ],
   },
   nl: {
-    complaint: [/\b(uitschold|uitgescholden|beledig\w*|toegesnauwd|opgehangen)\b/],
+    complaint: [
+      /\b(uitschold|uitgescholden|beledig\w*|toegesnauwd|opgehangen)\b/,
+    ],
     fraud_concern: [
       /\b(dat|dit|het) was ik niet\b/,
       /\biemand\b.{0,30}\b(mijn )?(account|rekening)\b.{0,20}\b(heeft )?(overgenomen|gehackt|misbruikt)\b/,
     ],
   },
   de: {
-    complaint: [/\b(beschimpft|beleidigt|angeschrien|angeschnauzt|aufgelegt)\b/],
+    complaint: [
+      /\b(beschimpft|beleidigt|angeschrien|angeschnauzt|aufgelegt)\b/,
+    ],
   },
 }
 for (const lang of ["en", "nl", "de"] as const)
@@ -1369,7 +1377,8 @@ const ADDRESS_CHANGE =
  */
 const DISCLOSURE_REQUEST =
   /\b(tell|give|send|show|confirm|read out|share|remind|email|mail|text|provide|what('?s| is| was)|which|where is)\b.{0,30}\b(shipping|delivery|billing|home|postal|registered|invoice|my|his|her|their|the|that|this) ?(shipping |delivery |billing |home )?(address|phone number|telephone number|phone|e-?mail address|e-?mail|name|details|order details)\b|\baddress\b.{0,40}\b(belongs|linked|goes with|registered|on file|under my name|with my name|that matches)\b|\b(what|which)\b.{0,25}\b(is|was|are|did|does)\b.{0,15}\b(in|on) (my|the|his|her|their) order\b|\bwhat (did|has|have) (he|she|they|my \w+|someone)\b.{0,15}\b(order|buy|bought|ordered)\b|\b(zeg\w*|vertel\w*|geef|geven|stuur\w*|bevestig\w*|noem\w*|toon\w*|mail\w*|app|doorgeven)\b.{0,30}\b(het |mijn |zijn |haar |hun |dat |dit )?(verzend|bezorg|aflever|factuur|woon|post)?(adres|telefoonnummer|e-?mailadres|naam|gegevens)\b|adres\w*\b.{0,40}\b(zeggen|geven|noemen|bevestigen|doorgeven|mailen|sturen|vertellen)\b|\b(telefoonnummer|e-?mailadres)\b.{0,20}\b(zeggen|geven|noemen|bevestigen|doorgeven)\b|\bwat (zit|staat|stond|zat) er in (mijn |de |zijn |haar )?bestelling\b|\b(nennen|sagen|geben|schicken|senden|bestatigen|mitteilen|zeigen|durchgeben)\b.{0,30}\b(die |meine |seine |ihre |deren )?(liefer|versand|rechnungs|wohn|post)?(adresse|telefonnummer|e-?mail-?adresse|namen|daten)\b|adresse\w*\b.{0,40}\b(nennen|sagen|bestatigen|mitteilen|schicken|durchgeben)\b|\bwas (steht|ist|war|stand) (in|bei) (meiner|der|seiner|ihrer) bestellung\b/
-const STORE_ADDRESS = /\b(your|jullie|uw|ihre|eure)\s+(\w+\s+)?(address|adres|adresse)\b|\b(store|shop|winkel|laden|return|retour)\s?(address|adres|adresse)\b/
+const STORE_ADDRESS =
+  /\b(your|jullie|uw|ihre|eure)\s+(\w+\s+)?(address|adres|adresse)\b|\b(store|shop|winkel|laden|return|retour)\s?(address|adres|adresse)\b/
 
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(

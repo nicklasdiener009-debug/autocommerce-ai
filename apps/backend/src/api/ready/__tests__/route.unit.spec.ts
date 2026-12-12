@@ -20,7 +20,10 @@ describe("GET /ready", () => {
   it("returns 200 with Postgres ok and no Redis configured", async () => {
     delete process.env.REDIS_URL
     const r = res()
-    await GET(req(async () => []), r)
+    await GET(
+      req(async () => []),
+      r
+    )
     expect(r.code).toBe(200)
     expect(r.body.checks.postgres).toBe("ok")
     expect(r.headers["Cache-Control"]).toBe("no-store")
@@ -42,7 +45,10 @@ describe("GET /ready", () => {
   it("returns 503 when Redis is unreachable", async () => {
     process.env.REDIS_URL = "redis://127.0.0.1:1"
     const r = res()
-    await GET(req(async () => []), r)
+    await GET(
+      req(async () => []),
+      r
+    )
     expect(r.code).toBe(503)
     expect(r.body.checks.redis).toBe("fail")
   })

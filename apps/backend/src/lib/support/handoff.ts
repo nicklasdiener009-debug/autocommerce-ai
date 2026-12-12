@@ -11,17 +11,23 @@ import { normalise } from "./classify"
 /** Most characters of the excerpt. */
 export const HANDOFF_EXCERPT_CHARS = 280
 
-const INVISIBLE_OR_TAGS =
-  /[\p{Cf}͏ᅟᅠㅤﾠ︀-️\u{e0000}-\u{e007f}]/gu
-const MARKUP = /<!--[\s\S]*?-->|<!--|-->|<\/?[a-z!?][^>]{0,200}>|<!\[cdata\[|\]\]>/gi
+const INVISIBLE_OR_TAGS = /[\p{Cf}͏ᅟᅠㅤﾠ︀-️\u{e0000}-\u{e007f}]/gu
+const MARKUP =
+  /<!--[\s\S]*?-->|<!--|-->|<\/?[a-z!?][^>]{0,200}>|<!\[cdata\[|\]\]>/gi
 
 const MASKS: [RegExp, string][] = [
   [/https?:\/\/\S+|www\.\S+/gi, "[link]"],
   [/[^\s@<>()"',;]+@[^\s@<>()"',;]+\.[a-z]{2,}/gi, "[email]"],
   // Long mixed letter and digit strings: order tokens, API keys, base64.
-  [/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\b/g, "[token]"],
+  [
+    /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\b/g,
+    "[token]",
+  ],
   [/[A-Za-z0-9+/]{32,}={0,2}/g, "[token]"],
-  [/\b[a-z]{2}\d{2}(?:[ ]?[a-z0-9]{4}){2,7}(?:[ ]?[a-z0-9]{1,4})?\b/gi, "[iban]"],
+  [
+    /\b[a-z]{2}\d{2}(?:[ ]?[a-z0-9]{4}){2,7}(?:[ ]?[a-z0-9]{1,4})?\b/gi,
+    "[iban]",
+  ],
   [/(?<!\w)(?:\+|00)?\d(?:[\d ().-]{7,}\d)(?!\w)/g, "[number]"],
 ]
 

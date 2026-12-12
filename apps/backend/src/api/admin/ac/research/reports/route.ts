@@ -16,11 +16,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parseBody(reportBody, req, res)
   if (!body) return
   try {
-    res
-      .status(201)
-      .json({
-        report: await createReport(deps(req), { ...body, actor: actorOf(req) }),
-      })
+    res.status(201).json({
+      report: await createReport(deps(req), { ...body, actor: actorOf(req) }),
+    })
   } catch (e) {
     sendError(res, e)
   }

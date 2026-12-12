@@ -1,8 +1,5 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import {
-  generateJwtToken,
-  Modules,
-} from "@medusajs/framework/utils"
+import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 
@@ -146,8 +143,11 @@ medusaIntegrationTestRunner({
           "escalated"
         )
       expect(
-        (await post(`/cases/${manual}/escalate`, { reasons: ["manual_review"] }))
-          .data.case.status
+        (
+          await post(`/cases/${manual}/escalate`, {
+            reasons: ["manual_review"],
+          })
+        ).data.case.status
       ).toBe("escalated")
       for (let i = 0; i < 3; i++)
         await post(`/cases/${identity}/identity`, {
@@ -196,7 +196,9 @@ medusaIntegrationTestRunner({
       const r = await queue(storeA, "?limit=100")
       const prios = r.data.queue.map((c: any) => c.priority)
       const rank = (p: string) => ["urgent", "high", "normal", "low"].indexOf(p)
-      expect(prios.map(rank)).toEqual([...prios.map(rank)].sort((a, b) => a - b))
+      expect(prios.map(rank)).toEqual(
+        [...prios.map(rank)].sort((a, b) => a - b)
+      )
       expect(ids(r).indexOf(urgent)).toBeLessThan(ids(r).indexOf(normal))
       const page = await queue(storeA, "?limit=1&offset=1")
       expect(page.data.queue).toHaveLength(1)

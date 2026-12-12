@@ -200,56 +200,50 @@ medusaIntegrationTestRunner({
       // SEC-0915-65 (Low): address twins (invisible character, look-alike
       // letter) each get their own address hash, so the per-address limit
       // that protects one inbox does not hold. See the pure suite.
-      it(
-        "SEC-0915-65 address twins share the per-address contact limit",
-        async () => {
-          process.env.SUPPORT_CONTACT_EMAIL_RATE_LIMIT = "2"
-          const local = uniq("twin")
-          const addrs = [
-            `${local}@example.test`,
-            `${local}@example.test`,
-            `${local}​@example.test`,
-            `​${local}@example.test`,
-            `${local.slice(0, 2)}­${local.slice(2)}@example.test`,
-          ]
-          const codes: number[] = []
-          for (const email of addrs)
-            codes.push(
-              (
-                await contact({
-                  email,
-                  language: "en",
-                  message: "Synthetic question",
-                })
-              ).status
-            )
-          expect(codes.slice(2).every((c) => c === 429 || c === 400)).toBe(true)
-        }
-      )
+      it("SEC-0915-65 address twins share the per-address contact limit", async () => {
+        process.env.SUPPORT_CONTACT_EMAIL_RATE_LIMIT = "2"
+        const local = uniq("twin")
+        const addrs = [
+          `${local}@example.test`,
+          `${local}@example.test`,
+          `${local}​@example.test`,
+          `​${local}@example.test`,
+          `${local.slice(0, 2)}­${local.slice(2)}@example.test`,
+        ]
+        const codes: number[] = []
+        for (const email of addrs)
+          codes.push(
+            (
+              await contact({
+                email,
+                language: "en",
+                message: "Synthetic question",
+              })
+            ).status
+          )
+        expect(codes.slice(2).every((c) => c === 429 || c === 400)).toBe(true)
+      })
 
       if (HAS_POST_PURCHASE)
         // SEC-0915-67 (Low): admin limiters key on the raw IP, not the /64.
-        it(
-          "SEC-0915-67 rotating IPv6 addresses inside one /64 does not reset an admin limit (post-purchase)",
-          async () => {
-            process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "3"
-            try {
-              const codes: number[] = []
-              for (let i = 1; i <= 6; i++)
-                codes.push(
-                  (
-                    await api.get(
-                      `${PP}/refunds?store_id=${storeA}`,
-                      with_(admin, { "x-forwarded-for": `2001:db8:67:1::${i}` })
-                    )
-                  ).status
-                )
-              expect(codes.slice(3)).toEqual([429, 429, 429])
-            } finally {
-              process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "100000"
-            }
+        it("SEC-0915-67 rotating IPv6 addresses inside one /64 does not reset an admin limit (post-purchase)", async () => {
+          process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "3"
+          try {
+            const codes: number[] = []
+            for (let i = 1; i <= 6; i++)
+              codes.push(
+                (
+                  await api.get(
+                    `${PP}/refunds?store_id=${storeA}`,
+                    with_(admin, { "x-forwarded-for": `2001:db8:67:1::${i}` })
+                  )
+                ).status
+              )
+            expect(codes.slice(3)).toEqual([429, 429, 429])
+          } finally {
+            process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "100000"
           }
-        )
+        })
     })
 
     // ============================================= oversize and unicode bodies

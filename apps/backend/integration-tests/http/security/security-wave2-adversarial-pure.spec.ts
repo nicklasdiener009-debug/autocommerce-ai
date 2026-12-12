@@ -102,15 +102,12 @@ when(has("lib/rate-limit/client-ip.ts"))(
       "api/admin/ac/pricing/shared.ts",
       "api/admin/ac/stores/shared.ts",
     ].filter(has)
-    it(
-      "SEC-0915-67 wave 2 admin limiters count IPv6 callers per /64 (clientIpKey)",
-      () => {
-        const raw = ADMIN_LIMITERS.filter((p) =>
-          /key:\s*\(req\)\s*=>\s*clientIp\(req\)/.test(text(p))
-        )
-        expect(raw).toEqual([])
-      }
-    )
+    it("SEC-0915-67 wave 2 admin limiters count IPv6 callers per /64 (clientIpKey)", () => {
+      const raw = ADMIN_LIMITERS.filter((p) =>
+        /key:\s*\(req\)\s*=>\s*clientIp\(req\)/.test(text(p))
+      )
+      expect(raw).toEqual([])
+    })
   }
 )
 
