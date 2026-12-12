@@ -22,6 +22,7 @@ async function failure(p: Promise<unknown>) {
 
 function setup() {
   const t = container()
+  t.costs.observed_at = new Date("2026-12-11T11:00:00Z")
   t.prices.prices.set(KEY, 2500)
   const p = t.pricing.open(S)
   const run = (over: Record<string, unknown> = {}, env = {}) =>
@@ -72,6 +73,28 @@ describe("applyProposal", () => {
       { key: `price.apply:${t.p.id}:1`, status: "succeeded" },
     ])
     expect(t.exceptions.opened).toEqual([])
+  })
+
+  it("cost changed since the proposal: 409 cost_changed_since_proposal, nothing written (IR-W2-16 F5)", async () => {
+    const t = setup()
+    t.costs.inputs = {
+      ...t.costs.inputs,
+      rule_set: { ...t.costs.inputs.rule_set, max_change_bp: 1234 },
+    }
+    expect(await failure(t.run())).toMatchObject({
+      code: "cost_changed_since_proposal",
+      status: 409,
+    })
+    expect(t.prices.writes).toEqual([])
+    expect(t.governance.calls).toEqual([])
+  })
+
+  it("a rollback is exempt from the cost re-derive", async () => {
+    const t = setup()
+    t.state().source = "rollback"
+    t.costs.fail = new Error("must not be called")
+    const r = await t.run()
+    expect(r.proposal.status).toBe("applied")
   })
 
   it("deny: 403 governance_denied, nothing written, proposal stays open", async () => {

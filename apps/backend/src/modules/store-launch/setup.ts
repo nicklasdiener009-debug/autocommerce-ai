@@ -306,9 +306,16 @@ export class StoreSetup {
       const row = plan.update[0]
       if (!row) throw priceChanged()
       const major = minorToMajorString(rows[0].amount_minor)
+      // Medusa stores raw_amount without trailing zeros ("25", not "25.00").
+      const rawValue = major.includes(".")
+        ? major.replace(/0+$/, "").replace(/\.$/, "")
+        : major
       const db = this.container.resolve(
         ContainerRegistrationKeys.PG_CONNECTION
       ) as any
+      // NOTE (IR-W2-26): this raw UPDATE bypasses Medusa module events and
+      // workflow hooks. If the caching or index module is ever enabled, it
+      // must be invalidated or re-indexed here.
       const result = await db.raw(
         `update price
             set amount = ?::numeric,
@@ -321,7 +328,7 @@ export class StoreSetup {
         returning id`,
         [
           major,
-          JSON.stringify({ value: major, precision: 20 }),
+          JSON.stringify({ value: rawValue, precision: 20 }),
           row.id,
           store.price_list_id,
           minorToMajorString(expected),

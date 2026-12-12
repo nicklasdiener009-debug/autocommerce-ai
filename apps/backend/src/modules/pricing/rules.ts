@@ -158,6 +158,8 @@ export const PROFILE_COMPONENT_KEYS = [
 ] as const
 export type ProfileComponentKey = (typeof PROFILE_COMPONENT_KEYS)[number]
 
+export const MAX_PROFILE_CHANGE_BP = 5000
+
 const profileComponent = z.strictObject({
   amount_minor: z.number().int().min(0).max(MAX_PRICE_MINOR),
   class: z.enum(["known", "estimated", "allocated"]),
@@ -166,12 +168,17 @@ export type ProfileComponent = z.infer<typeof profileComponent>
 
 /**
  * Store cost profile (server configuration, SEC-W2-01). Shipping is required;
- * a component left out counts as missing (never 0). The rule set may not be
+ * a component left out counts as missing (never 0; that is the documented
+ * default), and a given amount is at least 0. The rule set may not be
  * looser than D-030 (the schema's minimum margin).
  */
 export const costProfileBody = z.strictObject({
   store_id: id,
-  rule_set: pricingRuleSetSchema,
+  // IR-W2-16 F4: a stored profile may not allow more than a 50 % change.
+  rule_set: pricingRuleSetSchema.refine(
+    (r) => r.max_change_bp <= MAX_PROFILE_CHANGE_BP,
+    { message: `max_change_bp must not exceed ${MAX_PROFILE_CHANGE_BP}` }
+  ),
   components: z.strictObject(
     Object.fromEntries(
       PROFILE_COMPONENT_KEYS.map((k) => [

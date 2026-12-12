@@ -443,12 +443,27 @@ medusaIntegrationTestRunner({
           `update price set amount = 26.50, raw_amount = '{"value":"26.50","precision":20}'::jsonb where id = ?`,
           [id]
         )
-        const cas = setup.setStorePriceIfUnchanged(storeA, row, PRICE).then(
-          () => "written",
-          (e) => e.code
-        )
-        await new Promise((r) => setTimeout(r, 750))
-        await trx.commit()
+        let cas: Promise<string>
+        try {
+          cas = setup.setStorePriceIfUnchanged(storeA, row, PRICE).then(
+            () => "written",
+            (e) => e.code
+          )
+          // IR-W2-26: commit only once the CAS UPDATE waits on the row lock.
+          const deadline = Date.now() + 10_000
+          for (;;) {
+            const w = await db.raw(
+              `select count(*)::int as n from pg_locks where not granted and locktype in ('transactionid','tuple')`
+            )
+            if (w.rows[0].n > 0) break
+            if (Date.now() > deadline)
+              throw new Error("the CAS never waited on the row lock")
+            await new Promise((r) => setTimeout(r, 25))
+          }
+          await trx.commit()
+        } finally {
+          if (!trx.isCompleted()) await trx.rollback()
+        }
         expect(await cas).toBe("price_changed_since_proposal")
         expect(await livePrice()).toBe(2650)
 

@@ -156,7 +156,8 @@ export class FakePricing {
       reason_code: "test",
       status: "proposed",
       preview: { risk: "medium" } as any,
-      inputs: {} as any,
+      // Same as the fake cost source derives, so apply's re-derive matches.
+      inputs: inputs(store_id, "variant_1"),
       cost_observed_at: new Date("2026-12-11T11:00:00Z"),
       rollback_of_history_id: null,
       idempotency_key: `k${this.n}`,

@@ -1,6 +1,7 @@
 import { recommendPrice } from "../../../lib/pricing/recommend"
 import { PRICING_MODULE } from "../../../modules/pricing"
 import type { CostProfile } from "../../../modules/pricing/service"
+import { SUPPLIER_MODULE } from "../../../modules/supplier"
 import { SUPPLIER_OFFER_MODULE } from "../../../modules/supplier-offer"
 import {
   COST_SOURCE_KEY,
@@ -200,9 +201,43 @@ describe("MedusaCostSource", () => {
     expect(d.inputs.sources?.supplier_offer_id).toBe("soffer_1")
     expect(calls).toEqual([
       { variant_id: "variant_1" },
-      { take: 50, order: { id: "ASC" } },
+      { take: 50, skip: 0, order: { id: "ASC" } },
       "acstore_a",
     ])
+  })
+
+  it("pages beyond 50 offers and ignores offers of inactive suppliers (IR-W2-16 F9)", async () => {
+    const many = Array.from({ length: 60 }, (_, i) =>
+      offer({
+        id: `soffer_${String(i).padStart(3, "0")}`,
+        supplier_id: i === 59 ? "sup_off" : "sup_on",
+      })
+    )
+    const registry: Record<string, unknown> = {
+      [SUPPLIER_OFFER_MODULE]: {
+        async listSupplierOffers(
+          _f: unknown,
+          cfg: { skip: number; take: number }
+        ) {
+          return many.slice(cfg.skip, cfg.skip + cfg.take)
+        },
+      },
+      [SUPPLIER_MODULE]: {
+        async listSuppliers() {
+          return [
+            { id: "sup_on", status: "active" },
+            { id: "sup_off", status: "disabled" },
+          ]
+        },
+      },
+      [PRICING_MODULE]: { latestCostProfile: async () => profile() },
+    }
+    const src = new MedusaCostSource({ resolve: (k: string) => registry[k] })
+    const d = await src.derive(store, "variant_1", "soffer_055")
+    expect(d.inputs.sources?.supplier_offer_id).toBe("soffer_055")
+    await expect(
+      src.derive(store, "variant_1", "soffer_059")
+    ).rejects.toMatchObject({ code: "offer_not_found", status: 404 })
   })
 
   it("resolves a bound source, else Medusa's", () => {

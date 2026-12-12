@@ -5,6 +5,7 @@ import {
   type CostModel,
 } from "../../lib/pricing/cost-model"
 import { VAT_BP } from "../../lib/validation/commercial/constants"
+import { SUPPLIER_MODULE } from "../../modules/supplier"
 import { SUPPLIER_OFFER_MODULE } from "../../modules/supplier-offer"
 import { PricingError } from "../../modules/pricing/errors"
 import {
@@ -41,6 +42,7 @@ export interface CostSource {
 /** The offer fields this module reads (supplier-pipeline.md section 9). */
 export type OfferRow = {
   id: string
+  supplier_id?: string | null
   variant_id: string | null
   cost_currency: string | null
   cost_amount_minor: string | null
@@ -206,6 +208,25 @@ export function buildInputs(
 export class MedusaCostSource implements CostSource {
   constructor(private readonly container: Resolver) {}
 
+  /**
+   * Ids of registered suppliers that are not active (disabled, paused,
+   * failing, configured); null when the supplier module is not bound. An
+   * offer whose supplier is not registered is kept (nothing says it is off).
+   */
+  private async inactiveSupplierIds() {
+    let mod: {
+      listSuppliers(): Promise<{ id: string; status: string }[]>
+    }
+    try {
+      mod = this.container.resolve(SUPPLIER_MODULE) as typeof mod
+    } catch {
+      return null
+    }
+    if (!mod) return null
+    const list = await mod.listSuppliers()
+    return new Set(list.filter((s) => s.status !== "active").map((s) => s.id))
+  }
+
   async derive(
     store: StoreRef,
     variant_id: string,
@@ -217,11 +238,24 @@ export class MedusaCostSource implements CostSource {
         config: Record<string, unknown>
       ): Promise<OfferRow[]>
     }
-    const rows = await offers.listSupplierOffers(
-      { variant_id },
-      { take: 50, order: { id: "ASC" } }
+    // IR-W2-16 F9: page through all offers of the variant (a named offer is
+    // found beyond the first page) and ignore offers of inactive suppliers.
+    const PAGE = 50
+    const rows: OfferRow[] = []
+    for (let skip = 0; ; skip += PAGE) {
+      const page = await offers.listSupplierOffers(
+        { variant_id },
+        { take: PAGE, skip, order: { id: "ASC" } }
+      )
+      rows.push(...page)
+      if (page.length < PAGE) break
+    }
+    const inactive = await this.inactiveSupplierIds()
+    const offer = pickOffer(
+      rows.filter((o) => !inactive?.has(o.supplier_id ?? "")),
+      variant_id,
+      supplier_offer_id
     )
-    const offer = pickOffer(rows, variant_id, supplier_offer_id)
     const profile = await pricingService(this.container).latestCostProfile(
       store.id
     )

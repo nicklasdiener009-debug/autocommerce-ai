@@ -9,10 +9,12 @@ import {
   applyIdempotencyKey,
   applyParams,
   costMaxAgeS,
+  inputsHash,
   priceKey,
 } from "../../modules/pricing/rules"
 import type { HistoryEntry, Proposal } from "../../modules/pricing/service"
 import type { Actor } from "./propose"
+import { resolveCostSource } from "./cost-source"
 import {
   openException,
   pricingService,
@@ -280,6 +282,26 @@ export async function applyProposal(
       "the store's currency differs from the proposal's",
       { proposal_currency: p.currency, store_currency: store.currency }
     )
+
+  // IR-W2-16 F5: re-derive the inputs; a cost or cost profile that changed
+  // since the proposal needs a new proposal (rollbacks exempt).
+  if (p.source !== "rollback") {
+    const again = await resolveCostSource(ctx.container).derive(
+      store,
+      p.variant_id,
+      p.inputs.sources?.supplier_offer_id
+    )
+    if (
+      inputsHash(again.inputs, again.cost_observed_at) !==
+      inputsHash(p.inputs, p.cost_observed_at)
+    )
+      throw new PricingError(
+        "cost_changed_since_proposal",
+        409,
+        "the supplier cost or cost profile changed since the proposal",
+        { proposal_id: p.id }
+      )
+  }
 
   // Step 3: governance, one key per attempt. The attempt number is taken
   // before authorize, so a stored allow is never replayed (IR-W2-16 F1).
