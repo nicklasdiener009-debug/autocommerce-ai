@@ -86,7 +86,8 @@ class Api:
             out = {"raw": raw[:200].decode("utf-8", "replace")}
         if code not in ok:
             out["_status"] = code
-            raise Stop(f"{method} {path} -> {code} {out.get('code', '')} {out.get('message', '')}".strip())
+            extra = {k: v for k, v in out.items() if k in ("reasons", "details", "readiness")}
+            raise Stop(f"{method} {path} -> {code} {out.get('code', '')} {out.get('message', '')} {json.dumps(extra)[:600] if extra else ''}".strip())
         return out
 
 
@@ -102,9 +103,9 @@ def feed_csv() -> str:
     w.writerow([
         EXT_PRODUCT, EXT_VARIANT, "DEMO-LAMP-1", "4006381333931", "Standard",
         "Tischlampe Demo", "Tafellamp demo",
-        "Synthetisches Demoprodukt für die Generalprobe.",
-        "Synthetisch demoproduct voor de generale repetitie.",
-        "Demo Brand", "demo", "", "11,50", "EUR", "auf Lager", "25", seen,
+        "Synthetische Tischlampe für die Generalprobe des Starttags, nur zum Testen, nicht käuflich.",
+        "Synthetische tafellamp voor de generale repetitie van de lanceerdag, alleen om te testen.",
+        "Demo Brand", "demo", "/demo/mug.svg", "11,50", "EUR", "auf Lager", "25", seen,
     ])
     return buf.getvalue()
 
@@ -197,12 +198,14 @@ def run(args, creds) -> int:
 
     step("texts, image, category")
     prod = a.call("GET", f"/admin/products/{product_id}?fields=id,categories.id,images.id,options.id,options.values.id")["product"]
-    if not prod.get("images"):
+    if not prod.get("categories"):
         cat = next((c for c in a.call("GET", "/admin/product-categories?handle=demo-lamps")["product_categories"]), None)
         cat = cat or a.call("POST", "/admin/product-categories", {"name": "Demo", "handle": "demo-lamps", "is_active": True})["product_category"]
         a.call("POST", f"/admin/products/{product_id}", {
-            "thumbnail": "/demo/mug.svg", "images": [{"url": "/demo/mug.svg"}], "categories": [{"id": cat["id"]}],
+            "thumbnail": "/demo/mug.svg", "categories": [{"id": cat["id"]}],
         })
+        # The content gate wants parcel data per variant (weight in g, size in mm).
+        a.call("POST", f"/admin/products/{product_id}/variants/{variant_id}", {"weight": 800, "length": 300, "width": 200, "height": 200})
         option = prod["options"][0]
         a.call("POST", "/admin/translations/batch", {"create": [
             {"reference": "product_option", "reference_id": option["id"], "locale_code": "nl-NL", "translations": {"title": "Maat"}},
@@ -241,13 +244,13 @@ def run(args, creds) -> int:
     pkg = a.call("POST", "/admin/ac/launch/packages", {"link_id": link_id, "store_id": sid})["package"]
     ids = {}
     for kind in ("launch", "publication"):
-        ap = a.call("POST", f"/admin/ac/launch/packages/{pkg['id']}/approvals", {"subject_type": kind})["approval"]
+        ap = a.call("POST", f"/admin/ac/launch/packages/{pkg['id']}/approvals", {"subject_type": kind, "store_id": sid})["approval"]
         b.call("POST", f"/admin/ac/approvals/{ap['id']}/decision", {"decision": "approved"})  # the second admin decides
         ids[kind] = ap["id"]
-    a.call("POST", f"/admin/ac/launch/packages/{pkg['id']}/accept", {"approval_id": ids["launch"]})
+    a.call("POST", f"/admin/ac/launch/packages/{pkg['id']}/accept", {"approval_id": ids["launch"], "store_id": sid})
 
     step("publish")
-    ev = a.call("POST", "/admin/ac/launch/publish", {"package_id": pkg["id"], "approval_id": ids["publication"]})["event"]
+    ev = a.call("POST", "/admin/ac/launch/publish", {"package_id": pkg["id"], "approval_id": ids["publication"], "store_id": sid})["event"]
     print(f"  publication event {ev['id']} status {ev['status']}")
     if ev["status"] != "applied":
         raise Stop(f"publication not applied: {ev['status']}")
