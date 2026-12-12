@@ -13,6 +13,7 @@
       "supplierOrders": "Leveranciersorders",
       "finance": "Financiën",
       "support": "Klantenservice",
+      "selfService": "Klantverzoeken",
       "postPurchase": "Retouren en terugbetalingen",
       "orderOps": "Orderafhandeling",
       "pricing": "Prijzen",
@@ -34,7 +35,8 @@
       "pricing": "Prijsvoorstellen, geschiedenis en meldingen.",
       "marketing": "Marketingplannen en campagnes.",
       "stores": "Winkelregister en inrichting.",
-      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli."
+      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli.",
+      "selfService": "Retour- en annuleringsverzoeken van klanten die op een beslissing wachten. Hier wordt niets naar klanten verstuurd."
     },
     "store": {
       "label": "Winkel",
@@ -260,6 +262,31 @@
       "readOnly": "Alleen-lezen totdat er een eigen weergave voor dit gebied is; hier zijn geen bedieningselementen.",
       "guess": "testpad is een gok tot de route er is",
       "unknown": "Onbekend gebied"
+    },
+    "selfService": {
+      "returns": "Retourverzoeken ({{count}})",
+      "cancels": "Annuleringsverzoeken ({{count}})",
+      "order": "Bestelling",
+      "reason": "Reden",
+      "lines": "Regels",
+      "status": "Status",
+      "decision": "Beslissing",
+      "decisionReason": "Redencode",
+      "approvalId": "Goedkeurings-id (als governance er een vraagt)",
+      "authorise": "Retour goedkeuren",
+      "reject": "Retour afwijzen",
+      "escalate": "Retour escaleren",
+      "approve": "Annulering goedkeuren",
+      "decline": "Annulering afwijzen",
+      "note": "Een retour goedkeuren loopt via governance en kan de goedkeuring van een tweede persoon vragen. Een annulering goedkeuren stopt alleen de verwerking van de bestelling; er wordt niets terugbetaald.",
+      "fulfilmentNote": "De verzending is on hold zolang een annuleringsverzoek openstaat.",
+      "decisions": {
+        "authorise": "Goedkeuren",
+        "reject": "Afwijzen",
+        "escalate": "Escaleren",
+        "approve": "Goedkeuren",
+        "decline": "Afwijzen"
+      }
     }
   }
 }

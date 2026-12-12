@@ -13,6 +13,7 @@
       "supplierOrders": "Supplier orders",
       "finance": "Finance",
       "support": "Support",
+      "selfService": "Customer requests",
       "postPurchase": "Returns and refunds",
       "orderOps": "Order operations",
       "pricing": "Pricing",
@@ -34,7 +35,8 @@
       "pricing": "Price proposals, history and alerts.",
       "marketing": "Marketing plans and campaigns.",
       "stores": "Store registry and provisioning.",
-      "commerceCeo": "Business state, decisions and operating cycles."
+      "commerceCeo": "Business state, decisions and operating cycles.",
+      "selfService": "Customer return and cancel requests waiting for an admin decision. Nothing is sent to the customer from here."
     },
     "store": {
       "label": "Store",
@@ -260,6 +262,31 @@
       "readOnly": "Read-only until a dedicated view is built for this area; no controls are offered here.",
       "guess": "probe path is a guess until the route is pushed",
       "unknown": "Unknown area"
+    },
+    "selfService": {
+      "returns": "Return requests ({{count}})",
+      "cancels": "Cancellation requests ({{count}})",
+      "order": "Order",
+      "reason": "Reason",
+      "lines": "Lines",
+      "status": "Status",
+      "decision": "Decision",
+      "decisionReason": "Reason code",
+      "approvalId": "Approval id (if governance asked for one)",
+      "authorise": "Authorise return",
+      "reject": "Reject return",
+      "escalate": "Escalate return",
+      "approve": "Approve cancellation",
+      "decline": "Decline cancellation",
+      "note": "Authorising a return goes through governance and may need a second person's approval. Approving a cancellation only closes the order's processing; it does not refund.",
+      "fulfilmentNote": "Fulfilment is parked while a cancellation request is open.",
+      "decisions": {
+        "authorise": "Authorise",
+        "reject": "Reject",
+        "escalate": "Escalate",
+        "approve": "Approve",
+        "decline": "Decline"
+      }
     }
   }
 }

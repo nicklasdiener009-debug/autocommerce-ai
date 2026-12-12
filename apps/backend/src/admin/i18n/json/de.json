@@ -13,6 +13,7 @@
       "supplierOrders": "Lieferantenbestellungen",
       "finance": "Finanzen",
       "support": "Kundenservice",
+      "selfService": "Kundenanfragen",
       "postPurchase": "Retouren und Erstattungen",
       "orderOps": "Auftragsabwicklung",
       "pricing": "Preise",
@@ -34,7 +35,8 @@
       "pricing": "Preisvorschläge, Verlauf und Warnungen.",
       "marketing": "Marketingpläne und Kampagnen.",
       "stores": "Shop-Register und Einrichtung.",
-      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen."
+      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
+      "selfService": "Rückgabe- und Stornoanfragen von Kunden, die auf eine Entscheidung warten. Von hier wird nichts an Kunden gesendet."
     },
     "store": {
       "label": "Shop",
@@ -260,6 +262,31 @@
       "readOnly": "Nur lesend, bis eine eigene Ansicht für diesen Bereich gebaut ist; hier gibt es keine Bedienelemente.",
       "guess": "Prüfpfad ist eine Annahme, bis die Route vorliegt",
       "unknown": "Unbekannter Bereich"
+    },
+    "selfService": {
+      "returns": "Rückgabeanfragen ({{count}})",
+      "cancels": "Stornoanfragen ({{count}})",
+      "order": "Bestellung",
+      "reason": "Grund",
+      "lines": "Positionen",
+      "status": "Status",
+      "decision": "Entscheidung",
+      "decisionReason": "Begründungscode",
+      "approvalId": "Freigabe-ID (falls Governance eine verlangt)",
+      "authorise": "Rückgabe genehmigen",
+      "reject": "Rückgabe ablehnen",
+      "escalate": "Rückgabe eskalieren",
+      "approve": "Stornierung genehmigen",
+      "decline": "Stornierung ablehnen",
+      "note": "Eine Rückgabe zu genehmigen läuft über die Governance und kann die Freigabe einer zweiten Person brauchen. Eine Stornierung zu genehmigen beendet nur die Bearbeitung der Bestellung; es erstattet nichts.",
+      "fulfilmentNote": "Die Erfüllung ruht, solange eine Stornoanfrage offen ist.",
+      "decisions": {
+        "authorise": "Genehmigen",
+        "reject": "Ablehnen",
+        "escalate": "Eskalieren",
+        "approve": "Genehmigen",
+        "decline": "Ablehnen"
+      }
     }
   }
 }
