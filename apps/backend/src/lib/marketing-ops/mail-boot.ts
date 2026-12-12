@@ -26,3 +26,11 @@ export function setBootMailIsLiveForTest(
 ): void {
   bootLive = typeof live === "boolean" ? live : fromEnv(live.env)
 }
+
+/**
+ * The one `simulated` predicate for consent rows and consent reads: rows are
+ * real only when the boot-time live switch is on. A customer-messages pause is
+ * not part of it (signup refuses under a pause before writing). Confirm does
+ * not use it: the module copies the request row's own flag.
+ */
+export const consentSimulated = (): boolean => !bootLive

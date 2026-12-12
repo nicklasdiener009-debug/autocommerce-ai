@@ -72,7 +72,7 @@ import {
   MarketingOpsError,
 } from "../../modules/marketing-ops"
 import { pauseCheck } from "../../lib/ops/pause-guard"
-import { bootMailIsLive } from "../../lib/marketing-ops/mail-boot"
+import { consentSimulated } from "../../lib/marketing-ops/mail-boot"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -1497,16 +1497,6 @@ function hashKey(): string {
   if (!key) throw hashKeyMissing()
   return key
 }
-
-/**
- * The one `simulated` predicate for consent rows and consent reads
- * (AG-013-20): rows are real only when the live-send switch, as the mail
- * provider saw it at boot, is on. A customer-messages pause is not part of it:
- * signup refuses under a pause before anything is written, and a pause must
- * never turn a live deployment's reads into simulated ones. Confirm does not
- * use it: the module confirms the request row it finds and copies its flag.
- */
-export const consentSimulated = (): boolean => !bootMailIsLive()
 
 /**
  * Signup with double opt-in. The address is turned into the store's subject

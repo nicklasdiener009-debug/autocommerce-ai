@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { consentStatusBody, marketing, run } from "../../shared"
-import { consentSimulated } from "../../../../../../workflows/marketing-ops/flows"
+import { consentSimulated } from "../../../../../../lib/marketing-ops/mail-boot"
 
 /**
  * POST /admin/ac/marketing/consent/status {subject_keys}: consent status and

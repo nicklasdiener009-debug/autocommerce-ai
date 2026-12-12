@@ -4,6 +4,7 @@ import { GOVERNANCE_PORT_KEY } from "../../../lib/ops/governance-port"
 import { MARKETING_OPS_MODULE } from "../../../modules/marketing-ops"
 import {
   bootMailIsLive,
+  consentSimulated,
   setBootMailIsLiveForTest,
 } from "../../../lib/marketing-ops/mail-boot"
 import {
@@ -13,7 +14,6 @@ import {
   adminReconcileFlow,
   attributionFlow,
   confirmFlow,
-  consentSimulated,
   createCreativeFlow,
   createPlanFlow,
   experimentFlow,
