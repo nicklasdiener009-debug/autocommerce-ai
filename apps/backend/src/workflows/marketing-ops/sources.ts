@@ -1,4 +1,5 @@
 import { appendFileSync } from "node:fs"
+import { acEnvironment } from "../../lib/ops/governance-port"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
   createMockAdapter,
@@ -110,20 +111,25 @@ export const defaultAdapterId = (channel: string) => `mock_${channel}`
 /**
  * Local mail catcher for browser e2e only (AG-016-04): the mock outbox is in
  * process memory, so a test that drives a running server cannot read the
- * double opt-in token. With AC_E2E_FIXTURES=1 outside AC_ENVIRONMENT=production
- * (`medusa start` itself sets NODE_ENV=production) and
- * MARKETING_MAIL_CATCHER_FILE set, every mock mail is also appended to that
- * file as one JSON line (subject key and token, never an address).
+ * double opt-in token. Only with AC_E2E_FIXTURES=1, AC_ENVIRONMENT=test and
+ * MARKETING_MAIL_CATCHER_FILE set (NODE_ENV cannot be part of the gate:
+ * `medusa start` itself sets production) every mock mail is also appended to
+ * that file as one JSON line (subject key and token, never an address).
+ * A write failure is logged and never fails the signup.
  */
 export function catchMail(mail: MockMail) {
   const file = process.env.MARKETING_MAIL_CATCHER_FILE
   if (
     !file ||
     process.env.AC_E2E_FIXTURES !== "1" ||
-    process.env.AC_ENVIRONMENT === "production"
+    acEnvironment() !== "test"
   )
     return
-  appendFileSync(file, JSON.stringify(mail) + "\n")
+  try {
+    appendFileSync(file, JSON.stringify(mail) + "\n")
+  } catch {
+    console.warn("[marketing-ops] mail catcher could not write its file")
+  }
 }
 
 export class MockMailOutbox implements MarketingMailer {

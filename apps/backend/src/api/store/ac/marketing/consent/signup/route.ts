@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { Modules } from "@medusajs/framework/utils"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { formatLog } from "../../../../../../lib/log"
 import {
@@ -56,45 +57,75 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     return
   }
   // One confirmation mail per address and store per cooldown (IR-W2-54 L1):
-  // a repeat neither writes nor mails, so earlier links stay valid. The
-  // cooldown is only used up once the request went through, so a customer
-  // refused during a pause can sign up again after it is lifted.
-  const fresh = await peekLimit(signupCooldownLimiter, subject, ctx.logger)
-  if (!fresh.allowed) {
+  // a repeat neither writes nor mails, so earlier links stay valid. Peek,
+  // flow and count run under one lock per address, so concurrent requests
+  // cannot all mail (IR-W2-83 M3), and the cooldown is only used up once the
+  // request went through: a customer refused during a pause can sign up again
+  // after it is lifted.
+  type Outcome = "sent" | "cooldown" | "paused"
+  let started = false
+  let result: { outcome: Outcome; simulated?: boolean }
+  try {
+    result = await req.scope.resolve(Modules.LOCKING).execute(
+      `ac:self-service-signup:${subject}`,
+      async () => {
+        started = true
+        const fresh = await peekLimit(
+          signupCooldownLimiter,
+          subject,
+          ctx.logger
+        )
+        if (!fresh.allowed) return { outcome: "cooldown" as Outcome }
+        try {
+          const out = await signupFlow(
+            {
+              container: req.scope as any,
+              store_id: ctx.store,
+              actor: { type: "system", id: SELF_SERVICE_ACTOR_ID },
+            },
+            {
+              address: body.email,
+              source: "signup_form",
+              evidence_ref: `storefront_signup:${Date.now()}:${randomUUID()}`,
+            }
+          )
+          await checkLimit(signupCooldownLimiter, subject, ctx.logger)
+          return { outcome: "sent" as Outcome, simulated: out.simulated }
+        } catch (e) {
+          // A customer_messages (or wider) pause means no confirmation mail
+          // can go out and nothing was written: say the sign-up is
+          // unavailable instead of promising a mail.
+          if (e instanceof MarketingOpsError && e.code === "paused")
+            return { outcome: "paused" as Outcome }
+          throw e
+        }
+      },
+      { timeout: 5 }
+    )
+  } catch (e) {
+    // The lock was not free in time: a request for this address is running.
+    if (started) throw e
     ctx.logger.info(
       formatLog("self-service", "signup.cooldown", { store_id: ctx.store })
     )
     res.status(202).json(RECEIVED)
     return
   }
-  let out: Awaited<ReturnType<typeof signupFlow>>
-  try {
-    out = await signupFlow(
-      {
-        container: req.scope as any,
-        store_id: ctx.store,
-        actor: { type: "system", id: SELF_SERVICE_ACTOR_ID },
-      },
-      {
-        address: body.email,
-        source: "signup_form",
-        evidence_ref: `storefront_signup:${Date.now()}:${randomUUID()}`,
-      }
+  if (result.outcome === "cooldown") {
+    ctx.logger.info(
+      formatLog("self-service", "signup.cooldown", { store_id: ctx.store })
     )
-  } catch (e) {
-    // A customer_messages (or wider) pause means no confirmation mail can go
-    // out: nothing was written, so say the sign-up is unavailable instead of
-    // promising a mail (found in AG-016-04: this was a 500).
-    if (e instanceof MarketingOpsError && e.code === "paused") {
-      ctx.logger.info(
-        formatLog("self-service", "signup.paused", { store_id: ctx.store })
-      )
-      res.status(503).json(UNAVAILABLE)
-      return
-    }
-    throw e
+    res.status(202).json(RECEIVED)
+    return
   }
-  await checkLimit(signupCooldownLimiter, subject, ctx.logger)
+  if (result.outcome === "paused") {
+    ctx.logger.info(
+      formatLog("self-service", "signup.paused", { store_id: ctx.store })
+    )
+    res.status(503).json(UNAVAILABLE)
+    return
+  }
+  const out = result
   ctx.logger.info(
     formatLog("self-service", "signup.received", {
       store_id: ctx.store,

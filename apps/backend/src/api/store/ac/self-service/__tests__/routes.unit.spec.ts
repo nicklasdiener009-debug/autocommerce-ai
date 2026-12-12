@@ -66,6 +66,7 @@ let opsStatus: string | null
 let transitions: unknown[]
 let logger: Record<string, jest.Mock>
 let ipSeq = 0
+let lockBusy = false
 
 const scope = () => {
   const registry: Record<string, unknown> = {
@@ -96,7 +97,10 @@ const scope = () => {
       createCase: async (...a: unknown[]) => (cases.push(a), { id: "scase_1" }),
     },
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (_k: string, fn: () => Promise<unknown>) => {
+        if (lockBusy) throw new Error("lock timeout")
+        return fn()
+      },
     },
     [POST_PURCHASE_MODULE]: {
       listReturns: async () => returns,
@@ -178,6 +182,7 @@ beforeEach(() => {
   cases = []
   opsStatus = "routed"
   transitions = []
+  lockBusy = false
   logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   delete process.env.REDIS_URL
   process.env.SELF_SERVICE_IP_RATE_LIMIT = "1000"
@@ -593,6 +598,19 @@ describe("POST marketing/consent/signup", () => {
     ).rejects.toThrow("db")
   })
 
+  it("answers received without a second mail when the address is locked, and 202 within the cooldown", async () => {
+    mocks.signupFlow.mockResolvedValue({ simulated: true })
+    lockBusy = true
+    const busy = await send(signup, { email: "l@example.test" })
+    expect([busy.code, busy.body]).toEqual([202, RECEIVED])
+    expect(mocks.signupFlow).not.toHaveBeenCalled()
+    lockBusy = false
+    expect((await send(signup, { email: "l@example.test" })).code).toBe(202)
+    const again = await send(signup, { email: "l@example.test" })
+    expect([again.code, again.body]).toEqual([202, RECEIVED])
+    expect(mocks.signupFlow).toHaveBeenCalledTimes(1)
+  })
+
   it("answers 503 without a consent key and 429 over the address limit", async () => {
     process.env.MARKETING_CONSENT_HASH_KEY = "short"
     const r = await send(signup, { email: "news@example.test" })
@@ -608,13 +626,15 @@ describe("POST marketing/consent/signup", () => {
 })
 
 describe("POST order-lines", () => {
-  it("answers ordered and returnable quantity per line, and refuses a failed proof", async () => {
-    mocks.read.mockResolvedValue({
-      lines: [
-        { order_line_id: "ordli_1", quantity: 3 },
-        { order_line_id: "ordli_0", quantity: 0 },
-      ],
-    })
+  const facts = {
+    lines: [
+      { order_line_id: "ordli_1", quantity: 3 },
+      { order_line_id: "ordli_0", quantity: 0 },
+    ],
+  }
+
+  it("with the order's token: ordered and returnable quantity per line", async () => {
+    mocks.read.mockResolvedValue(facts)
     returns = [
       {
         status: "under_review",
@@ -625,7 +645,7 @@ describe("POST order-lines", () => {
         lines: [{ order_line_id: "ordli_1", quantity: 2 }],
       },
     ]
-    const ok = await send(orderLines, { order: proof() })
+    const ok = await send(orderLines, { order: proof(TOKEN) })
     expect([ok.code, ok.body]).toEqual([
       200,
       {
@@ -635,11 +655,29 @@ describe("POST order-lines", () => {
       },
     ])
     mocks.read.mockResolvedValue(null)
-    const none = await send(orderLines, { order: proof() })
+    const none = await send(orderLines, { order: proof(TOKEN) })
     expect([none.code, none.body]).toEqual([200, { lines: [] }])
-    const bad = await send(orderLines, { order: proof({ email: "x@y.test" }) })
+    expect((await send(orderLines, {})).code).toBe(400)
+  })
+
+  it("e-mail-only proof answers the same 404 as a failed proof and reads nothing", async () => {
+    mocks.read.mockResolvedValue(facts)
+    const r = await send(orderLines, { order: proof() })
+    expect([r.code, r.body]).toEqual([404, NOT_FOUND])
+    expect(mocks.read).not.toHaveBeenCalled()
+  })
+
+  it("a token of another order, or a wrong e-mail, answers 404 and reads nothing", async () => {
+    mocks.read.mockResolvedValue(facts)
+    orders = [ORDER, { ...ORDER, id: "order_2", display_id: 8 }]
+    const other = await send(orderLines, {
+      order: proof({ ...TOKEN, display_id: 8 }),
+    })
+    expect([other.code, other.body]).toEqual([404, NOT_FOUND])
+    const bad = await send(orderLines, {
+      order: proof({ ...TOKEN, email: "x@y.test" }),
+    })
     expect([bad.code, bad.body]).toEqual([404, NOT_FOUND])
-    const malformed = await send(orderLines, {})
-    expect(malformed.code).toBe(400)
+    expect(mocks.read).not.toHaveBeenCalled()
   })
 })

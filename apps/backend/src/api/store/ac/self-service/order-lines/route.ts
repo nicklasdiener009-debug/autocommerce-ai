@@ -1,5 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { orderLinesBody, remainingUnits } from "../../../../../lib/self-service"
+import {
+  NOT_FOUND,
+  orderLinesBody,
+  remainingUnits,
+} from "../../../../../lib/self-service"
 import { POST_PURCHASE_MODULE } from "../../../../../modules/post-purchase"
 import type PostPurchaseModuleService from "../../../../../modules/post-purchase/service"
 import { resolveOrderPayments } from "../../../../../workflows/post-purchase/sources"
@@ -18,6 +22,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   const order = await proven(req, res, ctx.store, ctx.logger, body.order)
   if (!order) return
+  // Line ids and quantities are order facts: only a proof with the order's
+  // token may read them (IR-W2-83 H1). Same body as a failed proof.
+  if (order.identity !== "order_token") {
+    res.status(404).json(NOT_FOUND)
+    return
+  }
   const facts = await resolveOrderPayments(req.scope).read(order.order_id)
   const ordered = (facts?.lines ?? []).filter((l) => l.quantity > 0)
   const returns = await req.scope

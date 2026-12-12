@@ -21,6 +21,7 @@ describe("mail catcher", () => {
     const file = join(mkdtempSync(join(tmpdir(), "catcher-")), "mail.jsonl")
     process.env.MARKETING_MAIL_CATCHER_FILE = file
     process.env.AC_E2E_FIXTURES = "1"
+    process.env.AC_ENVIRONMENT = "test"
     await new MockMailOutbox().send(mail)
     expect(readFileSync(file, "utf8")).toBe(JSON.stringify(mail) + "\n")
   })
@@ -32,12 +33,27 @@ describe("mail catcher", () => {
     delete process.env.AC_E2E_FIXTURES
     await outbox.send(mail)
     process.env.AC_E2E_FIXTURES = "1"
-    process.env.AC_ENVIRONMENT = "production"
-    await outbox.send(mail)
-    delete process.env.MARKETING_MAIL_CATCHER_FILE
+    for (const env of ["production", "development", "prod", "staging"]) {
+      process.env.AC_ENVIRONMENT = env
+      await outbox.send(mail)
+    }
     delete process.env.AC_ENVIRONMENT
     await outbox.send(mail)
+    process.env.AC_ENVIRONMENT = "test"
+    delete process.env.MARKETING_MAIL_CATCHER_FILE
+    await outbox.send(mail)
     expect(existsSync(file)).toBe(false)
-    expect(outbox.sent).toHaveLength(3)
+    expect(outbox.sent).toHaveLength(7)
   })
+})
+
+it("never fails the send when the file cannot be written", async () => {
+  process.env.MARKETING_MAIL_CATCHER_FILE = "/nonexistent-dir/mail.jsonl"
+  process.env.AC_E2E_FIXTURES = "1"
+  process.env.AC_ENVIRONMENT = "test"
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {})
+  const outbox = new MockMailOutbox()
+  await expect(outbox.send(mail)).resolves.toBeUndefined()
+  expect(warn).toHaveBeenCalled()
+  warn.mockRestore()
 })

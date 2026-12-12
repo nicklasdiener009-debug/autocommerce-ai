@@ -1,3 +1,4 @@
+import { assertE2eFixtures } from "./guard"
 import type { ExecArgs } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
@@ -10,7 +11,7 @@ import type OrderAccessModuleService from "../../src/modules/order-access/servic
  * system provider), which the paid-order cancel rule must refuse. Prints one
  * line `E2E_ORDER={"id","display_id","email","order_ref","token","lines":[{id,quantity}]}`.
  * Lives under integration-tests/, so it is not part of the backend build, and
- * runs only with AC_E2E_FIXTURES=1 outside production.
+ * runs only with AC_E2E_FIXTURES=1 and AC_ENVIRONMENT=test outside production.
  *
  *   medusa exec ./integration-tests/fixtures/e2e-self-service-orders.ts <channel_id> <email> <paid 0|1>
  */
@@ -21,13 +22,7 @@ export default async function e2eSelfServiceOrders({
   container,
   args,
 }: ExecArgs) {
-  if (
-    process.env.AC_E2E_FIXTURES !== "1" ||
-    process.env.NODE_ENV === "production"
-  )
-    throw new Error(
-      "e2e-self-service-orders runs only with AC_E2E_FIXTURES=1 outside production"
-    )
+  assertE2eFixtures("e2e-self-service-orders")
   // medusa exec may hand numeric arguments over as numbers.
   const [channel, email, paidArg] = (args ?? []).map(String)
   const paid = paidArg
