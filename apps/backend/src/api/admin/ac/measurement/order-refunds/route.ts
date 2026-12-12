@@ -154,6 +154,20 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       })
       return
     }
+    // A shipping change restates both amounts it was made against, so a
+    // stale line refund can never be lowered unnoticed (IR-W2-86 L1).
+    if (
+      body.shipping_refund_minor !== undefined &&
+      (body.expected_previous_gross_minor === undefined ||
+        body.expected_previous_shipping_minor === undefined)
+    ) {
+      res.status(400).json({
+        code: "shipping_refund_needs_preconditions",
+        message:
+          "a shipping refund needs expected_previous_gross_minor and expected_previous_shipping_minor",
+      })
+      return
+    }
     let ship_split: ReturnType<typeof splitOrderRefund> = []
     if (body.shipping_refund_minor !== undefined) {
       const methods = shippingLinesOf(order)

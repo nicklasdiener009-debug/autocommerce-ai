@@ -156,6 +156,11 @@ export function grossMarginBp(
 }
 
 /**
+ * NOTE (IR-W2-86 L5): the measurement report is order-contribution-v2 (customer-paid
+ * shipping counted, 4.7.2); this module passes no `shipping_share`, so it stays v1:
+ * an order with customer-paid shipping is `incomplete` here while the report counts
+ * it. Passing the share needs the order's shipping methods, which the pricing
+ * inputs do not carry; tracked as a follow-up.
  * 2.6 `contribution = Σ order-contribution-v1 line contributions` (PROMPT-008,
  * `src/lib/analytics/rules/order-line.ts`, reused unchanged): net price minus
  * supplier cost and shipping on the order date, the line's share of the

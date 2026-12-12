@@ -398,6 +398,19 @@ describe("shipping refunds (4.7.2, PROPOSED)", () => {
     ])
   })
 
+  it("needs both expected_previous values with a shipping refund (400, IR-W2-86 L1)", async () => {
+    const { expected_previous_shipping_minor: _s, ...noShip } = SHIP_BODY
+    const { expected_previous_gross_minor: _g, ...noGross } = SHIP_BODY
+    for (const b of [noShip, noGross]) {
+      const r = await call(b, SHIPPED)
+      expect([r.status, r.body.code]).toEqual([
+        400,
+        "shipping_refund_needs_preconditions",
+      ])
+      expect(r.addOrderRefund).not.toHaveBeenCalled()
+    }
+  })
+
   it("refuses a shipping refund above the shipping paid (400)", async () => {
     const r = await call({ ...SHIP_BODY, shipping_refund_minor: "596" }, SHIPPED)
     expect(r.status).toBe(400)

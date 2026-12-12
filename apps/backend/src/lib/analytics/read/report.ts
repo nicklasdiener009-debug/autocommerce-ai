@@ -357,8 +357,11 @@ export async function buildMeasurement(
         : gross + BigInt(o.order_total)
 
   let ship_total: bigint | null = 0n
-  for (const v of ship_net.values())
+  // Only orders with a counted line: the total equals the lines' shares.
+  for (const order_id of by_order.keys()) {
+    const v = ship_net.get(order_id) ?? null
     ship_total = ship_total === null || v === null ? null : ship_total + v
+  }
 
   return {
     store_id: q.store_id,

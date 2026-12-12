@@ -192,7 +192,8 @@ export type OrderPlan = {
  * Entries for one order from its Stripe facts: the fee split over the lines
  * by value (`splitOrderFee` with `fee_bp = 0`, `fee_fixed = fee`), and on a
  * single-line order the refunded amount without VAT. A refund on an order
- * with several lines writes no refund and blocks with `refund_needs_split`.
+ * with several lines, or above the single line's total (shipping included),
+ * writes no refund and blocks with `refund_needs_split`.
  *
  * @throws nothing; an unusable order returns `{ ok: false }`.
  */
@@ -227,6 +228,17 @@ export function planOrder(
         drafts,
         blocked: facts.refunded > 0n ? "refund_needs_split" : null,
       },
+    }
+  }
+  // A refund above the line's total includes shipping (or is not the line's
+  // alone). Shipping refunds are their own entries (order-contribution-v2,
+  // 4.7.2): booking the whole amount on the line would count the shipping
+  // part twice (IR-W2-86 M1). Write no refund; the order-refunds route
+  // records the split.
+  if (facts.refunded > BigInt(totals[0])) {
+    return {
+      ok: true,
+      plan: { capture_day, drafts, blocked: "refund_needs_split" },
     }
   }
   let refund = 0n

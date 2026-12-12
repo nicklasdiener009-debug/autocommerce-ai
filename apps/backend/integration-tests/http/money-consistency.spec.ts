@@ -819,7 +819,9 @@ medusaIntegrationTestRunner({
       // Above what the customer paid for shipping: refused, nothing written.
       const over = await post("/admin/ac/measurement/order-refunds", {
         ...base,
+        expected_previous_gross_minor: "0",
         shipping_refund_minor: String(b1.ship + 1),
+        expected_previous_shipping_minor: "0",
         idempotency_key: "refund:b1:ship-over",
       })
       expect([over.status, over.data.code]).toEqual([
@@ -839,6 +841,7 @@ medusaIntegrationTestRunner({
       // A late retry that saw no shipping refund cannot lower it.
       const late = await post("/admin/ac/measurement/order-refunds", {
         ...base,
+        expected_previous_gross_minor: "0",
         shipping_refund_minor: "100",
         expected_previous_shipping_minor: "0",
         idempotency_key: "refund:b1:ship-late",
