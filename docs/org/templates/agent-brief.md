@@ -3,7 +3,9 @@
 Status: authoritative
 Owner: CEO
 
-Programme: <PROGRAMME> · Stage: <STAGE> · Prompt: <PROMPT-ID> · Task: <TASK-ID> · Model: <model> · Effort: <effort> · Permission level: <R0|R1|C1|I1>
+Programme: <PROGRAMME> · Stage: <STAGE> · Prompt: <PROMPT-ID> · Task: <TASK-ID> · Model: <opus|sonnet|haiku> (rule 1/43) · Effort: <effort> · Permission level: <R0|R1|C1|I1>
+
+Start with [CONTEXT-PACK.md](../CONTEXT-PACK.md) and follow the [standing efficiency rules](../07-token-efficiency-policy.md#standing-efficiency-rules-2026-12-11): targeted tests while working, full suites once, merge main once, one final report.
 
 ## Objective and context
 Business context: <what the business needs and why>
@@ -49,9 +51,10 @@ Only: <paths>. Do not touch anything else.
 No secrets, no network writes, no pushes, no deletions outside your paths, do not change shared decisions; report conflicts instead.
 
 ## Report
-End with a report in exactly the format of templates/completion-report.md.
+End with a report in exactly the format of templates/completion-report.md. The message to the lead is at most 15 lines: head SHA, gates one line each, open decisions (efficiency rule 28).
 
 ## Change log
 - 2026-11-26 Migrated into repository docs/org (PROMPT-001, T-001-01); paths updated; no rule changed.
 - 2026-12-11 Restoration CEO: programme/stage, business vs technical context and financial constraints, so every field of owner instruction section 11 is covered (RST-C07).
+- 2026-12-11 PROMPT-009..015 CEO: model tag, context pack and efficiency rules link, 15-line lead message.
 - 2026-11-26 PROMPT-001 CEO: added objective/context, must-not-modify, security restrictions and git instructions sections (PROMPT-001 §6.4).
