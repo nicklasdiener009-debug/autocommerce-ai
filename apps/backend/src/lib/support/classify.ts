@@ -131,6 +131,60 @@ const LEET: Readonly<Record<string, string>> = {
 const LEET_RE = /(?<=[a-z])[013457@$]+|[013457@$]+(?=[a-z])/g
 
 /**
+ * (AG-010-23) Look-alikes that name a category only to deny it, and words
+ * whose other sense is harmless. Applied to every normalised reading before
+ * any rule runs, so no rule needs its own exception. Each entry removes or
+ * rewrites only the look-alike phrase itself; every other word of the mail
+ * is still read, so a real signal next to it still fires.
+ */
+const NEGATED_LOOKALIKE =
+  /\b(?:(?:this|it|that)(?:'s| is| was)? )?(?:not (?:a|an|really a|meant as a) (?:problem|complaint|issue|big deal|emergency)|no (?:problems?|complaints?|issues?|worries|hurry|rush|big deal)|nothing (?:wrong|serious)|not (?:urgent|angry|upset|annoyed|complaining)|(?:without|not) (?:wanting to |meaning to )?complain(?:ing)?|(?:het is |dat is |is )?(?:geen (?:probleem|problemen|klacht|klachten|bezwaar|haast|zorgen|ramp|punt)|niet (?:erg|boos|dringend|kwaad|geirriteerd)|helemaal (?:goed|in orde))|(?:es ist |das ist |ist )?(?:kein (?:problem|stress|thema|drama|ding)|keine (?:beschwerde|reklamation|eile|sorge|sorgen|probleme)|nicht (?:schlimm|dringend|verargert|sauer|bose)|ohne mich (?:zu )?beschweren(?: zu wollen)?)(?: (?:aufgetreten|hoor|ofzo|oder so))?)\b/g
+
+/** English "kind" (kind regards, so kind) is not Dutch or German "kind" (child). */
+const KIND_ADJECTIVE =
+  /\b(?:(?:so|very|too|really|most|how|be|been|extremely) kind(?:ly)?\b|kind(?:ly)?(?= (?:regards?|wishes|words|of|enough|reply|response|help|support|offer)\b)|kindly\b)/g
+
+/** Furniture or colour context: Dutch and German "bank" as a sofa or bench. */
+const FURNITURE_CONTEXT =
+  /\b(muur|kleur|stof|kussen\w*|woonkamer|meubel\w*|zitten|hout|leer|leder|poten|hoekbank|zitbank|bankstel|sofa|couch|wand|farbe|stoff|wohnzimmer|polster\w*|sitzen|holz|garten\w*|tuin\w*|interieur|inrichting|einrichtung)\b/
+const MONEY_CONTEXT =
+  /\b(geld|betaal\w*|betaling\w*|rekening\w*|afschrijving\w*|afgeschreven|terugboek\w*|overboek\w*|overmak\w*|pas|kaart|iban|zahlung\w*|konto|abbuch\w*|uberweis\w*|karte|money|payment|account|card|charge\w*|dispute\w*|chargeback|refund\w*|euro\w*|eur)\b|€/
+
+/** Dutch "advocaat" as the egg liqueur, or a lawyer as a gift recipient. */
+const ADVOCAAT_DRINK =
+  /\b(advocaat|eierlikeur|eierlikor)\b(?=.{0,60}\b(fles\w*|glas\w*|drank\w*|likeur|likor|drinken|cocktail\w*|recept\w*|slagroom|snowball|toetje|dessert|flasche\w*|trinken)\b)|\b(fles\w*|glas\w*|drank\w*|likeur|drinken|cocktail\w*|recept\w*|slagroom|snowball|flasche\w*|trinken)\b.{0,60}\b(advocaat)\b/g
+const LAWYER_GIFT =
+  /\b(cadeau\w*|kado\w*|geschenk\w*|gift|present|presentje|attentie)\s+(voor|for|fur)\s+(mijn|onze|my|our|meinen|meine|unseren|unsere)\s+(advocaat|advocate|lawyer|solicitor|attorney|anwalt|anwaltin|notaris|notary|notar)\b/g
+
+export function senses(reading: string): string {
+  let r = reading
+    .replace(NEGATED_LOOKALIKE, " ")
+    .replace(KIND_ADJECTIVE, " ")
+    .replace(LAWYER_GIFT, "$1 $2 $3 relatie")
+    .replace(ADVOCAAT_DRINK, (m) => m.replace(/\badvocaat\b/g, "eierlikeur"))
+  if (FURNITURE_CONTEXT.test(r) && !MONEY_CONTEXT.test(r))
+    r = r.replace(/\bbank\b/g, "sofa")
+  return r.replace(/\s+/g, " ").trim()
+}
+
+/**
+ * The sense of "advocaat" and "bank" is read from the whole mail, then
+ * applied to each clause, so a clause without the context word keeps the
+ * sense the mail gives it ("Do you sell advocaat? A bottle for ...").
+ */
+function wholeMailSenses(text: string): (part: string) => string {
+  const r = normalise(messageBody(text))
+  const drink = new RegExp(ADVOCAAT_DRINK.source).test(r)
+  const sofa = FURNITURE_CONTEXT.test(r) && !MONEY_CONTEXT.test(r)
+  return (part) => {
+    let p = part
+    if (drink) p = p.replace(/\badvocaat\b/gi, "eierlikeur")
+    if (sofa) p = p.replace(/\bbank\b/gi, "sofa")
+    return p
+  }
+}
+
+/**
  * Readings of normalised text that escalation signals are also checked on
  * (AG-010-04), so a keyword cannot hide behind emoji, symbols used as
  * letters, or letters split by spaces or dots ("c h a r g e b a c k",
@@ -170,7 +224,7 @@ export function readings(text: string): string[] {
     // keyboards without them; normalise() already folds the real umlauts.
     out.add(deleet.replace(/([aou])e/g, "$1"))
   }
-  return [...out]
+  return [...new Set([...out].map(senses))]
 }
 
 /**
@@ -1171,7 +1225,7 @@ export function scores(
   text: string,
   language: SupportLanguage
 ): Record<SupportCategory, number> {
-  const t = normalise(text)
+  const t = senses(normalise(text))
   const out = {} as Record<SupportCategory, number>
   const base = BASE_RULES[language]
   // A phrase family adds one point only where no base rule matched, so the
@@ -1197,7 +1251,7 @@ export function detectSignals(
   language: SupportLanguage,
   all: readonly string[] = readings(text)
 ): SupportSignal[] {
-  const t = normalise(text)
+  const t = senses(normalise(text))
   const found = new Set<SupportSignal>()
   const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
     all.some((r) => LANGUAGES.some((l) => count(pick(l), r) > 0))
@@ -1888,6 +1942,18 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
     "safety",
     /\b(rash|skin reaction|allergic reaction|uitslag|huiduitslag|allergische reactie|ausschlag|hautausschlag|allergische reaktion|electric shock|(got|gets|had) an? (electric )?shock|(shocked|shock|schok|stromschlag) (by|from|van|von|door|durch) (the|my|a|this|that|de|het|die|dem|der|den)\s+(\w+\s+)?(plug|cable|charger|device|lamp|socket|appliance|product|kettle|heater|adapter|machine|stekker|kabel|oplader|apparaat|stopcontact|stecker|ladegerat|gerat|steckdose)|tingl\w*|stroomschok|elektrische schok|schok (gekregen|van)|stromschlag|gewischt|kribbel\w* (in|aan) (mijn|zijn|haar)|injur\w*|gewond|verwond\w*|verletzt|verletzung|hospital|ziekenhuis|krankenhaus|eerste hulp|notaufnahme|emergency room|choking|chok(ed|ing) on|verslikt|verschluckt)\b/,
   ],
+  // (AG-010-23) A battery or charger that swells, bulges or overheats, or
+  // overheating on its own: a fire risk even when asked as a question.
+  [
+    "safety",
+    /\b(battery|batteries|power ?bank|accu\w*|batterij\w*|akku\w*|batterie\w*|charger|oplader|ladegerat|lithium|li-?ion)\b.{0,60}\b(swell\w*|swollen|bulg\w*|puff(ed|ing)? up|inflat\w*|bloat\w*|balloon|(became|becomes|become|gets|got|getting|went|turned|turns|is|was|so|very|really|extremely|too) hot|opgezwollen|opzwel\w*|zwelt|gezwollen|bol (gaan|gegaan|staan|staat)|(werd|wordt|word|erg|heel|super|te|gloeiend) heet|aufgeblaht|aufgeblasen|aufgequollen|blaht|(wird|wurde|sehr|extrem|zu|gluhend) heiss)\b|\b(swollen|bulging|swelling|opgezwollen|gezwollen|aufgeblaht\w*|aufgequollen\w*)\s+(\w+\s+)?(battery|batteries|power ?bank|accu\w*|batterij\w*|akku\w*|batterie\w*)\b|\b(overheat\w*|over-heat\w*|oververhit\w*|uberhitz\w*)\b/,
+  ],
+  // (AG-010-23) Going to the press, a watchdog or the owner in person to
+  // pursue a dispute: the wording of a formal step, read as a legal threat.
+  [
+    "legal_threat",
+    /\b(take|taking|took|bring|bringing|go|going|went|report\w*)\b.{0,20}\bto\s+(the\s+)?(press|media|newspapers?|papers|tv|watchdog|ombudsman|trading standards|consumer (authority|protection|association|organi[sz]ation|watchdog))\b|\b(naar|bij)\s+(de\s+)?(pers|media|krant|kranten|consumentenbond|ombudsman|radar|tv)\s+(stappen|gaan|melden|brengen)\b|\b(stap|ga|gaan|stappen)\s+(ik\s+|we\s+)?naar\s+(de\s+)?(pers|media|krant|consumentenbond|ombudsman|radar)\b|\b(an|zur|zu)\s+(die\s+|der\s+)?(presse|medien|zeitung|verbraucherzentrale)\s+(gehen|wenden|melden|bringen)\b|\b(gehe|gehen|wende|wenden)\s+(ich\s+|wir\s+)?(mich\s+|uns\s+)?(an|zur)\s+(die\s+|der\s+)?(presse|medien|zeitung|verbraucherzentrale)\b|\bverbraucherzentrale\s+einschalten\b|\b(who (the|your) (owner|director|ceo|boss) is|(name|address) of (the|your) (owner|director|ceo)|(owner|director|ceo)'?s (name|address)|wie de (eigenaar|directeur|baas) is|naam van de (eigenaar|directeur)|wer (der|ihr) (inhaber|geschaftsfuhrer|chef) ist|name (des|ihres) (inhabers|geschaftsfuhrers))\b.{0,80}\b(complain\w* in person|in person|persoonlijk|personlich|sue|court|lawyer|legal|press|rechter|advocaat|pers|anwalt|gericht|presse)\b/,
+  ],
   // Erase or show the writer's personal data.
   [
     "privacy",
@@ -1964,7 +2030,9 @@ export function classify(
       )?.[0]
     : undefined
   if (parts.length > 1) {
-    for (const part of parts) {
+    const inMail = wholeMailSenses(text)
+    for (const raw of parts) {
+      const part = inMail(raw)
       const c = classifyOne(part, language)
       const r = escalate({
         category: c.category,
