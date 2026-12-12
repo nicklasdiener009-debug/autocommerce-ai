@@ -33,13 +33,7 @@ export const portsOf = (
         { skip: p.skip, take: p.take, order: { id: "ASC" } }
       ),
     states: (ids) => lifecycle.currentStates(ids),
-    isLive: async (link_id) => {
-      const { events } = await stores.listPublicationEvents(
-        { link_id, store_id, status: "applied" },
-        { limit: 1 }
-      )
-      return events[0]?.after?.store.linked === true
-    },
+    liveLinks: (link_ids) => stores.liveLinkIds(store_id, link_ids),
   }
 }
 

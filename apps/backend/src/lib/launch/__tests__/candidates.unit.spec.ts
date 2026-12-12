@@ -10,8 +10,8 @@ function ports(
   all: { id: string; product_id: string | null }[],
   state: (id: string) => number | undefined,
   live: (id: string) => boolean = () => false
-): CandidatePorts & { liveCalls: string[] } {
-  const liveCalls: string[] = []
+): CandidatePorts & { liveCalls: string[][] } {
+  const liveCalls: string[][] = []
   return {
     liveCalls,
     listLinks: async ({ skip, take }) => all.slice(skip, skip + take),
@@ -21,7 +21,7 @@ function ports(
           state(i) === undefined ? [] : [[i, state(i)!] as [string, number]]
         )
       ),
-    isLive: async (id) => (liveCalls.push(id), live(id)),
+    liveLinks: async (ids) => (liveCalls.push(ids), new Set(ids.filter(live))),
   }
 }
 
@@ -41,8 +41,8 @@ describe("listCandidates", () => {
       candidates: [{ link_id: "l000", product_id: "p0", lifecycle_state: 4 }],
       next_offset: null,
     })
-    // a link below state 4 or without a product never reaches the live check
-    expect(p.liveCalls).toEqual(["l000", "l002"])
+    // one live read for the chunk; links below state 4 or without a product are not in it
+    expect(p.liveCalls).toEqual([["l000", "l002"]])
   })
 
   it("pages: a full page returns the position right after the last link read", async () => {
@@ -74,6 +74,15 @@ describe("listCandidates", () => {
     expect(r.next_offset).toBe(300) // 6 rounds of 50, not the whole catalogue
     const rest = await listCandidates(p, "s1", { limit: 5, offset: 950 })
     expect(rest.next_offset).toBeNull()
+  })
+
+  it("reads liveness once per chunk of 50 links, not once per link", async () => {
+    const p = ports(links(120), () => 5)
+    await listCandidates(p, "s1", { limit: 200, offset: 0 })
+    expect(p.liveCalls.map((c) => c.length)).toEqual([50, 50, 20])
+    const none = ports(links(10), () => 2)
+    await listCandidates(none, "s1", { limit: 5, offset: 0 })
+    expect(none.liveCalls).toEqual([])
   })
 
   it("an empty catalogue has no candidates", async () => {

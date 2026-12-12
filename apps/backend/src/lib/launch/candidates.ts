@@ -19,8 +19,8 @@ export type CandidatePorts = {
     take: number
   }): Promise<{ id: string; product_id: string | null }[]>
   states(link_ids: string[]): Promise<Map<string, number>>
-  /** The store's latest applied event for the link links the product. */
-  isLive(link_id: string, store_id: string): Promise<boolean>
+  /** Of these links, the ones the store publishes now: one store-scoped read. */
+  liveLinks(link_ids: string[], store_id: string): Promise<Set<string>>
 }
 
 export type Candidate = {
@@ -48,13 +48,20 @@ export async function listCandidates(
     const states = await ports.states(
       links.filter((l) => l.product_id).map((l) => l.id)
     )
+    const evaluated = (l: { id: string; product_id: string | null }) =>
+      !!l.product_id && (states.get(l.id) ?? 0) >= CANDIDATE_MIN_STATE
+    const ids = links.filter(evaluated).map((l) => l.id)
+    // One store-scoped read per chunk, never one per link.
+    const live = ids.length
+      ? await ports.liveLinks(ids, store_id)
+      : new Set<string>()
     let used = 0
     for (const l of links) {
       if (out.length >= page.limit) break
       used++
       const s = states.get(l.id)
-      if (!l.product_id || s === undefined || s < CANDIDATE_MIN_STATE) continue
-      if (await ports.isLive(l.id, store_id)) continue
+      if (!l.product_id || s === undefined || !evaluated(l) || live.has(l.id))
+        continue
       out.push({ link_id: l.id, product_id: l.product_id, lifecycle_state: s })
     }
     // A full page can stop inside the chunk: continue right after the last link read.

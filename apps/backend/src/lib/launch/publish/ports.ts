@@ -46,6 +46,7 @@ export type StoreLaunchPort = Pick<
   | "getPublicationEvent"
   | "listPendingPublicationEvents"
   | "latestAppliedEvents"
+  | "liveLinkIds"
 >
 
 export type LifecyclePort = Pick<

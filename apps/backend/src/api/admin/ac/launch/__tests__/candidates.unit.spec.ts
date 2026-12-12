@@ -1,7 +1,7 @@
 import { StoreLaunchError } from "../../../../../modules/store-launch/errors"
-import { GET } from "../candidates/route"
+import { GET, portsOf } from "../candidates/route"
 
-const stores = { getStore: jest.fn(), listPublicationEvents: jest.fn() }
+const stores = { getStore: jest.fn(), liveLinkIds: jest.fn() }
 const lib = { listCandidates: jest.fn() }
 const catalogue = { listSupplierProductLinks: jest.fn() }
 const lifecycle = { currentStates: jest.fn() }
@@ -87,32 +87,52 @@ describe("GET /admin/ac/launch/candidates", () => {
     expect(lib.listCandidates).not.toHaveBeenCalled()
   })
 
-  it("reads links with a product in id order and live state from applied events", async () => {
-    lib.listCandidates.mockImplementation(async (ports: any) => {
-      catalogue.listSupplierProductLinks.mockResolvedValue([
-        { id: "l1", product_id: "p1" },
-      ])
-      await ports.listLinks({ skip: 5, take: 50 })
-      expect(catalogue.listSupplierProductLinks).toHaveBeenCalledWith(
-        { product_id: { $ne: null } },
-        { skip: 5, take: 50, order: { id: "ASC" } }
-      )
-      stores.listPublicationEvents.mockResolvedValue({
-        events: [{ after: { store: { linked: true } } }],
-      })
-      expect(await ports.isLive("l1")).toBe(true)
-      expect(stores.listPublicationEvents).toHaveBeenCalledWith(
-        { link_id: "l1", store_id: "store_1", status: "applied" },
-        { limit: 1 }
-      )
-      stores.listPublicationEvents.mockResolvedValue({
-        events: [{ after: { store: { linked: false } } }],
-      })
-      expect(await ports.isLive("l1")).toBe(false)
-      return { candidates: [], next_offset: null }
-    })
-    const r = res()
+  it("is for existing signed-in admin users only: deleted user and missing auth are 403", async () => {
+    users.listUsers.mockResolvedValue([])
+    let r = res()
     await GET(req(), r)
-    expect(r.statusCode).toBe(200)
+    expect(r.statusCode).toBe(403)
+    r = res()
+    await GET(req({ auth_context: undefined }), r)
+    expect(r.statusCode).toBe(403)
+    expect(lib.listCandidates).not.toHaveBeenCalled()
+  })
+
+  it("limit and offset stay inside the shared bounds", async () => {
+    for (const q of [
+      { limit: "0" },
+      { limit: "101" },
+      { offset: "-1" },
+      { offset: "1000001" },
+    ]) {
+      const r = res()
+      await GET(req({ query: { store_id: "store_1", ...q } }), r)
+      expect(r.statusCode).toBe(400)
+    }
+    lib.listCandidates.mockResolvedValue({ candidates: [], next_offset: null })
+    for (const q of [{ limit: "1" }, { limit: "100" }, { offset: "1000000" }]) {
+      const r = res()
+      await GET(req({ query: { store_id: "store_1", ...q } }), r)
+      expect(r.statusCode).toBe(200)
+    }
+    expect(lib.listCandidates).toHaveBeenCalledTimes(3)
+  })
+
+  it("the ports read links with a product in id order and liveness for this store only", async () => {
+    lib.listCandidates.mockResolvedValue({ candidates: [], next_offset: null })
+    await GET(req(), res())
+    expect(lib.listCandidates).toHaveBeenCalledTimes(1)
+    const ports = portsOf(req(), "store_b")
+    catalogue.listSupplierProductLinks.mockResolvedValue([])
+    await ports.listLinks({ skip: 5, take: 50 })
+    expect(catalogue.listSupplierProductLinks).toHaveBeenCalledWith(
+      { product_id: { $ne: null } },
+      { skip: 5, take: 50, order: { id: "ASC" } }
+    )
+    stores.liveLinkIds.mockResolvedValue(new Set(["l1"]))
+    expect(await ports.liveLinks(["l1", "l2"], "store_b")).toEqual(
+      new Set(["l1"])
+    )
+    expect(stores.liveLinkIds).toHaveBeenCalledWith("store_b", ["l1", "l2"])
   })
 })
