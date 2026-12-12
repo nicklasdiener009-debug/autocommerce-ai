@@ -1,3 +1,4 @@
+import { EMAIL_EVENTS_PATH } from "./hooks/email-events/route"
 import {
   authenticate,
   defineMiddlewares,
@@ -387,6 +388,13 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
+    },
+    // Mail provider bounce and complaint events (B115-01): the route checks
+    // the signature over the raw body.
+    {
+      method: ["POST"],
+      matcher: EMAIL_EVENTS_PATH,
+      bodyParser: { preserveRawBody: true },
     },
     // Stripe webhook: signature pre-check and event de-duplication.
     {
