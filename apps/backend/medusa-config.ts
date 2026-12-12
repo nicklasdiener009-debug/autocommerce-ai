@@ -1,5 +1,5 @@
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
-import { assertLogHashSecret } from "./src/lib/privacy"
+import { assertLogHashSecret, isServerStart } from "./src/lib/privacy"
 import { installAccessLogPrivacy } from "./src/lib/privacy/install"
 import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
@@ -13,7 +13,10 @@ assertNoLiveStripeKeys(process.env)
 
 // Log privacy (AG-015-05): production needs LOG_HASH_SECRET, and the HTTP
 // access log never carries a raw IP, user agent or full referrer.
-assertLogHashSecret(process.env)
+// Asserted only when the server starts (not for build, migrate or seed).
+if (isServerStart()) {
+  assertLogHashSecret(process.env)
+}
 installAccessLogPrivacy()
 
 // Medusa delays webhook processing by 5 s (race protection) and retries 3

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import {
   anonymiseIp,
   assertLogHashSecret,
+  isServerStart,
   dailyKeyedHash,
   redactPersonalText,
 } from "../index"
@@ -109,5 +110,14 @@ describe("assertLogHashSecret", () => {
         LOG_HASH_SECRET: "y".repeat(32),
       })
     ).not.toThrow()
+  })
+})
+
+describe("isServerStart", () => {
+  it("is true only for `medusa start`", () => {
+    expect(isServerStart(["node", "medusa.js", "start"])).toBe(true)
+    expect(isServerStart(["node", "medusa.js", "build"])).toBe(false)
+    expect(isServerStart(["node", "medusa.js", "db:migrate"])).toBe(false)
+    expect(isServerStart(["node", "/x/start/medusa.js", "exec"])).toBe(false)
   })
 })

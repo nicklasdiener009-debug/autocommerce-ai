@@ -38,7 +38,7 @@ export function refererOrigin(value: unknown): string {
 }
 
 export function installAccessLogPrivacy(
-  resolveFrom: string = join(process.cwd(), "noop.js")
+  resolveFrom: string = join(__dirname, "noop.js")
 ): boolean {
   const req = createRequire(resolveFrom)
   const framework = createRequire(req.resolve("@medusajs/framework"))

@@ -94,6 +94,14 @@ export function assertLogHashSecret(
   }
 }
 
+/**
+ * True only for `medusa start`. Build, db:migrate, seed and exec scripts load
+ * medusa-config.ts too and must not need the production secret.
+ */
+export function isServerStart(argv: string[] = process.argv): boolean {
+  return argv.slice(2).includes("start")
+}
+
 function hashSecret(env: Record<string, string | undefined>): string {
   return env[LOG_HASH_SECRET_ENV] || PROCESS_SECRET
 }
