@@ -64,6 +64,7 @@ import {
 import { requestIdMiddleware } from "../lib/request-context"
 import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
+import { FEED_PATH, feedRateLimit } from "./store/ac/feed/shared"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
@@ -298,6 +299,13 @@ export default defineMiddlewares({
       method: ["GET"],
       matcher: STOREFRONT_CONFIG_PATH,
       middlewares: [storefrontConfigRateLimit],
+    },
+    // Merchant feed (AG-013-16): every call rebuilds the whole catalogue, so
+    // limited per IP here and per store in the route (IR-W2-97 F-1).
+    {
+      method: ["GET"],
+      matcher: FEED_PATH,
+      middlewares: [feedRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.

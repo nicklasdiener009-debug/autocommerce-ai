@@ -2,6 +2,8 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { GET } from "../route"
 import { STORE_LAUNCH_MODULE } from "../../../../../modules/store-launch/setup"
 import { GOVERNANCE_PORT_KEY } from "../../../../../lib/ops/governance-port"
+import { FEED_PATH, feedIpKey, feedIpLimit, feedRateLimit } from "../shared"
+import middlewares from "../../../../middlewares"
 
 /** GET /store/ac/feed with every service faked; synthetic data only. */
 
@@ -236,5 +238,86 @@ describe("GET /store/ac/feed", () => {
     const res = await run(["sc_a"])
     expect(res.code).toBe(423)
     expect(res.body).toMatchObject({ code: "feed_paused" })
+  })
+  it("429 with Retry-After once the store's feed builds are used up (IR-W2-97 F-1)", async () => {
+    const before = process.env.FEED_STORE_RATE_LIMIT
+    process.env.FEED_STORE_RATE_LIMIT = "2"
+    w.store = { ...STORE, id: "acstore_feed_limit" }
+    try {
+      expect((await run(["sc_a"])).code).toBe(200)
+      expect((await run(["sc_a"])).code).toBe(200)
+      const res = await run(["sc_a"])
+      expect(res.code).toBe(429)
+      expect(res.body).toEqual({
+        code: "rate_limited",
+        message: "Too many requests",
+      })
+      expect(Number(w.headers?.["Retry-After"])).toBeGreaterThan(0)
+    } finally {
+      if (before === undefined) delete process.env.FEED_STORE_RATE_LIMIT
+      else process.env.FEED_STORE_RATE_LIMIT = before
+    }
+  })
+  it("does not count closed or paused stores against the store budget", async () => {
+    const before = process.env.FEED_STORE_RATE_LIMIT
+    process.env.FEED_STORE_RATE_LIMIT = "1"
+    w.store = { ...STORE, id: "acstore_feed_closed" }
+    try {
+      w.paused = true
+      expect((await run(["sc_a"])).code).toBe(423)
+      expect((await run(["sc_a"])).code).toBe(423)
+      w.paused = false
+      expect((await run(["sc_a"])).code).toBe(200)
+    } finally {
+      if (before === undefined) delete process.env.FEED_STORE_RATE_LIMIT
+      else process.env.FEED_STORE_RATE_LIMIT = before
+    }
+  })
+})
+
+describe("feed IP rate limit middleware (IR-W2-97 F-1)", () => {
+  it("is registered for GET on the feed path with a default of 20", () => {
+    const mw = middlewares as any
+    const entry = mw.routes.find((r: any) => r.matcher === FEED_PATH)
+    expect(entry.methods ?? entry.method).toEqual(["GET"])
+    expect(entry.middlewares).toContain(feedRateLimit)
+    const before = process.env.FEED_RATE_LIMIT
+    delete process.env.FEED_RATE_LIMIT
+    expect(feedIpLimit()).toBe(20)
+    if (before !== undefined) process.env.FEED_RATE_LIMIT = before
+  })
+  it("answers 429 past the per-IP limit and passes before it", async () => {
+    const before = process.env.FEED_RATE_LIMIT
+    process.env.FEED_RATE_LIMIT = "1"
+    const req: any = {
+      headers: {},
+      socket: { remoteAddress: "203.0.113.97" },
+      scope: { resolve: () => undefined },
+    }
+    expect(feedIpKey(req)).toBe("203.0.113.97")
+    const res: any = {
+      code: 0,
+      headers: {} as Record<string, string>,
+      setHeader(k: string, v: string) {
+        this.headers[k] = v
+      },
+      status(c: number) {
+        this.code = c
+        return this
+      },
+      json() {},
+    }
+    const next = jest.fn()
+    try {
+      await feedRateLimit(req, res, next)
+      expect(next).toHaveBeenCalledTimes(1)
+      await feedRateLimit(req, res, next)
+      expect(next).toHaveBeenCalledTimes(1)
+      expect(res.code).toBe(429)
+      expect(res.headers["Retry-After"]).toBeDefined()
+    } finally {
+      if (before === undefined) delete process.env.FEED_RATE_LIMIT
+      else process.env.FEED_RATE_LIMIT = before
+    }
   })
 })
