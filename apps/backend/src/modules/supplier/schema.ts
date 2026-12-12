@@ -276,6 +276,8 @@ const mappingSchema = z.strictObject({
   stock_max_age_minutes: z.int().min(1).max(525_600).optional(),
   cost_max_age_minutes: z.int().min(1).max(525_600).optional(),
   price_alert_threshold_bp: z.int().min(1).max(100_000).optional(),
+  stock_mass_zero_threshold_bp: z.int().min(1).max(10_000).optional(),
+  stock_mass_zero_min_skus: z.int().min(1).max(1_000_000).optional(),
   quarantine_fail_ratio: z.number().min(0).max(1).optional(),
   rest: restSchema.optional(),
 })

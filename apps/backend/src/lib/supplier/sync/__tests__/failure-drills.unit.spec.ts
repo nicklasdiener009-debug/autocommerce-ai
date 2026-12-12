@@ -5,6 +5,7 @@ import {
   FakeInventory,
   FakeLinks,
   FakeOwners,
+  MemoryHolds,
   MemoryStore,
   NOW,
   stock,
@@ -35,7 +36,11 @@ function setup() {
     store,
     inventory,
     costSync: createCostSync({ ...base, owners: new FakeOwners() }),
-    stockSync: createStockSync({ ...base, inventory }),
+    stockSync: createStockSync({
+      ...base,
+      inventory,
+      holds: new MemoryHolds(),
+    }),
   }
 }
 
