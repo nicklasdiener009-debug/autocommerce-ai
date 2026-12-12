@@ -116,7 +116,10 @@ Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) 
 
 **Open follow-ups.** The external outbound probe.
 
+See also [alert-rules.md](alert-rules.md): failure log lines, alert thresholds and the log-noise check (B106-08).
+
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
 - 2026-12-12 AG-015-21: alerting module (rules, dedupe, sinks), job, banner route and control-centre section, section 4.
+- 2026-12-12 B106-08: supplier submit failure log lines (`submit.outcome`, `submit.failed`, `governance_confirm_failed`), alert-rules.md, `scripts/ops/log_noise_check.py`.

@@ -32,7 +32,13 @@ import {
   routingRules,
   type OrderFacts,
 } from "./sources"
-import { emitEvents, openExceptions, settle, supplierOrders } from "./steps"
+import {
+  emitEvents,
+  logSupplierFailure,
+  openExceptions,
+  settle,
+  supplierOrders,
+} from "./steps"
 
 /**
  * Supplier order workflows (commerce-operations.md 4.4). Plain, ordered
@@ -386,7 +392,17 @@ export async function submitSupplierOrder(
     })
     await emitEvents(container, sent.events)
   } catch (e) {
-    await governance.confirm(ref, { status: "failed" }).catch(() => undefined)
+    await governance.confirm(ref, { status: "failed" }).catch(() =>
+      logSupplierFailure(container, "governance_confirm_failed", {
+        supplier_order_id: claim.order.id,
+        status: "failed",
+      })
+    )
+    logSupplierFailure(container, "submit.failed", {
+      supplier_order_id: claim.order.id,
+      attempt: submission.attempt,
+      code: e instanceof SupplierOrderError ? e.code : "unexpected_error",
+    })
     throw e
   }
   const outcome = await send(
@@ -395,6 +411,13 @@ export async function submitSupplierOrder(
     claim.order.idempotency_key,
     timeout_ms
   )
+  if (outcome.kind !== "accepted")
+    logSupplierFailure(container, "submit.outcome", {
+      supplier_order_id: claim.order.id,
+      attempt: submission.attempt,
+      outcome: outcome.kind,
+      code: outcome.code,
+    })
   let recorded:
     Awaited<ReturnType<typeof service.recordSubmissionOutcome>> | undefined
   try {
@@ -409,7 +432,12 @@ export async function submitSupplierOrder(
     // recorded, not the raw connector answer: an ack in the wrong currency is
     // recorded as uncertain, an answer after the lease expired is not
     // applied, and a failed record leaves the attempt uncertain.
-    await governance.confirm(ref, confirmation(recorded)).catch(() => undefined)
+    await governance.confirm(ref, confirmation(recorded)).catch(() =>
+      logSupplierFailure(container, "governance_confirm_failed", {
+        supplier_order_id: claim.order.id,
+        status: "outcome",
+      })
+    )
   }
   return {
     supplier_order: recorded.order,

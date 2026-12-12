@@ -31,6 +31,18 @@ const logger = (container: Resolver): Logger | null => {
 }
 
 /**
+ * One structured line for a supplier order failure (observability.md section
+ * 5): identifiers and short reason codes only, never a payload.
+ */
+export function logSupplierFailure(
+  container: Resolver,
+  event: string,
+  fields: Record<string, unknown>
+): void {
+  logger(container)?.warn(formatLog("supplier_order", event, fields))
+}
+
+/**
  * Emits business events after the module's transaction committed. Events
  * are notifications, state is the truth (contract 2.4): a failed emit is
  * logged by type and id only, never retried here.
