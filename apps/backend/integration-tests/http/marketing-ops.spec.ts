@@ -2,6 +2,10 @@ import { asValue } from "@medusajs/framework/awilix"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import {
+  createApiKeysWorkflow,
+  linkSalesChannelsToApiKeyWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import {
   EXCEPTION_PORT_KEY,
@@ -141,6 +145,21 @@ medusaIntegrationTestRunner({
       api.get(`${BASE}${p}`, h(store, who))
     const post = (p: string, b: unknown = {}, store = A, who = admin) =>
       api.post(`${BASE}${p}`, b, h(store, who))
+    let publishableA = ""
+    /** SEC-0915-21: the person's confirmation link, posted by store A's storefront. */
+    const confirmLink = (
+      subject_key: string,
+      token: unknown,
+      store_id = A,
+      headers: Record<string, string> = {
+        "x-publishable-api-key": publishableA,
+      }
+    ) =>
+      api.post(
+        "/store/ac/marketing/consent/confirm",
+        { store_id, subject_key, token },
+        { ...ok, headers }
+      )
     const today = () => clock.toISOString().slice(0, 10)
     const plusDays = (n: number) =>
       new Date(clock.getTime() + n * DAY_MS).toISOString().slice(0, 10)
@@ -318,11 +337,13 @@ medusaIntegrationTestRunner({
           )}`,
         },
       }
-      const key = await container.resolve(Modules.API_KEY).createApiKeys({
-        title: "marketing test key",
-        type: "secret",
-        created_by: user.id,
-      })
+      const key = await container
+        .resolve(Modules.API_KEY)
+        .createApiKeys({
+          title: "marketing test key",
+          type: "secret",
+          created_by: user.id,
+        })
       apiKey = {
         headers: {
           authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
@@ -333,6 +354,21 @@ medusaIntegrationTestRunner({
         .createSalesChannels([{ name: "Marketing A" }, { name: "Marketing B" }])
       A = a.id
       B = b.id
+      const { result: pks } = await createApiKeysWorkflow(container).run({
+        input: {
+          api_keys: [
+            {
+              title: "Marketing A storefront",
+              type: "publishable",
+              created_by: "",
+            },
+          ],
+        },
+      })
+      await linkSalesChannelsToApiKeyWorkflow(container).run({
+        input: { id: pks[0].id, add: [A] },
+      })
+      publishableA = pks[0].token
       adminId = user.id
       const second = await container
         .resolve(Modules.USER)
@@ -903,34 +939,23 @@ medusaIntegrationTestRunner({
               m.subject_key === subject_key && m.template === "double_opt_in"
           )?.confirmation_token
         expect(tokenOf(s1.data.subject_key)).toEqual(expect.any(String))
+        // The person confirms through the storefront link; failures say nothing about the state.
+        expect(
+          (await confirmLink(s1.data.subject_key, "x".repeat(32))).data.code
+        ).toBe("confirmation_failed")
         expect(
           (
-            await post("/consent/confirm", {
-              subject_key: s1.data.subject_key,
-              token: "x".repeat(32),
-            })
-          ).data.code
-        ).toBe("invalid_token")
-        expect(
-          (
-            await post(
-              "/consent/confirm",
-              {
-                subject_key: s1.data.subject_key,
-                token: tokenOf(s1.data.subject_key),
-              },
+            await confirmLink(
+              s1.data.subject_key,
+              tokenOf(s1.data.subject_key),
               B
             )
           ).data.code
-        ).toBe("not_pending")
+        ).toBe("confirmation_failed")
         expect(
-          (
-            await post("/consent/confirm", {
-              subject_key: s1.data.subject_key,
-              token: tokenOf(s1.data.subject_key),
-            })
-          ).data
-        ).toEqual({ status: "confirmed", written: true })
+          (await confirmLink(s1.data.subject_key, tokenOf(s1.data.subject_key)))
+            .data
+        ).toEqual({ status: "confirmed" })
         const s2 = await post("/consent/signups", {
           address: "two@example.test",
           source: "signup_form",
@@ -941,10 +966,7 @@ medusaIntegrationTestRunner({
           source: "signup_form",
           evidence_ref: "form_v1",
         })
-        await post("/consent/confirm", {
-          subject_key: s3.data.subject_key,
-          token: tokenOf(s3.data.subject_key),
-        })
+        await confirmLink(s3.data.subject_key, tokenOf(s3.data.subject_key))
         expect(
           (
             await post("/suppressions", {
@@ -1491,7 +1513,56 @@ medusaIntegrationTestRunner({
       })
     })
     describe("review fixes", () => {
-      it("signup and confirm need a signed-in admin; a missing hash key answers 503", async () => {
+      it("SEC-0915-21: no admin or secret API key can mint a confirmed double opt-in", async () => {
+        // PoC: admin signup, token from the (mock) mail, then confirm without the person.
+        const s = await post("/consent/signups", {
+          address: "poc21@example.test",
+          source: "signup_form",
+          evidence_ref: "form_v1",
+        })
+        expect(s.status).toBe(201)
+        const token = outbox.sent.find(
+          (m) =>
+            m.subject_key === s.data.subject_key &&
+            m.template === "double_opt_in"
+        )?.confirmation_token
+        expect(token).toEqual(expect.any(String))
+        for (const who of [admin, apiKey]) {
+          const r = await post(
+            "/consent/confirm",
+            { subject_key: s.data.subject_key, token },
+            A,
+            who
+          )
+          expect(r.status).toBeGreaterThanOrEqual(400)
+          expect(r.data?.status).not.toBe("confirmed")
+        }
+        // A secret API key on the storefront route (no publishable key) is refused too.
+        const viaKey = await confirmLink(
+          s.data.subject_key,
+          token,
+          A,
+          apiKey.headers
+        )
+        expect(viaKey.status).toBeGreaterThanOrEqual(400)
+        const before = await post("/consent/status", {
+          subject_keys: [s.data.subject_key],
+        })
+        expect(before.data.subjects[0].consent).toBe("pending")
+        // Only the person's link confirms, once.
+        expect((await confirmLink(s.data.subject_key, token)).data).toEqual({
+          status: "confirmed",
+        })
+        expect((await confirmLink(s.data.subject_key, token)).data.code).toBe(
+          "confirmation_failed"
+        )
+        const after = await post("/consent/status", {
+          subject_keys: [s.data.subject_key],
+        })
+        expect(after.data.subjects[0].consent).toBe("confirmed")
+      })
+
+      it("signup needs a signed-in admin; a missing hash key answers 503", async () => {
         expect(
           (
             await post(
@@ -1500,19 +1571,6 @@ medusaIntegrationTestRunner({
                 address: "k@example.test",
                 source: "signup_form",
                 evidence_ref: "form_v1",
-              },
-              A,
-              apiKey
-            )
-          ).status
-        ).toBe(403)
-        expect(
-          (
-            await post(
-              "/consent/confirm",
-              {
-                subject_key: subjectKey(A, "k@example.test"),
-                token: "x".repeat(32),
               },
               A,
               apiKey
@@ -1612,10 +1670,9 @@ medusaIntegrationTestRunner({
         await realGovernance.decideActionApproval(
           approval_id,
           { decision: "approved", reason_code: "evidence_reviewed" },
-          // A second admin decides: self-approval is refused since AG-011-01b.
           { type: "admin", id: `${adminId}_reviewer` },
           { store_id: A }
-        )
+        ) // a second admin decides: self-approval is refused since AG-011-01b
         const r = await post(`/campaigns/${campaign.id}/activate`, {
           approval_id,
         })

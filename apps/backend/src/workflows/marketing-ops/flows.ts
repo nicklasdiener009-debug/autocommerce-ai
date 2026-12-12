@@ -1539,18 +1539,24 @@ export async function signupFlow(
   }
 }
 
+/**
+ * The person confirms their double opt-in through the link in the mail
+ * (SEC-0915-21). Only the storefront confirmation route calls this; there is
+ * no admin path, and the module refuses a confirm by any other actor.
+ */
 export async function confirmFlow(
-  ctx: FlowCtx,
+  container: Resolver,
+  store_id: string,
   input: { subject_key: string; token: string }
 ) {
-  return ops(ctx.container).consentStep(
-    ctx.store_id,
+  return ops(container).consentStep(
+    store_id,
     input.subject_key,
     "marketing_email",
     { kind: "confirm", token: input.token },
-    ctx.actor,
+    { type: "customer", id: "double_opt_in_link" },
     null,
-    resolveMailer(ctx.container).kind === "mock"
+    resolveMailer(container).kind === "mock"
   )
 }
 
@@ -1624,41 +1630,58 @@ export async function recordClaimFlow(
   })
 }
 
-/** Sweep for the job: every campaign that may spend, oldest first, bounded. */
+/** Campaigns one sweep run may sync at most (SEC-0915-22); env MARKETING_SWEEP_MAX. */
+export function sweepMax(): number {
+  const n = Number(process.env.MARKETING_SWEEP_MAX ?? "")
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 100_000) : 5000
+}
+
+export type SweepResult = { reports: SyncReport[]; scanned: number; failed: number; capped: boolean }
+
+/**
+ * Sweep for the job (SEC-0915-22): pages through every campaign that still
+ * needs work (active, or holding a committed budget version), across all
+ * stores, oldest first, until none is left or the run cap is reached.
+ * `capped` says the cap cut the run short; the next run starts again from
+ * the oldest, so the job logs it.
+ */
 export async function sweepCampaigns(
   container: Resolver,
   now = resolveClock(container).now(),
-  limit = 100
-): Promise<SyncReport[]> {
+  opts: { page_size?: number; max?: number } = {}
+): Promise<SweepResult> {
   const svc = ops(container)
-  const { campaigns } = await svc.findCampaigns(
-    null,
-    { status: ["active", "paused", "completed", "cancelled"] },
-    { limit }
-  )
-  const out: SyncReport[] = []
-  for (const c of campaigns) {
-    if (
-      c.budget_versions.every((v) => v.state !== "committed") &&
-      c.status !== "active"
-    )
-      continue
-    try {
-      out.push(
-        await syncCampaignFlow(
-          {
-            container,
-            store_id: c.store_id,
-            actor: { type: "system", id: "marketing-ops-sync" },
-            now,
-          },
-          c.id
+  const max = opts.max ?? sweepMax()
+  const out: SweepResult = { reports: [], scanned: 0, failed: 0, capped: false }
+  let cursor: string | null = null
+  do {
+    const pageSize = Math.min(opts.page_size ?? 100, max - out.scanned)
+    const page: { campaigns: CampaignRow[]; next: string | null } = await svc.sweepPage(cursor, pageSize)
+    for (const c of page.campaigns) {
+      out.scanned++
+      try {
+        out.reports.push(
+          await syncCampaignFlow(
+            {
+              container,
+              store_id: c.store_id,
+              actor: { type: "system", id: "marketing-ops-sync" },
+              now,
+            },
+            c.id
+          )
         )
-      )
-    } catch {
-      // One campaign's failure does not stop the sweep; the next run retries.
+      } catch {
+        // One campaign's failure does not stop the sweep; the next run retries.
+        out.failed++
+      }
     }
-  }
+    cursor = page.next
+    if (cursor !== null && out.scanned >= max) {
+      out.capped = true
+      break
+    }
+  } while (cursor !== null)
   return out
 }
 
