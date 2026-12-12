@@ -1,0 +1,307 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`customer lifecycle mails de-DE order-cancelled: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Deine Bestellung #1042 wurde storniert",
+  "text": "Bestellung storniert
+
+Bestellung #1042 wurde storniert.
+Falls bereits bezahlt wurde, erhältst du eine separate Nachricht zur Erstattung.
+
+Fragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails de-DE order-shipped: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Deine Bestellung #1042 wurde versandt",
+  "text": "Deine Bestellung ist unterwegs
+
+Gute Nachrichten: Bestellung #1042 wurde versandt (PostNL).
+
+Sendung verfolgen: https://track.example/3S123
+
+Bestellung ansehen: https://shop.example/order/1042/link?k=abc
+
+Fragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails de-DE refund-issued: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Erstattung für Bestellung #1042",
+  "text": "Deine Erstattung wurde veranlasst
+
+Wir haben 1.234,57 € für Bestellung #1042 erstattet.
+Es kann einige Werktage dauern, bis der Betrag auf deinem Konto erscheint.
+
+Fragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails de-DE return-approved: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Deine Rücksendung wurde genehmigt (#1042)",
+  "text": "Rücksendung genehmigt
+
+Deine Rücksendung zu Bestellung #1042 wurde genehmigt.
+Die nächsten Schritte für den Rückversand senden wir dir separat.
+
+Fragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails de-DE return-received: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Deine Rücksendeanfrage ist eingegangen (#1042)",
+  "text": "Rücksendeanfrage erhalten
+
+Wir haben deine Rücksendeanfrage zu Bestellung #1042 erhalten und prüfen sie so schnell wie möglich.
+
+Fragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails de-DE return-rejected: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Zu deiner Rücksendeanfrage (#1042)",
+  "text": "Rücksendung nicht genehmigt
+
+Wir können deine Rücksendeanfrage zu Bestellung #1042 leider nicht genehmigen.
+Grund: Artikel beschadigd
+Du meinst, das stimmt nicht? Dann melde dich bei uns.
+
+Fragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails nl-NL order-cancelled: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Je bestelling #1042 is geannuleerd",
+  "text": "Bestelling geannuleerd
+
+Bestelling #1042 is geannuleerd.
+Als er al is betaald, ontvang je hiervan apart bericht over de terugbetaling.
+
+Vragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails nl-NL order-shipped: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Je bestelling #1042 is verzonden",
+  "text": "Je bestelling is onderweg
+
+Goed nieuws: bestelling #1042 is verzonden (PostNL).
+
+Volg je pakket: https://track.example/3S123
+
+Bekijk je bestelling: https://shop.example/order/1042/link?k=abc
+
+Vragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails nl-NL refund-issued: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Terugbetaling voor bestelling #1042",
+  "text": "Je terugbetaling is gestart
+
+We hebben € 1.234,57 terugbetaald voor bestelling #1042.
+Het kan een aantal werkdagen duren voordat het bedrag op je rekening staat.
+
+Vragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails nl-NL return-approved: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Je retour is goedgekeurd (#1042)",
+  "text": "Retour goedgekeurd
+
+Je retour voor bestelling #1042 is goedgekeurd.
+We sturen je apart de stappen voor het terugsturen.
+
+Vragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails nl-NL return-received: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] We hebben je retouraanvraag ontvangen (#1042)",
+  "text": "Retouraanvraag ontvangen
+
+We hebben je retouraanvraag voor bestelling #1042 ontvangen en kijken er zo snel mogelijk naar.
+
+Vragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`customer lifecycle mails nl-NL return-rejected: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Over je retouraanvraag (#1042)",
+  "text": "Retour niet goedgekeurd
+
+We kunnen je retouraanvraag voor bestelling #1042 helaas niet goedkeuren.
+Reden: Artikel beschadigd
+Denk je dat dit niet klopt? Neem dan contact met ons op.
+
+Vragen? help@shop.example
+Testwinkel",
+}
+`;
+
+exports[`shipping and delivered mails de-DE delayed: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Verzögerung bei deiner Bestellung #1042",
+  "text": "[TEST] Dies ist eine Testnachricht aus einer Testumgebung. Es wurde keine echte Bestellung aufgegeben und es wird nichts geliefert.
+
+Eine Sendung deiner Bestellung verzögert sich. Wir behalten den Status im Blick und melden uns, sobald es Neuigkeiten gibt.
+
+Bestellnummer: #1042
+
+Versanddienstleister: postnl
+Sendungsnummer: 3SABC1234567
+Sendung verfolgen: https://jouw.postnl.nl/track/3SABC1234567
+Voraussichtliche Zustellung (laut Versanddienstleister): 2026-12-14
+
+Fragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails de-DE delivered: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Deine Bestellung #1042 wurde zugestellt",
+  "text": "[TEST] Dies ist eine Testnachricht aus einer Testumgebung. Es wurde keine echte Bestellung aufgegeben und es wird nichts geliefert.
+
+Laut Versanddienstleister wurde deine Bestellung zugestellt.
+
+Bestellnummer: #1042
+
+Versanddienstleister: postnl
+Sendungsnummer: 3SABC1234567
+Sendung verfolgen: https://jouw.postnl.nl/track/3SABC1234567
+Voraussichtliche Zustellung (laut Versanddienstleister): 2026-12-14
+
+Fragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails de-DE partially_shipped: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Ein Teil deiner Bestellung #1042 wurde versandt",
+  "text": "[TEST] Dies ist eine Testnachricht aus einer Testumgebung. Es wurde keine echte Bestellung aufgegeben und es wird nichts geliefert.
+
+Ein Teil deiner Bestellung ist unterwegs. Der Rest folgt in einer eigenen Sendung; dazu bekommst du eine eigene Nachricht.
+
+Bestellnummer: #1042
+
+Versanddienstleister: postnl
+Sendungsnummer: 3SABC1234567
+Sendung verfolgen: https://jouw.postnl.nl/track/3SABC1234567
+Voraussichtliche Zustellung (laut Versanddienstleister): 2026-12-14
+
+Fragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails de-DE shipped: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Deine Bestellung #1042 wurde versandt",
+  "text": "[TEST] Dies ist eine Testnachricht aus einer Testumgebung. Es wurde keine echte Bestellung aufgegeben und es wird nichts geliefert.
+
+Gute Nachrichten: Alle Artikel deiner Bestellung sind unterwegs.
+
+Bestellnummer: #1042
+
+Versanddienstleister: postnl
+Sendungsnummer: 3SABC1234567
+Sendung verfolgen: https://jouw.postnl.nl/track/3SABC1234567
+Voraussichtliche Zustellung (laut Versanddienstleister): 2026-12-14
+
+Fragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails nl-NL delayed: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Vertraging bij je bestelling #1042",
+  "text": "[TEST] Dit is een testbericht uit een testomgeving. Er is geen echte bestelling geplaatst en er wordt niets geleverd.
+
+Een zending van je bestelling heeft vertraging. We houden de status in de gaten en laten het je weten zodra er nieuws is.
+
+Bestelnummer: #1042
+
+Vervoerder: postnl
+Trackingnummer: 3SABC1234567
+Volg je zending: https://jouw.postnl.nl/track/3SABC1234567
+Verwachte levering (volgens de vervoerder): 2026-12-14
+
+Vragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails nl-NL delivered: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Je bestelling #1042 is bezorgd",
+  "text": "[TEST] Dit is een testbericht uit een testomgeving. Er is geen echte bestelling geplaatst en er wordt niets geleverd.
+
+Volgens de vervoerder is je bestelling bezorgd.
+
+Bestelnummer: #1042
+
+Vervoerder: postnl
+Trackingnummer: 3SABC1234567
+Volg je zending: https://jouw.postnl.nl/track/3SABC1234567
+Verwachte levering (volgens de vervoerder): 2026-12-14
+
+Vragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails nl-NL partially_shipped: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Een deel van je bestelling #1042 is verzonden",
+  "text": "[TEST] Dit is een testbericht uit een testomgeving. Er is geen echte bestelling geplaatst en er wordt niets geleverd.
+
+Een deel van je bestelling is onderweg. De rest volgt in een aparte zending; daarover krijg je een apart bericht.
+
+Bestelnummer: #1042
+
+Vervoerder: postnl
+Trackingnummer: 3SABC1234567
+Volg je zending: https://jouw.postnl.nl/track/3SABC1234567
+Verwachte levering (volgens de vervoerder): 2026-12-14
+
+Vragen? help@shop.example",
+}
+`;
+
+exports[`shipping and delivered mails nl-NL shipped: subject and text snapshot, no leaks 1`] = `
+{
+  "subject": "[TEST] Je bestelling #1042 is verzonden",
+  "text": "[TEST] Dit is een testbericht uit een testomgeving. Er is geen echte bestelling geplaatst en er wordt niets geleverd.
+
+Goed nieuws: alle artikelen van je bestelling zijn onderweg.
+
+Bestelnummer: #1042
+
+Vervoerder: postnl
+Trackingnummer: 3SABC1234567
+Volg je zending: https://jouw.postnl.nl/track/3SABC1234567
+Verwachte levering (volgens de vervoerder): 2026-12-14
+
+Vragen? help@shop.example",
+}
+`;

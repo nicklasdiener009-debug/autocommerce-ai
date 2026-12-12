@@ -299,11 +299,10 @@ export async function prepareRefundIssued(
   const order = await loadOrder(query, refund.order_id)
   if (!order) return { kind: "skip", reason: "order_not_found" }
   const currency = String(refund.currency ?? order.currency_code ?? "eur")
-  const data = {
-    ...base(order),
-    currency_code: currency,
-    amount: num(refund.amount_minor) / 10 ** minorDigits(currency),
-  }
+  const amount = num(refund.amount_minor) / 10 ** minorDigits(currency)
+  // A refund without a positive amount must never read "we refunded 0,00".
+  if (!(amount > 0)) return { kind: "skip", reason: "no_refund_amount" }
+  const data = { ...base(order), currency_code: currency, amount }
   return ready(order.email, data, pause(order.sales_channel_id ?? null))
 }
 
