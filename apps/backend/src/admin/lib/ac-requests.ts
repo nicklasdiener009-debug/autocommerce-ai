@@ -181,6 +181,36 @@ const page = (limit = 50, offset = 0) => ({ limit, offset })
 // ----- reads ----------------------------------------------------------------
 
 export const reads = {
+  /** Store profiles (launch routes use these ids, not sales channel ids). */
+  stores: (): AcRequest => ({ method: "GET", path: "/admin/ac/stores" }),
+  launchRuns: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/validation/runs",
+    query: { store_id, ...page(100) },
+  }),
+  launchPackages: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch/packages",
+    query: { store_id, ...page(100) },
+  }),
+  launchEvents: (store_id: string): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch/events",
+    query: { store_id, ...page(100) },
+  }),
+  eligibility: (store_id: string, link_id: string): AcRequest => ({
+    method: "GET",
+    path: `/admin/ac/validation/links/${seg(link_id)}`,
+    query: { store_id },
+  }),
+  packageApprovals: (
+    subject_type: "launch" | "publication",
+    subject_id: string
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/approvals",
+    query: { subject_type, subject_id, ...page(20) },
+  }),
   alerts: (): AcRequest => ({
     method: "GET",
     path: "/admin/ac/alerts",
@@ -397,6 +427,49 @@ export const reads = {
 // ----- controls (all POST to existing routes) ------------------------------
 
 export const actions = {
+  validateLink: (store_id: string, link_id: string): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/validation/runs",
+    body: { link_id, store_id },
+  }),
+  buildPackage: (store_id: string, link_id: string): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/launch/packages",
+    body: { link_id, store_id },
+  }),
+  /** Only asks; a different signed-in admin decides (four-eyes stays as it is). */
+  requestPackageApproval: (
+    store_id: string,
+    package_id: string,
+    subject_type: "launch" | "publication"
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/launch/packages/${seg(package_id)}/approvals`,
+    body: { subject_type, store_id },
+  }),
+  acceptPackage: (
+    store_id: string,
+    package_id: string,
+    approval_id: string
+  ): AcRequest => ({
+    method: "POST",
+    path: `/admin/ac/launch/packages/${seg(package_id)}/accept`,
+    body: { approval_id, store_id },
+  }),
+  publishPackage: (
+    store_id: string,
+    package_id: string,
+    approval_id: string
+  ): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/launch/publish",
+    body: { package_id, approval_id, store_id },
+  }),
+  unpublishLink: (store_id: string, link_id: string): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/launch/unpublish",
+    body: { link_id, store_id },
+  }),
   /** "Acknowledge" = an investigated note on the exception's history (4.6). */
   acknowledgeException: (store_id: string, id: string): AcRequest => ({
     method: "POST",
