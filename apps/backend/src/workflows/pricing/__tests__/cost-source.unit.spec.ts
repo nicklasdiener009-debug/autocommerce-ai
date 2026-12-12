@@ -185,6 +185,7 @@ describe("MedusaCostSource", () => {
           return [offer()]
         },
       },
+      [SUPPLIER_MODULE]: { listSupplierRecords: async () => [] },
       [PRICING_MODULE]: {
         async latestCostProfile(id: string) {
           calls.push(id)
@@ -207,10 +208,16 @@ describe("MedusaCostSource", () => {
   })
 
   it("pages beyond 50 offers and ignores offers of inactive suppliers (IR-W2-16 F9)", async () => {
+    // 20 suppliers (more than Medusa's default page of 15); the disabled one
+    // is the last, so an unpaged read would miss it.
+    const suppliers = Array.from({ length: 20 }, (_, i) => ({
+      id: `sup_${i}`,
+      status: i === 19 ? "disabled" : "active",
+    }))
     const many = Array.from({ length: 60 }, (_, i) =>
       offer({
         id: `soffer_${String(i).padStart(3, "0")}`,
-        supplier_id: i === 59 ? "sup_off" : "sup_on",
+        supplier_id: i === 59 ? "sup_19" : `sup_${i % 19}`,
       })
     )
     const registry: Record<string, unknown> = {
@@ -223,11 +230,15 @@ describe("MedusaCostSource", () => {
         },
       },
       [SUPPLIER_MODULE]: {
-        async listSuppliers() {
-          return [
-            { id: "sup_on", status: "active" },
-            { id: "sup_off", status: "disabled" },
-          ]
+        // Like Medusa's generated list: 15 rows unless `take` says otherwise.
+        async listSupplierRecords(
+          f: { id: string[] },
+          cfg: { take?: number | null; skip?: number }
+        ) {
+          const rows = suppliers.filter((x) => f.id.includes(x.id))
+          const skip = cfg.skip ?? 0
+          const take = cfg.take === null ? rows.length : (cfg.take ?? 15)
+          return rows.slice(skip, skip + take)
         },
       },
       [PRICING_MODULE]: { latestCostProfile: async () => profile() },
@@ -238,6 +249,22 @@ describe("MedusaCostSource", () => {
     await expect(
       src.derive(store, "variant_1", "soffer_059")
     ).rejects.toMatchObject({ code: "offer_not_found", status: 404 })
+  })
+
+  it("fails closed (409) when the supplier module is unavailable", async () => {
+    const registry: Record<string, unknown> = {
+      [SUPPLIER_OFFER_MODULE]: { listSupplierOffers: async () => [offer()] },
+      [PRICING_MODULE]: { latestCostProfile: async () => profile() },
+    }
+    // offer() has no supplier_id: give it one so the check is needed
+    registry[SUPPLIER_OFFER_MODULE] = {
+      listSupplierOffers: async () => [offer({ supplier_id: "sup_1" })],
+    }
+    await expect(
+      new MedusaCostSource({
+        resolve: (k: string) => registry[k],
+      }).derive(store, "variant_1", undefined)
+    ).rejects.toMatchObject({ code: "supplier_check_unavailable", status: 409 })
   })
 
   it("resolves a bound source, else Medusa's", () => {

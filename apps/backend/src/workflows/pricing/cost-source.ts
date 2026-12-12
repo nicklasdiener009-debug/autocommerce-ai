@@ -209,21 +209,39 @@ export class MedusaCostSource implements CostSource {
   constructor(private readonly container: Resolver) {}
 
   /**
-   * Ids of registered suppliers that are not active (disabled, paused,
-   * failing, configured); null when the supplier module is not bound. An
-   * offer whose supplier is not registered is kept (nothing says it is off).
+   * Ids of the offers' suppliers that are registered and not active
+   * (disabled, paused, failing, configured). Only those suppliers are read,
+   * unpaged (`take: null`, IR-W2-34 F1). It fails closed: when the supplier
+   * module cannot be resolved the cost is not trusted (409). An offer whose
+   * supplier is not registered is kept (nothing says it is off).
    */
-  private async inactiveSupplierIds() {
-    let mod: {
-      listSuppliers(): Promise<{ id: string; status: string }[]>
-    }
+  private async inactiveSupplierIds(rows: OfferRow[]) {
+    const ids = [
+      ...new Set(
+        rows.map((r) => r.supplier_id).filter((x): x is string => !!x)
+      ),
+    ]
+    if (ids.length === 0) return new Set<string>()
+    let mod:
+      | {
+          listSupplierRecords(
+            f: Record<string, unknown>,
+            c: Record<string, unknown>
+          ): Promise<{ id: string; status: string }[]>
+        }
+      | undefined
     try {
       mod = this.container.resolve(SUPPLIER_MODULE) as typeof mod
     } catch {
-      return null
+      mod = undefined
     }
-    if (!mod) return null
-    const list = await mod.listSuppliers()
+    if (!mod || typeof mod.listSupplierRecords !== "function")
+      throw fail(
+        "supplier_check_unavailable",
+        409,
+        "the supplier status cannot be checked"
+      )
+    const list = await mod.listSupplierRecords({ id: ids }, { take: null })
     return new Set(list.filter((s) => s.status !== "active").map((s) => s.id))
   }
 
@@ -250,7 +268,7 @@ export class MedusaCostSource implements CostSource {
       rows.push(...page)
       if (page.length < PAGE) break
     }
-    const inactive = await this.inactiveSupplierIds()
+    const inactive = await this.inactiveSupplierIds(rows)
     const offer = pickOffer(
       rows.filter((o) => !inactive?.has(o.supplier_id ?? "")),
       variant_id,

@@ -359,6 +359,29 @@ export async function applyProposal(
         throw notOpen(live.status)
       const read = () => prices.read(p.store_id, p.variant_id, p.region_id)
 
+      // A rollback applies only while its history entry is still the newest
+      // change of the price (IR-W2-34 F3; contract 13 lists it at apply).
+      if (p.source === "rollback") {
+        const head = await pricing.latestHistory(
+          p.store_id,
+          p.variant_id,
+          p.region_id
+        )
+        if (head?.id !== p.rollback_of_history_id) {
+          await pricing.markStale(p.store_id, p.id, await read())
+          await ctx.governance.confirm(
+            { idempotency_key: key },
+            { status: "failed" }
+          )
+          throw new PricingError(
+            "rollback_not_head",
+            409,
+            "only the newest change of a price can be rolled back",
+            { head_history_id: head?.id ?? null }
+          )
+        }
+      }
+
       // Not written: the proposal is stale and the attempt failed.
       const changed = async (current: number | null) => {
         await pricing.markStale(p.store_id, p.id, current)

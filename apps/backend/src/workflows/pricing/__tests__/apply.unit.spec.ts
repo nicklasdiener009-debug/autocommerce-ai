@@ -91,10 +91,38 @@ describe("applyProposal", () => {
 
   it("a rollback is exempt from the cost re-derive", async () => {
     const t = setup()
+    t.pricing.history.push({
+      id: "phist_0",
+      store_id: S,
+      variant_id: "variant_1",
+      region_id: null,
+    })
     t.state().source = "rollback"
+    t.state().rollback_of_history_id = "phist_0"
     t.costs.fail = new Error("must not be called")
     const r = await t.run()
     expect(r.proposal.status).toBe("applied")
+  })
+
+  it("a rollback whose history entry is no longer the newest change: 409 rollback_not_head, stale, nothing written (IR-W2-34 F3)", async () => {
+    const t = setup()
+    const h = (id: string) => ({
+      id,
+      store_id: S,
+      variant_id: "variant_1",
+      region_id: null,
+    })
+    t.pricing.history.push(h("phist_0"), h("phist_1"))
+    t.state().source = "rollback"
+    t.state().rollback_of_history_id = "phist_0"
+    expect(await failure(t.run())).toMatchObject({
+      code: "rollback_not_head",
+      status: 409,
+      details: { head_history_id: "phist_1" },
+    })
+    expect(t.prices.writes).toEqual([])
+    expect(t.state().status).toBe("stale")
+    expect(t.governance.confirms[0].status).toBe("failed")
   })
 
   it("deny: 403 governance_denied, nothing written, proposal stays open", async () => {
@@ -356,7 +384,14 @@ describe("applyProposal", () => {
 
     it("rollbacks are exempt", async () => {
       const t = setup()
+      t.pricing.history.push({
+        id: "phist_0",
+        store_id: S,
+        variant_id: "variant_1",
+        region_id: null,
+      })
       t.state().source = "rollback"
+      t.state().rollback_of_history_id = "phist_0"
       await t.run({}, { PRICING_COST_MAX_AGE_S: "60" })
       expect(t.state().status).toBe("applied")
     })
