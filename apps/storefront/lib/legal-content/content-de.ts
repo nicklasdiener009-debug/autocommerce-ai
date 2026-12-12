@@ -1,5 +1,6 @@
 import type { Seller } from "./seller"
 import type { LegalPage } from "../legal"
+import { helpDoc } from "./help"
 import type { LegalDoc } from "./types"
 
 // Entwurf (draft): Prüfung durch einen Anwalt erforderlich vor jedem echten Verkauf.
@@ -161,6 +162,9 @@ export function deDoc(slug: LegalPage, s: Seller): LegalDoc {
           },
         ],
       }
+    case "faq":
+    case "returns":
+      return helpDoc("de", slug, s)
     case "shipping":
       return {
         sections: [

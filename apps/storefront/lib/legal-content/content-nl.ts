@@ -1,5 +1,6 @@
 import type { Seller } from "./seller"
 import type { LegalPage } from "../legal"
+import { helpDoc } from "./help"
 import type { LegalDoc } from "./types"
 
 // Concept (draft): lawyer check required before any real sale.
@@ -170,6 +171,9 @@ export function nlDoc(slug: LegalPage, s: Seller): LegalDoc {
           },
         ],
       }
+    case "faq":
+    case "returns":
+      return helpDoc("nl", slug, s)
     case "shipping":
       return {
         sections: [

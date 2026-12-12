@@ -33,6 +33,8 @@ export const nl: Dictionary = {
     orderWithObligation: "Bestelling met betalingsverplichting",
     shipping: "Verzending en retour",
     cookies: "Cookies",
+    faq: "Veelgestelde vragen",
+    returns: "Retourbeleid",
     draftNote:
       "[PLACEHOLDER] Concept: deze tekst is nog niet door een jurist gecontroleerd en is niet geldig voor echte verkopen.",
     sellerIncompleteNote:
