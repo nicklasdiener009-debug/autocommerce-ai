@@ -26,6 +26,7 @@ test.describe.configure({ mode: "serial" })
 
 const LOCALES: Locale[] = ["nl", "de"]
 const CANCEL = "/store/ac/self-service/cancel-request"
+type Row = { [key: string]: unknown }
 const RETURN = "/store/ac/self-service/return-request"
 const LINES = "/store/ac/self-service/order-lines"
 const PRIVACY = "/store/ac/self-service/privacy-request"
@@ -186,7 +187,7 @@ for (const locale of LOCALES) {
         "GET",
         `/admin/ac/post-purchase/returns?store_id=${a.store}&order_id=${order.id}`
       )
-      const [ret] = (list.body.returns as any[]).filter(
+      const [ret] = (list.body.returns as Row[]).filter(
         (r) => r.order_id === order.id
       )
       expect(ret?.status).toBe("under_review")
@@ -282,7 +283,7 @@ for (const locale of LOCALES) {
       })
       expect([part.status, part.body.status]).toEqual([202, "under_review"])
       const after = await customer.post(LINES, { order: proof(order) })
-      expect(after.body.lines.map((l: any) => l.returnable_quantity)).toEqual([
+      expect(after.body.lines.map((l: Row) => l.returnable_quantity)).toEqual([
         1, 1,
       ])
       // More than what is left, a stranger's line and a repeated line are refused.
@@ -338,7 +339,7 @@ for (const locale of LOCALES) {
         "GET",
         "/admin/ac/privacy-requests?kind=access&limit=100"
       )
-      const mine = (list.body.requests as any[]).find(
+      const mine = (list.body.requests as Row[]).find(
         (r) => r.identity_state === "verified" || r.status === "verified"
       )
       // The order proof the browser sent verified at least this request.
@@ -356,7 +357,7 @@ for (const locale of LOCALES) {
         "GET",
         "/admin/ac/privacy-requests?kind=access&limit=100"
       )
-      const open = (all.body.requests as any[]).find(
+      const open = (all.body.requests as Row[]).find(
         (r) => r.status === "received"
       )
       if (open) {

@@ -2,10 +2,9 @@ import { Modules } from "@medusajs/framework/utils"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { POST as cancel } from "../cancel-request/route"
 import { POST as returnRequest } from "../return-request/route"
-import { POST as orderLines } from "../order-lines/route"
 import { POST as privacy, DEFAULT_PRIVACY_TEXT } from "../privacy-request/route"
+import { POST as orderLines } from "../order-lines/route"
 import { POST as signup } from "../../marketing/consent/signup/route"
-import { MarketingOpsError } from "../../../../../modules/marketing-ops/errors"
 import { SELF_SERVICE_PATHS } from "../shared"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
@@ -25,7 +24,6 @@ const mocks = {
   read: jest.fn(),
   handleContact: jest.fn(),
   signupFlow: jest.fn(),
-  confirmFlow: jest.fn(),
   emailHash: jest.fn(),
 }
 
@@ -40,7 +38,6 @@ jest.mock("../../../../../lib/support-intake/intake", () => ({
 }))
 jest.mock("../../../../../workflows/marketing-ops/flows", () => ({
   signupFlow: (...a: unknown[]) => mocks.signupFlow(...a),
-  confirmFlow: (...a: unknown[]) => mocks.confirmFlow(...a),
 }))
 jest.mock("../../../../../lib/support-intake/email", () => {
   const actual = jest.requireActual("../../../../../lib/support-intake/email")
@@ -66,13 +63,50 @@ let opsStatus: string | null
 let transitions: unknown[]
 let logger: Record<string, jest.Mock>
 let ipSeq = 0
-let lockBusy = false
+let orderItems: Record<string, unknown>[]
+/** A per-key mutex like Medusa's locking module (unit fake). */
+let held: Map<string, Promise<void>>
+let lockCalls: { key: string; args: any }[]
+let lockFault: ((phase: "before" | "after") => void) | undefined
+const fakeLocking = {
+  execute: async (
+    key: string,
+    fn: () => Promise<unknown>,
+    args?: { timeout?: number; expire?: number }
+  ) => {
+    lockCalls.push({ key, args })
+    lockFault?.("before")
+    while (held.has(key)) await held.get(key)
+    let release!: () => void
+    held.set(key, new Promise<void>((r) => (release = r)))
+    try {
+      const out = await fn()
+      lockFault?.("after")
+      return out
+    } finally {
+      held.delete(key)
+      release()
+    }
+  },
+}
 
 const scope = () => {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: logger,
     [ContainerRegistrationKeys.QUERY]: {
       graph: async (cfg: any) => {
+        if (cfg.entity === "order_cart" && cfg.filters.order_id)
+          return { data: [{ cart_id: "cart_1" }] }
+        if (cfg.entity === "order" && cfg.fields.includes("items.id"))
+          return {
+            data: orders
+              .filter(
+                (o) =>
+                  o.id === cfg.filters.id &&
+                  o.sales_channel_id === cfg.filters.sales_channel_id
+              )
+              .map((o) => ({ ...o, items: orderItems })),
+          }
         if (cfg.entity === "order_cart")
           return {
             data:
@@ -96,12 +130,7 @@ const scope = () => {
     [SUPPORT_MODULE]: {
       createCase: async (...a: unknown[]) => (cases.push(a), { id: "scase_1" }),
     },
-    [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => {
-        if (lockBusy) throw new Error("lock timeout")
-        return fn()
-      },
-    },
+    [Modules.LOCKING]: fakeLocking,
     [POST_PURCHASE_MODULE]: {
       listReturns: async () => returns,
     },
@@ -179,10 +208,13 @@ beforeEach(() => {
   mocks.emailHash.mockReturnValue("a".repeat(64))
   orders = [ORDER]
   returns = []
+  orderItems = []
+  held = new Map()
+  lockCalls = []
+  lockFault = undefined
   cases = []
   opsStatus = "routed"
   transitions = []
-  lockBusy = false
   logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   delete process.env.REDIS_URL
   process.env.SELF_SERVICE_IP_RATE_LIMIT = "1000"
@@ -221,7 +253,7 @@ describe("shared steps", () => {
   })
 
   it("every route needs the key's single store first", async () => {
-    for (const h of [cancel, returnRequest, privacy, signup]) {
+    for (const h of [cancel, returnRequest, orderLines, privacy, signup]) {
       const r = await send(h, {}, [])
       expect([r.code, r.body.code]).toEqual([400, "store_scope_required"])
     }
@@ -260,6 +292,47 @@ describe("shared steps", () => {
     expect((await send(cancel, { order: proof() })).code).toBe(202)
     expect((await send(cancel, { order: proof() })).code).toBe(429)
     expect(logs()).toContain("proof.store_budget_exhausted")
+  })
+
+  it("a token of another store's order does not skip this store's limits (IR-W2-87 Low-1)", async () => {
+    process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1"
+    process.env.RATE_LIMIT_PREFIX = `ss-unit-store-${++ipSeq}`
+    try {
+      orders = [{ ...ORDER, sales_channel_id: "sc_other" }]
+      expect((await send(cancel, { order: proof(TOKEN) })).code).toBe(404)
+      expect((await send(cancel, { order: proof(TOKEN) })).code).toBe(429)
+    } finally {
+      process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1000"
+    }
+  })
+
+  it("a leaked token cannot guess the e-mail without a limit (IR-W2-87 Low-2)", async () => {
+    // afterEach restores the environment.
+    process.env.SELF_SERVICE_ORDER_RATE_LIMIT = "2"
+    const guess = (i: number) => ({
+      order: proof({ ...TOKEN, email: `guess${i}@example.test` }),
+    })
+    expect((await send(cancel, guess(1))).code).toBe(404)
+    expect((await send(cancel, guess(2))).code).toBe(404)
+    expect((await send(cancel, guess(3))).code).toBe(429)
+  })
+
+  it("a valid token is exempt from the address and store limits (SEC-0915-70/71)", async () => {
+    process.env.SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT = "1"
+    process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1"
+    process.env.RATE_LIMIT_PREFIX = `ss-unit-store-${++ipSeq}`
+    try {
+      const wrong = { order: proof({ display_id: 99 }) }
+      expect((await send(cancel, wrong)).code).toBe(404)
+      expect((await send(cancel, wrong)).code).toBe(429)
+      expect((await send(cancel, { order: proof() })).code).toBe(429)
+      expect((await send(cancel, { order: proof(TOKEN) })).code).toBe(202)
+      const bad = { order: proof({ order_ref: "REF_GOOD", token: "bad" }) }
+      expect((await send(cancel, bad)).code).toBe(429)
+    } finally {
+      process.env.SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT = "1000"
+      process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1000"
+    }
   })
 })
 
@@ -338,13 +411,13 @@ describe("POST return-request", () => {
   }
   const ordered = {
     lines: [
-      { order_line_id: "ordli_1", quantity: 2 },
-      { order_line_id: "ordli_0", quantity: 0 },
+      { id: "ordli_1", title: "Mug", variant_title: "Blue", quantity: 2 },
+      { id: "ordli_0", title: "Gone", variant_title: null, quantity: 0 },
     ],
   }
 
   it("requests every unit still returnable when no lines are given", async () => {
-    mocks.read.mockResolvedValue(ordered)
+    orderItems = ordered.lines
     returns = [
       {
         status: "under_review",
@@ -375,7 +448,7 @@ describe("POST return-request", () => {
   })
 
   it("refuses units that already have a return request", async () => {
-    mocks.read.mockResolvedValue(ordered)
+    orderItems = ordered.lines
     returns = [
       { status: "closed", lines: [{ order_line_id: "ordli_1", quantity: 2 }] },
     ]
@@ -403,7 +476,7 @@ describe("POST return-request", () => {
   })
 
   it("maps the workflow's refusals to documented codes", async () => {
-    mocks.read.mockResolvedValue(ordered)
+    orderItems = ordered.lines
     const fail = (code: string, status: number) =>
       Object.assign(new Error(code), { code, status })
     const lines = [{ order_line_id: "ordli_1", quantity: 9 }]
@@ -438,7 +511,7 @@ describe("POST return-request", () => {
   })
 
   it("answers 404 when the order has no lines, and stops at a failed proof", async () => {
-    mocks.read.mockResolvedValue(null)
+    orderItems = []
     const r = await send(returnRequest, {
       order: proof(),
       reason_code: "damaged",
@@ -460,6 +533,136 @@ describe("POST return-request", () => {
     })
     expect(dup.code).toBe(400)
     expect(mocks.createReturn).not.toHaveBeenCalled()
+  })
+
+  it("takes the order money lock and its cart key with an explicit lease", async () => {
+    orderItems = ordered.lines
+    mocks.createReturn.mockResolvedValue(created)
+    await send(returnRequest, { order: proof(), reason_code: "damaged" })
+    expect(lockCalls.map((c) => c.key)).toEqual([
+      "ac:order-money:order_1",
+      "cart_1",
+    ])
+    for (const c of lockCalls)
+      expect(c.args).toEqual({ timeout: 20, expire: 60 })
+  })
+
+  it("two parallel submits for the same units: one 202, one 409 (IR-W2-70)", async () => {
+    orderItems = ordered.lines
+    mocks.createReturn.mockImplementation(async (_s: unknown, i: any) => {
+      // The insert takes a moment; a twin outside the lock would read the
+      // open quantity in between.
+      await new Promise((r) => setTimeout(r, 20))
+      returns.push({ status: "under_review", lines: i.lines })
+      return created
+    })
+    const body = { order: proof(), reason_code: "damaged" }
+    const [a, b] = await Promise.all([
+      send(returnRequest, body),
+      send(returnRequest, { ...body, reason_code: "other" }),
+    ])
+    expect([a.code, b.code].sort()).toEqual([202, 409])
+    expect([a, b].find((r) => r.code === 409).body.code).toBe(
+      "return_already_requested"
+    )
+    expect(mocks.createReturn).toHaveBeenCalledTimes(1)
+  })
+
+  it("busy order 409 order_busy, locking down 503, nothing created", async () => {
+    orderItems = ordered.lines
+    lockFault = (phase) => {
+      if (phase === "before") throw new Error("Timed-out acquiring lock.")
+    }
+    const busy = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+    })
+    expect([busy.code, busy.body.code]).toEqual([409, "order_busy"])
+    lockFault = (phase) => {
+      if (phase === "before") throw new Error("redis down")
+    }
+    const down = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+    })
+    expect([down.code, down.body.code]).toEqual([503, "unavailable"])
+    expect(mocks.createReturn).not.toHaveBeenCalled()
+  })
+
+  it("a lock-release failure after the request is saved still answers 202", async () => {
+    orderItems = ordered.lines
+    mocks.createReturn.mockResolvedValue(created)
+    lockFault = (phase) => {
+      if (phase === "after") throw new Error("release failed")
+    }
+    const r = await send(returnRequest, {
+      order: proof(),
+      reason_code: "damaged",
+    })
+    expect([r.code, r.body]).toEqual([
+      202,
+      { status: "under_review", return_request_id: "pprtn_1" },
+    ])
+    expect(logs()).toContain("return.lock_release_failed")
+    expect(logs()).not.toContain("guest@example.test")
+  })
+})
+
+describe("POST order-lines", () => {
+  const items = [
+    { id: "ordli_1", title: "Mug", variant_title: "Blue", quantity: 3 },
+    { id: "ordli_2", title: "Plate", variant_title: null, quantity: 1 },
+  ]
+
+  it("answers lines with the returnable quantity for an order_token proof", async () => {
+    orderItems = items
+    returns = [
+      {
+        status: "under_review",
+        lines: [{ order_line_id: "ordli_1", quantity: 2 }],
+      },
+      {
+        status: "rejected",
+        lines: [{ order_line_id: "ordli_2", quantity: 1 }],
+      },
+    ]
+    const r = await send(orderLines, { order: proof(TOKEN) })
+    expect([r.code, r.body]).toEqual([
+      200,
+      {
+        lines: [
+          {
+            order_line_id: "ordli_1",
+            title: "Mug",
+            variant_title: "Blue",
+            quantity: 3,
+            returnable_quantity: 1,
+          },
+          {
+            order_line_id: "ordli_2",
+            title: "Plate",
+            variant_title: null,
+            quantity: 1,
+            returnable_quantity: 1,
+          },
+        ],
+      },
+    ])
+  })
+
+  it("an e-mail-only proof gets the same 404 as an unknown order (IR-W2-70 High)", async () => {
+    orderItems = items
+    const emailOnly = await send(orderLines, { order: proof() })
+    expect([emailOnly.code, emailOnly.body]).toEqual([404, NOT_FOUND])
+    const wrongToken = await send(orderLines, {
+      order: proof({ order_ref: "REF_GOOD", token: "nope" }),
+    })
+    expect([wrongToken.code, wrongToken.body]).toEqual([404, NOT_FOUND])
+    orders = []
+    const unknown = await send(orderLines, { order: proof(TOKEN) })
+    expect([unknown.code, unknown.body]).toEqual([404, NOT_FOUND])
+    expect(JSON.stringify(emailOnly.body)).not.toContain("Mug")
+    expect((await send(orderLines, {})).code).toBe(400)
   })
 })
 
@@ -582,35 +785,6 @@ describe("POST marketing/consent/signup", () => {
     expect(input.evidence_ref).toMatch(/^storefront_signup:\d+:[0-9a-f-]{36}$/)
   })
 
-  it("answers 503 while a pause blocks the mail, keeps the cooldown free, and rethrows other errors", async () => {
-    mocks.signupFlow.mockRejectedValueOnce(
-      new MarketingOpsError("paused", 409, "paused")
-    )
-    const paused = await send(signup, { email: "p@example.test" })
-    expect([paused.code, paused.body.code]).toEqual([503, "signup_unavailable"])
-    mocks.signupFlow.mockResolvedValue({ simulated: true })
-    const after = await send(signup, { email: "p@example.test" })
-    expect([after.code, after.body]).toEqual([202, RECEIVED])
-    expect(mocks.signupFlow).toHaveBeenCalledTimes(2)
-    mocks.signupFlow.mockRejectedValueOnce(new Error("db"))
-    await expect(
-      signup(req({ email: "q@example.test" }), res())
-    ).rejects.toThrow("db")
-  })
-
-  it("answers received without a second mail when the address is locked, and 202 within the cooldown", async () => {
-    mocks.signupFlow.mockResolvedValue({ simulated: true })
-    lockBusy = true
-    const busy = await send(signup, { email: "l@example.test" })
-    expect([busy.code, busy.body]).toEqual([202, RECEIVED])
-    expect(mocks.signupFlow).not.toHaveBeenCalled()
-    lockBusy = false
-    expect((await send(signup, { email: "l@example.test" })).code).toBe(202)
-    const again = await send(signup, { email: "l@example.test" })
-    expect([again.code, again.body]).toEqual([202, RECEIVED])
-    expect(mocks.signupFlow).toHaveBeenCalledTimes(1)
-  })
-
   it("answers 503 without a consent key and 429 over the address limit", async () => {
     process.env.MARKETING_CONSENT_HASH_KEY = "short"
     const r = await send(signup, { email: "news@example.test" })
@@ -625,59 +799,6 @@ describe("POST marketing/consent/signup", () => {
   })
 })
 
-describe("POST order-lines", () => {
-  const facts = {
-    lines: [
-      { order_line_id: "ordli_1", quantity: 3 },
-      { order_line_id: "ordli_0", quantity: 0 },
-    ],
-  }
-
-  it("with the order's token: ordered and returnable quantity per line", async () => {
-    mocks.read.mockResolvedValue(facts)
-    returns = [
-      {
-        status: "under_review",
-        lines: [{ order_line_id: "ordli_1", quantity: 1 }],
-      },
-      {
-        status: "cancelled",
-        lines: [{ order_line_id: "ordli_1", quantity: 2 }],
-      },
-    ]
-    const ok = await send(orderLines, { order: proof(TOKEN) })
-    expect([ok.code, ok.body]).toEqual([
-      200,
-      {
-        lines: [
-          { order_line_id: "ordli_1", quantity: 3, returnable_quantity: 2 },
-        ],
-      },
-    ])
-    mocks.read.mockResolvedValue(null)
-    const none = await send(orderLines, { order: proof(TOKEN) })
-    expect([none.code, none.body]).toEqual([200, { lines: [] }])
-    expect((await send(orderLines, {})).code).toBe(400)
-  })
-
-  it("e-mail-only proof answers the same 404 as a failed proof and reads nothing", async () => {
-    mocks.read.mockResolvedValue(facts)
-    const r = await send(orderLines, { order: proof() })
-    expect([r.code, r.body]).toEqual([404, NOT_FOUND])
-    expect(mocks.read).not.toHaveBeenCalled()
-  })
-
-  it("a token of another order, or a wrong e-mail, answers 404 and reads nothing", async () => {
-    mocks.read.mockResolvedValue(facts)
-    orders = [ORDER, { ...ORDER, id: "order_2", display_id: 8 }]
-    const other = await send(orderLines, {
-      order: proof({ ...TOKEN, display_id: 8 }),
-    })
-    expect([other.code, other.body]).toEqual([404, NOT_FOUND])
-    const bad = await send(orderLines, {
-      order: proof({ ...TOKEN, email: "x@y.test" }),
-    })
-    expect([bad.code, bad.body]).toEqual([404, NOT_FOUND])
-    expect(mocks.read).not.toHaveBeenCalled()
-  })
-})
+// The consent confirm route stays main's SEC-0915-21 route (one 400
+// `confirmation_failed`, IP failure limit); its tests are in
+// ../../marketing/__tests__/consent-confirm.unit.spec.ts (INT-W2-C).

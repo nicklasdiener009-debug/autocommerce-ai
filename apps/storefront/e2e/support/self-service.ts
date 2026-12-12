@@ -30,6 +30,7 @@ const uniq = () => `${Date.now().toString(36)}${(++seq).toString(36)}`
 
 export const fakeEmail = (prefix: string) => `${prefix}-${uniq()}@example.test`
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON bodies of the e2e helpers are read by path
 type Json = Record<string, any>
 
 async function call(
