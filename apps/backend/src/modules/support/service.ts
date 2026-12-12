@@ -958,6 +958,74 @@ class SupportModuleService extends MedusaService({
     return this.escalateLocked(sql, c, checked, a)
   }
 
+  /**
+   * Resolves a case (admin decision). Allowed from open, waiting_customer,
+   * waiting_internal and escalated; already resolved answers the same case
+   * without a new event (idempotent); new or closed answers 409
+   * `invalid_transition`.
+   */
+  @InjectManager()
+  async resolveCase(
+    store_id: string,
+    case_id: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.finishCase_(store_id, case_id, "resolved", actor, sharedContext)
+  }
+
+  /**
+   * Closes a case. Allowed from any status except new; already closed answers
+   * the same case without a new event (idempotent). Closed is final.
+   */
+  @InjectManager()
+  async closeCase(
+    store_id: string,
+    case_id: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.finishCase_(store_id, case_id, "closed", actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async finishCase_(
+    store_id: string,
+    case_id: string,
+    to: "resolved" | "closed",
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (c.status === to) return c
+    const allowed: readonly CaseStatus[] =
+      to === "resolved"
+        ? ["open", "waiting_customer", "waiting_internal", "escalated"]
+        : [
+            "open",
+            "waiting_customer",
+            "waiting_internal",
+            "escalated",
+            "resolved",
+          ]
+    if (!allowed.includes(c.status))
+      throw new SupportError(
+        "invalid_transition",
+        409,
+        `support case cannot go from ${c.status} to ${to}`
+      )
+    const rows = await sql.execute(
+      `update "support_case" set "status" = ?, "updated_at" = now() where "id" = ? returning *`,
+      [to, c.id]
+    )
+    await this.event(sql, c, to, a, { from: c.status })
+    return toCase(rows[0])
+  }
+
   // ----- drafts -----------------------------------------------------------------
 
   /** What the draft route needs: the case, rejected drafts, templates used. */

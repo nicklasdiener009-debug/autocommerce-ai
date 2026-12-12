@@ -206,7 +206,7 @@ medusaIntegrationTestRunner({
         ).status
       ).toBe(404)
       expect((await get(`/cases/${id}`)).data.case).toMatchObject({
-        status: "new",
+        status: expect.not.stringMatching(/^new$/),
         order_id: null,
         identity_state: "none",
       })
@@ -245,6 +245,46 @@ medusaIntegrationTestRunner({
       expect(
         (await post(`/cases/${id}/classify`, { category: "refund" })).status
       ).toBe(400)
+    })
+
+    it("auto-classifies at intake: a new case is never left in new", async () => {
+      const r = await post("/cases", {
+        language: "en",
+        channel: "email",
+        body: "Where is my order? It has not arrived yet.",
+      })
+      expect(r.status).toBe(201)
+      expect(r.data.case.status).not.toBe("new")
+      expect(r.data.case.category).not.toBeNull()
+    })
+
+    it("resolve and close: audited, idempotent, store scoped, 409 on invalid transition", async () => {
+      const id = await newCase("Where is my order? It has not arrived yet.")
+      expect((await post(`/cases/${id}/resolve`, {}, storeB)).status).toBe(404)
+      expect(
+        (await post(`/cases/${id}/resolve`, {}, storeA, apiKey)).status
+      ).toBe(403)
+      const a = await post(`/cases/${id}/resolve`)
+      expect([a.status, a.data.case.status]).toEqual([200, "resolved"])
+      const b = await post(`/cases/${id}/resolve`)
+      expect([b.status, b.data.case.status]).toEqual([200, "resolved"])
+      const c = await post(`/cases/${id}/close`)
+      expect([c.status, c.data.case.status]).toEqual([200, "closed"])
+      expect((await post(`/cases/${id}/close`)).status).toBe(200)
+      const bad = await post(`/cases/${id}/resolve`)
+      expect([bad.status, bad.data.code]).toEqual([409, "invalid_transition"])
+      const { rows } = await container
+        .resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        .raw(
+          `select "type", "actor_type" from "support_case_event" where "case_id" = ?`,
+          [id]
+        )
+      const types = rows.map((e: { type: string }) => e.type)
+      expect(types.filter((t: string) => t === "resolved")).toHaveLength(1)
+      expect(types.filter((t: string) => t === "closed")).toHaveLength(1)
+      expect(
+        rows.find((e: { type: string }) => e.type === "closed").actor_type
+      ).toBe("admin")
     })
 
     it("classifies deterministically and escalates", async () => {
@@ -422,9 +462,6 @@ medusaIntegrationTestRunner({
         "We ship to the Netherlands, Belgium and Germany."
       )
       const id = await newCase("What are the shipping costs to Belgium?")
-      expect((await post(`/cases/${id}/drafts`)).data.code).toBe(
-        "case_not_classified"
-      )
       await post(`/cases/${id}/classify`)
       const d = await post(`/cases/${id}/drafts`)
       expect(d.status).toBe(201)
@@ -463,6 +500,7 @@ medusaIntegrationTestRunner({
       expect(events).toEqual([
         "created",
         "message_added",
+        "classified",
         "classified",
         "draft_created",
         "draft_approved",

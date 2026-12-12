@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { classifyCase } from "../../../../../lib/support/pipeline"
 import { parse } from "../../lifecycle/shared"
 import {
   actorOf,
@@ -34,9 +35,22 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(caseBody, req.body, res)
   if (!body) return
   try {
-    res
-      .status(201)
-      .json({ case: await support(req).createCase(store, body, actorOf(req)) })
+    const actor = actorOf(req)
+    const created = await support(req).createCase(store, body, actor)
+    // Auto-classify at intake: a case never sits in `new`. A failure leaves it
+    // escalated for review (never auto-handled).
+    let result = created
+    try {
+      result = await classifyCase(support(req), store, created.id, actor)
+    } catch {
+      result = await support(req).escalateCase(
+        store,
+        created.id,
+        ["manual_review"],
+        actor
+      )
+    }
+    res.status(201).json({ case: result })
   } catch (e) {
     sendError(res, e)
   }
