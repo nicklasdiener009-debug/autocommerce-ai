@@ -856,6 +856,71 @@ medusaIntegrationTestRunner({
       expect(Number(await refundRows())).toBe(before + a6.lines.length)
     })
 
+    it("splits a refund over a taxed and an untaxed line (0 % bucket, AG-008-08)", async () => {
+      // Own store, so no other expectation in this suite sees the order.
+      const { result } = await createSalesChannelsWorkflow(container).run({
+        input: { salesChannelsData: [{ name: "Money consistency store C" }] },
+      })
+      const storeC = result[0].id
+      const line = (unit: number, rate?: number) => ({
+        title: "Mug",
+        quantity: 1,
+        unit_price: major(unit),
+        is_tax_inclusive: true,
+        product_id,
+        variant_id,
+        tax_lines:
+          rate === undefined
+            ? []
+            : [
+                {
+                  code: "vat",
+                  rate,
+                  description: "VAT",
+                  provider_id: "system",
+                },
+              ],
+      })
+      const order = (await container.resolve(Modules.ORDER).createOrders({
+        currency_code: "eur",
+        sales_channel_id: storeC,
+        region_id: seed.region_ids.nl,
+        items: [line(1210, 21), line(500)],
+      } as any)) as unknown as { id: string }
+      const r = await post("/admin/ac/measurement/order-refunds", {
+        store_id: storeC,
+        order_id: order.id,
+        gross_refund_minor: "1000",
+        expected_previous_gross_minor: "0",
+        idempotency_key: "refund:untaxed:1",
+        source_note_code: "stripe_dashboard",
+      })
+      expect(r.status).toBe(201)
+      const lines = r.data.lines as any[]
+      expect(sum(lines.map((l) => Number(l.gross_minor)))).toBe(1000)
+      const byTotal = (g: number) => netOf(g, 2100)
+      const taxed = lines.find((l) => Number(l.vat_minor) > 0)
+      const untaxed = lines.find((l) => l !== taxed)
+      // 1000 over 1210 and 500: 708 and 292 by largest remainder.
+      expect(lines.map((l) => Number(l.gross_minor)).sort()).toEqual([292, 708])
+      expect(Number(taxed.excl_vat_minor)).toBe(
+        byTotal(Number(taxed.gross_minor))
+      )
+      expect([
+        untaxed.gross_minor,
+        untaxed.excl_vat_minor,
+        untaxed.vat_minor,
+      ]).toEqual(["292", "292", "0"])
+      const rows = await pg()("measurement_entry")
+        .where({ kind: "refund_minor", order_id: order.id })
+        .select("value")
+      expect(
+        rows
+          .map((x: any) => Number(x.value))
+          .sort((a: number, b: number) => a - b)
+      ).toEqual([292, byTotal(708)].sort((a, b) => a - b))
+    })
+
     it("chargebacks above the captured money are reported by recon-v1 with exact amounts", async () => {
       // a2: captured 3247, refunded 733 in Medusa; a chargeback of the rest
       // plus one cent goes one cent over.

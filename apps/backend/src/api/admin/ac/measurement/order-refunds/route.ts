@@ -25,6 +25,9 @@ export const ORDER_REFUND_FIELDS = [
   "total",
   "items.id",
   "items.total",
+  // An untaxed line (no tax line) is split at 0 % only when its tax total
+  // reads as 0 (4.7.1); otherwise its data is inconsistent.
+  "items.tax_total",
   "items.tax_lines.rate",
 ]
 
@@ -32,13 +35,36 @@ type Order = {
   id: string
   sales_channel_id?: string | null
   currency_code?: string | null
-  items?: { id: string; total?: unknown; tax_lines?: { rate?: unknown }[] }[]
+  items?: {
+    id: string
+    total?: unknown
+    tax_total?: unknown
+    tax_lines?: { rate?: unknown }[] | null
+  }[]
+}
+
+/**
+ * A line's VAT rate in basis points for the split, or null when its tax
+ * data is inconsistent. A line with no tax line is untaxed (0 %, its own
+ * bucket) only when its tax lines were read (an array) and its tax total
+ * reads as exactly 0. An explicit 0 % tax line is 0 % too, refused only
+ * when a tax total is given and is not 0. Pure.
+ */
+function lineVatBp(i: NonNullable<Order["items"]>[number]): string | null {
+  if (!Array.isArray(i.tax_lines)) return null
+  const bp = vatBpOf(i.tax_lines)
+  if (bp === INVALID) return null
+  if (bp === null) return minorOf(i.tax_total) === "0" ? "0" : null
+  if (bp === "0" && i.tax_total !== undefined && i.tax_total !== null)
+    return minorOf(i.tax_total) === "0" ? "0" : null
+  return bp
 }
 
 /**
  * The order's lines as the split needs them, or null when the order cannot
- * be split (not EUR, no lines, or a line total or VAT rate that is missing
- * or not an amount). Pure.
+ * be split (not EUR, no lines, a line total that is missing or not an
+ * amount, or a line whose tax data is unreadable or inconsistent). Untaxed
+ * lines split at 0 %. Pure.
  */
 export function refundLinesOf(order: Order): RefundSplitLine[] | null {
   if (String(order.currency_code ?? "").toLowerCase() !== "eur") return null
@@ -47,9 +73,9 @@ export function refundLinesOf(order: Order): RefundSplitLine[] | null {
   const lines: RefundSplitLine[] = []
   for (const i of items) {
     const total = minorOf(i?.total)
-    const vat_bp = vatBpOf(i?.tax_lines)
-    if (!i?.id || total === null || vat_bp === null || vat_bp === INVALID)
-      return null
+    if (!i?.id || total === null) return null
+    const vat_bp = lineVatBp(i)
+    if (vat_bp === null) return null
     lines.push({ line_id: i.id, total, vat_bp })
   }
   return lines
@@ -64,7 +90,8 @@ export function refundLinesOf(order: Order): RefundSplitLine[] | null {
  * statement: signed-in admin users only, recorded as `entered_by`.
  *
  * 404 `order_not_found` (unknown or another store's order), 409
- * `order_not_measurable` (not EUR, or a line without a total or VAT rate),
+ * `order_not_measurable` (not EUR, a line without a readable total, or a
+ * line with unreadable or inconsistent tax data; an untaxed line is 0 %),
  * 400 `refund_exceeds_lines` (more than the line totals; shipping is not a
  * line).
  */
@@ -93,7 +120,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       res.status(409).json({
         code: "order_not_measurable",
         message:
-          "the order is not in EUR or a line has no readable total or VAT rate",
+          "the order is not in EUR or a line has no readable total or consistent VAT data",
       })
       return
     }
