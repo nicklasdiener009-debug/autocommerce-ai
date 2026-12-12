@@ -92,6 +92,8 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 
 **Proposed service objectives** (single VM, first stores, GUESS until real traffic): backend availability 99 % per month measured by the probe; checkout start p95 under 1.5 s (the [performance baseline](performance-baseline.md) measures CI numbers well below that); webhook-to-order under 60 s for card payments; nightly backup success 100 % with a restore drill every month.
 
+See also the [launch-week alert dry run](launch-week-alerts.md) (which signals page the owner, with test and runbook gaps).
+
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
