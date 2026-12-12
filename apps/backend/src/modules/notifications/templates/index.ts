@@ -1,5 +1,6 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import { renderFulfilment } from "./fulfilment"
+import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -283,6 +284,9 @@ export function render(
     default: {
       const f = renderFulfilment(template, data, opts)
       if (f) return f
+      if ((CUSTOMER_TEMPLATES as readonly string[]).includes(template)) {
+        return renderCustomerEmail(template, data as any, opts)
+      }
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "ac-mail:unknown_template"
