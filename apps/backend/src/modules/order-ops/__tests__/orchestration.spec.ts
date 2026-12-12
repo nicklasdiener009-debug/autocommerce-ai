@@ -864,6 +864,58 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       expect(logs.map((l) => l[1])).toContain("discovery.window_truncated")
     })
 
+    it("an uncertain supplier order that stays unreconciled stops polling with a visible exception (B127-03)", async () => {
+      supplier.mode = "uncertain"
+      facts.set("order_u9", fact("order_u9"))
+      await ingestOrder(deps, { order_id: "order_u9" })
+      expect(supplier.submits).toBe(1)
+      for (let i = 0; i < LIMITS.uncertain.max; i++) {
+        await dueNow("order_u9")
+        await advanceOrder(deps, { order_id: "order_u9" })
+      }
+      const row = await service.get("order_u9", STORE)
+      expect(row.next_attempt_at).toBeNull()
+      expect(row.last_reason).toBe("supplier_order_uncertain:retries_exhausted")
+      expect(exceptions).toEqual([
+        expect.objectContaining({
+          kind: "supplier_submission_uncertain",
+          reason_code: "supplier_order_uncertain_unresolved",
+          order_id: "order_u9",
+        }),
+      ])
+      // An uncertain order is never sent again.
+      expect(supplier.submits).toBe(1)
+    })
+
+    it("a submission refused until the bounded retries run out opens a visible exception (B127-03)", async () => {
+      facts.set("order_r9", fact("order_r9"))
+      const refusing = build({
+        supplier: {
+          ...deps.supplier,
+          submit: async () => {
+            throw Object.assign(new Error("x"), {
+              code: "connector_unavailable",
+            })
+          },
+        },
+      })
+      await ingestOrder(refusing, { order_id: "order_r9" })
+      for (let i = 0; i < LIMITS.submission.max; i++) {
+        await dueNow("order_r9")
+        await advanceOrder(refusing, { order_id: "order_r9" })
+      }
+      const row = await service.get("order_r9", STORE)
+      expect(row.next_attempt_at).toBeNull()
+      expect(row.last_reason).toMatch(/retries_exhausted$/)
+      expect(exceptions).toEqual([
+        expect.objectContaining({
+          kind: "supplier_submission_uncertain",
+          reason_code: "supplier_submission_retries_exhausted",
+          order_id: "order_r9",
+        }),
+      ])
+    })
+
     it("opens delay and missing-tracking exceptions and stops polling an overdue fulfilment", async () => {
       facts.set("order_s1", fact("order_s1"))
       await ingestOrder(deps, { order_id: "order_s1" })
