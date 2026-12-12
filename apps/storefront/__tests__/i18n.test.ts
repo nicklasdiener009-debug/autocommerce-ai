@@ -118,3 +118,13 @@ describe("dictionaries", () => {
     expect(fill("{a} {b}", { a: 1 })).toBe("1 {b}")
   })
 })
+
+describe("return wording (B120-07 L2)", () => {
+  it("de uses Rücksendung, not Rückgabe, for the customer return flow", () => {
+    // legal.shipping is the page title "Versand und Rückgabe" (legal wording).
+    const ret = Object.entries(flatDe).filter(
+      ([key, v]) => key !== "legal.shipping" && /Rückgabe/.test(v)
+    )
+    expect(ret).toEqual([])
+  })
+})

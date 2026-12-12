@@ -345,16 +345,16 @@ export const de: Dictionary = {
     },
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",
-    returnCta: "Rückgabe beantragen",
+    returnCta: "Rücksendung beantragen",
     cancellationRequested:
       "Dein Stornierungswunsch ist eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
     backToOrder: "Zurück zu deiner Bestellung",
     cancelTitle: "Stornierung beantragen",
     cancelIntro:
       "Wir können stornieren, solange deine Bestellung noch nicht versandt ist. Ein Mitarbeiter prüft deinen Wunsch; eine Erstattung folgt erst nach dieser Prüfung.",
-    returnTitle: "Rückgabe beantragen",
+    returnTitle: "Rücksendung beantragen",
     returnIntro:
-      "Beantrage eine Rückgabe für die Artikel, die du erhalten hast. Ein Mitarbeiter prüft deinen Antrag und sagt dir, wie du zurücksenden kannst.",
+      "Beantrage eine Rücksendung für die Artikel, die du erhalten hast. Ein Mitarbeiter prüft deinen Antrag und sagt dir, wie du zurücksenden kannst.",
     emailLabel: "E-Mail-Adresse deiner Bestellung",
     emailHint: "Zur Kontrolle: die Adresse, mit der du bestellt hast.",
     reasonLabel: "Grund",
@@ -379,15 +379,15 @@ export const de: Dictionary = {
         "Stornierungswunsch eingegangen. Wir melden uns per E-Mail.",
       received: "Antrag eingegangen. Wir melden uns per E-Mail.",
       under_review:
-        "Rückgabeantrag eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
+        "Rücksendeantrag eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
       not_found:
         "Wir konnten deine Bestellung mit dieser E-Mail-Adresse nicht finden. Prüfe die Adresse und versuche es erneut.",
       not_cancellable:
-        "Diese Bestellung kann nicht mehr storniert werden. Hast du das Paket erhalten? Dann beantrage eine Rückgabe.",
+        "Diese Bestellung kann nicht mehr storniert werden. Hast du das Paket erhalten? Dann beantrage eine Rücksendung.",
       return_already_requested:
-        "Für diese Artikel wurde bereits eine Rückgabe beantragt.",
+        "Für diese Artikel wurde bereits eine Rücksendung beantragt.",
       return_not_possible:
-        "Eine Rückgabe ist für diese Bestellung derzeit nicht möglich. Melde dich bei uns, wenn du Fragen hast.",
+        "Eine Rücksendung ist für diese Bestellung derzeit nicht möglich. Melde dich bei uns, wenn du Fragen hast.",
       rate_limited:
         "Zu viele Versuche. Bitte warte kurz und versuche es später erneut.",
       unavailable:
