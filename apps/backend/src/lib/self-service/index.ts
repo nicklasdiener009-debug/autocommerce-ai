@@ -182,8 +182,7 @@ export async function proveOrder(
     filters: { display_id: proof.display_id, sales_channel_id: store_id },
   })
   const order = (data ?? []).find(
-    (o) =>
-      o?.sales_channel_id === store_id && typeof o?.id === "string" && o.id
+    (o) => o?.sales_channel_id === store_id && typeof o?.id === "string" && o.id
   )
   if (!order || !sameEmail(order.email, proof.email)) return null
   if (!proof.order_ref) return { order_id: order.id, identity: "order_email" }
