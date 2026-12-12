@@ -1,8 +1,14 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  Modules,
+  PriceListStatus,
+  PriceListType,
+} from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
   createApiKeysWorkflow,
+  createPriceListsWorkflow,
   createSalesChannelsWorkflow,
   linkProductsToSalesChannelWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
@@ -91,15 +97,41 @@ medusaIntegrationTestRunner({
       return { channel, key: keys[0].token, keyId: keys[0].id }
     }
 
+    /** The demo mug's base price (demo-catalogue.ts). */
+    const BASE_PRICE = 12.95
+
     async function addProfile(store: Store, storefront_url: string) {
       const stores =
         container.resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
+      // A store sells only at its own price (AG-007-20): an override list at
+      // the demo base price, so the demo channel (no profile) still may sell.
+      const { result } = await createPriceListsWorkflow(container).run({
+        input: {
+          price_lists_data: [
+            {
+              title: `${store.channel} prices`,
+              description: "Test store price",
+              type: PriceListType.OVERRIDE,
+              status: PriceListStatus.ACTIVE,
+              rules: { sales_channel_id: [store.channel] },
+              prices: [
+                {
+                  variant_id: await variantId(),
+                  currency_code: "eur",
+                  amount: BASE_PRICE,
+                },
+              ],
+            } as never,
+          ],
+        },
+      })
+      const listId = result[0].id
       // insertStoreProfile only checks the URL is non-empty, so a broken one
       // can be stored here: that is what the start route must refuse.
       const { store: profile } = await stores.insertStoreProfile({
         sales_channel_id: store.channel,
         publishable_key_id: store.keyId,
-        price_list_id: `plist_${store.channel.slice(3)}`,
+        price_list_id: listId,
         market: "nl",
         locales: ["nl"],
         storefront_url,

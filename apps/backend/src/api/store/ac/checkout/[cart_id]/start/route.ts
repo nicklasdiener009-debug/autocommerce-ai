@@ -43,6 +43,13 @@ import {
   PriceChangedError,
   PRICING_CART_FIELDS,
 } from "../../../../../../lib/checkout/current-price"
+import {
+  BELOW_STORE_PRICE_CODE,
+  BELOW_STORE_PRICE_MESSAGE,
+  PRICE_FLOOR_CART_FIELDS,
+  evaluatePriceFloor,
+  loadPriceFloorInput,
+} from "../../../../../../lib/store-pricing/price-floor"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -111,6 +118,7 @@ async function loadCart(query: Query, cartId: string) {
         // AG6-03 / S3-05: the binding is computed from this same read.
         ...BINDING_CART_FIELDS,
         ...PRICING_CART_FIELDS,
+        ...PRICE_FLOOR_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -428,6 +436,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             )
           }
           throw new PriceChangedError()
+        }
+        // AG-007-20: no promotion or non-store channel sells a store product
+        // below its approved store price (owner rule P7).
+        const floor = evaluatePriceFloor(
+          await loadPriceFloorInput(req.scope, cart)
+        )
+        if (floor) {
+          logger.warn(
+            formatLog("checkout", "start.below_store_price", {
+              cart_id: cartId,
+              reason: floor.reason,
+            })
+          )
+          throw new CheckoutError(
+            BELOW_STORE_PRICE_CODE,
+            BELOW_STORE_PRICE_MESSAGE,
+            409
+          )
         }
 
         // Payment collection: create it, or bring its amount in line with the
