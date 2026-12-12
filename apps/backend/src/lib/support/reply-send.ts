@@ -4,6 +4,7 @@ import type {
   GovernancePort,
   PauseScope,
 } from "../ops/governance-port"
+import { isEmailTwin } from "../email/canonical"
 import { findProhibited } from "./draft"
 import { redactForHandoff } from "./handoff"
 
@@ -290,7 +291,13 @@ export async function sendSupportReply(
   if (!contact || contact.erased_at || !contact.email || !contact.email_hash)
     return refuse(409, "contact_unavailable", "the case has no reply address")
   const hash = safeHash(deps, contact.email)
-  if (!hash || !sameHash(hash, contact.email_hash))
+  // The address that is sent to must be the canonical one that was hashed
+  // (no invisible, full-width or other look-alike twin of it).
+  if (
+    !hash ||
+    !sameHash(hash, contact.email_hash) ||
+    isEmailTwin(contact.email)
+  )
     return refuse(
       409,
       "contact_unverified",
@@ -401,6 +408,33 @@ export async function sendSupportReply(
       body: { result: "sent", effect_mode, replayed: true, message_id },
     }
   const ref = { idempotency_key }
+  // Re-read the contact after the claim: an erasure or change since step 5
+  // stops the send (recorded as failed; a later attempt is refused at step 5).
+  const current = await deps.contactForCase(store_id, case_id).catch(() => null)
+  if (
+    !current ||
+    current.erased_at ||
+    current.id !== contact.id ||
+    current.email !== contact.email ||
+    current.email_hash !== contact.email_hash
+  ) {
+    await deps.support.finishReplySend(
+      store_id,
+      case_id,
+      message_id,
+      "failed",
+      actor,
+      { ...audit, reason: "contact_changed" }
+    )
+    await deps.governance
+      .confirm(ref, { status: "failed" })
+      .catch(() => undefined)
+    return refuse(
+      409,
+      "contact_unavailable",
+      "the reply address changed or was erased; nothing was sent"
+    )
+  }
   try {
     await deps.mail.send({
       to: contact.email,

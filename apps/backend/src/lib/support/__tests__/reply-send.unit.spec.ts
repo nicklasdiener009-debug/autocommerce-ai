@@ -327,6 +327,70 @@ describe("sendSupportReply: refusals send nothing", () => {
     nothingSent(t)
   })
 
+  it("an address that only hashes like the contact (a look-alike twin) is refused (IR-W2-91 L1)", async () => {
+    // Zero-width space and a full-width letter fold to the hashed address,
+    // but the raw string would be handed to the transport.
+    for (const twin of [
+      "buyer\u200b@example.test",
+      "\uff42uyer@example.test",
+    ]) {
+      const t = setup()
+      t.deps.contactForCase.mockResolvedValue({
+        id: "icon_1",
+        email: twin,
+        email_hash: hash(ADDRESS),
+        erased_at: null,
+      } as never)
+      t.deps.hashEmail.mockImplementation(() => hash(ADDRESS))
+      expect(await sendSupportReply(t.deps, input())).toMatchObject({
+        status: 409,
+        body: { code: "contact_unverified" },
+      })
+      nothingSent(t)
+    }
+  })
+
+  it("a contact erased or changed after the claim stops the send (IR-W2-91 L2)", async () => {
+    const changed = [
+      null,
+      {
+        id: "icon_1",
+        email: null,
+        email_hash: null,
+        erased_at: new Date(),
+      },
+      {
+        id: "icon_1",
+        email: "other@example.test",
+        email_hash: hash("other@example.test"),
+        erased_at: null,
+      },
+    ]
+    for (const later of changed) {
+      const t = setup()
+      t.deps.contactForCase.mockImplementationOnce(async () => ({
+        id: "icon_1",
+        email: ADDRESS,
+        email_hash: hash(ADDRESS),
+        erased_at: null,
+      }))
+      t.deps.contactForCase.mockResolvedValueOnce(later as never)
+      expect(await sendSupportReply(t.deps, input())).toMatchObject({
+        status: 409,
+        body: { code: "contact_unavailable" },
+      })
+      expect(t.deps.mail.send).not.toHaveBeenCalled()
+      expect(t.calls).toEqual(["begin", "finish:failed"])
+      expect(t.deps.support.finishReplySend.mock.calls[0][5]).toMatchObject({
+        reason: "contact_changed",
+      })
+      expect(t.deps.governance.confirm).toHaveBeenCalledWith(
+        { idempotency_key: "support_reply:msg_1:1" },
+        { status: "failed" }
+      )
+    }
+  })
+
   it("identity in doubt is refused", async () => {
     for (const over of [
       { identity_state: "failed" },
