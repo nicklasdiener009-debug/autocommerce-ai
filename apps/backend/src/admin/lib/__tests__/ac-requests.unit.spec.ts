@@ -17,6 +17,12 @@ import {
   storeQuery as financeStoreQuery,
 } from "../../../api/admin/ac/finance/shared"
 import {
+  orderRefundBody,
+  reportBody,
+} from "../../../api/admin/ac/measurement/shared"
+import { SOURCE_NOTE_CODES } from "../../../modules/commerce-analytics"
+import { MARKETS } from "../../../lib/validation/types"
+import {
   approvalsQuery,
   budgetsQuery,
   decideBody,
@@ -191,6 +197,15 @@ describe("control centre requests match the wave 1 routes", () => {
         ),
         reconciliationBody,
       ],
+      [actions.generateReport(S, "nl", "2026-12-01", "2026-12-12"), reportBody],
+      [actions.generateReport(S, "de", "2026-12-12", "2026-12-12"), reportBody],
+      ...SOURCE_NOTE_CODES.map(
+        (c) =>
+          [actions.refundSplit(S, ID, "250", c), orderRefundBody] as [
+            AcRequest,
+            Schema,
+          ]
+      ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
     ]
@@ -206,6 +221,11 @@ describe("control centre requests match the wave 1 routes", () => {
       store_id: S,
       note_code: "investigated",
     })
+  })
+
+  it("the measurement lists match the backend's", () => {
+    expect([...R.MEASUREMENT_NOTE_CODES]).toEqual([...SOURCE_NOTE_CODES])
+    expect([...R.MEASUREMENT_MARKETS]).toEqual([...MARKETS])
   })
 
   it("pause switches send what governance accepts, and the target rule matches", () => {

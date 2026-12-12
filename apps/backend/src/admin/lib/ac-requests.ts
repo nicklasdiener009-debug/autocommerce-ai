@@ -27,6 +27,19 @@ export const NOTE_CODES = [
 ] as const
 export type NoteCode = (typeof NOTE_CODES)[number]
 
+/** Source notes of a measurement entry (commerce-analytics `SOURCE_NOTE_CODES`). */
+export const MEASUREMENT_NOTE_CODES = [
+  "invoice",
+  "stripe_dashboard",
+  "carrier_invoice",
+  "estimate",
+  "correction",
+] as const
+export type MeasurementNoteCode = (typeof MEASUREMENT_NOTE_CODES)[number]
+
+export const MEASUREMENT_MARKETS = ["nl", "de"] as const
+export type MeasurementMarket = (typeof MEASUREMENT_MARKETS)[number]
+
 export const EXCEPTION_STATUSES = [
   "open",
   "in_progress",
@@ -341,6 +354,33 @@ export const actions = {
     method: "POST",
     path: "/admin/ac/finance/reconciliations",
     body: { store_id, from, to },
+  }),
+  /** Stores and returns the measurement report; `from` and `to` are days (YYYY-MM-DD, Amsterdam, both included). */
+  generateReport: (
+    store_id: string,
+    market: MeasurementMarket,
+    from: string,
+    to: string
+  ): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/measurement/reports",
+    body: { store_id, market, from, to },
+  }),
+  /** Order refund VAT split `refund-split-v1` (4.7.1); the server does the split. */
+  refundSplit: (
+    store_id: string,
+    order_id: string,
+    gross_refund_minor: string,
+    source_note_code: MeasurementNoteCode
+  ): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/measurement/order-refunds",
+    body: {
+      store_id,
+      order_id: seg(order_id),
+      gross_refund_minor,
+      source_note_code,
+    },
   }),
   approveDraft: (
     store_id: string,

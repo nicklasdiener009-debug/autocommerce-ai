@@ -18,7 +18,8 @@
       "pricing": "Prijzen",
       "marketing": "Marketing",
       "stores": "Winkels",
-      "commerceCeo": "Commerce-CEO"
+      "commerceCeo": "Commerce-CEO",
+      "chargebacks": "Terugboekingen en restituties"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -34,7 +35,8 @@
       "pricing": "Prijsvoorstellen, geschiedenis en meldingen.",
       "marketing": "Marketingplannen en campagnes.",
       "stores": "Winkelregister en inrichting.",
-      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli."
+      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli.",
+      "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties."
     },
     "store": {
       "label": "Winkel",
@@ -260,6 +262,50 @@
       "readOnly": "Alleen-lezen totdat er een eigen weergave voor dit gebied is; hier zijn geen bedieningselementen.",
       "guess": "testpad is een gok tot de route er is",
       "unknown": "Onbekend gebied"
+    },
+    "chargebacks": {
+      "report": "Rapport: terugboekingen per winkel",
+      "market": "Markt",
+      "from": "Van (dag)",
+      "to": "Tot (dag, inclusief)",
+      "generate": "Rapport maken",
+      "periodNeeded": "Kies eerst een markt en een periode.",
+      "note": "Het rapport wordt door de backend berekend en opgeslagen (contract 4.7.1). Terugboekingen komen uit het financiële grootboek, alleen bevestigde EUR-regels, inclusief btw. Ze worden nooit over producten verdeeld.",
+      "reportId": "Rapport {{id}} ({{rule}})",
+      "line": "Regel terugboekingen",
+      "item": "Onderdeel",
+      "value": "Waarde",
+      "orders": "Orders met terugboekingen",
+      "chargebacks": "Terugboekingen (geld eruit)",
+      "reversals": "Terugdraaiingen (gewonnen geschillen)",
+      "net": "Netto terugboekingen",
+      "revenue": "Omzet",
+      "afterChargebacks": "Omzet na terugboekingen",
+      "unconfirmed": "Niet meegeteld: nog niet bevestigd",
+      "otherCurrency": "Niet meegeteld: niet in EUR",
+      "unreadable": "Het rapport heeft geen leesbare regel voor terugboekingen.",
+      "providers": "Betaalproviders",
+      "providersNote": "Orders met een geïncasseerde betaling van een niet-getelde provider zitten in geen product en geen totaal. Ze staan hier, nooit stilzwijgend overgeslagen.",
+      "noReport": "Maak eerst een rapport.",
+      "uncounted": "Niet-getelde providers: {{count}}",
+      "counted": "Getelde providers",
+      "provider": "Provider",
+      "uncountedOrders": "Niet-getelde orders",
+      "paidOrders": "Betaalde orders",
+      "flags": "Afstemmingsvlaggen",
+      "flagsNote": "Start een afstemming (recon-v1) voor de periode hierboven en toont alleen de codes over terugboekingen en restituties.",
+      "flagCount": "Vlaggen: {{count}}",
+      "refund": "Btw-verdeling restitutie",
+      "refundNote": "Voer de cumulatieve restitutie van de order in euro in, inclusief btw. De server verdeelt die over de orderregels met refund-split-v1 en slaat per regel één invoer op.",
+      "orderId": "Order-id",
+      "gross": "Bruto restitutie (EUR)",
+      "sourceNote": "Bron",
+      "record": "Restitutie vastleggen",
+      "refundNeeded": "Voer een order-id en een bedrag boven nul in met hooguit twee decimalen.",
+      "splitResult": "Verdeeld met {{rule}}",
+      "grossShare": "Brutoaandeel",
+      "exclVat": "Zonder btw",
+      "vat": "Btw"
     }
   }
 }

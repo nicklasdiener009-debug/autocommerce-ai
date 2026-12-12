@@ -210,7 +210,7 @@ medusaIntegrationTestRunner({
 
     async function placeOrder(s: Scenario) {
       const sales_channel_id = stores[s.store]
-      const order = await container.resolve(Modules.ORDER).createOrders({
+      const order = (await container.resolve(Modules.ORDER).createOrders({
         currency_code: "eur",
         sales_channel_id,
         region_id: seed.region_ids[s.market],
@@ -233,7 +233,7 @@ medusaIntegrationTestRunner({
         ...(s.ship > 0
           ? { shipping_methods: [{ name: "Ship", amount: major(s.ship) }] }
           : {}),
-      } as any)
+      } as any)) as unknown as { id: string }
       const payments = container.resolve(Modules.PAYMENT)
       const total = major(captured(s))
       const [pc] = await payments.createPaymentCollections([

@@ -7,6 +7,7 @@ export const CC_PAGES = [
   { path: "/control-centre/pauses", key: "pauses" },
   { path: "/control-centre/supplier-orders", key: "supplierOrders" },
   { path: "/control-centre/finance", key: "finance" },
+  { path: "/control-centre/chargebacks", key: "chargebacks" },
   { path: "/control-centre/support", key: "support" },
   { path: "/control-centre/wave-2/post-purchase", key: "postPurchase" },
   { path: "/control-centre/wave-2/order-ops", key: "orderOps" },
