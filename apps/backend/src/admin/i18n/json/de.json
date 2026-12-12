@@ -13,6 +13,7 @@
       "supplierOrders": "Lieferantenbestellungen",
       "finance": "Finanzen",
       "support": "Kundenservice",
+      "selfService": "Kundenanfragen",
       "postPurchase": "Retouren und Erstattungen",
       "orderOps": "Auftragsabwicklung",
       "pricing": "Preise",
@@ -38,7 +39,8 @@
       "stores": "Shop-Register und Einrichtung.",
       "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
       "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
-      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt."
+      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt.",
+      "selfService": "Rückgabe- und Stornoanfragen von Kunden, die auf eine Entscheidung warten. Von hier wird nichts an Kunden gesendet."
     },
     "store": {
       "label": "Shop",
@@ -359,6 +361,31 @@
       "more": "Nächste Seite",
       "prev": "Vorherige Seite",
       "note": "Nur IDs, Akteure, Aktionen und Grundcodes werden angezeigt. Parameter und Nachweise sind nie Teil dieser Liste. Shop-Ansichten blenden globale Pausen aus; der Veröffentlichungsschalter zeigt nur die letzte Änderung; Akteure von Hauptbuchzeilen haben keinen Typ."
+    },
+    "selfService": {
+      "returns": "Rückgabeanfragen ({{count}})",
+      "cancels": "Stornoanfragen ({{count}})",
+      "order": "Bestellung",
+      "reason": "Grund",
+      "lines": "Positionen",
+      "status": "Status",
+      "decision": "Entscheidung",
+      "decisionReason": "Begründungscode",
+      "approvalId": "Freigabe-ID (falls Governance eine verlangt)",
+      "authorise": "Rückgabe genehmigen",
+      "reject": "Rückgabe ablehnen",
+      "escalate": "Rückgabe eskalieren",
+      "approve": "Stornierung genehmigen",
+      "decline": "Stornierung ablehnen",
+      "note": "Eine Rückgabe zu genehmigen läuft über die Governance und kann die Freigabe einer zweiten Person brauchen. Eine Stornierung zu genehmigen beendet nur die Bearbeitung der Bestellung; es erstattet nichts. Eine Stornierung wird abgelehnt, solange eingezogene Zahlungen nicht erstattet sind, und läuft wie Rückgaben über die Governance (order.cancel). Sie erstattet nie von selbst.",
+      "fulfilmentNote": "Die Erfüllung ruht, solange eine Stornoanfrage offen ist.",
+      "decisions": {
+        "authorise": "Genehmigen",
+        "reject": "Ablehnen",
+        "escalate": "Eskalieren",
+        "approve": "Genehmigen",
+        "decline": "Ablehnen"
+      }
     }
   }
 }
