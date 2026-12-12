@@ -35,6 +35,52 @@ export class ResearchError extends Error {
   }
 }
 
+/** A run lock older than this counts as left behind by a dead process (RS-L5). */
+export const RUN_LOCK_TTL_MS = 30 * 60 * 1000
+const RUN_LOCK_KEY = "research_run:store"
+
+/**
+ * Runs `fn` while holding the store's research run lock. A second generate or
+ * score run started meanwhile fails up front with 409 `run_in_progress`
+ * (RS-L5) instead of racing the first.
+ */
+async function withRunLock<T>(
+  deps: ResearchDeps,
+  fn: () => Promise<T>
+): Promise<T> {
+  const token = await deps.store.acquireRunLock(RUN_LOCK_KEY, RUN_LOCK_TTL_MS)
+  if (!token) {
+    throw new ResearchError(
+      "run_in_progress",
+      "another research run is in progress",
+      409
+    )
+  }
+  try {
+    return await fn()
+  } finally {
+    await deps.store.releaseRunLock(token)
+  }
+}
+
+/** JSON with sorted keys, so jsonb round trips compare equal. */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0
+          )
+        )
+      : x
+  )
+}
+
+const actorFields = (a: LifecycleActor) => ({
+  actor_type: a.actor_type,
+  actor_id: a.actor_id,
+})
+
 const PAGE = 200
 export const MAX_IDS = 500
 
@@ -70,7 +116,14 @@ export type GenerateResult = {
  * the older one, and a mark is cleared when its match is gone; nothing is
  * merged.
  */
-export async function generateCandidates(
+export function generateCandidates(
+  deps: ResearchDeps,
+  actor: LifecycleActor
+): Promise<GenerateResult> {
+  return withRunLock(deps, () => generateCandidatesLocked(deps, actor))
+}
+
+async function generateCandidatesLocked(
   deps: ResearchDeps,
   actor: LifecycleActor
 ): Promise<GenerateResult> {
@@ -141,6 +194,7 @@ export async function generateCandidates(
           status: "candidate",
           duplicate_of: null,
           created_from_run_id: link.last_run_id ?? null,
+          ...actorFields(actor),
         })
       } catch (e) {
         // A concurrent generation created it first (unique link_id).
@@ -172,7 +226,7 @@ export async function generateCandidates(
     }
     if (links.length < PAGE) break
   }
-  const duplicates = await syncDuplicates(deps)
+  const duplicates = await syncDuplicates(deps, actor)
   result.duplicates_marked = duplicates.marked
   result.duplicates_cleared = duplicates.cleared
   return result
@@ -192,7 +246,7 @@ export async function generateCandidates(
  * skipped. If one pair of links has several matches, `different` wins over
  * `confirmed_same`, which wins over `proposed`.
  */
-async function syncDuplicates(deps: ResearchDeps) {
+async function syncDuplicates(deps: ResearchDeps, actor: LifecycleActor) {
   const marked: GenerateResult["duplicates_marked"] = []
   const cleared: string[] = []
   const open = (await allCandidates(deps, {}))
@@ -249,7 +303,10 @@ async function syncDuplicates(deps: ResearchDeps) {
   for (const [i, c] of open.entries()) {
     const next = groupOf[i] === i ? null : open[groupOf[i]].id
     if (next === c.duplicate_of) continue
-    await deps.store.updateCandidate(c.id, { duplicate_of: next })
+    await deps.store.updateCandidate(c.id, {
+      duplicate_of: next,
+      ...actorFields(actor),
+    })
     if (next) marked.push({ candidate_id: c.id, duplicate_of: next })
     else cleared.push(c.id)
   }
@@ -296,8 +353,15 @@ export type ScoreSummary = {
     score_id: string
     total: number
     confidence: string
+    /** True when nothing changed since the latest score, so no row was stored (RS-L4). */
+    unchanged?: boolean
   }[]
-  disqualified: { candidate_id: string; score_id: string; codes: string[] }[]
+  disqualified: {
+    candidate_id: string
+    score_id: string
+    codes: string[]
+    unchanged?: boolean
+  }[]
   blocked: { candidate_id: string; reason: string }[]
   transitions: { candidate_id: string; from: number; to: number }[]
 }
@@ -310,6 +374,21 @@ export type ScoreSummary = {
  * the new score has no disqualifier). Blocked results store nothing.
  */
 export async function scoreCandidates(
+  deps: ResearchDeps,
+  opts: { candidate_ids?: string[]; actor: LifecycleActor }
+): Promise<ScoreSummary> {
+  // Validate before taking the lock, so a bad request never blocks a run.
+  if (opts.candidate_ids && opts.candidate_ids.length > MAX_IDS) {
+    throw new ResearchError(
+      "invalid_request",
+      `at most ${MAX_IDS} candidate_ids`,
+      400
+    )
+  }
+  return withRunLock(deps, () => scoreCandidatesLocked(deps, opts))
+}
+
+async function scoreCandidatesLocked(
   deps: ResearchDeps,
   opts: { candidate_ids?: string[]; actor: LifecycleActor }
 ): Promise<ScoreSummary> {
@@ -395,25 +474,50 @@ export async function scoreCandidates(
         runTotals.set(c.id, null)
         continue
       }
-      const row = await deps.store.addScore({
-        candidate_id: c.id,
-        scoring_version: result.scoring_version,
-        inputs: { ...inputs, fingerprint: result.fingerprint } as Record<
-          string,
-          unknown
-        >,
-        weights: { ...deps.rules.weights },
-        components: result.components,
-        total: result.total!,
-        confidence: result.confidence!,
-        missing: result.missing,
-        disqualifiers: result.disqualifiers,
-        reasons: result.reasons,
-        computed_at: deps.now().toISOString(),
-      })
+      const prev = previous.get(c.id)
+      // RS-L4: an identical result adds no row; the latest score stays current.
+      const unchanged =
+        !!prev &&
+        prev.scoring_version === result.scoring_version &&
+        canonical({
+          fp: (prev.inputs as { fingerprint?: string })?.fingerprint,
+          total: prev.total,
+          confidence: prev.confidence,
+          components: prev.components,
+          missing: prev.missing,
+          disqualifiers: prev.disqualifiers,
+          reasons: prev.reasons,
+        }) ===
+          canonical({
+            fp: result.fingerprint,
+            total: result.total,
+            confidence: result.confidence,
+            components: result.components,
+            missing: result.missing,
+            disqualifiers: result.disqualifiers,
+            reasons: result.reasons,
+          })
+      const row = unchanged
+        ? prev!
+        : await deps.store.addScore({
+            candidate_id: c.id,
+            scoring_version: result.scoring_version,
+            inputs: { ...inputs, fingerprint: result.fingerprint } as Record<
+              string,
+              unknown
+            >,
+            weights: { ...deps.rules.weights },
+            components: result.components,
+            total: result.total!,
+            confidence: result.confidence!,
+            missing: result.missing,
+            disqualifiers: result.disqualifiers,
+            reasons: result.reasons,
+            computed_at: deps.now().toISOString(),
+            ...actorFields(opts.actor),
+          })
       const state = await deps.lifecycle.currentState(c.link_id)
       const moves: [number, number][] = []
-      const prev = previous.get(c.id)
       const changed =
         !prev ||
         (prev.inputs as { fingerprint?: string })?.fingerprint !==
@@ -428,6 +532,7 @@ export async function scoreCandidates(
           score_id: row.id,
           total: result.total!,
           confidence: result.confidence!,
+          ...(unchanged ? { unchanged: true } : {}),
         })
       } else {
         runTotals.set(c.id, null)
@@ -436,6 +541,7 @@ export async function scoreCandidates(
           candidate_id: c.id,
           score_id: row.id,
           codes: result.disqualifiers.map((d) => d.code),
+          ...(unchanged ? { unchanged: true } : {}),
         })
       }
       for (const [from, to] of moves) {
@@ -444,7 +550,10 @@ export async function scoreCandidates(
       }
       const status = result.outcome === "scored" ? "evaluated" : "disqualified"
       if (c.status !== status)
-        await deps.store.updateCandidate(c.id, { status })
+        await deps.store.updateCandidate(c.id, {
+          status,
+          ...actorFields(opts.actor),
+        })
     }
   }
   return summary
@@ -465,7 +574,7 @@ const toReportScore = (s: ScoreRow): ReportScore => ({
 /** Builds and stores a report over the latest scores (all non-archived candidates, or the given IDs). */
 export async function createReport(
   deps: ResearchDeps,
-  opts: { candidate_ids?: string[] } = {}
+  opts: { candidate_ids?: string[]; actor?: LifecycleActor } = {}
 ) {
   if (opts.candidate_ids && opts.candidate_ids.length > MAX_IDS) {
     throw new ResearchError(
@@ -499,6 +608,7 @@ export async function createReport(
     generated_at: body.generated_at,
     candidate_ids: list.map((c) => c.id).sort(),
     body_json: body as unknown as Record<string, unknown>,
+    ...(opts.actor ? actorFields(opts.actor) : {}),
   })
 }
 

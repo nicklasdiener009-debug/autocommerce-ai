@@ -20,6 +20,9 @@ const ResearchScore = model
     disqualifiers: model.json(),
     reasons: model.json(),
     computed_at: model.dateTime(),
+    // Who ran the scoring (RS-L3): lifecycle actor type and id.
+    actor_type: model.text().nullable(),
+    actor_id: model.text().nullable(),
   })
   .indexes([{ on: ["candidate_id", "computed_at"] }])
 

@@ -1,6 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { createReport } from "../../../../../lib/research/run"
 import {
+  actorOf,
   requireActiveActor,
   deps,
   intQuery,
@@ -15,7 +16,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parseBody(reportBody, req, res)
   if (!body) return
   try {
-    res.status(201).json({ report: await createReport(deps(req), body) })
+    res
+      .status(201)
+      .json({
+        report: await createReport(deps(req), { ...body, actor: actorOf(req) }),
+      })
   } catch (e) {
     sendError(res, e)
   }

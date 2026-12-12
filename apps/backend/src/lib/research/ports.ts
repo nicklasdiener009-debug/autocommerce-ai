@@ -28,6 +28,9 @@ export type CandidateRow = {
   status: CandidateStatus
   duplicate_of: string | null
   created_from_run_id: string | null
+  /** Who created or last changed the candidate (RS-L3). */
+  actor_type?: string | null
+  actor_id?: string | null
   created_at: string
 }
 
@@ -44,6 +47,9 @@ export type ScoreRow = {
   disqualifiers: unknown[]
   reasons: string[]
   computed_at: string
+  /** Who ran the scoring (RS-L3). */
+  actor_type?: string | null
+  actor_id?: string | null
 }
 
 export type AssumptionRow = RawAssumption & {
@@ -58,6 +64,8 @@ export type ReportRowStored = {
   generated_at: string
   candidate_ids: string[]
   body_json: Record<string, unknown>
+  actor_type?: string | null
+  actor_id?: string | null
 }
 
 export interface ResearchStore {
@@ -72,7 +80,9 @@ export interface ResearchStore {
   deleteCandidate(id: string): Promise<void>
   updateCandidate(
     id: string,
-    patch: Partial<Pick<CandidateRow, "status" | "duplicate_of">>
+    patch: Partial<
+      Pick<CandidateRow, "status" | "duplicate_of" | "actor_type" | "actor_id">
+    >
   ): Promise<void>
   /** Append-only. */
   addScore(row: Omit<ScoreRow, "id">): Promise<ScoreRow>
@@ -84,6 +94,12 @@ export interface ResearchStore {
   createReport(row: Omit<ReportRowStored, "id">): Promise<ReportRowStored>
   getReport(id: string): Promise<ReportRowStored | null>
   listReports(page: { skip: number; take: number }): Promise<ReportRowStored[]>
+  /**
+   * Takes the run lock for `key` (RS-L5). Returns a token, or null when
+   * another unexpired run holds it. A lock past `ttlMs` counts as released.
+   */
+  acquireRunLock(key: string, ttlMs: number): Promise<string | null>
+  releaseRunLock(token: string): Promise<void>
 }
 
 /** Stored PROMPT-004 facts and Medusa prices of one candidate. */
