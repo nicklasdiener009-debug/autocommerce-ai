@@ -394,6 +394,7 @@ describe("a11y follow-up (AG-013-06)", () => {
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={2501}
         state={{
           ...emptyCheckoutState,
