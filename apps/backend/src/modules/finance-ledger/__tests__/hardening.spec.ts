@@ -84,6 +84,89 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       })
     })
 
+    describe("corrections in the same millisecond (IR-W2-106 L1)", () => {
+      it("a retry counts an earlier correction recorded in the same ms (microsecond order)", async () => {
+        const { entry: e } = await service.record(entry())
+        const cols: string[] = (
+          await sql(
+            `select column_name from information_schema.columns where table_name = 'financial_entry' order by ordinal_position`
+          )
+        ).map((c: any) => `"${c.column_name}"`)
+        // 100, then +50 (A) and -150 (B) recorded 500 microseconds apart in
+        // the same millisecond. The net goes 100 -> 150 -> 0.
+        const insert = (id: string, key: string, amount: number, at: string) =>
+          sql(
+            `insert into "financial_entry" (${cols.join(", ")}) select ${cols
+              .map((c) =>
+                c === '"id"'
+                  ? `'${id}'`
+                  : c === '"idempotency_key"'
+                    ? `'${key}'`
+                    : c === '"amount_minor"'
+                      ? `${amount}`
+                      : c === '"raw_amount_minor"'
+                        ? `'{"value":"${amount}","precision":20}'::jsonb`
+                        : c === '"corrects_entry_id"'
+                          ? `'${e.id}'`
+                          : c === '"kind"'
+                            ? `'correction'`
+                            : c === '"source"'
+                              ? `'admin'`
+                              : c === '"source_ref"'
+                                ? `'fix'`
+                                : c === '"recorded_by"'
+                                  ? `'user_1'`
+                                  : c === '"recorded_at"'
+                                    ? `'${at}'::timestamptz`
+                                    : c
+              )
+              .join(", ")} from "financial_entry" where "id" = ?`,
+            [e.id]
+          )
+        await insert("fent_tie_a", "tie_a", 50, "2026-12-12 10:00:00.123100+00")
+        await insert(
+          "fent_tie_b",
+          "tie_b",
+          -150,
+          "2026-12-12 10:00:00.123600+00"
+        )
+        // Retrying B must see A (net 150 -> 0 is valid), not 100 -> -50.
+        const again = await service.correct(fix(e.id, -150, "tie_b"))
+        expect(again.created).toBe(false)
+        expect(again.entry.id).toBe("fent_tie_b")
+        const againA = await service.correct(fix(e.id, 50, "tie_a"))
+        expect(againA.entry.id).toBe("fent_tie_a")
+      })
+    })
+
+    describe("corrections under concurrency (IR-W2-106 L2)", () => {
+      it("two concurrent corrections with the same key: one row, both get it", async () => {
+        const { entry: e } = await service.record(entry())
+        const results = await Promise.all([
+          service.correct(fix(e.id, -30, "cc_same")),
+          service.correct(fix(e.id, -30, "cc_same")),
+        ])
+        expect(results.filter((r) => r.created)).toHaveLength(1)
+        expect(results[0].entry.id).toBe(results[1].entry.id)
+        const [t] = await service.orderTotals("sc_a", "order_1")
+        expect(t.confirmed.customer_capture_ref).toBe(70)
+      })
+
+      it("two concurrent corrections that each zero the entry: exactly one wins, the net never flips", async () => {
+        const { entry: e } = await service.record(entry())
+        const results = await Promise.allSettled([
+          service.correct(fix(e.id, -100, "cc_a")),
+          service.correct(fix(e.id, -100, "cc_b")),
+        ])
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+        const lost = results.find((r) => r.status === "rejected") as
+          PromiseRejectedResult | undefined
+        expect(lost?.reason?.code).toBe("entry_superseded")
+        const [t] = await service.orderTotals("sc_a", "order_1")
+        expect(t.confirmed.customer_capture_ref).toBe(0)
+      })
+    })
+
     describe("progression under concurrency", () => {
       it("two concurrent progressions of one entry: exactly one wins, the net never doubles", async () => {
         const { entry: est } = await service.record(
