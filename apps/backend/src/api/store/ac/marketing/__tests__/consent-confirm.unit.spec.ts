@@ -7,14 +7,24 @@ import { closeRateLimitRedis } from "../../../../../lib/rate-limit/redis"
  * SEC-0915-21: the storefront confirmation link is the only confirm path.
  * The flow is faked; the module's own guard is covered by the storage spec.
  */
-jest.mock("../../../../../workflows/marketing-ops/flows", () => ({ confirmFlow: jest.fn() }))
+jest.mock("../../../../../workflows/marketing-ops/flows", () => ({
+  confirmFlow: jest.fn(),
+}))
 
 const SUBJECT = `msub_${"a".repeat(64)}`
 const TOKEN = "t".repeat(32)
 const logger = { warn: jest.fn(), info: jest.fn(), error: jest.fn() }
 
-function call(body: unknown, channels: string[] | null = ["sc_A"], ip = "203.0.113.9") {
-  const res: any = { statusCode: 0, body: undefined, headers: {} as Record<string, string> }
+function call(
+  body: unknown,
+  channels: string[] | null = ["sc_A"],
+  ip = "203.0.113.9"
+) {
+  const res: any = {
+    statusCode: 0,
+    body: undefined,
+    headers: {} as Record<string, string>,
+  }
   res.status = (c: number) => ((res.statusCode = c), res)
   res.json = (b: unknown) => ((res.body = b), res)
   res.setHeader = (k: string, v: string) => ((res.headers[k] = v), res)
@@ -42,30 +52,54 @@ describe("POST /store/ac/marketing/consent/confirm", () => {
   })
 
   it("confirms through the flow as the customer link, answering the status only", async () => {
-    ;(confirmFlow as jest.Mock).mockResolvedValue({ status: "confirmed", written: true })
-    const res = await call({ store_id: "sc_A", subject_key: SUBJECT, token: TOKEN })
+    ;(confirmFlow as jest.Mock).mockResolvedValue({
+      status: "confirmed",
+      written: true,
+    })
+    const res = await call({
+      store_id: "sc_A",
+      subject_key: SUBJECT,
+      token: TOKEN,
+    })
     expect([res.statusCode, res.body]).toEqual([200, { status: "confirmed" }])
-    expect(confirmFlow).toHaveBeenCalledWith(expect.anything(), "sc_A", { subject_key: SUBJECT, token: TOKEN })
+    expect(confirmFlow).toHaveBeenCalledWith(expect.anything(), "sc_A", {
+      subject_key: SUBJECT,
+      token: TOKEN,
+    })
   })
 
   it("answers one generic 400 for a bad body, a foreign store, no key context and a rule error", async () => {
-    ;(confirmFlow as jest.Mock).mockRejectedValue(new MarketingOpsError("invalid_token", 400, "x"))
+    ;(confirmFlow as jest.Mock).mockRejectedValue(
+      new MarketingOpsError("invalid_token", 400, "x")
+    )
     const cases = [
       await call({ store_id: "sc_A", subject_key: "nope", token: TOKEN }),
       await call({ store_id: "sc_B", subject_key: SUBJECT, token: TOKEN }),
-      await call({ store_id: "sc_A", subject_key: SUBJECT, token: TOKEN }, null),
+      await call(
+        { store_id: "sc_A", subject_key: SUBJECT, token: TOKEN },
+        null
+      ),
       await call({ store_id: "sc_A", subject_key: SUBJECT, token: TOKEN }),
     ]
-    for (const r of cases) expect([r.statusCode, r.body.code]).toEqual([400, "confirmation_failed"])
+    for (const r of cases)
+      expect([r.statusCode, r.body.code]).toEqual([400, "confirmation_failed"])
     expect(confirmFlow).toHaveBeenCalledTimes(1)
   })
 
   it("keeps other domain statuses and rethrows unknown errors", async () => {
-    ;(confirmFlow as jest.Mock).mockRejectedValueOnce(new MarketingOpsError("hash_key_missing", 503, "no key"))
-    const r = await call({ store_id: "sc_A", subject_key: SUBJECT, token: TOKEN })
+    ;(confirmFlow as jest.Mock).mockRejectedValueOnce(
+      new MarketingOpsError("hash_key_missing", 503, "no key")
+    )
+    const r = await call({
+      store_id: "sc_A",
+      subject_key: SUBJECT,
+      token: TOKEN,
+    })
     expect([r.statusCode, r.body.code]).toEqual([503, "hash_key_missing"])
     ;(confirmFlow as jest.Mock).mockRejectedValueOnce(new Error("db down"))
-    await expect(call({ store_id: "sc_A", subject_key: SUBJECT, token: TOKEN })).rejects.toThrow("db down")
+    await expect(
+      call({ store_id: "sc_A", subject_key: SUBJECT, token: TOKEN })
+    ).rejects.toThrow("db down")
   })
 
   it("limits failed attempts per client IP with 429", async () => {
@@ -81,7 +115,10 @@ describe("POST /store/ac/marketing/consent/confirm", () => {
 
   it("L-1: a client over the limit gets 429 without the token being evaluated", async () => {
     process.env.CONSENT_CONFIRM_RATE_LIMIT = "2"
-    ;(confirmFlow as jest.Mock).mockResolvedValue({ status: "confirmed", written: true })
+    ;(confirmFlow as jest.Mock).mockResolvedValue({
+      status: "confirmed",
+      written: true,
+    })
     const bad = { store_id: "sc_B", subject_key: SUBJECT, token: TOKEN }
     const good = { store_id: "sc_A", subject_key: SUBJECT, token: TOKEN }
     const ip = "198.51.100.88"

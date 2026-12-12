@@ -1423,7 +1423,9 @@ medusaIntegrationTestRunner({
           403,
           "governance_denied",
         ])
-        expect((await aget(`${ST}/${id}/registry`)).data.store.status).toBe("staging")
+        expect((await aget(`${ST}/${id}/registry`)).data.store.status).toBe(
+          "staging"
+        )
         ev(
           `store ${id}: previewed without writes, provisioned once (second call idempotent), plain active refused, real governance denied store.activate, status stays staging`
         )

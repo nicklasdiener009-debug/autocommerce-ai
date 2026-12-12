@@ -117,7 +117,9 @@ medusaIntegrationTestRunner({
         name: string,
         market: "nl" | "de"
       ): Promise<Store> => {
-        const res = await post("/admin/ac/stores/registry", { spec: spec(name, market) })
+        const res = await post("/admin/ac/stores/registry", {
+          spec: spec(name, market),
+        })
         expect([res.status, res.data.code]).toEqual([201, undefined])
         expect(res.data.store.sales_channel_id).toBe(
           res.data.profile.sales_channel_id

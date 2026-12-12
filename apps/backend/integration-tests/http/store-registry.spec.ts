@@ -138,7 +138,9 @@ medusaIntegrationTestRunner({
               "forbidden",
             ])
           }
-        expect((await get(`${P}/${store.store_id}/registry`, apiKey)).status).toBe(200)
+        expect(
+          (await get(`${P}/${store.store_id}/registry`, apiKey)).status
+        ).toBe(200)
         expect((await get(R, { headers: {} })).status).toBe(401)
       })
 
@@ -324,7 +326,9 @@ medusaIntegrationTestRunner({
           403,
           "governance_denied",
         ])
-        expect((await get(`${P}/${id}/registry`)).data.store.status).toBe("staging")
+        expect((await get(`${P}/${id}/registry`)).data.store.status).toBe(
+          "staging"
+        )
         const events = (await get(`${P}/${id}/events`)).data.events
         expect(events.map((e: any) => `${e.kind}:${e.to_status}`)).toEqual([
           "status_changed:staging",
@@ -389,10 +393,13 @@ medusaIntegrationTestRunner({
             pending.data.code,
             pending.data.approval_request_id,
           ]).toEqual([403, "approval_required", "gappr_req"])
-          expect((await get(`${P}/${id}/registry`)).data.store.status).toBe("staging")
+          expect((await get(`${P}/${id}/registry`)).data.store.status).toBe(
+            "staging"
+          )
 
           decision = "allow"
-          const observed = (await get(`${P}/${id}/registry`)).data.store.updated_at
+          const observed = (await get(`${P}/${id}/registry`)).data.store
+            .updated_at
           expect(typeof observed).toBe("string")
           const ok1 = await post(`${P}/${id}/activate`, {
             idempotency_key: "act-a",

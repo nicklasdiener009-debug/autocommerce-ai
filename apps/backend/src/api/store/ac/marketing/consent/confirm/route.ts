@@ -2,7 +2,12 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { SUBJECT_KEY } from "../../../../../../lib/marketing-ops/consent"
-import { checkLimit, clientIpKey, peekLimit, sendRateLimited } from "../../../../../../lib/rate-limit"
+import {
+  checkLimit,
+  clientIpKey,
+  peekLimit,
+  sendRateLimited,
+} from "../../../../../../lib/rate-limit"
 import { MarketingOpsError } from "../../../../../../modules/marketing-ops/errors"
 import { confirmFlow } from "../../../../../../workflows/marketing-ops/flows"
 import { consentConfirmFailIpLimiter } from "../../../rate-limits"

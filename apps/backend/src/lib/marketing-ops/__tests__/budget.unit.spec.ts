@@ -16,7 +16,11 @@ import {
   type BudgetVersion,
 } from "../budget"
 import { createMockAdapter } from "../../marketing-channels/mock"
-import { createGov, gov, spec } from "../../marketing-channels/__tests__/adapter-contract"
+import {
+  createGov,
+  gov,
+  spec,
+} from "../../marketing-channels/__tests__/adapter-contract"
 
 const day = (
   d: string,
@@ -266,89 +270,153 @@ describe("budget versions", () => {
 describe("mock adapter budget transitions raise no false spend_over_budget", () => {
   const H = 3_600_000
   const D = 24 * H
-  async function run(steps: (x: any) => Promise<void>, versions: (x: any) => any[]) {
+  async function run(
+    steps: (x: any) => Promise<void>,
+    versions: (x: any) => any[]
+  ) {
     let t = Date.parse("2026-12-01T10:00:00Z")
-    const a = createMockAdapter("google_ads", { now: () => new Date(t), spend_delay_s: 0 })
+    const a = createMockAdapter("google_ads", {
+      now: () => new Date(t),
+      spend_delay_s: 0,
+    })
     const s = spec()
     const ack = await a.createCampaign(s, createGov(s))
-    const ref = { ...ack, campaign_id: s.campaign_id, idempotency_key: s.idempotency_key }
+    const ref = {
+      ...ack,
+      campaign_id: s.campaign_id,
+      idempotency_key: s.idempotency_key,
+    }
     const x = { a, s, ref, ack, advance: (ms: number) => (t += ms) }
     const budget = (n: number) =>
-      a.updateBudget(ref, { daily_minor: n, currency: "eur" }, gov("update_budget", { resource_id: s.campaign_id, idempotency_key: s.idempotency_key, amount_minor: n, currency: "eur" }))
+      a.updateBudget(
+        ref,
+        { daily_minor: n, currency: "eur" },
+        gov("update_budget", {
+          resource_id: s.campaign_id,
+          idempotency_key: s.idempotency_key,
+          amount_minor: n,
+          currency: "eur",
+        })
+      )
     Object.assign(x, { budget })
     await steps(x)
     const r = await a.getSpend(ack, { from: "2026-12-01", to: "2026-12-06" })
     const snap = await a.getStatus(ack)
-    const codes = budgetFindings(versions(x), snap, r.days, "2026-12-07").map((f) => f.code)
+    const codes = budgetFindings(versions(x), snap, r.days, "2026-12-07").map(
+      (f) => f.code
+    )
     return { codes, amounts: r.days.map((d) => d.amount_minor), days: r.days }
   }
-  const v = (daily: number, from: string, to: string, closed?: string) =>
-    ({ ...openVersion([], { governance_key: "k", from, to, daily_minor: daily, currency: "eur" })[0], closed_on: closed ?? null })
+  const v = (daily: number, from: string, to: string, closed?: string) => ({
+    ...openVersion([], {
+      governance_key: "k",
+      from,
+      to,
+      daily_minor: daily,
+      currency: "eur",
+    })[0],
+    closed_on: closed ?? null,
+  })
 
   it("budget increase mid-campaign (regression)", async () => {
     // 1000/day Dec 1-2, raised to 3000 on Dec 3: earlier days must not report 3000.
-    const out = await run(async (x) => {
-      x.advance(2 * D) // Dec 3 10:00
-      await x.budget(3000)
-      x.advance(3 * D)
-    }, () => {
-      const old = v(1000, "2026-12-01", "2026-12-02", "2026-12-03")
-      const next = { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 }
-      return [old, next]
-    })
+    const out = await run(
+      async (x) => {
+        x.advance(2 * D) // Dec 3 10:00
+        await x.budget(3000)
+        x.advance(3 * D)
+      },
+      () => {
+        const old = v(1000, "2026-12-01", "2026-12-02", "2026-12-03")
+        const next = { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 }
+        return [old, next]
+      }
+    )
     expect(out.codes).toEqual([])
     // Dec 1-2 at 1000 (old budget), Dec 3 (day of change) 3000, Dec 4-5 3000
     expect(out.amounts).toEqual([1000, 1000, 3000, 3000, 3000])
   })
 
   it("budget decrease", async () => {
-    const out = await run(async (x) => {
-      x.advance(2 * D)
-      await x.budget(400)
-      x.advance(3 * D)
-    }, () => [v(1000, "2026-12-01", "2026-12-02", "2026-12-03"), { ...v(400, "2026-12-03", "2026-12-10"), n: 2 }])
+    const out = await run(
+      async (x) => {
+        x.advance(2 * D)
+        await x.budget(400)
+        x.advance(3 * D)
+      },
+      () => [
+        v(1000, "2026-12-01", "2026-12-02", "2026-12-03"),
+        { ...v(400, "2026-12-03", "2026-12-10"), n: 2 },
+      ]
+    )
     expect(out.codes).toEqual([])
     // Day of change keeps the higher old budget; later days are capped at 400.
     expect(out.amounts).toEqual([1000, 1000, 1000, 400, 400])
   })
 
   it("pause and resume", async () => {
-    const out = await run(async (x) => {
-      x.advance(D)
-      await x.a.pause(x.ack)
-      x.advance(2 * D)
-      await x.a.resume(x.ref, createGov(x.s))
-      x.advance(3 * D)
-    }, () => [v(1000, "2026-12-01", "2026-12-10")])
+    const out = await run(
+      async (x) => {
+        x.advance(D)
+        await x.a.pause(x.ack)
+        x.advance(2 * D)
+        await x.a.resume(x.ref, createGov(x.s))
+        x.advance(3 * D)
+      },
+      () => [v(1000, "2026-12-01", "2026-12-10")]
+    )
     expect(out.codes).toEqual([])
     // Dec 1 active, Dec 2-3 paused (Dec 2 partly active), resumed Dec 4: unchanged 1000/day.
     expect(out.amounts.every((n: number) => n === 1000)).toBe(true)
   })
 
   it("exact-equal spend on the day of an increase is not flagged", async () => {
-    const out = await run(async (x) => {
-      x.advance(2 * D)
-      await x.budget(3000)
-      x.advance(3 * D)
-    }, () => [v(1000, "2026-12-01", "2026-12-02", "2026-12-03"), { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 }])
+    const out = await run(
+      async (x) => {
+        x.advance(2 * D)
+        await x.budget(3000)
+        x.advance(3 * D)
+      },
+      () => [
+        v(1000, "2026-12-01", "2026-12-02", "2026-12-03"),
+        { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 },
+      ]
+    )
     expect(out.amounts[2]).toBe(3000) // equals the allowed 3000 exactly
     expect(out.codes).toEqual([])
   })
 
   it("a real overspend after a budget change still raises spend_over_budget", async () => {
-    const out = await run(async (x) => {
-      x.advance(2 * D)
-      await x.budget(3000)
-      x.advance(3 * D)
-    }, () => [v(1000, "2026-12-01", "2026-12-02", "2026-12-03"), { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 }])
+    const out = await run(
+      async (x) => {
+        x.advance(2 * D)
+        await x.budget(3000)
+        x.advance(3 * D)
+      },
+      () => [
+        v(1000, "2026-12-01", "2026-12-02", "2026-12-03"),
+        { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 },
+      ]
+    )
     expect(out.codes).toEqual([])
     // Provider reports more than any version allowed: 1500 on Dec 1 (allowed 1000) and 3001 on Dec 4.
-    const versions = [v(1000, "2026-12-01", "2026-12-02", "2026-12-03"), { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 }]
-    const over = (d: string, n: number) => ({ ...out.days[0], day: d, amount_minor: n })
+    const versions = [
+      v(1000, "2026-12-01", "2026-12-02", "2026-12-03"),
+      { ...v(3000, "2026-12-03", "2026-12-10"), n: 2 },
+    ]
+    const over = (d: string, n: number) => ({
+      ...out.days[0],
+      day: d,
+      amount_minor: n,
+    })
     const snap = { budget: { daily_minor: 3000, currency: "eur" } }
     for (const bad of [over("2026-12-01", 1500), over("2026-12-04", 3001)]) {
-      expect(budgetFindings(versions, snap, [bad], "2026-12-07").map((f) => f.code)).toContain("spend_over_budget")
+      expect(
+        budgetFindings(versions, snap, [bad], "2026-12-07").map((f) => f.code)
+      ).toContain("spend_over_budget")
     }
-    expect(budgetFindings(versions, snap, [over("2026-12-04", 3000)], "2026-12-07")).toEqual([])
+    expect(
+      budgetFindings(versions, snap, [over("2026-12-04", 3000)], "2026-12-07")
+    ).toEqual([])
   })
 })

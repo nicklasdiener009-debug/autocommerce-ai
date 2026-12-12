@@ -90,17 +90,24 @@ export class RateLimiter {
    * True when `identifier` has already used up its limit in the current
    * window, without counting a hit. A store without `peek` never blocks.
    */
-  async isOver(identifier: string): Promise<{ over: boolean; retryAfterSeconds: number }> {
+  async isOver(
+    identifier: string
+  ): Promise<{ over: boolean; retryAfterSeconds: number }> {
     if (!this.store.peek) return { over: false, retryAfterSeconds: 1 }
     const windowMs = this.options.windowSeconds * 1000
     let r: { count: number; ttlMs: number }
     try {
-      r = await this.store.peek(hashedKey(this.prefix, this.options.name, identifier))
+      r = await this.store.peek(
+        hashedKey(this.prefix, this.options.name, identifier)
+      )
     } catch (e) {
       throw new RateLimitUnavailableError(e)
     }
     const ttlMs = r.ttlMs > 0 ? r.ttlMs : windowMs
-    return { over: r.count >= this.options.limit, retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)) }
+    return {
+      over: r.count >= this.options.limit,
+      retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+    }
   }
 
   /**
@@ -155,7 +162,9 @@ export class MemoryRateLimitStore implements RateLimitStore {
   async peek(key: string) {
     const t = this.now()
     const e = this.entries.get(key)
-    return e && e.until > t ? { count: e.count, ttlMs: e.until - t } : { count: 0, ttlMs: 0 }
+    return e && e.until > t
+      ? { count: e.count, ttlMs: e.until - t }
+      : { count: 0, ttlMs: 0 }
   }
 
   private sweep(t: number) {
@@ -199,11 +208,17 @@ export class RedisRateLimitStore implements RateLimitStore {
 
   async peek(key: string) {
     const redis = await this.client()
-    const res = (await redis.eval(PEEK_SCRIPT, 1, key)) as [number | string, number | string]
+    const res = (await redis.eval(PEEK_SCRIPT, 1, key)) as [
+      number | string,
+      number | string,
+    ]
     const count = Number(res?.[0])
     const ttlMs = Number(res?.[1])
     if (!Number.isFinite(count) || count < 0) {
-      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "unexpected rate limit reply")
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        "unexpected rate limit reply"
+      )
     }
     return { count, ttlMs: Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : 0 }
   }

@@ -357,7 +357,10 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
       throw notSent("invalid_request", "currency does not match the campaign")
     }
     c.budget = { ...b }
-    c.budget_history.push({ at: this.now().getTime(), daily_minor: b.daily_minor })
+    c.budget_history.push({
+      at: this.now().getTime(),
+      daily_minor: b.daily_minor,
+    })
     return this.snapshot(c)
   }
 

@@ -9,22 +9,34 @@ import { MARKETING_OPS_MODULE } from "../../../modules/marketing-ops"
  * the cap and failure isolation; the real sync runs in the HTTP spec.
  */
 function fakeOps(total: number) {
-  const rows = Array.from({ length: total }, (_, i) => ({ id: `mcamp_${String(i).padStart(4, "0")}`, store_id: "sc_A" }))
+  const rows = Array.from({ length: total }, (_, i) => ({
+    id: `mcamp_${String(i).padStart(4, "0")}`,
+    store_id: "sc_A",
+  }))
   const pages: (string | null)[] = []
   const synced: string[] = []
   const svc = {
     sweepPage: jest.fn(async (after: string | null, limit: number) => {
       pages.push(after)
-      const start = after === null ? 0 : rows.findIndex((r) => r.id === after) + 1
+      const start =
+        after === null ? 0 : rows.findIndex((r) => r.id === after) + 1
       const campaigns = rows.slice(start, start + limit)
-      return { campaigns, next: campaigns.length === limit ? campaigns[campaigns.length - 1].id : null }
+      return {
+        campaigns,
+        next:
+          campaigns.length === limit
+            ? campaigns[campaigns.length - 1].id
+            : null,
+      }
     }),
     getCampaign: jest.fn(async (_s: string, id: string) => {
       synced.push(id)
       throw new Error("sync not under test")
     }),
   }
-  const container = { resolve: (k: string) => (k === MARKETING_OPS_MODULE ? svc : undefined) }
+  const container = {
+    resolve: (k: string) => (k === MARKETING_OPS_MODULE ? svc : undefined),
+  }
   return { svc, container, pages, synced, rows }
 }
 
@@ -41,7 +53,10 @@ describe("sweepCampaigns paging (SEC-0915-22)", () => {
     expect(f.synced[0]).toBe("mcamp_0100")
     expect(f.synced[99]).toBe("mcamp_0199")
     f.synced.length = 0
-    const r = await sweepCampaigns(f.container, now, { page_size: 100, max: 100 })
+    const r = await sweepCampaigns(f.container, now, {
+      page_size: 100,
+      max: 100,
+    })
     // resumes at 0200, reaches the end (50 rows), wraps for 50 more
     expect(f.synced.slice(0, 50)).toEqual(f.rows.slice(200).map((x) => x.id))
     expect(f.synced.slice(50)).toEqual(f.rows.slice(0, 50).map((x) => x.id))
@@ -52,7 +67,10 @@ describe("sweepCampaigns paging (SEC-0915-22)", () => {
     const f = fakeOps(250)
     await sweepCampaigns(f.container, now, { page_size: 100, max: 100 }) // saves cursor after 0099
     f.synced.length = 0
-    const r = await sweepCampaigns(f.container, now, { page_size: 100, max: 1000 })
+    const r = await sweepCampaigns(f.container, now, {
+      page_size: 100,
+      max: 1000,
+    })
     expect(r.scanned).toBe(250)
     expect(new Set(f.synced).size).toBe(250)
     // finished run clears the cursor: next run starts at the oldest
@@ -63,7 +81,10 @@ describe("sweepCampaigns paging (SEC-0915-22)", () => {
 
   it("reaches campaigns beyond the first 100, each once, oldest first", async () => {
     const f = fakeOps(250)
-    const r = await sweepCampaigns(f.container, now, { page_size: 100, max: 10_000 })
+    const r = await sweepCampaigns(f.container, now, {
+      page_size: 100,
+      max: 10_000,
+    })
     expect(r).toEqual({ reports: [], scanned: 250, failed: 250, capped: false })
     expect(f.synced).toEqual(f.rows.map((x) => x.id))
     expect(f.pages).toEqual([null, "mcamp_0099", "mcamp_0199"])
@@ -71,14 +92,19 @@ describe("sweepCampaigns paging (SEC-0915-22)", () => {
 
   it("stops at the run cap and says so", async () => {
     const f = fakeOps(250)
-    const r = await sweepCampaigns(f.container, now, { page_size: 100, max: 150 })
+    const r = await sweepCampaigns(f.container, now, {
+      page_size: 100,
+      max: 150,
+    })
     expect(r).toMatchObject({ scanned: 150, capped: true })
     expect(f.svc.sweepPage.mock.calls.map((c) => c[1])).toEqual([100, 50])
   })
 
   it("an exact fit is not capped once the last page is empty", async () => {
     const f = fakeOps(100)
-    expect(await sweepCampaigns(f.container, now, { page_size: 100 })).toMatchObject({ scanned: 100, capped: false })
+    expect(
+      await sweepCampaigns(f.container, now, { page_size: 100 })
+    ).toMatchObject({ scanned: 100, capped: false })
   })
 
   it("reads the cap from MARKETING_SWEEP_MAX with a safe default", () => {

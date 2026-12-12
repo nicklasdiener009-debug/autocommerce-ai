@@ -262,74 +262,71 @@ medusaIntegrationTestRunner({
     // Fixed in wave 2 (AG-013-02, AG-013-03 B7): a regression guard. The
     // admin confirm route is gone; only the storefront route confirms, and
     // only with the token from the double opt-in mail.
-    it(
-      "SEC-0915-21 neither an admin nor a secret API key can mint a confirmed double opt-in consent",
-      async () => {
-        const address = "consent-victim-w2@example.test"
-        const signupBody = {
-          address,
-          source: "signup_form",
-          evidence_ref: "synthetic-form-1",
-        }
-        // A secret API key cannot even request the double opt-in.
-        const byKey = await api.post(
-          `${MARKETING}/consent/signups`,
-          signupBody,
-          as(apiKey)
-        )
-        expect(byKey.status).toBe(403)
-        expect(byKey.data?.subject_key).toBeUndefined()
-        // An admin may record the pending request; the response carries no token.
-        const signup = await api.post(
-          `${MARKETING}/consent/signups`,
-          signupBody,
-          as(admin)
-        )
-        expect(signup.status).toBe(201)
-        const subject_key = signup.data.subject_key
-        expect(subject_key).toEqual(expect.any(String))
-        expect(JSON.stringify(signup.data)).not.toMatch(/token/i)
-        const guess = { subject_key, token: "x".repeat(32) }
-        // The old admin confirm route no longer exists, for either credential.
-        for (const auth of [admin, apiKey])
-          expect(
-            (await api.post(`${MARKETING}/consent/confirm`, guess, as(auth)))
-              .status
-          ).toBe(404)
-        // The storefront route without the mailed token: admin credentials,
-        // no publishable key, are refused by the store route itself.
-        const noPk = await api.post(
-          "/store/ac/marketing/consent/confirm",
-          { store_id: store, ...guess },
-          as(admin)
-        )
-        expect([400, 401, 403]).toContain(noPk.status)
-        // With the publishable key but without the customer's token: a failed
-        // confirmation.
-        const wrong = await api.post(
-          "/store/ac/marketing/consent/confirm",
-          { store_id: store, ...guess },
-          {
-            ...ok,
-            headers: {
-              ...admin.headers,
-              "x-publishable-api-key": publishable,
-              "x-forwarded-for": nextIp(),
-            },
-          }
-        )
-        expect([wrong.status, wrong.data?.code]).toEqual([
-          400,
-          "confirmation_failed",
-        ])
-        const status = await api.post(
-          `${MARKETING}/consent/status`,
-          { subject_keys: [subject_key] },
-          as(admin)
-        )
-        expect(status.status).toBe(200)
-        expect(status.data.subjects[0].consent).not.toBe("confirmed")
+    it("SEC-0915-21 neither an admin nor a secret API key can mint a confirmed double opt-in consent", async () => {
+      const address = "consent-victim-w2@example.test"
+      const signupBody = {
+        address,
+        source: "signup_form",
+        evidence_ref: "synthetic-form-1",
       }
-    )
+      // A secret API key cannot even request the double opt-in.
+      const byKey = await api.post(
+        `${MARKETING}/consent/signups`,
+        signupBody,
+        as(apiKey)
+      )
+      expect(byKey.status).toBe(403)
+      expect(byKey.data?.subject_key).toBeUndefined()
+      // An admin may record the pending request; the response carries no token.
+      const signup = await api.post(
+        `${MARKETING}/consent/signups`,
+        signupBody,
+        as(admin)
+      )
+      expect(signup.status).toBe(201)
+      const subject_key = signup.data.subject_key
+      expect(subject_key).toEqual(expect.any(String))
+      expect(JSON.stringify(signup.data)).not.toMatch(/token/i)
+      const guess = { subject_key, token: "x".repeat(32) }
+      // The old admin confirm route no longer exists, for either credential.
+      for (const auth of [admin, apiKey])
+        expect(
+          (await api.post(`${MARKETING}/consent/confirm`, guess, as(auth)))
+            .status
+        ).toBe(404)
+      // The storefront route without the mailed token: admin credentials,
+      // no publishable key, are refused by the store route itself.
+      const noPk = await api.post(
+        "/store/ac/marketing/consent/confirm",
+        { store_id: store, ...guess },
+        as(admin)
+      )
+      expect([400, 401, 403]).toContain(noPk.status)
+      // With the publishable key but without the customer's token: a failed
+      // confirmation.
+      const wrong = await api.post(
+        "/store/ac/marketing/consent/confirm",
+        { store_id: store, ...guess },
+        {
+          ...ok,
+          headers: {
+            ...admin.headers,
+            "x-publishable-api-key": publishable,
+            "x-forwarded-for": nextIp(),
+          },
+        }
+      )
+      expect([wrong.status, wrong.data?.code]).toEqual([
+        400,
+        "confirmation_failed",
+      ])
+      const status = await api.post(
+        `${MARKETING}/consent/status`,
+        { subject_keys: [subject_key] },
+        as(admin)
+      )
+      expect(status.status).toBe(200)
+      expect(status.data.subjects[0].consent).not.toBe("confirmed")
+    })
   },
 })

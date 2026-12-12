@@ -1636,7 +1636,12 @@ export function sweepMax(): number {
   return Number.isInteger(n) && n > 0 ? Math.min(n, 100_000) : 5000
 }
 
-export type SweepResult = { reports: SyncReport[]; scanned: number; failed: number; capped: boolean }
+export type SweepResult = {
+  reports: SyncReport[]
+  scanned: number
+  failed: number
+  capped: boolean
+}
 
 /**
  * Where the next capped run resumes (SEC-0915-22, L-2). In process: a restart
@@ -1676,7 +1681,8 @@ export async function sweepCampaigns(
   let pass: "resume" | "wrap" = "resume"
   for (;;) {
     const pageSize = Math.min(opts.page_size ?? 100, max - out.scanned)
-    const page: { campaigns: CampaignRow[]; next: string | null } = await svc.sweepPage(cursor, pageSize)
+    const page: { campaigns: CampaignRow[]; next: string | null } =
+      await svc.sweepPage(cursor, pageSize)
     let hitSeen = false
     for (const c of page.campaigns) {
       if (wrapping && seen.has(c.id)) {
