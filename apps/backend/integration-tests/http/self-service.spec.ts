@@ -342,6 +342,20 @@ medusaIntegrationTestRunner({
         expect(row.lines).toEqual([{ order_line_id: order.line, quantity: 2 }])
       })
 
+      it("two simultaneous requests for the same units make one return", async () => {
+        const rs = await Promise.all(
+          ["changed_mind", "damaged", "changed_mind", "damaged"].map(
+            (reason_code) => post(RETURN, { order: proof(), reason_code })
+          )
+        )
+        expect(rs.map((r) => r.status).sort()).toEqual([202, 409, 409, 409])
+        for (const r of rs.filter((x) => x.status === 409))
+          expect(r.data.code).toBe("return_already_requested")
+        expect(await count("return_request", "order_id = ?", [order.id])).toBe(
+          1
+        )
+      })
+
       it("checks lines against the order and isolates stores", async () => {
         const over = await post(RETURN, {
           order: proof(),

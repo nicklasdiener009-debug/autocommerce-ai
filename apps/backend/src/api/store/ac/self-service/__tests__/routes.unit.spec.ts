@@ -1,3 +1,4 @@
+import { Modules } from "@medusajs/framework/utils"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { POST as cancel } from "../cancel-request/route"
 import { POST as returnRequest } from "../return-request/route"
@@ -95,6 +96,9 @@ const scope = () => {
     },
     [SUPPORT_MODULE]: {
       createCase: async (...a: unknown[]) => (cases.push(a), { id: "scase_1" }),
+    },
+    [Modules.LOCKING]: {
+      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
     },
     [POST_PURCHASE_MODULE]: {
       listReturns: async () => returns,

@@ -1,3 +1,4 @@
+import { Modules } from "@medusajs/framework/utils"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { formatLog } from "../../../../../lib/log"
 import {
@@ -12,6 +13,8 @@ import type PostPurchaseModuleService from "../../../../../modules/post-purchase
 import { createReturn } from "../../../../../workflows/post-purchase/flows"
 import { resolveOrderPayments } from "../../../../../workflows/post-purchase/sources"
 import { begin, parseBody, proven } from "../shared"
+
+const LOCK_TIMEOUT_S = 10
 
 const MESSAGES: Record<string, string> = {
   line_not_in_order: "a returned line is not part of the order",
@@ -46,27 +49,48 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   const order = await proven(req, res, ctx.store, ctx.logger, body.order)
   if (!order) return
-  const facts = await resolveOrderPayments(req.scope).read(order.order_id)
-  const existing = await req.scope
-    .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
-    .listReturns({ store_id: ctx.store, order_id: order.order_id, limit: 200 })
-  const plan = planReturn(facts?.lines ?? [], existing, body.lines)
-  if (!plan.ok) {
-    refuse(res, plan.code)
-    return
-  }
+  const locking = req.scope.resolve(Modules.LOCKING)
+  let started = false
   try {
-    const r = await createReturn(req.scope, {
-      store_id: ctx.store,
-      order_id: order.order_id,
-      lines: plan.lines,
-      reason_code: body.reason_code,
-      idempotency_key: returnKey(order.order_id, plan.lines, body.reason_code),
-      actor: {
-        type: "system",
-        id: `${SELF_SERVICE_ACTOR_ID}:${order.identity}`,
+    // One request per order at a time: the open-quantity check and the
+    // insert run under the lock, so a concurrent twin sees the first
+    // request and gets return_already_requested.
+    const r = await locking.execute(
+      `ac:self-service-return:${order.order_id}`,
+      async () => {
+        started = true
+        const facts = await resolveOrderPayments(req.scope).read(order.order_id)
+        const existing = await req.scope
+          .resolve<PostPurchaseModuleService>(POST_PURCHASE_MODULE)
+          .listReturns({
+            store_id: ctx.store,
+            order_id: order.order_id,
+            limit: 200,
+          })
+        const plan = planReturn(facts?.lines ?? [], existing, body.lines)
+        if (!plan.ok) return { refused: plan.code }
+        return await createReturn(req.scope, {
+          store_id: ctx.store,
+          order_id: order.order_id,
+          lines: plan.lines,
+          reason_code: body.reason_code,
+          idempotency_key: returnKey(
+            order.order_id,
+            plan.lines,
+            body.reason_code
+          ),
+          actor: {
+            type: "system",
+            id: `${SELF_SERVICE_ACTOR_ID}:${order.identity}`,
+          },
+        })
       },
-    })
+      { timeout: LOCK_TIMEOUT_S }
+    )
+    if ("refused" in r) {
+      refuse(res, r.refused)
+      return
+    }
     ctx.logger.info(
       formatLog("self-service", "return.requested", {
         store_id: ctx.store,
@@ -81,6 +105,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       return_request_id: r.return_request.id,
     })
   } catch (e) {
+    if (!started) {
+      res.status(503).json({
+        code: "busy",
+        message: "another request for this order is running, try again",
+      })
+      return
+    }
     const x = e as { code?: unknown; status?: unknown } | null
     if (
       typeof x?.code === "string" &&
