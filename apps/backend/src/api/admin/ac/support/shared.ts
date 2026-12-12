@@ -13,6 +13,7 @@ import {
 import {
   CASE_STATUSES,
   DRAFT_REJECT_REASONS,
+  ESCALATION_REASONS,
   KNOWLEDGE_STATUSES,
   MANUAL_ESCALATION_REASONS,
   SUPPORT_CATEGORIES,
@@ -157,6 +158,10 @@ export const caseBody = z.strictObject({
   body,
   /** Hashed by the service; the address is never stored (5.4 sender check). */
   sender_email: z.string().trim().email().max(320).optional(),
+})
+export const queueQuery = z.strictObject({
+  reason: z.enum(ESCALATION_REASONS).optional(),
+  ...page,
 })
 export const casesQuery = z.strictObject({
   status: z.enum(CASE_STATUSES).optional(),

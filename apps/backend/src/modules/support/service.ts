@@ -739,6 +739,78 @@ class SupportModuleService extends MedusaService({
     return { cases: rows.map(toCase), count: Number(count) }
   }
 
+  /**
+   * The hand-off queue (AG-010-12): the store's escalated cases, most urgent
+   * first, then oldest first, each with its inbound text so the caller can
+   * redact it. `awaiting_classification` counts `new` cases that no one has
+   * classified yet, so nothing waits unseen.
+   */
+  @InjectManager()
+  async escalatedQueue(
+    store_id: string,
+    filter: { reason?: EscalationReason } = {},
+    page: { limit?: number; offset?: number } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{
+    cases: (CaseRow & { inbound_text: string })[]
+    count: number
+    awaiting_classification: number
+  }> {
+    requireId(store_id, "store_id")
+    const where = [
+      `"store_id" = ?`,
+      `"deleted_at" is null`,
+      `"status" = 'escalated'`,
+    ]
+    const params: unknown[] = [store_id]
+    if (filter.reason !== undefined) {
+      where.push(`"escalation_reasons" @> ?::jsonb`)
+      params.push(
+        JSON.stringify([
+          requireOneOf(filter.reason, ESCALATION_REASONS, "reason"),
+        ])
+      )
+    }
+    const limit = Math.min(Math.max(Math.trunc(page.limit ?? 50), 1), 100)
+    const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
+    const sql = sharedContext.manager as unknown as Sql
+    const cond = where.join(" and ")
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "support_case" where ${cond}`,
+      params
+    )
+    const [{ waiting }] = await sql.execute(
+      `select count(*)::int as waiting from "support_case" where "store_id" = ? and "deleted_at" is null and "status" = 'new'`,
+      [store_id]
+    )
+    const rows = await sql.execute(
+      `select * from "support_case" where ${cond}
+       order by case "priority" when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+         "created_at" asc, "id" asc limit ? offset ?`,
+      [...params, limit, offset]
+    )
+    const ids = rows.map((r: Record<string, any>) => r.id)
+    const texts = new Map<string, string[]>()
+    if (ids.length) {
+      const msgs = await sql.execute(
+        `select "case_id", "body" from "support_message"
+         where "store_id" = ? and "direction" = 'inbound' and "deleted_at" is null and "case_id" in (${ids.map(() => "?").join(",")})
+         order by "created_at" asc, "id" asc`,
+        [store_id, ...ids]
+      )
+      for (const m of msgs)
+        texts.set(m.case_id, [...(texts.get(m.case_id) ?? []), m.body])
+    }
+    return {
+      cases: rows.map((r: Record<string, any>) => ({
+        ...toCase(r),
+        inbound_text: (texts.get(r.id) ?? []).join("\n"),
+      })),
+      count: Number(count),
+      awaiting_classification: Number(waiting),
+    }
+  }
+
   /** Concatenated inbound text of a case, for the classifier (never logged). */
   @InjectManager()
   async inboundText(

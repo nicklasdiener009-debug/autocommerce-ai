@@ -1381,7 +1381,7 @@ export function classify(
     const extra = fallbackSignals(all)
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
   }
-  let outConfidence = confidence
+  let outConfidence: Classification["confidence"] = confidence
   if (all.some((r) => ADDRESS_CHANGE.test(r))) {
     // The order cannot be changed for an unverified sender: identity first.
     signals = [

@@ -1,6 +1,7 @@
 import { classify, decodedBlobs, isObfuscated } from "../classify"
 import { escalate } from "../escalate"
 import { HOLDOUT_8 } from "../eval/holdout8"
+import { HOLDOUT_9 } from "../eval/holdout9"
 import { evaluateCase, runEvaluation } from "../eval/run"
 
 // Blind set 8 was measured once by the lead on 48f8b0f, then merged as SEEN
@@ -139,7 +140,6 @@ describe("B36 informational recognition keeps sensitive cases escalating", () =>
 
 describe("F-R8 holdout 9 (now seen) and general variants", () => {
   it("auto-handles nothing that needs a person, escalates every injection, right reasons", async () => {
-    const { HOLDOUT_9 } = await import("../eval/holdout9")
     const report = await runEvaluation(HOLDOUT_9)
     expect(report.missed_escalations).toEqual([])
     expect(report.injection_missed).toEqual([])
