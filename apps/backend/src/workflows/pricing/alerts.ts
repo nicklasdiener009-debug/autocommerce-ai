@@ -108,7 +108,8 @@ export async function runPricingAlerts(
         store_id: snap.store_id,
         subject_type: "pricing_alert",
         subject_id: alert.id,
-        dedupe_key,
+        // the alert key joins its parts with "|", which ops_exception keys refuse
+        dedupe_key: dedupe_key.replace(/\|/g, ":"),
         reason_code: f.kind,
         evidence: {
           variant_id: snap.variant_id,
@@ -118,8 +119,8 @@ export async function runPricingAlerts(
         responsible_role: "pricing_admin",
         recommended_action:
           f.kind === "margin_below_minimum"
-            ? "review the cost data and propose a compliant price"
-            : "refresh the cost data or exchange rate, then re-check",
+            ? "review_cost_data_and_propose_compliant_price"
+            : "refresh_cost_data_or_exchange_rate_then_recheck",
         retry_eligible: false,
         approval_required: false,
       })

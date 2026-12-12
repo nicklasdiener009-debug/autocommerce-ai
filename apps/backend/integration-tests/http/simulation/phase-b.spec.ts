@@ -497,12 +497,23 @@ medusaIntegrationTestRunner({
 
       if (ON.pricing) {
         const { storeSetup } = load("modules/store-launch/setup")
-        const { data } = await query().graph({
-          entity: "product",
-          fields: ["id", "variants.id"],
-          filters: { handle: seed.product_handles[0] },
-        })
-        priceVariant = (data[0] as any).variants[0].id
+        // a variant seedSupplier gave no offer: the pricing cost source needs
+        // exactly one ex-VAT offer in the store currency (lower-case eur)
+        priceVariant = (await variant("DEMO-NOTE-A6")).id
+        await (
+          container.resolve(SUPPLIER_OFFER_MODULE) as any
+        ).createSupplierOffers([
+          {
+            supplier_id: SUP,
+            external_variant_id: "ext_pricing_sim_1",
+            variant_id: priceVariant,
+            cost_currency: "eur",
+            cost_amount_minor: "800",
+            cost_includes_vat: false,
+            cost_observed_at: new Date(),
+            cost_status: "valid",
+          },
+        ])
         priceStore = (
           await storeSetup(container).createStore({
             name: "Simulation pricing store",
@@ -515,6 +526,29 @@ medusaIntegrationTestRunner({
         await storeSetup(container).setStorePrices(priceStore, [
           { variant_id: priceVariant, amount: PRICE, currency: "eur" },
         ])
+        // AG-012-02 reads the cost from the variant's supplier offer and the rest
+        // from a server-side cost profile (SEC-W2-01); both synthetic.
+        const cp = await apost(`${PR}/cost-profiles`, {
+          store_id: priceStore,
+          rule_set: {
+            version: "rules-sim-1",
+            min_contribution_margin_bp: 2000,
+            max_change_bp: 2000,
+            min_hours_between_changes: 0,
+            rounding: "none",
+          },
+          components: {
+            supplier_shipping: { amount_minor: 300, class: "known" },
+            packaging: { amount_minor: 0, class: "known" },
+            return_allowance: { amount_minor: 0, class: "estimated" },
+            refund_allowance: { amount_minor: 0, class: "estimated" },
+            chargeback_allowance: { amount_minor: 0, class: "estimated" },
+            advertising_allocation: { amount_minor: 0, class: "allocated" },
+            other: { amount_minor: 0, class: "estimated" },
+          },
+          fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
+        })
+        expect(cp.status).toBe(201)
       }
       if (ON.marketing) {
         const [a, b] = await container
@@ -957,48 +991,6 @@ medusaIntegrationTestRunner({
       }
       const pget = (p: string) => aget(`${PR}${p}`)
       const ppost = (p: string, b: unknown) => apost(`${PR}${p}`, b)
-      const inputs = () => {
-        const { COST_COMPONENT_KEYS } = load("lib/pricing/cost-model")
-        return {
-          cost_model: {
-            version: "cost-v1",
-            market: "nl",
-            currency: "eur",
-            components: Object.fromEntries(
-              COST_COMPONENT_KEYS.map((k: string) => [
-                k,
-                {
-                  amount_minor:
-                    k === "supplier_cost"
-                      ? 800
-                      : k === "supplier_shipping"
-                        ? 300
-                        : k === "payment_fee"
-                          ? 60
-                          : 0,
-                  currency: "eur",
-                  class: "known",
-                  source_ref: `simulation:${k}`,
-                },
-              ])
-            ),
-          },
-          rule_set: {
-            version: "rules-sim-1",
-            min_contribution_margin_bp: 2000,
-            max_change_bp: 2000,
-            min_hours_between_changes: 0,
-            rounding: "none",
-          },
-          evidence: {
-            vat_bp: 2100,
-            vat_basis: "test_configuration",
-            fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
-            competitor: { status: "unavailable" },
-            demand: { status: "unavailable" },
-          },
-        }
-      }
       const propose = async (proposed_minor: number) => {
         const r = await ppost("/proposals", {
           store_id: priceStore,
@@ -1006,8 +998,6 @@ medusaIntegrationTestRunner({
           mode: "admin",
           proposed_minor,
           reason_code: "supplier_cost_up",
-          cost_observed_at: new Date().toISOString(),
-          inputs: inputs(),
         })
         expect([r.status, r.data.code]).toEqual([201, undefined])
         return r.data.proposal
@@ -1057,7 +1047,7 @@ medusaIntegrationTestRunner({
         expect(scripted.calls[0]).toMatchObject({
           action: "price.apply",
           store_id: priceStore,
-          idempotency_key: `price.apply:${p.id}`,
+          idempotency_key: `price.apply:${p.id}:1`,
         })
         const first = applied.data.history
         const rb = await ppost(`/history/${first.id}/rollback`, {
