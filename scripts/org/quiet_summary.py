@@ -131,7 +131,8 @@ def main() -> int:
         body = [f"(no known format) last {TAIL} lines:"] + [ln[:200] for ln in lines[-TAIL:] if ln.strip()]
     elif code != 0 and not has_items(body):
         body += [ln[:200] for ln in lines[-TAIL:] if ln.strip()]
-    print(f"[quiet] {'PASS' if code == 0 else 'FAIL'} exit={code} {secs}s lines={len(lines)} cmd: {ENVWORD.sub(r"\1=***", cmd)[:120]}")
+    shown = ENVWORD.sub("\\1=***", cmd)
+    print(f"[quiet] {'PASS' if code == 0 else 'FAIL'} exit={code} {secs}s lines={len(lines)} cmd: {shown[:120]}")
     for ln in body:
         print(ln)
     print(f"[quiet] full log: {log}  (grep/tail it; do not cat it)")
