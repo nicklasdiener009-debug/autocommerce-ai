@@ -43,14 +43,18 @@ type StoreByChannel = {
  */
 export function messagePauseCheck(container: {
   resolve: (key: string) => unknown
-}): (s: { action: string; sales_channel_id: string | null }) => Promise<boolean> {
+}): (s: {
+  action: string
+  sales_channel_id: string | null
+}) => Promise<boolean> {
   const isPaused = pauseCheck(container)
   return async ({ action, sales_channel_id }) => {
     let store_id: string | null = null
     if (sales_channel_id) {
       try {
         const stores = container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
-        store_id = (await stores.findStoreByChannel(sales_channel_id))?.id ?? null
+        store_id =
+          (await stores.findStoreByChannel(sales_channel_id))?.id ?? null
       } catch {
         return true
       }

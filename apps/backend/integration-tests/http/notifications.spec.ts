@@ -318,7 +318,10 @@ medusaIntegrationTestRunner({
       const admin = { type: "admin", id: "user_pause_test" }
       // Another domain's pause does not stop customer messages.
       await gov.setPause({ scope: "publication", reason: "incident" }, admin)
-      await gov.setPause({ scope: "customer_messages", reason: "incident" }, admin)
+      await gov.setPause(
+        { scope: "customer_messages", reason: "incident" },
+        admin
+      )
       try {
         const s = await startedCart("nl")
         const ev = await pay(s)

@@ -577,7 +577,11 @@ describe("governance pause (AG-015-09)", () => {
     ).toBe("paused")
     const row = [...s.store.rows.values()][0]
     expect(s.sends).toHaveLength(0)
-    expect(row).toMatchObject({ status: "retry", attempts: 0, last_error: "paused" })
+    expect(row).toMatchObject({
+      status: "retry",
+      attempts: 0,
+      last_error: "paused",
+    })
     expect(row.next).toBe(s.clock.t + PAUSE_DEFER_SECONDS * 1000)
     expect(seen[0]).toEqual({
       action: "customer_message.send",

@@ -104,12 +104,7 @@ export type DispatchDeps = {
 }
 
 export type AttemptResult =
-  | "sent"
-  | "retry"
-  | "failed"
-  | "skipped"
-  | "busy"
-  | "paused"
+  "sent" | "retry" | "failed" | "skipped" | "busy" | "paused"
 
 export function backoffSeconds(attempts: number): number {
   const i = Math.min(Math.max(attempts, 1), BACKOFF_SECONDS.length) - 1

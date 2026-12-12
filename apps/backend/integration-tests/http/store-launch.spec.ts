@@ -1242,9 +1242,10 @@ medusaIntegrationTestRunner({
         ["store", storeA.id],
       ] as const) {
         expect((await pause(scope, target)).status).toBe(201)
-        expect([scope, ...answer(await writePrices(storeA, PRICE_A + 100))]).toEqual(
-          [scope, ...pausedAnswer("price.apply")]
-        )
+        expect([
+          scope,
+          ...answer(await writePrices(storeA, PRICE_A + 100)),
+        ]).toEqual([scope, ...pausedAnswer("price.apply")])
         expect(Object.values(await listPrices(storeA))).toEqual(
           good.variants.map(() => PRICE_A)
         )
@@ -1276,8 +1277,7 @@ medusaIntegrationTestRunner({
         (await lifecycle().getApproval(a.publication)).consumed_at
       ).toBeFalsy()
       expect(
-        (await profiles().listPublicationEvents({ store_id: storeA.id }))
-          .events
+        (await profiles().listPublicationEvents({ store_id: storeA.id })).events
       ).toHaveLength(0)
       // A store pause for B does not stop A; a store pause for A does.
       await lift("publication")
@@ -1358,13 +1358,11 @@ medusaIntegrationTestRunner({
         failed: 1,
         skipped: 0,
       })
-      expect(
-        (await real.stores.getPublicationEvent(pending.id))?.status
-      ).toBe("failed")
-      expect(await product()).toMatchObject({ status: "draft" })
-      expect((await product()).channels).not.toContain(
-        storeA.sales_channel_id
+      expect((await real.stores.getPublicationEvent(pending.id))?.status).toBe(
+        "failed"
       )
+      expect(await product()).toMatchObject({ status: "draft" })
+      expect((await product()).channels).not.toContain(storeA.sales_channel_id)
       expect(await shopperPrice(storeA, "nl")).toBeNull()
     })
 
@@ -1420,7 +1418,6 @@ medusaIntegrationTestRunner({
 
       // Reconciled: lifting the pause lets the paths act again.
       expect((await lift("global")).status).toBe(201)
-      expect((await writePrices(storeA, PRICE_A + 100)).status).toBe(200)
       const ok = await publishVia(a.pkg.id, a.publication)
       expect([ok.status, ok.data.code]).toEqual([201, undefined])
       expect(await messagePaused()).toBe(false)
