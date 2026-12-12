@@ -2,6 +2,7 @@ import { asValue } from "@medusajs/framework/awilix"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { createApiKeysWorkflow, linkSalesChannelsToApiKeyWorkflow } from "@medusajs/medusa/core-flows"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { EXCEPTION_PORT_KEY, RecordingExceptionPort } from "../../src/lib/ops/exception-port"
 import {
@@ -101,6 +102,10 @@ medusaIntegrationTestRunner({
     const h = (store: string, who = admin) => ({ ...ok, headers: { ...who.headers, "x-ac-store-id": store } })
     const get = (p: string, store = A, who = admin) => api.get(`${BASE}${p}`, h(store, who))
     const post = (p: string, b: unknown = {}, store = A, who = admin) => api.post(`${BASE}${p}`, b, h(store, who))
+    let publishableA = ""
+    /** SEC-0915-21: the person's confirmation link, posted by store A's storefront. */
+    const confirmLink = (subject_key: string, token: unknown, store_id = A, headers: Record<string, string> = { "x-publishable-api-key": publishableA }) =>
+      api.post("/store/ac/marketing/consent/confirm", { store_id, subject_key, token }, { ...ok, headers })
     const today = () => clock.toISOString().slice(0, 10)
     const plusDays = (n: number) => new Date(clock.getTime() + n * DAY_MS).toISOString().slice(0, 10)
     let seq = 0
@@ -198,6 +203,11 @@ medusaIntegrationTestRunner({
       const [a, b] = await container.resolve(Modules.SALES_CHANNEL).createSalesChannels([{ name: "Marketing A" }, { name: "Marketing B" }])
       A = a.id
       B = b.id
+      const { result: pks } = await createApiKeysWorkflow(container).run({
+        input: { api_keys: [{ title: "Marketing A storefront", type: "publishable", created_by: "" }] },
+      })
+      await linkSalesChannelsToApiKeyWorkflow(container).run({ input: { id: pks[0].id, add: [A] } })
+      publishableA = pks[0].token
       adminId = user.id
       const second = await container.resolve(Modules.USER).createUsers({ email: "marketing-reviewer@example.test" })
       reviewer = {
@@ -463,12 +473,13 @@ medusaIntegrationTestRunner({
         expect(Object.keys(s1.data).sort()).toEqual(["simulated", "status", "subject_key"])
         const tokenOf = (subject_key: string) => outbox.sent.find((m) => m.subject_key === subject_key && m.template === "double_opt_in")?.confirmation_token
         expect(tokenOf(s1.data.subject_key)).toEqual(expect.any(String))
-        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: "x".repeat(32) })).data.code).toBe("invalid_token")
-        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: tokenOf(s1.data.subject_key) }, B)).data.code).toBe("not_pending")
-        expect((await post("/consent/confirm", { subject_key: s1.data.subject_key, token: tokenOf(s1.data.subject_key) })).data).toEqual({ status: "confirmed", written: true })
+        // The person confirms through the storefront link; failures say nothing about the state.
+        expect((await confirmLink(s1.data.subject_key, "x".repeat(32))).data.code).toBe("confirmation_failed")
+        expect((await confirmLink(s1.data.subject_key, tokenOf(s1.data.subject_key), B)).data.code).toBe("confirmation_failed")
+        expect((await confirmLink(s1.data.subject_key, tokenOf(s1.data.subject_key))).data).toEqual({ status: "confirmed" })
         const s2 = await post("/consent/signups", { address: "two@example.test", source: "signup_form", evidence_ref: "form_v1" })
         const s3 = await post("/consent/signups", { address: "three@example.test", source: "signup_form", evidence_ref: "form_v1" })
-        await post("/consent/confirm", { subject_key: s3.data.subject_key, token: tokenOf(s3.data.subject_key) })
+        await confirmLink(s3.data.subject_key, tokenOf(s3.data.subject_key))
         expect((await post("/suppressions", { address: "three@example.test", reason: "hard_bounce" })).data).toMatchObject({ created: true })
         const nobody = subjectKey(A, "nobody@example.test")
 
@@ -689,9 +700,31 @@ medusaIntegrationTestRunner({
       })
     })
     describe("review fixes", () => {
-      it("signup and confirm need a signed-in admin; a missing hash key answers 503", async () => {
+      it("SEC-0915-21: no admin or secret API key can mint a confirmed double opt-in", async () => {
+        // PoC: admin signup, token from the (mock) mail, then confirm without the person.
+        const s = await post("/consent/signups", { address: "poc21@example.test", source: "signup_form", evidence_ref: "form_v1" })
+        expect(s.status).toBe(201)
+        const token = outbox.sent.find((m) => m.subject_key === s.data.subject_key && m.template === "double_opt_in")?.confirmation_token
+        expect(token).toEqual(expect.any(String))
+        for (const who of [admin, apiKey]) {
+          const r = await post("/consent/confirm", { subject_key: s.data.subject_key, token }, A, who)
+          expect(r.status).toBeGreaterThanOrEqual(400)
+          expect(r.data?.status).not.toBe("confirmed")
+        }
+        // A secret API key on the storefront route (no publishable key) is refused too.
+        const viaKey = await confirmLink(s.data.subject_key, token, A, apiKey.headers)
+        expect(viaKey.status).toBeGreaterThanOrEqual(400)
+        const before = await post("/consent/status", { subject_keys: [s.data.subject_key] })
+        expect(before.data.subjects[0].consent).toBe("pending")
+        // Only the person's link confirms, once.
+        expect((await confirmLink(s.data.subject_key, token)).data).toEqual({ status: "confirmed" })
+        expect((await confirmLink(s.data.subject_key, token)).data.code).toBe("confirmation_failed")
+        const after = await post("/consent/status", { subject_keys: [s.data.subject_key] })
+        expect(after.data.subjects[0].consent).toBe("confirmed")
+      })
+
+      it("signup needs a signed-in admin; a missing hash key answers 503", async () => {
         expect((await post("/consent/signups", { address: "k@example.test", source: "signup_form", evidence_ref: "form_v1" }, A, apiKey)).status).toBe(403)
-        expect((await post("/consent/confirm", { subject_key: subjectKey(A, "k@example.test"), token: "x".repeat(32) }, A, apiKey)).status).toBe(403)
         const saved = { env: process.env.AC_ENVIRONMENT, key: process.env.MARKETING_CONSENT_HASH_KEY }
         process.env.AC_ENVIRONMENT = "production"
         delete process.env.MARKETING_CONSENT_HASH_KEY

@@ -29,6 +29,18 @@ export const actorSchema = z.strictObject({
 })
 export type Actor = z.infer<typeof actorSchema>
 
+/**
+ * Consent steps also know the person themself (SEC-0915-21): `customer` is
+ * the only actor that may confirm a double opt-in, and only the storefront
+ * confirmation link route builds it. Every other method keeps `actorSchema`.
+ */
+export const consentActorSchema = z.strictObject({
+  type: z.enum(["admin", "system", "agent", "customer"]),
+  id: z.string().min(1).max(200),
+})
+export type ConsentActor = z.infer<typeof consentActorSchema>
+export const CUSTOMER_RECORDED_BY = "customer:"
+
 export const planInput = z.strictObject({
   product_id: id,
   link_id: id,
