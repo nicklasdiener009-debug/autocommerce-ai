@@ -32,6 +32,7 @@ export type ServiceOutcome =
   | "received"
   | "not_found"
   | "not_cancellable"
+  | "already_requested"
   | "rate_limited"
   | "invalid"
   | "unavailable"
@@ -156,7 +157,7 @@ export function buildServiceBody(
       : {}),
   }
   return kind === "cancel"
-    ? { order, reason: parsed.reason }
+    ? { order, reason: parsed.reason, language: locale }
     : { order, reason_code: parsed.reason }
 }
 
@@ -171,6 +172,8 @@ export function outcomeFromResponse(res: {
   if (res.status === 429) return "rate_limited"
   if (res.status === 409 && res.code === "not_cancellable")
     return "not_cancellable"
+  if (res.status === 409 && res.code === "return_already_requested")
+    return "already_requested"
   if (res.status === 400 && res.code === "invalid_request") return "invalid"
   if (res.status === 400) return "unavailable"
   if (res.status === 409) return "invalid"
@@ -186,6 +189,7 @@ export function outcomeText(
     privacyReceived: string
     notFound: string
     notCancellable: string
+    alreadyRequested: string
     rateLimited: string
     invalid: string
     unavailable: string
@@ -202,6 +206,8 @@ export function outcomeText(
       return t.notFound
     case "not_cancellable":
       return t.notCancellable
+    case "already_requested":
+      return t.alreadyRequested
     case "rate_limited":
       return t.rateLimited
     case "invalid":

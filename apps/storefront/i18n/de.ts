@@ -128,6 +128,8 @@ export const de: Dictionary = {
         "Wir haben mit diesen Angaben keine Bestellung gefunden. Bitte prüfe Bestellnummer und E-Mail-Adresse.",
       notCancellable:
         "Diese Bestellung kann nicht mehr storniert werden. Ist dein Paket schon unterwegs oder geliefert? Dann beantrage eine Rücksendung.",
+      alreadyRequested:
+        "Für diese Produkte wurde bereits eine Rücksendung beantragt. Wir melden uns per E-Mail, sobald wir sie geprüft haben.",
       rateLimited:
         "Zu viele Versuche. Bitte warte einige Minuten und versuche es erneut.",
       invalid:

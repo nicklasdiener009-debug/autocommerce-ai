@@ -57,6 +57,7 @@ describe("buildServiceBody", () => {
     expect(buildServiceBody("cancel", parsed, {}, "nl")).toEqual({
       order: { display_id: 7, email: "a@b.nl" },
       reason: "changed_mind",
+      language: "nl",
     })
     expect(
       buildServiceBody("cancel", parsed, { orderRef: "r".repeat(20), token: "t" }, "nl")
@@ -68,12 +69,14 @@ describe("buildServiceBody", () => {
         token: "t",
       },
       reason: "changed_mind",
+      language: "nl",
     })
     expect(
       buildServiceBody("cancel", parsed, { orderRef: "r".repeat(20) }, "nl")
     ).toEqual({
       order: { display_id: 7, email: "a@b.nl" },
       reason: "changed_mind",
+      language: "nl",
     })
   })
   it("return uses reason_code, privacy sends language and market", () => {
@@ -103,6 +106,7 @@ describe("outcomes", () => {
     expect(outcomeFromResponse({ ok: false, status: 404, code: "not_found" })).toBe("not_found")
     expect(outcomeFromResponse({ ok: false, status: 429, code: "rate_limited" })).toBe("rate_limited")
     expect(outcomeFromResponse({ ok: false, status: 409, code: "not_cancellable" })).toBe("not_cancellable")
+    expect(outcomeFromResponse({ ok: false, status: 409, code: "return_already_requested" })).toBe("already_requested")
     expect(outcomeFromResponse({ ok: false, status: 400, code: "invalid_request" })).toBe("invalid")
     expect(outcomeFromResponse({ ok: false, status: 400, code: "store_scope_required" })).toBe("unavailable")
   })

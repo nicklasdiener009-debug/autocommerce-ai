@@ -116,6 +116,7 @@ export interface Dictionary {
       privacyReceived: string
       notFound: string
       notCancellable: string
+      alreadyRequested: string
       rateLimited: string
       invalid: string
       unavailable: string

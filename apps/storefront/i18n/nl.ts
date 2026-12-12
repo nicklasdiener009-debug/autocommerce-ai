@@ -124,6 +124,8 @@ export const nl: Dictionary = {
         "We hebben geen bestelling gevonden met deze gegevens. Controleer het bestelnummer en het e-mailadres.",
       notCancellable:
         "Deze bestelling kan niet meer worden geannuleerd. Is je pakket al onderweg of bezorgd? Vraag dan een retour aan.",
+      alreadyRequested:
+        "Voor deze producten is al een retour aangevraagd. We e-mailen je zodra we het hebben beoordeeld.",
       rateLimited:
         "Te veel pogingen. Wacht een paar minuten en probeer het opnieuw.",
       invalid: "We konden je verzoek niet verwerken. Controleer de gegevens.",
