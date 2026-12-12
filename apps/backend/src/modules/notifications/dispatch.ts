@@ -101,6 +101,13 @@ export type DispatchDeps = {
    */
   isPaused?(subject: PauseSubject): Promise<boolean>
   /**
+   * True when the recipient hard-bounced in the message's store: customer mail
+   * is then not sent (B115-01). Transactional mail is otherwise still sent to
+   * suppressed addresses. Missing or throwing: the message is sent (a lookup
+   * failure never loses an order mail).
+   */
+  isHardBounced?(to: string, subject: PauseSubject): Promise<boolean>
+  /**
    * Opens the operational exception for a message dropped after
    * PAUSE_MAX_AGE_SECONDS. Missing or throwing: the message keeps waiting,
    * it is never dropped silently.
@@ -303,6 +310,33 @@ export async function attemptDispatch(
           next_attempt_at: at.toISOString(),
         })
         return "paused"
+      }
+    }
+    if (prepared.pause && deps.isHardBounced) {
+      let bounced = false
+      try {
+        bounced =
+          (await deps.isHardBounced(prepared.to, prepared.pause)) === true
+      } catch {
+        log(deps, "warn", "notification.bounce_check_failed", fields)
+      }
+      if (bounced) {
+        if (
+          !held(
+            await deps.store.markFinal(
+              row.id,
+              attempt,
+              "skipped",
+              "hard_bounced"
+            )
+          )
+        )
+          return "busy"
+        log(deps, "warn", "notification.skipped", {
+          ...fields,
+          reason: "hard_bounced",
+        })
+        return "skipped"
       }
     }
     try {

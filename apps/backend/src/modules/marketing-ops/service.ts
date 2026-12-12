@@ -1326,6 +1326,24 @@ class MarketingOpsModuleService extends MedusaService({
     return out
   }
 
+  /** True when this subject is suppressed for a hard bounce in this store. */
+  @InjectManager()
+  async isHardBounced(
+    store_id: string,
+    subject_key: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const store = requireId(store_id, "store_id")
+    const subject = check(subjectKeySchema, subject_key, "subject_key")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select 1 from "marketing_suppression" where "store_id" = ? and "subject_key" = ?
+       and "reason" = 'hard_bounce' and "deleted_at" is null limit 1`,
+      [store, subject]
+    )
+    return rows.length > 0
+  }
+
   // ----- provider conversions ----------------------------------------------------
 
   /** Stores a provider's totals for a range; the same key is stored once. */
