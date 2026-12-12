@@ -113,6 +113,20 @@ describe("POST /store/ac/marketing/consent/confirm", () => {
     expect(Number(r.headers["Retry-After"])).toBeGreaterThan(0)
   })
 
+  it("two concurrent failures past the limit: the later one is counted and gets 429", async () => {
+    process.env.CONSENT_CONFIRM_RATE_LIMIT = "1"
+    ;(confirmFlow as jest.Mock).mockRejectedValue(
+      new MarketingOpsError("invalid_token", 400, "x")
+    )
+    const bad = { store_id: "sc_A", subject_key: SUBJECT, token: TOKEN }
+    const ip = "198.51.100.99"
+    // Both pass the pre-check before either failure is counted.
+    const codes = (
+      await Promise.all([call(bad, ["sc_A"], ip), call(bad, ["sc_A"], ip)])
+    ).map((r) => r.statusCode)
+    expect(codes.sort()).toEqual([400, 429])
+  })
+
   it("L-1: a client over the limit gets 429 without the token being evaluated", async () => {
     process.env.CONSENT_CONFIRM_RATE_LIMIT = "2"
     ;(confirmFlow as jest.Mock).mockResolvedValue({
