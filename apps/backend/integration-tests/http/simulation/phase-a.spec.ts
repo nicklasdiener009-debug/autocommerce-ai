@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
@@ -85,6 +85,11 @@ for (const k of [
   process.env[k] = "100000"
 jest.setTimeout(300 * 1000)
 
+/** The AG-015-F01 fix (paid-order cancel guard) is on this base. */
+const F01_FIX_PRESENT = existsSync(
+  resolve(__dirname, "../../../src/api/guards/paid-order-cancel.ts")
+)
+
 const SUP = "acme-sim"
 const STORE_B = "sc_simulation_store_b"
 const FROM = "2026-01-01T00:00:00.000Z"
@@ -106,7 +111,7 @@ const findings: Record<string, Finding> = {
     id: "F-01",
     severity: "high",
     owner: "stripe-checkout / order operations (refund package AG-009-03)",
-    text: "POST /admin/orders/:id/cancel on a paid order answers 200 and cancels the order and its payment collection, but the captured amount stays captured with no refund: our Stripe provider refuses automated refunds (warn payment.refund_required) and Medusa's cancel workflow does not fail on it. No exception is opened for the order, and recon-v1 has no rule for captured money on a cancelled order. Pinned by the it.failing probe F-01 in this spec.",
+    text: "POST /admin/orders/:id/cancel on a paid order answers 200 and cancels the order and its payment collection, but the captured amount stays captured with no refund: our Stripe provider refuses automated refunds (warn payment.refund_required) and Medusa's cancel workflow does not fail on it. No exception is opened for the order, and recon-v1 has no rule for captured money on a cancelled order. Fix: task/AG-015-F01-paid-cancel-refund (409 refund_required plus a cancellation_conflict exception). The probe F-01 in this spec is a known failure (it.failing) until that fix is on the base, then asserts the new behaviour.",
     reproduced: null,
   },
   "F-02": {
@@ -1282,9 +1287,16 @@ medusaIntegrationTestRunner({
       })
     })
 
-    describe("findings (it.failing: green while the defect exists)", () => {
-      it.failing(
-        "F-01: an admin cancel of a paid order is refused, refunds the capture, or opens an exception",
+    describe("findings", () => {
+      // F-01 depends on the fix on task/AG-015-F01-paid-cancel-refund (the
+      // paid-order cancel guard). Without that file the defect still exists
+      // and the probe stays a known failure (it.failing); with it the
+      // probe asserts the new behaviour.
+      const probe = F01_FIX_PRESENT ? it : it.failing
+      probe(
+        F01_FIX_PRESENT
+          ? "F-01 (fixed by AG-015-F01): an admin cancel of a paid order is refused 409 refund_required, opens one cancellation_conflict exception and changes nothing"
+          : "F-01 (known failure, fix pending on AG-015-F01): an admin cancel of a paid order is refused, refunds the capture, or opens an exception",
         async () => {
           const c = await paidOrder()
           const cancel = await apost(`/admin/orders/${c.order_id}/cancel`, {})
@@ -1292,6 +1304,7 @@ medusaIntegrationTestRunner({
             entity: "order",
             fields: [
               "status",
+              "payment_collections.status",
               "payment_collections.payments.captures.amount",
               "payment_collections.payments.refunds.amount",
             ],
@@ -1309,6 +1322,29 @@ medusaIntegrationTestRunner({
               `/admin/ac/exceptions?store_id=${STORE_A}&order_id=${c.order_id}&limit=100`
             )
           ).data.exceptions as any[]
+          if (F01_FIX_PRESENT) {
+            expect([cancel.status, cancel.data.code]).toEqual([
+              409,
+              "refund_required",
+            ])
+            expect(data[0].status).not.toBe("canceled")
+            expect(captured).toBeGreaterThan(0)
+            expect(refunded).toBe(0)
+            const conflicts = open.filter(
+              (e) => e.kind === "cancellation_conflict"
+            )
+            expect(conflicts).toHaveLength(1)
+            // A second attempt opens no second exception (deduplicated).
+            await apost(`/admin/orders/${c.order_id}/cancel`, {})
+            const again = (
+              await aget(
+                `/admin/ac/exceptions?store_id=${STORE_A}&order_id=${c.order_id}&kind=cancellation_conflict&limit=100`
+              )
+            ).data.exceptions as any[]
+            expect(again).toHaveLength(1)
+            findings["F-01"].reproduced = false
+            return
+          }
           const safe =
             cancel.status >= 400 || refunded >= captured || open.length > 0
           findings["F-01"].reproduced =
