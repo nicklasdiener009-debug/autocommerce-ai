@@ -14,9 +14,15 @@ import { closeRateLimitRedis } from "../../../../../lib/rate-limit/redis"
  */
 
 const KEY = "sk_test_unit_start_return"
-const mockEnv = { apiKey: KEY as string | undefined }
+const mockEnv = {
+  apiKey: KEY as string | undefined,
+  returnSecret: undefined as string | undefined,
+}
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
-  stripeOptionsFromEnv: () => ({ apiKey: mockEnv.apiKey }),
+  stripeOptionsFromEnv: () => ({
+    apiKey: mockEnv.apiKey,
+    returnSecret: mockEnv.returnSecret,
+  }),
   createStripeClient: () => ({
     checkout: { sessions: { retrieve: async () => mockOpenSession() } },
   }),
@@ -181,6 +187,7 @@ afterAll(async () => {
 beforeEach(() => {
   log = logger()
   mockEnv.apiKey = KEY
+  mockEnv.returnSecret = undefined
   theCart = cart()
   record = null
   profile = { id: "acstore_1", storefront_url: `${STORE_URL}/` }
@@ -248,6 +255,22 @@ describe("resolveReturnBase", () => {
     expect(line).toContain(CART)
     expect(line).toContain("acstore_1")
     if (url) expect(line).not.toContain(url)
+  })
+
+  it("signs with the dedicated secret when set, not the Stripe key (AG-007-17)", async () => {
+    const secret = "s".repeat(32)
+    mockEnv.returnSecret = secret
+    const out = (await resolveReturnBase(
+      scope(),
+      { id: CART, sales_channel_id: "sc_1" },
+      log
+    )) as any
+    expect(
+      verifyReturnBase(secret, CART, out.return_base, out.return_sig)
+    ).toBe(true)
+    expect(verifyReturnBase(KEY, CART, out.return_base, out.return_sig)).toBe(
+      false
+    )
   })
 
   it("fails without a Stripe key", async () => {

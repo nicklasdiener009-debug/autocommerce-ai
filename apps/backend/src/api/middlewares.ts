@@ -50,6 +50,8 @@ import {
   rejectAdminPriceListWrites,
   rejectSalesChannelChange,
   requireKeyChannelOnCartCreate,
+  requireLineProductAvailableOnRaise,
+  requireVariantInCartChannel,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
 import {
@@ -384,6 +386,23 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id",
       middlewares: [rejectSalesChannelChange],
+    },
+    // Only a product published in the cart's store can be added.
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [requireVariantInCartChannel],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [requireVariantInCartChannel],
+    },
+    // A quantity raise needs the product still published in the cart's store.
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items/:line_id",
+      middlewares: [requireLineProductAvailableOnRaise],
     },
     {
       method: ["POST", "DELETE"],
