@@ -14,6 +14,7 @@ import {
   type PauseLike,
 } from "../../lib/ac-overview"
 import { GLOBAL_SCOPE, reads } from "../../lib/ac-requests"
+import { OwnerOverview } from "./components/owner-overview"
 import {
   CcShell,
   LabelBadge,
@@ -126,6 +127,7 @@ const OverviewPage = () => {
 
   return (
     <CcShell page="overview" allowGlobal>
+      <OwnerOverview />
       <Section title={t("acControl.overview.alerts")}>
         <QueryState query={alerts}>
           {(alerts.data?.alerts ?? []).length === 0 ? (

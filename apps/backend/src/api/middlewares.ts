@@ -43,6 +43,7 @@ import {
 } from "./admin/ac/validation/shared"
 import { ALERTS_PATH } from "./admin/ac/alerts/route"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import { OVERVIEW_PATH, overviewRateLimit } from "./admin/ac/overview/route"
 import {
   LAUNCH_PATH,
   launchAdminRateLimit,
@@ -355,6 +356,12 @@ export default defineMiddlewares({
       method: ["GET"],
       matcher: ALERTS_PATH,
       middlewares: [monitoringAdminRateLimit],
+    },
+    // Owner overview (AG-015-41): read only, own limiter.
+    {
+      method: ["GET"],
+      matcher: OVERVIEW_PATH,
+      middlewares: [overviewRateLimit],
     },
     // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
     // read-only, one validation read per link and store, so limited.

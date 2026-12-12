@@ -105,7 +105,38 @@
       "budgets": "Budgetten",
       "budgetSummary": "Boven limiet: {{over}} · op limiet: {{at}} · binnen: {{within}} · geen limiet: {{none}}",
       "businessState": "Bedrijfsstatus",
-      "businessStateOpen": "Open de bedrijfsstatus van de commerce-CEO"
+      "businessStateOpen": "Open de bedrijfsstatus van de commerce-CEO",
+      "ownerOverview": {
+        "owner": "Overzicht voor de eigenaar",
+        "ownerNote": "Eén kaart per winkel. Een tegel die niet te lezen is toont “Niet beschikbaar” en nooit een verzonnen nul.",
+        "unavailable": "Niet beschikbaar",
+        "today": "Vandaag",
+        "week": "Laatste 7 dagen",
+        "orders": "Bestellingen",
+        "revenue": "Omzet (ontvangen)",
+        "salesCapped": "Bestellijst begrensd: de aantallen zijn een ondergrens.",
+        "salesUnreadable": "{{count}} bestelling(en) met onleesbare betaling zitten niet in de omzet.",
+        "exceptionsBySeverity": "Open uitzonderingen",
+        "approvalsPending": "Openstaande goedkeuringen",
+        "pausesTitle": "Pauzeschakelaars",
+        "pausesNone": "Geen pauze actief.",
+        "supportTitle": "Support (7 dagen)",
+        "supportEscalatedNow": "Nu geëscaleerd: {{count}}",
+        "supportSplit": "Geëscaleerd {{escalated}} · zonder escalatie afgehandeld {{auto}} · totaal {{total}}",
+        "supplierTitle": "Versheid leveranciers",
+        "supplierStock": "Verouderde voorraad: {{count}}",
+        "supplierCost": "Verouderde kosten: {{count}}",
+        "alertsBySeverity": "Actieve meldingen: {{count}}",
+        "noStores": "Nog geen winkels.",
+        "storesUnavailable": "De winkellijst kon niet worden gelezen.",
+        "openDetails": "Details",
+        "sev": {
+          "critical": "Kritiek",
+          "high": "Hoog",
+          "medium": "Gemiddeld",
+          "low": "Laag"
+        }
+      }
     },
     "exceptions": {
       "queue": "Uitzonderingen ({{count}})",

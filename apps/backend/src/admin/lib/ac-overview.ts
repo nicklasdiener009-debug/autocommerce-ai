@@ -155,3 +155,59 @@ export function normalizeRun(data: unknown): RunView | undefined {
   void _ignored
   return { run: rest, discrepancies: list as RunView["discrepancies"] }
 }
+
+/** The answer of GET /admin/ac/overview (AG-015-41), as the page reads it. */
+export type OvTile<T> =
+  { state: "ok"; value: T } | { state: "unavailable"; reason: string }
+
+export type OvSales = {
+  orders: number
+  revenue_minor: number
+  unreadable_orders: number
+}
+
+export type OverviewAnswer = {
+  generated_at: string
+  stores_state: "ok" | "unavailable"
+  alerts: OvTile<{ total: number; by_severity: Record<string, number> }>
+  pauses: OvTile<{
+    global_paused: boolean
+    active: { scope: string; target: string | null }[]
+  }>
+  stores: {
+    store_id: string
+    market: string
+    currency: string
+    sales: OvTile<{
+      today: OvSales
+      last_7_days: OvSales
+      capped: boolean
+    }>
+    exceptions: OvTile<Record<string, number>>
+    approvals: OvTile<{ pending: number }>
+    support: OvTile<{
+      escalated_now: number
+      cases_7d: number
+      escalated_7d: number
+      auto_handled_7d: number
+    }>
+    supplier_stock: OvTile<{ stock_stale: number; cost_stale: number }>
+  }[]
+}
+
+/** The value of a tile, or undefined when it is unavailable (never a made-up 0). */
+export function tileValue<T>(t: OvTile<T> | undefined): T | undefined {
+  return t && t.state === "ok" ? t.value : undefined
+}
+
+/** Does any tile of this store need a person? Unavailable tiles do not count as fine. */
+export function storeNeedsAttention(s: OverviewAnswer["stores"][number]) {
+  const ex = tileValue(s.exceptions)
+  const ap = tileValue(s.approvals)
+  const su = tileValue(s.support)
+  return (
+    (ex ? (ex.critical ?? 0) + (ex.high ?? 0) > 0 : false) ||
+    (ap ? ap.pending > 0 : false) ||
+    (su ? su.escalated_now > 0 : false)
+  )
+}

@@ -105,7 +105,38 @@
       "budgets": "Budgets",
       "budgetSummary": "Über Limit: {{over}} · am Limit: {{at}} · innerhalb: {{within}} · ohne Limit: {{none}}",
       "businessState": "Geschäftslage",
-      "businessStateOpen": "Geschäftslage des Commerce-CEO öffnen"
+      "businessStateOpen": "Geschäftslage des Commerce-CEO öffnen",
+      "ownerOverview": {
+        "owner": "Überblick für den Inhaber",
+        "ownerNote": "Eine Karte pro Shop. Eine nicht lesbare Kachel zeigt „Nicht verfügbar“ und nie eine erfundene Null.",
+        "unavailable": "Nicht verfügbar",
+        "today": "Heute",
+        "week": "Letzte 7 Tage",
+        "orders": "Bestellungen",
+        "revenue": "Umsatz (vereinnahmt)",
+        "salesCapped": "Bestellliste begrenzt: die Zahlen sind eine Untergrenze.",
+        "salesUnreadable": "{{count}} Bestellung(en) mit unlesbarer Zahlung fehlen im Umsatz.",
+        "exceptionsBySeverity": "Offene Ausnahmen",
+        "approvalsPending": "Offene Freigaben",
+        "pausesTitle": "Pause-Schalter",
+        "pausesNone": "Keine Pause aktiv.",
+        "supportTitle": "Support (7 Tage)",
+        "supportEscalatedNow": "Aktuell eskaliert: {{count}}",
+        "supportSplit": "Eskaliert {{escalated}} · ohne Eskalation bearbeitet {{auto}} · gesamt {{total}}",
+        "supplierTitle": "Aktualität der Lieferanten",
+        "supplierStock": "Veralteter Bestand: {{count}}",
+        "supplierCost": "Veraltete Kosten: {{count}}",
+        "alertsBySeverity": "Aktive Warnungen: {{count}}",
+        "noStores": "Noch keine Shops.",
+        "storesUnavailable": "Die Shopliste konnte nicht gelesen werden.",
+        "openDetails": "Details",
+        "sev": {
+          "critical": "Kritisch",
+          "high": "Hoch",
+          "medium": "Mittel",
+          "low": "Niedrig"
+        }
+      }
     },
     "exceptions": {
       "queue": "Ausnahmen ({{count}})",

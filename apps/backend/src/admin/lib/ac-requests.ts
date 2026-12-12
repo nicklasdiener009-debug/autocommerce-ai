@@ -138,6 +138,11 @@ const page = (limit = 50, offset = 0) => ({ limit, offset })
 // ----- reads ----------------------------------------------------------------
 
 export const reads = {
+  /** AG-015-41: the aggregate owner overview (one read, per store tiles). */
+  overview: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/overview",
+  }),
   alerts: (): AcRequest => ({
     method: "GET",
     path: "/admin/ac/alerts",
