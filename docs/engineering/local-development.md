@@ -144,7 +144,7 @@ pnpm --filter @autocommerce/backend db:migrate
 pnpm --filter @autocommerce/backend seed:demo      # idempotent; run it as often as you like
 pnpm --filter @autocommerce/backend db:reset       # LOCAL ONLY: drops the public schema, migrates, seeds
 ```
-The seed creates sales channel `AutoCommerce Demo`, its publishable key `AutoCommerce Demo storefront` (printed as `publishable_key=pk_...`; publishable keys are public by design), regions `Nederland` and `Deutschland` (EUR, prices include VAT), test VAT (NL 21%, DE 19%, labelled TEST CONFIGURATION), stock location `Demo warehouse (virtual)`, one `Demo shipping (test only)` option per region at EUR 0.00, 8 `demo-` products (one draft, one sold-out variant) and nl-NL/de-DE translations. `db:reset` refuses any database that is not on `127.0.0.1` or `localhost`, and refuses `NODE_ENV=production`; it needs `psql` on the PATH.
+The seed creates sales channel `AutoCommerce Demo`, its publishable key `AutoCommerce Demo storefront` (printed as `publishable_key=pk_...`; publishable keys are public by design), regions `Nederland` and `Deutschland` (EUR, prices include VAT), test VAT (NL 21%, DE 19%, labelled TEST CONFIGURATION), stock location `Demo warehouse (virtual)`, one `Demo shipping (test only)` option per region (currently EUR 0.00; D-045 sets the target rates NL EUR 4.95 and DE EUR 5.95 incl. VAT, free from EUR 50, once the seed change lands), 8 `demo-` products (one draft, one sold-out variant) and nl-NL/de-DE translations. `db:reset` refuses any database that is not on `127.0.0.1` or `localhost`, and refuses `NODE_ENV=production`; it needs `psql` on the PATH.
 
 ### Local webhook testing
 With a Stripe test account and the Stripe CLI:
