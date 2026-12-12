@@ -385,6 +385,17 @@ moduleIntegrationTestRunner<SupportModuleService>({
         })
       })
 
+      it("refuses approval by the author of the draft (four eyes)", async () => {
+        const c = await newCase()
+        const { message } = await service.addDraft(A, c.id, draft(), [], admin)
+        await expect(
+          service.approveDraft(A, c.id, message.id, admin.id)
+        ).rejects.toMatchObject({ code: "self_approval", status: 403 })
+        await expect(
+          service.approveDraft(A, c.id, message.id, "user_9")
+        ).resolves.toMatchObject({ direction: "outbound_approved" })
+      })
+
       it("refuses approving a note, an inbound message or an unknown id", async () => {
         const c = await newCase()
         const note = await service.addInternalNote(A, c.id, "n", admin)

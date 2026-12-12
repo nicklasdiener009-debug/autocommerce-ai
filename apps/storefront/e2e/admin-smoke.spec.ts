@@ -50,6 +50,7 @@ test.describe("admin control centre", () => {
       await login(page)
       const consoleErrors: string[] = []
       const failed: string[] = []
+      const pending: Promise<unknown>[] = []
       const wave2 = path.includes("/wave-2/")
       page.on("console", (m) => {
         if (m.type() === "error") consoleErrors.push(m.text())
@@ -61,10 +62,22 @@ test.describe("admin control centre", () => {
         // Wave-2 pages probe read routes: 404 = not merged yet, 400 = the
         // read needs a store and none is selected (the page says so). The
         // stores area takes no store, so a 400 there is a real failure.
-        if (wave2 && !path.endsWith("/stores") && (s === 404 || s === 400))
-          return
         if (wave2 && s === 404) return
-        failed.push(`${s} ${r.request().method()} ${new URL(r.url()).pathname}`)
+        const entry = `${s} ${r.request().method()} ${new URL(r.url()).pathname}`
+        if (wave2 && s === 400 && !path.endsWith("/stores")) {
+          // Only the "store_required" answer is expected; any other 400
+          // (bad query, schema drift) is a real failure.
+          pending.push(
+            r
+              .json()
+              .then((b: { code?: unknown }) => {
+                if (b?.code !== "store_required") failed.push(entry)
+              })
+              .catch(() => failed.push(entry))
+          )
+          return
+        }
+        failed.push(entry)
       })
 
       await page.goto(`/app${path}`)
@@ -83,6 +96,7 @@ test.describe("admin control centre", () => {
         (e) => !/Failed to load resource/.test(e)
       )
       expect(errs, "console errors").toEqual([])
+      await Promise.all(pending)
       expect(failed, "failed API calls").toEqual([])
     })
   }

@@ -1457,6 +1457,17 @@ class SupportModuleService extends MedusaService({
     if (TERMINAL.includes(c.status))
       throw new SupportError("case_closed", 409, "support case is closed")
     await this.checkEvidence(sql, c, message_id)
+    // Four eyes (IR-W2-79 L1): the author of a draft cannot approve it.
+    const own = await sql.execute(
+      `select 1 from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "created_by" = ? and "deleted_at" is null`,
+      [message_id, c.id, store_id, user]
+    )
+    if (own[0])
+      throw new SupportError(
+        "self_approval",
+        403,
+        "a draft cannot be approved by its author"
+      )
     const rows = await sql.execute(
       `update "support_message" set "direction" = 'outbound_approved', "approved_by" = ?, "approved_at" = now(), "updated_at" = now()
        where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null

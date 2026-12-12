@@ -1,6 +1,10 @@
 import { validateGtin } from "../../supplier/normalise/gtin"
 import { screenClaims } from "../../validation/rules/claims"
-import { isBlank, prepareText, stripInvisible } from "../../validation/rules/helpers"
+import {
+  isBlank,
+  prepareText,
+  stripInvisible,
+} from "../../validation/rules/helpers"
 import {
   LOCALES,
   type Locale,
