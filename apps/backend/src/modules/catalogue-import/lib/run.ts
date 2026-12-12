@@ -19,7 +19,13 @@ import {
 } from "./parse"
 import { planProduct, type PlanFlags, type PlanRecord } from "./plan"
 import { countRecords, type ImportReport } from "./report"
-import { ImportSetupError, loadState, resolveTargets } from "./state"
+import {
+  ImportSetupError,
+  ImportTargetStoreChannelError,
+  isStoreLinkedProduct,
+  loadState,
+  resolveTargets,
+} from "./state"
 import { parseImageHosts, validateFeed } from "./validate"
 import type { ImportProfile } from "./schema"
 import { CATALOGUE_IMPORT_MODULE } from "../index"
@@ -210,6 +216,21 @@ export async function runImport(
           try {
             if (rec.action === "create") {
               rec.product_id = await applyCreate(ctx, vp.product, rec)
+            } else if (
+              await isStoreLinkedProduct(
+                ctx.container,
+                state.owned.get(vp.product.external_id)!.id
+              )
+            ) {
+              rec.result = "failed"
+              rec.errors.push({
+                external_id: rec.external_id,
+                path: "",
+                code: "store_linked_product",
+                message:
+                  "the product sells in a store; change it through store publication",
+              })
+              continue
             } else {
               await applyUpdate(
                 ctx,
@@ -238,6 +259,8 @@ export async function runImport(
     }
   } catch (e) {
     if (e instanceof FeedParseError) fail(e.fatal)
+    else if (e instanceof ImportTargetStoreChannelError)
+      fail({ code: e.code, message: e.message })
     else if (e instanceof ImportSetupError)
       fail({ code: "setup_missing", message: e.message })
     else {

@@ -33,6 +33,14 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import {
+  LAUNCH_PATH,
+  launchAdminRateLimit,
+  STORES_PATH,
+  storesAdminRateLimit,
+} from "./admin/ac/launch/shared"
+import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -44,6 +52,17 @@ import {
   requireKeyChannelOnCartCreate,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
+import {
+  guardChannelProducts,
+  guardKeyChannels,
+  guardProductBatch,
+  guardProductCreate,
+  guardProductUpdate,
+  guardVariantCreate,
+  rejectManualWorkflowRuns,
+  rejectPricePreferenceWrites,
+  rejectMedusaProductImport,
+} from "./guards/store-channels"
 import { FINANCE_PATH, financeAdminRateLimit } from "./admin/ac/finance/shared"
 import {
   EXCEPTIONS_PATH,
@@ -78,6 +97,13 @@ import {
   POST_PURCHASE_PATH,
   postPurchaseAdminRateLimit,
 } from "./admin/ac/post-purchase/shared"
+
+const monitoringAdminRateLimit = rateLimit({
+  name: "monitoring_admin_ip",
+  limit: () => envInt("MONITORING_ADMIN_RATE_LIMIT", 60),
+  failMode: "closed",
+  key: (req) => clientIp(req),
+})
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
@@ -210,6 +236,31 @@ export default defineMiddlewares({
       matcher: `${VALIDATION_PATH}/*`,
       middlewares: [validationAdminRateLimit],
     },
+    // Stores and launch admin API (product-lifecycle.md section 7.2):
+    // admin-only, shared limiters; store price bodies stay small.
+    {
+      method: ["GET", "POST"],
+      matcher: STORES_PATH,
+      middlewares: [storesAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${STORES_PATH}/*`,
+      bodyParser: { sizeLimit: "256kb" },
+      middlewares: [storesAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${LAUNCH_PATH}/*`,
+      middlewares: [launchAdminRateLimit],
+    },
+    // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
+    // read-only, one validation read per link and store, so limited.
+    {
+      method: ["GET"],
+      matcher: MONITORING_PATH,
+      middlewares: [monitoringAdminRateLimit],
+    },
     {
       // Measurement reads, entries and reports (product-lifecycle.md 8.1)
       method: ["GET", "POST"],
@@ -236,6 +287,64 @@ export default defineMiddlewares({
       matcher,
       middlewares: [rejectAdminPriceListWrites],
     })),
+    // Products enter, leave or change in a store's channel only through
+    // store publication (AG-007-12, review S-01/S-04). Users and API keys.
+    {
+      method: ["POST"],
+      matcher: "/admin/products",
+      middlewares: [guardProductCreate],
+    },
+    {
+      method: ["POST", "DELETE"],
+      matcher: "/admin/products/:id",
+      middlewares: [guardProductUpdate],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/products/batch",
+      middlewares: [guardProductBatch],
+    },
+    ...[
+      "/admin/products/:id/variants",
+      "/admin/products/:id/variants/batch",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [guardVariantCreate],
+    })),
+    {
+      method: ["POST"],
+      matcher: "/admin/sales-channels/:id/products",
+      middlewares: [guardChannelProducts],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/api-keys/:id/sales-channels",
+      middlewares: [guardKeyChannels],
+    },
+    ...[
+      "/admin/products/import",
+      "/admin/products/import/*",
+      "/admin/products/imports",
+      "/admin/products/imports/*",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [rejectMedusaProductImport],
+    })),
+    // Running or completing workflows by hand would bypass every guard above.
+    {
+      method: ["POST"],
+      matcher: "/admin/workflows-executions/*",
+      middlewares: [rejectManualWorkflowRuns],
+    },
+    ...["/admin/price-preferences", "/admin/price-preferences/*"].map(
+      (matcher) => ({
+        method: ["POST" as const, "DELETE" as const],
+        matcher,
+        middlewares: [rejectPricePreferenceWrites],
+      })
+    ),
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],

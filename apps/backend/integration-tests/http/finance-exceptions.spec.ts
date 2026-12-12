@@ -478,7 +478,8 @@ medusaIntegrationTestRunner({
           })
         expect(
           Number(
-            facts.data[0].payment_collections[0].payments[0].captures[0].amount
+            facts.data[0].payment_collections![0]!.payments![0]!.captures![0]!
+              .amount
           )
         ).toBe(50)
 

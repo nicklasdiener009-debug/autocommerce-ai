@@ -74,7 +74,7 @@ jobs:
   backend-integration:
     name: backend-integration
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -111,8 +111,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Backend module integration tests
         run: pnpm --dir apps/backend run test:integration:modules
-      - name: Backend HTTP integration tests
-        run: pnpm --dir apps/backend run test:integration:http
+      # Two shards, each a fresh process: one run of every HTTP spec ran out
+      # of the 4 GB heap once the suite passed ~25 specs (PR 102).
+      - name: Backend HTTP integration tests (shard 1 of 2)
+        run: pnpm --dir apps/backend run test:integration:http --shard=1/2
+      - name: Backend HTTP integration tests (shard 2 of 2)
+        run: pnpm --dir apps/backend run test:integration:http --shard=2/2
 
   e2e:
     name: e2e
@@ -144,14 +148,16 @@ jobs:
       MEDUSA_WORKER_MODE: shared
       # The E2E run needs no admin UI; the Admin API still works.
       DISABLE_MEDUSA_ADMIN: "true"
-      STORE_CORS: http://localhost:8000
+      STORE_CORS: http://localhost:8000,http://localhost:8001
       ADMIN_CORS: http://localhost:9000
-      AUTH_CORS: http://localhost:9000,http://localhost:8000
+      AUTH_CORS: http://localhost:9000,http://localhost:8000,http://localhost:8001
       STOREFRONT_URL: http://localhost:8000
       MEDUSA_BACKEND_URL: http://localhost:9000
       NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
       E2E_BACKEND_URL: http://localhost:9000
       E2E_STOREFRONT_URL: http://localhost:8000
+      # PROMPT-007 (AG-007-10): second store build for the two-store spec.
+      E2E_STOREFRONT_B_URL: http://localhost:8001
       E2E_ADMIN_EMAIL: ci-admin@example.test
       E2E_STRIPE: "1"
       # A listed host that is never fetched: the image test reads the markup only.
@@ -261,6 +267,18 @@ jobs:
           echo "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
           echo "E2E_PUBLISHABLE_KEY=$key" >> "$GITHUB_ENV"
 
+      - name: Create store B and read its key
+        run: |
+          key="$(node apps/storefront/e2e/ci/store-b-key.mjs)"
+          echo "::add-mask::$key"
+          echo "STORE_B_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Build storefront for store B (copied to a sibling folder)
+        run: |
+          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY="$STORE_B_KEY" pnpm --dir apps/storefront run build > "$RUNNER_TEMP/logs/storefront-b-build.log" 2>&1 || { tail -n 80 "$RUNNER_TEMP/logs/storefront-b-build.log"; exit 1; }
+          cp -a apps/storefront apps/.storefront-b
+          rm -rf apps/storefront/.next
+
       - name: Build storefront (route sizes recorded)
         run: |
           set -o pipefail
@@ -276,6 +294,17 @@ jobs:
           done
           echo "::error::storefront did not start"
           tail -n 80 "$RUNNER_TEMP/logs/storefront.log"
+          exit 1
+
+      - name: Start storefront for store B
+        run: |
+          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY="$STORE_B_KEY" nohup pnpm --dir apps/.storefront-b exec next start -p 8001 > "$RUNNER_TEMP/logs/storefront-b.log" 2>&1 &
+          for _ in $(seq 1 120); do
+            curl -fsS -o /dev/null http://localhost:8001/ && { echo "storefront B up"; exit 0; }
+            sleep 0.5
+          done
+          echo "::error::storefront B did not start"
+          tail -n 80 "$RUNNER_TEMP/logs/storefront-b.log"
           exit 1
 
       - name: Install Playwright Chromium

@@ -499,13 +499,49 @@ medusaIntegrationTestRunner({
           )
         expect((await svc.getStore(store.id)).publication_enabled).toBe(false)
 
+        expect((store as any).publication_enabled_by ?? null).toBeNull()
+        const before = Date.now() - 5000
         const on = await setup.setPublicationEnabled(store.id, true, USER)
         expect(on.publication_enabled).toBe(true)
+        // S-05: who turned it on, and when.
+        expect((on as any).publication_enabled_by).toBe(USER.actor_id)
+        expect(
+          Date.parse((on as any).publication_enabled_at)
+        ).toBeGreaterThanOrEqual(before)
         const off = await setup.setPublicationEnabled(store.id, false, USER)
         expect(off.publication_enabled).toBe(false)
+        expect((off as any).publication_enabled_by).toBe(USER.actor_id)
 
         const restarted = await setup.markRestarted(store.id)
         expect(restarted.restart_required).toBe(false)
+      })
+
+      it("only a signed-in admin user changes the measurement switch", async () => {
+        const { store } = await setup.createStore({ name: "Store M", ...NL })
+        expect(store.measurement_cart_counts_enabled).toBe(false)
+        for (const auth of [
+          { actor_type: "api-key", actor_id: "apk_test" },
+          { actor_type: "user" },
+          null,
+        ])
+          await expectError(
+            setup.setMeasurementCartCountsEnabled(store.id, true, auth as any),
+            "measurement_switch_forbidden",
+            403
+          )
+        const on = await setup.setMeasurementCartCountsEnabled(
+          store.id,
+          true,
+          USER
+        )
+        expect(on.measurement_cart_counts_enabled).toBe(true)
+        expect(on.publication_enabled).toBe(false)
+        const off = await setup.setMeasurementCartCountsEnabled(
+          store.id,
+          false,
+          USER
+        )
+        expect(off.measurement_cart_counts_enabled).toBe(false)
       })
     })
 
