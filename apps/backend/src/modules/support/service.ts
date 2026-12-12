@@ -44,6 +44,7 @@ import SupportCase from "./models/support-case"
 import SupportCaseEvent from "./models/support-case-event"
 import SupportMessage from "./models/support-message"
 import { emailHash } from "../../lib/support/sender"
+import { anonymiseReply } from "../../lib/support/anonymise"
 
 type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
 
@@ -674,8 +675,10 @@ class SupportModuleService extends MedusaService({
    * requester's addresses (admin manual intake). In those cases it replaces
    * with REDACTED_BODY the bodies of inbound messages and of unapproved
    * drafts (pending or rejected, which may quote the customer), soft-deleted
-   * rows included, and clears `sender_email_hash`. Staff notes, approved
-   * replies, reject reason codes and the case history are kept. Unknown case
+   * rows included, and clears `sender_email_hash`. Approved (sent) replies
+   * keep their text but lose the recipient's name and quoted personal data
+   * (anonymiseReply, GDPR decision G2, B124-07). Staff notes, reject reason
+   * codes and the case history are kept. Unknown case
    * ids are skipped. Idempotent. Admin user or system only; events record
    * counts, never text.
    */
@@ -685,7 +688,7 @@ class SupportModuleService extends MedusaService({
     input: { case_ids: readonly string[]; emails: readonly string[] },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<{ case_ids: string[]; redacted: number }> {
+  ): Promise<{ case_ids: string[]; redacted: number; anonymised: number }> {
     return this.eraseRequester_(store_id, input, actor, sharedContext)
   }
 
@@ -695,7 +698,7 @@ class SupportModuleService extends MedusaService({
     input: { case_ids: readonly string[]; emails: readonly string[] },
     actor: SupportActor,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<{ case_ids: string[]; redacted: number }> {
+  ): Promise<{ case_ids: string[]; redacted: number; anonymised: number }> {
     requireId(store_id, "store_id")
     const a = requireActor(actor)
     if (a.type === "agent")
@@ -719,7 +722,8 @@ class SupportModuleService extends MedusaService({
         emails.map((e) => emailHash(e)).filter((h): h is string => !!h)
       ),
     ]
-    if (!ids.length && !hashes.length) return { case_ids: [], redacted: 0 }
+    if (!ids.length && !hashes.length)
+      return { case_ids: [], redacted: 0, anonymised: 0 }
     const sql = sharedContext.transactionManager as unknown as Sql
     const conds: string[] = []
     const params: unknown[] = [store_id]
@@ -740,6 +744,8 @@ class SupportModuleService extends MedusaService({
       params
     )
     let total = 0
+    let anonymised = 0
+    const knownEmails = emails.filter((e): e is string => typeof e === "string")
     for (const c of cases) {
       const rows = await sql.execute(
         `update "support_message" set "body" = ?, "updated_at" = now()
@@ -748,20 +754,40 @@ class SupportModuleService extends MedusaService({
          returning "id"`,
         [REDACTED_BODY, c.id, store_id, REDACTED_BODY]
       )
+      // G2 (B124-07): sent replies keep their text; the recipient's name and
+      // quoted personal data are replaced (pure, idempotent scrub).
+      const sent: { id: string; body: string }[] = await sql.execute(
+        `select "id", "body" from "support_message"
+         where "case_id" = ? and "store_id" = ? and "direction" = 'outbound_approved'
+         order by "created_at", "id" for update`,
+        [c.id, store_id]
+      )
+      let replies = 0
+      for (const m of sent) {
+        const body = anonymiseReply(m.body, knownEmails)
+        if (body === m.body) continue
+        await sql.execute(
+          `update "support_message" set "body" = ?, "updated_at" = now() where "id" = ?`,
+          [body, m.id]
+        )
+        replies++
+      }
       const hadHash = c.sender_email_hash !== null
       if (hadHash)
         await sql.execute(
           `update "support_case" set "sender_email_hash" = null, "updated_at" = now() where "id" = ?`,
           [c.id]
         )
-      if (rows.length || hadHash)
+      if (rows.length || replies || hadHash)
         await this.event(sql, c, "requester_erased", a, {
           messages_redacted: rows.length,
+          replies_anonymised: replies,
           sender_hash_cleared: hadHash,
         })
       total += rows.length
+      anonymised += replies
     }
-    return { case_ids: cases.map((c) => c.id), redacted: total }
+    return { case_ids: cases.map((c) => c.id), redacted: total, anonymised }
   }
 
   /**
