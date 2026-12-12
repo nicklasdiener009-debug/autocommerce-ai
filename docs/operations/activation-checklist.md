@@ -79,7 +79,7 @@ All are off unless the value is exactly `on` (contract 13). Switch them one at a
 - **Rollback.** Pause `supplier_orders`; cancel open orders by hand with the supplier; open exceptions for anything in an uncertain state.
 
 ## 9. Store activation
-- **Promotions.** Per D-043 as named in the lead brief (not yet in the decisions register), store carts refuse promotions below the store price (AG-007-20, 7eb08ae, IR-W2-44; not on main). Do not run promotions until that lands and the owner confirms the rule.
+- **Promotions.** Per D-043 (decisions register, 2026-12-12), store carts refuse promotions below the store price (AG-007-20, 7eb08ae, IR-W2-44; not on main). Do not run promotions until that lands and the owner confirms the rule.
 - **What.** `store.activate` turns a registered store live. A market with `consumer_policy_pending` cannot activate. Activation carries the data timestamp and the definition hash.
 - **Owner approval.** A decision naming the store, markets, legal pages (terms, privacy, returns), currency and tax handling. Guest checkout only (D-016).
 - **Evidence before.** Steps 1 to 6 and 8 done or deliberately skipped with a written reason; consumer policy complete for each market; storefront checkout tested on staging; backup drill and incident contact current.
