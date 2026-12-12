@@ -42,7 +42,6 @@ const HAS_INTAKE = existsSync(
 const HAS_PRIVACY = existsSync(join(SRC, "modules/privacy-request/service.ts"))
 const ORDER_ACCESS = join(SRC, "modules/order-access")
 const itIntake = HAS_INTAKE && HAS_PRIVACY ? it : it.skip
-const failingIntake = HAS_INTAKE && HAS_PRIVACY ? it.failing : it.skip
 
 const CONTACT = "/store/ac/support/contact"
 const PRIVACY = "/admin/ac/privacy-requests"
@@ -212,7 +211,8 @@ medusaIntegrationTestRunner({
       }
     )
 
-    failingIntake(
+    // Fixed by AG-010-06 (B8, 8dde936): now a regression guard.
+    itIntake(
       "SEC-0915-23 a secret API key cannot verify a privacy request (decision routes are admin-user only)",
       async () => {
         const created = await api.post(
