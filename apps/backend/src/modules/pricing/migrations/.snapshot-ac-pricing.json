@@ -1,5 +1,7 @@
 {
-  "namespaces": ["public"],
+  "namespaces": [
+    "public"
+  ],
   "name": "public",
   "tables": [
     {
@@ -97,7 +99,10 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["live", "simulation"],
+          "enumItems": [
+            "live",
+            "simulation"
+          ],
           "mappedType": "enum"
         },
         "price_minor": {
@@ -261,7 +266,9 @@
         },
         {
           "keyName": "competitor_observation_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -351,7 +358,10 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["conversion_rate", "contribution_per_order"],
+          "enumItems": [
+            "conversion_rate",
+            "contribution_per_order"
+          ],
           "mappedType": "enum"
         },
         "arms": {
@@ -383,7 +393,10 @@
           "scale": null,
           "default": "'design'",
           "comment": null,
-          "enumItems": ["design", "cancelled"],
+          "enumItems": [
+            "design",
+            "cancelled"
+          ],
           "mappedType": "enum"
         },
         "created_by": {
@@ -490,7 +503,9 @@
         },
         {
           "keyName": "price_experiment_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -724,7 +739,10 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["verified", "mismatch"],
+          "enumItems": [
+            "verified",
+            "mismatch"
+          ],
           "mappedType": "enum"
         },
         "verified_minor": {
@@ -824,7 +842,9 @@
         },
         {
           "keyName": "price_history_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -978,7 +998,11 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["recommendation", "admin", "rollback"],
+          "enumItems": [
+            "recommendation",
+            "admin",
+            "rollback"
+          ],
           "mappedType": "enum"
         },
         "reason_code": {
@@ -1010,7 +1034,13 @@
           "scale": null,
           "default": "'proposed'",
           "comment": null,
-          "enumItems": ["proposed", "applying", "applied", "rejected", "stale"],
+          "enumItems": [
+            "proposed",
+            "applying",
+            "applied",
+            "rejected",
+            "stale"
+          ],
           "mappedType": "enum"
         },
         "preview": {
@@ -1311,7 +1341,9 @@
         },
         {
           "keyName": "price_proposal_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1421,7 +1453,11 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["low", "medium", "high"],
+          "enumItems": [
+            "low",
+            "medium",
+            "high"
+          ],
           "mappedType": "enum"
         },
         "status": {
@@ -1437,7 +1473,10 @@
           "scale": null,
           "default": "'open'",
           "comment": null,
-          "enumItems": ["open", "resolved"],
+          "enumItems": [
+            "open",
+            "resolved"
+          ],
           "mappedType": "enum"
         },
         "dedupe_key": {
@@ -1617,7 +1656,185 @@
         },
         {
           "keyName": "pricing_alert_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
+          "composite": false,
+          "constraint": true,
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [],
+      "foreignKeys": {},
+      "nativeEnums": {}
+    },
+    {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "alert_id": {
+          "name": "alert_id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "acknowledged_by": {
+          "name": "acknowledged_by",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "acknowledged_at": {
+          "name": "acknowledged_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        }
+      },
+      "name": "pricing_alert_ack",
+      "schema": "public",
+      "indexes": [
+        {
+          "keyName": "IDX_pricing_alert_ack_deleted_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_pricing_alert_ack_deleted_at\" ON \"pricing_alert_ack\" (\"deleted_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_pricing_alert_ack_alert_id_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_pricing_alert_ack_alert_id_unique\" ON \"pricing_alert_ack\" (\"alert_id\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_pricing_alert_ack_store_id",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_pricing_alert_ack_store_id\" ON \"pricing_alert_ack\" (\"store_id\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "pricing_alert_ack_pkey",
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1846,7 +2063,9 @@
         },
         {
           "keyName": "pricing_cost_profile_pkey",
-          "columnNames": ["id"],
+          "columnNames": [
+            "id"
+          ],
           "composite": false,
           "constraint": true,
           "primary": true,
