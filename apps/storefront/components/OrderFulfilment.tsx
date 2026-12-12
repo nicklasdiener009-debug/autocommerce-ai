@@ -61,7 +61,7 @@ export function OrderFulfilment({
                     <div>
                       <dt>{t.parcel}</dt>
                       <dd data-testid="shipment-status">
-                        {t.shipmentStatus[s.status] ?? s.status}
+                        {t.shipmentStatus[s.status] ?? t.shipmentStatusUnknown}
                       </dd>
                     </div>
                     {s.carrier ? (

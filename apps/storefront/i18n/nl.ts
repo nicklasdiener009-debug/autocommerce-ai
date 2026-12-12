@@ -346,6 +346,7 @@ export const nl: Dictionary = {
       lost: "Pakket kwijt",
       returned_to_sender: "Terug naar afzender",
     },
+    shipmentStatusUnknown: "Status wordt bijgewerkt",
     requestsTitle: "Iets aanpassen?",
     cancelCta: "Annulering aanvragen",
     returnCta: "Retour aanvragen",

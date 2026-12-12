@@ -350,6 +350,7 @@ export const de: Dictionary = {
       lost: "Paket verloren",
       returned_to_sender: "Zurück an den Absender",
     },
+    shipmentStatusUnknown: "Status wird aktualisiert",
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",
     returnCta: "Rückgabe beantragen",
