@@ -9,20 +9,20 @@ What has to be true before AutoCommerce sends real customer mail from its own do
 
 Read by `apps/backend/src/modules/notifications/providers/email/options.ts`; examples in `apps/backend/.env.example`.
 
-| Variable | Meaning | Launch value |
-|---|---|---|
-| `MAIL_TRANSPORT` | `noop` (default), `memory` (tests), `smtp`. Anything else falls back to `noop`. | `smtp` |
-| `MAIL_FROM` | From header, e.g. `Shop name <orders@mail.example.com>` | address on the sender domain from section 2 |
-| `MAIL_ENV_LABEL` | Banner/subject label (`TEST`, `STAGING`) | empty or not set in production (check the rendered mail) |
-| `MAIL_SUPPORT_CONTACT` | Support contact printed in every mail | real support address |
-| `SMTP_HOST`, `SMTP_PORT` | Relay; default `127.0.0.1:1025` (catcher) | relay host, 587 or 465 |
-| `SMTP_SECURE` / `SMTP_REQUIRE_TLS` | Any host other than mailpit/localhost needs one of them `true`; startup refuses otherwise | `SMTP_REQUIRE_TLS=true` (587) or `SMTP_SECURE=true` (465) |
-| `SMTP_USER`, `SMTP_PASSWORD` | Relay login (secret, by name only) | from the relay |
-| `NOTIFY_OPERATOR_EMAIL` | Payment-unreconciled alerts | operator inbox |
-| `OWNER_DIGEST_EMAIL` (else `OWNER_ALERT_EMAIL`) | Weekly owner digest | owner inbox |
-| `ORDER_LINK_SECRET` | Signs the order-status link in customer mail; unset = no link | 32+ characters |
+| Variable                                        | Meaning                                                                                   | Launch value                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `MAIL_TRANSPORT`                                | `noop` (default), `memory` (tests), `smtp`. Anything else falls back to `noop`.           | `smtp`                                                    |
+| `MAIL_FROM`                                     | From header, e.g. `Shop name <orders@mail.example.com>`                                   | address on the sender domain from section 2               |
+| `MAIL_ENV_LABEL`                                | Banner/subject label (`TEST`, `STAGING`)                                                  | empty or not set in production (check the rendered mail)  |
+| `MAIL_SUPPORT_CONTACT`                          | Support contact printed in every mail                                                     | real support address                                      |
+| `SMTP_HOST`, `SMTP_PORT`                        | Relay; default `127.0.0.1:1025` (catcher)                                                 | relay host, 587 or 465                                    |
+| `SMTP_SECURE` / `SMTP_REQUIRE_TLS`              | Any host other than mailpit/localhost needs one of them `true`; startup refuses otherwise | `SMTP_REQUIRE_TLS=true` (587) or `SMTP_SECURE=true` (465) |
+| `SMTP_USER`, `SMTP_PASSWORD`                    | Relay login (secret, by name only)                                                        | from the relay                                            |
+| `NOTIFY_OPERATOR_EMAIL`                         | Payment-unreconciled alerts                                                               | operator inbox                                            |
+| `OWNER_DIGEST_EMAIL` (else `OWNER_ALERT_EMAIL`) | Weekly owner digest                                                                       | owner inbox                                               |
+| `ORDER_LINK_SECRET`                             | Signs the order-status link in customer mail; unset = no link                             | 32+ characters                                            |
 
-Finding (for the lead): `scripts/ops/preflight.py` lists `MAIL_TRANSPORT` as enum `smtp, log, off`, while the code accepts `noop, memory, smtp`. Only `smtp` matters at launch, but the preflight enum should be aligned in a code brief.
+Preflight `MAIL_TRANSPORT` now accepts `smtp` and `noop` (the runtime values; `memory` is tests only and refused outside tests; B128-07).
 
 ## 2. Sender domain and DNS
 
