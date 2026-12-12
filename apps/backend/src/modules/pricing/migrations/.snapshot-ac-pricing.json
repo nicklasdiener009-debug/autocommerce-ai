@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -99,10 +97,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "live",
-            "simulation"
-          ],
+          "enumItems": ["live", "simulation"],
           "mappedType": "enum"
         },
         "price_minor": {
@@ -266,9 +261,7 @@
         },
         {
           "keyName": "competitor_observation_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -358,10 +351,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "conversion_rate",
-            "contribution_per_order"
-          ],
+          "enumItems": ["conversion_rate", "contribution_per_order"],
           "mappedType": "enum"
         },
         "arms": {
@@ -393,10 +383,7 @@
           "scale": null,
           "default": "'design'",
           "comment": null,
-          "enumItems": [
-            "design",
-            "cancelled"
-          ],
+          "enumItems": ["design", "cancelled"],
           "mappedType": "enum"
         },
         "created_by": {
@@ -503,9 +490,7 @@
         },
         {
           "keyName": "price_experiment_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -739,10 +724,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "verified",
-            "mismatch"
-          ],
+          "enumItems": ["verified", "mismatch"],
           "mappedType": "enum"
         },
         "verified_minor": {
@@ -842,9 +824,7 @@
         },
         {
           "keyName": "price_history_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -998,11 +978,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "recommendation",
-            "admin",
-            "rollback"
-          ],
+          "enumItems": ["recommendation", "admin", "rollback"],
           "mappedType": "enum"
         },
         "reason_code": {
@@ -1034,13 +1010,7 @@
           "scale": null,
           "default": "'proposed'",
           "comment": null,
-          "enumItems": [
-            "proposed",
-            "applying",
-            "applied",
-            "rejected",
-            "stale"
-          ],
+          "enumItems": ["proposed", "applying", "applied", "rejected", "stale"],
           "mappedType": "enum"
         },
         "preview": {
@@ -1341,9 +1311,7 @@
         },
         {
           "keyName": "price_proposal_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1453,11 +1421,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "low",
-            "medium",
-            "high"
-          ],
+          "enumItems": ["low", "medium", "high"],
           "mappedType": "enum"
         },
         "status": {
@@ -1473,10 +1437,7 @@
           "scale": null,
           "default": "'open'",
           "comment": null,
-          "enumItems": [
-            "open",
-            "resolved"
-          ],
+          "enumItems": ["open", "resolved"],
           "mappedType": "enum"
         },
         "dedupe_key": {
@@ -1656,9 +1617,7 @@
         },
         {
           "keyName": "pricing_alert_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -1832,9 +1791,7 @@
         },
         {
           "keyName": "pricing_alert_ack_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -2063,9 +2020,7 @@
         },
         {
           "keyName": "pricing_cost_profile_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
