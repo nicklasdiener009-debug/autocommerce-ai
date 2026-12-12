@@ -275,7 +275,8 @@ export type AuditRow = {
   action: string
   at: Date
   store_id: string | null
-  actor_type: GovernanceActor["type"]
+  /** "unknown" for ledger rows, which store only `recorded_by`. */
+  actor_type: GovernanceActor["type"] | "unknown"
   actor_id: string
   resource: { type: string; id: string }
   reason_code: string | null
@@ -1147,23 +1148,6 @@ class GovernanceModuleService
            'admin', "decided_by", "resource_type", "resource_id", "decision_reason_code", null
          from "action_approval"
          where "deleted_at" is null and "decided_at" is not null and "decided_by" is not null
-         union all
-         select "id", 'ledger', 'ledger.' || "kind", "kind", "recorded_at", "store_id",
-           case when "recorded_by" like 'user\\_%' then 'admin' else 'system' end, "recorded_by",
-           case when "order_id" is not null then 'order' else 'financial_entry' end, coalesce("order_id", "id"),
-           "status", null
-         from "financial_entry" where "deleted_at" is null
-         union all
-         select "id", 'store', 'publication.' || "kind" || '.' || "status", 'publication.' || "kind",
-           coalesce("finished_at", "created_at"), "store_id",
-           "actor_type", "actor_id", 'product', "product_id", "status", null
-         from "publication_event" where "deleted_at" is null
-         union all
-         select "id" || ':publication_switch', 'store', 'store.publication_' || case when "publication_enabled" then 'enabled' else 'disabled' end,
-           'store.publication_switch', "publication_enabled_at", "id",
-           'admin', "publication_enabled_by", 'store_profile', "id", null, null
-         from "store_profile"
-         where "deleted_at" is null and "publication_enabled_at" is not null and "publication_enabled_by" is not null
        ) "audit" where ${where.join(" and ")}
        order by "at" desc, "id" desc limit ? offset ?`,
       [...params, filter.limit ?? 50, filter.offset ?? 0]

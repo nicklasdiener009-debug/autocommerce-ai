@@ -41,6 +41,12 @@ const storeScope = z
   .transform((v) => (v === "global" ? null : v))
   .optional()
 
+const isoZoned = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/, "needs a time zone")
+  .transform((v) => new Date(v))
+  .refine((d) => !Number.isNaN(d.getTime()), "invalid date")
+
 export const approvalsQuery = z.strictObject({
   store_id: storeScope,
   decision: z
@@ -101,9 +107,12 @@ export const auditQuery = z.strictObject({
   actor_id: id.optional(),
   actor_type: z.enum(["admin", "system", "agent"]).optional(),
   action: z.string().max(128).optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-  ...page,
+  // Zone required, so the range does not depend on the server's time zone.
+  from: isoZoned.optional(),
+  to: isoZoned.optional(),
+  limit: page.limit,
+  // Merging sources needs offset + limit rows from each, so offset is capped.
+  offset: z.coerce.number().int().min(0).max(1000).default(0),
 })
 
 export function parse<T>(

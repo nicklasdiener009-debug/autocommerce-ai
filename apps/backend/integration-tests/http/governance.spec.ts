@@ -230,7 +230,7 @@ medusaIntegrationTestRunner({
           (e: { event: string }) => e.event === "ledger.supplier_cost"
         )
         expect([led.actor_type, led.resource]).toEqual([
-          "system",
+          "unknown",
           { type: "order", id: "ord_audit" },
         ])
         const otherEvents = (
@@ -289,9 +289,16 @@ medusaIntegrationTestRunner({
         expect(
           (
             await get(
-              "/audit?store_id=store_audit_a&from=2999-01-01&to=2000-01-01"
+              "/audit?store_id=store_audit_a&from=2999-01-01T00:00:00Z&to=2000-01-01T00:00:00Z"
             )
           ).status
+        ).toBe(400)
+        expect(
+          (await get("/audit?store_id=store_audit_a&from=2026-12-01T00:00:00"))
+            .status
+        ).toBe(400)
+        expect(
+          (await get("/audit?store_id=store_audit_a&offset=1001")).status
         ).toBe(400)
         // no params or evidence in the list
         expect(JSON.stringify(own)).not.toContain("jane.doe")

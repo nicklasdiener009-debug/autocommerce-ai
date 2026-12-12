@@ -295,7 +295,7 @@
       "actionFilter": "Aktion oder Ereignis",
       "more": "Nächste Seite",
       "prev": "Vorherige Seite",
-      "note": "Nur IDs, Akteure, Aktionen und Grundcodes werden angezeigt. Parameter und Nachweise sind nie Teil dieser Liste."
+      "note": "Nur IDs, Akteure, Aktionen und Grundcodes werden angezeigt. Parameter und Nachweise sind nie Teil dieser Liste. Shop-Ansichten blenden globale Pausen aus; der Veröffentlichungsschalter zeigt nur die letzte Änderung; Akteure von Hauptbuchzeilen haben keinen Typ."
     }
   }
 }

@@ -295,7 +295,7 @@
       "actionFilter": "Action or event",
       "more": "Next page",
       "prev": "Previous page",
-      "note": "Only ids, actors, actions and reason codes are shown. Parameters and evidence are never part of this list."
+      "note": "Only ids, actors, actions and reason codes are shown. Parameters and evidence are never part of this list. Store views leave out global pauses; the publication switch shows only its latest change; ledger actors are not typed."
     }
   }
 }

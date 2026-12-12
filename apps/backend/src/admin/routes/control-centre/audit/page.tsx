@@ -1,5 +1,5 @@
 import { Button, Input, Label, Text } from "@medusajs/ui"
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTime } from "../../../lib/ac-format"
 import { useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
@@ -25,6 +25,16 @@ type Entry = {
 
 const PAGE = 50
 
+/** The value, but only after it stopped changing for `ms`. */
+function useDebounced<T>(value: T, ms = 300): T {
+  const [v, setV] = useState(value)
+  useEffect(() => {
+    const h = setTimeout(() => setV(value), ms)
+    return () => clearTimeout(h)
+  }, [value, ms])
+  return v
+}
+
 const AuditPage = () => {
   const { t, i18n } = useTranslation()
   const actorId = useId()
@@ -33,11 +43,13 @@ const AuditPage = () => {
   const [actor, setActor] = useState("")
   const [action, setAction] = useState("")
   const [offset, setOffset] = useState(0)
+  const dActor = useDebounced(actor)
+  const dAction = useDebounced(action)
   const q = useAcQuery<{ entries: Entry[] }>(
     store
       ? reads.audit(store, {
-          actor_id: actor || undefined,
-          action: action || undefined,
+          actor_id: dActor || undefined,
+          action: dAction || undefined,
           limit: PAGE,
           offset,
         })
