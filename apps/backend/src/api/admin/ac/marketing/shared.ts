@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { SUBJECT_KEY } from "../../../../lib/marketing-ops/consent"
 import { EXPERIMENT_METRICS } from "../../../../lib/marketing-ops/optimise"
 import {
@@ -42,7 +42,7 @@ export const marketingAdminRateLimit = rateLimit({
   name: "marketing_admin_ip",
   limit: () => envInt("MARKETING_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const marketing = (req: MedusaRequest) =>

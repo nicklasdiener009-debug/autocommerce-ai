@@ -1,3 +1,4 @@
+import { canonicaliseEmail } from "../../../../lib/email/canonical"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
@@ -12,7 +13,7 @@ import {
 import { ORDER_ACCESS_MODULE } from "../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../modules/order-access/service"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { PRIVACY_REQUEST_MODULE } from "../../../../modules/privacy-request"
 import {
   MAX_DETAILS_CHARS,
@@ -45,7 +46,7 @@ export const privacyAdminRateLimit = rateLimit({
   name: "privacy_admin_ip",
   limit: () => envInt("PRIVACY_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const privacy = (req: MedusaRequest) =>
@@ -56,7 +57,13 @@ export const privacyActor = (req: MedusaRequest): PrivacyActor => actorOf(req)
 
 const EMAIL =
   /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,251}\.[a-z]{2,63}$/i
-const email = z.string().trim().toLowerCase().max(254).regex(EMAIL)
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .regex(EMAIL)
+  .refine((v) => canonicaliseEmail(v) !== null, "email is invalid")
 const page = {
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),

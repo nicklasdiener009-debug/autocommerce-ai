@@ -39,7 +39,7 @@ export async function checkOrderToken(
   return {
     verified: true,
     order_id: order.order_id,
-    email_hash: email ? hashEmail(email) : null,
+    email_hash: email ? safeHash(hashEmail, email) : null,
   }
 }
 
@@ -70,5 +70,18 @@ export function medusaOrderWithEmail(
       sales_channel_id: data[0].sales_channel_id ?? null,
       email: typeof data[0].email === "string" ? data[0].email : null,
     }
+  }
+}
+
+/** An order address that cannot be canonicalised matches nothing (fail closed). */
+function safeHash(
+  hashEmail: (e: string) => string,
+  email: string
+): string | null {
+  try {
+    return hashEmail(email)
+  } catch (e) {
+    if (e instanceof Error && e.name === "EmailNotCanonical") return null
+    throw e
   }
 }

@@ -3,7 +3,7 @@ import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { FinanceError } from "../../../../lib/finance/errors"
 import { ENTRY_KINDS, ENTRY_STATUSES } from "../../../../lib/finance/types"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { FINANCE_LEDGER_MODULE } from "../../../../modules/finance-ledger"
 import type FinanceLedgerModuleService from "../../../../modules/finance-ledger/service"
 import { ROUTE_ID } from "../lifecycle/shared"
@@ -21,7 +21,7 @@ export const financeAdminRateLimit = rateLimit({
   name: "finance_admin_ip",
   limit: () => envInt("FINANCE_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ledger = (req: MedusaRequest) =>

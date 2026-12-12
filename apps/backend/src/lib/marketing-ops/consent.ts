@@ -1,3 +1,4 @@
+import { canonicaliseEmail } from "../email/canonical"
 import { createHash, createHmac } from "node:crypto"
 import { acEnvironment } from "../ops/governance-port"
 import {
@@ -45,9 +46,9 @@ export class ConsentRuleError extends Error {
   }
 }
 
-/** Lower-case, trimmed address; throws `invalid_address` without echoing it. */
+/** Canonical address (see lib/email/canonical); throws `invalid_address` without echoing it. */
 export function normaliseAddress(address: string): string {
-  const a = typeof address === "string" ? address.trim().toLowerCase() : ""
+  const a = canonicaliseEmail(address) ?? ""
   if (a.length > 320 || !EMAIL.test(a)) {
     throw new ConsentRuleError("invalid_address", "address is not valid")
   }

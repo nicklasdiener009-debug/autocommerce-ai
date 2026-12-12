@@ -102,7 +102,7 @@ when(has("lib/rate-limit/client-ip.ts"))(
       "api/admin/ac/pricing/shared.ts",
       "api/admin/ac/stores/shared.ts",
     ].filter(has)
-    it.failing(
+    it(
       "SEC-0915-67 wave 2 admin limiters count IPv6 callers per /64 (clientIpKey)",
       () => {
         const raw = ADMIN_LIMITERS.filter((p) =>
@@ -260,7 +260,7 @@ when(has("lib/support-intake/schema.ts"))(
     // from acknowledgement floods), and the hashed identity no longer matches
     // the order address. Fix: refuse non-ASCII-printable addresses (or NFKC
     // and strip \p{Cf} before hashing, and refuse mixed scripts).
-    it.failing.each(ADDRESS_TWINS)(
+    it.each(ADDRESS_TWINS)(
       "SEC-0915-65 an address twin (%s) is refused",
       (_name, email) => {
         const { contactBody } = load("lib/support-intake/schema")
@@ -299,7 +299,7 @@ when(has("lib/marketing-ops/consent.ts"))(
     // invisible character delivers the twin's mail to the person who opted
     // out. Fix: refuse such addresses in normaliseAddress (or fold them to
     // the plain address).
-    it.failing.each(ADDRESS_TWINS)(
+    it.each(ADDRESS_TWINS)(
       "SEC-0915-66 an address twin (%s) is refused or shares the plain address's key",
       (_name, twin) => {
         const { subjectKey } = load("lib/marketing-ops/consent")
