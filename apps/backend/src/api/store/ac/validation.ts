@@ -13,7 +13,8 @@ export type CheckoutErrorCode =
 
 export class CheckoutError extends Error {
   constructor(
-    public readonly code: CheckoutErrorCode | "payment_pending",
+    public readonly code:
+      CheckoutErrorCode | "payment_pending" | "store_not_active",
     message: string,
     public readonly status = 400
   ) {

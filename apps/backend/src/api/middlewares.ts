@@ -6,6 +6,7 @@ import {
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
+import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
@@ -74,9 +75,22 @@ import {
 } from "./admin/ac/governance/shared"
 import { SUPPORT_PATH, supportAdminRateLimit } from "./admin/ac/support/shared"
 import {
+  STORE_REGISTRY_PATH,
+  storeRegistryAdminRateLimit,
+} from "./admin/ac/store-registry/shared"
+import {
+  STOREFRONT_CONFIG_PATH,
+  storefrontConfigRateLimit,
+} from "./store/ac/storefront-config/shared"
+import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
+import {
+  ORDER_OPS_PATH,
+  orderOpsAdminRateLimit,
+} from "./admin/ac/order-ops/shared"
 import {
   PRIVACY_REQUESTS_PATH,
   privacyAdminRateLimit,
@@ -188,6 +202,43 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${POST_PURCHASE_PATH}/*`,
       middlewares: [postPurchaseAdminRateLimit],
+    },
+    // Order operations API (commerce-operations.md 4.1, 4.8, AG-009-04):
+    // admin-only, shared limiter.
+    {
+      method: ["GET"],
+      matcher: ORDER_OPS_PATH,
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${ORDER_OPS_PATH}/*`,
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
+    // limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRICING_PATH}/*`,
+      middlewares: [pricingAdminRateLimit],
+    },
+    // Store registry API (commerce-operations.md 9.2, AG-014-01): admin-only,
+    // shared limiter. PROMPT-007 owns /admin/ac/stores (INT-W2-B).
+    {
+      method: ["GET", "POST"],
+      matcher: STORE_REGISTRY_PATH,
+      middlewares: [storeRegistryAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${STORE_REGISTRY_PATH}/*`,
+      middlewares: [storeRegistryAdminRateLimit],
+    },
+    // Storefront config of the key's own store (AG-014-01): shared limiter.
+    {
+      method: ["GET"],
+      matcher: STOREFRONT_CONFIG_PATH,
+      middlewares: [storefrontConfigRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
@@ -345,6 +396,14 @@ export default defineMiddlewares({
         middlewares: [rejectPricePreferenceWrites],
       })
     ),
+    // A paid order is never cancelled with its capture unrefunded: refused
+    // with 409 refund_required and a cancellation_conflict exception
+    // (AG-015-F01, commerce-operations.md 4.8 and 12).
+    {
+      method: ["POST"],
+      matcher: "/admin/orders/:id/cancel",
+      middlewares: [refusePaidOrderCancel],
+    },
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],

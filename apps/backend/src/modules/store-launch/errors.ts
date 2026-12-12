@@ -34,3 +34,11 @@ export const writeForbidden = () =>
     403,
     "store_launch rows are written only through the store_launch service"
   )
+
+/** 409: a compare-and-set price write found another amount (AG-012-02d). */
+export const priceChanged = () =>
+  new StoreLaunchError(
+    "price_changed_since_proposal",
+    409,
+    "the store price is no longer the expected amount"
+  )

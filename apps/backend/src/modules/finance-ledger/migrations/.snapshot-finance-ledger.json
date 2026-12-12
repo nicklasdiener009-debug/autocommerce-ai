@@ -171,7 +171,14 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["medusa", "stripe", "supplier", "admin", "simulation"],
+          "enumItems": [
+            "medusa",
+            "stripe",
+            "supplier",
+            "admin",
+            "simulation",
+            "stripe_test"
+          ],
           "mappedType": "enum"
         },
         "source_ref": {

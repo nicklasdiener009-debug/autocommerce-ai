@@ -36,8 +36,11 @@ describe("capability check", () => {
       "pricing",
       "stores",
     ])
+    // The stores area reads the store registry (/admin/ac/store-registry;
+    // /admin/ac/stores is PROMPT-007 store launch, INT-W2-B).
+    const area = (k: string) => (k === "stores" ? "store-registry" : k)
     for (const a of WAVE2_AREAS)
-      expect(a.probe.startsWith(`/admin/ac/${a.key}`)).toBe(true)
+      expect(a.probe.startsWith(`/admin/ac/${area(a.key)}`)).toBe(true)
     expect(wave2Area("pricing")?.probe).toBe("/admin/ac/pricing/proposals")
     expect(wave2Area("nope")).toBeUndefined()
   })

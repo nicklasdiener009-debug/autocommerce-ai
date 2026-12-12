@@ -224,7 +224,11 @@ jobs:
 
       - name: Generate CI-only secrets (random per run, masked)
         run: |
-          for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD; do
+          # The backend refuses to start in production without PII_HASH_SECRET
+          # (support sender HMAC); the other keys keep their routes from
+          # answering 503 (consent, support intake) and logs hashed (LOG).
+          for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD \
+            PII_HASH_SECRET LOG_HASH_SECRET MARKETING_CONSENT_HASH_KEY SUPPORT_EMAIL_HASH_KEY; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"

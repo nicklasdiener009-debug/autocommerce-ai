@@ -21,10 +21,11 @@ const baseCase = {
   identity_state: "none" as any,
   identity_failures: 0,
   signals: [] as any[],
-  confidence: null,
+  confidence: "high" as "high" | "low" | null,
   classifier_version: null,
   escalation_reasons: [] as any[],
   assigned_to: null,
+  sender_matches_order: null as boolean | null,
   created_at: NOW,
   updated_at: NOW,
 }
@@ -251,6 +252,7 @@ describe("verifyCaseIdentity", () => {
     expect(calls.recordIdentity[0][2]).toEqual({
       verified: true,
       order_id: "order_1",
+      order_email_hash: null,
     })
     await verifyCaseIdentity(
       store,
@@ -286,7 +288,10 @@ describe("verifyCaseIdentity", () => {
 
   it("refuses attempts once identity is locked, without asking order_access", async () => {
     let asked = false
-    const { store } = fakeStore({ escalation_reasons: ["identity_uncertain"] })
+    const { store } = fakeStore({
+      escalation_reasons: ["identity_uncertain"],
+      identity_failures: 3,
+    })
     const deps = {
       resolveAccess: async () => ((asked = true), null),
       orderForCart: async () => null,

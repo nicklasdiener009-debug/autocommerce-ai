@@ -29,6 +29,7 @@ export const ENTRY_SOURCES = [
   "supplier",
   "admin",
   "simulation",
+  "stripe_test",
 ] as const
 export type EntrySource = (typeof ENTRY_SOURCES)[number]
 

@@ -22,3 +22,11 @@ d746a102c586d8655449183cfdbb023d41a46573:apps/backend/src/lib/supplier/connector
 # Commit 87ff709 (AG-015-05) used a dummy JWT_SECRET ("0123456789abcdef" twice)
 # in a unit test that checks production refuses it; never a real secret.
 87ff7099ae44ca4ff5e53941f4613f50a2d71665:apps/backend/src/lib/privacy/__tests__/privacy.unit.spec.ts:generic-api-key:92
+# Worker branches (gitleaks scans every fetched branch): dummy Stripe-shaped
+# strings in tests, never real keys (preflight canary sk_live_CANARY..., a fake
+# "Bearer sk_live_abcdef...", rk_live_abcdef... and sk_test_faultinjection).
+5b2b5bcddf816a4f7ece63fdc796c806e3610e98:scripts/tests/test_preflight.py:stripe-access-token:133
+5b2b5bcddf816a4f7ece63fdc796c806e3610e98:scripts/tests/test_preflight.py:stripe-access-token:153
+31e5760d98dae92b151f391a982f2105de6979d8:scripts/tests/test_preflight.py:stripe-access-token:78
+5c7a29646c2d528fc141ab62282accbb9bab1a51:apps/backend/src/__tests__/fault-injection/stripe-faults.unit.spec.ts:stripe-access-token:42
+5c7a29646c2d528fc141ab62282accbb9bab1a51:apps/backend/src/__tests__/fault-injection/stripe-faults.unit.spec.ts:stripe-access-token:207

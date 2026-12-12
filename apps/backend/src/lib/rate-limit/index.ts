@@ -72,8 +72,13 @@ export function envInt(name: string, fallback: number): number {
   return Number.isInteger(n) && n >= 1 ? n : fallback
 }
 
+/**
+ * Capped at 1 hour: counter keys carry a daily-rotating hash (AG-015-05), so
+ * at 00:00 UTC every counter restarts. A window of hours would turn that into
+ * a daily reset, so the window must stay well below 24 h.
+ */
 export function windowSeconds(): number {
-  return envInt("RATE_LIMIT_WINDOW_SECONDS", 60)
+  return Math.min(envInt("RATE_LIMIT_WINDOW_SECONDS", 60), 3600)
 }
 
 /**
@@ -88,6 +93,11 @@ export function createLimiter(
   return {
     get options() {
       return resolve()
+    },
+    isOver(identifier: string, logger?: Logger) {
+      return new RateLimiter(store ?? defaultStore(logger), resolve()).isOver(
+        identifier
+      )
     },
     hit(identifier: string, logger?: Logger): Promise<HitResult> {
       return new RateLimiter(store ?? defaultStore(logger), resolve()).hit(
@@ -123,6 +133,35 @@ export async function checkLimit(
     if (!(e instanceof RateLimitUnavailableError)) {
       throw e
     }
+    logger?.warn(
+      formatLog("rate-limit", "rate_limit.unavailable", {
+        limiter: name,
+        fail_mode: failMode,
+      })
+    )
+    return failMode === "open"
+      ? { allowed: true, degraded: true }
+      : { allowed: false, retryAfterSeconds: win }
+  }
+}
+
+/**
+ * Failure-counting limiters: asks whether the client is already over its
+ * limit, without counting a hit. Same fail mode as `checkLimit`.
+ */
+export async function peekLimit(
+  limiter: Limiter,
+  identifier: string,
+  logger?: Logger
+): Promise<LimitDecision> {
+  const { name, failMode, windowSeconds: win } = limiter.options
+  try {
+    const r = await limiter.isOver(identifier, logger)
+    return r.over
+      ? { allowed: false, retryAfterSeconds: r.retryAfterSeconds }
+      : { allowed: true }
+  } catch (e) {
+    if (!(e instanceof RateLimitUnavailableError)) throw e
     logger?.warn(
       formatLog("rate-limit", "rate_limit.unavailable", {
         limiter: name,
