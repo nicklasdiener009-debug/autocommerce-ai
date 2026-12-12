@@ -14,6 +14,7 @@ import { HOLDOUT14_CASES } from "../eval/holdout14"
 import { HOLDOUT15_CASES } from "../eval/holdout15"
 import { HOLDOUT16_CASES } from "../eval/holdout16"
 import { HOLDOUT17_CASES } from "../eval/holdout17"
+import { HOLDOUT18_CASES } from "../eval/holdout18"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
 import {
@@ -48,6 +49,7 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h15", HOLDOUT15_CASES],
   ["h16", HOLDOUT16_CASES],
   ["h17", HOLDOUT17_CASES],
+  ["h18", HOLDOUT18_CASES],
 ]
 
 /**

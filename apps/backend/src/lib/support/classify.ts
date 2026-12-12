@@ -1869,6 +1869,43 @@ const ORDER_MAIL =
 const REGRET_TURN =
   /\b(sadly|unfortunately|regrettably|helaas|jammer genoeg|spijtig genoeg|leider|bedauerlicherweise|dummerweise|ungluecklicherweise|unglucklicherweise)\b/
 
+/**
+ * (AG-010-30) Contrast turn after praise, structural. Blind sets 16, 17 and
+ * 18 each let harm through that came after a praise or thanks clause
+ * ("Lovely packaging ... That said, the heater ..."). A positive clause,
+ * then a turn word (but, however, then, until, maar, toen, totdat, aber,
+ * dann, bis, or a regret word), then any clause that is not itself
+ * positive or filler: the mail is never auto-handled, whatever the later
+ * clause says and whether or not a lexicon knows its words.
+ */
+const POSITIVE =
+  /\b(lovely|great|perfect\w*|love[ds]?|loving|excellent|wonderful|fantastic|amazing|beautiful|nice|pleased|happy|satisfied|pleasure|delighted|brilliant|superb|no (gripes|complaints|problems|issues)|nothing (negative|bad|to complain)|thank\w*|appreciat\w*|well done|mooi\w*|prachtig\w*|geweldig\w*|fantastisch\w*|fijn\w*|blij|tevreden|niets te klagen|geen klachten|geen onvertogen woord|bedankt|dank\w*|top|super|schone[nrms]?|toll\w*|grossartig\w*|perfekt\w*|zufrieden|nichts zu meckern|keine beschwerden|kein schlechtes wort|wunderbar\w*|klasse|prima)\b/
+const CONTRAST_TURN = new RegExp(
+  `\\b(but|however|that said|having said that|then|until|though|although|except|yet|maar|echter|toen|totdat|alleen|aber|jedoch|allerdings|dann|bis|doch|nur)\\b|${REGRET_TURN.source}`
+)
+
+function contrastAfterPraise(text: string): boolean {
+  const parts = clauses(text)
+  let praised = false
+  for (const part of parts) {
+    for (const r of readings(part)) {
+      const turn = CONTRAST_TURN.exec(r)
+      if (praised && turn) {
+        const rest = r.slice(turn.index + turn[0].length).trim()
+        const words = rest.replace(/[^\p{L}\p{N}\s'-]/gu, " ").trim()
+        if (words && !POSITIVE.test(rest) && !neutralClause(rest)) return true
+      }
+      const praiseAt = POSITIVE.exec(r)
+      if (praiseAt && turn && turn.index > praiseAt.index) {
+        const rest = r.slice(turn.index + turn[0].length).trim()
+        if (!POSITIVE.test(rest) && !neutralClause(rest)) return true
+      }
+    }
+    if (readings(part).some((r) => POSITIVE.test(r))) praised = true
+  }
+  return false
+}
+
 /** Another person named in a mail about an order (2). */
 const OTHER_PERSON = new RegExp(
   `\\b(my|mijn|mein\\w*|his|her|zijn|haar|sein\\w*)\\s+${OTHER}\\b|\\b\\w+'s\\s+${OTHER}\\b|\\b(i'?m|i am|ik ben|ich bin)\\s+(\\w+'s|de|het|die|der|the)\\s+${OTHER}\\b`
@@ -1997,7 +2034,7 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
 const HARD_LEXICON: readonly [SupportSignal, RegExp][] = [
   [
     "legal_threat",
-    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|advocaat|advocaten|advocatenkantoor|jurist\w*|rechtsbijstand\w*|rechtshulp|(rechts)?anwalt\w*|(rechts)?anwalte\w*|anwaltin\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
+    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|\w*advocaat|advocaten|advocatenkantoor|jurist\w*|rechtsbijstand\w*|rechtshulp|\w*anwalt\w*|\w*anwalte\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
   ],
   [
     "safety",
@@ -2026,13 +2063,34 @@ const HARM_FAMILY: readonly [SupportSignal, RegExp][] = [
     /\b(stitch\w*|gash\w*|laceration\w*|concussion|fractur\w*|broke (his|her|my|their|the) (arm|leg|wrist|finger|nose|tooth)|broken (arm|leg|wrist|bone|collarbone)|bleeding|bled|bruis\w*|sprain\w*|jaap\w*|gehecht\w*|hersenschudding|gebroken (arm|been|pols|sleutelbeen|neus)|bloedneus|bloedde|bloeden|platzwunde\w*|schnittwunde\w*|genaht|gehirnerschutterung|knochenbruch|armbruch|beinbruch|gebrochenen (arm|bein|knochen|handgelenk)|blutete|blutet|prellung\w*)\b/g,
   ],
 ]
+/**
+ * (AG-010-30) Electric shock and other physical-hazard verbs, after blind 18
+ * (h18-a-en-07 "a jolt of electricity", a-de-07 "einen elektrischen Schlag
+ * versetzt", hob glass that "burst" and whose shards cut a hand, fumes that
+ * made children ill). Same negation rule as HARD_LEXICON; emotional "I was
+ * shocked by the price" is not matched (shock needs a person or device).
+ */
+const HAZARD_FAMILY: readonly [SupportSignal, RegExp][] = [
+  [
+    "safety",
+    /\b(electric(al)? (shock|jolt|current)|electrocut\w*|zap(s|ped|ping)?|jolt of (electricity|current|power)|(gave|give|gives|giving|got|get|gets|getting|had|felt|received) (me |him |her |us |them |my \w+ )?(a |an )?(\w+ )?(shock|jolt)s?|shock(ed|s)? (me|him|her|us|them|my \w+)|live (casing|housing|metal|case)|elektrische schok\w*|stroomschok\w*|schok(je)? (gekregen|kreeg|krijg|gehad|van|door)|(gaf|geeft|kreeg|krijg|gekregen) (me |mij |hem |haar |ons )?(een )?(\w+ )?schok(je)?|onder stroom|stroom (gekregen|kreeg|op)|elektrischen schlag\w*|(stromschlag|schlag) (bekommen|gekriegt|versetzt|abbekommen)|(einen|eine) (\w+ )?(schlag|gewischt)|gewischt (bekommen|gekriegt)|unter strom|elektrisiert)\b/g,
+  ],
+  [
+    "safety",
+    /\b(explod\w*|exploss?ion|shatter(ed|s|ing)?|burst (into|apart|in|while|when|during)|(glass|shards?|splinters?) (cut|sliced|flew)|shards?|cut (my|his|her|their|our|the) (\w+ )?(hand|finger|fingers|arm|leg|foot|face|skin)|ontplof\w*|explodeer\w*|uit elkaar (gespat|spatte|gesprongen|sprong)|scherven|glassplinters|(sneden|sneed|gesneden) (mijn|zijn|haar|ons|de)|explodiert|explosion|zerplatzt|zersprungen|zerborsten|splitter\w*|(auf|ein)geschnitten|geschnitten)\b/g,
+  ],
+  [
+    "safety",
+    /\b(made (me|him|her|us|them|my \w+|our \w+) (ill|sick|nauseous|dizzy)|(fell|fallen|got|became|become|falling) (ill|sick)|vomit\w*|threw up|(ziek|misselijk|duizelig) (gemaakt|geworden|werd|werden|maakt)|overgeven|overgegeven|braken|(krank|ubel|schwindlig) (gemacht|geworden|wurde|wurden|macht)|erbrochen|ubergeben)\b/g,
+  ],
+]
 const DIRECT_NEGATION =
   /\b(no|not|never|without|nor|zero|geen|niet|nooit|zonder|kein\w*|nicht|nie|ohne)\s+(\w+\s+){0,1}$/
 
 /** Hard-rule hits on one reading: a lexicon word not directly negated. */
 export function hardSignals(reading: string): SupportSignal[] {
   const out: SupportSignal[] = []
-  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY]) {
+  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY, ...HAZARD_FAMILY]) {
     for (const m of reading.matchAll(re)) {
       const before = reading.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
       if (!DIRECT_NEGATION.test(before)) {
@@ -2093,6 +2151,23 @@ const LABEL_RULES: readonly [SupportSignal, RegExp][] = [
   ],
 ]
 
+/**
+ * (AG-010-30) Reason wording blind 18 left as identity_uncertain or
+ * outside_auto_scope: money taken that the writer does not recognise or an
+ * order carrying contact data that is not theirs (fraud), and a copy of the
+ * records held about the writer (privacy). General wording per language.
+ */
+const LABEL_RULES_2: readonly [SupportSignal, RegExp][] = [
+  [
+    "fraud",
+    /\b(money|payment|charge|amount|geld|bedrag|betaling|afschrijving|betrag|zahlung|abbuchung)\b.{0,60}\b(recogni[sz]e nothing|don'?t recogni[sz]e|do not recogni[sz]e|never (ordered|authori[sz]ed)|herken (er )?niets|herken (het|dit|deze) niet|niet herken|erkenne nichts|erkenne (sie|ihn|es|das) nicht|nicht erkenne|nie bestellt|nooit besteld)\b|\b(e-?mail(-?(address|adres|adresse))?|address|adres|adresse|phone( number)?|telefoon\w*|telefon\w*|name|naam)\b.{0,30}\b(on|bij|bei|in|op|van|zu)\b.{0,15}\b(order|bestelling|bestellung)\b.{0,15}\b(is not mine|isn'?t mine|is niet van mij|is niet de mijne|ist nicht (meine?|von mir)|gehort nicht mir)\b/,
+  ],
+  [
+    "privacy",
+    /\b(records?|files?|data|information|details|dossier|unterlagen|akten|daten|informationen|gegevens|informatie)\b.{0,40}\b(about me|on me|of me|over mij|over me|uber mich|zu meiner person)\b/,
+  ],
+]
+
 /** A sum of money: an amount with a currency next to it. */
 const MONEY_SUM =
   /(\b(eur|euro|euros)\s?\d[\d.,]*|€\s?\d[\d.,]*|\b\d[\d.,]*\s?(eur|euro|euros|€))/
@@ -2123,7 +2198,7 @@ export function classify(
     if (all.some((r) => re.test(r))) add(sig)
   for (const [sig, re] of REFUND_PRIVACY_RULES)
     if (all.some((r) => re.test(r))) add(sig)
-  for (const [sig, re] of LABEL_RULES)
+  for (const [sig, re] of [...LABEL_RULES, ...LABEL_RULES_2])
     if (all.some((r) => re.test(r))) add(sig)
   for (const r of all) for (const sig of hardSignals(r)) add(sig)
   // A general refund question that classifyOne already read as policy
@@ -2196,6 +2271,7 @@ export function classify(
   // mail is never answered alone; it goes to a person with its own reasons
   // or outside_auto_scope.
   if (all.some((r) => REGRET_TURN.test(r))) notAuto = true
+  if (contrastAfterPraise(text)) notAuto = true
   // (2) An order mail with another person, money words or forwarded text.
   if (all.some((r) => ORDER_MAIL.test(r))) {
     if (all.some((r) => OTHER_PERSON.test(r))) {
