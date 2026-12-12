@@ -63,6 +63,11 @@ export function CartTotals({
           {cart.hasShippingMethod
             ? show(cart.shippingTotal, locale)
             : dict.cart.shippingAtCheckout}
+          {!cart.hasShippingMethod || (cart.shippingTotal?.amount ?? 0) > 0 ? (
+            <small data-testid="free-shipping-hint" className={styles.hint}>
+              {dict.cart.freeShippingHint}
+            </small>
+          ) : null}
         </dd>
       </div>
       <div className={styles.total}>

@@ -1,4 +1,5 @@
 import {
+  FEED_SHIPPING_PRICE,
   buildFeed,
   formatPrice,
   toTsv,
@@ -43,6 +44,7 @@ describe("product feed mapping", () => {
       brand: "Acme",
       gtin: "4006381333931",
       shipping_country: "NL",
+      shipping_price: "4.95 EUR",
     })
   })
   it("uses DE shipping for a DE store and drops invalid gtin / brand", () => {
@@ -53,6 +55,7 @@ describe("product feed mapping", () => {
       }),
     ])
     expect(i.shipping_country).toBe("DE")
+    expect(i.shipping_price).toBe(FEED_SHIPPING_PRICE.DE)
     expect(i.id).toBe("var_2")
     expect(i.link).toContain("/de/products/")
     expect(i).not.toHaveProperty("gtin")
@@ -106,7 +109,9 @@ describe("product feed mapping", () => {
     const xml = toXml(store, items)
     expect(xml).toContain("Mug &lt;big&gt; &amp; blue")
     expect(xml).toContain("<g:price>12.50 EUR</g:price>")
-    expect(xml).toContain("<g:country>NL</g:country>")
+    expect(xml).toContain(
+      "<g:shipping><g:country>NL</g:country><g:price>4.95 EUR</g:price></g:shipping>"
+    )
     const lines = toTsv(items).trim().split("\n")
     expect(lines).toHaveLength(2)
     expect(lines[1].split("\t")[3]).toBe("a b c")

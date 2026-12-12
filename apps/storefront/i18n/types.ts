@@ -182,6 +182,7 @@ export interface Dictionary {
     subtotal: string
     shipping: string
     shippingAtCheckout: string
+    freeShippingHint: string
     tax: string
     total: string
     inclVatNote: string

@@ -157,6 +157,7 @@ function openCheckoutSession(over: Record<string, any> = {}) {
 }
 
 type World = {
+  shippingOptions: any[]
   carts: any[]
   variants: any[]
   record: any
@@ -172,6 +173,9 @@ function setup(carts: any[] = [validCart()], variants = [variant()]) {
   world = {
     carts,
     variants,
+    shippingOptions: [
+      { id: "so_1", service_zone: { geo_zones: [{ country_code: "nl" }] } },
+    ],
     record: null,
     logger,
     orderAccess: {
@@ -193,6 +197,9 @@ const query = {
     }
     if (cfg.entity === "product_variant") {
       return { data: world.variants }
+    }
+    if (cfg.entity === "shipping_option") {
+      return { data: world.shippingOptions }
     }
     return { data: [] }
   }),
@@ -381,199 +388,218 @@ describe("start: success paths", () => {
 
 describe("start: validation codes", () => {
   const variants = (over: Record<string, any>) => [variant(over)]
-  it.each<[string, any, any[] | undefined, string, RegExp?]>([
-    ["no cart", null, undefined, "invalid_cart"],
+  it.each<[string, any, any[] | undefined, string, (RegExp | string)?, any[]?]>(
     [
-      "another sales channel",
-      validCart({ sales_channel_id: "sc_other" }),
-      undefined,
-      "invalid_cart",
-    ],
-    [
-      "completed",
-      validCart({ completed_at: "2026-11-27" }),
-      undefined,
-      "cart_completed",
-    ],
-    [
-      "a region with two countries",
-      validCart({
-        region: {
-          currency_code: "eur",
-          countries: [{ iso_2: "nl" }, { iso_2: "de" }],
-        },
-      }),
-      undefined,
-      "unsupported_country",
-    ],
-    [
-      "an unsupported country",
-      validCart({
-        region: { currency_code: "eur", countries: [{ iso_2: "fr" }] },
-      }),
-      undefined,
-      "unsupported_country",
-    ],
-    [
-      "a USD cart",
-      validCart({ currency_code: "usd" }),
-      undefined,
-      "unsupported_country",
-    ],
-    [
-      "a USD region",
-      validCart({
-        region: { currency_code: "usd", countries: [{ iso_2: "nl" }] },
-      }),
-      undefined,
-      "unsupported_country",
-    ],
-    [
-      "no region",
-      validCart({ region: null }),
-      undefined,
-      "unsupported_country",
-    ],
-    ["no items", validCart({ items: [] }), undefined, "invalid_cart"],
-    ["no email", validCart({ email: null }), undefined, "missing_field"],
-    [
-      "a bad email",
-      validCart({ email: "not-an-email" }),
-      undefined,
-      "invalid_email",
-    ],
-    [
-      "no shipping address",
-      validCart({ shipping_address: null }),
-      undefined,
-      "missing_field",
-    ],
-    [
-      "a bad billing address",
-      validCart({ billing_address: { ...ADDRESS, postal_code: "99" } }),
-      undefined,
-      "invalid_address",
-      /^Billing: /,
-    ],
-    [
-      "billing in another country",
-      validCart({ billing_address: { ...ADDRESS, country_code: "de" } }),
-      undefined,
-      "unsupported_country",
-      /^Billing: /,
-    ],
-    [
-      "billing differs",
-      validCart({ billing_address: { ...ADDRESS, city: "Utrecht" } }),
-      undefined,
-      "invalid_address",
-    ],
-    [
-      "a line without variant",
-      validCart({ items: [{ id: "i", quantity: 1, unit_price: 1 }] }),
-      undefined,
-      "item_unavailable",
-    ],
-    [
-      "quantity 0",
-      validCart({
-        items: [
-          { id: "i", quantity: 0, variant_id: "variant_1", unit_price: 1 },
-        ],
-      }),
-      undefined,
-      "item_unavailable",
-      /quantity/,
-    ],
-    [
-      "quantity 11",
-      validCart({
-        items: [
-          { id: "i", quantity: 11, variant_id: "variant_1", unit_price: 1 },
-        ],
-      }),
-      undefined,
-      "item_unavailable",
-      /quantity/,
-    ],
-    [
-      "quantity 1.5",
-      validCart({
-        items: [
-          { id: "i", quantity: 1.5, variant_id: "variant_1", unit_price: 1 },
-        ],
-      }),
-      undefined,
-      "item_unavailable",
-      /quantity/,
-    ],
-    [
-      "a line without price",
-      validCart({
-        items: [
-          { id: "i", quantity: 1, variant_id: "variant_1", unit_price: null },
-        ],
-      }),
-      undefined,
-      "item_unavailable",
-      /no price/,
-    ],
-    ["a deleted variant", undefined, [], "item_unavailable"],
-    ["no SKU", undefined, variants({ sku: null }), "item_unavailable"],
-    [
-      "a draft product",
-      undefined,
-      variants({
-        product: { status: "draft", sales_channels: [{ id: "sc_1" }] },
-      }),
-      "item_unavailable",
-    ],
-    [
-      "a product outside the channel",
-      undefined,
-      variants({
-        product: { status: "published", sales_channels: [{ id: "sc_2" }] },
-      }),
-      "item_unavailable",
-    ],
-    [
-      "no calculated price",
-      undefined,
-      variants({
-        calculated_price: { calculated_amount: null, currency_code: "eur" },
-      }),
-      "item_unavailable",
-    ],
-    [
-      "a USD price",
-      undefined,
-      variants({
-        calculated_price: { calculated_amount: 1, currency_code: "usd" },
-      }),
-      "item_unavailable",
-    ],
-    [
-      "unmanaged inventory",
-      undefined,
-      variants({ manage_inventory: false }),
-      "item_unavailable",
-    ],
-    [
-      "no shipping method",
-      validCart({ shipping_methods: [] }),
-      undefined,
-      "no_shipping_method",
-    ],
-    [
-      "a shipping method without option",
-      validCart({ shipping_methods: [{ id: "sm" }] }),
-      undefined,
-      "no_shipping_method",
-    ],
-  ])("%s -> 400 %s", async (...row) => {
+      ["no cart", null, undefined, "invalid_cart"],
+      [
+        "another sales channel",
+        validCart({ sales_channel_id: "sc_other" }),
+        undefined,
+        "invalid_cart",
+      ],
+      [
+        "completed",
+        validCart({ completed_at: "2026-11-27" }),
+        undefined,
+        "cart_completed",
+      ],
+      [
+        "a region with two countries",
+        validCart({
+          region: {
+            currency_code: "eur",
+            countries: [{ iso_2: "nl" }, { iso_2: "de" }],
+          },
+        }),
+        undefined,
+        "unsupported_country",
+      ],
+      [
+        "an unsupported country",
+        validCart({
+          region: { currency_code: "eur", countries: [{ iso_2: "fr" }] },
+        }),
+        undefined,
+        "unsupported_country",
+      ],
+      [
+        "a USD cart",
+        validCart({ currency_code: "usd" }),
+        undefined,
+        "unsupported_country",
+      ],
+      [
+        "a USD region",
+        validCart({
+          region: { currency_code: "usd", countries: [{ iso_2: "nl" }] },
+        }),
+        undefined,
+        "unsupported_country",
+      ],
+      [
+        "no region",
+        validCart({ region: null }),
+        undefined,
+        "unsupported_country",
+      ],
+      ["no items", validCart({ items: [] }), undefined, "invalid_cart"],
+      ["no email", validCart({ email: null }), undefined, "missing_field"],
+      [
+        "a bad email",
+        validCart({ email: "not-an-email" }),
+        undefined,
+        "invalid_email",
+      ],
+      [
+        "no shipping address",
+        validCart({ shipping_address: null }),
+        undefined,
+        "missing_field",
+      ],
+      [
+        "a bad billing address",
+        validCart({ billing_address: { ...ADDRESS, postal_code: "99" } }),
+        undefined,
+        "invalid_address",
+        /^Billing: /,
+      ],
+      [
+        "billing in another country",
+        validCart({ billing_address: { ...ADDRESS, country_code: "de" } }),
+        undefined,
+        "unsupported_country",
+        /^Billing: /,
+      ],
+      [
+        "billing differs",
+        validCart({ billing_address: { ...ADDRESS, city: "Utrecht" } }),
+        undefined,
+        "invalid_address",
+      ],
+      [
+        "a line without variant",
+        validCart({ items: [{ id: "i", quantity: 1, unit_price: 1 }] }),
+        undefined,
+        "item_unavailable",
+      ],
+      [
+        "quantity 0",
+        validCart({
+          items: [
+            { id: "i", quantity: 0, variant_id: "variant_1", unit_price: 1 },
+          ],
+        }),
+        undefined,
+        "item_unavailable",
+        /quantity/,
+      ],
+      [
+        "quantity 11",
+        validCart({
+          items: [
+            { id: "i", quantity: 11, variant_id: "variant_1", unit_price: 1 },
+          ],
+        }),
+        undefined,
+        "item_unavailable",
+        /quantity/,
+      ],
+      [
+        "quantity 1.5",
+        validCart({
+          items: [
+            { id: "i", quantity: 1.5, variant_id: "variant_1", unit_price: 1 },
+          ],
+        }),
+        undefined,
+        "item_unavailable",
+        /quantity/,
+      ],
+      [
+        "a line without price",
+        validCart({
+          items: [
+            { id: "i", quantity: 1, variant_id: "variant_1", unit_price: null },
+          ],
+        }),
+        undefined,
+        "item_unavailable",
+        /no price/,
+      ],
+      ["a deleted variant", undefined, [], "item_unavailable"],
+      ["no SKU", undefined, variants({ sku: null }), "item_unavailable"],
+      [
+        "a draft product",
+        undefined,
+        variants({
+          product: { status: "draft", sales_channels: [{ id: "sc_1" }] },
+        }),
+        "item_unavailable",
+      ],
+      [
+        "a product outside the channel",
+        undefined,
+        variants({
+          product: { status: "published", sales_channels: [{ id: "sc_2" }] },
+        }),
+        "item_unavailable",
+      ],
+      [
+        "no calculated price",
+        undefined,
+        variants({
+          calculated_price: { calculated_amount: null, currency_code: "eur" },
+        }),
+        "item_unavailable",
+      ],
+      [
+        "a USD price",
+        undefined,
+        variants({
+          calculated_price: { calculated_amount: 1, currency_code: "usd" },
+        }),
+        "item_unavailable",
+      ],
+      [
+        "unmanaged inventory",
+        undefined,
+        variants({ manage_inventory: false }),
+        "item_unavailable",
+      ],
+      [
+        "no shipping method",
+        validCart({ shipping_methods: [] }),
+        undefined,
+        "no_shipping_method",
+      ],
+      [
+        "a shipping option of another country's zone",
+        validCart(),
+        undefined,
+        "no_shipping_method",
+        "The shipping method is not available for this country",
+        [{ id: "so_1", service_zone: { geo_zones: [{ country_code: "de" }] } }],
+      ],
+      [
+        "an unknown shipping option",
+        validCart(),
+        undefined,
+        "no_shipping_method",
+        "The shipping method is not available for this country",
+        [],
+      ],
+      [
+        "a shipping method without option",
+        validCart({ shipping_methods: [{ id: "sm" }] }),
+        undefined,
+        "no_shipping_method",
+      ],
+    ]
+  )("%s -> 400 %s", async (...row) => {
     // rest parameter: rows without a message must not get Jest's `done`
-    const [, cart, vs, code, message] = row
+    const [, cart, vs, code, message, options] = row as any[]
     setup([cart === undefined ? validCart() : cart], vs ?? [variant()])
+    if (options) world.shippingOptions = options
     const r = await start()
     expect(r.code).toBe(400)
     expect(r.body.code).toBe(code)

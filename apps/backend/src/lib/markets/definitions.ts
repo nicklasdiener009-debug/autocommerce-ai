@@ -9,6 +9,7 @@ import {
   isSupportedCurrency,
   type SupportedCurrency,
 } from "../currency/exponents"
+import { SHIPPING_RATES } from "./shipping"
 
 /**
  * Market definitions (commerce-operations.md section 9.1, frozen v1).
@@ -101,8 +102,8 @@ const testMarket = (
   languages: [language],
   currency: "eur",
   shipping: {
-    profile_ref: "demo-shipping-test-only",
-    note: "Demo shipping (test only), EUR 0.00 (D-021)",
+    profile_ref: "standard-shipping-d045",
+    note: `Standard shipping EUR ${(SHIPPING_RATES[code].amount_minor / 100).toFixed(2)} incl. VAT, free from EUR ${SHIPPING_RATES[code].free_from_minor / 100} (D-045)`,
   },
   supplier_eligibility: { ships_to: [code], require_known_cost_currency: true },
   payment_methods: ["pp_stripe-checkout_stripe-checkout"],

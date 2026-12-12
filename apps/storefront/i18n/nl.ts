@@ -199,6 +199,7 @@ export const nl: Dictionary = {
     subtotal: "Subtotaal",
     shipping: "Verzendkosten",
     shippingAtCheckout: "Bij het afrekenen",
+    freeShippingHint: "Gratis verzending vanaf € 50",
     tax: "Waarvan btw",
     total: "Totaal",
     inclVatNote: "Prijzen inclusief btw (testconfiguratie).",
