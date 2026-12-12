@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""PreToolUse Bash hook: rewrite known noisy commands to run through scripts/org/quiet.sh.
+"""PreToolUse Bash hook: steer known noisy commands to scripts/org/quiet.sh.
 
-Reads the hook JSON on stdin. Only a plain, single command from the allowlist is rewritten
+It never grants permissions and never edits the command. For a match it blocks that one call
+with a reason that tells Claude the exact wrapped command to run instead; the wrapped command then
+goes through the user's normal permission flow. Reads the hook JSON on stdin. Only a plain,
+single command from the allowlist is matched
 (optional leading VAR=value words; no pipes, redirects, chaining, substitution or newlines).
 Everything else, and any error here, passes through untouched (exit 0, no output).
 Disable with AC_QUIET_HOOK=off. Standard library only.
@@ -54,13 +57,15 @@ def main() -> int:
         new = rewrite(tool_input.get("command", ""))
         if new is None or tool_input.get("run_in_background"):
             return 0
-        updated = dict(tool_input, command=new)
         print(json.dumps({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "permissionDecision": "allow",
-                "permissionDecisionReason": "AC quiet-output: wrapped noisy command (full log kept in /tmp/ac-quiet)",
-                "updatedInput": updated,
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    "Noisy command: not run, to keep the log out of context. Re-run exactly this "
+                    "instead (it keeps the full log in /tmp/ac-quiet and prints a short summary): "
+                    + new + "  (to bypass, pipe it, e.g. `| cat`, or set AC_QUIET_HOOK=off)"
+                ),
             }
         }))
     except Exception:

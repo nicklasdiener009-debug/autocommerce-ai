@@ -67,8 +67,9 @@ class HookRewrite(unittest.TestCase):
     def test_hook_output_shape_and_failsafe(self):
         ok = self._run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "pnpm test"}}))
         out = json.loads(ok.stdout)["hookSpecificOutput"]
-        self.assertEqual(out["permissionDecision"], "allow")
-        self.assertIn("quiet.sh", out["updatedInput"]["command"])
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertNotIn("updatedInput", out)
+        self.assertIn("scripts/org/quiet.sh pnpm test", out["permissionDecisionReason"])
         for bad in ("not json", "", json.dumps({"tool_name": "Read"})):
             r = self._run(bad)
             self.assertEqual((r.returncode, r.stdout), (0, ""))
