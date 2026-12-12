@@ -27,6 +27,7 @@ import {
   storePromotionRateLimit,
   validateCartCreateItems,
 } from "./guards/public-abuse"
+import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
 import {
   STRIPE_WEBHOOK_PATH,
   stripeWebhookGuard,
@@ -651,6 +652,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/complete",
       middlewares: [blockStorePaymentCreation],
     },
+    // No cart edit while Stripe shows its payment paid or processing (B114-08).
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [refuseCartEditWhilePaying],
+    })),
     // Only the checkout start route creates payment collections and sessions.
     {
       method: ["POST"],
