@@ -259,3 +259,32 @@ describe("capped approvals", () => {
     })
   })
 })
+
+describe("unconfigured store (L4)", () => {
+  it("is listed with configured=false and no supplier read", async () => {
+    let called = 0
+    const o = await buildOverview(
+      ports({
+        listStores: async () => [
+          {
+            ...store,
+            id: "ch_x",
+            market: "unconfigured",
+            currency: "",
+            configured: false,
+          },
+        ],
+        supplierFindings: async () => {
+          called++
+          return []
+        },
+      })
+    )
+    expect(o.stores[0]).toMatchObject({ store_id: "ch_x", configured: false })
+    expect(o.stores[0].supplier_stock).toEqual({
+      state: "unavailable",
+      reason: "store_unconfigured",
+    })
+    expect(called).toBe(0)
+  })
+})
