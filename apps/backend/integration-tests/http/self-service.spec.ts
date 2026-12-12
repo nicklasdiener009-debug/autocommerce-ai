@@ -152,9 +152,29 @@ medusaIntegrationTestRunner({
     })
 
     describe("cancel request", () => {
-      it("records cancellation_requested and nothing else; repeats are idempotent", async () => {
+      it("e-mail proof: opens a support case and never parks fulfilment", async () => {
+        const before = await count("support_case", "store_id = ?", [storeA])
         const r = await post(CANCEL, {
           order: proof(),
+          reason: "changed_mind",
+        })
+        expect([r.status, r.data]).toEqual([202, { status: "received" }])
+        expect(await count("support_case", "store_id = ?", [storeA])).toBe(
+          before + 1
+        )
+        expect(
+          await count(
+            "order_ops",
+            `order_id = ? and status = 'cancellation_requested'`,
+            [order.id]
+          )
+        ).toBe(0)
+      })
+
+      it("token proof: records cancellation_requested and nothing else; repeats are idempotent", async () => {
+        const tok = { order_ref: order.ref, token: order.token }
+        const r = await post(CANCEL, {
+          order: proof(tok),
           reason: "changed_mind",
         })
         expect([r.status, r.data]).toEqual([
@@ -163,8 +183,8 @@ medusaIntegrationTestRunner({
         ])
         const row = await ops().get(order.id, storeA)
         expect(row.status).toBe("cancellation_requested")
-        expect(row.last_reason).toBe("customer_cancel:order_email:changed_mind")
-        const again = await post(CANCEL, { order: proof() })
+        expect(row.last_reason).toBe("customer_cancel:order_token:changed_mind")
+        const again = await post(CANCEL, { order: proof(tok) })
         expect([again.status, again.data]).toEqual([
           202,
           { status: "cancellation_requested" },
@@ -239,7 +259,9 @@ medusaIntegrationTestRunner({
           actor: { type: "system", id: "spec" },
           reason_code: "spec_setup",
         })
-        const r = await post(CANCEL, { order: proof() })
+        const r = await post(CANCEL, {
+          order: proof({ order_ref: order.ref, token: order.token }),
+        })
         expect(r.status).toBe(409)
         expect(r.data.code).toBe("not_cancellable")
       })
@@ -265,6 +287,11 @@ medusaIntegrationTestRunner({
         const r = await post(CANCEL, { order: proof() })
         expect(r.status).toBe(429)
         expect(r.headers["retry-after"]).toBeDefined()
+        // The customer holding the order's token is not locked out.
+        const withToken = await post(CANCEL, {
+          order: proof({ order_ref: order.ref, token: order.token }),
+        })
+        expect(withToken.status).toBe(202)
       })
 
       it("limits every call per IP before anything else", async () => {
@@ -289,11 +316,18 @@ medusaIntegrationTestRunner({
         expect(r.status).toBe(202)
         expect(r.data.status).toBe("under_review")
         expect(r.data.return_request_id).toMatch(/^pprtn_/)
+        // The same units cannot be requested again, with any reason.
         const again = await post(RETURN, {
           order: proof(),
-          reason_code: "changed_mind",
+          reason_code: "damaged",
         })
-        expect(again.data.return_request_id).toBe(r.data.return_request_id)
+        expect([again.status, again.data.code]).toEqual([
+          409,
+          "return_already_requested",
+        ])
+        expect(await count("return_request", "order_id = ?", [order.id])).toBe(
+          1
+        )
         const [row] = (
           await pg().raw(`select * from return_request where id = ?`, [
             r.data.return_request_id,

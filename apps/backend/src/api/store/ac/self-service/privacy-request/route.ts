@@ -6,6 +6,7 @@ import { checkLimit, sendRateLimited } from "../../../../../lib/rate-limit"
 import {
   RECEIVED,
   privacyBody,
+  privacyCooldownLimiter,
   selfServiceEmailLimiter,
 } from "../../../../../lib/self-service"
 import { ackTransportFromEnv } from "../../../../../lib/support-intake/ack"
@@ -33,7 +34,8 @@ export const DEFAULT_PRIVACY_TEXT = {
 /**
  * POST /store/ac/self-service/privacy-request (commerce-operations.md 15).
  * The support intake as a privacy request: contact, case, privacy request,
- * the module's identity check and acknowledgement. Always 202 `received`.
+ * the module's identity check and acknowledgement. Always 202 `received`;
+ * a repeat within the cooldown creates nothing.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const ctx = await begin(req, res)
@@ -60,6 +62,20 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const perAddress = await checkLimit(selfServiceEmailLimiter, hash, ctx.logger)
   if (!perAddress.allowed) {
     sendRateLimited(res, perAddress.retryAfterSeconds)
+    return
+  }
+  // One request per address, kind and store per cooldown (IR-W2-54 L2): a
+  // repeat gets the same answer and creates nothing.
+  const fresh = await checkLimit(
+    privacyCooldownLimiter,
+    `${ctx.store}:${body.kind}:${hash}`,
+    ctx.logger
+  )
+  if (!fresh.allowed) {
+    ctx.logger.info(
+      formatLog("self-service", "privacy.duplicate", { store_id: ctx.store })
+    )
+    res.status(202).json(RECEIVED)
     return
   }
 

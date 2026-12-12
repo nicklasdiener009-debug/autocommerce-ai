@@ -1,6 +1,10 @@
 import {
   cancelBody,
+  cancelCaseText,
+  emailLimitKey,
+  planReturn,
   proveOrder,
+  tokenOrder,
   requestCancel,
   returnBody,
   returnKey,
@@ -14,14 +18,22 @@ const order = {
   id: "order_1",
   email: "Guest@Example.test",
   sales_channel_id: "sc_a",
+  display_id: 7,
 }
 
 const deps = (orders: unknown[] = [order], cartOrder = "order_1") => ({
   query: {
     graph: async (cfg: any) =>
       cfg.entity === "order_cart"
-        ? { data: [{ order_id: cartOrder }] }
-        : { data: orders },
+        ? {
+            data:
+              cfg.filters.cart_id === "cart_1" ? [{ order_id: cartOrder }] : [],
+          }
+        : {
+            data: (orders as any[]).filter((o) =>
+              cfg.filters.id ? o.id === cfg.filters.id : true
+            ),
+          },
   },
   resolveAccess: async (ref: unknown, token: unknown) =>
     ref === "REF" && token === "tok" ? "cart_1" : null,
@@ -37,45 +49,147 @@ describe("sameEmail", () => {
   })
 })
 
-describe("proveOrder", () => {
+describe("tokenOrder and proveOrder", () => {
   const proof = { display_id: 7, email: "guest@example.test" }
+  const withToken = { ...proof, order_ref: "REF", token: "tok" }
+
+  it("tokenOrder names the token's order only when its display id matches", async () => {
+    expect(await tokenOrder(deps(), proof)).toBeNull()
+    expect(await tokenOrder(deps(), withToken)).toBe("order_1")
+    expect(await tokenOrder(deps(), { ...withToken, display_id: 8 })).toBeNull()
+    expect(await tokenOrder(deps(), { ...withToken, token: "bad" })).toBeNull()
+    expect(await tokenOrder(deps([order], "order_2"), withToken)).toBeNull()
+    expect(await tokenOrder(deps([order], ""), withToken)).toBeNull()
+  })
+
+  it("always runs all lookups when a reference is given", async () => {
+    const d = deps()
+    const spy = jest.spyOn(d.query, "graph")
+    await tokenOrder(d, { ...withToken, token: "bad" })
+    expect(spy).toHaveBeenCalledTimes(2)
+  })
 
   it("proves by display id and canonical e-mail", async () => {
-    expect(await proveOrder(deps(), "sc_a", proof)).toEqual({
+    expect(await proveOrder(deps(), "sc_a", proof, null)).toEqual({
       order_id: "order_1",
       identity: "order_email",
     })
   })
 
-  it("upgrades to order_token only when the token resolves to the same order", async () => {
-    const withToken = { ...proof, order_ref: "REF", token: "tok" }
-    expect(await proveOrder(deps(), "sc_a", withToken)).toEqual({
+  it("with a reference, needs the token's order to be this order", async () => {
+    expect(await proveOrder(deps(), "sc_a", withToken, "order_1")).toEqual({
       order_id: "order_1",
       identity: "order_token",
     })
-    expect(
-      await proveOrder(deps([order], "order_2"), "sc_a", withToken)
-    ).toBeNull()
-    expect(
-      await proveOrder(deps(), "sc_a", { ...withToken, token: "bad" })
-    ).toBeNull()
+    expect(await proveOrder(deps(), "sc_a", withToken, null)).toBeNull()
+    expect(await proveOrder(deps(), "sc_a", withToken, "order_2")).toBeNull()
   })
 
   it("returns null for unknown, other-store and wrong-e-mail orders", async () => {
-    expect(await proveOrder(deps([]), "sc_a", proof)).toBeNull()
+    expect(await proveOrder(deps([]), "sc_a", proof, null)).toBeNull()
     expect(
       await proveOrder(
         deps([{ ...order, sales_channel_id: "sc_b" }]),
         "sc_a",
-        proof
+        proof,
+        null
       )
     ).toBeNull()
     expect(
-      await proveOrder(deps([{ ...order, id: "" }]), "sc_a", proof)
+      await proveOrder(deps([{ ...order, id: "" }]), "sc_a", proof, null)
     ).toBeNull()
     expect(
-      await proveOrder(deps(), "sc_a", { ...proof, email: "x@example.test" })
+      await proveOrder(
+        deps(),
+        "sc_a",
+        { ...proof, email: "x@example.test" },
+        null
+      )
     ).toBeNull()
+  })
+
+  it("emailLimitKey is the canonical form", () => {
+    expect(emailLimitKey(" A@Example.test ")).toBe("a@example.test")
+  })
+})
+
+describe("planReturn", () => {
+  const ordered = [
+    { order_line_id: "a", quantity: 2 },
+    { order_line_id: "b", quantity: 1 },
+  ]
+  const open = (status: string, q = 1) => ({
+    status,
+    lines: [{ order_line_id: "a", quantity: q }],
+  })
+
+  it("requests every unit left, skipping rejected and cancelled returns", () => {
+    expect(planReturn(ordered, [], undefined)).toEqual({
+      ok: true,
+      lines: ordered,
+    })
+    expect(
+      planReturn(
+        ordered,
+        [open("under_review"), open("rejected"), open("cancelled")],
+        undefined
+      )
+    ).toEqual({
+      ok: true,
+      lines: [
+        { order_line_id: "a", quantity: 1 },
+        { order_line_id: "b", quantity: 1 },
+      ],
+    })
+    expect(
+      planReturn(
+        ordered,
+        [
+          open("closed", 2),
+          {
+            status: "authorised",
+            lines: [{ order_line_id: "b", quantity: 1 }],
+          },
+        ],
+        undefined
+      )
+    ).toEqual({ ok: false, code: "return_already_requested" })
+    expect(planReturn([], [], undefined)).toEqual({
+      ok: false,
+      code: "not_found",
+    })
+  })
+
+  it("checks given lines against what is left", () => {
+    const one = [{ order_line_id: "a", quantity: 1 }]
+    expect(planReturn(ordered, [open("in_transit")], one)).toEqual({
+      ok: true,
+      lines: one,
+    })
+    expect(planReturn(ordered, [open("in_transit", 2)], one)).toEqual({
+      ok: false,
+      code: "return_already_requested",
+    })
+    expect(
+      planReturn(ordered, [], [{ order_line_id: "z", quantity: 1 }])
+    ).toEqual({
+      ok: false,
+      code: "line_not_in_order",
+    })
+    // More than ever ordered is left to the workflow (quantity_exceeds_order).
+    const many = [{ order_line_id: "a", quantity: 5 }]
+    expect(planReturn(ordered, [open("in_transit", 2)], many)).toEqual({
+      ok: true,
+      lines: many,
+    })
+    // Lines of other orders in a stored return are ignored.
+    expect(
+      planReturn(
+        ordered,
+        [{ status: "requested", lines: [{ order_line_id: "z", quantity: 1 }] }],
+        one
+      )
+    ).toEqual({ ok: true, lines: one })
   })
 })
 
@@ -190,6 +304,10 @@ describe("returnKey and bodies", () => {
     expect(returnKey("o", undefined, "other")).not.toBe(
       returnKey("o", undefined, "damaged")
     )
+  })
+
+  it("cancel case text holds ids and codes only", () => {
+    expect(cancelCaseText("order_1", "other")).toContain("order_1")
   })
 
   it("validates the proof shape", () => {
