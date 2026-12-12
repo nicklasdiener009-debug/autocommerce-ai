@@ -11,7 +11,7 @@ import {
   PROPOSAL_STATUSES,
   REPORT_KINDS,
 } from "../../../../lib/commerce-ceo/types"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import type { GovernanceActor } from "../../../../lib/ops/governance-port"
 import { COMMERCE_CEO_MODULE } from "../../../../modules/commerce-ceo"
 import type CommerceCeoModuleService from "../../../../modules/commerce-ceo/service"
@@ -31,7 +31,7 @@ export const commerceCeoAdminRateLimit = rateLimit({
   name: "commerce_ceo_admin_ip",
   limit: () => envInt("COMMERCE_CEO_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/

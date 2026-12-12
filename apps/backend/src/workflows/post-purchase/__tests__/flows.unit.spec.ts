@@ -160,6 +160,11 @@ function setup(
   const container = {
     resolve: (k: string) => {
       if (k in reg) return reg[k]
+      // Order money lock (AG-015-12): a pass-through lock in unit tests.
+      if (k === "locking")
+        return { execute: async (_k: unknown, fn: () => unknown) => fn() }
+      // Order lock keys look up the order's carts (AG-015-12b): none here.
+      if (k === "query") return { graph: async () => ({ data: [] }) }
       throw new Error(`not registered: ${k}`)
     },
   }
@@ -516,6 +521,8 @@ describe("executeRefund submission and outcome", () => {
       succeeded_at: new Date("2026-12-01T00:00:00Z"),
     })
     s.service.getRefund
+      // once for the order lock key (AG-015-12), once under the lock
+      .mockResolvedValueOnce(refundRow())
       .mockResolvedValueOnce(refundRow())
       .mockResolvedValue(done)
     s.service.recordRefundOutcome.mockResolvedValue(
@@ -1011,6 +1018,8 @@ describe("AG-015-11 gaps: cancel and retry wrappers, logging, requested refunds"
       governance_key: "gk1",
     })
     s.service.getRefund
+      // once for the order lock key (AG-015-12), once under the lock
+      .mockResolvedValueOnce(refundRow({ status: "approved" }))
       .mockResolvedValueOnce(refundRow({ status: "approved" }))
       .mockResolvedValue(failed)
     s.service.recordRefundOutcome.mockResolvedValue(

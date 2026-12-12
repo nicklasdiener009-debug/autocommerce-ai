@@ -3,12 +3,14 @@ import { AC_NOTIFICATIONS_MODULE } from ".."
 import {
   alertUnreconciled,
   dispatchDeps,
+  pauseExpiredException,
   isCapturedOrder,
   prepareOpsUnreconciled,
   prepareOrderConfirmation,
   sendOrderConfirmation,
 } from "../container"
 import { OPS_PAYMENT_UNRECONCILED, ORDER_CONFIRMATION } from "../templates"
+import { RecordingExceptionPort } from "../../../lib/ops/exception-port"
 
 /**
  * R-032 (PROMPT-004 AG-004-02): the Medusa wiring of the notification
@@ -121,6 +123,7 @@ describe("prepareOrderConfirmation", () => {
     expect(p).toEqual({
       kind: "ready",
       to: "guest@example.com",
+      pause: { action: "customer_message.send", sales_channel_id: null },
       data: {
         locale: "de-DE",
         display_id: 42,
@@ -297,6 +300,10 @@ function fakeContainer(
     created?: any
     createThrows?: boolean
     tables?: Record<string, any[]>
+    paused?: boolean
+    governance?: unknown
+    storeLaunch?: unknown
+    exceptions?: unknown
   } = {}
 ) {
   const q = fakeQuery(over.tables ?? {})
@@ -333,10 +340,31 @@ function fakeContainer(
     markSent: jest.fn(async () => true),
     markRetry: jest.fn(async () => true),
     markFinal: jest.fn(async () => true),
+    markDeferred: jest.fn(async () => true),
   }
+  const pauseScopes: unknown[] = []
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.QUERY]: q,
     [AC_NOTIFICATIONS_MODULE]: store,
+    governance:
+      "governance" in over
+        ? over.governance
+        : {
+            authorize: async () => ({ decision: "deny" }),
+            confirm: async () => undefined,
+            isPaused: async (scope: unknown) => {
+              pauseScopes.push(scope)
+              return over.paused ?? false
+            },
+          },
+    ops_exception: over.exceptions,
+    store_launch:
+      "storeLaunch" in over
+        ? over.storeLaunch
+        : {
+            findStoreByChannel: async (id: string) =>
+              id === "sc_store" ? { id: "store_1" } : null,
+          },
     [Modules.NOTIFICATION]: {
       createNotifications: async (n: any) => {
         notifications.push(n)
@@ -354,8 +382,13 @@ function fakeContainer(
       error: (m: string) => logs.push(m),
     },
   }
-  const container = { resolve: (k: string) => registry[k] } as any
-  return { container, q, logs, notifications, store }
+  const container = {
+    resolve: (k: string) => {
+      if (!(k in registry)) throw new Error(`not registered: ${k}`)
+      return registry[k]
+    },
+  } as any
+  return { container, q, logs, notifications, store, pauseScopes }
 }
 
 describe("dispatchDeps", () => {
@@ -499,5 +532,119 @@ describe("alertUnreconciled", () => {
     expect(warns).toEqual([
       "[notifications] payment.unreconciled payment_session_id=payses_1 source=event",
     ])
+  })
+})
+
+describe("customer message pause (AG-015-09)", () => {
+  it("checks customer_message.send for the order's store before sending", async () => {
+    const c = fakeContainer({
+      tables: { order: [{ ...paidOrder(), sales_channel_id: "sc_store" }] },
+    })
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("sent")
+    expect(c.pauseScopes).toEqual([
+      { action: "customer_message.send", store_id: "store_1" },
+    ])
+  })
+
+  it("defers instead of sending while paused", async () => {
+    const c = fakeContainer({ tables: { order: [paidOrder()] }, paused: true })
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("paused")
+    expect(c.notifications).toHaveLength(0)
+    expect(c.store.markDeferred).toHaveBeenCalled()
+  })
+
+  it("fails closed without governance or when the store lookup fails", async () => {
+    const c1 = fakeContainer({
+      tables: { order: [paidOrder()] },
+      governance: undefined,
+    })
+    expect(await sendOrderConfirmation(c1.container, "order_1")).toBe("paused")
+    const c2 = fakeContainer({
+      tables: { order: [{ ...paidOrder(), sales_channel_id: "sc_x" }] },
+      storeLaunch: {
+        findStoreByChannel: async () => {
+          throw new Error("down")
+        },
+      },
+    })
+    expect(await sendOrderConfirmation(c2.container, "order_1")).toBe("paused")
+    expect(c1.notifications.length + c2.notifications.length).toBe(0)
+  })
+
+  it("an order without a store profile is checked with store_id null", async () => {
+    const c = fakeContainer({ tables: { order: [paidOrder()] } })
+    expect(await sendOrderConfirmation(c.container, "order_1")).toBe("sent")
+    const o = fakeContainer({
+      tables: { order: [{ ...paidOrder(), sales_channel_id: "sc_other" }] },
+    })
+    expect(await sendOrderConfirmation(o.container, "order_1")).toBe("sent")
+    expect([...c.pauseScopes, ...o.pauseScopes]).toEqual([
+      { action: "customer_message.send", store_id: null },
+      { action: "customer_message.send", store_id: null },
+    ])
+  })
+})
+
+describe("pauseExpiredException (IR-W2-55 L2)", () => {
+  const row = {
+    id: "ndsp_1",
+    template: ORDER_CONFIRMATION,
+    subject_id: "order_1",
+    created_at: new Date("2026-12-01T00:00:00.000Z"),
+  }
+  it("opens one governance_denied exception with identifiers only, under the order's store", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    await pauseExpiredException(c.container)(row, {
+      action: "customer_message.send",
+      sales_channel_id: "sc_store",
+    })
+    expect(exceptions.opened).toEqual([
+      expect.objectContaining({
+        kind: "governance_denied",
+        store_id: "store_1",
+        order_id: "order_1",
+        subject_type: "notification_dispatch",
+        subject_id: "ndsp_1",
+        dedupe_key: "notification-paused-expired:ndsp_1",
+        reason_code: "customer_message_paused_expired",
+        evidence: {
+          dispatch_id: "ndsp_1",
+          template: ORDER_CONFIRMATION,
+          action: "customer_message.send",
+          recorded_at: "2026-12-01T00:00:00.000Z",
+        },
+        retry_eligible: false,
+        approval_required: false,
+      }),
+    ])
+  })
+
+  it("files it under global without a store, and no order id for other templates", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    await pauseExpiredException(c.container)(
+      { id: "ndsp_2", template: "other", subject_id: "x" },
+      { action: "customer_message.send", sales_channel_id: null }
+    )
+    await pauseExpiredException(c.container)(
+      { ...row, id: "ndsp_3" },
+      { action: "customer_message.send", sales_channel_id: "sc_none" }
+    )
+    expect(exceptions.opened.map((e) => [e.store_id, e.order_id])).toEqual([
+      ["global", null],
+      ["global", "order_1"],
+    ])
+    expect(exceptions.opened[0].evidence.recorded_at).toBeNull()
+  })
+
+  it("throws when no exception port is bound, so the message keeps waiting", async () => {
+    const c = fakeContainer({})
+    await expect(
+      pauseExpiredException(c.container)(row, {
+        action: "customer_message.send",
+        sales_channel_id: null,
+      })
+    ).rejects.toThrow()
   })
 })

@@ -30,6 +30,7 @@ import type {
 } from "../../lib/marketing-ops/types"
 import {
   conflict,
+  customerOnlyConfirm,
   forbiddenWrite,
   invalid,
   notFound,
@@ -45,8 +46,10 @@ import MarketingProposal from "./models/marketing-proposal"
 import ProviderConversion from "./models/provider-conversion"
 import Suppression from "./models/suppression"
 import {
+  CUSTOMER_RECORDED_BY,
   actorSchema,
   aggregateInput,
+  consentActorSchema,
   campaignInput,
   campaignStatus,
   check,
@@ -59,6 +62,7 @@ import {
   subjectKeySchema,
   suppressionReason,
   type Actor,
+  type ConsentActor,
   type AggregateInput,
   type CampaignInput,
   type ClaimInput,
@@ -355,6 +359,13 @@ const page = (p: { limit?: number; offset?: number } = {}) => ({
   offset: Math.min(Math.max(Math.trunc(p.offset ?? 0), 0), 1_000_000),
 })
 const LIST_CHUNK = 1000
+
+/**
+ * SEC-0915-21: a `confirmed` row counts only when the person confirmed it
+ * (recorded by a customer actor). Anything else reads as `pending` without
+ * a token, so it is never eligible and cannot be confirmed by its old token.
+ */
+const TRUSTED_STATUS = `(case when "status" = 'confirmed' and "recorded_by" not like '${CUSTOMER_RECORDED_BY}%' then 'pending' else "status" end)`
 
 /**
  * Marketing operations storage (commerce-operations.md 8.3 DRAFT, brief
@@ -807,6 +818,51 @@ class MarketingOpsModuleService extends MedusaService({
     }
   }
 
+  /**
+   * One page of the system sweep (SEC-0915-22): every store's campaigns that
+   * still need work, i.e. `active`, or `paused`, `completed` or `cancelled`
+   * with a committed (unsettled) budget version. Oldest first by
+   * (`created_at`, `id`) with a keyset cursor, so a long run sees each
+   * campaign once even while syncs update rows. The cursor keeps the
+   * database's full timestamp precision (text). Never used by a route.
+   */
+  @InjectManager()
+  async sweepPage(
+    after: string | null,
+    limit = 100,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ campaigns: CampaignRow[]; next: string | null }> {
+    const n = Math.min(Math.max(Math.trunc(limit), 1), 500)
+    const params: unknown[] = []
+    let cursor = ""
+    if (after !== null) {
+      const sep = typeof after === "string" ? after.lastIndexOf("|") : -1
+      if (sep < 1 || Number.isNaN(Date.parse(after.slice(0, sep)))) {
+        throw invalid("cursor is invalid")
+      }
+      cursor = `and ("created_at", "id") > (?::timestamptz, ?)`
+      params.push(
+        after.slice(0, sep),
+        requireId(after.slice(sep + 1), "cursor")
+      )
+    }
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select *, "created_at"::text as "sweep_at" from "marketing_campaign"
+       where "deleted_at" is null
+       and ("status" = 'active' or ("status" in ('paused', 'completed', 'cancelled')
+         and exists (select 1 from jsonb_array_elements("budget_versions") v where v->>'state' = 'committed')))
+       ${cursor}
+       order by "created_at" asc, "id" asc limit ${n}`,
+      params
+    )
+    const last = rows[rows.length - 1]
+    return {
+      campaigns: rows.map(toCampaign),
+      next: rows.length === n ? `${last.sweep_at}|${last.id}` : null,
+    }
+  }
+
   @InjectManager()
   async campaignHistory(
     store_id: string,
@@ -971,6 +1027,11 @@ class MarketingOpsModuleService extends MedusaService({
    * live reads (`consentStatuses` without `include_simulated`) never count
    * them. A withdrawal is always real: it reads every row and is stored with
    * `simulated = false`, so a live send honours it.
+   *
+   * SEC-0915-21: only a `customer` actor (the storefront confirmation link)
+   * may confirm; an admin, a secret API key or an agent gets 403 and writes
+   * nothing. They may record a request or a withdrawal. A `confirmed` row
+   * not recorded by a customer (made before this fix) never counts.
    */
   @InjectTransactionManager()
   async consentStep(
@@ -978,7 +1039,7 @@ class MarketingOpsModuleService extends MedusaService({
     subject_key: string,
     purpose: ConsentPurpose,
     step: ConsentStep,
-    actor: Actor,
+    actor: ConsentActor,
     evidence_ref: string | null = null,
     simulated = true,
     @MedusaContext() sharedContext: Context = {}
@@ -986,7 +1047,12 @@ class MarketingOpsModuleService extends MedusaService({
     const store = requireId(store_id, "store_id")
     const subject = check(subjectKeySchema, subject_key, "subject_key")
     const p = check(purposeSchema, purpose, "purpose")
-    const a = check(actorSchema, actor, "actor")
+    const a = check(consentActorSchema, actor, "actor")
+    if ((step?.kind === "confirm") !== (a.type === "customer")) {
+      // A customer only confirms; everyone else never does (SEC-0915-21).
+      if (step?.kind === "confirm") throw customerOnlyConfirm()
+      throw invalid("a customer only confirms", "invalid_actor")
+    }
     if (
       evidence_ref !== null &&
       (typeof evidence_ref !== "string" ||
@@ -1014,7 +1080,7 @@ class MarketingOpsModuleService extends MedusaService({
     subject: string,
     purpose: ConsentPurpose,
     step: ConsentStep,
-    actor: Actor,
+    actor: ConsentActor,
     evidence_ref: string | null,
     simulated: boolean
   ): Promise<{ status: ConsentStatus; written: boolean }> {
@@ -1023,7 +1089,7 @@ class MarketingOpsModuleService extends MedusaService({
       `marketing_consent:${store}:${subject}:${purpose}`,
     ])
     const rows = await sql.execute(
-      `select "status", "source", "token_hash", "recorded_at" from "marketing_consent"
+      `select ${TRUSTED_STATUS} as "status", "source", "token_hash", "recorded_at" from "marketing_consent"
        where "store_id" = ? and "subject_key" = ? and "purpose" = ? and "deleted_at" is null
        ${step.kind !== "withdraw" && !simulated ? `and "simulated" = false` : ""}
        order by "recorded_at" desc, "id" desc limit 1`,
@@ -1098,7 +1164,7 @@ class MarketingOpsModuleService extends MedusaService({
     for (let i = 0; i < keys.length; i += LIST_CHUNK) {
       const chunk = keys.slice(i, i + LIST_CHUNK)
       const rows = await sql.execute(
-        `select distinct on ("subject_key") "subject_key", "status" from "marketing_consent"
+        `select distinct on ("subject_key") "subject_key", ${TRUSTED_STATUS} as "status" from "marketing_consent"
          where "store_id" = ? and "purpose" = ? and "deleted_at" is null ${include_simulated === true ? "" : `and "simulated" = false`}
          and "subject_key" in (${chunk.map(() => "?").join(", ")})
          order by "subject_key", "recorded_at" desc, "id" desc`,
@@ -1107,6 +1173,48 @@ class MarketingOpsModuleService extends MedusaService({
       for (const r of rows) out.set(r.subject_key, r.status)
     }
     return out
+  }
+
+  /**
+   * Every consent record of the given subjects (privacy export). Consent
+   * records are append-only proof of consent and hold no address, only the
+   * store-scoped subject key, so they are listed, not erased.
+   */
+  @InjectManager()
+  async consentHistory(
+    store_id: string,
+    subject_keys: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    Array<{
+      purpose: string
+      status: string
+      source: string
+      recorded_at: Date
+      simulated: boolean
+    }>
+  > {
+    const store = requireId(store_id, "store_id")
+    const keys = [
+      ...new Set(
+        subject_keys.map((k) => check(subjectKeySchema, k, "subject_key"))
+      ),
+    ]
+    if (!keys.length) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "purpose", "status", "source", "recorded_at", "simulated" from "marketing_consent"
+       where "store_id" = ? and "deleted_at" is null and "subject_key" in (?)
+       order by "recorded_at" asc, "id" asc`,
+      [store, keys]
+    )
+    return rows.map((r) => ({
+      purpose: r.purpose,
+      status: r.status,
+      source: r.source,
+      recorded_at: new Date(r.recorded_at),
+      simulated: r.simulated === true,
+    }))
   }
 
   /** Suppresses a subject (idempotent: the first reason stays). */

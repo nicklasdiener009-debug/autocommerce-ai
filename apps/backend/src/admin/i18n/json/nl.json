@@ -18,7 +18,9 @@
       "pricing": "Prijzen",
       "marketing": "Marketing",
       "stores": "Winkels",
-      "commerceCeo": "Commerce-CEO"
+      "commerceCeo": "Commerce-CEO",
+      "chargebacks": "Terugboekingen en restituties",
+      "audit": "Auditlogboek"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -34,7 +36,9 @@
       "pricing": "Prijsvoorstellen, geschiedenis en meldingen.",
       "marketing": "Marketingplannen en campagnes.",
       "stores": "Winkelregister en inrichting.",
-      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli."
+      "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli.",
+      "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
+      "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd."
     },
     "store": {
       "label": "Winkel",
@@ -59,7 +63,8 @@
       "loading": "Laden…",
       "error": "Laden mislukt ({{code}}): {{message}}",
       "empty": "Niets om te tonen.",
-      "notAvailableYet": "Nog niet beschikbaar: deze backendroute is nog niet samengevoegd."
+      "notAvailableYet": "Nog niet beschikbaar: deze backendroute is nog niet samengevoegd.",
+      "retry": "Opnieuw proberen"
     },
     "filters": {
       "all": "Alle",
@@ -84,6 +89,8 @@
     "overview": {
       "pauses": "Pauzes",
       "globalPaused": "Alles is gepauzeerd (globale pauze actief).",
+      "alerts": "Actieve meldingen",
+      "noAlerts": "Geen actieve meldingen.",
       "activePauses": "Actieve pauzes: {{count}}",
       "attention": "Vraagt aandacht",
       "globalOnly": "Globaal bereik: alleen goedkeuringen en budgetoverschrijdingen. Kies een winkel voor de rest.",
@@ -259,7 +266,99 @@
       "needsScope": "De route bestaat maar weigerde deze opvraging ({{code}}). Kies een winkel of controleer de parameters.",
       "readOnly": "Alleen-lezen totdat er een eigen weergave voor dit gebied is; hier zijn geen bedieningselementen.",
       "guess": "testpad is een gok tot de route er is",
-      "unknown": "Onbekend gebied"
+      "unknown": "Onbekend gebied",
+      "technical": "Technische details"
+    },
+    "enums": {
+      "open": "Open",
+      "in_progress": "In behandeling",
+      "waiting_approval": "Wacht op goedkeuring",
+      "resolved": "Opgelost",
+      "dismissed": "Afgewezen",
+      "critical": "Kritiek",
+      "high": "Hoog",
+      "medium": "Gemiddeld",
+      "low": "Laag",
+      "pending": "In afwachting",
+      "approved": "Goedgekeurd",
+      "rejected": "Afgewezen",
+      "revision_requested": "Herziening gevraagd",
+      "cancelled": "Geannuleerd",
+      "expired": "Verlopen"
+    },
+    "chargebacks": {
+      "report": "Rapport: terugboekingen per winkel",
+      "market": "Markt",
+      "from": "Van (dag)",
+      "to": "Tot (dag, inclusief)",
+      "generate": "Rapport maken",
+      "periodNeeded": "Kies eerst een markt en een periode.",
+      "note": "Het rapport wordt door de backend berekend en opgeslagen (contract 4.7.1). Terugboekingen komen uit het financiële grootboek, alleen bevestigde EUR-regels, inclusief btw. Ze worden nooit over producten verdeeld.",
+      "reportId": "Rapport {{id}} ({{rule}})",
+      "line": "Regel terugboekingen",
+      "item": "Onderdeel",
+      "value": "Waarde",
+      "orders": "Orders met terugboekingen",
+      "chargebacks": "Terugboekingen (geld eruit)",
+      "reversals": "Teruggedraaide terugboekingen (chargeback_reversal-boekingen)",
+      "net": "Netto terugboekingen",
+      "revenue": "Omzet",
+      "afterChargebacks": "Bestellingen bruto na terugboekingen",
+      "unconfirmed": "Niet meegeteld: nog niet bevestigd",
+      "otherCurrency": "Niet meegeteld: niet in EUR",
+      "unreadable": "Het rapport heeft geen leesbare regel voor terugboekingen.",
+      "providers": "Betaalproviders",
+      "providersNote": "Orders met een geïncasseerde betaling van een niet-getelde provider zitten in geen product en geen totaal. Ze staan hier, nooit stilzwijgend overgeslagen.",
+      "noReport": "Maak eerst een rapport.",
+      "uncounted": "Niet-getelde providers: {{count}}",
+      "counted": "Getelde providers",
+      "provider": "Provider",
+      "uncountedOrders": "Niet-getelde orders",
+      "paidOrders": "Betaalde orders",
+      "flags": "Afstemmingsvlaggen",
+      "flagsNote": "Start een afstemming (recon-v1) voor de periode hierboven en toont alleen de codes over terugboekingen en restituties.",
+      "flagCount": "Vlaggen: {{count}}",
+      "refund": "Btw-verdeling restitutie",
+      "refundNote": "Voer de cumulatieve restitutie van de order in euro in, inclusief btw. De server verdeelt die over de orderregels met refund-split-v1 en slaat per regel één invoer op.",
+      "orderId": "Order-id",
+      "gross": "Bruto restitutie (EUR)",
+      "sourceNote": "Bron",
+      "record": "Restitutie vastleggen",
+      "refundNeeded": "Voer een order-id en een bedrag boven nul in met hooguit twee decimalen.",
+      "splitResult": "Verdeeld met {{rule}}",
+      "grossShare": "Brutoaandeel",
+      "exclVat": "Zonder btw",
+      "vat": "Btw",
+      "ordersGross": "Bestellingen bruto (geïnd geld, inclusief verzending)",
+      "notReadable": "niet leesbaar",
+      "exceedsGross": "De terugboekingen zijn hoger dan het geïnde geld van de bestellingen in deze periode. Controleer het grootboek en de afstemmingsmeldingen.",
+      "cohortNote": "Terugboekingen tellen in de periode waarin de bestelling is betaald, niet op de datum van het geschil.",
+      "unreadableCaptures": "Niet meegetelde bestellingen omdat het betaalmoment niet leesbaar is: {{count}}",
+      "captured": "Geïnd geld",
+      "previous": "Tot nu toe vastgelegde terugbetaling (EUR, optioneel)",
+      "previousNote": "Vul de terugbetaling van de bestelling in zoals je die het laatst zag (0 als er geen is). Is die intussen veranderd, dan weigert de server het nieuwe bedrag in plaats van het te overschrijven. Na een succes toont dit veld het nieuwe totaal.",
+      "replayed": "Deze verzending was al vastgelegd; er is niets opnieuw geschreven.",
+      "errors": {
+        "idempotency_key_reused": "Deze verzending is al gebruikt voor een ander bedrag. Wijzig een veld en verstuur opnieuw.",
+        "refund_precondition_failed": "De vastgelegde terugbetaling van de bestelling is niet het bedrag dat je als tot nu toe vastgelegd invulde. Iemand heeft die intussen gewijzigd; controleer en probeer opnieuw.",
+        "order_not_found": "Deze bestelling is niet gevonden in de gekozen winkel.",
+        "order_not_measurable": "Deze bestelling kan niet worden verdeeld: ze is niet in EUR, of een regel heeft geen leesbaar bedrag of tegenstrijdige btw-gegevens (een regel zonder btw telt als 0 %).",
+        "refund_exceeds_lines": "De terugbetaling is hoger dan het totaal van de bestelregels (verzending is geen regel)."
+      },
+      "orderLine": "Orderregel"
+    },
+    "audit": {
+      "when": "Wanneer",
+      "event": "Gebeurtenis",
+      "action": "Actie",
+      "actor": "Uitvoerder",
+      "resource": "Object",
+      "reason": "Reden",
+      "actorFilter": "Uitvoerder-id",
+      "actionFilter": "Actie of gebeurtenis",
+      "more": "Volgende pagina",
+      "prev": "Vorige pagina",
+      "note": "Alleen id's, uitvoerders, acties en redencodes worden getoond. Parameters en bewijs staan nooit in deze lijst. Winkelweergaven laten globale pauzes weg; de publicatieschakelaar toont alleen de laatste wijziging; uitvoerders van grootboekregels hebben geen type."
     }
   }
 }

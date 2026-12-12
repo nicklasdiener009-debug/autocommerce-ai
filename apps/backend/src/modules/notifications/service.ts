@@ -15,6 +15,8 @@ export type DispatchRow = {
   subject_id: string
   status: "pending" | "sending" | "retry" | "sent" | "failed" | "skipped"
   attempts: number
+  /** When the dispatch was first recorded (the age limit of a paused message). */
+  created_at?: Date
 }
 
 type Sql = { execute: (sql: string, params?: unknown[]) => Promise<any[]> }
@@ -135,7 +137,7 @@ class AcNotificationsModuleService extends MedusaService({
               and ("next_attempt_at" is null or "next_attempt_at" <= now()))
             or ("status" = 'sending' and "locked_until" < now())
           )
-        returning "id", "template", "subject_id", "status", "attempts"`,
+        returning "id", "template", "subject_id", "status", "attempts", "created_at"`,
       [leaseSeconds, id]
     )
     const row = rows?.[0]
@@ -146,6 +148,7 @@ class AcNotificationsModuleService extends MedusaService({
           subject_id: row.subject_id,
           status: row.status,
           attempts: Number(row.attempts),
+          ...(row.created_at ? { created_at: new Date(row.created_at) } : {}),
         }
       : null
   }
@@ -207,6 +210,24 @@ class AcNotificationsModuleService extends MedusaService({
       id,
       attempt,
       `"status" = 'retry', "last_error" = ?, "next_attempt_at" = ?`,
+      [reason, at]
+    )
+  }
+
+  /** `retry` at `at` without using up the attempt (a governance pause). */
+  @InjectManager()
+  async markDeferred(
+    id: string,
+    attempt: number,
+    reason: string,
+    at: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    return this.finish_(
+      sharedContext,
+      id,
+      attempt,
+      `"status" = 'retry', "attempts" = "attempts" - 1, "last_error" = ?, "next_attempt_at" = ?`,
       [reason, at]
     )
   }

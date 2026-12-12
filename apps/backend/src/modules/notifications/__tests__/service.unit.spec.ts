@@ -211,6 +211,24 @@ describe("claim and listDueIds", () => {
     expect(db.calls[0].sql).toMatch(/"locked_until" < now\(\)/)
   })
 
+  it("claim returns created_at as a Date when the row has one", async () => {
+    const db = sql([
+      {
+        id: "ndsp_1",
+        template: "t",
+        subject_id: "s",
+        status: "sending",
+        attempts: 1,
+        created_at: "2026-12-01T00:00:00.000Z",
+      },
+    ])
+    const row = await bare().claim("ndsp_1", 120, {
+      manager: db.manager,
+    } as any)
+    expect(row?.created_at).toEqual(new Date("2026-12-01T00:00:00.000Z"))
+    expect(db.calls[0].sql).toMatch(/"created_at"/)
+  })
+
   it.each([[[]], [undefined]])(
     "claim returns null when another sender holds the row (%p)",
     async (rows) => {
@@ -265,6 +283,24 @@ describe("lease-conditional outcome writes", () => {
       } as any)
     ).toBe(true)
     expect(f.calls[0].params).toEqual(["failed", "smtp_5xx", "ndsp_1", 6])
+  })
+
+  it("markDeferred gives the attempt back and keeps the lease condition", async () => {
+    const at = new Date(0)
+    const d = sql([{ id: "ndsp_1" }])
+    expect(
+      await bare().markDeferred("ndsp_1", 2, "paused", at, {
+        manager: d.manager,
+      } as any)
+    ).toBe(true)
+    expect(d.calls[0].params).toEqual(["paused", at, "ndsp_1", 2])
+    expect(d.calls[0].sql).toMatch(/"attempts" = "attempts" - 1/)
+    // Without a context the decorator takes a fresh manager.
+    const e = sql([])
+    const svc = bare({ baseRepository_: { getFreshManager: () => e.manager } })
+    expect(await svc.markDeferred("ndsp_1", 2, "paused", at)).toBe(false)
+    expect(e.calls).toHaveLength(1)
+    expect(d.calls[0].sql).toMatch(/"status" = 'sending' and "attempts" = \?/)
   })
 
   it.each([[[]], [undefined], [[{ id: "a" }, { id: "b" }]]])(

@@ -843,6 +843,189 @@ moduleIntegrationTestRunner<SupportModuleService>({
         expect(ev).toHaveLength(2)
         expect(JSON.stringify(ev)).not.toContain("0612345678")
       })
+
+      it("eraseRequester redacts inbound and unapproved drafts of intake and sender-matched cases (IR-W2-50 F1/F3)", async () => {
+        const viaForm = await newCase()
+        const manual = await service.createCase(
+          A,
+          {
+            market: "nl",
+            language: "en",
+            channel: "email",
+            body: "Call me on 0687654321",
+            sender_email: " Erase.Me@Example.test ",
+          },
+          admin
+        )
+        const otherStore = await service.createCase(
+          B,
+          {
+            market: "nl",
+            language: "en",
+            channel: "email",
+            body: "kept in store B",
+            sender_email: "erase.me@example.test",
+          },
+          admin
+        )
+        const unrelated = await newCase()
+        await service.addInternalNote(A, manual.id, "note stays", admin)
+        const raw = (
+          id: string,
+          c: string,
+          dir: string,
+          body: string,
+          del = false
+        ) =>
+          sql(
+            `insert into "support_message" ("id", "case_id", "store_id", "direction", "body", "language", "created_by", "deleted_at")
+             values (?, ?, ?, ?, ?, 'en', 'test', ${del ? "now()" : "null"})`,
+            [id, c, A, dir, body]
+          )
+        await raw(
+          "smsg_t_draft",
+          manual.id,
+          "outbound_draft",
+          "You said 0687654321"
+        )
+        await raw(
+          "smsg_t_appr",
+          manual.id,
+          "outbound_approved",
+          "approved stays"
+        )
+        await raw(
+          "smsg_t_del",
+          viaForm.id,
+          "inbound",
+          "deleted 0611111111",
+          true
+        )
+        await expect(
+          service.eraseRequester(
+            A,
+            { case_ids: [], emails: [] },
+            {
+              type: "agent",
+              id: "a1",
+            }
+          )
+        ).rejects.toMatchObject({ status: 403 })
+        const r = await service.eraseRequester(
+          A,
+          {
+            case_ids: [viaForm.id, "scase_unknown"],
+            emails: ["erase.me@example.test"],
+          },
+          admin
+        )
+        expect(r.case_ids.sort()).toEqual([viaForm.id, manual.id].sort())
+        // viaForm: inbound + deleted inbound; manual: inbound + draft
+        expect(r.redacted).toBe(4)
+        const rows = await sql(
+          `select "id", "case_id", "direction", "body" from "support_message" where "case_id" in (?, ?, ?, ?)`,
+          [viaForm.id, manual.id, otherStore.id, unrelated.id]
+        )
+        for (const m of rows) {
+          const erased =
+            [viaForm.id, manual.id].includes(m.case_id) &&
+            ["inbound", "outbound_draft"].includes(m.direction)
+          if (erased) expect(m.body).toBe(REDACTED_BODY)
+          else expect(m.body).not.toBe(REDACTED_BODY)
+        }
+        const [hashes] = await sql(
+          `select count(*)::int as n from "support_case" where "id" = ? and "sender_email_hash" is null`,
+          [manual.id]
+        )
+        expect(hashes.n).toBe(1)
+        const [kept] = await sql(
+          `select "sender_email_hash" from "support_case" where "id" = ?`,
+          [otherStore.id]
+        )
+        expect(kept.sender_email_hash).not.toBeNull()
+        const ev = (await service.getCase(A, manual.id)).events.filter(
+          (e) => e.type === "requester_erased"
+        )
+        expect(ev).toHaveLength(1)
+        expect(JSON.stringify(ev)).not.toContain("0687654321")
+        // Idempotent: nothing left to redact, and the sender hash is gone.
+        const again = await service.eraseRequester(
+          A,
+          { case_ids: [viaForm.id], emails: ["erase.me@example.test"] },
+          admin
+        )
+        expect(again).toEqual({ case_ids: [viaForm.id], redacted: 0 })
+      })
+    })
+
+    describe("retention sweep", () => {
+      it("redacts inbound text of old resolved/closed cases only, once, with one event per case", async () => {
+        const old = await newCase()
+        const open = await newCase()
+        const fresh = await newCase()
+        for (const c of [old, open, fresh])
+          await service.addInboundMessage(A, c.id, "call 0612345678", admin)
+        await service.addInternalNote(A, old.id, "note stays", admin)
+        await sql(
+          `update "support_case" set "status" = 'closed', "updated_at" = '2020-01-01' where "id" = ?`,
+          [old.id]
+        )
+        await sql(
+          `update "support_case" set "updated_at" = '2020-01-01' where "id" = ?`,
+          [open.id]
+        )
+        await sql(
+          `update "support_case" set "status" = 'resolved' where "id" = ?`,
+          [fresh.id]
+        )
+        const before = new Date("2024-01-01T00:00:00Z")
+        const r = await service.redactExpiredInbound(before)
+        expect(r.cases).toBe(1)
+        expect(r.redacted).toBeGreaterThanOrEqual(1)
+        const oldAfter = await service.getCase(A, old.id)
+        for (const m of oldAfter.messages)
+          expect(m.body).toBe(
+            m.direction === "inbound" ? REDACTED_BODY : "note stays"
+          )
+        const ev = oldAfter.events.filter((e) => e.type === "inbound_redacted")
+        expect(ev).toHaveLength(1)
+        expect(JSON.stringify(ev)).not.toContain("0612345678")
+        // open (not resolved/closed) and recently updated cases are untouched
+        for (const c of [open, fresh])
+          expect(
+            (await service.getCase(A, c.id)).messages.some(
+              (m) => m.body === "call 0612345678"
+            )
+          ).toBe(true)
+        // excluded case and dry mode: nothing to do / nothing changed
+        const again = await newCase()
+        await service.addInboundMessage(A, again.id, "call 0687654321", admin)
+        await sql(
+          `update "support_case" set "status" = 'closed', "updated_at" = '2020-01-01' where "id" = ?`,
+          [again.id]
+        )
+        expect(
+          await service.redactExpiredInbound(before, {
+            exclude_case_ids: [again.id],
+          })
+        ).toEqual({ cases: 0, redacted: 0 })
+        expect(
+          await service.redactExpiredInbound(before, { dry: true })
+        ).toEqual({ cases: 1, redacted: 2 })
+        expect(
+          (await service.getCase(A, again.id)).messages.some(
+            (m) => m.body === "call 0687654321"
+          )
+        ).toBe(true)
+        expect(
+          await service.redactExpiredInbound(before, { batch: 1 })
+        ).toEqual({ cases: 1, redacted: 2 })
+        // idempotent
+        expect(await service.redactExpiredInbound(before)).toEqual({
+          cases: 0,
+          redacted: 0,
+        })
+      })
     })
 
     describe("migration", () => {

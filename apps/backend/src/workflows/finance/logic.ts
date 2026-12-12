@@ -1,9 +1,13 @@
 import {
+  COST_BEARING_STATUSES,
   FinanceError,
   factsFromOrder,
+  type AcceptedSupplierOrder,
   discrepancySeverity,
   type MedusaOrderPayments,
+  type ProviderRefundFact,
 } from "../../lib/finance"
+import { refundLedgerSourceRef } from "../../lib/post-purchase/refunds"
 import type { ExceptionPort } from "../../lib/ops/exception-port"
 import type {
   DiscrepancyRow,
@@ -50,6 +54,101 @@ export type LedgerReads = {
   }): Promise<{ count: number }>
 }
 
+/** Reads accepted supplier orders (AG-009-01); absent = check not run. */
+export type SupplierOrderReads = {
+  listScoped(
+    filter: { store_id: string; order_id: string },
+    page: { limit: number }
+  ): Promise<{
+    supplier_orders: { id: string; status: string; currency: string }[]
+    count: number
+  }>
+}
+
+/** Reads succeeded post-purchase refunds (AG-009-03); absent = not read. */
+export type RefundReads = {
+  listRefunds(filter: {
+    store_id: string
+    order_id: string
+    status: "succeeded"
+    limit: number
+  }): Promise<
+    {
+      id: string
+      order_id: string
+      store_id: string
+      status: string
+      currency: string
+      amount_minor: number
+      provider_refund_id: string | null
+    }[]
+  >
+}
+
+/** The post_purchase module's page limit; a full page = check not run for the order. */
+export const RECON_MAX_PROVIDER_REFUNDS = 200
+
+/**
+ * Succeeded post-purchase refunds of one order as recon facts, or null when
+ * the list may be truncated (full page): the refs are then reported, never
+ * silently accepted. The ref matches what the refund booked
+ * (`refundLedgerSourceRef(provider_refund_id ?? id)`, flows.ts `book`).
+ */
+export async function providerRefunds(
+  reads: RefundReads,
+  store_id: string,
+  order_id: string
+): Promise<ProviderRefundFact[] | null> {
+  const rows = await reads.listRefunds({
+    store_id,
+    order_id,
+    status: "succeeded",
+    limit: RECON_MAX_PROVIDER_REFUNDS,
+  })
+  if (rows.length >= RECON_MAX_PROVIDER_REFUNDS) return null
+  return rows
+    .filter(
+      (r) =>
+        r.status === "succeeded" &&
+        r.store_id === store_id &&
+        r.order_id === order_id
+    )
+    .map((r) => ({
+      refund_request_id: r.id,
+      source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
+      currency: r.currency,
+      amount_minor: r.amount_minor,
+    }))
+    .sort((a, b) => (a.refund_request_id < b.refund_request_id ? -1 : 1))
+}
+
+/** Most supplier orders read per customer order; more = check not run for it. */
+export const RECON_MAX_SUPPLIER_ORDERS = 100
+
+/**
+ * Supplier orders a confirmed cost must exist for (statuses at or after
+ * acceptance), or null when the order has more than one page of supplier
+ * orders: the check is then reported as not run for it (summary `partial`)
+ * instead of silently using a truncated list.
+ */
+export async function acceptedSupplierOrders(
+  reads: SupplierOrderReads,
+  store_id: string,
+  order_id: string
+): Promise<AcceptedSupplierOrder[] | null> {
+  const { supplier_orders, count } = await reads.listScoped(
+    { store_id, order_id },
+    { limit: RECON_MAX_SUPPLIER_ORDERS }
+  )
+  if (count > supplier_orders.length) return null
+  return supplier_orders
+    .filter((so) =>
+      (COST_BEARING_STATUSES as readonly string[]).includes(so.status)
+    )
+    .map((so) => ({ supplier_order_id: so.id, currency: so.currency }))
+    .sort((a, b) => (a.supplier_order_id < b.supplier_order_id ? -1 : 1))
+}
+
 export const PAYMENT_FIELDS = [
   "id",
   "currency_code",
@@ -64,14 +163,17 @@ export const PAYMENT_FIELDS = [
  * Which orders a run covers, and their Medusa facts: orders with ledger
  * entries in the period, Medusa orders of the store (sales channel stand-in,
  * contract 2.3) created in the period, and explicitly named orders. An
- * explicit order of another store is refused. Supplier-order facts have no
- * source in wave 1, so that check is reported as not run.
+ * explicit order of another store is refused. Accepted supplier orders come
+ * from the supplier_order module when a reader is given (F-03); without one
+ * the supplier-cost check is not run.
  */
 export async function collectReconInput(
   query: GraphQuery,
   ledger: LedgerReads,
   input: ReconcileInput,
-  maxOrders: number
+  maxOrders: number,
+  supplierOrders?: SupplierOrderReads | null,
+  refunds?: RefundReads | null
 ): Promise<ReconOrderFacts[]> {
   const ids = new Set(
     await ledger.orderIdsInPeriod({
@@ -136,6 +238,17 @@ export async function collectReconInput(
   const byId = new Map<string, MedusaOrderPayments>(
     data.map((o: any) => [o.id, o])
   )
+  const accepted = new Map<string, AcceptedSupplierOrder[] | null>()
+  if (supplierOrders)
+    for (const id of mine)
+      accepted.set(
+        id,
+        await acceptedSupplierOrders(supplierOrders, input.store_id, id)
+      )
+  const pp = new Map<string, ProviderRefundFact[] | null>()
+  if (refunds)
+    for (const id of mine)
+      pp.set(id, await providerRefunds(refunds, input.store_id, id))
   return list.map((order_id): ReconOrderFacts => {
     if (channel.has(order_id) && channel.get(order_id) !== input.store_id) {
       // Reached through this store's ledger, but Medusa files it under another store.
@@ -144,6 +257,7 @@ export async function collectReconInput(
         facts: null,
         facts_reason: "order_store_mismatch",
         supplier_orders: null,
+        provider_refunds: null,
       }
     }
     const order = byId.get(order_id)
@@ -154,7 +268,16 @@ export async function collectReconInput(
       order_id,
       facts: result.facts,
       facts_reason: result.reason,
-      supplier_orders: null,
+      supplier_orders: !supplierOrders
+        ? null
+        : accepted.has(order_id)
+          ? (accepted.get(order_id) as AcceptedSupplierOrder[] | null)
+          : [],
+      provider_refunds: !refunds
+        ? null
+        : pp.has(order_id)
+          ? (pp.get(order_id) as ProviderRefundFact[] | null)
+          : [],
     }
   })
 }

@@ -6,9 +6,13 @@ import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
 import { loadOrderStatus } from "@/lib/order-page"
 import { pageLocale } from "@/lib/page-locale"
+import { privateRobots } from "@/lib/seo"
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: getDictionary(await pageLocale()).meta.orderTitle }
+  return {
+    title: getDictionary(await pageLocale()).meta.orderTitle,
+    robots: privateRobots,
+  }
 }
 
 async function OrderStatus({

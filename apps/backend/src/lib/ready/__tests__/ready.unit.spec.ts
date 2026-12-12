@@ -1,7 +1,11 @@
 import { readiness, type ReadyPorts } from "../index"
 
 const ok = async () => undefined
-const base: ReadyPorts = { postgres: ok, redis: ok, queueWaiting: async () => 3 }
+const base: ReadyPorts = {
+  postgres: ok,
+  redis: ok,
+  queueWaiting: async () => 3,
+}
 
 describe("readiness", () => {
   it("is ready when every check passes", async () => {

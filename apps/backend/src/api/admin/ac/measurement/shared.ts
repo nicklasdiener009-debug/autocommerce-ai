@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import {
   containerMeasurementSource,
   daysBetween,
@@ -36,7 +36,7 @@ export const measurementAdminRateLimit = rateLimit({
   name: "measurement_admin_ip",
   limit: () => envInt("MEASUREMENT_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 /** Longest period one request may cover, in days. */
@@ -77,6 +77,24 @@ export const entryBody = z.strictObject({
   order_id: id.nullable().optional(),
   order_line_id: id.nullable().optional(),
   value: z.string().max(32),
+  source_note_code: z.enum(SOURCE_NOTE_CODES),
+})
+
+/**
+ * An order's cumulative refund on its lines, VAT included, split over the
+ * lines by `refund-split-v1` (4.7.1).
+ */
+export const orderRefundBody = z.strictObject({
+  store_id: id,
+  order_id: id,
+  gross_refund_minor: z.string().regex(/^(0|[1-9][0-9]{0,11})$/),
+  /** The order's refund the caller saw before; 409 when it changed since. */
+  expected_previous_gross_minor: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,11})$/)
+    .optional(),
+  /** Unique per store; a replay with the same key writes nothing. */
+  idempotency_key: z.string().regex(/^[A-Za-z0-9_:.-]{8,128}$/),
   source_note_code: z.enum(SOURCE_NOTE_CODES),
 })
 

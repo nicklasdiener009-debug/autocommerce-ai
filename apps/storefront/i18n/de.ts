@@ -34,6 +34,16 @@ export const de: Dictionary = {
     termsBody: "[PLATZHALTER] Die AGB folgen vor dem Livegang.",
     withdrawalBody:
       "[PLATZHALTER] Die Widerrufsbelehrung (14 Tage) folgt vor dem Livegang.",
+    withdrawalFormLink: "Muster-Widerrufsformular",
+    withdrawalFormBody:
+      "[PLATZHALTER] Das Muster-Widerrufsformular folgt vor dem Livegang.",
+    checkoutIntro: "Bitte lies vor deiner Bestellung:",
+    checkoutPricesNote:
+      "Alle Preise inklusive MwSt. Die Versandkosten siehst du in der Zusammenfassung, bevor du bestellst.",
+    checkoutWithdrawalNote:
+      "Informationen zu deinem Widerrufsrecht findest du in der Widerrufsbelehrung. Dort gibt es auch das Muster-Widerrufsformular. [PLATZHALTER: Texte vor dem Livegang juristisch prüfen lassen]",
+    checkoutLinksIntro: "Rechtliche Informationen",
+    pageBack: "Zurück zum Shop",
   },
   nav: {
     skipToContent: "Zum Inhalt springen",
@@ -81,6 +91,7 @@ export const de: Dictionary = {
     imageAlt: "Bild von {title}",
     addError:
       "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
+    addUnavailable: "Dieses Produkt ist in diesem Shop nicht verfügbar.",
     quantityLimitReached:
       "Du kannst höchstens {max} Stück dieser Variante im Warenkorb haben.",
   },
@@ -158,6 +169,12 @@ export const de: Dictionary = {
         "Es ist keine Versandart verfügbar. Bitte versuche es später erneut.",
       rate_limited:
         "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
+      store_not_active:
+        "Dieser Shop nimmt im Moment keine Bestellungen an. Bitte versuche es später erneut.",
+      store_misconfigured:
+        "Dieser Shop kann im Moment keine Zahlungen annehmen. Bitte versuche es später erneut.",
+      product_not_available:
+        "Ein oder mehrere Produkte sind in diesem Shop nicht verfügbar. Bitte passe deinen Warenkorb an.",
       payment_pending:
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       price_changed:
@@ -206,6 +223,25 @@ export const de: Dictionary = {
     backToCart: "Zum Warenkorb",
     backToShop: "Zurück zum Shop",
     items: "Artikel",
+  },
+  newsletter: {
+    title: "Anmeldung bestätigen",
+    intro:
+      "Bestätige, dass du Newsletter-E-Mails dieses Shops erhalten möchtest. Erst nach deiner Bestätigung senden wir dir E-Mails.",
+    confirm: "Anmeldung bestätigen",
+    successTitle: "Anmeldung bestätigt",
+    successText:
+      "Danke. Du erhältst ab jetzt den Newsletter. Du kannst dich jederzeit wieder abmelden.",
+    invalidTitle: "Link ungültig oder abgelaufen",
+    invalidText:
+      "Dieser Bestätigungslink ist nicht gültig oder abgelaufen. Melde dich erneut an, um einen neuen Link zu erhalten.",
+    rateLimitedTitle: "Zu viele Versuche",
+    rateLimitedText:
+      "Es gab zu viele Versuche. Bitte versuche es in ein paar Minuten erneut.",
+    unavailableTitle: "Vorübergehend nicht verfügbar",
+    unavailableText:
+      "Wir können deine Anmeldung gerade nicht bestätigen. Öffne den Link in der E-Mail in ein paar Minuten erneut.",
+    backToShop: "Zum Shop",
   },
   countries: {
     nl: "Niederlande",

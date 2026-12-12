@@ -171,9 +171,19 @@ function fakeGovernanceFor(world: World, env: AcEnvironment) {
   }
 }
 
+// The order money lock (AG-015-12) runs the refund inside Medusa locking;
+// a pass-through lock keeps these properties about governance alone.
+const passThroughLocking = {
+  execute: async (_key: unknown, fn: () => Promise<unknown>) => fn(),
+}
+
 function containerOf(map: Record<string, unknown>) {
   return {
     resolve: (k: string) => {
+      if (k === "locking" && !(k in map)) return passThroughLocking
+      // Order lock keys look up the order's carts (AG-015-12b): none here.
+      if (k === "query" && !(k in map))
+        return { graph: async () => ({ data: [] }) }
       if (!(k in map)) throw new Error(`unregistered ${k}`)
       return map[k]
     },

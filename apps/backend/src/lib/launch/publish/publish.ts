@@ -428,10 +428,11 @@ async function requirePublishable(
  */
 export async function publish(
   outer: LaunchDeps,
-  input: { package_id: string; approval_id: string },
+  input: { package_id: string; approval_id: string; store_id?: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
-  const pkg = await getPackage(outer, input.package_id)
+  // With store_id (the admin route, contract 12) another store's package is 404.
+  const pkg = await getPackage(outer, input.package_id, input.store_id)
   return withProductLock(outer.lock, pkg.product_id, async (lease) => {
     const deps = leased(outer, lease)
     const store = await deps.stores.getStore(pkg.store_id)
@@ -447,6 +448,10 @@ export async function publish(
     await requireLaunchApproval(deps, pkg, hash)
     const binding = approvalBinding(pkg, "publication")
     await checkApproval(deps, input.approval_id, binding, hash)
+
+    // A pause stops the publication before the approval is consumed, so the
+    // approval stays usable once the pause is lifted (6.5, AG-015-09).
+    await requireNotPaused(deps, store.id)
 
     const before = await readState(deps, pkg.link_id, pkg.product_id, store)
     const live = await liveStoreIds(deps, pkg.product_id)
@@ -488,6 +493,22 @@ export async function publish(
       )
     return applyEvent(deps, event, store, actor)
   })
+}
+
+/** `publication.publish` governance action (catalogue 6.6). */
+export const PUBLISH_ACTION = "publication.publish"
+
+/** 409 `paused` while a pause stops `publication.publish` in this store. */
+export async function requireNotPaused(deps: LaunchDeps, store_id: string) {
+  // Fail closed: an unknown status refuses too.
+  if (
+    (await deps.pauseStatus({ action: PUBLISH_ACTION, store_id })) !== "clear"
+  )
+    throw conflict(
+      "paused",
+      `${PUBLISH_ACTION} is paused by an active governance pause`,
+      { action: PUBLISH_ACTION }
+    )
 }
 
 /**
@@ -537,11 +558,16 @@ export async function unpublish(
  */
 export async function rollback(
   outer: LaunchDeps,
-  input: { event_id: string },
+  input: { event_id: string; store_id?: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
   const target = await outer.stores.getPublicationEvent(input.event_id)
-  if (!target) throw notFound("event")
+  // With store_id (the admin route, contract 12) another store's event is 404.
+  if (
+    !target ||
+    (input.store_id !== undefined && target.store_id !== input.store_id)
+  )
+    throw notFound("event")
   return withProductLock(outer.lock, target.product_id, async (lease) => {
     const deps = leased(outer, lease)
     const ev = await deps.stores.getPublicationEvent(input.event_id)

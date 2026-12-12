@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { Context } from "@medusajs/framework/types"
 import {
   InjectManager,
@@ -10,6 +11,7 @@ import { ENTRY_KINDS, type EntryKind } from "../../lib/analytics/types"
 import { MARKETS, type Market } from "../../lib/validation/types"
 import { CommerceAnalyticsError } from "./errors"
 import MeasurementEntry from "./models/measurement-entry"
+import MeasurementOrderRefund from "./models/measurement-order-refund"
 import MeasurementReport from "./models/measurement-report"
 import {
   checkEntry,
@@ -19,6 +21,7 @@ import {
   requireId,
   requireOneOf,
   requireTime,
+  SOURCE_NOTE_CODES,
   type EntryRequest,
   type ReportRequest,
   type SourceNoteCode,
@@ -60,6 +63,48 @@ export type MeasurementReportRow = {
   generated_at: Date
   body: Record<string, unknown>
 }
+
+export type OrderRefundInput = {
+  store_id: string
+  order_id: string
+  gross_refund_minor: string
+  expected_previous_gross_minor?: string | null
+  idempotency_key: string
+  source_note_code: SourceNoteCode
+  entered_by: string
+  /** The split's per-line `refund_minor` entries (built by the caller). */
+  entries: AddEntryInput[]
+}
+
+export type OrderRefundRow = {
+  id: string
+  store_id: string
+  order_id: string
+  gross_refund_minor: string
+  idempotency_key: string
+  entered_by: string
+  entered_at: Date
+}
+
+export type OrderRefundResult = {
+  refund: OrderRefundRow
+  /** Empty on a replay. */
+  entries: MeasurementEntryRow[]
+  replayed: boolean
+}
+
+const AMOUNT = /^(0|[1-9][0-9]{0,11})$/
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_:.-]{8,128}$/
+
+const toOrderRefund = (r: Record<string, any>): OrderRefundRow => ({
+  id: r.id,
+  store_id: r.store_id,
+  order_id: r.order_id,
+  gross_refund_minor: r.gross_refund_minor,
+  idempotency_key: r.idempotency_key,
+  entered_by: r.entered_by,
+  entered_at: new Date(r.entered_at),
+})
 
 /** Most line IDs bound in one query; longer lists are read in chunks. */
 const LINE_CHUNK = 1000
@@ -120,6 +165,7 @@ const toReport = (r: Record<string, any>): MeasurementReportRow => ({
 class CommerceAnalyticsModuleService extends MedusaService({
   MeasurementEntry,
   MeasurementReport,
+  MeasurementOrderRefund,
 }) {
   // ----- generated writers disabled ------------------------------------------
   createMeasurementEntries = refuse
@@ -132,6 +178,11 @@ class CommerceAnalyticsModuleService extends MedusaService({
   deleteMeasurementReports = refuse
   softDeleteMeasurementReports = refuse
   restoreMeasurementReports = refuse
+  createMeasurementOrderRefunds = refuse
+  updateMeasurementOrderRefunds = refuse
+  deleteMeasurementOrderRefunds = refuse
+  softDeleteMeasurementOrderRefunds = refuse
+  restoreMeasurementOrderRefunds = refuse
 
   // ----- entries ---------------------------------------------------------------
 
@@ -176,6 +227,143 @@ class CommerceAnalyticsModuleService extends MedusaService({
       ]
     )
     return toEntry(rows[0])
+  }
+
+  /**
+   * Records one order refund of `refund-split-v1` and its per-line
+   * `refund_minor` entries in one transaction (commerce-operations.md 4.7.1),
+   * under a per-order lock:
+   * - the same `idempotency_key` with the same request is a replay: nothing
+   *   is written and the stored refund is returned (`replayed: true`);
+   * - the same key with another request is 409 `idempotency_key_reused`;
+   * - `expected_previous_gross_minor`, when given, must equal the order's
+   *   newest recorded refund ("0" without one), else 409
+   *   `refund_precondition_failed`, so a late retry never lowers a refund.
+   */
+  @InjectManager()
+  async addOrderRefund(
+    input: OrderRefundInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<OrderRefundResult> {
+    const store_id = requireId(input?.store_id, "store_id")
+    const order_id = requireId(input.order_id, "order_id")
+    const entered_by = requireId(input.entered_by, "entered_by")
+    if (!AMOUNT.test(String(input.gross_refund_minor)))
+      throw invalid("gross_refund_minor must be an amount")
+    if (
+      input.expected_previous_gross_minor != null &&
+      !AMOUNT.test(String(input.expected_previous_gross_minor))
+    )
+      throw invalid("expected_previous_gross_minor must be an amount")
+    if (!IDEMPOTENCY_KEY.test(String(input.idempotency_key)))
+      throw invalid("idempotency_key must be 8-128 letters, digits, _ : . -")
+    requireOneOf(input.source_note_code, SOURCE_NOTE_CODES, "source_note_code")
+    for (const e of input.entries) {
+      checkEntry(e)
+      if (
+        e.kind !== "refund_minor" ||
+        e.store_id !== store_id ||
+        e.order_id !== order_id ||
+        e.entered_by !== entered_by
+      )
+        throw invalid("entries must be this order's refund_minor entries")
+    }
+    return this.addOrderRefund_(
+      { ...input, store_id, order_id, entered_by },
+      sharedContext
+    )
+  }
+
+  @InjectTransactionManager()
+  protected async addOrderRefund_(
+    input: OrderRefundInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<OrderRefundResult> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+      `measurement_order_refund:${input.store_id}:${input.order_id}`,
+    ])
+    const hash = createHash("sha256")
+      .update(
+        JSON.stringify([
+          input.order_id,
+          String(input.gross_refund_minor),
+          input.expected_previous_gross_minor ?? null,
+          input.source_note_code,
+        ])
+      )
+      .digest("hex")
+    const same = await sql.execute(
+      `select * from "measurement_order_refund" where "store_id" = ? and "idempotency_key" = ? and "deleted_at" is null`,
+      [input.store_id, input.idempotency_key]
+    )
+    if (same.length) {
+      if (same[0].request_hash !== hash)
+        throw new CommerceAnalyticsError(
+          "idempotency_key_reused",
+          409,
+          "this idempotency key was used for another request"
+        )
+      return { refund: toOrderRefund(same[0]), entries: [], replayed: true }
+    }
+    const last = await sql.execute(
+      `select "gross_refund_minor" from "measurement_order_refund" where "store_id" = ? and "order_id" = ? and "deleted_at" is null order by "entered_at" desc, "id" desc limit 1`,
+      [input.store_id, input.order_id]
+    )
+    const previous = last[0]?.gross_refund_minor ?? "0"
+    if (
+      input.expected_previous_gross_minor != null &&
+      String(input.expected_previous_gross_minor) !== previous
+    )
+      throw new CommerceAnalyticsError(
+        "refund_precondition_failed",
+        409,
+        `the order's recorded refund is ${previous}, not the expected amount`
+      )
+    const rows = await sql.execute(
+      `insert into "measurement_order_refund" ("id", "store_id", "order_id", "gross_refund_minor", "idempotency_key", "request_hash", "source_note_code", "entered_by", "entered_at")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning *`,
+      [
+        generateEntityId(undefined, "mordref"),
+        input.store_id,
+        input.order_id,
+        String(input.gross_refund_minor),
+        input.idempotency_key,
+        hash,
+        input.source_note_code,
+        input.entered_by,
+        new Date(),
+      ]
+    )
+    const entries: MeasurementEntryRow[] = []
+    for (const e of input.entries)
+      entries.push(await this.addEntry_(e, sharedContext))
+    return { refund: toOrderRefund(rows[0]), entries, replayed: false }
+  }
+
+  /**
+   * Appends several entries in one transaction (all or none), in the given
+   * order; used by the order refund split (commerce-operations.md 4.7.1).
+   * Every input is checked before the first insert.
+   */
+  @InjectManager()
+  async addEntries(
+    inputs: AddEntryInput[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MeasurementEntryRow[]> {
+    for (const input of inputs) checkEntry(input)
+    return this.addEntries_(inputs, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async addEntries_(
+    inputs: AddEntryInput[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<MeasurementEntryRow[]> {
+    const out: MeasurementEntryRow[] = []
+    for (const input of inputs)
+      out.push(await this.addEntry_(input, sharedContext))
+    return out
   }
 
   /**

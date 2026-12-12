@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { containerDeps } from "../lib/supplier/orchestrator/run"
 import { schedulerTick } from "../lib/supplier/orchestrator/schedule"
 import { PipelineNotWiredError } from "../lib/supplier/orchestrator/ports"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Supplier sync scheduler (supplier-pipeline.md section 11): every 5 minutes,
@@ -27,6 +28,7 @@ export default async function supplierSyncScheduler(
     deps.logger.warn("supplier_sync.tick_failed", {
       error: e instanceof Error ? e.name : "unknown",
     })
+    await recordJobFailure(container, config.name)
   }
 }
 

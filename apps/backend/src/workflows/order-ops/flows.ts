@@ -191,9 +191,51 @@ async function stepEligibility(
   deps: OrderOpsDeps,
   row: OrderOpsRow
 ): Promise<StepResult> {
-  if (row.status === "payment_verified")
-    // Risk screening (contract 4.8) is not part of this package: no rules, no review.
-    return move(["eligibility_pending"], "risk_screening_not_configured")
+  if (row.status === "payment_verified") {
+    if (!deps.risk)
+      return move(["eligibility_pending"], "risk_screening_not_configured")
+    // Risk screening (contract 4.8): `risk_review` stops the order for an admin
+    // (the screening already opened the risk_review exception); a screening
+    // error waits and retries, it never lets an unscreened order through.
+    try {
+      const a = await deps.risk.screen({
+        order_id: row.order_id,
+        store_id: row.store_id,
+        actor: SYSTEM,
+      })
+      if (a.decision === "risk_review" && !a.exception_id)
+        // The port was unbound or failed inside the screening: open it here,
+        // and log an error if that fails too, so the hold is never silent.
+        await exception(
+          deps,
+          row,
+          "risk_review",
+          "risk_review",
+          "medium",
+          "review_order_risk"
+        )
+      return a.decision === "risk_review"
+        ? move(["risk_review"], "risk_review")
+        : move(["eligibility_pending"], "risk_screened")
+    } catch (e) {
+      const code = codeOf(e)
+      const w = bounded(
+        row,
+        `risk_screening_failed${code ? `:${code}` : ""}`,
+        LIMITS.step_failure
+      )
+      if (w.next_in_ms === null)
+        await exception(
+          deps,
+          row,
+          "risk_review",
+          "risk_screening_failed",
+          "medium",
+          "review_order_risk"
+        )
+      return w
+    }
+  }
   const facts = await deps.facts.read(row.order_id)
   if (!facts) return bounded(row, "order_not_found", LIMITS.step_failure)
   if (facts.lines.length === 0) {
@@ -473,10 +515,12 @@ export type AdvanceResult = {
  */
 export async function advanceOrder(
   deps: OrderOpsDeps,
-  input: { order_id: string; actor?: Actor; owner?: string }
+  input: { order_id: string; owner?: string }
 ): Promise<AdvanceResult> {
   const owner = input.owner ?? `ordops_${randomBytes(8).toString("hex")}`
-  const actor = input.actor ?? SYSTEM
+  // Automated steps are always the system's, also when an admin asked for
+  // the advance: the admin is recorded only on their own transition.
+  const actor = SYSTEM
   let row = await deps.store.acquire({
     order_id: input.order_id,
     owner,
@@ -488,6 +532,23 @@ export async function advanceOrder(
     for (let i = 0; i < MAX_STEPS; i++) {
       const step = STEPS[row.status]
       if (!step) break
+      if (i > 0) {
+        // Renew the lease before every further step, so a slow run never
+        // overlaps a second worker (review L2). Lost means stop here.
+        const renewed = await deps.store.acquire({
+          order_id: row.order_id,
+          owner,
+          lease_ms: deps.config.lease_ms,
+        })
+        if (!renewed) {
+          deps.log("warn", "lease.lost", {
+            order_id: row.order_id,
+            status: row.status,
+          })
+          return { status: "busy", reason: "lease_lost" }
+        }
+        row = renewed
+      }
       const r = await step(deps, row)
       if (r.kind === "wait") {
         pause = r
@@ -522,6 +583,7 @@ export async function advanceOrder(
               ? null
               : new Date(deps.now().getTime() + pause.next_in_ms),
           count: pause.count,
+          status: row.status,
         }
       : undefined,
   })
@@ -593,6 +655,9 @@ export async function onBusinessEvent(
   return advanceOrder(deps, { order_id })
 }
 
+/** Discovery paging: missingOrderIds takes at most 500 ids; 20 pages cover 10,000 orders per window. */
+export const DISCOVERY = { page: 500, max_pages: 20 }
+
 export type SweepResult = {
   discovered: number
   advanced: number
@@ -613,13 +678,32 @@ export async function runOrderOpsSweep(
 ): Promise<SweepResult> {
   const limit = Math.min(Math.max(Math.trunc(input.limit ?? 25), 1), 200)
   const since = new Date(deps.now().getTime() - deps.config.discovery_window_ms)
-  const missing = await deps.store.missingOrderIds(
-    await deps.recentOrderIds(since, limit)
-  )
+  // Page through every order of the discovery window (oldest first) and
+  // ingest those without a row, at most `limit` per run, so a burst of
+  // orders never hides an older lost one behind the newest page.
   let discovered = 0
-  for (const order_id of missing) {
-    const r = await ingestOrder(deps, { order_id })
-    if (r.status !== "skipped") discovered++
+  let ingested = 0
+  let pages = 0
+  for (let skip = 0; ingested < limit; skip += DISCOVERY.page) {
+    if (pages++ >= DISCOVERY.max_pages) {
+      deps.log("warn", "discovery.window_truncated", { scanned: skip })
+      break
+    }
+    const ids = await deps.recentOrderIds(since, {
+      skip,
+      take: DISCOVERY.page,
+    })
+    for (const order_id of await deps.store.missingOrderIds(ids)) {
+      if (ingested >= limit) break
+      const r = await ingestOrder(deps, { order_id })
+      // Only real ingests count toward the limit: an order that is skipped
+      // (not found, no store) must not starve later lost orders (R2-L2).
+      if (r.status !== "skipped") {
+        ingested++
+        discovered++
+      }
+    }
+    if (ids.length < DISCOVERY.page) break
   }
   let advanced = 0
   let busy = 0

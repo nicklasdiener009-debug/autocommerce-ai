@@ -14,6 +14,8 @@ import {
   FINANCE_LEDGER_MODULE,
   RECON_MAX_ORDERS,
 } from "../../modules/finance-ledger"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import type FinanceLedgerModuleService from "../../modules/finance-ledger/service"
 import type {
   DiscrepancyRow,
@@ -23,7 +25,9 @@ import type {
 import {
   collectReconInput,
   openDiscrepancyExceptions,
+  type RefundReads,
   type ReconcileInput,
+  type SupplierOrderReads,
 } from "./logic"
 
 /**
@@ -33,6 +37,28 @@ import {
  * through ExceptionPort. No compensation: the run is an audit record, and a
  * repeated run reuses the open exceptions (dedupe key).
  */
+/** The supplier_order module, or null when it is not registered (check not run). */
+export function supplierOrderReads(container: {
+  resolve: (key: string) => unknown
+}): SupplierOrderReads | null {
+  try {
+    return container.resolve(SUPPLIER_ORDER_MODULE) as SupplierOrderReads
+  } catch {
+    return null
+  }
+}
+
+/** The post_purchase module, or null when it is not registered (refs then reported). */
+export function refundReads(container: {
+  resolve: (key: string) => unknown
+}): RefundReads | null {
+  try {
+    return container.resolve(POST_PURCHASE_MODULE) as RefundReads
+  } catch {
+    return null
+  }
+}
+
 export const collectReconInputStep = createStep(
   "collect-recon-input",
   async (input: ReconcileInput, { container }) => {
@@ -44,7 +70,9 @@ export const collectReconInputStep = createStep(
       query as never,
       ledger as never,
       input,
-      RECON_MAX_ORDERS
+      RECON_MAX_ORDERS,
+      supplierOrderReads(container),
+      refundReads(container)
     )
     return new StepResponse(orders)
   }

@@ -211,12 +211,18 @@ export async function buildPackage(
   })
 }
 
+/**
+ * The package, or 404. With `store_id` (every admin by-id route, contract 12)
+ * a package of another store is 404 too, so its existence is not disclosed.
+ */
 export async function getPackage(
   deps: LaunchDeps,
-  package_id: string
+  package_id: string,
+  store_id?: string
 ): Promise<LaunchPackage> {
   const pkg = await deps.stores.getLaunchPackage(package_id)
-  if (!pkg) throw notFound("package")
+  if (!pkg || (store_id !== undefined && pkg.store_id !== store_id))
+    throw notFound("package")
   return pkg
 }
 
@@ -240,9 +246,10 @@ export async function requestPackageApproval(
   package_id: string,
   subject_type: "launch" | "publication",
   actor: LifecycleActor,
-  expires_at?: string
+  expires_at?: string,
+  store_id?: string
 ): Promise<ApprovalRow> {
-  const pkg = await getPackage(deps, package_id)
+  const pkg = await getPackage(deps, package_id, store_id)
   const now = deps.now()
   return deps.lifecycle.requestApproval({
     ...approvalBinding(pkg, subject_type),
@@ -338,9 +345,10 @@ export async function acceptLaunch(
   deps: LaunchDeps,
   package_id: string,
   approval_id: string,
-  actor: LifecycleActor
+  actor: LifecycleActor,
+  store_id?: string
 ): Promise<{ package: LaunchPackage; transition: { from: 5; to: 6 } | null }> {
-  const pkg = await getPackage(deps, package_id)
+  const pkg = await getPackage(deps, package_id, store_id)
   const e = await currentEvidence(deps, pkg)
   const binding = approvalBinding(pkg, "launch")
   await checkApproval(deps, approval_id, binding, e.evidence_hash)

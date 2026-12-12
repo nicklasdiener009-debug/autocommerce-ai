@@ -3,9 +3,13 @@ import Link from "next/link"
 import { StatusMessage } from "@/components/StatusMessage"
 import { getDictionary } from "@/i18n"
 import { pageLocale } from "@/lib/page-locale"
+import { privateRobots } from "@/lib/seo"
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: getDictionary(await pageLocale()).cancelled.title }
+  return {
+    title: getDictionary(await pageLocale()).cancelled.title,
+    robots: privateRobots,
+  }
 }
 
 /** Stripe cancel URL: nothing was charged and the cart cookie is kept. */

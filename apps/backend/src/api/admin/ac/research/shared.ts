@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { containerResearchDeps } from "../../../../lib/research/medusa"
 import type {
   LifecycleActor,
@@ -23,7 +23,7 @@ export const researchAdminRateLimit = rateLimit({
   name: "research_admin_ip",
   limit: () => envInt("RESEARCH_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const deps = (req: MedusaRequest): ResearchDeps =>

@@ -4,7 +4,15 @@ import { buildMeasurement, feeShares } from "../report"
 import { INVALID } from "../orders"
 import type { LineCosts } from "../costs"
 import type { OrderLineInput } from "../../types"
-import { entry, fakeSource, history, input, INPUTS, order } from "./fake"
+import {
+  entry,
+  fakeSource,
+  history,
+  input,
+  INPUTS,
+  ledgerEntry,
+  order,
+} from "./fake"
 
 const OCT = {
   store_id: "sc_1",
@@ -604,5 +612,174 @@ describe("buildMeasurement cart counts", () => {
     })
     expect(m.cart_counts).toEqual({ error: "cart_counts_unavailable" })
     expect(m.products).toHaveLength(1)
+  })
+})
+
+describe("buildMeasurement: providers and chargebacks (AG-008-06, 4.7.1)", () => {
+  it("names the counted providers with paid orders and captured money", async () => {
+    const { source } = fakeSource({ checked: CHECKED })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(m.payment_providers).toEqual({
+      counted: [
+        {
+          provider_id: "pp_system_default",
+          label: "medusa_system",
+          paid_orders: 0,
+          captured_minor: "0",
+        },
+        {
+          provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+          label: "stripe_checkout",
+          paid_orders: 1,
+          captured_minor: "2499",
+        },
+      ].sort((a, b) => (a.provider_id < b.provider_id ? -1 : 1)),
+      unknown: [],
+      unreadable_capture_orders: 0,
+    })
+  })
+
+  it("flags an unknown provider's order instead of skipping it silently", async () => {
+    const foreign = order({
+      id: "order_2",
+      items: [{ ...order().items![0], id: "line_2" }],
+      payment_collections: [
+        {
+          status: "completed",
+          payments: [
+            {
+              provider_id: "pp_paypal_paypal",
+              captured_at: "2026-10-02T10:00:00.000Z",
+              amount: 24.99,
+            },
+          ],
+        },
+      ],
+    })
+    const { source } = fakeSource({
+      checked: CHECKED,
+      orders: [order(), foreign],
+    })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(m.payment_providers.unknown).toEqual([
+      { provider_id: "pp_paypal_paypal", uncounted_orders: 1 },
+    ])
+    expect(m.products[0].paid_orders).toBe(1)
+    expect(m.store_totals.revenue).toBe("2499")
+    expect(m.store_totals.orders_gross_minor).toBe("2499")
+  })
+
+  it("adds the counted orders' chargebacks and reversals as a store line on the order-gross basis", async () => {
+    const { source, calls } = fakeSource({
+      checked: CHECKED,
+      // Customer-paid shipping 3.00: the order's captured money is 27.99.
+      orders: [
+        order({
+          shipping_total: 3,
+          payment_collections: [
+            {
+              status: "completed",
+              payments: [
+                {
+                  provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+                  captured_at: "2026-10-01T10:00:00.000Z",
+                  amount: 27.99,
+                },
+              ],
+            },
+          ],
+        }),
+      ],
+      ledger: [
+        ledgerEntry({ id: "fent_cb", amount_minor: -2799 }),
+        // A correction of the chargeback (net -2699).
+        ledgerEntry({
+          id: "fent_fix",
+          kind: "correction",
+          amount_minor: 100,
+          corrects_entry_id: "fent_cb",
+        }),
+        ledgerEntry({
+          id: "fent_rev",
+          kind: "chargeback_reversal",
+          amount_minor: 500,
+        }),
+        ledgerEntry({ id: "fent_pend", status: "pending", amount_minor: -1 }),
+        // Recorded after the report time: not yet.
+        ledgerEntry({
+          id: "fent_late",
+          amount_minor: -7,
+          recorded_at: new Date("2026-12-06T00:00:00Z"),
+        }),
+        // Another store's order and an order outside the report.
+        ledgerEntry({ id: "fent_x", store_id: "sc_2", amount_minor: -9 }),
+        ledgerEntry({ id: "fent_y", order_id: "order_9", amount_minor: -9 }),
+      ],
+    })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(calls).toContain("chargebackEntries:sc_1:order_1")
+    expect(m.chargebacks).toEqual({
+      source: "finance_ledger",
+      currency: "eur",
+      orders_with_chargebacks: 1,
+      chargebacks_minor: "-2699",
+      reversals_minor: "500",
+      net_minor: "-2199",
+      unconfirmed_entries: 1,
+      other_currency_entries: 0,
+    })
+    expect(m.store_totals).toEqual({
+      revenue: "2499",
+      orders_gross_minor: "2799",
+      chargebacks_net_minor: "-2199",
+      orders_gross_after_chargebacks_minor: "600",
+      flags: [],
+    })
+  })
+
+  it("flags chargebacks above the orders' gross, and is null when an amount is unreadable", async () => {
+    const over = fakeSource({
+      checked: CHECKED,
+      ledger: [ledgerEntry({ amount_minor: -3000 })],
+    })
+    const m = await buildMeasurement(over.source, OCT, NOW)
+    expect(m.store_totals).toMatchObject({
+      orders_gross_minor: "2499",
+      orders_gross_after_chargebacks_minor: "-501",
+      flags: ["chargebacks_exceed_orders_gross"],
+    })
+    const odd = fakeSource({
+      checked: CHECKED,
+      orders: [
+        order({
+          payment_collections: [
+            {
+              status: "completed",
+              payments: [
+                {
+                  provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+                  captured_at: "2026-10-01T10:00:00.000Z",
+                  amount: "24.995",
+                },
+              ],
+            },
+          ],
+        }),
+      ],
+    })
+    const n = await buildMeasurement(odd.source, OCT, NOW)
+    expect(n.store_totals.orders_gross_minor).toBeNull()
+    expect(n.store_totals.orders_gross_after_chargebacks_minor).toBeNull()
+    expect(n.payment_providers.counted.map((c) => c.captured_minor)).toContain(
+      null
+    )
+  })
+
+  it("reads no ledger without counted orders", async () => {
+    const { source, calls } = fakeSource({ orders: [] })
+    const m = await buildMeasurement(source, OCT, NOW)
+    expect(calls.some((c) => c.startsWith("chargebackEntries"))).toBe(false)
+    expect(m.chargebacks.net_minor).toBe("0")
+    expect(m.store_totals.orders_gross_after_chargebacks_minor).toBe("0")
   })
 })

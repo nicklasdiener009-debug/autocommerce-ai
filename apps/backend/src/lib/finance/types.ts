@@ -12,6 +12,8 @@ export const ENTRY_KINDS = [
   "supplier_shipping",
   "supplier_refund",
   "chargeback",
+  // AG-008-06: a won dispute (money back in); see commerce-operations.md 4.7.1.
+  "chargeback_reversal",
   "adjustment",
   "correction",
 ] as const
@@ -69,6 +71,21 @@ export type MedusaPaymentFacts = {
   refunds: { refund_id: string; amount_minor: number }[]
 }
 
+/**
+ * One succeeded refund made through the post-purchase Stripe TEST method
+ * (AG-009-03), read from `post_purchase.refund_request` in the app
+ * container. Medusa holds no refund record for these (the method calls
+ * Stripe directly), so recon-v1 matches their ledger references against
+ * this source instead of Medusa (AG-009-08). `source_ref` is the ledger
+ * reference the refund books: `stripe_test:<re_...>`.
+ */
+export type ProviderRefundFact = {
+  refund_request_id: string
+  source_ref: string
+  currency: string
+  amount_minor: number
+}
+
 /** An accepted supplier order a confirmed cost must exist for (from AG-009-01 later). */
 export type AcceptedSupplierOrder = {
   supplier_order_id: string
@@ -87,6 +104,9 @@ export const DISCREPANCY_CODES = [
   "refund_ref_unmatched",
   "supplier_cost_missing",
   "supplier_cost_currency_mismatch",
+  // AG-008-06: chargebacks take part in recon-v1 (commerce-operations.md 4.7.1).
+  "chargebacks_exceed_captures",
+  "chargeback_reversal_unmatched",
 ] as const
 export type DiscrepancyCode = (typeof DISCREPANCY_CODES)[number]
 

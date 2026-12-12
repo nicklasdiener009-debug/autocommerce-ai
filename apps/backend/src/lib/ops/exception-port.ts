@@ -48,10 +48,17 @@ export interface ExceptionPort {
 
 export const EXCEPTION_PORT_KEY = "ops_exception"
 
-/** Test double that records what was opened, deduped on dedupe_key. */
+/**
+ * Test double that records what was opened, deduped on dedupe_key. It checks
+ * every input with the real ops_exception rules (`checkOpenInput`), so a caller
+ * whose input the real module would refuse fails in the fake too (AG-015-02c:
+ * pricing alerts passed prose and a `|` key against a lenient fake for weeks).
+ */
 export class RecordingExceptionPort implements ExceptionPort {
   readonly opened: OpenExceptionInput[] = []
   async open(input: OpenExceptionInput) {
+    // lazy: the module's rules import from lib/ops
+    require("../../modules/ops-exception/rules").checkOpenInput(input)
     const index = this.opened.findIndex(
       (e) => e.dedupe_key === input.dedupe_key
     )

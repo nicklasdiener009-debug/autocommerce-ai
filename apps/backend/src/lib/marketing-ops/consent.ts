@@ -1,4 +1,5 @@
-import { createHash, createHmac } from "node:crypto"
+import { canonicaliseEmail } from "../email/canonical"
+import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { acEnvironment } from "../ops/governance-port"
 import {
   CONSENT_SOURCES,
@@ -24,7 +25,7 @@ import {
  *   kept, logged or put into an event.
  */
 
-export const DOUBLE_OPT_IN_TTL_MS = 7 * 24 * 3600 * 1000
+export const DOUBLE_OPT_IN_TTL_MS = 48 * 3600 * 1000
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,63}$/
 
@@ -45,9 +46,9 @@ export class ConsentRuleError extends Error {
   }
 }
 
-/** Lower-case, trimmed address; throws `invalid_address` without echoing it. */
+/** Canonical address (see lib/email/canonical); throws `invalid_address` without echoing it. */
 export function normaliseAddress(address: string): string {
-  const a = typeof address === "string" ? address.trim().toLowerCase() : ""
+  const a = canonicaliseEmail(address) ?? ""
   if (a.length > 320 || !EMAIL.test(a)) {
     throw new ConsentRuleError("invalid_address", "address is not valid")
   }
@@ -181,7 +182,7 @@ export function nextConsent(
       if (current?.status !== "pending" || !current.token_hash) {
         throw new ConsentRuleError("not_pending", "no pending signup")
       }
-      if (tokenHash(step.token) !== current.token_hash) {
+      if (!hashesEqual(tokenHash(step.token), current.token_hash)) {
         throw new ConsentRuleError("invalid_token", "token does not match")
       }
       if (
@@ -258,4 +259,11 @@ export function planAudience(
     else excluded[e.reason] += 1
   }
   return { eligible, excluded, requested: unique.length }
+}
+
+/** Constant-time compare of two hex hashes (length mismatch is simply false). */
+function hashesEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
 }

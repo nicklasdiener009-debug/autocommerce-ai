@@ -168,7 +168,9 @@ export function enabledAgents(): readonly Readonly<AgentDefinition>[] {
  * fresh copy each call, so a caller cannot change the catalogue through it.
  */
 export function agentActionsMap(): Record<string, string[]> {
-  return Object.fromEntries(AGENTS.map((a) => [a.id, [...a.allowed_actions]]))
+  return Object.fromEntries(
+    enabledAgents().map((a) => [a.id, [...a.allowed_actions]])
+  )
 }
 
 /** Read model for GET /admin/ac/commerce-ceo/agents. */

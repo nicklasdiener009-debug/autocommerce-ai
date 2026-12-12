@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { SUBJECT_KEY } from "../../../../lib/marketing-ops/consent"
 import { EXPERIMENT_METRICS } from "../../../../lib/marketing-ops/optimise"
 import {
@@ -42,7 +42,7 @@ export const marketingAdminRateLimit = rateLimit({
   name: "marketing_admin_ip",
   limit: () => envInt("MARKETING_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const marketing = (req: MedusaRequest) =>
@@ -164,9 +164,11 @@ export async function run<T>(
   opts: { user?: boolean; body?: z.ZodType<T>; status?: number },
   fn: (ctx: FlowCtx, body: T) => Promise<unknown>
 ) {
+  // Actor first (AG-015-27): a decision route answers 403 to an API key or a
+  // deleted user before the store scope or the body is read.
+  if (opts.user && !(await requireUser(req, res))) return
   const store_id = await storeScope(req, res)
   if (!store_id) return
-  if (opts.user && !(await requireUser(req, res))) return
   let body = undefined as T
   if (opts.body) {
     const parsed = parse(opts.body, req.body, res)
@@ -301,10 +303,6 @@ export const signupBody = z.strictObject({
     .min(1)
     .max(200)
     .regex(/^[A-Za-z0-9_:.-]+$/),
-})
-export const confirmBody = z.strictObject({
-  subject_key: z.string().regex(SUBJECT_KEY),
-  token: z.string().min(16).max(200),
 })
 const subjectOrAddress = {
   subject_key: z.string().regex(SUBJECT_KEY).optional(),

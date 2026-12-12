@@ -11,6 +11,8 @@ import {
 import { useId, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useLocation } from "react-router-dom"
+// i18next is not a direct dependency; take the t() type from react-i18next.
+type TFunction = ReturnType<typeof useTranslation>["t"]
 import type { AcRequest } from "../../../lib/ac-api"
 import {
   describeRequest,
@@ -23,11 +25,35 @@ import { GLOBAL_SCOPE, reads } from "../../../lib/ac-requests"
 
 export { CC_PAGES }
 
+/** "supplier_order_failed" -> "Supplier order failed" (fallback for codes without a translation). */
+export function humanise(code: string): string {
+  const s = code.replace(/[_-]+/g, " ").trim()
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : code
+}
+
+/** Backend code shown as words in the admin's language; the raw code stays in the tooltip. */
+export function EnumText({ value }: { value: string | null | undefined }) {
+  const { t } = useTranslation()
+  if (!value) return <span>—</span>
+  return (
+    <span title={value}>
+      {t(`acControl.enums.${value}`, { defaultValue: humanise(value) })}
+    </span>
+  )
+}
+
+export function enumLabel(t: TFunction, v: string): string {
+  return t(`acControl.enums.${v}`, { defaultValue: humanise(v) })
+}
+
 export function CcNav() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   return (
-    <nav aria-label={t("acControl.nav.label")} className="flex flex-wrap gap-2">
+    <nav
+      aria-label={t("acControl.nav.label")}
+      className="-mx-2 flex gap-1 overflow-x-auto px-2 pb-1 sm:flex-wrap sm:gap-2 sm:overflow-visible"
+    >
       {CC_PAGES.map((p) => {
         const current = pathname.replace(/\/$/, "").endsWith(p.path)
         return (
@@ -36,7 +62,7 @@ export function CcNav() {
             to={p.path}
             aria-current={current ? "page" : undefined}
             className={
-              "txt-compact-small rounded-md px-2 py-1 outline-none focus-visible:shadow-borders-focus " +
+              "txt-compact-small shrink-0 whitespace-nowrap rounded-md px-2 py-1 outline-none focus-visible:shadow-borders-focus " +
               (current
                 ? "bg-ui-bg-base-pressed text-ui-fg-base font-medium"
                 : "text-ui-fg-subtle hover:bg-ui-bg-base-hover")
@@ -105,7 +131,7 @@ export function CcShell({
   const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-y-3">
-      <Container className="flex flex-col gap-y-3 px-6 py-4">
+      <Container className="flex flex-col gap-y-3 px-4 py-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <Heading level="h1">{t(`acControl.pages.${page}`)}</Heading>
@@ -172,7 +198,7 @@ export function Section({
   actions?: ReactNode
 }) {
   return (
-    <Container className="flex flex-col gap-y-3 px-6 py-4">
+    <Container className="flex flex-col gap-y-3 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Heading level="h2">{title}</Heading>
         {actions}
@@ -197,39 +223,70 @@ export function QueryState({
   empty,
   children,
 }: {
-  query: { isLoading: boolean; error: Error | null; dataUpdatedAt: number }
+  query: {
+    isLoading: boolean
+    error: Error | null
+    dataUpdatedAt: number
+    refetch?: () => unknown
+  }
   empty?: boolean
   children: ReactNode
 }) {
   const { t } = useTranslation()
   if (query.isLoading) {
     return (
-      <Text size="small" role="status" className="text-ui-fg-subtle">
-        {t("acControl.state.loading")}
-      </Text>
+      <div role="status" aria-busy="true" className="flex flex-col gap-y-2">
+        <span className="sr-only">{t("acControl.state.loading")}</span>
+        {[0, 1, 2].map((i) => (
+          <div
+            key={i}
+            aria-hidden="true"
+            className="h-9 animate-pulse rounded-md bg-ui-bg-subtle"
+          />
+        ))}
+      </div>
     )
   }
   if (query.error) {
     const e = query.error as Error & { code?: string; status?: number }
     return (
-      <Text size="small" role="alert" className="text-ui-fg-error">
-        {t("acControl.state.error", {
-          code: e.code ?? "error",
-          message: e.message,
-        })}
-      </Text>
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ui-border-error bg-ui-bg-subtle px-4 py-3"
+      >
+        <Text size="small" className="text-ui-fg-error">
+          {t("acControl.state.error", {
+            code: e.code ?? "error",
+            message: e.message,
+          })}
+        </Text>
+        {query.refetch && (
+          <Button
+            size="small"
+            variant="secondary"
+            onClick={() => void query.refetch?.()}
+          >
+            {t("acControl.state.retry")}
+          </Button>
+        )}
+      </div>
     )
   }
   return (
     <div className="flex flex-col gap-y-2">
-      <FreshnessNote updatedAt={query.dataUpdatedAt} />
       {empty ? (
-        <Text size="small" className="text-ui-fg-subtle">
-          {t("acControl.state.empty")}
-        </Text>
+        <div
+          role="status"
+          className="rounded-lg border border-dashed border-ui-border-strong px-4 py-8 text-center"
+        >
+          <Text size="small" className="text-ui-fg-subtle">
+            {t("acControl.state.empty")}
+          </Text>
+        </div>
       ) : (
         children
       )}
+      <FreshnessNote updatedAt={query.dataUpdatedAt} />
     </div>
   )
 }
@@ -268,7 +325,9 @@ export function DataTable<R>({
           {rows.map((r) => (
             <Table.Row key={rowKey(r)}>
               {columns.map((c) => (
-                <Table.Cell key={c.key}>{c.cell(r)}</Table.Cell>
+                <Table.Cell key={c.key} className="align-top">
+                  {c.cell(r)}
+                </Table.Cell>
               ))}
             </Table.Row>
           ))}
@@ -290,6 +349,7 @@ export function ConfirmButton({
   disabled = false,
   disabledReason,
   onDone,
+  errorText,
 }: {
   label: string
   request: AcRequest | null
@@ -297,6 +357,8 @@ export function ConfirmButton({
   disabled?: boolean
   disabledReason?: string
   onDone?: (data: unknown) => void
+  /** A clear message for a known error code; the generic text otherwise. */
+  errorText?: (code: string | undefined, status: number) => string | undefined
 }) {
   const { t } = useTranslation()
   const action = useAcAction()
@@ -348,11 +410,13 @@ export function ConfirmButton({
                   toast.success(t("acControl.confirm.done"))
                   onDone?.(r.data)
                 } else {
-                  const msg = t("acControl.confirm.failed", {
-                    status: r.status,
-                    code: r.code,
-                    message: r.message,
-                  })
+                  const msg =
+                    errorText?.(r.code, r.status) ??
+                    t("acControl.confirm.failed", {
+                      status: r.status,
+                      code: r.code,
+                      message: r.message,
+                    })
                   setResult(msg)
                   toast.error(msg)
                 }

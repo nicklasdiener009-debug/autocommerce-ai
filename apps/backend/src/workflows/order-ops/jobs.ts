@@ -5,7 +5,8 @@ import { runOrderOpsSweep } from "./flows"
 import { runSupplierOrderSweep } from "./supplier-sweep"
 
 /**
- * Entry points of the two scheduled jobs (src/jobs). Each run takes a
+ * Entry points of the two scheduled jobs (src/jobs), which run only when
+ * ORDER_OPS_SCHEDULE=on. Each run takes a
  * cross-process job lease first, so two workers never run the same sweep at
  * the same time; row-level leases keep even overlapping runs safe. A run
  * never throws: failures are logged by error name only.
@@ -13,6 +14,15 @@ import { runSupplierOrderSweep } from "./supplier-sweep"
 type Resolver = { resolve: (key: string) => unknown }
 
 export const JOB_TTL_MS = 5 * 60_000
+
+/** The scheduled sweeps run only when this is `on` (default off, SEC-W2-10). */
+export const SCHEDULE_ENV = "ORDER_OPS_SCHEDULE"
+
+export function scheduleEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return env[SCHEDULE_ENV] === "on"
+}
 
 async function withJobLease<T>(
   deps: OrderOpsDeps,

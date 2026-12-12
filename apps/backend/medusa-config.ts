@@ -235,5 +235,10 @@ module.exports = defineConfig({
       // (docs/architecture/commerce-operations.md sections 4.1, 2.4 and 4.8)
       resolve: "./src/modules/order-ops",
     },
+    {
+      // Store registry, provisioning and localisation status; extends
+      // store_launch's store_profile (commerce-operations.md section 9.2)
+      resolve: "./src/modules/store-registry",
+    },
   ],
 })

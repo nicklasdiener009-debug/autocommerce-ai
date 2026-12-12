@@ -36,6 +36,13 @@ export interface Dictionary {
     privacyBody: string
     termsBody: string
     withdrawalBody: string
+    withdrawalFormLink: string
+    withdrawalFormBody: string
+    checkoutIntro: string
+    checkoutPricesNote: string
+    checkoutWithdrawalNote: string
+    checkoutLinksIntro: string
+    pageBack: string
   }
   nav: {
     skipToContent: string
@@ -79,6 +86,7 @@ export interface Dictionary {
     backToCatalogue: string
     imageAlt: string
     addError: string
+    addUnavailable: string
     quantityLimitReached: string
   }
   cart: {
@@ -148,6 +156,9 @@ export interface Dictionary {
       price_changed: string
       below_store_price: string
       rate_limited: string
+      store_not_active: string
+      store_misconfigured: string
+      product_not_available: string
       generic: string
       backend_unavailable: string
     }
@@ -180,6 +191,20 @@ export interface Dictionary {
     backToCart: string
     backToShop: string
     items: string
+  }
+  newsletter: {
+    title: string
+    intro: string
+    confirm: string
+    successTitle: string
+    successText: string
+    invalidTitle: string
+    invalidText: string
+    rateLimitedTitle: string
+    rateLimitedText: string
+    unavailableTitle: string
+    unavailableText: string
+    backToShop: string
   }
   countries: {
     nl: string

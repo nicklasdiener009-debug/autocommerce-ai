@@ -10,6 +10,7 @@ import {
 } from "@/components/Shell"
 import { isLocale, localeTag, locales } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
+import { publicRobots } from "@/lib/seo"
 import "../globals.css"
 
 export function generateStaticParams() {
@@ -28,7 +29,7 @@ export async function generateMetadata({
       template: `%s · ${dict.meta.siteName}`,
     },
     description: dict.meta.homeDescription,
-    robots: { index: false, follow: false },
+    robots: publicRobots(),
   }
 }
 
@@ -45,8 +46,8 @@ export default async function LocaleLayout({
         <a href="#main" className="skip-link">
           {dict.nav.skipToContent}
         </a>
-        <DemoBanner text={dict.banner.text} />
         <SiteHeader
+          banner={<DemoBanner text={dict.banner.text} />}
           locale={locale}
           dict={dict}
           cartLink={
@@ -62,7 +63,7 @@ export default async function LocaleLayout({
         <main id="main" tabIndex={-1}>
           {children}
         </main>
-        <SiteFooter dict={dict} />
+        <SiteFooter dict={dict} locale={locale} />
       </body>
     </html>
   )

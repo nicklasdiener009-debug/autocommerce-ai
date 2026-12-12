@@ -442,11 +442,11 @@ medusaIntegrationTestRunner({
         }
         // Another store's id in the link, or another store's key: one 400.
         const wrong = await post(CONFIRM, { ...link, store_id: storeB })
-        expect([wrong.status, wrong.data.code]).toEqual([400, "invalid_link"])
+        expect([wrong.status, wrong.data.code]).toEqual([400, "confirmation_failed"])
         const wrongKey = await post(CONFIRM, link, keyB)
         expect([wrongKey.status, wrongKey.data.code]).toEqual([
           400,
-          "invalid_link",
+          "confirmation_failed",
         ])
         const badToken = await post(CONFIRM, {
           ...link,
@@ -454,12 +454,12 @@ medusaIntegrationTestRunner({
         })
         expect([badToken.status, badToken.data.code]).toEqual([
           400,
-          "invalid_link",
+          "confirmation_failed",
         ])
         const c = await post(CONFIRM, link)
         expect([c.status, c.data]).toEqual([200, { status: "confirmed" }])
         const reuse = await post(CONFIRM, link)
-        expect([reuse.status, reuse.data.code]).toEqual([400, "invalid_link"])
+        expect([reuse.status, reuse.data.code]).toEqual([400, "confirmation_failed"])
         // Signing up again with a confirmed address looks the same and mails nothing.
         const again = await post(SIGNUP, { email: email.toUpperCase() })
         expect([again.status, again.data]).toEqual([

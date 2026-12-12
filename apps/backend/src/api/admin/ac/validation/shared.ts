@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import {
   ATTESTATION_KINDS,
   MARKETS,
@@ -28,7 +28,7 @@ export const validationAdminRateLimit = rateLimit({
   name: "validation_admin_ip",
   limit: () => envInt("VALIDATION_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const deps = (req: MedusaRequest): ValidationDeps =>

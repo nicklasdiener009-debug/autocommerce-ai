@@ -22,7 +22,6 @@ import {
   spendOf,
   stepCampaign,
   suppressFlow,
-  sweepCampaigns,
   syncCampaignFlow,
   unsubscribeFlow,
   updateBudgetFlow,
@@ -1473,37 +1472,6 @@ describe("syncCampaignFlow", () => {
   })
 })
 
-describe("sweepCampaigns", () => {
-  it("syncs active campaigns and committed ones, skips settled idle ones and survives one failure", async () => {
-    const rows = [
-      campaign({ id: "a", status: "active", external_campaign_ref: "ext_1" }),
-      campaign({
-        id: "idle",
-        status: "paused",
-        external_campaign_ref: "ext_1",
-        budget_versions: [{ state: "confirmed" }],
-      }),
-      campaign({
-        id: "boom",
-        status: "active",
-        external_campaign_ref: "ext_1",
-      }),
-    ]
-    const t = setup(rows)
-    const orig = t.svc.getCampaign
-    t.svc.getCampaign = async (s: string, id: string) => {
-      if (id === "boom") throw new Error("down")
-      return orig(s, id)
-    }
-    const out = await sweepCampaigns(t.container, NOW, 10)
-    expect(out.map((r) => r.campaign_id)).toEqual(["a"])
-  })
-  it("uses the bound clock by default", async () => {
-    const t = setup([])
-    expect(await sweepCampaigns(t.container)).toEqual([])
-  })
-})
-
 describe("attribution, recommendations, experiments", () => {
   const conv = [
     {
@@ -1780,7 +1748,10 @@ describe("consent flows", () => {
   it("confirm passes the token and mock flag to the module", async () => {
     const log: Row[] = []
     const t = setup([], { svc: consentSvc(log) })
-    await confirmFlow(t.ctx, { subject_key: "msub_x", token: "tok" })
+    await confirmFlow(t.ctx.container as never, t.ctx.store_id, {
+      subject_key: "msub_x",
+      token: "tok",
+    })
     expect(log[0].step[3]).toEqual({ kind: "confirm", token: "tok" })
     expect(log[0].step[6]).toBe(true)
   })

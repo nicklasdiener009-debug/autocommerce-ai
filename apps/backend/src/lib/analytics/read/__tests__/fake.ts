@@ -1,5 +1,6 @@
 import type { MeasurementEntryRow } from "../../../../modules/commerce-analytics"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../checkout/constants"
+import type { LedgerEntry } from "../../../finance/types"
 import type {
   MeasurementSource,
   RawCostHistory,
@@ -121,7 +122,29 @@ export type FakeData = {
   inputs: RawCostInput[]
   entries: MeasurementEntryRow[]
   checked: Record<string, string>
+  ledger: LedgerEntry[]
 }
+
+/** A confirmed EUR chargeback of order_1 in store sc_1 (money out). */
+export const ledgerEntry = (over: Partial<LedgerEntry> = {}): LedgerEntry => ({
+  id: "fent_1",
+  store_id: "sc_1",
+  order_id: "order_1",
+  supplier_order_id: null,
+  refund_request_id: null,
+  kind: "chargeback",
+  amount_minor: -2499,
+  currency: "eur",
+  status: "confirmed",
+  source: "stripe",
+  source_ref: "dp_1",
+  idempotency_key: "k_1",
+  corrects_entry_id: null,
+  occurred_at: new Date("2026-10-03T00:00:00Z"),
+  recorded_at: new Date("2026-10-03T00:00:00Z"),
+  recorded_by: "system",
+  ...over,
+})
 
 /** An in-memory source that applies the same filters as the real one. */
 export function fakeSource(over: Partial<FakeData> = {}) {
@@ -135,6 +158,7 @@ export function fakeSource(over: Partial<FakeData> = {}) {
     inputs: INPUTS,
     entries: [],
     checked: {},
+    ledger: [],
     ...over,
   }
   const calls: string[] = []
@@ -178,6 +202,17 @@ export function fakeSource(over: Partial<FakeData> = {}) {
       d.entries.filter(
         (e) => e.kind === "refund_minor" && ids.includes(e.order_line_id ?? "")
       ),
+    chargebackEntries: async (store_id, order_ids) => {
+      calls.push(`chargebackEntries:${store_id}:${order_ids.join(",")}`)
+      return d.ledger.filter(
+        (e) =>
+          e.store_id === store_id &&
+          order_ids.includes(e.order_id ?? "") &&
+          (e.kind === "chargeback" ||
+            e.kind === "chargeback_reversal" ||
+            e.kind === "correction")
+      )
+    },
   }
   return { source, calls, data: d }
 }

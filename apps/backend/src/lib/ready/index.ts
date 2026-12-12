@@ -35,7 +35,10 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, timeout]).finally(() => clearTimeout(t))
 }
 
-async function run(fn: () => Promise<unknown>, ms: number): Promise<CheckResult> {
+async function run(
+  fn: () => Promise<unknown>,
+  ms: number
+): Promise<CheckResult> {
   try {
     await withTimeout(fn(), ms)
     return "ok"
@@ -52,7 +55,9 @@ export async function readiness(
   const max = opts.queueMaxWaiting ?? DEFAULT_QUEUE_MAX_WAITING
   const [postgres, redis, queue] = await Promise.all([
     run(() => ports.postgres(), ms),
-    ports.redis ? run(ports.redis, ms) : Promise.resolve<CheckResult>("skipped"),
+    ports.redis
+      ? run(ports.redis, ms)
+      : Promise.resolve<CheckResult>("skipped"),
     ports.queueWaiting
       ? run(async () => {
           const n = await ports.queueWaiting!()

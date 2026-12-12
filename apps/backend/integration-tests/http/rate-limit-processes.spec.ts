@@ -11,6 +11,10 @@ import Redis from "ioredis"
 
 const REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379"
 const CHILD = path.join(__dirname, "../fixtures/rate-limit-child.ts")
+// Counter keys are a keyed hash (AG-015-05). Without LOG_HASH_SECRET each
+// process uses its own random key, so the processes share one key here, as
+// production instances must (assertLogHashSecret).
+const SHARED_HASH_KEY = randomBytes(16).toString("hex")
 jest.setTimeout(60_000)
 
 type ChildResult = {
@@ -34,7 +38,11 @@ function startChild(prefix: string, limit: number, hits: number) {
     ],
     {
       cwd: path.join(__dirname, "../.."),
-      env: { ...process.env, TS_NODE_TRANSPILE_ONLY: "true" },
+      env: {
+        ...process.env,
+        TS_NODE_TRANSPILE_ONLY: "true",
+        LOG_HASH_SECRET: SHARED_HASH_KEY,
+      },
       stdio: ["pipe", "pipe", "pipe"],
     }
   )

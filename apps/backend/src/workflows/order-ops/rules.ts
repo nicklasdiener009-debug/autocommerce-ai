@@ -25,7 +25,7 @@ export type TraceSupplierOrder = {
 }
 
 /** Supplier orders that no longer count for fulfilment. */
-const DEAD = new Set(["rejected", "cancelled"])
+export const DEAD = new Set(["rejected", "cancelled"])
 const PARCEL_DONE = new Set(["delivered", "lost", "returned_to_sender"])
 const PARCEL_TROUBLE = new Set(["exception", "lost", "returned_to_sender"])
 
@@ -147,6 +147,21 @@ export function deriveNotices(
     for (const s of so.shipments)
       if (parcelDelayed(s, now)) add("delayed", s.id)
   return out
+}
+
+/**
+ * A notice that later events made untrue is not sent (review L1): a parcel
+ * "partially shipped" once the whole order shipped or was delivered, and a
+ * "delayed" parcel once the order was delivered.
+ */
+export function noticeSuperseded(
+  kind: NoticeInput["kind"],
+  siblingKinds: readonly string[]
+): boolean {
+  const has = (k: string) => siblingKinds.includes(k)
+  if (kind === "partially_shipped") return has("shipped") || has("delivered")
+  if (kind === "delayed") return has("delivered")
+  return false
 }
 
 /** base * 2^attempts, capped. `attempts` counts earlier attempts (0 for the first wait). */

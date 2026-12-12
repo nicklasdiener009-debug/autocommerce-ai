@@ -44,6 +44,7 @@ const A = "sc_store_a"
 const B = "sc_store_b"
 const admin = { type: "admin" as const, id: "author_1" }
 const system = { type: "system" as const, id: "test" }
+const customer = { type: "customer" as const, id: "double_opt_in_link" }
 
 moduleIntegrationTestRunner<MarketingOpsModuleService>({
   moduleName: "marketing_ops",
@@ -436,6 +437,27 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
 
       describe("consent and suppression", () => {
         const token = "tok_test_1"
+        it("lists the consent history of a subject, scoped to the store", async () => {
+          const s = subjectKey(A, "history@example.test")
+          await service.consentStep(
+            A,
+            s,
+            "marketing_email",
+            { kind: "request", token_hash: tokenHash("tok_hist") },
+            system,
+            "form_v1"
+          )
+          const h = await service.consentHistory(A, [s])
+          expect(h).toHaveLength(1)
+          expect(h[0]).toMatchObject({
+            purpose: "marketing_email",
+            status: "pending",
+          })
+          expect(JSON.stringify(h)).not.toContain("history@example.test")
+          expect(await service.consentHistory(B, [s])).toEqual([])
+          expect(await service.consentHistory(A, [])).toEqual([])
+        })
+
         it("runs double opt-in and never confirms with a wrong token", async () => {
           const s = subjectKey(A, "person@example.test")
           expect(
@@ -460,7 +482,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
                 s,
                 "marketing_email",
                 { kind: "confirm", token: "wrong" },
-                system
+                customer
               )
             )
           ).toMatchObject({ code: "invalid_token", status: 400 })
@@ -471,7 +493,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
                 s,
                 "marketing_email",
                 { kind: "confirm", token },
-                system
+                customer
               )
             )
           ).toMatchObject({ code: "not_pending" })
@@ -481,7 +503,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
               s,
               "marketing_email",
               { kind: "confirm", token },
-              system
+              customer
             )
           ).toEqual({
             status: "confirmed",
@@ -517,7 +539,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
             s,
             "marketing_email",
             { kind: "confirm", token: "x" },
-            system
+            customer
           )
           expect(
             await service.unsubscribe(A, s, "unsubscribe_link", system)
@@ -556,6 +578,122 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
           ).toBe("pending")
         })
 
+        it("SEC-0915-21: an admin, a secret API key or an agent never confirms; only the customer link does", async () => {
+          const s = subjectKey(A, "poc21@example.test")
+          await service.consentStep(
+            A,
+            s,
+            "marketing_email",
+            { kind: "request", token_hash: tokenHash(token) },
+            admin,
+            "form_v1"
+          )
+          // PoC: before the fix, a system actor (secret API key) holding the token recorded `confirmed`.
+          for (const who of [
+            admin,
+            system,
+            { type: "agent" as const, id: "a1" },
+          ]) {
+            expect(
+              await failure(
+                service.consentStep(
+                  A,
+                  s,
+                  "marketing_email",
+                  { kind: "confirm", token },
+                  who
+                )
+              )
+            ).toMatchObject({ code: "confirmation_customer_only", status: 403 })
+          }
+          expect(
+            (
+              await service.consentStatuses(A, [s], "marketing_email", true)
+            ).get(s)
+          ).toBe("pending")
+          // A customer only confirms: no request, no withdrawal through this path.
+          expect(
+            await failure(
+              service.consentStep(
+                A,
+                s,
+                "marketing_email",
+                { kind: "request", token_hash: tokenHash("c") },
+                customer
+              )
+            )
+          ).toMatchObject({ code: "invalid_actor", status: 400 })
+          expect(
+            await service.consentStep(
+              A,
+              s,
+              "marketing_email",
+              { kind: "confirm", token },
+              customer
+            )
+          ).toEqual({
+            status: "confirmed",
+            written: true,
+          })
+        })
+
+        it("SEC-0915-21: a confirmation recorded by anyone but the customer never counts", async () => {
+          const s = subjectKey(A, "legacy@example.test")
+          const sql = (q: string, params: unknown[] = []) =>
+            MikroOrmWrapper.forkManager().execute(q, params)
+          // A row as the old admin confirm route wrote it.
+          await sql(
+            `insert into "marketing_consent" ("id", "store_id", "subject_key", "purpose", "status", "source", "token_hash", "evidence_ref", "recorded_by", "recorded_at", "simulated")
+             values ('mcons_legacy', ?, ?, 'marketing_email', 'confirmed', 'double_opt_in_confirmation', null, null, 'admin:user_1', now(), false)`,
+            [A, s]
+          )
+          expect(
+            (await service.consentStatuses(A, [s], "marketing_email")).get(s)
+          ).toBe("pending")
+          // Not confirmable without a fresh request, and a new request opens a real one.
+          expect(
+            await failure(
+              service.consentStep(
+                A,
+                s,
+                "marketing_email",
+                { kind: "confirm", token },
+                customer,
+                null,
+                false
+              )
+            )
+          ).toMatchObject({ code: "not_pending" })
+          expect(
+            await service.consentStep(
+              A,
+              s,
+              "marketing_email",
+              { kind: "request", token_hash: tokenHash("fresh") },
+              admin,
+              null,
+              false
+            )
+          ).toEqual({ status: "pending", written: true })
+          expect(
+            await service.consentStep(
+              A,
+              s,
+              "marketing_email",
+              { kind: "confirm", token: "fresh" },
+              customer,
+              null,
+              false
+            )
+          ).toEqual({
+            status: "confirmed",
+            written: true,
+          })
+          expect(
+            (await service.consentStatuses(A, [s], "marketing_email")).get(s)
+          ).toBe("confirmed")
+        })
+
         it("rejects malformed subject keys and evidence refs", async () => {
           expect(
             await failure(
@@ -579,6 +717,57 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
                 "has space"
               )
             )
+          ).toMatchObject({ status: 400 })
+        })
+      })
+
+      describe("sweep paging (SEC-0915-22)", () => {
+        it("pages through every store's campaigns that still need work, oldest first, each once", async () => {
+          const sql = (q: string, params: unknown[] = []) =>
+            MikroOrmWrapper.forkManager().execute(q, params)
+          const seed = await campaign(A)
+          const cols: string[] = (
+            await sql(
+              `select column_name from information_schema.columns where table_name = 'marketing_campaign' order by ordinal_position`
+            )
+          ).map((r: any) => r.column_name)
+          const override: Record<string, string> = {
+            id: `'mcamp_sw_' || lpad(g::text, 4, '0')`,
+            store_id: `case when g % 2 = 0 then '${A}' else '${B}' end`,
+            status: `(array['active', 'paused', 'paused', 'completed', 'draft', 'cancelled'])[g % 6 + 1]`,
+            budget_versions: `case when g % 6 in (1, 3) then '[{"version": 1, "state": "committed"}]'::jsonb else '[{"version": 1, "state": "confirmed"}]'::jsonb end`,
+            idempotency_key: `'sw-' || g`,
+            provider_key: `'pk-sw-' || g`,
+            // Pairs share a created_at, so the id breaks ties; microseconds stay in the cursor.
+            created_at: `timestamptz '2026-01-01 00:00:00.123456+00' + ((g / 2) || ' seconds')::interval`,
+          }
+          await sql(
+            `insert into "marketing_campaign" (${cols.map((c) => `"${c}"`).join(", ")})
+             select ${cols.map((c) => override[c] ?? `"${c}"`).join(", ")}
+             from "marketing_campaign", generate_series(1, 300) g where "id" = ?`,
+            [seed.id]
+          )
+          // Needs work: active (g%6=0), paused with a committed version (1), completed with one (3).
+          const expected = Array.from({ length: 300 }, (_, i) => i + 1)
+            .filter((g) => [0, 1, 3].includes(g % 6))
+            .map((g) => `mcamp_sw_${String(g).padStart(4, "0")}`)
+          const seen: string[] = []
+          let cursor: string | null = null
+          let pages = 0
+          do {
+            const page: { campaigns: { id: string }[]; next: string | null } =
+              await service.sweepPage(cursor, 40)
+            seen.push(...page.campaigns.map((c) => c.id))
+            cursor = page.next
+            pages++
+          } while (cursor !== null && pages < 20)
+          expect(seen).toEqual(expected)
+          expect(seen.length).toBe(150)
+          expect(new Set(seen).size).toBe(seen.length)
+          // The seed is a draft: never swept. A bad cursor is refused.
+          expect(seen).not.toContain(seed.id)
+          expect(
+            await failure(service.sweepPage("no-separator", 10))
           ).toMatchObject({ status: 400 })
         })
       })
@@ -633,7 +822,7 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
             s,
             "marketing_email",
             { kind: "confirm", token: "t" },
-            system,
+            customer,
             null,
             true
           )

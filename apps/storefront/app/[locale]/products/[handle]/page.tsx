@@ -1,16 +1,57 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { CatalogueImage } from "@/components/CatalogueImage"
 import { ProductPurchase } from "@/components/ProductPurchase"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
-import type { Locale } from "@/i18n/config"
+import { locales, type Locale } from "@/i18n/config"
 import { fill, getDictionary } from "@/i18n"
 import { toProductView, type ProductView } from "@/lib/catalogue"
 import { BackendUnavailableError } from "@/lib/medusa/client"
 import { pageLocale } from "@/lib/page-locale"
+import {
+  alternatesFor,
+  breadcrumbJsonLd,
+  jsonLdString,
+  productJsonLd,
+} from "@/lib/seo"
 import { getProductByHandle } from "@/lib/store"
 import styles from "./product.module.css"
+
+async function displayable(
+  locale: Locale,
+  handle: string
+): Promise<ProductView | null> {
+  try {
+    const raw = await getProductByHandle(locale, handle)
+    return raw ? toProductView(raw) : null
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error
+    return null
+  }
+}
+
+/** Canonical and hreflang only for locales where the product is displayable. */
+export async function generateMetadata({
+  params,
+}: PageProps<"/[locale]/products/[handle]">): Promise<Metadata> {
+  const locale = await pageLocale()
+  const { handle } = await params
+  const product = await displayable(locale, handle)
+  if (!product) return {}
+  const paths: Partial<Record<Locale, string>> = {}
+  for (const l of locales) {
+    if (l === locale || (await displayable(l, handle))) {
+      paths[l] = `/${l}/products/${handle}`
+    }
+  }
+  return {
+    title: product.title,
+    description: product.description.slice(0, 160),
+    alternates: alternatesFor(locale, paths),
+  }
+}
 
 async function ProductDetail({
   locale,
@@ -39,8 +80,19 @@ async function ProductDetail({
   }
   if (!product) notFound()
 
+  const ld = [
+    productJsonLd(product, locale),
+    breadcrumbJsonLd(locale, dict.meta.siteName, product),
+  ].filter((item) => item !== null)
   return (
     <article className={styles.product} data-testid="product-detail">
+      {ld.map((item, index) => (
+        <script
+          key={index}
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdString(item) }}
+        />
+      ))}
       <div className={styles.gallery}>
         {product.images.map((src, index) => (
           <CatalogueImage

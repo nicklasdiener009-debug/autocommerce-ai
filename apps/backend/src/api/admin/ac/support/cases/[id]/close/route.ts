@@ -11,13 +11,14 @@ import {
 
 /** POST /admin/ac/support/cases/:id/close: admin decision, audited, idempotent; 409 invalid_transition. */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  // Actor first (AG-015-27): an API key or a deleted user gets 403 before scope or body.
+  const user = await requireUser(req, res)
+  if (!user) return
   const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)
   if (!id) return notFound(res, "support case")
   if (!parse(emptyBody, req.body, res)) return
-  const user = await requireUser(req, res)
-  if (!user) return
   try {
     res.json({
       case: await support(req).closeCase(store, id, {

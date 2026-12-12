@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -107,6 +105,7 @@
             "supplier_shipping",
             "supplier_refund",
             "chargeback",
+            "chargeback_reversal",
             "adjustment",
             "correction"
           ],
@@ -157,11 +156,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "estimated",
-            "pending",
-            "confirmed"
-          ],
+          "enumItems": ["estimated", "pending", "confirmed"],
           "mappedType": "enum"
         },
         "source": {
@@ -397,10 +392,17 @@
           "expression": "CREATE INDEX IF NOT EXISTS \"IDX_financial_entry_corrects_entry_id\" ON \"financial_entry\" (\"corrects_entry_id\") WHERE deleted_at IS NULL"
         },
         {
+          "keyName": "IDX_financial_entry_store_id_supplier_order_id",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_financial_entry_store_id_supplier_order_id\" ON \"financial_entry\" (\"store_id\", \"supplier_order_id\") WHERE supplier_order_id IS NOT NULL AND deleted_at IS NULL"
+        },
+        {
           "keyName": "financial_entry_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -499,7 +501,9 @@
             "refund_ref_mismatch",
             "refund_ref_unmatched",
             "supplier_cost_missing",
-            "supplier_cost_currency_mismatch"
+            "supplier_cost_currency_mismatch",
+            "chargebacks_exceed_captures",
+            "chargeback_reversal_unmatched"
           ],
           "mappedType": "enum"
         },
@@ -703,9 +707,7 @@
         },
         {
           "keyName": "reconciliation_discrepancy_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -934,9 +936,7 @@
         },
         {
           "keyName": "reconciliation_run_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,

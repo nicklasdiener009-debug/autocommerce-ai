@@ -45,8 +45,18 @@ describe("request id", () => {
 describe("requestIdMiddleware access log field", () => {
   it("sets req.requestId to the same id as the response header", () => {
     const headers: Record<string, string> = {}
-    const req: { headers: Record<string, unknown>; requestId?: string } = { headers: {} }
-    requestIdMiddleware(req, { setHeader: (k: string, v: string) => { headers[k] = v } }, () => {})
+    const req: { headers: Record<string, unknown>; requestId?: string } = {
+      headers: {},
+    }
+    requestIdMiddleware(
+      req,
+      {
+        setHeader: (k: string, v: string) => {
+          headers[k] = v
+        },
+      },
+      () => {}
+    )
     expect(req.requestId).toBeDefined()
     expect(req.requestId).toBe(headers["X-Request-Id"])
   })

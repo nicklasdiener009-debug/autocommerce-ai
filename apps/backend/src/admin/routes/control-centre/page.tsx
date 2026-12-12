@@ -29,22 +29,34 @@ function Tile({
   value,
   to,
   label = "actual" as const,
+  alert = false,
 }: {
   title: string
   value: string
   to: string
   label?: "actual" | "simulated"
+  /** Highlights a count that needs a person (non-zero). */
+  alert?: boolean
 }) {
   return (
     <Link
       to={to}
-      className="flex min-w-[10rem] flex-col gap-1 rounded-lg border border-ui-border-base p-3 outline-none hover:bg-ui-bg-base-hover focus-visible:shadow-borders-focus"
+      className={
+        "flex flex-col gap-1 rounded-lg border p-3 outline-none hover:bg-ui-bg-base-hover focus-visible:shadow-borders-focus " +
+        (alert
+          ? "border-ui-border-error bg-ui-bg-subtle"
+          : "border-ui-border-base")
+      }
     >
       <Text size="small" className="text-ui-fg-subtle">
         {title}
       </Text>
       <span className="flex items-center gap-2">
-        <Text size="xlarge" weight="plus">
+        <Text
+          size="xlarge"
+          weight="plus"
+          className={alert ? "text-ui-fg-error" : undefined}
+        >
           {value}
         </Text>
         <LabelBadge label={label} />
@@ -74,6 +86,9 @@ const OverviewPage = () => {
     store ? reads.approvals(store, { decision: "pending", limit: 100 }) : null
   )
   const pauses = useAcQuery<{ current: PauseLike[] }>(reads.pauses())
+  const alerts = useAcQuery<{
+    alerts: { rule: string; key: string; severity: string; summary: string }[]
+  }>(reads.alerts(), { refetchMs: 60_000 })
   const budgets = useAcQuery<{ budgets: BudgetLike[] }>(
     store ? reads.budgets(store) : null
   )
@@ -111,6 +126,25 @@ const OverviewPage = () => {
 
   return (
     <CcShell page="overview" allowGlobal>
+      <Section title={t("acControl.overview.alerts")}>
+        <QueryState query={alerts}>
+          {(alerts.data?.alerts ?? []).length === 0 ? (
+            <Text role="status" size="small">
+              {t("acControl.overview.noAlerts")}
+            </Text>
+          ) : (
+            <ul role="alert" className="list-disc pl-5">
+              {(alerts.data?.alerts ?? []).map((a) => (
+                <li key={`${a.rule}:${a.key}`}>
+                  <Text size="small" className="text-ui-fg-error" weight="plus">
+                    {a.severity}: {a.summary}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+          )}
+        </QueryState>
+      </Section>
       <Section title={t("acControl.overview.pauses")}>
         <QueryState query={pauses}>
           {globalPaused(activePauses) ? (
@@ -147,10 +181,11 @@ const OverviewPage = () => {
               </Text>
             )}
             <QueryState query={approvals}>
-              <div className="flex flex-wrap gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
                 {storeId && (
                   <Tile
                     title={t("acControl.overview.openExceptions")}
+                    alert={Number(open.data?.count ?? 0) > 0}
                     value={n(open)}
                     to="/control-centre/exceptions"
                   />
@@ -158,23 +193,27 @@ const OverviewPage = () => {
                 {storeId && (
                   <Tile
                     title={t("acControl.overview.criticalExceptions")}
+                    alert={Number(critical.data?.count ?? 0) > 0}
                     value={n(critical)}
                     to="/control-centre/exceptions"
                   />
                 )}
                 <Tile
                   title={t("acControl.overview.pendingApprovals")}
+                  alert={(approvals.data?.approvals.length ?? 0) > 0}
                   value={cappedCount(approvals.data?.approvals, 100)}
                   to="/control-centre/approvals"
                 />
                 <Tile
                   title={t("acControl.overview.overruns")}
+                  alert={(overruns.data?.reservations.length ?? 0) > 0}
                   value={cappedCount(overruns.data?.reservations, 100)}
                   to="/control-centre/budgets"
                 />
                 {storeId && (
                   <Tile
                     title={t("acControl.overview.uncertainSupplier")}
+                    alert={Number(uncertain.data?.count ?? 0) > 0}
                     value={n(uncertain)}
                     to="/control-centre/supplier-orders"
                   />
@@ -182,6 +221,7 @@ const OverviewPage = () => {
                 {storeId && (
                   <Tile
                     title={t("acControl.overview.manualSupplier")}
+                    alert={Number(manual.data?.count ?? 0) > 0}
                     value={n(manual)}
                     to="/control-centre/supplier-orders"
                   />
@@ -189,6 +229,7 @@ const OverviewPage = () => {
                 {storeId && (
                   <Tile
                     title={t("acControl.overview.escalatedCases")}
+                    alert={Number(escalated.data?.count ?? 0) > 0}
                     value={n(escalated)}
                     to="/control-centre/support"
                   />

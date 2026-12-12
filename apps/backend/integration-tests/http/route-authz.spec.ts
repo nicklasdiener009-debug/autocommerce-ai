@@ -21,10 +21,18 @@ import type GovernanceModuleService from "../../src/modules/governance/service"
  *   answers 403 to a deleted user;
  * - every mutating admin route is one of those, or on NOT_SWEPT with a
  *   reason, so a route that loses its guard fails here (IR-W2-45 M1);
+ * - every admin route answers 403 to a deleted user, and every decision
+ *   route 403 to an API key, before it reads scope, query or body
+ *   (AG-015-27: the actor is resolved first);
+ * - every marketing and privacy-request mutating route answers 400
+ *   store_scope_required without the `x-ac-store-id` header (AG-015-27);
  * - every /store/ac route answers Medusa's publishable-key error without a
  *   key.
  * - every governance by-id route (AG-015-08b, contract 12) answers 400
  *   store_required without a store scope and 404 for another store's record.
+ * - so does every launch package, publication event and measurement report
+ *   by-id route (AG-015-08c), and publish, unpublish and rollback, which
+ *   name theirs in the body (AG-015-08e).
  * Further store isolation is tested per area in finance-exceptions,
  * governance, supplier-orders and support specs.
  */
@@ -57,10 +65,12 @@ const API_DIR = join(__dirname, "../../src/api")
 const METHOD =
   /^export\s+(?:const|async\s+function|function)\s+(GET|POST|PUT|PATCH|DELETE)\b/gm
 /** A handler that records a person's decision (contract 2.1). */
+// marketing routes pass `user: true` to their shared `run` (AG-015-27)
 const DECISION =
-  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden/
+  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden|\buser: true\b/
 /** A handler that accepts an API key but refuses a deleted user. */
-const LIVE_ACTOR = /\brefuseDeletedUser\(/
+// research routes keep their stricter requireActiveActor (AG-005-F4): same 403 for a deleted user
+const LIVE_ACTOR = /\b(refuseDeletedUser|requireActiveActor)\(/
 /**
  * Mutating admin routes outside both sweeps, each with its reason. Medusa
  * authenticates them (401 sweep); they are open to secret API keys (agents
@@ -69,7 +79,6 @@ const LIVE_ACTOR = /\brefuseDeletedUser\(/
 const NOT_SWEPT: Record<string, string> = {
   "POST /admin/ac/catalogue-import":
     "agent import; preview by default, apply only writes drafts",
-  "POST /admin/ac/research/reports": "derived report over stored scores",
   "POST /admin/ac/suppliers": "supplier registration by an agent or operator",
   "POST /admin/ac/suppliers/authz_x":
     "supplier config edit; status changes go through /status (user only)",
@@ -78,7 +87,49 @@ const NOT_SWEPT: Record<string, string> = {
     "connection check, writes nothing",
   "POST /admin/ac/support/knowledge":
     "a draft version only; approval needs a user (decide routes)",
+  // Marketing (AG-013-02, AG-015-27): drafts, mock-adapter work and steps that
+  // stop spend; every approval, budget, activation, resume and consent
+  // decision is a `user: true` route. All are store scoped (swept below).
+  "POST /admin/ac/marketing/plans": "draft plan; approve needs a user",
+  "POST /admin/ac/marketing/plans/authz_x/experiments":
+    "an experiment design, stored as a proposal only",
+  "POST /admin/ac/marketing/plans/authz_x/recommendations":
+    "computes and stores proposals; nothing executes",
+  "POST /admin/ac/marketing/creatives":
+    "draft creative with its claim check; approve and reject need a user",
+  "POST /admin/ac/marketing/campaigns":
+    "draft campaign on a mock adapter; approve and activate need a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/audience":
+    "audience after the consent and suppression check; nothing is sent",
+  "POST /admin/ac/marketing/campaigns/authz_x/claims":
+    "a simulated provider's order claim, untrusted until verified",
+  "POST /admin/ac/marketing/campaigns/authz_x/submit":
+    "moves a draft to review; review and approve need a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/schedule":
+    "schedules an approved campaign; activation (spend) needs a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/pause":
+    "stops spend; an agent may always pause, resume needs a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/cancel":
+    "stops a campaign for good, no spend; agents may stop spend",
+  "POST /admin/ac/marketing/campaigns/authz_x/sync":
+    "pulls mock-adapter metrics (a job), writes no decision",
+  "POST /admin/ac/marketing/campaigns/authz_x/reconcile":
+    "compares spend with the adapter (a job); resolving needs a user",
+  "POST /admin/ac/marketing/consent/unsubscribe":
+    "withdraws consent: an agent must be able to honour an opt-out at once",
+  "POST /admin/ac/marketing/consent/status":
+    "reads one subject's consent state (POST keeps the address out of URLs)",
+  "POST /admin/ac/marketing/suppressions":
+    "adds a suppression (sends less, never more); agents may suppress",
+  // Privacy requests (AG-010-02): start, export, complete and reject are
+  // user decisions; these two record or check a request and decide nothing.
+  "POST /admin/ac/privacy-requests":
+    "records a request received by e-mail or letter (opens a support case)",
+  "POST /admin/ac/privacy-requests/authz_x/verify":
+    "checks the requester's order token; verifying is no decision on the request",
 }
+/** Route groups whose store scope comes from the `x-ac-store-id` header. */
+const HEADER_SCOPED = /^\/admin\/ac\/(marketing|privacy-requests)\//
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -125,6 +176,23 @@ const BY_ID_BODY: Record<string, Record<string, unknown>> = {
   decide: { decision: "rejected", reason_code: "outside_policy" },
   cancel: {},
   resolve: { state: "released" },
+}
+/** Launch and measurement routes that address one record by id (AG-015-08c). */
+const LAUNCH_BY_ID = ["admin/ac/launch", "admin/ac/measurement"]
+  .flatMap((d) => routeFiles(join(API_DIR, d)))
+  .filter((f) => f.includes("[id]"))
+  .flatMap((file) => {
+    const source = readFileSync(file, "utf8")
+    const rel = relative(API_DIR, file).split(sep).slice(0, -1).join("/")
+    return [...source.matchAll(METHOD)].map((m) => ({
+      method: m[1],
+      template: `/${rel}`,
+    }))
+  })
+/** A valid body per launch by-id POST route, so only the store scope is missing. */
+const LAUNCH_BODY: Record<string, Record<string, unknown>> = {
+  approvals: { subject_type: "launch" },
+  accept: { approval_id: "appr_authz" },
 }
 const label = (r: Route) => `${r.method} ${r.path}`
 
@@ -252,6 +320,37 @@ medusaIntegrationTestRunner({
       expect(wrong).toEqual([])
     })
 
+    it("every admin route answers 403 to a deleted user before it reads scope or body", async () => {
+      // liveAdminActor (AG-015-27) runs before every /admin/ac handler.
+      const wrong: string[] = []
+      for (const r of ADMIN) {
+        const g = await call(r, ghost.headers)
+        if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every marketing and privacy-request mutating route needs a store scope", async () => {
+      const admin = await token(`authz-header-${Date.now()}@example.test`)
+      const scoped = MUTATING.filter((r) => HEADER_SCOPED.test(r.path))
+      expect(scoped.length).toBeGreaterThanOrEqual(33)
+      const wrong: string[] = []
+      for (const r of scoped) {
+        const u = await call(r, admin.headers)
+        if (u.status !== 400 || u.data?.code !== "store_scope_required") {
+          wrong.push(`user ${label(r)} -> ${u.status} ${u.data?.code}`)
+        }
+        // A key-allowed route is scoped for an API key too.
+        if (!DECISION.test(r.source)) {
+          const k = await call(r, basic.headers)
+          if (k.status !== 400 || k.data?.code !== "store_scope_required") {
+            wrong.push(`api key ${label(r)} -> ${k.status} ${k.data?.code}`)
+          }
+        }
+      }
+      expect(wrong).toEqual([])
+    })
+
     it("every governance by-id route needs a store scope and hides another store's record", async () => {
       const admin = await token(`authz-scope-${Date.now()}@example.test`)
       const gov =
@@ -353,6 +452,126 @@ medusaIntegrationTestRunner({
           if (mine.status !== 200) {
             wrong.push(`${own} ${r.method} ${r.template} -> ${mine.status}`)
           }
+        }
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every launch and measurement by-id route needs a store scope and hides another store's record", async () => {
+      const admin = await token(`authz-launch-${Date.now()}@example.test`)
+      const launch = container.resolve<any>("store_launch")
+      const hash = "a".repeat(64)
+      const pkg = await launch.insertLaunchPackage({
+        link_id: "link_authz",
+        product_id: "prod_authz",
+        store_id: "store_a",
+        validation_run_id: "vrun_authz",
+        prices: [],
+        catalogue_hash: hash,
+        readiness: [],
+        evidence_hash: hash,
+        created_by: admin.user.id,
+      })
+      const event = await launch.insertPublicationEvent({
+        link_id: "link_authz",
+        product_id: "prod_authz",
+        store_id: "store_a",
+        kind: "unpublish",
+        approval_id: null,
+        before: {},
+        intended: {},
+        actor_type: "admin",
+        actor_id: admin.user.id,
+      })
+      const report = await container
+        .resolve<any>("commerce_analytics")
+        .storeReport({
+          store_id: "store_a",
+          market: "nl",
+          period_from: new Date("2026-10-01T00:00:00.000Z"),
+          period_to: new Date("2026-10-31T23:59:59.999Z"),
+          rule_version: "measurement-v1",
+          body: { products: [] },
+        })
+      const records: Record<string, string> = {
+        packages: pkg.id,
+        events: event.id,
+        reports: report.id,
+      }
+
+      expect(LAUNCH_BY_ID.length).toBeGreaterThanOrEqual(5)
+      const wrong: string[] = []
+      for (const r of LAUNCH_BY_ID) {
+        const area = /\/([a-z-]+)\/\[id\]/.exec(r.template)?.[1] ?? ""
+        const id = records[area]
+        const action = r.template.split("/").pop() ?? ""
+        const body = r.method === "GET" ? undefined : LAUNCH_BODY[action]
+        if (!id || (r.method !== "GET" && !body)) {
+          wrong.push(`${r.method} ${r.template}: no test record or body`)
+          continue
+        }
+        const url = r.template.replace("[id]", id)
+        const send = (store?: string) =>
+          r.method === "GET"
+            ? api.get(store ? `${url}?store_id=${store}` : url, {
+                ...ok,
+                headers: admin.headers,
+              })
+            : api.request({
+                method: r.method,
+                url,
+                data: store ? { ...body, store_id: store } : body,
+                headers: admin.headers,
+                ...ok,
+              })
+        const missing = await send()
+        if (missing.status !== 400 || missing.data.code !== "store_required") {
+          wrong.push(
+            `no scope ${r.method} ${r.template} -> ${missing.status} ${missing.data.code}`
+          )
+        }
+        const cross = await send("store_b")
+        if (cross.status !== 404) {
+          wrong.push(`store_b ${r.method} ${r.template} -> ${cross.status}`)
+        }
+        if (r.method === "GET") {
+          const mine = await send("store_a")
+          if (mine.status !== 200) {
+            wrong.push(`store_a ${r.method} ${r.template} -> ${mine.status}`)
+          }
+        }
+      }
+      // Routes that name the record in the body (AG-015-08e).
+      const byBody: [string, Record<string, unknown>][] = [
+        [
+          "/admin/ac/launch/publish",
+          { package_id: pkg.id, approval_id: "appr_authz" },
+        ],
+        ["/admin/ac/launch/rollback", { event_id: event.id }],
+      ]
+      // Unpublish names the store it acts in: only the scope is checked.
+      const unscoped = await api.post(
+        "/admin/ac/launch/unpublish",
+        { link_id: "link_authz" },
+        { ...ok, headers: admin.headers }
+      )
+      if (unscoped.status !== 400 || unscoped.data.code !== "store_required") {
+        wrong.push(
+          `no scope POST /admin/ac/launch/unpublish -> ${unscoped.status} ${unscoped.data.code}`
+        )
+      }
+      for (const [url, body] of byBody) {
+        const post = (data: Record<string, unknown>) =>
+          api.post(url, data, { ...ok, headers: admin.headers })
+        const missing = await post(body)
+        if (missing.status !== 400 || missing.data.code !== "store_required") {
+          wrong.push(
+            `no scope POST ${url} -> ${missing.status} ${missing.data.code}`
+          )
+        }
+        const cross = await post({ ...body, store_id: "store_b" })
+        if (cross.status !== 404) {
+          wrong.push(`store_b POST ${url} -> ${cross.status}`)
         }
       }
       expect(wrong).toEqual([])

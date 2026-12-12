@@ -118,6 +118,7 @@ The suite proves the first shopping journey ([contract](../architecture/first-sh
 |---|---|
 | `e2e/checkout.stripe.spec.ts` | NL and DE: browse, add, quantity 2, pay with 4242 4242 4242 4242 on checkout.stripe.com, `paid` from the status route (webhook-made order), items, quantity and EUR total equal the backend cart, refresh stays paid, wrong token and another browser see nothing, completed cart 404. Cancel keeps the cart and is never paid. Declined card 4000 0000 0000 0002 never paid. Success URL before payment shows pending. A cart change after checkout start leaves the old Checkout Session unpayable. |
 | `e2e/storefront.spec.ts` | Locale switch keeps the product page and the cart (backend region moves), empty cart, backend validation errors, axe scan (WCAG 2.1 A/AA, no serious or critical violations) of chooser, catalogue, product, cart and checkout pages. Runs on desktop and on a mobile viewport (Pixel 7). |
+| `e2e/a11y.spec.ts` | axe (WCAG 2.1 A/AA plus landmark rules; fails on serious/critical) in nl and de: chooser, catalogue, product, empty and filled cart, checkout form clean and with validation errors, cancelled, return and order for an unknown ref, newsletter confirm (invalid link), 404. No legal pages exist yet. Paid confirmation is not scanned (needs Stripe). Desktop only. |
 | `e2e/perf.spec.ts` | Performance samples for [performance-baseline](../operations/performance-baseline.md). |
 | `e2e/support/testids.ts` | The `data-testid` names the storefront provides (one list). |
 

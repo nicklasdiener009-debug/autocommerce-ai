@@ -8,24 +8,8 @@ name: E2E
 # it) the e2e job is skipped with a notice; a skipped job is never a pass.
 on:
   pull_request:
-    paths:
-      - "apps/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "turbo.json"
-      - ".nvmrc"
-      - ".github/workflows/e2e.yml"
   push:
     branches: [main]
-    paths:
-      - "apps/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "turbo.json"
-      - ".nvmrc"
-      - ".github/workflows/e2e.yml"
   workflow_dispatch:
 
 permissions:
@@ -46,8 +30,40 @@ env:
   STRIPE_CLI_SHA256: "c9210819dfd19b5e077a0617af7a6eaffd8fb7295477f764d84eeee39f4e7e45"
 
 jobs:
+  changes:
+    name: changes (e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # Replaces the workflow-level `paths:` filter. A path-filtered workflow
+      # never reports its required checks on docs-only PRs; a job skipped
+      # through `if:` does report (as skipped), so merging is not blocked.
+      - name: Did code, lockfile or this workflow change?
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')" || { echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if printf '%s\n' "$files" | grep -Eq '^(apps/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|\.nvmrc$|\.github/workflows/e2e.yml)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docs-only change: heavy jobs skipped (reported as skipped, not failed)."
+          fi
+
   gate:
-    name: stripe-gate
+    name: stripe-gate-run
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
@@ -71,8 +87,19 @@ jobs:
             echo "stripe=true" >> "$GITHUB_OUTPUT"
           fi
 
-  backend-integration:
-    name: backend-integration
+  backend-integration-shard:
+    name: backend-integration (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: modules, cmd: "test:integration:modules", shard: "" }
+          - { name: http 1/4, cmd: "test:integration:http", shard: "--shard=1/4" }
+          - { name: http 2/4, cmd: "test:integration:http", shard: "--shard=2/4" }
+          - { name: http 3/4, cmd: "test:integration:http", shard: "--shard=3/4" }
+          - { name: http 4/4, cmd: "test:integration:http", shard: "--shard=4/4" }
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -109,17 +136,31 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Backend module integration tests
-        run: pnpm --dir apps/backend run test:integration:modules
-      # Two shards, each a fresh process: one run of every HTTP spec ran out
-      # of the 4 GB heap once the suite passed ~25 specs (PR 102).
-      - name: Backend HTTP integration tests (shard 1 of 2)
-        run: pnpm --dir apps/backend run test:integration:http --shard=1/2
-      - name: Backend HTTP integration tests (shard 2 of 2)
-        run: pnpm --dir apps/backend run test:integration:http --shard=2/2
+      # One fresh process per shard: a single run of every HTTP spec ran out
+      # of the 4 GB heap once ~20-37 specs had passed (PR 102, commit 1a2e7af).
+      - name: Backend integration tests (${{ matrix.name }})
+        run: pnpm --dir apps/backend run ${{ matrix.cmd }} ${{ matrix.shard }}
 
-  e2e:
-    name: e2e
+  # Keeps the original required-check name `backend-integration`.
+  backend-integration:
+    name: backend-integration
+    needs: [changes, backend-integration-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every shard to pass (or all skipped on docs-only changes)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          SHARDS: ${{ needs.backend-integration-shard.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ] && [ "$SHARDS" = "skipped" ]; then echo "docs-only: skipped"; exit 0; fi
+          [ "$SHARDS" = "success" ] || { echo "::error::shards result: $SHARDS"; exit 1; }
+
+  e2e-run:
+    name: e2e-run
     needs: gate
     if: needs.gate.outputs.stripe == 'true'
     runs-on: ubuntu-latest
@@ -183,7 +224,10 @@ jobs:
 
       - name: Generate CI-only secrets (random per run, masked)
         run: |
-          for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD; do
+          # Every secret a production boot requires (scripts/ops/preflight.py, medusa-config.ts).
+          for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD \
+            CHECKOUT_RETURN_SECRET LOG_HASH_SECRET PII_HASH_SECRET SUPPORT_EMAIL_HASH_KEY \
+            MARKETING_CONSENT_HASH_KEY; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
@@ -348,3 +392,45 @@ jobs:
             apps/storefront/e2e/report
             apps/storefront/e2e/results
             ${{ runner.temp }}/logs
+
+  # Required checks `stripe-gate` and `e2e`: always success or failure, never skipped.
+  stripe-gate:
+    name: stripe-gate
+    needs: [changes, gate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the Stripe gate (or a docs-only change)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          GATE: ${{ needs.gate.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ]; then echo "docs-only change: gate not needed"; exit 0; fi
+          [ "$GATE" = "success" ] || { echo "::error::stripe-gate-run result: $GATE"; exit 1; }
+
+  e2e:
+    name: e2e
+    needs: [changes, gate, e2e-run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the e2e run (or docs-only, or no Stripe key)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          GATE: ${{ needs.gate.result }}
+          STRIPE: ${{ needs.gate.outputs.stripe }}
+          RUN: ${{ needs.e2e-run.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ]; then echo "docs-only change: e2e not needed"; exit 0; fi
+          [ "$GATE" = "success" ] || { echo "::error::stripe-gate-run result: $GATE"; exit 1; }
+          if [ "$STRIPE" != "true" ]; then
+            echo "::warning title=e2e NOT RUN::No STRIPE_TEST_SECRET_KEY (fork or secret missing). Reported success only so the required check is not skipped; Playwright did not run."
+            exit 0
+          fi
+          [ "$RUN" = "success" ] || { echo "::error::e2e-run result: $RUN"; exit 1; }

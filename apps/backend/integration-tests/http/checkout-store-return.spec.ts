@@ -25,6 +25,9 @@ import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { STORE_LAUNCH_MODULE } from "../../src/modules/store-launch"
 import type StoreLaunchModuleService from "../../src/modules/store-launch/service"
+import { STORE_REGISTRY_MODULE } from "../../src/modules/store-registry"
+import type StoreRegistryModuleService from "../../src/modules/store-registry/service"
+import { parseProvisionSpec } from "../../src/lib/store-registry"
 
 /**
  * Store return URL per store (PROMPT-007 AG-007-05, product-lifecycle.md
@@ -308,6 +311,63 @@ medusaIntegrationTestRunner({
         expected(moved, third.data.order_ref)
       )
       expect(logs.some((l) => l.includes("return_url_changed"))).toBe(true)
+    })
+
+    describe("paused and archived stores (AG-014-02)", () => {
+      async function register(store: Store, name: string) {
+        const registry = container.resolve<StoreRegistryModuleService>(
+          STORE_REGISTRY_MODULE
+        )
+        const { entry } = await registry.createEntry({
+          store_id: `acstore_${store.channel.slice(3, 15).toLowerCase()}`,
+          sales_channel_id: store.channel,
+          spec: parseProvisionSpec({
+            name,
+            brand: name,
+            niche: "kitchen tools",
+            markets: ["nl"],
+            languages: ["nl-NL"],
+            currencies: ["eur"],
+            storefront_url: URL_B,
+            policy_refs: {
+              terms: "t1",
+              privacy: "p1",
+              returns: "r1",
+              imprint: "i1",
+            },
+          }).spec,
+          actor: { type: "admin", id: "user_test" },
+        })
+        return entry.store_id
+      }
+      const setStatus = (store_id: string, status: string) =>
+        container
+          .resolve(ContainerRegistrationKeys.PG_CONNECTION)
+          .raw(
+            `update "store_registry_entry" set "status" = ? where "store_id" = ?`,
+            [status, store_id]
+          )
+
+      it("a cart opened while the store was active cannot start checkout once it is paused or archived; recovery works again", async () => {
+        const store = await createStore("Store paused (guard test)")
+        await addProfile(store, URL_B)
+        const storeId = await register(store, "Store paused")
+        await setStatus(storeId, "active")
+        const cartId = await readyCart(store.key)
+        for (const status of ["paused", "archived"]) {
+          await setStatus(storeId, status)
+          const res = await post(
+            store.key,
+            `/store/ac/checkout/${cartId}/start`
+          )
+          expect(res.status).toBe(409)
+          expect(res.data.code).toBe("store_not_active")
+        }
+        expect(stripe.sessions.size).toBe(0)
+        await setStatus(storeId, "active")
+        const ok = await post(store.key, `/store/ac/checkout/${cartId}/start`)
+        expect(ok.status).toBe(200)
+      })
     })
   },
 })

@@ -33,6 +33,16 @@ export const nl: Dictionary = {
     termsBody: "[PLACEHOLDER] Algemene voorwaarden volgen voor de livegang.",
     withdrawalBody:
       "[PLACEHOLDER] Tekst over het herroepingsrecht (14 dagen) volgt voor de livegang.",
+    withdrawalFormLink: "Modelformulier voor herroeping",
+    withdrawalFormBody:
+      "[PLACEHOLDER] Het modelformulier voor herroeping volgt voor de livegang.",
+    checkoutIntro: "Lees dit voordat je bestelt:",
+    checkoutPricesNote:
+      "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
+    checkoutWithdrawalNote:
+      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier. [PLACEHOLDER: teksten voor de livegang juridisch laten controleren]",
+    checkoutLinksIntro: "Juridische informatie",
+    pageBack: "Terug naar de winkel",
   },
   nav: {
     skipToContent: "Naar de inhoud",
@@ -79,6 +89,7 @@ export const nl: Dictionary = {
     backToCatalogue: "Terug naar alle producten",
     imageAlt: "Afbeelding van {title}",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
+    addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
     quantityLimitReached:
       "Je kunt maximaal {max} stuks van deze variant in je winkelwagen hebben.",
   },
@@ -156,6 +167,12 @@ export const nl: Dictionary = {
         "Er is geen verzendmethode beschikbaar. Probeer het later opnieuw.",
       rate_limited:
         "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
+      store_not_active:
+        "Deze winkel is op dit moment niet open voor bestellingen. Probeer het later opnieuw.",
+      store_misconfigured:
+        "Deze winkel kan op dit moment geen betalingen aannemen. Probeer het later opnieuw.",
+      product_not_available:
+        "Een of meer producten zijn niet beschikbaar in deze winkel. Pas je winkelwagen aan.",
       payment_pending:
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       price_changed:
@@ -204,6 +221,25 @@ export const nl: Dictionary = {
     backToCart: "Naar de winkelwagen",
     backToShop: "Terug naar de winkel",
     items: "Artikelen",
+  },
+  newsletter: {
+    title: "Aanmelding bevestigen",
+    intro:
+      "Bevestig dat je nieuwsbrief-e-mails van deze winkel wilt ontvangen. Pas na je bevestiging sturen we je e-mails.",
+    confirm: "Aanmelding bevestigen",
+    successTitle: "Aanmelding bevestigd",
+    successText:
+      "Bedankt. Je ontvangt vanaf nu de nieuwsbrief. Je kunt je op elk moment weer afmelden.",
+    invalidTitle: "Link ongeldig of verlopen",
+    invalidText:
+      "Deze bevestigingslink is niet geldig of is verlopen. Meld je opnieuw aan om een nieuwe link te krijgen.",
+    rateLimitedTitle: "Te veel pogingen",
+    rateLimitedText:
+      "Er zijn te veel pogingen gedaan. Probeer het over een paar minuten opnieuw.",
+    unavailableTitle: "Tijdelijk niet beschikbaar",
+    unavailableText:
+      "We kunnen je aanmelding nu niet bevestigen. Open de link in de e-mail over een paar minuten opnieuw.",
+    backToShop: "Naar de winkel",
   },
   countries: {
     nl: "Nederland",

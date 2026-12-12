@@ -1,6 +1,10 @@
 import { refuseStoreCartPromotion } from "../promotion-price-floor"
 
-function run(opts: { channel: string | null; stores: string[]; fail?: boolean }) {
+function run(opts: {
+  channel: string | null
+  stores: string[]
+  fail?: boolean
+}) {
   const scope = {
     resolve: (key: string) =>
       key === "query"
@@ -11,14 +15,17 @@ function run(opts: { channel: string | null; stores: string[]; fail?: boolean })
             },
           }
         : {
-            listStores: async () => opts.stores.map((s) => ({ sales_channel_id: s })),
+            listStores: async () =>
+              opts.stores.map((s) => ({ sales_channel_id: s })),
           },
   }
   const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
   const next = jest.fn()
-  return refuseStoreCartPromotion({ scope, params: { id: "c1" } } as any, res, next).then(
-    () => ({ res, next })
-  )
+  return refuseStoreCartPromotion(
+    { scope, params: { id: "c1" } } as any,
+    res,
+    next
+  ).then(() => ({ res, next }))
 }
 
 describe("refuseStoreCartPromotion (AG-007-20b)", () => {
@@ -34,7 +41,11 @@ describe("refuseStoreCartPromotion (AG-007-20b)", () => {
     expect(res.status).not.toHaveBeenCalled()
   })
   it("fails closed when the lookup fails", async () => {
-    const { res, next } = await run({ channel: "sc1", stores: ["sc1"], fail: true })
+    const { res, next } = await run({
+      channel: "sc1",
+      stores: ["sc1"],
+      fail: true,
+    })
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(500)
   })

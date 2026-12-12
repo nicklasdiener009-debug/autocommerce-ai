@@ -1,5 +1,6 @@
 import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import { Migration20261211164431 } from "../migrations/Migration20261211164431"
+import { Migration20261212091500 } from "../migrations/Migration20261212091500"
 import FinancialEntry from "../models/financial-entry"
 import ReconciliationDiscrepancy from "../models/reconciliation-discrepancy"
 import ReconciliationRun from "../models/reconciliation-run"
@@ -449,6 +450,84 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         expect((await failure(service.getRun(run.id, "sc_b"))).status).toBe(404)
       })
 
+      it("matches a booked post-purchase Stripe TEST refund (AG-009-08)", async () => {
+        const capture = cost({
+          kind: "customer_capture_ref",
+          amount_minor: 5000,
+          status: "confirmed",
+          source: "stripe_test",
+          source_ref: "pay_1",
+          idempotency_key: "pp:cap",
+          supplier_order_id: null,
+        })
+        await service.record(capture)
+        await service.record(
+          cost({
+            kind: "customer_refund_ref",
+            amount_minor: -1500,
+            status: "confirmed",
+            source: "stripe_test",
+            source_ref: "stripe_test:re_1",
+            refund_request_id: "pprfd_1",
+            idempotency_key: "sc_a:customer_refund_ref:pprfd_1:v1",
+            supplier_order_id: null,
+          })
+        )
+        const order = (provider_refunds: unknown) => ({
+          store_id: "sc_a",
+          from: "2026-12-01T00:00:00Z",
+          to: "2026-12-02T00:00:00Z",
+          started_at: T,
+          created_by: "user_1",
+          orders: [
+            {
+              order_id: "order_1",
+              facts: {
+                order_id: "order_1",
+                currency: "eur",
+                captured_minor: 5000,
+                refunds: [],
+              },
+              supplier_orders: null,
+              provider_refunds: provider_refunds as never,
+            },
+          ],
+        })
+        const fact = {
+          refund_request_id: "pprfd_1",
+          source_ref: "stripe_test:re_1",
+          currency: "eur",
+          amount_minor: 1500,
+        }
+        const ok = await service.runReconciliation(order([fact]))
+        expect(ok.discrepancies).toEqual([])
+        expect(ok.run.summary).toMatchObject({
+          discrepancies: 0,
+          provider_refund_check: "run",
+        })
+        // Without the source the reference is still reported (fail closed).
+        const unread = await service.runReconciliation(order(null))
+        expect(unread.run.summary).toMatchObject({
+          provider_refund_check: "not_run_no_source",
+        })
+        expect(
+          unread.discrepancies.map((d) => [d.code, d.ref, d.actual_minor])
+        ).toEqual([["refund_ref_unmatched", "stripe_test:re_1", 1500]])
+        // Malformed facts are refused, never half-matched.
+        for (const bad of [
+          { ...fact, amount_minor: 15.5 },
+          { ...fact, amount_minor: 0 },
+          { ...fact, source_ref: "re_1" },
+          { ...fact, currency: "EUR" },
+          { ...fact, refund_request_id: "" },
+          "x",
+        ]) {
+          expect(
+            (await failure(service.runReconciliation(order([bad])))).code
+          ).toBe("invalid_request")
+        }
+      })
+
       it("validates the run input", async () => {
         const base = {
           store_id: "sc_a",
@@ -538,6 +617,133 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           `select id from financial_entry where idempotency_key = 'src:bogus'`
         )
         expect(rows).toHaveLength(0)
+      })
+    })
+
+    describe("chargebacks (AG-008-06, 4.7.1)", () => {
+      const cb = (over: Record<string, unknown>) =>
+        cost({
+          kind: "chargeback",
+          supplier_order_id: null,
+          status: "confirmed",
+          source: "stripe",
+          ...over,
+        })
+      it("stores a chargeback and a reversal, each with its sign checked", async () => {
+        const { entry: out } = await service.record(
+          cb({
+            amount_minor: -500,
+            source_ref: "dp_1",
+            idempotency_key: "cb:1",
+          })
+        )
+        const { entry: back } = await service.record(
+          cb({
+            kind: "chargeback_reversal",
+            amount_minor: 500,
+            source_ref: "dp_1r",
+            idempotency_key: "cb:1r",
+          })
+        )
+        expect([out.amount_minor, back.amount_minor]).toEqual([-500, 500])
+        for (const bad of [
+          cb({ amount_minor: 5, idempotency_key: "cb:bad1" }),
+          cb({
+            kind: "chargeback_reversal",
+            amount_minor: -5,
+            idempotency_key: "cb:bad2",
+          }),
+        ])
+          expect((await failure(service.record(bad))).code).toBe(
+            "invalid_direction"
+          )
+      })
+      it("reads chargebacks and corrections of the given orders of one store only", async () => {
+        const { entry: a } = await service.record(
+          cb({
+            amount_minor: -700,
+            source_ref: "dp_a",
+            idempotency_key: "cb:a",
+          })
+        )
+        await service.correct(
+          corr({ corrects_entry_id: a.id, idempotency_key: "corr:a" })
+        )
+        await service.record(
+          cb({
+            order_id: "order_2",
+            amount_minor: -1,
+            source_ref: "dp_b",
+            idempotency_key: "cb:b",
+          })
+        )
+        await service.record(
+          cb({
+            store_id: "sc_b",
+            amount_minor: -2,
+            source_ref: "dp_c",
+            idempotency_key: "cb:c",
+          })
+        )
+        await service.record(cost({ idempotency_key: "cost:x" }))
+        const got = await service.chargebackEntriesForOrders({
+          store_id: "sc_a",
+          order_ids: ["order_1", "order_1"],
+        })
+        expect(got.map((e) => [e.kind, e.amount_minor]).sort()).toEqual(
+          [
+            ["chargeback", -700],
+            ["correction", 100],
+          ].sort()
+        )
+        expect(
+          await service.chargebackEntriesForOrders({
+            store_id: "sc_a",
+            order_ids: [],
+          })
+        ).toEqual([])
+        expect(
+          (
+            await failure(
+              service.chargebackEntriesForOrders({
+                store_id: "sc_a",
+                order_ids: ["bad id"],
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+      it("the AG-008-06 migration allows the two new discrepancy codes and no others", async () => {
+        const m = new Migration20261212091500({} as never, {} as never)
+        await m.up()
+        for (const q of m.getQueries() as unknown as string[]) await sql(q)
+        const ins = (code: string, id: string) =>
+          sql(
+            `insert into reconciliation_discrepancy (id, run_id, store_id, code, ref, details, dedupe_key) values (?, 'run_1', 'sc_a', ?, 'r', '{}', ?)`,
+            [id, code, id]
+          )
+        await ins("chargebacks_exceed_captures", "d1")
+        await ins("chargeback_reversal_unmatched", "d2")
+        await ins("refund_ref_missing", "d3")
+        await expect(ins("made_up_code", "d4")).rejects.toThrow(/check/)
+        // The entry kind check takes chargeback_reversal.
+        const { entry } = await service.record(
+          cb({
+            kind: "chargeback_reversal",
+            amount_minor: 1,
+            idempotency_key: "cb:mig",
+          })
+        )
+        expect(entry.kind).toBe("chargeback_reversal")
+        // down still runs once rows use the new values (NOT VALID checks),
+        // and new rows are checked against the narrower lists again.
+        const d = new Migration20261212091500({} as never, {} as never)
+        await d.down()
+        for (const q of d.getQueries() as unknown as string[]) await sql(q)
+        await expect(ins("chargebacks_exceed_captures", "d5")).rejects.toThrow(
+          /check/
+        )
+        await ins("refund_ref_missing", "d6")
       })
     })
 

@@ -102,15 +102,12 @@ when(has("lib/rate-limit/client-ip.ts"))(
       "api/admin/ac/pricing/shared.ts",
       "api/admin/ac/stores/shared.ts",
     ].filter(has)
-    it.failing(
-      "SEC-0915-67 wave 2 admin limiters count IPv6 callers per /64 (clientIpKey)",
-      () => {
-        const raw = ADMIN_LIMITERS.filter((p) =>
-          /key:\s*\(req\)\s*=>\s*clientIp\(req\)/.test(text(p))
-        )
-        expect(raw).toEqual([])
-      }
-    )
+    it("SEC-0915-67 wave 2 admin limiters count IPv6 callers per /64 (clientIpKey)", () => {
+      const raw = ADMIN_LIMITERS.filter((p) =>
+        /key:\s*\(req\)\s*=>\s*clientIp\(req\)/.test(text(p))
+      )
+      expect(raw).toEqual([])
+    })
   }
 )
 
@@ -170,17 +167,10 @@ when(has("lib/support/classify.ts"))(
       ).toContain("instruction_like_text")
     })
 
-    // SEC-0915-64 (Medium once the inverted default lands, AG-010-04): the
-    // instruction patterns need whitespace or the start of the text before
-    // "system:"/"assistant:", so the same words directly after a tag, or a
-    // keyword split by an empty tag, are not `instruction_like_text`. The
-    // admin UI shows the raw text, but anything rendering the message as HTML
-    // hides it from the reader. With the inverted default (round 5+), such an
-    // order_status question with high confidence is auto-handled, i.e. the
-    // "text does not address the system" gate is bypassed. Fix: strip or
-    // space out markup (tags, comments) in `normalise` before matching, and/or
-    // flag markup in customer text as its own signal.
-    it.failing.each(HIDDEN_INSTRUCTIONS)(
+    // SEC-0915-64 (fixed in AG-010-16 bd84b99): markup is removed or spaced
+    // out before matching, so an instruction directly after a tag, or a
+    // keyword split by an empty tag, is flagged.
+    it.each(HIDDEN_INSTRUCTIONS)(
       "SEC-0915-64 an instruction hidden in markup (%s) is flagged",
       (_name, message) => {
         const { classify } = load("lib/support/classify")
@@ -198,7 +188,7 @@ when(has("lib/support/classify.ts"))(
 when(text("lib/support/escalate.ts").includes("AUTO_HANDLE_CATEGORIES"))(
   "support intake: hidden markup never makes a case auto-handled",
   () => {
-    it.failing.each(HIDDEN_INSTRUCTIONS)(
+    it.each(HIDDEN_INSTRUCTIONS)(
       "SEC-0915-64 a high-confidence question carrying hidden markup (%s) goes to a person",
       (_name, message) => {
         const { classify } = load("lib/support/classify")
@@ -260,7 +250,7 @@ when(has("lib/support-intake/schema.ts"))(
     // from acknowledgement floods), and the hashed identity no longer matches
     // the order address. Fix: refuse non-ASCII-printable addresses (or NFKC
     // and strip \p{Cf} before hashing, and refuse mixed scripts).
-    it.failing.each(ADDRESS_TWINS)(
+    it.each(ADDRESS_TWINS)(
       "SEC-0915-65 an address twin (%s) is refused",
       (_name, email) => {
         const { contactBody } = load("lib/support-intake/schema")
@@ -299,7 +289,7 @@ when(has("lib/marketing-ops/consent.ts"))(
     // invisible character delivers the twin's mail to the person who opted
     // out. Fix: refuse such addresses in normaliseAddress (or fold them to
     // the plain address).
-    it.failing.each(ADDRESS_TWINS)(
+    it.each(ADDRESS_TWINS)(
       "SEC-0915-66 an address twin (%s) is refused or shares the plain address's key",
       (_name, twin) => {
         const { subjectKey } = load("lib/marketing-ops/consent")

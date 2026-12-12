@@ -27,6 +27,19 @@ export const NOTE_CODES = [
 ] as const
 export type NoteCode = (typeof NOTE_CODES)[number]
 
+/** Source notes of a measurement entry (commerce-analytics `SOURCE_NOTE_CODES`). */
+export const MEASUREMENT_NOTE_CODES = [
+  "invoice",
+  "stripe_dashboard",
+  "carrier_invoice",
+  "estimate",
+  "correction",
+] as const
+export type MeasurementNoteCode = (typeof MEASUREMENT_NOTE_CODES)[number]
+
+export const MEASUREMENT_MARKETS = ["nl", "de"] as const
+export type MeasurementMarket = (typeof MEASUREMENT_MARKETS)[number]
+
 export const EXCEPTION_STATUSES = [
   "open",
   "in_progress",
@@ -125,6 +138,10 @@ const page = (limit = 50, offset = 0) => ({ limit, offset })
 // ----- reads ----------------------------------------------------------------
 
 export const reads = {
+  alerts: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/alerts",
+  }),
   salesChannels: (): AcRequest => ({
     method: "GET",
     path: "/admin/sales-channels",
@@ -177,6 +194,30 @@ export const reads = {
       state: f.state,
       overrun: f.overrun === undefined ? undefined : String(f.overrun),
       ...page(f.limit ?? 100),
+    },
+  }),
+  audit: (
+    store_id: string,
+    f: {
+      actor_id?: string
+      actor_type?: string
+      action?: string
+      from?: string
+      to?: string
+      limit?: number
+      offset?: number
+    } = {}
+  ): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/governance/audit",
+    query: {
+      store_id,
+      actor_id: f.actor_id,
+      actor_type: f.actor_type,
+      action: f.action,
+      from: f.from,
+      to: f.to,
+      ...page(f.limit, f.offset),
     },
   }),
   pauses: (history = false): AcRequest => ({
@@ -341,6 +382,44 @@ export const actions = {
     method: "POST",
     path: "/admin/ac/finance/reconciliations",
     body: { store_id, from, to },
+  }),
+  /** Stores and returns the measurement report; `from` and `to` are days (YYYY-MM-DD, Amsterdam, both included). */
+  generateReport: (
+    store_id: string,
+    market: MeasurementMarket,
+    from: string,
+    to: string
+  ): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/measurement/reports",
+    body: { store_id, market, from, to },
+  }),
+  /**
+   * Order refund VAT split `refund-split-v1` (4.7.1); the server does the
+   * split. `idempotency_key` is one per form submit (reused on a retry);
+   * `expected_previous_gross_minor` is the order's refund the admin saw,
+   * so a stale submit is refused (409) instead of lowering the refund.
+   */
+  refundSplit: (
+    store_id: string,
+    order_id: string,
+    gross_refund_minor: string,
+    source_note_code: MeasurementNoteCode,
+    idempotency_key: string,
+    expected_previous_gross_minor?: string | null
+  ): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/measurement/order-refunds",
+    body: {
+      store_id,
+      order_id: seg(order_id),
+      gross_refund_minor,
+      ...(expected_previous_gross_minor != null
+        ? { expected_previous_gross_minor }
+        : {}),
+      idempotency_key,
+      source_note_code,
+    },
   }),
   approveDraft: (
     store_id: string,

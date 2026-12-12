@@ -5,9 +5,7 @@ describe("redactForHandoff", () => {
     const { excerpt } = redactForHandoff(
       "Mail jan@example.test, call +31 6 1234 5678, IBAN NL91 ABNA 0417 1643 00, card 4111 1111 1111 1111, see https://x.example.test/a?b=c token ab12CD34ef56GH78ij90KL12"
     )
-    expect(excerpt).not.toMatch(
-      /jan@|1234 5678|ABNA|4111|x\.example|ab12CD34/
-    )
+    expect(excerpt).not.toMatch(/jan@|1234 5678|ABNA|4111|x\.example|ab12CD34/)
     for (const m of ["[email]", "[number]", "[iban]", "[link]", "[token]"])
       expect(excerpt).toContain(m)
   })

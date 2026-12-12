@@ -387,7 +387,11 @@ describe("requireLineProductAvailableOnRaise", () => {
   })
 
   it("refuses a raise when the product left the cart's channel", async () => {
-    const r = await run({ quantity: 3, cartChannel: "sc_a", channels: ["sc_b"] })
+    const r = await run({
+      quantity: 3,
+      cartChannel: "sc_a",
+      channels: ["sc_b"],
+    })
     expect(r.res.status).toHaveBeenCalledWith(409)
   })
 
@@ -399,9 +403,12 @@ describe("requireLineProductAvailableOnRaise", () => {
 
   it("allows a raise of a published product and any lowering", async () => {
     const ok = await run({ quantity: 3, cartChannel: "sc_a" })
-    const lower = await run({ quantity: 1, cartChannel: "sc_a", status: "draft" })
+    const lower = await run({
+      quantity: 1,
+      cartChannel: "sc_a",
+      status: "draft",
+    })
     const same = await run({ quantity: 2, cartChannel: null, status: "draft" })
     for (const r of [ok, lower, same]) expect(r.next).toHaveBeenCalledTimes(1)
   })
-
 })

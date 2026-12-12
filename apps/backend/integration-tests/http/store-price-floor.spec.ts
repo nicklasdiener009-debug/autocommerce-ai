@@ -186,7 +186,7 @@ medusaIntegrationTestRunner({
       )
       for (const s of stores) {
         await linkProductsToSalesChannelWorkflow(container).run({
-          input: { id: s.channel, add: [data[0].product_id] },
+          input: { id: s.channel, add: [data[0].product_id as string] },
         })
       }
       await setUpStore(stores[0])
@@ -270,9 +270,13 @@ medusaIntegrationTestRunner({
     it("lets a cart in a channel outside the stores take a promotion code", async () => {
       const side = stores[1]
       const cart = await readyCart(side.key)
-      const applied = await post(side.key, `/store/carts/${cart.id}/promotions`, {
-        promo_codes: ["TENOFF"],
-      })
+      const applied = await post(
+        side.key,
+        `/store/carts/${cart.id}/promotions`,
+        {
+          promo_codes: ["TENOFF"],
+        }
+      )
       expect(applied.status).toBe(200)
     })
 

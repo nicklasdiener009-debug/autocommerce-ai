@@ -14,7 +14,8 @@ import {
  * POST /admin/ac/order-ops/notices/:id/send {store_id, approval_id?} — an
  * admin puts a denied, awaiting-approval or failed notice back to pending
  * and makes one attempt (governance `customer_message.send` still decides;
- * pass the granted approval). A sent or uncertain notice is never re-sent
+ * pass the granted approval; the admin is the governance actor of that
+ * attempt). A sent or uncertain notice is never re-sent
  * (409).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -32,8 +33,16 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       store_id: body.store_id,
       actor,
     })
+    // Who requeued is logged (ids only), and governance sees the admin as
+    // the actor of this attempt, so an approval bound to them matches.
+    deps.log("info", "notice.requeued", {
+      notice_id: id,
+      actor_type: actor.type,
+      actor_id: actor.id,
+    })
     const result = await sendNotice(deps, id, {
       approval_id: body.approval_id,
+      actor,
     })
     res.json({
       result,

@@ -389,6 +389,15 @@
           "expression": "CREATE INDEX IF NOT EXISTS \"IDX_shipment_store_id\" ON \"shipment\" (\"store_id\") WHERE deleted_at IS NULL"
         },
         {
+          "keyName": "IDX_shipment_supplier_order_id",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_shipment_supplier_order_id\" ON \"shipment\" (\"supplier_order_id\") WHERE deleted_at IS NULL"
+        },
+        {
           "keyName": "shipment_pkey",
           "columnNames": ["id"],
           "composite": false,

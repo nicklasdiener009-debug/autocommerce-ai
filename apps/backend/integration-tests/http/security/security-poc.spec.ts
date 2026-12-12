@@ -204,6 +204,7 @@ medusaIntegrationTestRunner({
           `/admin/ac/finance/entries?store_id=store_sec&order_id=${order_id}`
         )
         expect(r.status).toBe(200)
+        expect(r.data.entries).toHaveLength(2)
       })
     })
 
@@ -230,6 +231,7 @@ medusaIntegrationTestRunner({
           note_code: "accepted_risk",
         })
         expect(r.status).toBe(403)
+        expect(r.data.code).toBe("approval_required")
       })
     })
 

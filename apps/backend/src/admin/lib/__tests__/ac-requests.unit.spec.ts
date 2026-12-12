@@ -17,7 +17,14 @@ import {
   storeQuery as financeStoreQuery,
 } from "../../../api/admin/ac/finance/shared"
 import {
+  orderRefundBody,
+  reportBody,
+} from "../../../api/admin/ac/measurement/shared"
+import { SOURCE_NOTE_CODES } from "../../../modules/commerce-analytics"
+import { MARKETS } from "../../../lib/validation/types"
+import {
   approvalsQuery,
+  auditQuery,
   budgetsQuery,
   decideBody,
   pausesQuery,
@@ -117,6 +124,16 @@ describe("control centre requests match the wave 1 routes", () => {
         reservationsQuery,
       ],
       [reads.reservations(S, { overrun: false }), reservationsQuery],
+      [
+        reads.audit(S, {
+          actor_id: ID,
+          action: "x",
+          from: "2026-12-01T00:00:00.000Z",
+          limit: 10,
+        }),
+        auditQuery,
+      ],
+      [reads.audit(R.GLOBAL_SCOPE), auditQuery],
       [reads.pauses(), pausesQuery],
       [reads.pauses(true), pausesQuery],
       [
@@ -191,6 +208,19 @@ describe("control centre requests match the wave 1 routes", () => {
         ),
         reconciliationBody,
       ],
+      [actions.generateReport(S, "nl", "2026-12-01", "2026-12-12"), reportBody],
+      [actions.generateReport(S, "de", "2026-12-12", "2026-12-12"), reportBody],
+      [
+        actions.refundSplit(S, ID, "250", "invoice", "refund:no-precondition"),
+        orderRefundBody,
+      ],
+      ...SOURCE_NOTE_CODES.map(
+        (c) =>
+          [
+            actions.refundSplit(S, ID, "250", c, "refund:abc-123", "0"),
+            orderRefundBody,
+          ] as [AcRequest, Schema]
+      ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
     ]
@@ -206,6 +236,11 @@ describe("control centre requests match the wave 1 routes", () => {
       store_id: S,
       note_code: "investigated",
     })
+  })
+
+  it("the measurement lists match the backend's", () => {
+    expect([...R.MEASUREMENT_NOTE_CODES]).toEqual([...SOURCE_NOTE_CODES])
+    expect([...R.MEASUREMENT_MARKETS]).toEqual([...MARKETS])
   })
 
   it("pause switches send what governance accepts, and the target rule matches", () => {
@@ -280,7 +315,7 @@ describe("control centre requests match the wave 1 routes", () => {
   it("wave 2 probes are GET reads under their own area (not wave 1 routes)", () => {
     for (const a of WAVE2_AREAS) {
       expect(a.probe).toMatch(
-        /^\/admin\/ac\/(post-purchase|order-ops|pricing|marketing|stores|commerce-ceo)(\/|$)/
+        /^\/admin\/ac\/(post-purchase|order-ops|pricing|marketing|store-registry|commerce-ceo)(\/|$)/
       )
     }
   })

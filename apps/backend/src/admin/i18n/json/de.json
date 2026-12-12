@@ -18,7 +18,9 @@
       "pricing": "Preise",
       "marketing": "Marketing",
       "stores": "Shops",
-      "commerceCeo": "Commerce-CEO"
+      "commerceCeo": "Commerce-CEO",
+      "chargebacks": "Rückbuchungen und Erstattungen",
+      "audit": "Audit-Protokoll"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -34,7 +36,9 @@
       "pricing": "Preisvorschläge, Verlauf und Warnungen.",
       "marketing": "Marketingpläne und Kampagnen.",
       "stores": "Shop-Register und Einrichtung.",
-      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen."
+      "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
+      "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
+      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt."
     },
     "store": {
       "label": "Shop",
@@ -59,7 +63,8 @@
       "loading": "Wird geladen…",
       "error": "Laden fehlgeschlagen ({{code}}): {{message}}",
       "empty": "Nichts anzuzeigen.",
-      "notAvailableYet": "Noch nicht verfügbar: diese Backend-Route ist noch nicht zusammengeführt."
+      "notAvailableYet": "Noch nicht verfügbar: diese Backend-Route ist noch nicht zusammengeführt.",
+      "retry": "Erneut versuchen"
     },
     "filters": {
       "all": "Alle",
@@ -84,6 +89,8 @@
     "overview": {
       "pauses": "Pausen",
       "globalPaused": "Alles ist pausiert (globale Pause aktiv).",
+      "alerts": "Aktive Warnungen",
+      "noAlerts": "Keine aktiven Warnungen.",
       "activePauses": "Aktive Pausen: {{count}}",
       "attention": "Braucht Aufmerksamkeit",
       "globalOnly": "Globaler Bereich: nur Freigaben und Budgetüberschreitungen. Wählen Sie einen Shop für den Rest.",
@@ -259,7 +266,99 @@
       "needsScope": "Die Route existiert, lehnte diese Abfrage aber ab ({{code}}). Wählen Sie einen Shop oder prüfen Sie die Parameter.",
       "readOnly": "Nur lesend, bis eine eigene Ansicht für diesen Bereich gebaut ist; hier gibt es keine Bedienelemente.",
       "guess": "Prüfpfad ist eine Annahme, bis die Route vorliegt",
-      "unknown": "Unbekannter Bereich"
+      "unknown": "Unbekannter Bereich",
+      "technical": "Technische Details"
+    },
+    "enums": {
+      "open": "Offen",
+      "in_progress": "In Bearbeitung",
+      "waiting_approval": "Wartet auf Freigabe",
+      "resolved": "Gelöst",
+      "dismissed": "Verworfen",
+      "critical": "Kritisch",
+      "high": "Hoch",
+      "medium": "Mittel",
+      "low": "Niedrig",
+      "pending": "Ausstehend",
+      "approved": "Genehmigt",
+      "rejected": "Abgelehnt",
+      "revision_requested": "Überarbeitung angefordert",
+      "cancelled": "Storniert",
+      "expired": "Abgelaufen"
+    },
+    "chargebacks": {
+      "report": "Bericht: Rückbuchungen pro Shop",
+      "market": "Markt",
+      "from": "Von (Tag)",
+      "to": "Bis (Tag, einschließlich)",
+      "generate": "Bericht erstellen",
+      "periodNeeded": "Wählen Sie zuerst einen Markt und einen Zeitraum.",
+      "note": "Der Bericht wird vom Backend berechnet und gespeichert (Vertrag 4.7.1). Rückbuchungen stammen aus dem Finanzbuch, nur bestätigte EUR-Einträge, inklusive MwSt. Sie werden nie auf Produkte verteilt.",
+      "reportId": "Bericht {{id}} ({{rule}})",
+      "line": "Zeile Rückbuchungen",
+      "item": "Position",
+      "value": "Wert",
+      "orders": "Bestellungen mit Rückbuchungen",
+      "chargebacks": "Rückbuchungen (Geld raus)",
+      "reversals": "Rückbuchungen zurückgewonnen (chargeback_reversal-Einträge)",
+      "net": "Netto-Rückbuchungen",
+      "revenue": "Umsatz",
+      "afterChargebacks": "Bestellungen brutto nach Rückbuchungen",
+      "unconfirmed": "Nicht gezählt: noch nicht bestätigt",
+      "otherCurrency": "Nicht gezählt: nicht in EUR",
+      "unreadable": "Der Bericht enthält keine lesbare Zeile für Rückbuchungen.",
+      "providers": "Zahlungsanbieter",
+      "providersNote": "Bestellungen mit einer eingezogenen Zahlung eines nicht gezählten Anbieters stehen in keinem Produkt und keiner Summe. Sie werden hier gelistet und nie stillschweigend übersprungen.",
+      "noReport": "Erstellen Sie zuerst einen Bericht.",
+      "uncounted": "Nicht gezählte Anbieter: {{count}}",
+      "counted": "Gezählte Anbieter",
+      "provider": "Anbieter",
+      "uncountedOrders": "Nicht gezählte Bestellungen",
+      "paidOrders": "Bezahlte Bestellungen",
+      "flags": "Abstimmungs-Flags",
+      "flagsNote": "Startet eine Abstimmung (recon-v1) für den obigen Zeitraum und zeigt nur die Codes zu Rückbuchungen und Erstattungen.",
+      "flagCount": "Flags: {{count}}",
+      "refund": "MwSt.-Aufteilung der Erstattung",
+      "refundNote": "Geben Sie die kumulierte Erstattung der Bestellung in Euro ein, inklusive MwSt. Der Server verteilt sie mit refund-split-v1 auf die Bestellpositionen und speichert einen Eintrag pro Position.",
+      "orderId": "Bestell-ID",
+      "gross": "Brutto-Erstattung (EUR)",
+      "sourceNote": "Quelle",
+      "record": "Erstattung erfassen",
+      "refundNeeded": "Geben Sie eine Bestell-ID und einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
+      "splitResult": "Aufgeteilt mit {{rule}}",
+      "grossShare": "Bruttoanteil",
+      "exclVat": "Ohne MwSt.",
+      "vat": "MwSt.",
+      "ordersGross": "Bestellungen brutto (eingezogenes Geld, inkl. Versand)",
+      "notReadable": "nicht lesbar",
+      "exceedsGross": "Die Rückbuchungen übersteigen das eingezogene Geld der Bestellungen in diesem Zeitraum. Prüfen Sie das Hauptbuch und die Abgleichsmeldungen.",
+      "cohortNote": "Rückbuchungen zählen im Zeitraum, in dem die Bestellung bezahlt wurde, nicht am Datum des Streitfalls.",
+      "unreadableCaptures": "Nicht gezählte Bestellungen, weil der Zahlungszeitpunkt nicht lesbar ist: {{count}}",
+      "captured": "Eingezogenes Geld",
+      "previous": "Bisher erfasste Erstattung (EUR, optional)",
+      "previousNote": "Geben Sie die Erstattung der Bestellung so ein, wie Sie sie zuletzt gesehen haben (0, wenn keine). Hat sie sich inzwischen geändert, lehnt der Server den neuen Betrag ab, statt ihn zu überschreiben. Nach einem Erfolg zeigt dieses Feld die neue Summe.",
+      "replayed": "Diese Übermittlung war bereits erfasst; es wurde nichts erneut geschrieben.",
+      "errors": {
+        "idempotency_key_reused": "Diese Übermittlung wurde bereits für einen anderen Betrag verwendet. Ändern Sie ein Feld und senden Sie erneut.",
+        "refund_precondition_failed": "Die erfasste Erstattung der Bestellung entspricht nicht dem eingegebenen bisherigen Betrag. Sie wurde inzwischen geändert; prüfen Sie sie und versuchen Sie es erneut.",
+        "order_not_found": "Diese Bestellung wurde im gewählten Shop nicht gefunden.",
+        "order_not_measurable": "Diese Bestellung kann nicht aufgeteilt werden: Sie ist nicht in EUR, oder eine Position hat keinen lesbaren Betrag oder widersprüchliche Steuerdaten (eine Position ohne Steuer zählt als 0 %).",
+        "refund_exceeds_lines": "Die Erstattung ist größer als die Summe der Bestellpositionen (Versand ist keine Position)."
+      },
+      "orderLine": "Bestellposition"
+    },
+    "audit": {
+      "when": "Wann",
+      "event": "Ereignis",
+      "action": "Aktion",
+      "actor": "Akteur",
+      "resource": "Objekt",
+      "reason": "Grund",
+      "actorFilter": "Akteur-ID",
+      "actionFilter": "Aktion oder Ereignis",
+      "more": "Nächste Seite",
+      "prev": "Vorherige Seite",
+      "note": "Nur IDs, Akteure, Aktionen und Grundcodes werden angezeigt. Parameter und Nachweise sind nie Teil dieser Liste. Shop-Ansichten blenden globale Pausen aus; der Veröffentlichungsschalter zeigt nur die letzte Änderung; Akteure von Hauptbuchzeilen haben keinen Typ."
     }
   }
 }

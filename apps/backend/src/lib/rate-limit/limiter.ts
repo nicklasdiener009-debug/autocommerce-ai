@@ -21,6 +21,8 @@ export interface RateLimitStore {
     key: string,
     windowMs: number
   ): Promise<{ count: number; ttlMs: number }>
+  /** Reads the counter without counting a hit (count 0 when no window). */
+  peek?(key: string): Promise<{ count: number; ttlMs: number }>
 }
 
 /** What a limiter does when its store fails (Redis down). */
@@ -85,6 +87,30 @@ export class RateLimiter {
   }
 
   /**
+   * True when `identifier` has already used up its limit in the current
+   * window, without counting a hit. A store without `peek` never blocks.
+   */
+  async isOver(
+    identifier: string
+  ): Promise<{ over: boolean; retryAfterSeconds: number }> {
+    if (!this.store.peek) return { over: false, retryAfterSeconds: 1 }
+    const windowMs = this.options.windowSeconds * 1000
+    let r: { count: number; ttlMs: number }
+    try {
+      r = await this.store.peek(
+        hashedKey(this.prefix, this.options.name, identifier)
+      )
+    } catch (e) {
+      throw new RateLimitUnavailableError(e)
+    }
+    const ttlMs = r.ttlMs > 0 ? r.ttlMs : windowMs
+    return {
+      over: r.count >= this.options.limit,
+      retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+    }
+  }
+
+  /**
    * Counts one hit for `identifier`. Throws RateLimitUnavailableError when the
    * store fails; callers apply the fail mode (see `decide`).
    */
@@ -108,6 +134,13 @@ export class RateLimiter {
   }
 }
 
+/** Reads a counter without changing it. Returns { count, pttl }. */
+export const PEEK_SCRIPT = `
+local count = tonumber(redis.call("GET", KEYS[1]) or "0")
+local ttl = redis.call("PTTL", KEYS[1])
+return { count, ttl }
+`
+
 /** In-process store: one process only (local quick start, unit tests). */
 export class MemoryRateLimitStore implements RateLimitStore {
   private readonly entries = new Map<string, { count: number; until: number }>()
@@ -124,6 +157,14 @@ export class MemoryRateLimitStore implements RateLimitStore {
     }
     e.count += 1
     return { count: e.count, ttlMs: e.until - t }
+  }
+
+  async peek(key: string) {
+    const t = this.now()
+    const e = this.entries.get(key)
+    return e && e.until > t
+      ? { count: e.count, ttlMs: e.until - t }
+      : { count: 0, ttlMs: 0 }
   }
 
   private sweep(t: number) {
@@ -164,6 +205,23 @@ export type RedisLike = {
 
 export class RedisRateLimitStore implements RateLimitStore {
   constructor(private readonly client: () => Promise<RedisLike>) {}
+
+  async peek(key: string) {
+    const redis = await this.client()
+    const res = (await redis.eval(PEEK_SCRIPT, 1, key)) as [
+      number | string,
+      number | string,
+    ]
+    const count = Number(res?.[0])
+    const ttlMs = Number(res?.[1])
+    if (!Number.isFinite(count) || count < 0) {
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        "unexpected rate limit reply"
+      )
+    }
+    return { count, ttlMs: Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : 0 }
+  }
 
   async increment(key: string, windowMs: number) {
     const redis = await this.client()

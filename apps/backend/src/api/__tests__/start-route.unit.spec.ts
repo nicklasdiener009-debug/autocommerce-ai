@@ -23,6 +23,18 @@ const mockFlows = {
   refresh: jest.fn(),
   createSessions: jest.fn(),
 }
+// The price floor (AG-007-20) has its own unit and HTTP specs; here no
+// store floor applies, so the route's other paths are tested alone.
+jest.mock("../../lib/store-pricing/price-floor", () => ({
+  ...jest.requireActual("../../lib/store-pricing/price-floor"),
+  loadPriceFloorInput: jest.fn(async () => ({})),
+  evaluatePriceFloor: jest.fn(() => null),
+}))
+// The paused/archived store check (AG-014-02) has its own unit test
+// (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
+jest.mock("../../lib/checkout/store-active", () => ({
+  assertStoreActive: jest.fn(async () => undefined),
+}))
 jest.mock("@medusajs/medusa/core-flows", () => ({
   createPaymentCollectionForCartWorkflow: () => ({
     run: (a: unknown) => mockFlows.createCollection(a),

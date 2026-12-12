@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { sendNewsletterConfirm } from "../../modules/notifications/customer-container"
 import { isChannelError } from "../../lib/marketing-channels/errors"
 import {
   adminResolveReconciliation,
@@ -17,6 +18,7 @@ import {
 import type {
   CampaignSnapshot,
   MarketingChannelAdapter,
+  SpendReport,
 } from "../../lib/marketing-channels/types"
 import {
   summariseAttribution,
@@ -69,6 +71,7 @@ import {
   MARKETING_OPS_MODULE,
   MarketingOpsError,
 } from "../../modules/marketing-ops"
+import { pauseCheck } from "../../lib/ops/pause-guard"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -105,6 +108,8 @@ export type FlowCtx = {
 }
 
 export const CAMPAIGN_ACTION = "campaign.activate"
+/** Governance action of the double opt-in confirmation mail (catalogue 6.6). */
+export const CUSTOMER_MESSAGE_ACTION = "customer_message.send"
 /** An in-flight claim older than this is treated as possibly sent (reconciled, never resent). */
 export const STALE_IN_FLIGHT_MS = 10 * 60 * 1000
 const RESOURCE = "marketing_campaign"
@@ -1231,7 +1236,7 @@ export async function syncCampaignFlow(
   let versions = c.budget_versions
   for (const v of versions) {
     if (v.state !== "committed") continue
-    let spend = null
+    let spend: SpendReport | null = null
     if (adapter.capabilities.get_spend && v.to >= v.from) {
       try {
         spend = await adapter.getSpend(ref, { from: v.from, to: v.to })
@@ -1511,6 +1516,21 @@ export async function signupFlow(
   } catch (e) {
     throw ruleError(e)
   }
+  // The confirmation mail is a customer message: a customer_messages (or
+  // global, store, restricted-category) pause refuses the signup before
+  // anything is written, so nothing waits on a mail that was never sent
+  // (commerce-operations.md 6.5, AG-015-09). Fails closed.
+  if (
+    await pauseCheck(ctx.container)({
+      action: CUSTOMER_MESSAGE_ACTION,
+      store_id: ctx.store_id,
+    })
+  )
+    throw fail(
+      "paused",
+      409,
+      `${CUSTOMER_MESSAGE_ACTION} is paused by an active governance pause`
+    )
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
   const mailer = resolveMailer(ctx.container)
@@ -1531,6 +1551,17 @@ export async function signupFlow(
       confirmation_token: token,
       kind: "mock",
     })
+    // Customer e-mail (AG-013-12): address and token only in memory, never stored.
+    // A slow provider must not hang the public signup route.
+    await Promise.race([
+      sendNewsletterConfirm(ctx.container as never, {
+        store_id: ctx.store_id,
+        subject_key: key,
+        token,
+        address: input.address,
+      }),
+      new Promise((resolve) => setTimeout(resolve, 8000).unref?.()),
+    ])
   }
   return {
     subject_key: key,
@@ -1539,18 +1570,24 @@ export async function signupFlow(
   }
 }
 
+/**
+ * The person confirms their double opt-in through the link in the mail
+ * (SEC-0915-21). Only the storefront confirmation route calls this; there is
+ * no admin path, and the module refuses a confirm by any other actor.
+ */
 export async function confirmFlow(
-  ctx: FlowCtx,
+  container: Resolver,
+  store_id: string,
   input: { subject_key: string; token: string }
 ) {
-  return ops(ctx.container).consentStep(
-    ctx.store_id,
+  return ops(container).consentStep(
+    store_id,
     input.subject_key,
     "marketing_email",
     { kind: "confirm", token: input.token },
-    ctx.actor,
+    { type: "customer", id: "double_opt_in_link" },
     null,
-    resolveMailer(ctx.container).kind === "mock"
+    resolveMailer(container).kind === "mock"
   )
 }
 
@@ -1624,39 +1661,109 @@ export async function recordClaimFlow(
   })
 }
 
-/** Sweep for the job: every campaign that may spend, oldest first, bounded. */
+/** Campaigns one sweep run may sync at most (SEC-0915-22); env MARKETING_SWEEP_MAX. */
+export function sweepMax(): number {
+  const n = Number(process.env.MARKETING_SWEEP_MAX ?? "")
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 100_000) : 5000
+}
+
+export type SweepResult = {
+  reports: SyncReport[]
+  scanned: number
+  failed: number
+  capped: boolean
+}
+
+/**
+ * Where the next capped run resumes (SEC-0915-22, L-2). In process: a restart
+ * falls back to the oldest campaign, which only costs fairness, never
+ * correctness.
+ */
+let resumeCursor: string | null = null
+
+/** Test hook: forget the saved resume point. */
+export function resetSweepCursor(): void {
+  resumeCursor = null
+}
+
+/**
+ * Sweep for the job (SEC-0915-22): pages through every campaign that still
+ * needs work (active, or holding a committed budget version), across all
+ * stores, oldest first, until none is left or the run cap is reached.
+ * `capped` says the cap cut the run short. The cursor of a capped run is
+ * kept, and the next run resumes there and wraps around to the oldest, so
+ * the newest campaigns are not starved. A run that finishes clears it.
+ */
 export async function sweepCampaigns(
   container: Resolver,
   now = resolveClock(container).now(),
-  limit = 100
-): Promise<SyncReport[]> {
+  opts: { page_size?: number; max?: number } = {}
+): Promise<SweepResult> {
   const svc = ops(container)
-  const { campaigns } = await svc.findCampaigns(
-    null,
-    { status: ["active", "paused", "completed", "cancelled"] },
-    { limit }
-  )
-  const out: SyncReport[] = []
-  for (const c of campaigns) {
-    if (
-      c.budget_versions.every((v) => v.state !== "committed") &&
-      c.status !== "active"
-    )
-      continue
-    try {
-      out.push(
-        await syncCampaignFlow(
-          {
-            container,
-            store_id: c.store_id,
-            actor: { type: "system", id: "marketing-ops-sync" },
-            now,
-          },
-          c.id
+  const max = opts.max ?? sweepMax()
+  const out: SweepResult = { reports: [], scanned: 0, failed: 0, capped: false }
+  const seen = new Set<string>()
+  // Pass 1 starts at the saved cursor; pass 2 (only when pass 1 reached the
+  // end with budget left) wraps to the oldest and stops at the first
+  // campaign pass 1 already synced.
+  let wrapping = false
+  let cursor: string | null = resumeCursor
+  let wrapNeeded = cursor !== null
+  let pass: "resume" | "wrap" = "resume"
+  for (;;) {
+    const pageSize = Math.min(opts.page_size ?? 100, max - out.scanned)
+    const page: { campaigns: CampaignRow[]; next: string | null } =
+      await svc.sweepPage(cursor, pageSize)
+    let hitSeen = false
+    for (const c of page.campaigns) {
+      if (wrapping && seen.has(c.id)) {
+        hitSeen = true
+        break
+      }
+      seen.add(c.id)
+      out.scanned++
+      try {
+        out.reports.push(
+          await syncCampaignFlow(
+            {
+              container,
+              store_id: c.store_id,
+              actor: { type: "system", id: "marketing-ops-sync" },
+              now,
+            },
+            c.id
+          )
         )
-      )
-    } catch {
-      // One campaign's failure does not stop the sweep; the next run retries.
+      } catch {
+        // One campaign's failure does not stop the sweep; the next run retries.
+        out.failed++
+      }
+    }
+    if (hitSeen) {
+      resumeCursor = null
+      break
+    }
+    cursor = page.next
+    if (cursor !== null && out.scanned >= max) {
+      out.capped = true
+      resumeCursor = cursor
+      break
+    }
+    if (cursor === null) {
+      if (pass === "resume" && wrapNeeded) {
+        pass = "wrap"
+        wrapping = true
+        wrapNeeded = false
+        if (out.scanned >= max) {
+          // Budget used exactly at the end of pass 1: resume from the oldest.
+          out.capped = true
+          resumeCursor = null
+          break
+        }
+        continue
+      }
+      resumeCursor = null
+      break
     }
   }
   return out

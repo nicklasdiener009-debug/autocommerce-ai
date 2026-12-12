@@ -83,8 +83,14 @@ describe("classify", () => {
     expect(normalise("x".repeat(30000)).length).toBe(20000)
   })
 
-  it("uses the case language's rules only", () => {
-    expect(classify("Ich möchte eine Erstattung.", "en").category).toBe("other")
+  it("uses the case language's rules first, other languages only when it finds nothing (AG-010-16)", () => {
+    // Nothing in English: the German rules find the refund.
+    expect(classify("Ich möchte eine Erstattung.", "en").category).toBe(
+      "refund"
+    )
+    // The case language wins when it finds a category.
+    expect(classify("I want a refund.", "en").category).toBe("refund")
+    expect(classify("hello", "en").category).toBe("other")
   })
 
   it("is low confidence for no match and for ties, high for one clear winner", () => {

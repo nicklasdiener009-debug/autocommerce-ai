@@ -266,7 +266,12 @@ export async function requireLineProductAvailableOnRaise(
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "cart",
-    fields: ["sales_channel_id", "items.id", "items.quantity", "items.variant_id"],
+    fields: [
+      "sales_channel_id",
+      "items.id",
+      "items.quantity",
+      "items.variant_id",
+    ],
     filters: { id: req.params.id },
   })
   const cart = data[0] as
