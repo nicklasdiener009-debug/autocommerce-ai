@@ -1,0 +1,612 @@
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  applyTestEnv,
+  FIXTURE_PORT,
+  NL_ADDRESS,
+  ordersForCart,
+  signedEvent,
+  TEST_EMAIL,
+  TEST_ENV,
+  waitFor,
+  WEBHOOK_PATH,
+} from "../helpers"
+import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
+import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+
+/**
+ * AG-015-12: concurrency and load checks on the money and stock paths.
+ * Real Postgres, Redis locking and the real HTTP server; Stripe is the local
+ * FIXTURE server with locally signed webhooks (no Stripe account, no network).
+ * Each test fires its requests at once (Promise.all) and then checks the
+ * invariants: no oversell, at most one order and one capture per cart, the
+ * amount charged equals the order total, refunds never exceed the capture.
+ */
+
+applyTestEnv()
+jest.setTimeout(240 * 1000)
+
+const stripe = new StripeFixtureServer()
+const SKU = "DEMO-MUG-STD"
+
+beforeAll(async () => {
+  await stripe.start(FIXTURE_PORT)
+})
+afterAll(async () => {
+  await stripe.stop()
+})
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let seed: SeedResult
+    let container: MedusaContainer
+    let admin: { headers: Record<string, string> }
+    const logs: string[] = []
+
+    const ok = { validateStatus: () => true }
+    const storeHeaders = () => ({
+      "x-publishable-api-key": seed.publishable_key,
+    })
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      api.get(path, { ...ok, headers: { ...storeHeaders(), ...headers } })
+    const post = (path: string, body: unknown = {}) =>
+      api.post(path, body, { ...ok, headers: storeHeaders() })
+    const adminPost = (path: string, body: unknown = {}) =>
+      api.post(path, body, { ...ok, ...admin })
+    const deliver = (payload: string, header: string) =>
+      api.post(WEBHOOK_PATH, payload, {
+        ...ok,
+        headers: {
+          "content-type": "application/json",
+          "stripe-signature": header,
+        },
+        transformRequest: [(d: unknown) => d],
+      })
+    const start = (cartId: string) => post(`/store/ac/checkout/${cartId}/start`)
+    const query = () => container.resolve(ContainerRegistrationKeys.QUERY)
+
+    async function variant(sku: string) {
+      const { data } = await query().graph({
+        entity: "product_variant",
+        fields: ["id", "inventory_items.inventory_item_id"],
+        filters: { sku },
+      })
+      const v = data[0] as any
+      return {
+        id: v.id as string,
+        itemId: v.inventory_items[0].inventory_item_id as string,
+      }
+    }
+
+    async function setStock(sku: string, quantity: number) {
+      const { itemId } = await variant(sku)
+      await container.resolve(Modules.INVENTORY).updateInventoryLevels([
+        {
+          inventory_item_id: itemId,
+          location_id: seed.stock_location_id,
+          stocked_quantity: quantity,
+        },
+      ])
+    }
+
+    /** Stocked and reserved, from the level and from the reservation rows. */
+    async function stock(sku: string) {
+      const { itemId } = await variant(sku)
+      const inventory = container.resolve(Modules.INVENTORY)
+      const [level] = await inventory.listInventoryLevels({
+        inventory_item_id: itemId,
+        location_id: seed.stock_location_id,
+      })
+      const rows = await inventory.listReservationItems({
+        inventory_item_id: itemId,
+      })
+      return {
+        stocked: Number(level.stocked_quantity),
+        reserved: Number(level.reserved_quantity),
+        reservationRows: rows.reduce((n, r) => n + Number(r.quantity), 0),
+      }
+    }
+
+    let shopper = 0
+    /** A distinct guest per cart: see the same-email test below. */
+    const nextEmail = () => `guest.load.${++shopper}@example.com`
+
+    async function readyCart(sku = SKU, quantity = 1, email = nextEmail()) {
+      const created = await post("/store/carts", {
+        region_id: seed.region_ids.nl,
+      })
+      expect(created.status).toBe(200)
+      const cartId = created.data.cart.id as string
+      const add = await post(`/store/carts/${cartId}/line-items`, {
+        variant_id: (await variant(sku)).id,
+        quantity,
+      })
+      expect(add.status).toBe(200)
+      const upd = await post(`/store/carts/${cartId}`, {
+        email,
+        shipping_address: NL_ADDRESS,
+        billing_address: NL_ADDRESS,
+      })
+      expect(upd.status).toBe(200)
+      const opts = await get(`/store/shipping-options?cart_id=${cartId}`)
+      const sm = await post(`/store/carts/${cartId}/shipping-methods`, {
+        option_id: opts.data.shipping_options[0].id,
+      })
+      expect(sm.status).toBe(200)
+      return cartId
+    }
+
+    async function cartState(cartId: string) {
+      const { data } = await query().graph({
+        entity: "cart",
+        fields: [
+          "total",
+          "items.unit_price",
+          "items.quantity",
+          "payment_collection.amount",
+          "payment_collection.payment_sessions.id",
+          "payment_collection.payment_sessions.amount",
+          "payment_collection.payment_sessions.data",
+        ],
+        filters: { id: cartId },
+      })
+      return data[0] as any
+    }
+
+    const cents = (v: unknown) => Math.round(Number(v) * 100)
+
+    async function orderFor(cartId: string) {
+      const links = await ordersForCart(container, cartId)
+      if (!links.length) return undefined
+      const { data } = await query().graph({
+        entity: "order",
+        fields: [
+          "id",
+          "status",
+          "total",
+          "items.unit_price",
+          "items.quantity",
+          "payment_collections.payments.id",
+          "payment_collections.payments.amount",
+          "payment_collections.payments.captures.amount",
+          "payment_collections.payments.refunds.amount",
+        ],
+        filters: { id: links[0].order_id },
+      })
+      return data[0] as any
+    }
+
+    const payments = (order: any) =>
+      (order.payment_collections ?? []).flatMap((pc: any) => pc.payments ?? [])
+
+    /** Waits until the number of orders over the carts stops changing. */
+    async function settledOrderCount(cartIds: string[], quietMs = 4000) {
+      let last = -1
+      let since = Date.now()
+      const until = Date.now() + 90_000
+      for (;;) {
+        const n = (
+          await Promise.all(cartIds.map((c) => ordersForCart(container, c)))
+        ).reduce((a, l) => a + l.length, 0)
+        if (n !== last) {
+          last = n
+          since = Date.now()
+        } else if (Date.now() - since >= quietMs) {
+          return n
+        }
+        if (Date.now() > until) throw new Error("orders never settled")
+        await sleep(250)
+      }
+    }
+
+    beforeAll(async () => {
+      container = getContainer()
+      seed = await seedDemo(container)
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "concurrency-load@example.test" })
+      admin = {
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            {
+              actor_id: user.id,
+              actor_type: "user",
+              auth_identity_id: "authid_test",
+              app_metadata: { user_id: user.id },
+            },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      }
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as any
+      for (const level of ["info", "warn", "error"]) {
+        const original = logger[level].bind(logger)
+        logger[level] = (...args: unknown[]) => {
+          logs.push(
+            args
+              .map((a) => (typeof a === "string" ? a : JSON.stringify(a)))
+              .join(" ")
+          )
+          return original(...args)
+        }
+      }
+    })
+
+    beforeEach(() => {
+      stripe.reset()
+      logs.length = 0
+    })
+
+    it("same guest email on parallel carts: a refused update succeeds on retry (Medusa core)", async () => {
+      // Medusa's cart update finds or creates the guest customer by email
+      // without a lock, so a parallel first use of one email can answer 400
+      // "Customer with email ... already exists". Nothing is written; the
+      // shopper's retry passes because the customer now exists.
+      const carts = await Promise.all(
+        Array.from({ length: 6 }, async () => {
+          const r = await post("/store/carts", {
+            region_id: seed.region_ids.nl,
+          })
+          return r.data.cart.id as string
+        })
+      )
+      const update = (cartId: string) =>
+        post(`/store/carts/${cartId}`, {
+          email: TEST_EMAIL,
+          shipping_address: NL_ADDRESS,
+          billing_address: NL_ADDRESS,
+        })
+      const first = await Promise.all(carts.map(update))
+      for (const r of first) expect([200, 400]).toContain(r.status)
+      for (let i = 0; i < carts.length; i++) {
+        if (first[i].status === 200) continue
+        expect((await update(carts[i])).status).toBe(200)
+      }
+      const customers = await container
+        .resolve(Modules.CUSTOMER)
+        .listCustomers({ email: TEST_EMAIL })
+      expect(customers).toHaveLength(1)
+    })
+
+    it("last unit: parallel checkouts and payments never oversell", async () => {
+      const N = 10
+      await setStock(SKU, 1)
+      const carts = await Promise.all(
+        Array.from({ length: N }, () => readyCart(SKU, 1))
+      )
+      // Start checks availability but reserves nothing, so all may start.
+      const started = await Promise.all(carts.map(start))
+      expect(started.map((r) => r.status)).toEqual(Array(N).fill(200))
+
+      // Every customer pays at once; every webhook arrives at once.
+      const events = await Promise.all(
+        carts.map(async (cartId) => {
+          const ps = (await cartState(cartId)).payment_collection
+            .payment_sessions[0]
+          const session = stripe.markPaid(ps.data.checkout_session_id)
+          return signedEvent("checkout.session.completed", session)
+        })
+      )
+      const delivered = await Promise.all(
+        events.map((e) => deliver(e.payload, e.header))
+      )
+      expect(delivered.every((r) => r.status === 200)).toBe(true)
+
+      await waitFor(
+        async () =>
+          (
+            await Promise.all(carts.map((c) => ordersForCart(container, c)))
+          ).some((l) => l.length > 0),
+        { timeoutMs: 60_000 }
+      )
+      expect(await settledOrderCount(carts)).toBe(1)
+      const s = await stock(SKU)
+      expect(s.stocked).toBe(1)
+      expect(s.reserved).toBe(1)
+      expect(s.reservationRows).toBe(1)
+
+      // The paid carts without an order are never silently lost: past the
+      // threshold each one reports needs_attention (AG6-01) for a refund.
+      const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
+      process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+      try {
+        let losers = 0
+        for (let i = 0; i < N; i++) {
+          if ((await ordersForCart(container, carts[i])).length) continue
+          losers++
+          const st = await get(
+            `/store/ac/orders/${started[i].data.order_ref}/status`,
+            { "x-ac-order-token": started[i].data.access_token }
+          )
+          expect(st.data.state).toBe("needs_attention")
+        }
+        expect(losers).toBe(N - 1)
+      } finally {
+        if (previous === undefined)
+          delete process.env.PAYMENT_UNRECONCILED_MINUTES
+        else process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+      }
+    })
+
+    it("parallel starts of one cart leave one open Stripe session that matches the cart", async () => {
+      const previous = process.env.START_RATE_LIMIT
+      process.env.START_RATE_LIMIT = "1000"
+      try {
+        const cartId = await readyCart(SKU, 2)
+        const results = await Promise.all(
+          Array.from({ length: 15 }, () => start(cartId))
+        )
+        const statuses = results.map((r) => r.status)
+        expect(statuses.every((s) => s === 200 || s === 409)).toBe(true)
+        expect(statuses).toContain(200)
+
+        const cart = await cartState(cartId)
+        const sessions = cart.payment_collection.payment_sessions
+        expect(sessions).toHaveLength(1)
+        expect(cents(sessions[0].amount)).toBe(cents(cart.total))
+        const open = [...stripe.sessions.values()].filter(
+          (s) => s.status === "open"
+        )
+        expect(open).toHaveLength(1)
+        expect(open[0].id).toBe(sessions[0].data.checkout_session_id)
+        expect(open[0].amount_total).toBe(cents(cart.total))
+        // One order_ref for the cart, whichever call answered.
+        const refs = new Set(
+          results.filter((r) => r.status === 200).map((r) => r.data.order_ref)
+        )
+        expect(refs.size).toBe(1)
+      } finally {
+        if (previous === undefined) delete process.env.START_RATE_LIMIT
+        else process.env.START_RATE_LIMIT = previous
+      }
+    })
+
+    it("price changes racing checkout start: what is charged is what the order says", async () => {
+      const { updateProductVariantsWorkflow } =
+        await import("@medusajs/medusa/core-flows")
+      const { id: variantId } = await variant(SKU)
+      const setPrice = (amount: number) =>
+        updateProductVariantsWorkflow(container).run({
+          input: {
+            product_variants: [
+              { id: variantId, prices: [{ currency_code: "eur", amount }] },
+            ],
+          },
+        })
+      const carts = await Promise.all(
+        Array.from({ length: 8 }, () => readyCart(SKU, 1))
+      )
+      const [results] = await Promise.all([
+        Promise.all(carts.map(start)),
+        (async () => {
+          for (const amount of [14.95, 12.95, 15.5, 14.95]) {
+            await setPrice(amount)
+            await sleep(30)
+          }
+        })(),
+      ])
+      for (const r of results) {
+        expect([200, 409]).toContain(r.status)
+        if (r.status === 409) expect(r.data.code).toBe("price_changed")
+      }
+
+      const paid: string[] = []
+      for (let i = 0; i < carts.length; i++) {
+        if (results[i].status !== 200) continue
+        const cart = await cartState(carts[i])
+        const ps = cart.payment_collection.payment_sessions[0]
+        const cs = stripe.mustGet(ps.data.checkout_session_id)
+        // Session, Stripe amount and cart total agree at hand-out.
+        expect(cents(ps.amount)).toBe(cents(cart.total))
+        expect(cs.amount_total).toBe(cents(cart.total))
+        const session = stripe.markPaid(cs.id)
+        const ev = signedEvent("checkout.session.completed", session)
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        paid.push(carts[i])
+      }
+      await settledOrderCount(paid)
+      for (const cartId of paid) {
+        const order = await orderFor(cartId)
+        const charged = stripe.mustGet(
+          (await cartState(cartId)).payment_collection.payment_sessions[0].data
+            .checkout_session_id
+        ).amount_total
+        if (!order) {
+          // Allowed only if the completion hook refused (binding changed).
+          expect(logs.some((l) => l.includes("payment.binding_mismatch"))).toBe(
+            true
+          )
+          continue
+        }
+        expect(cents(order.total)).toBe(charged)
+        const [p] = payments(order)
+        expect(cents(p.amount)).toBe(charged)
+      }
+    })
+
+    it("a storm of duplicate webhooks makes one order and one capture per cart", async () => {
+      const carts = await Promise.all(
+        Array.from({ length: 5 }, () => readyCart(SKU, 1))
+      )
+      const started = await Promise.all(carts.map(start))
+      expect(started.every((r) => r.status === 200)).toBe(true)
+      const deliveries: Promise<any>[] = []
+      for (const cartId of carts) {
+        const ps = (await cartState(cartId)).payment_collection
+          .payment_sessions[0]
+        const session = stripe.markPaid(ps.data.checkout_session_id)
+        const completed = signedEvent("checkout.session.completed", session)
+        const asyncOk = signedEvent(
+          "checkout.session.async_payment_succeeded",
+          session
+        )
+        for (let i = 0; i < 20; i++)
+          deliveries.push(deliver(completed.payload, completed.header))
+        for (let i = 0; i < 5; i++)
+          deliveries.push(deliver(asyncOk.payload, asyncOk.header))
+        // Same session, fresh event ids (a resend Stripe could make).
+        for (let i = 0; i < 3; i++) {
+          const fresh = signedEvent("checkout.session.completed", session)
+          deliveries.push(deliver(fresh.payload, fresh.header))
+        }
+      }
+      const res = await Promise.all(deliveries)
+      expect(res.every((r) => r.status === 200)).toBe(true)
+      // Per cart 1 + 1 + 3 distinct ids are processed, the rest are duplicates.
+      expect(res.filter((r) => r.data?.duplicate === true)).toHaveLength(
+        carts.length * (19 + 4)
+      )
+      await waitFor(
+        async () =>
+          (
+            await Promise.all(carts.map((c) => ordersForCart(container, c)))
+          ).every((l) => l.length > 0),
+        { timeoutMs: 60_000 }
+      )
+      expect(await settledOrderCount(carts)).toBe(carts.length)
+      for (const cartId of carts) {
+        expect(await ordersForCart(container, cartId)).toHaveLength(1)
+        const order = await orderFor(cartId)
+        const ps = payments(order)
+        expect(ps).toHaveLength(1)
+        expect(ps[0].captures).toHaveLength(1)
+        expect(cents(ps[0].captures[0].amount)).toBe(cents(order.total))
+      }
+    })
+
+    it("concurrent cancels and refunds of a paid order: one outcome, no refund beyond the capture, stock released once", async () => {
+      // On main the provider automates no refund (owner prompt 5.2): its
+      // refundPayment asks a person and throws, so Medusa records no refund.
+      // Medusa's cancel still cancels a paid order without a refund (finding
+      // F-01; the guard on task/AG-015-F01 turns that into 409
+      // refund_required). Either way, under a burst of cancels and refunds:
+      // at most one cancel wins, no refund row exceeds the capture, and the
+      // stock matches the order state (released once if cancelled, still
+      // reserved if not). Before the order lock a cancel racing a refund
+      // left a cancelled order with its stock still reserved.
+      await setStock(SKU, 5)
+      const cartId = await readyCart(SKU, 2)
+      const started = await start(cartId)
+      expect(started.status).toBe(200)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const session = stripe.markPaid(ps.data.checkout_session_id)
+      const ev = signedEvent("checkout.session.completed", session)
+      expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+      await waitFor(async () => {
+        const o = await orderFor(cartId)
+        return payments(o ?? {})[0]?.captures?.length === 1
+      })
+      const order = await orderFor(cartId)
+      const payment = payments(order)[0]
+      const captured = cents(payment.captures[0].amount)
+      expect((await stock(SKU)).reserved).toBe(2)
+
+      const cancels = Array.from({ length: 3 }, () =>
+        adminPost(`/admin/orders/${order.id}/cancel`)
+      )
+      const refunds = [
+        ...Array.from({ length: 3 }, () =>
+          adminPost(`/admin/payments/${payment.id}/refund`, {
+            amount: Number(payment.amount),
+          })
+        ),
+        ...Array.from({ length: 3 }, () =>
+          adminPost(`/admin/payments/${payment.id}/refund`, { amount: 1 })
+        ),
+      ]
+      const [c, r] = await Promise.all([
+        Promise.all(cancels),
+        Promise.all(refunds),
+      ])
+      const won = c.filter((x) => x.status === 200).length
+      expect(won).toBeLessThanOrEqual(1)
+      for (const x of [...c, ...r]) expect(x.status).toBeLessThan(500)
+      for (const x of r) expect(x.status).not.toBe(200)
+      await sleep(1500)
+
+      const after = await orderFor(cartId)
+      const [p] = payments(after)
+      const refunded = (p.refunds ?? []).reduce(
+        (n: number, x: any) => n + cents(x.amount),
+        0
+      )
+      expect(refunded).toBeLessThanOrEqual(captured)
+      expect(p.captures).toHaveLength(1)
+      const s = await stock(SKU)
+      if (after.status === "canceled") {
+        expect(won).toBe(1)
+        expect(s).toEqual({ stocked: 5, reserved: 0, reservationRows: 0 })
+      } else {
+        expect(won).toBe(0)
+        expect(s).toEqual({ stocked: 5, reserved: 2, reservationRows: 2 })
+      }
+      expect(
+        logs.filter((l) => l.includes("payment.refund_required")).length
+      ).toBeGreaterThan(0)
+    })
+
+    it("parallel cancels of an unpaid order release its stock exactly once", async () => {
+      // An order without payment (built directly): cancel is allowed, so the
+      // race between the cancels themselves shows. Before the order lock a
+      // losing cancel's compensation put the released reservations back.
+      await setStock(SKU, 5)
+      const { createOrderWorkflow } =
+        await import("@medusajs/medusa/core-flows")
+      const v = await variant(SKU)
+      const { result: order } = await createOrderWorkflow(container).run({
+        input: {
+          region_id: seed.region_ids.nl,
+          sales_channel_id: seed.sales_channel_id,
+          email: nextEmail(),
+          currency_code: "eur",
+          shipping_address: NL_ADDRESS,
+          billing_address: NL_ADDRESS,
+          items: [{ variant_id: v.id, quantity: 3 }],
+        } as any,
+      })
+      const { data } = await query().graph({
+        entity: "order",
+        fields: ["items.id"],
+        filters: { id: order.id },
+      })
+      await container.resolve(Modules.INVENTORY).createReservationItems([
+        {
+          line_item_id: (data[0] as any).items[0].id,
+          inventory_item_id: v.itemId,
+          location_id: seed.stock_location_id,
+          quantity: 3,
+        },
+      ])
+      expect((await stock(SKU)).reserved).toBe(3)
+
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          adminPost(`/admin/orders/${order.id}/cancel`)
+        )
+      )
+      const statuses = results.map((r) => r.status)
+      expect(statuses.filter((s) => s === 200)).toHaveLength(1)
+      for (const s of statuses) expect([200, 400, 409]).toContain(s)
+      await sleep(1000)
+      const { data: after } = await query().graph({
+        entity: "order",
+        fields: ["status"],
+        filters: { id: order.id },
+      })
+      expect((after[0] as any).status).toBe("canceled")
+      expect(await stock(SKU)).toEqual({
+        stocked: 5,
+        reserved: 0,
+        reservationRows: 0,
+      })
+    })
+  },
+})
