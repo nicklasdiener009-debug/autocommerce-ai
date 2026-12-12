@@ -55,6 +55,7 @@ const refundRow = (over: Record<string, unknown> = {}) => ({
   idempotency_key: "k1",
   attempt: 0,
   attempt_state: null,
+  transitions: [],
   governance_key: null,
   governance_confirmed_at: null,
   ledger_entry_id: null,
@@ -92,6 +93,7 @@ function setup(
 ) {
   const service: Record<string, jest.Mock> = {
     getRefund: jest.fn(async () => refundRow()),
+    claimGovernanceSeq: jest.fn(async () => 1),
     createRefundRequest: jest.fn(async (i: unknown) => i),
     submitRefundForApproval: jest.fn(async () => refundRow()),
     recordRefundGovernance: jest.fn(async () => refundRow()),
@@ -126,6 +128,10 @@ function setup(
           authorize: jest.fn(async () => ALLOW),
           confirm: jest.fn(async () => undefined),
           isPaused: jest.fn(async () => false),
+          getApproval: jest.fn(async () => ({
+            decided_by: null,
+            actor_id: null,
+          })),
           ...opts.governance,
         }
   const exceptions = { open: jest.fn(async () => ({ id: "exc_1" })) }
@@ -545,7 +551,7 @@ describe("executeRefund submission and outcome", () => {
       expect.objectContaining({
         amount_minor: -1_000,
         currency: "eur",
-        source: "simulation",
+        source: "stripe_test",
         kind: "customer_refund_ref",
         refund_request_id: "ref_1",
       })

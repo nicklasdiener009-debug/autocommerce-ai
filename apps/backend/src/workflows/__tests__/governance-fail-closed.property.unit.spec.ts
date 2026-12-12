@@ -36,6 +36,13 @@ import {
 import { submitSupplierOrder } from "../supplier-orders/flows"
 import { ORDER_FACTS_KEY, ROUTING_OFFERS_KEY } from "../supplier-orders/sources"
 
+// The post-purchase submission gate (SEC-0915-55, wave 2b) reads order
+// payment facts; these properties are about governance alone, so it passes.
+jest.mock("../post-purchase/flows", () => ({
+  ...jest.requireActual("../post-purchase/flows"),
+  assertSupplierSubmissionAllowed: jest.fn(async () => undefined),
+}))
+
 /**
  * B33 / AG-015-09: no governed effect runs unless governance allows it.
  *
@@ -337,6 +344,7 @@ function refundWorld(port: GovernancePort, onCreate: () => void) {
   })
   const service = {
     getRefund: jest.fn(async () => ({ ...refund })),
+    claimGovernanceSeq: jest.fn(async () => 1),
     recordRefundGovernance: jest.fn(async () => ({
       ...refund,
       status: "blocked_by_policy",
