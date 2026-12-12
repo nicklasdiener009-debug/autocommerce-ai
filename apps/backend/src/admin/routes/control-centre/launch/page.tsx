@@ -115,10 +115,10 @@ function Detail({ storeId, row }: { storeId: string; row: LaunchRow }) {
   const pkg = row.pkg
   const current = packageIsCurrent(row)
   const launchAp = useAcQuery<{ approvals: ApprovalRow[] }>(
-    pkg ? reads.packageApprovals("launch", pkg.id) : null
+    pkg ? reads.packageApprovals("launch", pkg.id, storeId) : null
   )
   const pubAp = useAcQuery<{ approvals: ApprovalRow[] }>(
-    pkg ? reads.packageApprovals("publication", pkg.product_id) : null
+    pkg ? reads.packageApprovals("publication", pkg.product_id, storeId) : null
   )
   const launch = approvalState(launchAp.data?.approvals ?? [])
   const pub = approvalState(pubAp.data?.approvals ?? [])

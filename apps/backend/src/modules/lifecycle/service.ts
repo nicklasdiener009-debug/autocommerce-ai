@@ -459,6 +459,7 @@ class LifecycleModuleService extends MedusaService({
     filter: {
       subject_type?: ApprovalSubject
       subject_id?: string
+      store_id?: string
       decision?: ApprovalDecision
     } = {},
     page: { limit?: number; offset?: number } = {},
@@ -481,6 +482,10 @@ class LifecycleModuleService extends MedusaService({
     if (filter.subject_id !== undefined) {
       where.push(`"subject_id" = ?`)
       params.push(requireId(filter.subject_id, "subject_id"))
+    }
+    if (filter.store_id !== undefined) {
+      where.push(`"store_id" = ?`)
+      params.push(requireId(filter.store_id, "store_id"))
     }
     switch (filter.decision) {
       case undefined:
