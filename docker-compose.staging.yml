@@ -74,6 +74,9 @@ services:
         "/tmp",
         "/data:uid=65534,gid=65534,mode=0700",
         "/config:uid=65534,gid=65534,mode=0700",
+        # AG-011-08 (D-046): Caddy access logs; RAM only, gone on restart, and
+        # Caddy deletes rolled files older than 14 days (roll_keep_for 336h).
+        "/var/log/caddy:uid=65534,gid=65534,mode=0700,size=64m",
       ]
     healthcheck:
       test:
