@@ -3,7 +3,7 @@ import { Migration20261211164431 } from "../migrations/Migration20261211164431"
 import FinancialEntry from "../models/financial-entry"
 import ReconciliationDiscrepancy from "../models/reconciliation-discrepancy"
 import ReconciliationRun from "../models/reconciliation-run"
-import { REMOVED_WRITERS } from "../service"
+import { EXPORT_MAX_ROWS, REMOVED_WRITERS } from "../service"
 import type FinanceLedgerModuleService from "../service"
 
 jest.setTimeout(120000)
@@ -543,6 +543,45 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
           await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
           await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
         }
+      })
+    })
+
+    describe("AG-015-07 export bound", () => {
+      it("exports exactly the row limit and refuses one more (400 range_too_large), per store", async () => {
+        const { entry } = await service.record(
+          cost({ idempotency_key: "seed" })
+        )
+        const cols: string[] = (
+          await sql(
+            `select column_name from information_schema.columns where table_name = 'financial_entry' order by ordinal_position`
+          )
+        ).map((c: any) => `"${c.column_name}"`)
+        const fill = (prefix: string, n: number) =>
+          sql(
+            `insert into "financial_entry" (${cols.join(", ")}) select ${cols
+              .map((c) =>
+                c === '"id"'
+                  ? `'${prefix}_' || g`
+                  : c === '"idempotency_key"'
+                    ? `'${prefix}_key_' || g`
+                    : c
+              )
+              .join(
+                ", "
+              )} from "financial_entry", generate_series(1, ${n}) g where "id" = ?`,
+            [entry.id]
+          )
+        await fill("fe_gen", EXPORT_MAX_ROWS - 1)
+        expect((await service.exportEntries({ store_id: "sc_a" })).length).toBe(
+          EXPORT_MAX_ROWS
+        )
+        await fill("fe_extra", 1)
+        expect(
+          await failure(service.exportEntries({ store_id: "sc_a" }))
+        ).toMatchObject({ code: "range_too_large", status: 400 })
+        expect((await service.exportEntries({ store_id: "sc_b" })).length).toBe(
+          0
+        )
       })
     })
   },
