@@ -1,4 +1,6 @@
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
+import { assertLogHashSecret } from "./src/lib/privacy"
+import { installAccessLogPrivacy } from "./src/lib/privacy/install"
 import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
@@ -9,6 +11,11 @@ loadEnv(process.env.NODE_ENV || "development", process.cwd())
 // Live-key guard (first-shopping-journey.md sections 1.4 and 9): Stripe TEST
 // mode only (D-020). A live key anywhere in the environment stops startup.
 assertNoLiveStripeKeys(process.env)
+
+// Log privacy (AG-015-05): production needs LOG_HASH_SECRET, and the HTTP
+// access log never carries a raw IP, user agent or full referrer.
+assertLogHashSecret(process.env)
+installAccessLogPrivacy()
 
 // Medusa delays webhook processing by 5 s (race protection) and retries 3
 // times. Tests may shorten the delay; production keeps Medusa's default.
