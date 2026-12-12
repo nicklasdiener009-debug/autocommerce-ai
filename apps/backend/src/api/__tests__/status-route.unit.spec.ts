@@ -323,9 +323,36 @@ describe("status: with an order", () => {
       total: "10.13",
     })
     const o = (await status()).body.order
+    // Subtotal is total - shipping (10.13 - 0.13), not item_total rounded
+    // alone (10.01), so the three amounts add up to the cent (IR-W2-94 L1).
     expect([o.subtotal, o.shipping_total, o.tax_total, o.total]).toEqual([
-      10.01, 0.13, null, 10.13,
+      10, 0.13, null, 10.13,
     ])
+    expect(Math.round(o.subtotal * 100 + o.shipping_total * 100)).toBe(
+      Math.round(o.total * 100)
+    )
+  })
+
+  it("falls back to the rounded item total when shipping or total is missing; rounds line amounts (IR-W2-94 L1/L2)", async () => {
+    world.orderId = "order_1"
+    world.order = order({
+      item_total: "10.005",
+      shipping_total: null,
+      total: "10.13",
+      items: [
+        {
+          title: "Mug",
+          variant_title: null,
+          quantity: 1,
+          unit_price: 25.000000000000004,
+          total: 24.999999999999996,
+        },
+      ],
+    })
+    const o = (await status()).body.order
+    expect(o.subtotal).toBe(10.01)
+    expect(o.items[0].unit_price).toBe(25)
+    expect(o.items[0].total).toBe(25)
   })
 
   it("a sparse order still renders (no address, items or totals)", async () => {

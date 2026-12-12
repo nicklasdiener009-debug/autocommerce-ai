@@ -184,12 +184,28 @@ describe("prepareOrderConfirmation", () => {
     ).toBe(Math.round(p.data.total * 100))
   })
 
+  it("IR-W2-94 L1: subtotal = total - shipping when Medusa gives fractional components", async () => {
+    const q = fakeQuery({
+      order: [
+        paidOrder({
+          item_total: 10.005,
+          shipping_total: 0.125,
+          total: "10.13",
+        }),
+      ],
+    })
+    const p: any = await prepareOrderConfirmation(q, "order_1")
+    expect([p.data.subtotal, p.data.shipping_total, p.data.total]).toEqual([
+      10, 0.13, 10.13,
+    ])
+  })
+
   it("rounds half up to the cent", async () => {
     const q = fakeQuery({
       order: [paidOrder({ item_total: 10.005, tax_total: 1.004999 })],
     })
     const p: any = await prepareOrderConfirmation(q, "order_1")
-    expect(p.data.subtotal).toBe(10.01)
+    expect(p.data.subtotal).toBe(20) // total 24.95 - shipping 4.95 (IR-W2-94 L1)
     expect(p.data.tax_total).toBe(1)
   })
 
