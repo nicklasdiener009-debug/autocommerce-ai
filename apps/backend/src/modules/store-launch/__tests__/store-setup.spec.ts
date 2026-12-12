@@ -499,10 +499,18 @@ medusaIntegrationTestRunner({
           )
         expect((await svc.getStore(store.id)).publication_enabled).toBe(false)
 
+        expect((store as any).publication_enabled_by ?? null).toBeNull()
+        const before = Date.now() - 5000
         const on = await setup.setPublicationEnabled(store.id, true, USER)
         expect(on.publication_enabled).toBe(true)
+        // S-05: who turned it on, and when.
+        expect((on as any).publication_enabled_by).toBe(USER.actor_id)
+        expect(
+          Date.parse((on as any).publication_enabled_at)
+        ).toBeGreaterThanOrEqual(before)
         const off = await setup.setPublicationEnabled(store.id, false, USER)
         expect(off.publication_enabled).toBe(false)
+        expect((off as any).publication_enabled_by).toBe(USER.actor_id)
 
         const restarted = await setup.markRestarted(store.id)
         expect(restarted.restart_required).toBe(false)

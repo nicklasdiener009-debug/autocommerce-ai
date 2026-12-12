@@ -10,6 +10,7 @@ import {
   batchPriceListPricesWorkflow,
   createProductCategoriesWorkflow,
   linkProductsToSalesChannelWorkflow,
+  linkSalesChannelsToApiKeyWorkflow,
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -359,6 +360,18 @@ medusaIntegrationTestRunner({
       expect(
         ((data[0] as any).sales_channels as any[]).map((c) => c.id).sort()
       ).toEqual([a.sales_channel_id, b.sales_channel_id].sort())
+    })
+
+    it("reports store_misconfigured when the store's key also opens another channel (S-04)", async () => {
+      await linkSalesChannelsToApiKeyWorkflow(container).run({
+        input: { id: a.publishable_key_id, add: [b.sales_channel_id] },
+      })
+      const body = await report()
+      expect(
+        body.findings
+          .filter((f: any) => f.code === "store_misconfigured")
+          .map((f: any) => [f.store_id, f.severity, f.reasons])
+      ).toEqual([[a.id, "high", ["publishable_key_other_channel"]]])
     })
 
     it("reports nothing for a product that is published in no store", async () => {

@@ -26,14 +26,12 @@ const body = z
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.params.id ?? ""
   if (!ROUTE_ID.test(sid)) return notFound(res, "store")
-  if (!(await requireUser(req, res))) return
+  const actor = await requireUser(req, res)
+  if (!actor) return
   const input = parse(body, req.body, res)
   if (!input) return
-  const auth = (
-    req as MedusaRequest & {
-      auth_context?: { actor_id?: string; actor_type?: string }
-    }
-  ).auth_context
+  // The identity requireUser verified, not the raw auth_context (C-07).
+  const auth = { actor_type: "user", actor_id: actor.actor_id }
   try {
     const setup = storeSetup(req.scope)
     let store: Awaited<ReturnType<typeof setup.setPublicationEnabled>> | null =

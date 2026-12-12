@@ -39,7 +39,13 @@ export type NewStoreProfile = {
   storefront_url: string
 }
 
-const toProfile = (r: Record<string, any>): StoreProfileView => ({
+/** Local until the lead adds these two fields to lib/launch/types.ts. */
+export type StoreProfileAudited = StoreProfileView & {
+  publication_enabled_by: string | null
+  publication_enabled_at: string | null
+}
+
+const toProfile = (r: Record<string, any>): StoreProfileAudited => ({
   id: r.id,
   sales_channel_id: r.sales_channel_id,
   publishable_key_id: r.publishable_key_id,
@@ -51,6 +57,10 @@ const toProfile = (r: Record<string, any>): StoreProfileView => ({
   publication_enabled: Boolean(r.publication_enabled),
   restart_required: Boolean(r.restart_required),
   measurement_cart_counts_enabled: Boolean(r.measurement_cart_counts_enabled),
+  publication_enabled_by: r.publication_enabled_by ?? null,
+  publication_enabled_at: r.publication_enabled_at
+    ? new Date(r.publication_enabled_at).toISOString()
+    : null,
   created_at: new Date(r.created_at).toISOString(),
 })
 
@@ -289,7 +299,8 @@ class StoreLaunchModuleService extends MedusaService({
       sharedContext.manager as unknown as Sql,
       store_id,
       "publication_enabled",
-      enabled
+      enabled,
+      auth_context.actor_id
     )
   }
 
@@ -604,13 +615,19 @@ class StoreLaunchModuleService extends MedusaService({
       | "publication_enabled"
       | "restart_required"
       | "measurement_cart_counts_enabled",
-    value: boolean
+    value: boolean,
+    actor_id?: string
   ): Promise<StoreProfileView> {
     if (!isId(store_id)) throw storeNotFound()
+    // The publication switch also records who changed it and when (S-05).
+    const who =
+      column === "publication_enabled" && actor_id
+        ? `, "publication_enabled_by" = ?, "publication_enabled_at" = now()`
+        : ""
     const rows = await sql.execute(
-      `update "store_profile" set "${column}" = ?, "updated_at" = now()
+      `update "store_profile" set "${column}" = ?${who}, "updated_at" = now()
        where "id" = ? and "deleted_at" is null returning *`,
-      [value, store_id]
+      who ? [value, actor_id, store_id] : [value, store_id]
     )
     if (!rows[0]) throw storeNotFound()
     return toProfile(rows[0])

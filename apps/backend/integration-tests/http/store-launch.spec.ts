@@ -514,6 +514,22 @@ medusaIntegrationTestRunner({
         [storeA.id, true, false],
         [storeB.id, true, false],
       ])
+      // S-05: the switch recorded the signed-in user and a time; the failed
+      // key attempts above changed neither.
+      const rec = await profiles().getStore(storeA.id)
+      expect(rec.publication_enabled_by).toMatch(/^user_/)
+      expect(Date.parse(rec.publication_enabled_at)).not.toBeNaN()
+      const off = await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        publication_enabled: false,
+      })
+      expect(off.data.store.publication_enabled).toBe(false)
+      expect(off.data.store.publication_enabled_by).toBe(
+        rec.publication_enabled_by
+      )
+      const on = await post(`/admin/ac/stores/${storeA.id}/switch`, {
+        publication_enabled: true,
+      })
+      expect(on.data.store.publication_enabled).toBe(true)
       // The measurement switch for a signed-in user (PROMPT-008, D-033).
       const m = await post(`/admin/ac/stores/${storeA.id}/switch`, {
         measurement_cart_counts_enabled: true,
