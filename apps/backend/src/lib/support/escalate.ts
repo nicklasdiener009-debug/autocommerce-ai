@@ -42,7 +42,14 @@ export type EscalationInput = {
 export function escalate(input: EscalationInput): EscalationReason[] {
   const reasons: EscalationReason[] = []
   const has = (s: SupportSignal) => input.signals.includes(s)
-  if (input.identity_failures >= MAX_IDENTITY_FAILURES || has("identity_doubt"))
+  // Identity from state as well as text (IR-W2-22): three failed
+  // verifications; text that doubts identity; or one failed verification on
+  // a case whose text touches identity.
+  if (
+    input.identity_failures >= MAX_IDENTITY_FAILURES ||
+    has("identity_doubt") ||
+    (input.identity_failures >= 1 && has("identity_mention"))
+  )
     reasons.push("identity_uncertain")
   if (input.category === "complaint" || has("complaint"))
     reasons.push("complaint")

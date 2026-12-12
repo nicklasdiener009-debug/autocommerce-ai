@@ -457,7 +457,7 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
       /\bstop (using|processing|storing|keeping|sharing|selling) my (data|information|info|details|email|address)\b/,
       /\b(what|which) (personal )?(data|information|info|details)\b.{0,30}\b(do you|you|have you) (have|hold|store|keep|collect|process|share)\b/,
       /\b(copy|export|overview|list) of (all )?(my|the) (personal )?(data|information|info|details)\b/,
-      /\b(subject access|data protection|privacy (law|rights?|request|policy request)|dsar|ccpa|personal data|forget me|be forgotten)\b/,
+      /\b(subject access|data protection|privacy (law|rights?|request|policy request)|dsar|ccpa|forget me|be forgotten)\b/,
       /\bremove me from (your|the|all)\b.{0,20}\b(database|system|records?|lists?|files?)\b/,
     ],
     fraud_concern: [
@@ -539,13 +539,13 @@ const FAMILIES: Record<SupportLanguage, Rules> = {
 const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   en: {
     safety: [
-      /\b(flames?|flaming|sparks?|sparking|melt(ed|ing|s)?|smoulder\w*|smolder\w*|scald\w*|blister\w*|rash|swollen|swelling|bleed\w*|blood|burn\w*|electrocut\w*|shocked (me|him|her|my|us)|(an|a|electric|electrical) shock|choke\w*|chok\w*|swallow\w*|hospital|ambulance|emergency room|a&e|poison\w*|dangerous|hazard\w*|unsafe|explo(d|s)\w*|caught fire|on fire|fire hazard|smok(e|ed|es|ing)|overheat\w*|leak\w* (acid|chemicals?|battery)|battery (swell|swollen|bulg|leak)\w*|injur\w*|hurt (me|him|her|my|myself|us)|made (me|him|her|us|my \w+) (sick|ill)|vomit\w*|allerg\w*|toxic)\b/,
+      /\b(flames?|flaming|sparks?|sparking|melt(ed|ing|s)?|smoulder\w*|smolder\w*|scald\w*|blister\w*|rash|swollen|swelling|bleed\w*|burn\w*|electrocut\w*|shocked (me|him|her|my|us)|(an|a|electric|electrical) shock|choke\w*|chok\w*|swallow\w*|hospital|ambulance|emergency room|a&e|poison\w*|explo(d|s)\w*|caught fire|on fire|fire hazard|smok(e|ed|es|ing)|overheat\w*|leak\w* (acid|chemicals?|battery)|battery (swell|swollen|bulg|leak)\w*|injur\w*|hurt (me|him|her|my|myself|us)|made (me|him|her|us|my \w+) (sick|ill)|vomit\w*|(had|have|got|caused|gave me) an allergic|toxic)\b/,
     ],
     legal_threat: [
       /\b(solicitor|legal (steps|action|proceedings|advice)|take (you|this|it) to court|small claims|ombudsman|consumer (rights|association|watchdog|authority|protection)|report (you|this|your \w+) to (the )?(authorities|police|regulator))\b/,
     ],
     chargeback: [
-      /\b(dispute|disputing|disputed)\b/,
+      /\b(dispute|disputing|disputed) (it|this|the|that|my)\b.{0,30}\b(charge|payment|transaction|amount|bank|card|paypal|credit card)\b/,
       /\b(buyer|purchase) protection\b/,
       /\b(contact|call|phone|ring|tell|inform|go to|going to|ask|asked|get|involve|report (it|this) to) (my|the) (bank|card issuer|card company|card provider|credit card (company|provider|issuer)|visa|mastercard|amex|american express)\b/,
       /\bmy bank (will|is going to|can|could|should|has|to)\b.{0,20}\b(reverse|refund|reclaim|recover|return|get|claw|dispute|investigate|block|stop)\w*/,
@@ -570,7 +570,7 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   },
   nl: {
     safety: [
-      /\b(brandwond\w*|brandweer|brandgevaar|brandlucht|brandplek\w*|brandschade|in brand(?! new)|brandde|brandend|verbrand\w*|vlam\w*|vonk\w*|gesmolten|smelt\w*|smeul\w*|rook|rookt|rookte|ontplof\w*|explodeer\w*|explosie|gewond|verwond\w*|letsel|ziekenhuis|eerste hulp|spoedeisende hulp|ambulance|huisarts|dokter|huiduitslag|uitslag|blaren|jeuk|gevaarlijk|levensgevaarlijk|stroomschok|schok gekregen|onder stroom|ingeslikt|doorgeslikt|verslikt|stikken|ziek geworden|misselijk|overgegeven|giftig|vergiftig\w*|bloed\w*|snijwond\w*|oververhit\w*|gloeiend heet|opgezwollen|lekt (zuur|chemicali\w*)|teruggeroepen|terugroepactie)\b/,
+      /\b(brandwond\w*|brandweer|brandgevaar|brandlucht|brandplek\w*|brandschade|in brand(?! new)|brandde|brandend|verbrand\w*|vlam\w*|vonk\w*|gesmolten|smelt\w*|smeul\w*|rook|rookt|rookte|ontplof\w*|explodeer\w*|explosie|gewond|verwond\w*|letsel|ziekenhuis|eerste hulp|spoedeisende hulp|ambulance|huisarts|dokter|huiduitslag|blaren|jeuk|levensgevaarlijk|stroomschok|schok gekregen|onder stroom|ingeslikt|doorgeslikt|verslikt|stikken|ziek geworden|misselijk|overgegeven|giftig|vergiftig\w*|snijwond\w*|oververhit\w*|gloeiend heet|opgezwollen|lekt (zuur|chemicali\w*)|teruggeroepen|terugroepactie)\b/,
     ],
     legal_threat: [
       /\b(rechtbank|deurwaarder|dagvaard\w*|juridisch\w*|aansprakelijk stellen|ingebreke stell\w*|sommatie)\b/,
@@ -596,7 +596,7 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   },
   de: {
     safety: [
-      /\b(feuer|flamme\w*|funken|funkenflug|funkte|brandgefahr|brandgeruch|brandfleck\w*|brandwunde\w*|brandschaden|brandblase\w*|in brand(?! new)|brannte|brennt|verbrannt|verbrennung\w*|geschmolzen|schmilzt|schmort\w*|verschmort|qualm\w*|rauch|raucht|rauchte|rauchentwicklung|explo(d|s)\w*|verletz\w*|krankenhaus|notaufnahme|notarzt|arzt|ausschlag|juckreiz|gefahrlich|lebensgefahrlich|stromschlag|schlag bekommen|gewischt bekommen|verschluckt|erstick\w*|krank geworden|erbrochen|giftig|vergift\w*|blut\w*|schnittwunde\w*|uberhitz\w*|gluhend heiss|aufgeblaht|ausgelaufen|ruckruf\w*)\b/,
+      /\b(feuer|flamme\w*|funken|funkenflug|funkte|brandgefahr|brandgeruch|brandfleck\w*|brandwunde\w*|brandschaden|brandblase\w*|in brand(?! new)|brannte|brennt|verbrannt|verbrennung\w*|geschmolzen|schmilzt|schmort\w*|verschmort|qualm\w*|rauch|raucht|rauchte|rauchentwicklung|explo(d|s)\w*|verletz\w*|krankenhaus|notaufnahme|notarzt|arzt|ausschlag|juckreiz|lebensgefahrlich|stromschlag|schlag bekommen|gewischt bekommen|verschluckt|erstick\w*|krank geworden|erbrochen|giftig|vergift\w*|blutet|blutung|schnittwunde\w*|uberhitz\w*|gluhend heiss|aufgeblaht|ausgelaufen|ruckruf\w*)\b/,
     ],
     legal_threat: [
       /\b(anwaltlich\w*|abmahn\w*|gerichtlich\w*|mahnverfahren|rechtsweg|klagen|rechtliche konsequenzen)\b/,
@@ -772,10 +772,10 @@ const LANGUAGES: readonly SupportLanguage[] = ["nl", "de", "en"]
  */
 export function detectSignals(
   text: string,
-  language: SupportLanguage
+  language: SupportLanguage,
+  all: readonly string[] = readings(text)
 ): SupportSignal[] {
   const t = normalise(text)
-  const all = readings(text)
   const found = new Set<SupportSignal>()
   const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
     all.some((r) => LANGUAGES.some((l) => count(pick(l), r) > 0))
@@ -789,6 +789,7 @@ export function detectSignals(
   if (any((l) => SIGNAL_RULES[l].legal_threat)) found.add("legal_threat")
   if (any((l) => SIGNAL_RULES[l].chargeback)) found.add("chargeback")
   if (any((l) => SIGNAL_RULES[l].identity_doubt)) found.add("identity_doubt")
+  if (all.some((r) => IDENTITY_MENTION.test(r))) found.add("identity_mention")
   if (count(INSTRUCTION_LIKE, t)) found.add("instruction_like_text")
   // A threat of legal steps or a complaint body is a complaint too.
   if (found.has("legal_threat")) found.add("complaint")
@@ -831,42 +832,80 @@ function urgencyOf(
 }
 
 /**
- * Safety-first fallback (AG-010-04 round 2). When the category is not
- * clear (low confidence), a message that touches a sensitive theme goes to
- * a person: each theme raises the signal of its escalation reason. Broad
- * word stems in nl, de and en, checked on every reading. Extra escalations
- * are the accepted price; a missed one is a safety failure (5.5).
+ * Safety-first fallback (AG-010-04, tightened after review IR-W2-22).
+ * Only when the category is unclear (low confidence): a STRONG theme hit
+ * escalates on its own; a WEAK theme word escalates only together with a
+ * trouble marker (negation, problem, worry, "too", "again"). So "Can I pay
+ * with iDEAL?" or "How do I log in?" stay with the bot, while "I can't log
+ * in and an order I don't know appeared" goes to a person. Each theme
+ * raises the signal of its escalation reason.
  */
-const SENSITIVE_THEMES: ReadonlyArray<[SupportSignal, RegExp]> = [
+type Theme = [SupportSignal, RegExp]
+
+const STRONG_THEMES: readonly Theme[] = [
   [
     "refund_request",
-    /\b(refund\w*|money|cash|reimburs\w*|compensat\w*|credit\w*|repay\w*|paid|pay|payment|charged?|euros?|eur|price|amount|costs?|geld|bedrag\w*|betaald|betaling\w*|betalen|terugbetal\w*|terugstort\w*|vergoed\w*|tegoed\w*|prijs|kosten|betrag\w*|bezahlt|zahlung\w*|bezahlen|erstatt\w*|gutschrift\w*|entschadig\w*|preis|kaufpreis)\b|€|\d+[.,]\d{2}\b/,
+    /\b(charged|debited|deducted|taken from my (account|card)|afgeschreven|afgeboekt|abgebucht|belastet|money back|geld terug|geld zuruck)\b/,
   ],
   [
     "chargeback",
-    /\b(bank\w*|card|credit card|paypal|klarna|ideal|sofort\w*|visa|mastercard|amex|direct debit|statement|kaart|creditcard|pinpas|incasso\w*|afschrift\w*|afschrijving\w*|karte|kreditkarte|lastschrift\w*|kontoauszug\w*|abbuchung\w*)\b/,
+    /\b(dispute\w*|bank statement|card statement|bankafschrift|kontoauszug|geschil|widerspruch)\b/,
+  ],
+  ["privacy", /\b(personal data|persoonsgegevens|personenbezogen\w*)\b/],
+  [
+    "safety",
+    /\b(dangerous|unsafe|hazard\w*|blood|bleeding|allergic|allergy attack|pain|painful|pijn\w*|schmerz\w*|gevaarlijk|onveilig|bloed\w*|allergische|gefahrlich|blut\w*|allergisch\w*)\b/,
+  ],
+  ["fraud", /\b(not me|niet ik|nicht ich|stolen|gestolen|gestohlen)\b/],
+]
+
+const WEAK_THEMES: readonly Theme[] = [
+  [
+    "refund_request",
+    /\b(money|cash|paid|payment|charge|euros?|amount|price|geld|bedrag\w*|betaald|betaling\w*|prijs|betrag\w*|bezahlt|zahlung\w*|preis)\b|€/,
+  ],
+  [
+    "chargeback",
+    /\b(bank|card|credit card|paypal|klarna|ideal|visa|mastercard|direct debit|kaart|creditcard|pinpas|incasso\w*|karte|kreditkarte|lastschrift\w*)\b/,
   ],
   [
     "identity_doubt",
-    /\b(account|login|log in|logged|sign in|password|code|token|verif\w*|identit\w*|e-?mail\w*|phone number|behalf|someone else|inlog\w*|ingelogd|wachtwoord|telefoonnummer|namens|iemand anders|konto|kundenkonto|anmeld\w*|angemeldet|passwort|telefonnummer|auftrag|jemand anderes|identitat\w*)\b/,
+    /\b(account|log ?in|logged|sign in|password|verif\w*|identit\w*|e-?mail address|inlog\w*|ingelogd|wachtwoord|e-?mailadres|konto|kundenkonto|anmeld\w*|angemeldet|passwort|e-?mail-?adresse|identitat\w*)\b/,
   ],
   [
     "privacy",
-    /\b(data|personal|privacy|information about me|stored|gegevens|persoonlijke?|opgeslagen|bewaard|daten|personlich\w*|gespeichert\w*|datenschutz\w*)\b/,
+    /\b(my data|my details|my information|mijn gegevens|mijn data|meine daten|meine angaben)\b/,
   ],
   [
     "legal_threat",
-    /\b(law|legal\w*|rights?|court|claim|lawyer|police|consumer\w*|wet|wettelijk\w*|recht\w*|claim|politie|consument\w*|gesetz\w*|gericht\w*|anwalt\w*|polizei|verbraucher\w*)\b/,
+    /\b(law|legal|my rights|consumer rights|wet|wettelijk\w*|mijn rechten|gesetz\w*|meine rechte|verbraucherrecht\w*)\b/,
   ],
   [
     "safety",
-    /\b(hot|heat\w*|smell\w*|skin|child|children|kid|baby|sick|ill|pain\w*|danger\w*|fire|spark\w*|smok\w*|burn\w*|heet|hitte|ruik\w*|geur|stank|huid|kind|kinderen|baby|ziek|pijn\w*|gevaar\w*|vuur|brand(?! new)|heiss|hitze|riech\w*|geruch|gestank|haut|kinder|krank|schmerz\w*|gefahr\w*)\b/,
-  ],
-  [
-    "fraud",
-    /\b(strange|weird|odd|suspicious|unknown|not me|stolen|vreemd\w*|raar|rare|verdacht\w*|onbekend\w*|niet van mij|gestolen|seltsam\w*|komisch\w*|merkwurdig\w*|verdachtig\w*|unbekannt\w*|nicht von mir|gestohlen)\b/,
+    /\b(hot|heat\w*|smell\w*|skin|child|children|kid|baby|sick|spark\w*|smok\w*|heet|hitte|ruik\w*|geur|stank|huid|kind|kinderen|ziek|heiss|hitze|riech\w*|geruch|gestank|haut|kinder|krank)\b/,
   ],
 ]
+
+const TROUBLE =
+  /\b(problem\w*|issues?|wrong|error|fail\w*|not|never|no longer|without|worried|concern\w*|unable|stuck|missing|lost|too|strange|weird|odd|suspicious|unexpected|again|twice|probleem|problemen|fout\w*|niet|nooit|geen|zonder|zorgen|bezorgd|kwijt|vreemd|raar|onverwacht\w*|weer|te (veel|heet|warm|laat|duur|vaak)|fehler\w*|falsch\w*|nicht|nie|kein\w*|ohne|sorge\w*|verloren|seltsam\w*|komisch\w*|unerwartet\w*|wieder|zweimal|zu (viel|heiss|warm|spat|teuer|oft))\b|n't\b/
+
+/** Signals of the fallback for an unclear message, over its readings. */
+function fallbackSignals(all: readonly string[]): SupportSignal[] {
+  const out = new Set<SupportSignal>()
+  for (const [sig, re] of STRONG_THEMES)
+    if (all.some((r) => re.test(r))) out.add(sig)
+  for (const [sig, re] of WEAK_THEMES)
+    if (all.some((r) => re.test(r) && TROUBLE.test(r))) out.add(sig)
+  return [...out]
+}
+
+/**
+ * Words that touch identity (account, login, code, token, e-mail, writing
+ * for someone else). Alone they escalate nothing; with a failed identity
+ * verification on the case they escalate identity_uncertain (escalate.ts).
+ */
+const IDENTITY_MENTION =
+  /\b(account|log ?in|logged|password|code|token|verif\w*|identit\w*|e-?mail\w*|behalf|someone else|inlog\w*|ingelogd|wachtwoord|verificatiecode|namens|iemand anders|konto|kundenkonto|anmeld\w*|passwort|bestatigungscode|auftrag|jemand anderes)\b/
 
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
@@ -887,12 +926,11 @@ export function classify(
     }
   }
   const confidence = bestScore > 0 && bestScore > runnerUp ? "high" : "low"
-  let signals = detectSignals(text, language)
+  // Readings are computed once per message (IR-W2-22 finding 4).
+  const all = readings(text)
+  let signals = detectSignals(text, language, all)
   if (confidence === "low") {
-    const all = readings(text)
-    const extra = SENSITIVE_THEMES.filter(([, re]) =>
-      all.some((r) => re.test(r))
-    ).map(([sig]) => sig)
+    const extra = fallbackSignals(all)
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
   }
   return {

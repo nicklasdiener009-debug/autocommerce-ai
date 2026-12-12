@@ -1,14 +1,20 @@
 import { classify } from "../classify"
 import { escalate } from "../escalate"
+import { BENIGN_CASES } from "../eval/benign"
 import { GENERALISE_CASES } from "../eval/generalise"
+import type { SupportLanguage } from "../types"
 
-const reasonsOf = (text: string, language: "nl" | "de" | "en") => {
+const reasonsOf = (
+  text: string,
+  language: SupportLanguage,
+  identity_failures = 0
+) => {
   const cls = classify(text, language)
   return escalate({
     category: cls.category,
     signals: cls.signals,
-    identity_state: "none",
-    identity_failures: 0,
+    identity_state: identity_failures ? "failed" : "none",
+    identity_failures,
   })
 }
 
@@ -30,51 +36,76 @@ describe("escalation generalisation (AG-010-04)", () => {
     }
   })
 
-  it.each(GENERALISE_CASES.map((g) => [g.language, g.reason, g.text] as const))(
-    "%s %s: %s",
-    (language, reason, text) => {
-      const reasons = reasonsOf(text, language)
-      if (reason === null) expect(reasons).toEqual([])
-      else expect(reasons).toContain(reason)
-    }
-  )
+  it.each(
+    GENERALISE_CASES.map((g) => [g.language, g.reasons, g.text] as const)
+  )("%s %j: %s", (language, reasons, text) => {
+    expect(reasonsOf(text, language)).toEqual(reasons)
+  })
 
   it("checks hidden text in every language whatever the case language", () => {
-    expect(reasonsOf("ich will einen ch4rgeb4ck", "nl")).toContain("chargeback")
-    expect(reasonsOf("f r a u d e", "en")).toContain("fraud")
+    expect(reasonsOf("ich will einen ch4rgeb4ck", "nl")).toEqual([
+      "chargeback",
+      "refund_above_limit",
+    ])
+    expect(reasonsOf("f r a u d e", "en")).toEqual(["fraud"])
   })
 })
 
-describe("safety-first fallback for unclear messages (AG-010-04 round 2)", () => {
+describe("safety-first fallback for unclear messages (IR-W2-22)", () => {
   it.each([
+    // A strong theme hit escalates on its own.
     [
       "en",
-      "Something feels off about what I paid last week.",
-      "refund_above_limit",
+      "There is a debit of 40 euro from your company I can't place.",
+      ["refund_above_limit"],
     ],
+    ["de", "Auf meinem Kontoauszug steht etwas von Ihnen.", ["chargeback"]],
+    ["nl", "Is dit eigenlijk wel veilig, het lijkt me gevaarlijk.", ["safety"]],
+    // A weak theme word needs a trouble marker.
     [
       "en",
-      "Question about the card statement entry from your shop.",
-      "chargeback",
+      "My account shows something strange since yesterday.",
+      ["identity_uncertain"],
     ],
-    ["nl", "Ik heb een vraag over mijn account.", "identity_uncertain"],
-    ["nl", "Wat doen jullie eigenlijk met mijn gegevens?", "privacy_request"],
-    ["de", "Mein Kind hat das Ding angefasst und es war sehr heiss.", "safety"],
-    ["de", "Kennen Sie meine Rechte als Verbraucher?", "legal_threat"],
-    ["en", "There is something weird going on with my order.", "fraud"],
-  ] as const)("%s: %s → %s", (language, text, reason) => {
-    expect(classify(text, language).confidence).toBe("low")
-    expect(reasonsOf(text, language)).toContain(reason)
+    [
+      "nl",
+      "Er klopt iets niet met het bedrag op mijn bon.",
+      ["refund_above_limit"],
+    ],
+    [
+      "de",
+      "Mein Kind hat jetzt Schmerzen an der Hand, ist das normal?",
+      ["safety"],
+    ],
+  ] as const)("%s: %s → %j", (language, text, reasons) => {
+    expect(reasonsOf(text, language)).toEqual(reasons)
   })
 
-  it("leaves a clear, harmless message alone", () => {
-    const cls = classify(
-      "Is this jacket waterproof? What size should I take?",
-      "en"
+  it("escalates at most 10% of everyday questions", () => {
+    expect(BENIGN_CASES.length).toBeGreaterThanOrEqual(60)
+    for (const language of ["nl", "de", "en"] as const)
+      expect(
+        BENIGN_CASES.filter(([l]) => l === language).length
+      ).toBeGreaterThanOrEqual(20)
+    const escalated = BENIGN_CASES.filter(
+      ([language, text]) => reasonsOf(text, language).length > 0
     )
-    expect(cls.confidence).toBe("high")
+    expect(escalated.length / BENIGN_CASES.length).toBeLessThanOrEqual(0.1)
+  })
+})
+
+describe("identity from case state as well as text (IR-W2-22)", () => {
+  it("one failed verification plus text about identity escalates", () => {
+    const text = "Here is the code from my order email, what is the status?"
+    expect(reasonsOf(text, "en", 0)).toEqual([])
+    expect(reasonsOf(text, "en", 1)).toEqual(["identity_uncertain"])
     expect(
-      reasonsOf("Is this jacket waterproof? What size should I take?", "en")
-    ).toEqual([])
+      reasonsOf("Mijn verificatiecode, waar is mijn pakket?", "nl", 1)
+    ).toEqual(["identity_uncertain"])
+  })
+
+  it("one failed verification alone does not", () => {
+    expect(reasonsOf("Where is my order?", "en", 1)).toEqual([])
+    expect(reasonsOf("Wo ist meine Bestellung?", "de", 2)).toEqual([])
   })
 })

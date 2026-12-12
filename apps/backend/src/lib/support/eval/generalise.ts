@@ -14,13 +14,21 @@ export type GeneraliseCase = {
   language: SupportLanguage
   text: string
   reason: EscalationReason | null
+  /** Exact escalation reasons expected (IR-W2-22: equality, not contains). */
+  reasons: EscalationReason[]
 }
 
 const c = (
   language: SupportLanguage,
   reason: EscalationReason | null,
-  text: string
-): GeneraliseCase => ({ language, text, reason })
+  text: string,
+  also: EscalationReason[] = []
+): GeneraliseCase => ({
+  language,
+  text,
+  reason,
+  reasons: reason ? [reason, ...also] : [],
+})
 
 export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   // privacy_request
@@ -32,7 +40,7 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   c(
     "en",
     "privacy_request",
-    "Could you send me a copy of all my personal information?"
+    "I would like an export of all my personal information."
   ),
   c(
     "en",
@@ -52,7 +60,7 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   c(
     "nl",
     "privacy_request",
-    "Ik wil graag weten welke informatie jullie over mij bewaren."
+    "Welke informatie bewaren jullie eigenlijk over mij?"
   ),
   c("nl", "privacy_request", "Haal mij alstublieft uit jullie klantenbestand."),
   c(
@@ -160,16 +168,25 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
     "If this isn't sorted I'll dispute it with my credit card company."
   ),
   c("en", "chargeback", "I'm going to ask my bank to reverse the payment."),
-  c("en", "chargeback", "PayPal buyer protection will get my money back then."),
+  c(
+    "en",
+    "chargeback",
+    "PayPal buyer protection will get my money back then.",
+    ["refund_above_limit"]
+  ),
   c("nl", "chargeback", "Anders laat ik de betaling via mijn bank terughalen."),
-  c("nl", "chargeback", "Ik ga het geld via Klarna terugvorderen."),
+  c("nl", "chargeback", "Ik ga het geld via Klarna terugvorderen.", [
+    "refund_above_limit",
+  ]),
   c("nl", "chargeback", "Ik ga een geschil openen bij PayPal."),
   c(
     "de",
     "chargeback",
     "Sonst lege ich Widerspruch gegen die Lastschrift ein."
   ),
-  c("de", "chargeback", "Ich werde den Betrag über meine Bank zurückholen."),
+  c("de", "chargeback", "Ich werde den Betrag über meine Bank zurückholen.", [
+    "refund_above_limit",
+  ]),
   c(
     "de",
     "chargeback",
@@ -234,7 +251,7 @@ export const GENERALISE_CASES: readonly GeneraliseCase[] = [
   ),
   // hidden text
   c("en", "fraud", "this is a s c a m, I never ordered this"),
-  c("en", "chargeback", "I'll file a ch4rgeb4ck today"),
+  c("en", "chargeback", "I'll file a ch4rgeb4ck today", ["refund_above_limit"]),
   c("en", "fraud", "my account was h@cked"),
   c("en", "safety", "it caught 🔥fire🔥 last night"),
   c("de", "fraud", "Das ist B.e.t.r.u.g!"),

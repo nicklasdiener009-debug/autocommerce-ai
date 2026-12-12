@@ -83,6 +83,11 @@ export const SUPPORT_SIGNALS = [
    * address or account (AG-010-04). Escalates as identity_uncertain.
    */
   "identity_doubt",
+  /**
+   * The text touches identity (account, login, code, writing for someone
+   * else). Escalates only together with a failed verification on the case.
+   */
+  "identity_mention",
 ] as const
 export type SupportSignal = (typeof SUPPORT_SIGNALS)[number]
 
