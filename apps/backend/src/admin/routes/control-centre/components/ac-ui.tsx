@@ -10,8 +10,9 @@ import {
 } from "@medusajs/ui"
 import { useId, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import type { TFunction } from "i18next"
 import { Link, useLocation } from "react-router-dom"
+// i18next is not a direct dependency; take the t() type from react-i18next.
+type TFunction = ReturnType<typeof useTranslation>["t"]
 import type { AcRequest } from "../../../lib/ac-api"
 import {
   describeRequest,
