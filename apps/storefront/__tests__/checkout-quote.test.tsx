@@ -69,8 +69,8 @@ describe("buildCheckoutQuote", () => {
 
 describe("checkout order button summary", () => {
   it.each([
-    ["nl", nl, "€"],
-    ["de", de, "€"],
+    ["nl", nl],
+    ["de", de],
   ] as const)("shows shipping and total before the button (%s)", (loc, dict) => {
     const html = render(loc, buildCheckoutQuote(cart(), [{ id: "a", name: "x", amount: 4.95 }]))
     expect(html).toContain(dict.checkout.totalInclShipping)
