@@ -21,6 +21,11 @@ import {
   type ShipmentStatus,
   type SupplierOrderStatus,
 } from "../../lib/order-ops/states"
+import {
+  LIVE_CANCELLABLE,
+  cancelPlan,
+  type CancelOutcome,
+} from "../../lib/supplier-orders/cancel"
 import { checkTrackingUrl } from "../../lib/supplier-orders/carriers"
 import { requestHash } from "../../lib/supplier-orders/hash"
 import { MAX_MINOR } from "../../lib/supplier-orders/schemas"
@@ -279,6 +284,11 @@ function minor(v: unknown, label: string): number {
       400,
       `${label} must be an integer of minor units up to ${MAX_MINOR}`
     )
+  return v
+}
+function code(v: unknown, label: string): string {
+  if (typeof v !== "string" || !CODE.test(v))
+    throw new Err("invalid_request", 400, `${label} is invalid`)
   return v
 }
 function isoDate(v: unknown, label: string): Date {
@@ -1604,6 +1614,283 @@ class SupplierOrderModuleService extends MedusaService({
     return transition(sql, order, "draft", actor, "admin_reset", null)
   }
 
+  // ----- cancel (B111-01) -------------------------------------------------------------
+
+  /**
+   * Starts a cancel of one supplier order under its row lock (see
+   * lib/supplier-orders/cancel.ts). Before purchase it is cancelled here
+   * (`phase: "cancelled"`, `purchased: false`). A live purchase moves to
+   * `cancellation_requested` (`phase: "requested"`): the caller asks the
+   * connector and records the answer with recordCancelOutcome. Idempotent:
+   * a repeat on a requested or cancelled order returns it unchanged
+   * (`created: false`), so a retry resumes where the last call stopped.
+   */
+  @InjectManager()
+  async requestCancellation(
+    input: {
+      supplier_order_id: string
+      store_id: string
+      actor: Actor
+      reason_code: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    WithEvents<{
+      order: SupplierOrderRow
+      phase: "requested" | "cancelled"
+      purchased: boolean
+      created: boolean
+    }>
+  > {
+    return this.requestCancellation_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async requestCancellation_(
+    input: Parameters<SupplierOrderModuleService["requestCancellation"]>[0],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    WithEvents<{
+      order: SupplierOrderRow
+      phase: "requested" | "cancelled"
+      purchased: boolean
+      created: boolean
+    }>
+  > {
+    const actor = actorOf(input?.actor)
+    const reason = code(input?.reason_code, "reason_code")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const order = await loadOrder(
+      sql,
+      id(input.supplier_order_id, "supplier_order_id"),
+      id(input.store_id, "store_id"),
+      true
+    )
+    const none = { events: [], exceptions: [] }
+    if (order.status === "cancelled")
+      return {
+        order,
+        phase: "cancelled",
+        purchased: LIVE_CANCELLABLE.includes(
+          (await priorStatus(sql, order.id)) ?? "draft"
+        ),
+        created: false,
+        ...none,
+      }
+    if (order.status === "cancellation_requested")
+      return {
+        order,
+        phase: "requested",
+        purchased: true,
+        created: false,
+        ...none,
+      }
+    const plan = cancelPlan(
+      order.status,
+      await shipmentCount(sql, order.id),
+      !!order.external_order_ref
+    )
+    if (plan.kind === "refuse")
+      throw new Err(
+        plan.code,
+        409,
+        plan.code === "supplier_order_in_flight"
+          ? "the supplier order is being submitted or is uncertain; reconcile it first"
+          : `a ${order.status} supplier order cannot be cancelled`
+      )
+    if (plan.kind === "local") {
+      const live = await sql.execute(
+        `select 1 from "supplier_order_submission" where "supplier_order_id" = ? and "state" in ('claimed', 'sent', 'uncertain', 'accepted') and "deleted_at" is null limit 1`,
+        [order.id]
+      )
+      if (live[0])
+        throw new Err(
+          "supplier_order_in_flight",
+          409,
+          "the supplier order has a live submission; reconcile it first"
+        )
+      const requested = await transition(
+        sql,
+        order,
+        "cancellation_requested",
+        actor,
+        reason,
+        null
+      )
+      const next = await transition(
+        sql,
+        requested,
+        "cancelled",
+        actor,
+        "cancelled_before_purchase",
+        null
+      )
+      return {
+        order: next,
+        phase: "cancelled",
+        purchased: false,
+        created: true,
+        events: [
+          event("ac.supplier_order.cancelled", next, `${next.id}:cancelled`, {
+            purchased: false,
+          }),
+        ],
+        exceptions: [],
+      }
+    }
+    const next = await transition(
+      sql,
+      order,
+      "cancellation_requested",
+      actor,
+      reason,
+      null
+    )
+    return {
+      order: next,
+      phase: "requested",
+      purchased: true,
+      created: true,
+      ...none,
+    }
+  }
+
+  /**
+   * Records the connector's answer to a cancel (under the row lock):
+   * `cancelled` -> supplier order cancelled and `ac.supplier_order.cancelled`;
+   * `refused` -> back to the status before the request, with a
+   * `cancellation_conflict` exception; `unknown` -> stays parked in
+   * `cancellation_requested` (exception, retry later). A parcel recorded
+   * meanwhile wins over a `cancelled` answer: the order goes back and is
+   * escalated (goods may be on the way). Idempotent: a repeat on a
+   * cancelled order returns it (`created: false`); any other status means
+   * the request was already resolved and answers 409 `invalid_state`.
+   */
+  @InjectManager()
+  async recordCancelOutcome(
+    input: {
+      supplier_order_id: string
+      store_id: string
+      actor: Actor
+      outcome: CancelOutcome
+      code?: string | null
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    WithEvents<{
+      order: SupplierOrderRow
+      result: "cancelled" | "refused" | "parked" | "conflict"
+      created: boolean
+    }>
+  > {
+    return this.recordCancelOutcome_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async recordCancelOutcome_(
+    input: Parameters<SupplierOrderModuleService["recordCancelOutcome"]>[0],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    WithEvents<{
+      order: SupplierOrderRow
+      result: "cancelled" | "refused" | "parked" | "conflict"
+      created: boolean
+    }>
+  > {
+    const actor = actorOf(input?.actor)
+    if (!["cancelled", "refused", "unknown"].includes(input?.outcome))
+      throw new Err("invalid_request", 400, "outcome is invalid")
+    const evidence =
+      input.code === undefined || input.code === null
+        ? null
+        : code(input.code, "code")
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const order = await loadOrder(
+      sql,
+      id(input.supplier_order_id, "supplier_order_id"),
+      id(input.store_id, "store_id"),
+      true
+    )
+    if (order.status === "cancelled")
+      return {
+        order,
+        result: "cancelled",
+        created: false,
+        events: [],
+        exceptions: [],
+      }
+    if (order.status !== "cancellation_requested")
+      throw new Err(
+        "invalid_state",
+        409,
+        "the supplier order has no open cancel request"
+      )
+    if (input.outcome === "unknown")
+      return {
+        order,
+        result: "parked",
+        created: false,
+        events: [],
+        exceptions: [
+          exceptionFor(
+            order,
+            "cancellation_conflict",
+            "supplier_cancel_unknown"
+          ),
+        ],
+      }
+    const shipments = await shipmentCount(sql, order.id)
+    if (input.outcome === "cancelled" && shipments === 0) {
+      const next = await transition(
+        sql,
+        order,
+        "cancelled",
+        actor,
+        "supplier_cancelled",
+        evidence
+      )
+      return {
+        order: next,
+        result: "cancelled",
+        created: true,
+        events: [
+          event("ac.supplier_order.cancelled", next, `${next.id}:cancelled`, {
+            purchased: true,
+          }),
+        ],
+        exceptions: [],
+      }
+    }
+    const prior = (await priorStatus(sql, order.id)) ?? "accepted"
+    const back = await transition(
+      sql,
+      order,
+      prior,
+      actor,
+      input.outcome === "refused"
+        ? "supplier_cancel_refused"
+        : "supplier_cancel_conflict",
+      evidence,
+      prior
+    )
+    const next = shipments > 0 ? await reapplyShipments(sql, back, actor) : back
+    return {
+      order: next,
+      result: input.outcome === "refused" ? "refused" : "conflict",
+      created: true,
+      events: [],
+      exceptions: [
+        exceptionFor(
+          next,
+          "cancellation_conflict",
+          input.outcome === "refused"
+            ? "supplier_cancel_refused"
+            : "supplier_cancelled_after_shipment"
+        ),
+      ],
+    }
+  }
+
   /** Records that an exception could not be opened (no port or it failed), so a sweep can retry it. */
   @InjectManager()
   async recordPendingException(
@@ -2271,10 +2558,11 @@ async function transition(
   to: SupplierOrderStatus,
   actor: Actor,
   reason: string,
-  evidence: string | null
+  evidence: string | null,
+  recorded?: SupplierOrderStatus | null
 ): Promise<SupplierOrderRow> {
   try {
-    SUPPLIER_ORDER.assertTransition(order.status, to)
+    SUPPLIER_ORDER.assertTransition(order.status, to, { recorded })
   } catch {
     throw new Err(
       "invalid_transition",
@@ -2367,6 +2655,74 @@ async function sweepOrder(
  * is not taken: the shipment and its status event stay stored as evidence and
  * an admin decides the order status.
  */
+async function shipmentCount(sql: Sql, soId: string): Promise<number> {
+  const [r] = await sql.execute(
+    `select count(*)::int as n from "shipment" where "supplier_order_id" = ? and "deleted_at" is null`,
+    [soId]
+  )
+  return Number(r?.n ?? 0)
+}
+
+/** The status a supplier order had before its latest cancel request (null if none). */
+async function priorStatus(
+  sql: Sql,
+  soId: string
+): Promise<SupplierOrderStatus | null> {
+  const [r] = await sql.execute(
+    `select "from_status" from "supplier_order_transition" where "supplier_order_id" = ? and "to_status" = 'cancellation_requested' and "deleted_at" is null order by "at" desc, "id" desc limit 1`,
+    [soId]
+  )
+  return (r?.from_status as SupplierOrderStatus | undefined) ?? null
+}
+
+/**
+ * After a cancel request is undone, applies parcels recorded while it was
+ * open (recordShipment stores them but cannot move a requested order).
+ */
+async function reapplyShipments(
+  sql: Sql,
+  order: SupplierOrderRow,
+  actor: Actor
+): Promise<SupplierOrderRow> {
+  const items = await loadItems(sql, order.id)
+  const rows = await sql.execute(
+    `select si."supplier_order_item_id" as item, sum(si."quantity")::int as q
+     from "shipment_item" si join "shipment" s on s."id" = si."shipment_id"
+     where s."supplier_order_id" = ? and s."deleted_at" is null and si."deleted_at" is null
+     group by si."supplier_order_item_id"`,
+    [order.id]
+  )
+  const shipped = new Map<string, number>(
+    rows.map((r: any) => [r.item, Number(r.q)])
+  )
+  if (shipped.size === 0) return order
+  const full = items.every((i) => (shipped.get(i.id) ?? 0) >= i.quantity)
+  let next = order
+  if (full && canMove(next.status, "shipped"))
+    return transition(sql, next, "shipped", actor, "shipment_reapplied", null)
+  if (!full) {
+    if (next.status === "accepted")
+      next = await transition(
+        sql,
+        next,
+        "processing",
+        actor,
+        "shipment_reapplied",
+        null
+      )
+    if (canMove(next.status, "partially_shipped"))
+      next = await transition(
+        sql,
+        next,
+        "partially_shipped",
+        actor,
+        "shipment_reapplied",
+        null
+      )
+  }
+  return next
+}
+
 function canMove(
   from: SupplierOrderRow["status"],
   to: SupplierOrderRow["status"]
