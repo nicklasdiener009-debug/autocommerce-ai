@@ -101,7 +101,7 @@ jobs:
           - { name: http 3/4, cmd: "test:integration:http", shard: "--shard=3/4" }
           - { name: http 4/4, cmd: "test:integration:http", shard: "--shard=4/4" }
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     services:
       postgres:
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -164,7 +164,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.stripe == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
