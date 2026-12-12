@@ -100,6 +100,7 @@ Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read toke
 79. **Fewer, larger packages:** merge small related briefs into one worker per module area (context is loaded once). Target 8 to 10 cloud sessions at once unless that many launch-path items exist.
 80. **Report/review/measurement jobs are subagents:** report-only, review-only and measurement-only jobs run as subagents inside the lead session, not as threads, unless the report must be long-lived.
 81. **Mac one-shot runs:** short context (context pack only), several tasks batched in one run (cache writes dominated cost on 11 Dec).
+83. **ZERO FREE SLOTS:** cloud max capacity and Mac 4 are always busy; leads keep at least 6 ready briefs queued and write the next brief file when the queue drops below 6, without waiting; briefs are larger packages, still token-efficient (sonnet, exact files, end at push and report). Owner, 12 Dec 19:11Z.
 82. **Touched spec only:** never re-run a full suite to confirm a one-line fix; run only the touched spec.
 
 Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
@@ -288,7 +289,7 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
-- 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity"); rules 69-76 from the lead (AG-015-49).
+- 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity"); rules 69-76 from the lead (AG-015-49).; rule 83 (zero free slots).
 
 ## CI speed (AG-015-07)
 
