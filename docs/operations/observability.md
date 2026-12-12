@@ -110,7 +110,7 @@ Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) 
 
 **Sinks.** Banner (cache), owner e-mail (SEV1 and SEV2 only, template `ops-alert`, through Medusa's notification module, so test mode uses the mock outbox) when `OWNER_ALERT_EMAIL` is set, and `WebhookSink`, disabled unless `ALERT_WEBHOOK_ENABLED=true` and an `https://` `ALERT_WEBHOOK_URL`. Alerts carry rule ids, counts and opaque ids only, no personal data.
 
-**State.** Alert state and the banner list sit in Medusa's cache module: shared between server and worker only with a Redis cache (not configured today; the staging VM runs shared mode). Losing it is safe: still-failing rules fire again and the banner refills within 5 minutes.
+**State.** Alert state, the banner list, the readiness counter and job failures sit in Postgres (tables `ops_alert_kv` and `ops_job_failure`, ops-exception module; AG-015-23), so dedupe and the banner survive restarts and are shared between server and worker without Redis. Every scheduled job records a failure in its catch block through `recordJobFailure`; rows older than the one-hour window are pruned on each alert pass.
 
 **Open follow-ups.** Record job failures from the other jobs; a Redis cache module or a table for state; the `/ready` route (gap G1); the external outbound probe.
 

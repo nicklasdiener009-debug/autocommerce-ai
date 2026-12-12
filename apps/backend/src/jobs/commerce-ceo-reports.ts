@@ -5,6 +5,7 @@ import {
   runScheduledReports,
   scheduleEnabled,
 } from "../workflows/commerce-ceo/schedule"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Daily (and on Mondays weekly) commerce CEO reports (6.8, AG-011-02). Off
@@ -25,6 +26,7 @@ export default async function commerceCeoReports(container: MedusaContainer) {
       )
     }
   } catch (e) {
+    await recordJobFailure(container, config.name)
     logger.error(
       formatLog("commerce_ceo", "reports.failed", {
         error: e instanceof Error ? e.name : "unknown",

@@ -5,6 +5,7 @@ import {
   runScheduledCycles,
   scheduleEnabled,
 } from "../workflows/commerce-ceo/schedule"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Scheduled operating cycles (commerce-operations.md 6.8, AG-011-02). Off
@@ -24,6 +25,7 @@ export default async function commerceCeoCycles(container: MedusaContainer) {
       )
     }
   } catch (e) {
+    await recordJobFailure(container, config.name)
     logger.error(
       formatLog("commerce_ceo", "cycles.failed", {
         error: e instanceof Error ? e.name : "unknown",

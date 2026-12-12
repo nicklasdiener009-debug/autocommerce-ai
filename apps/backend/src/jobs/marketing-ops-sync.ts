@@ -2,6 +2,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../lib/log"
 import { sweepCampaigns } from "../workflows/marketing-ops/flows"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Marketing sweep (brief AG-013-02): for every campaign that may spend,
@@ -20,6 +21,7 @@ export default async function marketingOpsSync(container: MedusaContainer) {
       })
     )
   } catch (e) {
+    await recordJobFailure(container, config.name)
     logger.error(
       formatLog("marketing_ops", "sync.failed", {
         code: (e as { code?: string })?.code ?? "unknown",
