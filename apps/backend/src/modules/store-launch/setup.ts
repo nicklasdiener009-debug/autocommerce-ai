@@ -335,6 +335,18 @@ export class StoreSetup {
     return this.profiles.setPublicationEnabled(store_id, enabled, auth_context)
   }
 
+  setMeasurementCartCountsEnabled(
+    store_id: string,
+    enabled: boolean,
+    auth_context: AuthContextLike
+  ): Promise<StoreProfile> {
+    return this.profiles.setMeasurementCartCountsEnabled(
+      store_id,
+      enabled,
+      auth_context
+    )
+  }
+
   markRestarted(store_id: string): Promise<StoreProfile> {
     return this.profiles.markRestarted(store_id)
   }

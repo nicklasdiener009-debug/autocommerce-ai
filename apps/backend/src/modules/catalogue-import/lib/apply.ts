@@ -22,7 +22,7 @@ import {
   type FeedProduct,
   type FeedVariant,
 } from "./schema"
-import type { ImportTargets } from "./state"
+import { assertNotStoreChannel, type ImportTargets } from "./state"
 
 /**
  * Apply step (catalogue-import.md section 6.6): standard Medusa workflows per
@@ -158,6 +158,8 @@ const importMeta = (
  * replaces all links (AG-007-06).
  */
 async function linkConfiguredChannel(ctx: ApplyContext, productId: string) {
+  // Guard again at apply: nothing is linked into a store's channel.
+  await assertNotStoreChannel(ctx.container, ctx.targets.sales_channel_id)
   const query = ctx.container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "product",

@@ -22,6 +22,7 @@ export function store(patch: Partial<StoreProfile> = {}): StoreProfile {
     storefront_url: "https://store-a.example.test",
     publication_enabled: true,
     restart_required: false,
+    measurement_cart_counts_enabled: false,
     created_at: NOW,
     ...patch,
   }
