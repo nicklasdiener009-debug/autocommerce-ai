@@ -22,6 +22,7 @@ import type { OrderOpsDeps } from "./deps"
 const SEVERITY: Partial<Record<ExceptionKind, ExceptionSeverity>> = {
   governance_denied: "medium",
   supplier_rejected: "high",
+  price_changed: "high",
   supplier_submission_uncertain: "high",
   shipment_delayed: "medium",
   no_eligible_supplier: "medium",
@@ -29,6 +30,7 @@ const SEVERITY: Partial<Record<ExceptionKind, ExceptionSeverity>> = {
 const ACTION: Partial<Record<ExceptionKind, string>> = {
   governance_denied: "review_governance_decision",
   supplier_rejected: "choose_another_supplier_or_cancel",
+  price_changed: "review_supplier_cost",
   supplier_submission_uncertain: "confirm_with_supplier",
   shipment_delayed: "contact_supplier_or_carrier",
   no_eligible_supplier: "review_supplier_offers",

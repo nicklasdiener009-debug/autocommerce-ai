@@ -1213,22 +1213,21 @@ export async function screenOrderRisk(
  * without an order_ops row (created by an admin directly) is not held; any
  * other read error propagates, so the gate fails closed.
  */
-async function orderHeldForRisk(
+/** The order's order_ops status, or null when it has none (or no order_ops module). */
+async function orderOpsStatus(
   container: Resolver,
   input: { order_id: string; store_id: string }
-): Promise<boolean> {
+): Promise<string | null> {
   let ops: { get(o: string, s: string): Promise<{ status: string }> }
   try {
     ops = container.resolve(ORDER_OPS_MODULE) as typeof ops
   } catch {
-    return false
+    return null
   }
   try {
-    return (
-      (await ops.get(input.order_id, input.store_id)).status === "risk_review"
-    )
+    return (await ops.get(input.order_id, input.store_id)).status
   } catch (e) {
-    if ((e as { code?: unknown })?.code === "not_found") return false
+    if ((e as { code?: unknown })?.code === "not_found") return null
     throw e
   }
 }
@@ -1243,8 +1242,13 @@ export async function assertSupplierSubmissionAllowed(
   input: { order_id: string; store_id: string }
 ): Promise<void> {
   const facts = await orderFacts(container, input.order_id, input.store_id)
+  const ops = await orderOpsStatus(container, input)
   const reasons = supplierSubmissionBlockers({
-    risk_review_open: await orderHeldForRisk(container, input),
+    risk_review_open: ops === "risk_review",
+    // A customer cancel request parks supplier submission (B106-03): without
+    // this an admin submit, or a runner step already past its state read,
+    // bought from the supplier after the customer asked to cancel.
+    cancellation_open: ops === "cancellation_requested" || ops === "cancelled",
     order_status: facts.status,
     order_canceled_at: facts.canceled_at,
     has_pending_refund: await postPurchase(container).hasPendingRefund(
@@ -1255,7 +1259,7 @@ export async function assertSupplierSubmissionAllowed(
     throw new PostPurchaseError(
       "supplier_submission_blocked",
       409,
-      "the order is cancelled, held for risk review or has a refund in progress",
+      "the order is cancelled, has a cancellation request, is held for risk review or has a refund in progress",
       { reasons }
     )
 }

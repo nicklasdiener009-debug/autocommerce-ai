@@ -1,3 +1,4 @@
+import { costToleranceMinor } from "../../lib/supplier-orders/money-guards"
 import {
   ContainerRegistrationKeys,
   MedusaError,
@@ -129,6 +130,8 @@ export type OrderOpsConfig = {
   tracking_missing_after_ms: number
   fulfilment_max_age_ms: number
   discovery_window_ms: number
+  /** IR-W2-92 M2: `SUPPLIER_COST_TOLERANCE_MINOR` (minor units, default 0). */
+  supplier_cost_tolerance_minor?: number
 }
 
 function int(
@@ -166,6 +169,7 @@ export function orderOpsConfig(
     discovery_window_ms:
       int(env, "ORDER_OPS_DISCOVERY_WINDOW_S", 2 * DAY_S, 600, 30 * DAY_S) *
       1000,
+    supplier_cost_tolerance_minor: costToleranceMinor(env),
   }
 }
 

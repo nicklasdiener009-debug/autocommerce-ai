@@ -111,7 +111,12 @@ describe("orderOpsConfig", () => {
       tracking_missing_after_ms: 5 * 86_400_000,
       fulfilment_max_age_ms: 45 * 86_400_000,
       discovery_window_ms: 2 * 86_400_000,
+      supplier_cost_tolerance_minor: 0,
     })
+    expect(
+      orderOpsConfig({ SUPPLIER_COST_TOLERANCE_MINOR: "30" })
+        .supplier_cost_tolerance_minor
+    ).toBe(30)
     const c = orderOpsConfig({
       ORDER_OPS_SYNC_INTERVAL_S: "600",
       ORDER_OPS_TRACKING_MISSING_AFTER_S: "1",
