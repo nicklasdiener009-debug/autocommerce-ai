@@ -53,6 +53,46 @@ export function largestRemainder(
   return parts
 }
 
+/**
+ * Highest averages (D'Hondt / Jefferson): `amount` split over `weights` one
+ * cent at a time, each cent to the part with the largest `weight / (part +
+ * 1)`, ties to the earlier index. Cent-exact and house-monotone: raising
+ * `amount` never lowers a part, because the parts for `amount + 1` are the
+ * parts for `amount` plus one cent (no Alabama paradox, MP-2C-02). Every
+ * part is at least its rounded-down proportional share, and no part exceeds
+ * its weight when `amount <= sum(weights)` (only weight / k >= 1 entries,
+ * k <= weight, are taken). Weight-0 parts get 0. Computed from the
+ * rounded-down shares plus at most `weights.length - 1` single cents.
+ */
+export function highestAverages(
+  total: bigint,
+  weights: readonly bigint[]
+): bigint[] {
+  if (total < 0n || weights.some((w) => w < 0n))
+    throw invalid("highestAverages needs a non-negative total and weights")
+  const sum = weights.reduce((a, b) => a + b, 0n)
+  if (total > sum)
+    throw invalid("highestAverages needs a total within the weights")
+  if (sum === 0n) return weights.map(() => 0n)
+  const parts = weights.map((w) => (total * w) / sum)
+  let left = total - parts.reduce((a, b) => a + b, 0n)
+  while (left > 0n) {
+    let best = -1
+    for (let i = 0; i < weights.length; i++) {
+      if (weights[i] === 0n) continue
+      // weights[i] / (parts[i] + 1) > weights[best] / (parts[best] + 1)
+      if (
+        best < 0 ||
+        weights[i] * (parts[best] + 1n) > weights[best] * (parts[i] + 1n)
+      )
+        best = i
+    }
+    parts[best] += 1n
+    left -= 1n
+  }
+  return parts
+}
+
 /** contribution-v1's net-of-VAT rounding (half up). */
 const exclVat = (gross: bigint, vat_bp: bigint) => {
   const d = BP + vat_bp
@@ -64,8 +104,10 @@ const exclVat = (gross: bigint, vat_bp: bigint) => {
  * VAT included, over the order's lines, without any operator choice.
  *
  * 1. Lines are taken in line ID order. The gross refund is split over them
- *    in proportion to their totals by largest remainder (cent-exact; no
- *    line gets more than its total).
+ *    in proportion to their totals by highest averages (D'Hondt, ties to
+ *    the earlier line; cent-exact; no line gets more than its total). This
+ *    is monotonic: a larger cumulative refund never lowers a line's gross
+ *    share (MP-2C-02; largest remainder could, the Alabama paradox).
  * 2. A fully refunded line (share = its total) gets exactly its revenue
  *    without VAT under contribution-v1 (half up on the line), so it keeps
  *    0 cents of contribution.
@@ -101,7 +143,7 @@ export function splitOrderRefund(
     throw invalid("the refund is larger than the order's line totals")
 
   const gross =
-    sum === 0n ? totals.map(() => 0n) : largestRemainder(refund, totals)
+    sum === 0n ? totals.map(() => 0n) : highestAverages(refund, totals)
   const excl = gross.map(() => 0n)
   for (const rate of [...new Set(rates)]) {
     const idx = rates.flatMap((r, i) => (r === rate ? [i] : []))
