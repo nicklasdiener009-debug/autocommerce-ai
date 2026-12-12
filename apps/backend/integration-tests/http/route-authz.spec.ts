@@ -122,14 +122,14 @@ const NOT_SWEPT: Record<string, string> = {
   "POST /admin/ac/marketing/suppressions":
     "adds a suppression (sends less, never more); agents may suppress",
   // Privacy requests (AG-010-02): start, export, complete and reject are
-  // user decisions; these two record or check a request and decide nothing.
+  // user decisions; the one below records a request and decides nothing.
+  "POST /admin/ac/store-registry/report":
+    "reads orders of the named stores and computes a cross-store report; writes nothing",
   "POST /admin/ac/privacy-requests":
     "records a request received by e-mail or letter (opens a support case)",
-  "POST /admin/ac/privacy-requests/authz_x/verify":
-    "checks the requester's order token; verifying is no decision on the request",
 }
 /** Route groups whose store scope comes from the `x-ac-store-id` header. */
-const HEADER_SCOPED = /^\/admin\/ac\/(marketing|privacy-requests)\//
+const HEADER_SCOPED = /^\/admin\/ac\/(marketing|privacy-requests)(?:\/|$)/
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

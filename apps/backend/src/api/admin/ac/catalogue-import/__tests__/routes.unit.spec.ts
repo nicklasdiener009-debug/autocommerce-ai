@@ -119,7 +119,11 @@ describe("GET /admin/ac/catalogue-import/runs", () => {
     const takes: number[] = []
     for (const limit of ["5", "500", "0", "-3", "1.5", "abc"]) {
       await listRuns(req({ query: { limit } }), res())
-      takes.push(runs.listCatalogueImportRuns.mock.calls.at(-1)![1].take)
+      takes.push(
+        runs.listCatalogueImportRuns.mock.calls[
+          runs.listCatalogueImportRuns.mock.calls.length - 1
+        ]![1].take
+      )
     }
     expect(takes).toEqual([5, 100, 20, 20, 20, 20])
   })
@@ -127,7 +131,14 @@ describe("GET /admin/ac/catalogue-import/runs", () => {
 
 describe("GET /admin/ac/catalogue-import/runs/:id", () => {
   it("404s on malformed ids without touching the store", async () => {
-    for (const id of [undefined, "", "run_1", "cimp_", "cimp_a-b", "cimp_" + "a".repeat(41)]) {
+    for (const id of [
+      undefined,
+      "",
+      "run_1",
+      "cimp_",
+      "cimp_a-b",
+      "cimp_" + "a".repeat(41),
+    ]) {
       const r = res()
       await getRun(req({ params: { id } }), r)
       expect(r.statusCode).toBe(404)
@@ -140,7 +151,9 @@ describe("GET /admin/ac/catalogue-import/runs/:id", () => {
     runs.listCatalogueImportRuns.mockResolvedValue([])
     const r = res()
     await getRun(req({ params: { id: "cimp_abc" } }), r)
-    expect(runs.listCatalogueImportRuns).toHaveBeenCalledWith({ id: "cimp_abc" })
+    expect(runs.listCatalogueImportRuns).toHaveBeenCalledWith({
+      id: "cimp_abc",
+    })
     expect(r.statusCode).toBe(404)
   })
 
@@ -158,7 +171,10 @@ describe("GET /admin/ac/catalogue-import/runs/:id", () => {
       { id: "cimp_abc", report: {} },
     ])
     const r = res()
-    await getRun(req({ params: { id: "cimp_abc" }, query: { format: "csv" } }), r)
+    await getRun(
+      req({ params: { id: "cimp_abc" }, query: { format: "csv" } }),
+      r
+    )
     expect(r.headers["Content-Type"]).toBe("text/csv; charset=utf-8")
     expect(r.headers["Content-Disposition"]).toBe(
       'attachment; filename="cimp_abc.csv"'
