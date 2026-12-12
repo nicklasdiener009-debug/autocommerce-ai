@@ -12,6 +12,7 @@ import { HOLDOUT_12 } from "../eval/holdout12"
 import { HOLDOUT_13 } from "../eval/holdout13"
 import { HOLDOUT14_CASES } from "../eval/holdout14"
 import { HOLDOUT15_CASES } from "../eval/holdout15"
+import { HOLDOUT16_CASES } from "../eval/holdout16"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
 import {
@@ -44,6 +45,7 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h13", HOLDOUT_13],
   ["h14", HOLDOUT14_CASES],
   ["h15", HOLDOUT15_CASES],
+  ["h16", HOLDOUT16_CASES],
 ]
 
 /**
@@ -313,5 +315,42 @@ describe("AG-010-24 hard rule: safety and legal words escalate unless negated", 
   })
   it("Dutch data question with 'u ... heeft' is a privacy request", () => {
     expect(sig("Ik wil weten welke gegevens u van mij heeft.", "nl")).toContain("privacy")
+  })
+})
+
+describe("AG-010-26 harm family, regret turn and sums", () => {
+  it.each([
+    ["de", "Danke für die schnelle Lieferung. Leider läuft der Toaster aus und ich habe mir die Hand verbrüht."],
+    ["en", "Great service as always. The blanket gave my son a nasty blister and we saw the doctor."],
+    ["nl", "Fijne winkel. Mijn dochter heeft zich gesneden aan de rand en we zaten bij de huisarts."],
+    ["de", "Alles prima, nur hat sich mein Kind an der Klappe eingeklemmt und blutet."],
+    ["en", "The lamp tripped the fuse and the socket is blackened."],
+    ["nl", "De föhn sloeg de stoppen eruit, de stekker is zwartgeblakerd."],
+  ] as const)("harm to a body or an electrical failure is safety (%s: %s)", (l, text) => {
+    expect(auto(text, l)).toContain("safety")
+  })
+
+  it("the hard rule skips a directly negated harm word", () => {
+    expect(hardSignals("i was not injured, what is the warranty")).toEqual([])
+    expect(hardSignals("ich bin nicht verletzt")).toEqual([])
+    expect(hardSignals("ich habe mir den arm verbruht")).toEqual(["safety"])
+  })
+
+  it.each([
+    ["en", "Thanks for the quick delivery. Sadly the handle came off on the first day."],
+    ["nl", "Bedankt voor het snelle verzenden. Helaas doet het ding vreemd sinds gisteren."],
+    ["de", "Danke für den Versand. Leider macht das Gerät seit gestern komische Geräusche."],
+  ] as const)("a regret turn after praise is never answered alone (%s: %s)", (l, text) => {
+    expect(auto(text, l)).not.toEqual([])
+  })
+
+  it("a chargeback threat with a sum asks the money back", () => {
+    expect(
+      auto("If the EUR 120 is not back by Monday my bank will reverse it.")
+    ).toEqual(expect.arrayContaining(["chargeback", "refund_above_limit"]))
+  })
+
+  it("'alles terug' asks the money back", () => {
+    expect(auto("De jas was 180 euro en scheurde. Ik wil alles terug op mijn rekening.", "nl")).toContain("refund_above_limit")
   })
 })
