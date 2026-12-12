@@ -7,14 +7,22 @@ import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../lib/checkout/constants"
  */
 
 const mockRetrieve = jest.fn()
+const mockExpire = jest.fn()
+let mockNoClient = false
 jest.mock("../../../modules/stripe-checkout/client", () => ({
   stripeOptionsFromEnv: () => ({ apiKey: "sk_test_unit" }),
-  createStripeClient: () => ({
-    checkout: { sessions: { retrieve: mockRetrieve } },
-  }),
+  createStripeClient: () =>
+    mockNoClient
+      ? null
+      : {
+          checkout: {
+            sessions: { retrieve: mockRetrieve, expire: mockExpire },
+          },
+        },
 }))
 
 const warn = jest.fn()
+const info = jest.fn()
 let sessions: any[] | undefined
 
 function call(id: string | undefined = "cart_1", path = `/store/carts/${id}`) {
@@ -37,7 +45,7 @@ function call(id: string | undefined = "cart_1", path = `/store/carts/${id}`) {
                       ],
               }),
             }
-          : { warn },
+          : { warn, info },
     },
   }
   const res: any = {
@@ -58,10 +66,19 @@ const stripeSession = (csId: string) => ({
   data: { checkout_session_id: csId },
 })
 
+const savedEnv = process.env.AC_ENVIRONMENT
 beforeEach(() => {
   mockRetrieve.mockReset()
+  mockExpire.mockReset()
+  mockExpire.mockResolvedValue({ status: "expired" })
+  mockNoClient = false
   warn.mockReset()
+  info.mockReset()
   sessions = []
+})
+afterEach(() => {
+  if (savedEnv === undefined) delete process.env.AC_ENVIRONMENT
+  else process.env.AC_ENVIRONMENT = savedEnv
 })
 
 describe("refuseCartEditWhilePaying (B114-08)", () => {
@@ -83,16 +100,102 @@ describe("refuseCartEditWhilePaying (B114-08)", () => {
     expect(mockRetrieve).not.toHaveBeenCalled()
   })
 
-  it("passes an open (unpaid) session", async () => {
+  it("expires an open (unpaid) session at Stripe before letting the edit through (B126-05)", async () => {
     sessions = [stripeSession("cs_test_open")]
     mockRetrieve.mockResolvedValue({ status: "open", payment_status: "unpaid" })
     const c = call()
     await c.run()
-    expect(c.next).toHaveBeenCalled()
     expect(mockRetrieve).toHaveBeenCalledWith("cs_test_open", {
       expand: ["payment_intent"],
     })
+    expect(mockExpire).toHaveBeenCalledWith("cs_test_open")
+    // The expire answered before the edit was let through.
+    expect(mockExpire.mock.invocationCallOrder[0]).toBeLessThan(
+      c.next.mock.invocationCallOrder[0]
+    )
+    expect(c.next).toHaveBeenCalledTimes(1)
+    expect(info.mock.calls.flat().join("\n")).toContain(
+      "cart.edit_expired_open_session"
+    )
   })
+
+  it("refuses 409 when the shopper pays between the read and the expire (IR-W2-114 M1)", async () => {
+    sessions = [stripeSession("cs_test_race")]
+    mockRetrieve
+      .mockResolvedValueOnce({ status: "open", payment_status: "unpaid" })
+      .mockResolvedValueOnce({ status: "complete", payment_status: "paid" })
+    mockExpire.mockRejectedValue(new Error("Only open sessions can be expired"))
+    const c = call()
+    await c.run()
+    expect(mockRetrieve).toHaveBeenCalledTimes(2)
+    expect(c.next).not.toHaveBeenCalled()
+    expect(c.res.status).toHaveBeenCalledWith(409)
+    expect(c.res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "payment_pending" })
+    )
+  })
+
+  it("passes when the failed expire finds the session already expired", async () => {
+    sessions = [stripeSession("cs_test_gone")]
+    mockRetrieve
+      .mockResolvedValueOnce({ status: "open", payment_status: "unpaid" })
+      .mockResolvedValueOnce({ status: "expired", payment_status: "unpaid" })
+    mockExpire.mockRejectedValue(new Error("Only open sessions can be expired"))
+    const c = call()
+    await c.run()
+    expect(c.next).toHaveBeenCalledTimes(1)
+    expect(c.res.status).not.toHaveBeenCalled()
+  })
+
+  it("fails closed when the expire fails and the session is still open", async () => {
+    sessions = [stripeSession("cs_test_stuck")]
+    mockRetrieve.mockResolvedValue({ status: "open", payment_status: "unpaid" })
+    mockExpire.mockRejectedValue(new Error("stripe 500"))
+    const c = call()
+    await expect(c.run()).rejects.toThrow("stripe 500")
+    expect(c.next).not.toHaveBeenCalled()
+  })
+
+  it("does not expire an already expired session", async () => {
+    sessions = [stripeSession("cs_test_old")]
+    mockRetrieve.mockResolvedValue({
+      status: "expired",
+      payment_status: "unpaid",
+    })
+    const c = call()
+    await c.run()
+    expect(mockExpire).not.toHaveBeenCalled()
+    expect(c.next).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(["development", "test", undefined])(
+    "passes without a Stripe client in %s",
+    async (envName) => {
+      if (envName === undefined) delete process.env.AC_ENVIRONMENT
+      else process.env.AC_ENVIRONMENT = envName
+      mockNoClient = true
+      sessions = [stripeSession("cs_test_x")]
+      const c = call()
+      await c.run()
+      expect(c.next).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each(["staging", "production", "prod"])(
+    "fails closed without a Stripe client in %s (IR-W2-114 L1)",
+    async (envName) => {
+      process.env.AC_ENVIRONMENT = envName
+      mockNoClient = true
+      sessions = [stripeSession("cs_test_x")]
+      const c = call()
+      await c.run()
+      expect(c.next).not.toHaveBeenCalled()
+      expect(c.res.status).toHaveBeenCalledWith(503)
+      expect(warn.mock.calls.flat().join("\n")).toContain(
+        "cart.edit_refused_stripe_unconfigured"
+      )
+    }
+  )
 
   it("passes a completed session whose async payment already failed", async () => {
     sessions = [stripeSession("cs_test_failed")]

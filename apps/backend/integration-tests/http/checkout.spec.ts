@@ -1271,9 +1271,12 @@ medusaIntegrationTestRunner({
           email: "someone.else@example.com",
         })
         expect(edit.status).toBe(200)
-        // Same total, so Medusa kept the session and Stripe still has it open.
+        // Same total, so Medusa kept the session. Since B126-05 the edit
+        // expired it at Stripe first, so a real shopper can no longer pay it;
+        // the paid event below stands for one that slipped through anyway
+        // (defence in depth: the AG6-03 binding still holds the cart).
         expect((await currentSession(s.cartId)).id).toBe(s.ps.id)
-        expect(stripe.mustGet(s.csId).status).toBe("open")
+        expect(stripe.mustGet(s.csId).status).toBe("expired")
 
         const { res } = await payAndDeliver(s.csId)
         expect(res.status).toBe(200)
@@ -1325,9 +1328,12 @@ medusaIntegrationTestRunner({
         expect(again.status).toBe(200)
         expect(again.data.checkout_url).not.toBe(stripe.mustGet(s.csId).url)
         expect(stripe.mustGet(s.csId).status).toBe("expired")
-        expect(logs.some((l) => l.includes("reason=binding_changed"))).toBe(
-          true
-        )
+        // Since B126-05 the edit itself expired the old session, so start
+        // refuses to reuse it as no longer open (before the binding check).
+        expect(
+          logs.some((l) => l.includes("cart.edit_expired_open_session"))
+        ).toBe(true)
+        expect(logs.some((l) => l.includes("reason=not_open"))).toBe(true)
         const ps = await currentSession(s.cartId)
         expect((await accessRecord(s.cartId)).bound_session_id).toBe(ps.id)
 

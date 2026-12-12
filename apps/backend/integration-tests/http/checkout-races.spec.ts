@@ -417,6 +417,85 @@ medusaIntegrationTestRunner({
       ).toHaveLength(N)
     })
 
+    it("edit vs confirm (IR-W2-114 M1): the shopper pays between the guard's read and the edit; the edit is refused and the paid cart becomes its order", async () => {
+      const cartId = await readyCart(SKU, 1)
+      const s = await started(cartId)
+      const charged = stripe.mustGet(s.csId).amount_total
+      // Deterministic race: Stripe answers the guard's read with `open`, and
+      // the shopper completes payment right after that answer.
+      stripe.afterNextRetrieve = (id) => {
+        stripe.markPaid(id)
+      }
+      const edit = await post(`/store/carts/${cartId}/line-items`, {
+        variant_id: (await variant(SKU)).id,
+        quantity: 2,
+      })
+      expect([edit.status, edit.data?.code]).toEqual([409, "payment_pending"])
+      // The cart is still what was charged.
+      const cart = await sessionOf(cartId)
+      expect(
+        cart.items.reduce((n: number, it: any) => n + Number(it.quantity), 0)
+      ).toBe(1)
+      expect(cents(cart.total)).toBe(charged)
+      const ev = signedEvent(
+        "checkout.session.completed",
+        stripe.mustGet(s.csId)
+      )
+      expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+      await waitFor(
+        async () => (await ordersForCart(container, cartId)).length > 0,
+        { timeoutMs: 60_000 }
+      )
+      expect(await settledOrderCount([cartId])).toBe(1)
+      const order = await orderFor(cartId)
+      expect(cents(order.total)).toBe(charged)
+      expect(await statusNow(s.orderRef, s.token)).not.toBe("needs_attention")
+      expect(
+        logs.some((l) => l.includes("cart.edit_refused_payment_pending"))
+      ).toBe(true)
+    })
+
+    it("expire-first (B126-05): an edit after checkout start expires the open session before it lands; the restart opens a new one", async () => {
+      const cartId = await readyCart(SKU, 1)
+      const first = await started(cartId)
+      // An e-mail-only change: the amount stays, the session still goes.
+      const upd = await post(`/store/carts/${cartId}`, { email: nextEmail() })
+      expect(upd.status).toBe(200)
+      expect(stripe.mustGet(first.csId).status).toBe("expired")
+      // A late pay attempt on the old session is impossible at Stripe now;
+      // the next start hands out a new, open session at the same amount.
+      const second = await started(cartId)
+      expect(second.csId).not.toBe(first.csId)
+      expect(stripe.mustGet(second.csId).status).toBe("open")
+      expect(stripe.mustGet(second.csId).amount_total).toBe(
+        stripe.mustGet(first.csId).amount_total
+      )
+      expect(
+        logs.some(
+          (l) =>
+            l.includes("cart.edit_expired_open_session") &&
+            l.includes(first.csId)
+        )
+      ).toBe(true)
+    })
+
+    it("slow Stripe never holds the guest e-mail lock (IR-W2-114 L2)", async () => {
+      const slowCart = await readyCart(SKU, 1)
+      await started(slowCart)
+      const otherCart = await readyCart(SKU, 1)
+      const email = nextEmail()
+      // The guard's Stripe read takes longer than the lock wait (3 s).
+      stripe.beforeNextRetrieve = async () => {
+        await sleep(4_500)
+      }
+      const [slow, other] = await Promise.all([
+        post(`/store/carts/${slowCart}`, { email }),
+        sleep(500).then(() => post(`/store/carts/${otherCart}`, { email })),
+      ])
+      expect(slow.status).toBe(200)
+      expect([other.status, other.data?.code]).toEqual([200, undefined])
+    })
+
     it("promotion usage limit: parallel paid carts never use a promotion beyond its limit", async () => {
       const { createPromotionsWorkflow } =
         await import("@medusajs/medusa/core-flows")
