@@ -28,6 +28,9 @@ const BudgetReservation = model
     { on: ["account_id", "idempotency_key"], unique: true },
     { on: ["account_id", "state", "created_at"] },
     { on: ["idempotency_key"] },
+    // AG-015-27: reservation list without an account (by state or store, newest first).
+    { on: ["state", "created_at"] },
+    { on: ["store_id", "created_at"] },
   ])
 
 export default BudgetReservation
