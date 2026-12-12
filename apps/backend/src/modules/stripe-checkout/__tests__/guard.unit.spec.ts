@@ -1,52 +1,271 @@
-import { assertNoLiveStripeKeys, assertStripeTestKey } from "../guard"
+import {
+  assertLivePaymentsForStore,
+  assertNoLiveStripeKeys,
+  assertStripeKeyAllowed,
+  assertStripeKeysForBoot,
+  assertStripeTestKey,
+  LIVE_PAYMENT_PATHS_READY,
+  LivePaymentsStoreError,
+  livePaymentsDecision,
+  livePolicyDecision,
+} from "../guard"
 import { formatLog } from "../log"
 
-describe("live-key guard", () => {
+// Fake keys only, built by concatenation so no secret scanner sees a literal.
+const L = "_" + "live_"
+const SK_LIVE = "sk" + L + "unit_FAKE_VALUE"
+const RK_LIVE = "rk" + L + "unit_FAKE_VALUE"
+const PK_LIVE = "pk" + L + "unit_FAKE_VALUE"
+const SK_TEST = "sk_test_unit"
+
+/** Every condition of the live-payments policy satisfied. */
+const POLICY = {
+  AC_ALLOW_LIVE_PAYMENTS: "true",
+  AC_LIVE_PAYMENT_STORES: "acstore_01ABC,acstore_02DEF",
+  NODE_ENV: "production",
+  AC_ENVIRONMENT: "production",
+}
+
+const quiet = () => ({ error: jest.fn(), warn: jest.fn() })
+
+describe("live-key guard: test mode (default)", () => {
   it("accepts absent and test keys", () => {
-    expect(() => assertStripeTestKey(undefined)).not.toThrow()
-    expect(() => assertStripeTestKey("")).not.toThrow()
-    expect(() => assertStripeTestKey("sk_test_abc")).not.toThrow()
-    expect(() => assertStripeTestKey("rk_test_abc")).not.toThrow()
+    for (const k of [undefined, "", SK_TEST, "rk_test_abc"]) {
+      expect(() => assertStripeTestKey(k)).not.toThrow()
+      expect(() => assertStripeKeyAllowed(k, "X", {})).not.toThrow()
+    }
   })
 
-  it.each(["sk_live_abc", "rk_live_abc", "pk_test_abc", "whatever"])(
-    "refuses %s",
+  it.each([SK_LIVE, RK_LIVE, PK_LIVE, "pk_test_abc", "whatever"])(
+    "strict check refuses %s",
     (key) => {
       expect(() => assertStripeTestKey(key)).toThrow(/TEST mode only/)
     }
   )
 
   it("never echoes the key value", () => {
-    try {
-      assertStripeTestKey("sk_live_SECRET_VALUE")
-    } catch (e) {
-      expect(String(e)).not.toContain("SECRET_VALUE")
-      expect(String(e)).toContain("STRIPE_TEST_SECRET_KEY")
+    for (const run of [
+      () => assertStripeTestKey(SK_LIVE),
+      () => assertStripeKeyAllowed(SK_LIVE, "STRIPE_TEST_SECRET_KEY", {}),
+      () =>
+        assertStripeKeysForBoot({ STRIPE_TEST_SECRET_KEY: SK_LIVE }, quiet()),
+    ]) {
+      expect(run).toThrow(/STRIPE_TEST_SECRET_KEY/)
+      try {
+        run()
+      } catch (e) {
+        expect(String(e)).not.toContain("FAKE_VALUE")
+      }
     }
   })
 
-  it("scans every variable for a live secret", () => {
+  it("strict scan finds a live key (incl. publishable) in any variable", () => {
+    expect(() => assertNoLiveStripeKeys({ SOMETHING_ELSE: SK_LIVE })).toThrow(
+      /SOMETHING_ELSE/
+    )
+    expect(() => assertNoLiveStripeKeys({ NEXT_PUBLIC_X: PK_LIVE })).toThrow(
+      /NEXT_PUBLIC_X/
+    )
     expect(() =>
-      assertNoLiveStripeKeys({ SOMETHING_ELSE: "sk_live_x" })
-    ).toThrow(/SOMETHING_ELSE/)
+      assertNoLiveStripeKeys({ STRIPE_SECRET_KEY: SK_LIVE })
+    ).toThrow()
+    // Strict even when the live policy holds (analytics stays test-only).
     expect(() =>
-      assertNoLiveStripeKeys({ STRIPE_SECRET_KEY: "sk_live_x" })
+      assertNoLiveStripeKeys({ ...POLICY, STRIPE_TEST_SECRET_KEY: SK_LIVE })
     ).toThrow()
     expect(() =>
-      assertNoLiveStripeKeys({ STRIPE_TEST_SECRET_KEY: "sk_test_x" })
+      assertNoLiveStripeKeys({ STRIPE_TEST_SECRET_KEY: SK_TEST })
     ).not.toThrow()
   })
 
-  it("medusa-config.ts refuses to load with a live key", () => {
+  it("boot without live keys is test mode and logs nothing", () => {
+    const log = quiet()
+    expect(
+      assertStripeKeysForBoot({ STRIPE_TEST_SECRET_KEY: SK_TEST }, log)
+    ).toBe("test")
+    expect(assertStripeKeysForBoot({}, log)).toBe("test")
+    expect(log.warn).not.toHaveBeenCalled()
+    expect(log.error).not.toHaveBeenCalled()
+    // A publishable key in a secret variable is refused.
+    expect(() =>
+      assertStripeKeysForBoot({ STRIPE_SECRET_KEY: "pk_test_x" }, log)
+    ).toThrow(/STRIPE_SECRET_KEY/)
+  })
+})
+
+describe("live-key guard: policy matrix (B115-02)", () => {
+  it("B119-10: payment paths are TEST-only, so the code gate is closed", () => {
+    expect(LIVE_PAYMENT_PATHS_READY).toBe(false)
+    const d = livePaymentsDecision(POLICY)
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) expect(d.reasons).toEqual(["live_paths_not_ready"])
+    for (const key of [SK_LIVE, RK_LIVE]) {
+      expect(() =>
+        assertStripeKeyAllowed(key, "STRIPE_TEST_SECRET_KEY", POLICY)
+      ).toThrow(/live_paths_not_ready/)
+    }
+  })
+
+  it("the full operator policy lists the stores (gate open only in tests)", () => {
+    const p = livePolicyDecision(POLICY)
+    expect(p.allowed).toBe(true)
+    const d = livePaymentsDecision(POLICY, true)
+    expect(d.allowed).toBe(true)
+    if (d.allowed) {
+      expect([...d.stores]).toEqual(["acstore_01ABC", "acstore_02DEF"])
+    }
+  })
+
+  // Each row breaks exactly one condition; every row must refuse.
+  const ROWS: [string, Record<string, string | undefined>, string][] = [
+    ["flag missing", { AC_ALLOW_LIVE_PAYMENTS: undefined }, "flag_not_true"],
+    ["flag 1", { AC_ALLOW_LIVE_PAYMENTS: "1" }, "flag_not_true"],
+    ["flag TRUE", { AC_ALLOW_LIVE_PAYMENTS: "TRUE" }, "flag_not_true"],
+    ["flag yes", { AC_ALLOW_LIVE_PAYMENTS: "yes" }, "flag_not_true"],
+    ["flag padded", { AC_ALLOW_LIVE_PAYMENTS: " true" }, "flag_not_true"],
+    [
+      "stores missing",
+      { AC_LIVE_PAYMENT_STORES: undefined },
+      "store_flag_missing",
+    ],
+    ["stores blank", { AC_LIVE_PAYMENT_STORES: "  " }, "store_flag_missing"],
+    ["stores wildcard", { AC_LIVE_PAYMENT_STORES: "*" }, "store_flag_invalid"],
+    ["stores all", { AC_LIVE_PAYMENT_STORES: "all" }, "store_flag_invalid"],
+    [
+      "stores empty entry",
+      { AC_LIVE_PAYMENT_STORES: "acstore_1," },
+      "store_flag_invalid",
+    ],
+    [
+      "stores bad id",
+      { AC_LIVE_PAYMENT_STORES: "acstore_1,sc_2" },
+      "store_flag_invalid",
+    ],
+    ["NODE_ENV test", { NODE_ENV: "test" }, "node_env_not_production"],
+    ["NODE_ENV staging", { NODE_ENV: "staging" }, "node_env_not_production"],
+    [
+      "NODE_ENV development",
+      { NODE_ENV: "development" },
+      "node_env_not_production",
+    ],
+    ["NODE_ENV missing", { NODE_ENV: undefined }, "node_env_not_production"],
+    [
+      "AC_ENVIRONMENT staging",
+      { AC_ENVIRONMENT: "staging" },
+      "ac_environment_not_production",
+    ],
+    [
+      "AC_ENVIRONMENT test",
+      { AC_ENVIRONMENT: "test" },
+      "ac_environment_not_production",
+    ],
+    [
+      "AC_ENVIRONMENT missing",
+      { AC_ENVIRONMENT: undefined },
+      "ac_environment_not_production",
+    ],
+  ]
+
+  it.each(ROWS)("%s: refused (%s)", (_name, over, reason) => {
+    const env = { ...POLICY, ...over }
+    const d = livePolicyDecision(env)
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) expect(d.reasons).toEqual([reason])
+    const g = livePaymentsDecision(env, true)
+    if (!g.allowed) expect(g.reasons).toEqual([reason])
+    expect(g.allowed).toBe(false)
+    for (const key of [SK_LIVE, RK_LIVE]) {
+      expect(() =>
+        assertStripeKeyAllowed(key, "STRIPE_TEST_SECRET_KEY", env)
+      ).toThrow(new RegExp(reason))
+    }
+    const log = quiet()
+    expect(() =>
+      assertStripeKeysForBoot({ ...env, STRIPE_TEST_SECRET_KEY: SK_LIVE }, log)
+    ).toThrow(/refusing to start/)
+    const line = log.error.mock.calls.flat().join("\n")
+    expect(line).toContain("boot.live_key_refused")
+    expect(line).toContain(reason)
+    expect(line).not.toContain("FAKE_VALUE")
+  })
+
+  it("nothing set at all: every reason is listed", () => {
+    const d = livePaymentsDecision({})
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) expect(d.reasons).toHaveLength(5)
+  })
+
+  it.each([
+    ["secret", { STRIPE_TEST_SECRET_KEY: SK_LIVE }],
+    ["restricted", { STRIPE_API_KEY: RK_LIVE }],
+    ["publishable elsewhere", { STRIPE_PUBLISHABLE_KEY: PK_LIVE }],
+  ])(
+    "B119-10: a %s live key with the full policy still refuses to boot (paths TEST-only)",
+    (_n, keys) => {
+      const log = quiet()
+      expect(() =>
+        assertStripeKeysForBoot({ ...POLICY, ...keys }, log)
+      ).toThrow(/live_paths_not_ready/)
+      const line = log.error.mock.calls.flat().join("\n")
+      expect(line).toContain("boot.live_key_refused")
+      expect(line).toContain("live_paths_not_ready")
+      expect(line).not.toContain("FAKE_VALUE")
+      expect(log.warn).not.toHaveBeenCalled()
+    }
+  )
+
+  it("a publishable key in a secret variable stays refused under the policy", () => {
+    expect(() =>
+      assertStripeKeysForBoot(
+        { ...POLICY, STRIPE_SECRET_KEY: PK_LIVE },
+        quiet()
+      )
+    ).toThrow(/STRIPE_SECRET_KEY/)
+  })
+
+  it("checkout start: only listed stores take live payments", () => {
+    // B119-10: closed gate refuses even a listed store.
+    expect(() =>
+      assertLivePaymentsForStore("acstore_01ABC", SK_LIVE, POLICY)
+    ).toThrow(LivePaymentsStoreError)
+    // Store-list logic with the gate opened (tests only).
+    expect(() =>
+      assertLivePaymentsForStore("acstore_01ABC", SK_LIVE, POLICY, true)
+    ).not.toThrow()
+    expect(() =>
+      assertLivePaymentsForStore("acstore_99", SK_LIVE, POLICY, true)
+    ).toThrow(LivePaymentsStoreError)
+    expect(() =>
+      assertLivePaymentsForStore(null, SK_LIVE, POLICY, true)
+    ).toThrow(LivePaymentsStoreError)
+    expect(() =>
+      assertLivePaymentsForStore(
+        "acstore_01ABC",
+        SK_LIVE,
+        { ...POLICY, AC_ENVIRONMENT: "staging" },
+        true
+      )
+    ).toThrow(LivePaymentsStoreError)
+    // Test keys are never affected.
+    expect(() => assertLivePaymentsForStore(null, SK_TEST, {})).not.toThrow()
+    expect(() => assertLivePaymentsForStore(null, undefined, {})).not.toThrow()
+  })
+
+  it("medusa-config.ts refuses to load with a live key in the test env", () => {
     const before = process.env.STRIPE_TEST_SECRET_KEY
-    process.env.STRIPE_TEST_SECRET_KEY = "sk_live_unit_test"
+    process.env.STRIPE_TEST_SECRET_KEY = SK_LIVE
+    const spy = jest.spyOn(console, "error").mockImplementation(() => undefined)
     try {
       jest.isolateModules(() => {
         expect(() => require("../../../../medusa-config")).toThrow(
           /TEST mode only/
         )
       })
+      expect(spy.mock.calls.flat().join("\n")).toContain(
+        "node_env_not_production"
+      )
     } finally {
+      spy.mockRestore()
       if (before === undefined) {
         delete process.env.STRIPE_TEST_SECRET_KEY
       } else {

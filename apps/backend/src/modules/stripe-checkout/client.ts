@@ -1,6 +1,6 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import Stripe from "stripe"
-import { assertStripeTestKey } from "./guard"
+import { assertStripeKeyAllowed } from "./guard"
 import { assertReturnSecret } from "./return-url"
 
 export type StripeEndpoint = {
@@ -10,7 +10,10 @@ export type StripeEndpoint = {
 }
 
 export type StripeCheckoutOptions = {
-  /** Stripe TEST secret key (sk_test_...). Live keys are refused. */
+  /**
+   * Stripe TEST secret key (sk_test_...). A live key is refused unless the
+   * live-payments policy in guard.ts allows it (B115-02).
+   */
   apiKey?: string
   /** Webhook signing secret (whsec_...). */
   webhookSecret?: string
@@ -38,7 +41,7 @@ export function stripeOptionsFromEnv(
   env: Record<string, string | undefined> = process.env
 ): StripeCheckoutOptions {
   const apiKey = env.STRIPE_TEST_SECRET_KEY || undefined
-  assertStripeTestKey(apiKey)
+  assertStripeKeyAllowed(apiKey, "STRIPE_TEST_SECRET_KEY", env)
   const returnSecret = env.CHECKOUT_RETURN_SECRET || undefined
   const returnSecretPrevious = env.CHECKOUT_RETURN_SECRET_PREVIOUS || undefined
   assertReturnSecret(returnSecret, "CHECKOUT_RETURN_SECRET")
@@ -84,7 +87,7 @@ export function createStripeClient(
   if (!options.apiKey) {
     return null
   }
-  assertStripeTestKey(options.apiKey)
+  assertStripeKeyAllowed(options.apiKey)
   const cacheKey = `${options.apiKey}|${JSON.stringify(options.apiEndpoint ?? {})}`
   let client = clients.get(cacheKey)
   if (!client) {
