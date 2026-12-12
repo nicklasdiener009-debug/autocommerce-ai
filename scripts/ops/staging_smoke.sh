@@ -138,7 +138,7 @@ step "5. Start the full stack (backend, worker, storefront, caddy, postgres, red
 dc --profile mail up -d --wait >"$SMOKE_DIR/up.log" 2>&1 || { sleep 20; dc --profile mail up -d --wait >"$SMOKE_DIR/up.log" 2>&1; } \
   || { cat "$SMOKE_DIR/up.log" >&2; die "stack did not become healthy"; }
 UNHEALTHY=$(dc --profile mail ps --format '{{.Service}}={{.Health}}' | grep -v '=healthy' || true)
-[ -z "$UNHEALTHY" ] && ok "all 7 services healthy" || bad "not healthy: $UNHEALTHY"
+[ -z "$UNHEALTHY" ] && ok "all 8 services healthy" || bad "not healthy: $UNHEALTHY"
 
 step "6. Checks through Caddy (loopback ports)"
 [ "$(curl -s --max-time 20 http://127.0.0.1:9000/health)" = "OK" ] && ok "backend /health = OK" || bad "backend /health"
@@ -178,7 +178,7 @@ P1=$(store_products "$PK"); P2=$(store_products "$PK2")
 if curl -s --max-time 20 http://127.0.0.1:8001/de | grep -q "demo-socks"; then bad "second storefront shows store 1 products (key not applied)"; else ok "second storefront serves store 2's catalogue (no demo-socks)"; fi
 [ "$(code http://127.0.0.1:8025/)" = 200 ] && ok "mail catcher UI 200" || bad "mail catcher UI"
 dc logs worker 2>&1 | grep -q "Server is ready" && ok "worker started (Server is ready, worker mode)" || bad "worker did not log ready"
-[ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 7 ] && ok "all 7 containers running (incl. mailpit)" || bad "a container is not running"
+[ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 8 ] && ok "all 8 containers running (incl. mailpit)" || bad "a container is not running"
 RESTARTS=$(for c in $(dc --profile mail ps -q); do docker inspect -f '{{.RestartCount}}' "$c"; done | awk '{s+=$1} END{print s+0}')
 [ "$RESTARTS" = 0 ] && ok "restart count 0 (incl. mailpit)" || bad "containers restarted $RESTARTS times"
 
