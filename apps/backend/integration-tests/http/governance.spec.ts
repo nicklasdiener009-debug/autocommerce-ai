@@ -1,5 +1,9 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import {
@@ -8,6 +12,7 @@ import {
   resolveGovernance,
   type AuthorizeRequest,
 } from "../../src/lib/ops/governance-port"
+import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
 import type GovernanceModuleService from "../../src/modules/governance/service"
 
 /**
@@ -181,6 +186,57 @@ medusaIntegrationTestRunner({
           { type: "admin", id: userId },
           { store_id: "store_audit_a" }
         )
+        // ledger and store-registry rows join the feed, same scope, no amounts
+        await container
+          .resolve<{ record(i: unknown): Promise<unknown> }>(
+            FINANCE_LEDGER_MODULE
+          )
+          .record({
+            store_id: "store_audit_a",
+            order_id: "ord_audit",
+            kind: "supplier_cost",
+            amount_minor: -987654,
+            currency: "eur",
+            status: "confirmed",
+            source: "medusa",
+            source_ref: "audit-ref",
+            idempotency_key: `audit-${Date.now()}`,
+            occurred_at: new Date().toISOString(),
+            recorded_by: "system_test",
+          })
+        const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        await pg.raw(
+          `insert into "publication_event" ("id","link_id","product_id","store_id","kind","status","before","intended","actor_type","actor_id","created_at","updated_at")
+           values ('pubevt_audit','l1','prod_audit','store_audit_a','publish','applied','{}','{}','admin',?,now(),now())`,
+          [userId]
+        )
+        await pg.raw(
+          `insert into "store_profile" ("id","sales_channel_id","publishable_key_id","price_list_id","market","currency","locales","storefront_url","publication_enabled","publication_enabled_by","publication_enabled_at","created_at","updated_at")
+           values ('store_audit_a','sc_a','pk_a','pl_a','nl','eur','[]','https://a.example.test',true,?,now(),now(),now())`,
+          [userId]
+        )
+        const mixed = (await get("/audit?store_id=store_audit_a&limit=100"))
+          .data.entries
+        const events = mixed.map((e: { event: string }) => e.event)
+        expect(events).toEqual(
+          expect.arrayContaining([
+            "ledger.supplier_cost",
+            "publication.publish.applied",
+            "store.publication_enabled",
+          ])
+        )
+        expect(JSON.stringify(mixed)).not.toContain("987654")
+        const led = mixed.find(
+          (e: { event: string }) => e.event === "ledger.supplier_cost"
+        )
+        expect([led.actor_type, led.resource]).toEqual([
+          "system",
+          { type: "order", id: "ord_audit" },
+        ])
+        const otherEvents = (
+          await get("/audit?store_id=store_audit_b&limit=100")
+        ).data.entries
+        expect(otherEvents).toHaveLength(0)
         // no scope: 400; API key and deleted user: 403
         const none = await get("/audit")
         expect([none.status, none.data.code]).toEqual([400, "store_required"])
@@ -210,8 +266,11 @@ medusaIntegrationTestRunner({
         const byActor = (
           await get(`/audit?store_id=store_audit_a&actor_id=${userId}`)
         ).data.entries
-        expect(byActor).toHaveLength(1)
-        expect(byActor[0].event).toBe("approval.approved")
+        expect(byActor.map((e: { event: string }) => e.event).sort()).toEqual([
+          "approval.approved",
+          "publication.publish.applied",
+          "store.publication_enabled",
+        ])
         const byAction = (
           await get("/audit?store_id=store_audit_a&action=return.authorise")
         ).data.entries
