@@ -99,9 +99,11 @@ async function ProductDetail({
             key={src}
             src={src}
             alt={
-              index === 0
-                ? fill(dict.product.imageAlt, { title: product.title })
-                : ""
+              product.imageAlts[index] !== product.title
+                ? product.imageAlts[index]
+                : index === 0
+                  ? fill(dict.product.imageAlt, { title: product.title })
+                  : ""
             }
             size={600}
             sizes="(min-width: 48rem) 50vw, 100vw"

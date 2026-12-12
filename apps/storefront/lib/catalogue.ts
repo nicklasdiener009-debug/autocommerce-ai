@@ -25,6 +25,8 @@ export interface ProductView {
   subtitle: string | null
   description: string
   images: string[]
+  /** Alt text per image (same order); falls back to the product title. */
+  imageAlts: string[]
   options: { id: string; title: string; values: string[] }[]
   variants: VariantView[]
   /** Lowest variant price, for "from" display only. */
@@ -63,6 +65,15 @@ export function toProductView(product: StoreProduct): ProductView | null {
     .filter((path): path is string => path !== null)
   const uniqueImages = [...new Set(images)]
   if (uniqueImages.length === 0) return null
+  const altByUrl = new Map<string, string>()
+  for (const i of product.images ?? []) {
+    const src = toImageSrc(i.url)
+    const alt = i.metadata?.alt
+    if (src && typeof alt === "string" && alt.trim() && !altByUrl.has(src)) {
+      altByUrl.set(src, alt.trim().slice(0, 125))
+    }
+  }
+  const imageAlts = uniqueImages.map((src) => altByUrl.get(src) ?? title)
 
   const rawVariants = product.variants ?? []
   if (rawVariants.length === 0) return null
@@ -107,6 +118,7 @@ export function toProductView(product: StoreProduct): ProductView | null {
     subtitle: product.subtitle?.trim() || null,
     description,
     images: uniqueImages,
+    imageAlts,
     options,
     variants,
     fromPrice,

@@ -98,6 +98,8 @@ function makeProductSchema(supplier: boolean) {
       .array(z.string().max(500))
       .min(supplier ? 0 : 1)
       .max(LIMITS.images),
+    /** Optional alt text per image, same order as images (F-16); blank or missing falls back to the title. */
+    image_alts: z.array(z.string().max(125)).max(LIMITS.images).optional(),
     content: z.strictObject({
       "de-DE": contentSchema,
       "nl-NL": contentSchema.optional(),

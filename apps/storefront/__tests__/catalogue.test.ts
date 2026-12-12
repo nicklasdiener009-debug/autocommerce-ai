@@ -129,3 +129,26 @@ describe("variant selection", () => {
     expect(findVariant(product, selection)?.id).toBe("variant_s_blue")
   })
 })
+
+describe("image alt text (F-16)", () => {
+  it("uses metadata.alt per image and falls back to the product title", () => {
+    const view = toProductView({
+      ...mugProduct,
+      thumbnail: null,
+      images: [
+        {
+          id: "a",
+          url: "http://localhost:8000/demo/mug.svg",
+          metadata: { alt: " Blue mug " },
+        },
+        { id: "b", url: "http://localhost:8000/demo/two.svg", metadata: {} },
+        {
+          id: "c",
+          url: "http://localhost:8000/demo/three.svg",
+          metadata: { alt: 5 },
+        },
+      ],
+    })
+    expect(view?.imageAlts).toEqual(["Blue mug", view?.title, view?.title])
+  })
+})

@@ -694,4 +694,24 @@ describe("imagesWithAlt (AG-007-22)", () => {
     ])
     expect(imagesWithAlt([], "Mok")).toEqual([])
   })
+
+  it("uses supplied alt text per image and falls back to the title when blank or missing", () => {
+    const { imagesWithAlt } = require("../lib/apply")
+    expect(
+      imagesWithAlt(["/a.jpg", "/b.jpg", "/c.jpg"], "Mok", ["Blauwe mok", "  "])
+    ).toEqual([
+      { url: "/a.jpg", metadata: { alt: "Blauwe mok" } },
+      { url: "/b.jpg", metadata: { alt: "Mok (2)" } },
+      { url: "/c.jpg", metadata: { alt: "Mok (3)" } },
+    ])
+  })
+
+  it("schema accepts image_alts up to 125 chars and rejects longer", () => {
+    const { productSchema } = require("../lib/schema")
+    const base = { external_id: "x1", images: ["/demo/a.svg"] }
+    const shape = productSchema.shape
+    expect(shape.image_alts.safeParse(["ok"]).success).toBe(true)
+    expect(shape.image_alts.safeParse(["a".repeat(126)]).success).toBe(false)
+    expect(base).toBeTruthy()
+  })
 })

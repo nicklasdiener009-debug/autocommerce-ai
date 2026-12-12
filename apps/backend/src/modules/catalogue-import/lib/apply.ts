@@ -34,10 +34,16 @@ import { assertNotStoreChannel, type ImportTargets } from "./state"
  * Image rows with alt text (AG-007-22 content gate): the supplier feed has no
  * alt text, so it is the product title, numbered after the first image.
  */
-export function imagesWithAlt(urls: string[], title: string) {
+export function imagesWithAlt(
+  urls: string[],
+  title: string,
+  alts?: readonly string[]
+) {
   return urls.map((url, i) => ({
     url,
-    metadata: { alt: i === 0 ? title : `${title} (${i + 1})` },
+    metadata: {
+      alt: alts?.[i]?.trim() || (i === 0 ? title : `${title} (${i + 1})`),
+    },
   }))
 }
 
@@ -119,7 +125,7 @@ export async function applyCreate(
             ac_import: importMeta(ctx, p, rec.target_status === "published"),
           },
           thumbnail: p.images[0],
-          images: imagesWithAlt(p.images, base.title),
+          images: imagesWithAlt(p.images, base.title, p.image_alts),
           category_ids: p.category
             ? [ctx.categoryIds.get(p.category)!]
             : undefined,
@@ -265,7 +271,7 @@ export async function applyUpdate(
               ? {}
               : {
                   thumbnail: p.images[0],
-                  images: imagesWithAlt(p.images, base.title),
+                  images: imagesWithAlt(p.images, base.title, p.image_alts),
                 }),
             ...(ctx.supplier && !p.category
               ? {}

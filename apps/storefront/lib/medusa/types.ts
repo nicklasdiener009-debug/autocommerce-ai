@@ -32,7 +32,9 @@ export interface StoreProduct {
   subtitle?: string | null
   description: string | null
   thumbnail: string | null
-  images?: { id: string; url: string }[] | null
+  images?:
+    | { id: string; url: string; metadata?: Record<string, unknown> | null }[]
+    | null
   options?:
     | { id: string; title: string; values?: { id: string; value: string }[] }[]
     | null
