@@ -411,4 +411,30 @@ describe("requireLineProductAvailableOnRaise", () => {
     const same = await run({ quantity: 2, cartChannel: null, status: "draft" })
     for (const r of [ok, lower, same]) expect(r.next).toHaveBeenCalledTimes(1)
   })
+
+  it("passes a body without a numeric quantity through untouched (B114-03)", async () => {
+    for (const quantity of [undefined, "3", null]) {
+      const r = await run({ quantity, cartChannel: null, status: "draft" })
+      expect(r.next).toHaveBeenCalledTimes(1)
+      expect(r.res.status).not.toHaveBeenCalled()
+    }
+  })
+
+  it("leaves an unknown line to Medusa's own 404 (B114-03)", async () => {
+    const json = jest.fn()
+    const res = { status: jest.fn(() => ({ json })) }
+    const next = jest.fn()
+    const graph = jest.fn(async () => ({ data: [] }))
+    await requireLineProductAvailableOnRaise(
+      {
+        params: { id: "cart_x", line_id: "li1" },
+        body: { quantity: 9 },
+        scope: { resolve: () => ({ graph }) },
+      } as any,
+      res as any,
+      next
+    )
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(res.status).not.toHaveBeenCalled()
+  })
 })
