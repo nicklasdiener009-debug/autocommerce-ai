@@ -10,7 +10,7 @@ Rule: no raw visitor IP address, e-mail address or user agent is stored in a log
 |---|---|---|
 | Medusa HTTP access log (production JSON line) | `client_ip` = full address, `user_agent` = full string, `referrer` = full URL | [install.ts](../../apps/backend/src/lib/privacy/install.ts), called from `medusa-config.ts` before the server starts. It patches the framework's own `express` and `morgan`, so it holds on every path (CORS and auth 401, 404, error handler), which a route middleware cannot reach: `client_ip` is the /24 or /48 prefix, `user_agent` is `redacted`, `referrer` is the origin only |
 | Rate-limit counters in Redis (60 s window) | unkeyed SHA-256 of the address, guessable by hashing all IPv4 addresses | HMAC-SHA-256 under a key derived from `LOG_HASH_SECRET` and the UTC day ([privacy/index.ts](../../apps/backend/src/lib/privacy/index.ts) `dailyKeyedHash`); useless after 00:00 UTC |
-| Caddy staging access log | remote IP, port, `X-Forwarded-For`, `User-Agent`, `Referer` in clear | `Caddyfile.staging` filter: IPs masked to /24 and /48, port and those headers deleted |
+| Caddy staging access log | remote IP, port, `X-Forwarded-For`, `User-Agent`, `Referer` in clear | `Caddyfile.staging` filter: IPs masked to /24 and /48, port and those headers deleted; query values `k` (order-status link token, AG-016-05) and `token` (newsletter link) replaced by `REDACTED` |
 | Application log lines | already safe: `formatLog` replaces any non-identifier value | unchanged; `redactPersonalText` added for free text (e-mail, IP, user agent) |
 | Business events and measurement | `ip` and `user_agent` keys are refused ([events.ts](../../apps/backend/src/lib/ops/events.ts)); measurement events carry neither | unchanged |
 

@@ -36,6 +36,8 @@ export type OrderEmailData = {
   shipping_total: number
   tax_total: number
   total: number
+  /** Signed order-status link (AG-016-05); https only, omitted when none. */
+  status_url?: string
 }
 
 /** Operator alert: identifiers and amount only, no customer data. */
@@ -76,6 +78,7 @@ const COPY: Record<
     tax: string
     total: string
     support: string
+    statusLink: string
   }
 > = {
   "nl-NL": {
@@ -96,6 +99,7 @@ const COPY: Record<
     tax: "Waarvan btw",
     total: "Totaal",
     support: "Vragen?",
+    statusLink: "Bekijk status en verzending van je bestelling",
   },
   "de-DE": {
     subject: (ref) => `Bestätigung deiner Bestellung ${ref}`,
@@ -116,6 +120,7 @@ const COPY: Record<
     tax: "Enthaltene MwSt.",
     total: "Gesamt",
     support: "Fragen?",
+    statusLink: "Status und Versand deiner Bestellung ansehen",
   },
 }
 
@@ -165,6 +170,19 @@ function label(opts: RenderOptions): string {
   return l.length ? l : "TEST"
 }
 
+/** https URL without credentials, or null. */
+function httpsOnly(v: unknown): string | null {
+  if (typeof v !== "string") return null
+  try {
+    const u = new URL(v)
+    return u.protocol === "https:" && !u.username && !u.password
+      ? u.toString()
+      : null
+  } catch {
+    return null
+  }
+}
+
 export function renderOrderConfirmation(
   data: OrderEmailData,
   opts: RenderOptions
@@ -177,6 +195,7 @@ export function renderOrderConfirmation(
     i.variant_title ? `${i.title} (${i.variant_title})` : i.title
 
   const subject = oneLine(`[${env}] ${c.subject(ref)}`)
+  const statusUrl = httpsOnly(data.status_url)
 
   const text = [
     `[${env}] ${c.testNotice}`,
@@ -196,6 +215,7 @@ export function renderOrderConfirmation(
     `${c.shipping}: ${money(data.shipping_total)}`,
     `${c.tax}: ${money(data.tax_total)}`,
     `${c.total}: ${money(data.total)}`,
+    ...(statusUrl ? ["", `${c.statusLink}: ${statusUrl}`] : []),
     "",
     `${c.support} ${opts.supportContact}`,
   ].join("\n")
@@ -217,7 +237,7 @@ export function renderOrderConfirmation(
 <tbody>${rows}</tbody>
 </table>
 <p>${e(c.subtotal)}: ${e(money(data.subtotal))}<br>${e(c.shipping)}: ${e(money(data.shipping_total))}<br>${e(c.tax)}: ${e(money(data.tax_total))}<br><strong>${e(c.total)}: ${e(money(data.total))}</strong></p>
-<p>${e(c.support)} ${e(opts.supportContact)}</p>
+${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.support)} ${e(opts.supportContact)}</p>
 </body></html>`
   return { subject, text, html }
 }

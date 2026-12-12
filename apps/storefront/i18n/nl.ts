@@ -312,6 +312,77 @@ export const nl: Dictionary = {
     backToShop: "Terug naar de winkel",
     items: "Artikelen",
   },
+  orderStatus: {
+    shipmentsTitle: "Verzending",
+    notShippedYet:
+      "Je bestelling is betaald en wordt voorbereid. Zodra er een pakket onderweg is, zie je het hier met een volglink.",
+    parcel: "Pakket",
+    carrier: "Vervoerder",
+    trackingNumber: "Trackingnummer",
+    trackParcel: "Volg je pakket",
+    expectedDelivery: "Verwachte bezorging",
+    deliveredOn: "Bezorgd op",
+    shipmentStatus: {
+      pending: "Wordt voorbereid",
+      in_transit: "Onderweg",
+      out_for_delivery: "Wordt vandaag bezorgd",
+      delivered: "Bezorgd",
+      exception: "Probleem met de levering",
+      lost: "Pakket kwijt",
+      returned_to_sender: "Terug naar afzender",
+    },
+    requestsTitle: "Iets aanpassen?",
+    cancelCta: "Annulering aanvragen",
+    returnCta: "Retour aanvragen",
+    cancellationRequested:
+      "Je annuleringsverzoek is ontvangen. We bekijken het en laten het je weten per e-mail.",
+    backToOrder: "Terug naar je bestelling",
+    cancelTitle: "Annulering aanvragen",
+    cancelIntro:
+      "We kunnen annuleren zolang je bestelling nog niet is verzonden. Een medewerker beoordeelt je verzoek; een terugbetaling volgt alleen na die beoordeling.",
+    returnTitle: "Retour aanvragen",
+    returnIntro:
+      "Vraag een retour aan voor de artikelen die je hebt ontvangen. Een medewerker beoordeelt je verzoek en laat je weten hoe je kunt terugsturen.",
+    emailLabel: "E-mailadres van je bestelling",
+    emailHint: "Ter controle: het adres waarmee je hebt besteld.",
+    reasonLabel: "Reden",
+    submit: "Verzoek versturen",
+    cancelReasons: {
+      changed_mind: "Ik bedoel iets anders",
+      ordered_by_mistake: "Per ongeluk besteld",
+      delivery_too_slow: "Levering duurt te lang",
+      other: "Andere reden",
+    },
+    returnReasons: {
+      changed_mind: "Ik wil het toch niet",
+      damaged: "Beschadigd ontvangen",
+      defective: "Werkt niet goed",
+      wrong_item: "Verkeerd artikel ontvangen",
+      not_as_described: "Anders dan beschreven",
+      late_delivery: "Te laat geleverd",
+      other: "Andere reden",
+    },
+    results: {
+      cancellation_requested:
+        "Annuleringsverzoek ontvangen. We laten het je per e-mail weten.",
+      received: "Verzoek ontvangen. We laten het je per e-mail weten.",
+      under_review:
+        "Retourverzoek ontvangen. We bekijken het en laten het je per e-mail weten.",
+      not_found:
+        "We konden je bestelling niet vinden met dit e-mailadres. Controleer het adres en probeer het opnieuw.",
+      not_cancellable:
+        "Deze bestelling kan niet meer worden geannuleerd. Is je pakket ontvangen? Vraag dan een retour aan.",
+      return_already_requested:
+        "Voor deze artikelen is al een retour aangevraagd.",
+      return_not_possible:
+        "Een retour is voor deze bestelling nu niet mogelijk. Neem contact met ons op als je vragen hebt.",
+      rate_limited:
+        "Je hebt te vaak geprobeerd. Wacht even en probeer het later opnieuw.",
+      unavailable:
+        "Dit lukt nu even niet. Probeer het over een paar minuten opnieuw.",
+      invalid: "Controleer je invoer en probeer het opnieuw.",
+    },
+  },
   newsletter: {
     title: "Aanmelding bevestigen",
     intro:

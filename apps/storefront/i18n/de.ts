@@ -317,6 +317,77 @@ export const de: Dictionary = {
     backToShop: "Zurück zum Shop",
     items: "Artikel",
   },
+  orderStatus: {
+    shipmentsTitle: "Versand",
+    notShippedYet:
+      "Deine Bestellung ist bezahlt und wird vorbereitet. Sobald ein Paket unterwegs ist, siehst du es hier mit Sendungsverfolgung.",
+    parcel: "Paket",
+    carrier: "Versanddienstleister",
+    trackingNumber: "Sendungsnummer",
+    trackParcel: "Sendung verfolgen",
+    expectedDelivery: "Voraussichtliche Zustellung",
+    deliveredOn: "Zugestellt am",
+    shipmentStatus: {
+      pending: "Wird vorbereitet",
+      in_transit: "Unterwegs",
+      out_for_delivery: "Wird heute zugestellt",
+      delivered: "Zugestellt",
+      exception: "Problem bei der Zustellung",
+      lost: "Paket verloren",
+      returned_to_sender: "Zurück an den Absender",
+    },
+    requestsTitle: "Etwas ändern?",
+    cancelCta: "Stornierung beantragen",
+    returnCta: "Rückgabe beantragen",
+    cancellationRequested:
+      "Dein Stornierungswunsch ist eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
+    backToOrder: "Zurück zu deiner Bestellung",
+    cancelTitle: "Stornierung beantragen",
+    cancelIntro:
+      "Wir können stornieren, solange deine Bestellung noch nicht versandt ist. Ein Mitarbeiter prüft deinen Wunsch; eine Erstattung folgt erst nach dieser Prüfung.",
+    returnTitle: "Rückgabe beantragen",
+    returnIntro:
+      "Beantrage eine Rückgabe für die Artikel, die du erhalten hast. Ein Mitarbeiter prüft deinen Antrag und sagt dir, wie du zurücksenden kannst.",
+    emailLabel: "E-Mail-Adresse deiner Bestellung",
+    emailHint: "Zur Kontrolle: die Adresse, mit der du bestellt hast.",
+    reasonLabel: "Grund",
+    submit: "Antrag senden",
+    cancelReasons: {
+      changed_mind: "Ich habe es mir anders überlegt",
+      ordered_by_mistake: "Versehentlich bestellt",
+      delivery_too_slow: "Die Lieferung dauert zu lange",
+      other: "Anderer Grund",
+    },
+    returnReasons: {
+      changed_mind: "Ich möchte es doch nicht",
+      damaged: "Beschädigt erhalten",
+      defective: "Funktioniert nicht richtig",
+      wrong_item: "Falschen Artikel erhalten",
+      not_as_described: "Anders als beschrieben",
+      late_delivery: "Zu spät geliefert",
+      other: "Anderer Grund",
+    },
+    results: {
+      cancellation_requested:
+        "Stornierungswunsch eingegangen. Wir melden uns per E-Mail.",
+      received: "Antrag eingegangen. Wir melden uns per E-Mail.",
+      under_review:
+        "Rückgabeantrag eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
+      not_found:
+        "Wir konnten deine Bestellung mit dieser E-Mail-Adresse nicht finden. Prüfe die Adresse und versuche es erneut.",
+      not_cancellable:
+        "Diese Bestellung kann nicht mehr storniert werden. Hast du das Paket erhalten? Dann beantrage eine Rückgabe.",
+      return_already_requested:
+        "Für diese Artikel wurde bereits eine Rückgabe beantragt.",
+      return_not_possible:
+        "Eine Rückgabe ist für diese Bestellung derzeit nicht möglich. Melde dich bei uns, wenn du Fragen hast.",
+      rate_limited:
+        "Zu viele Versuche. Bitte warte kurz und versuche es später erneut.",
+      unavailable:
+        "Das klappt gerade nicht. Versuche es in ein paar Minuten erneut.",
+      invalid: "Bitte prüfe deine Eingaben und versuche es erneut.",
+    },
+  },
   newsletter: {
     title: "Anmeldung bestätigen",
     intro:

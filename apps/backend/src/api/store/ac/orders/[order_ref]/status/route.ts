@@ -11,6 +11,12 @@ import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webho
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../../../../lib/checkout/constants"
 import { flagAttention } from "../../../../../../lib/checkout/cart-binding"
 import { maskEmail } from "../../../order-status"
+import {
+  customerActions,
+  presentShipments,
+} from "../../../../../../lib/order-status/view"
+import { SUPPLIER_ORDER_MODULE } from "../../../../../../modules/supplier-order"
+import { ORDER_OPS_MODULE } from "../../../../../../modules/order-ops"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
   checkLimit,
@@ -20,7 +26,7 @@ import {
 
 /**
  * GET /store/ac/orders/:order_ref/status (first-shopping-journey.md section 7).
- * Header x-ac-order-token. Unknown ref, missing token and wrong token all give
+ * Header x-ac-order-token (the checkout token, or the signed link token `l1.…` from the order e-mails, AG-016-05). Unknown ref, missing token and wrong token all give
  * the same 404. `needs_attention`: Stripe captured the payment but no order
  * exists after PAYMENT_UNRECONCILED_MINUTES (AG6-01).
  */
@@ -85,6 +91,7 @@ async function loadOrder(query: Query, cartId: string) {
       "id",
       "display_id",
       "created_at",
+      "sales_channel_id",
       "email",
       "currency_code",
       "subtotal",
@@ -144,6 +151,53 @@ function presentOrder(order: any) {
       country_code: a.country_code ?? null,
     },
     email: maskEmail(order.email),
+  }
+}
+
+/**
+ * Shipments with tracking and the requests the customer may start
+ * (AG-016-05). Best effort: when either module fails the paid status is still
+ * answered, without these fields, and the failure is logged without ids of
+ * the customer.
+ */
+async function fulfilmentView(req: MedusaRequest, order: any, logger: any) {
+  let rows: any[] = []
+  let opsStatus: string | null = null
+  let known = true
+  try {
+    const supplier = req.scope.resolve(SUPPLIER_ORDER_MODULE) as any
+    rows = await supplier.listShipments(
+      { order_id: order.id },
+      { take: 20, order: { created_at: "ASC" } }
+    )
+  } catch (e) {
+    known = false
+    logger.warn(
+      formatLog("order-status", "shipments_unavailable", {
+        code: (e as { code?: string })?.code ?? "unknown",
+      })
+    )
+  }
+  try {
+    const ops = req.scope.resolve(ORDER_OPS_MODULE) as any
+    const store = (order.sales_channel_id as string | undefined) ?? ""
+    opsStatus = (await ops.get(order.id, store)).status
+  } catch (e) {
+    if ((e as { code?: string })?.code !== "not_found") {
+      known = false
+      logger.warn(
+        formatLog("order-status", "order_ops_unavailable", {
+          code: (e as { code?: string })?.code ?? "unknown",
+        })
+      )
+    }
+  }
+  const shipments = presentShipments(rows)
+  return {
+    shipments,
+    actions: known
+      ? customerActions(opsStatus, shipments)
+      : { can_cancel: false, can_return: false, cancellation_requested: false },
   }
 }
 
@@ -261,7 +315,11 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const order = await loadOrder(query, cartId)
   if (order) {
     if (isCaptured(order)) {
-      res.status(200).json({ state: "paid", order: presentOrder(order) })
+      res.status(200).json({
+        state: "paid",
+        order: presentOrder(order),
+        ...(await fulfilmentView(req, order, logger)),
+      })
       return
     }
     res.status(200).json({ state: "pending" })

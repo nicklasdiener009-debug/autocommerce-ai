@@ -2,6 +2,7 @@ import Link from "next/link"
 import type { Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
 import type { OrderPageData } from "@/lib/order-page"
+import { OrderFulfilment } from "./OrderFulfilment"
 import { ForgetStaleCart } from "./ForgetStaleCart"
 import { PaymentStatus } from "./PaymentStatus"
 import { RetryButton } from "./RetryButton"
@@ -44,7 +45,15 @@ export function OrderStatusSection({
           showOrderLink && data.ref ? `/${locale}/order/${data.ref}` : undefined
         }
       />
-      {data.view === "paid" && data.ref ? (
+      {data.view === "paid" && !showOrderLink && data.ref && data.shipments ? (
+        <OrderFulfilment
+          locale={locale}
+          dict={dict}
+          orderRef={data.ref}
+          shipments={data.shipments}
+          actions={data.actions}
+        />
+      ) : data.view === "paid" && data.ref ? (
         <nav
           aria-label={dict.statusLinks.heading}
           data-testid="order-service-links"
