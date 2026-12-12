@@ -38,8 +38,6 @@ export interface Dictionary {
     withdrawalBody: string
     withdrawalFormLink: string
     withdrawalFormBody: string
-    odrLink: string
-    odrNote: string
     checkoutIntro: string
     checkoutPricesNote: string
     checkoutWithdrawalNote: string

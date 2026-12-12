@@ -2,8 +2,12 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { getDictionary } from "@/i18n"
-import { isLegalPage, legalCopy } from "@/lib/legal"
+import { isLegalPage, legalCopy, legalPages } from "@/lib/legal"
 import { pageLocale } from "@/lib/page-locale"
+
+export function generateStaticParams() {
+  return legalPages.map((page) => ({ page }))
+}
 
 export async function generateMetadata({
   params,

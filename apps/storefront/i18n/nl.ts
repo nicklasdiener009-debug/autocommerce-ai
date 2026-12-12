@@ -36,9 +36,6 @@ export const nl: Dictionary = {
     withdrawalFormLink: "Modelformulier voor herroeping",
     withdrawalFormBody:
       "[PLACEHOLDER] Het modelformulier voor herroeping volgt voor de livegang.",
-    odrLink: "EU-platform voor onlinegeschillenbeslechting",
-    odrNote:
-      "De Europese Commissie biedt een platform voor onlinegeschillenbeslechting (controleer de link voor de livegang).",
     checkoutIntro: "Lees dit voordat je bestelt:",
     checkoutPricesNote:
       "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",

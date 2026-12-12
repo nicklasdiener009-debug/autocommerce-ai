@@ -3,7 +3,7 @@ import { Suspense, type ReactNode } from "react"
 import { locales, type Locale } from "@/i18n/config"
 import { dictionaries, fill } from "@/i18n"
 import type { Dictionary } from "@/i18n/types"
-import { ODR_URL, legalHref } from "@/lib/legal"
+import { legalHref } from "@/lib/legal"
 import { LocaleSwitcher } from "./LocaleSwitcher"
 import switcherStyles from "./LocaleSwitcher.module.css"
 import styles from "./Shell.module.css"
@@ -119,10 +119,7 @@ export function SiteFooter({
           <Link href={legalHref(locale, "withdrawal")}>
             {dict.legal.withdrawal}
           </Link>{" "}
-          <Link href={legalHref(locale, "imprint")}>{dict.legal.imprint}</Link>{" "}
-          <a href={ODR_URL} target="_blank" rel="noopener noreferrer">
-            {dict.legal.odrLink}
-          </a>
+          <Link href={legalHref(locale, "imprint")}>{dict.legal.imprint}</Link>
         </nav>
       </div>
     </footer>
