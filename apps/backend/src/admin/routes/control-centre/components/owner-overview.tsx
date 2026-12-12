@@ -90,11 +90,11 @@ function StoreCard({ s }: { s: OverviewAnswer["stores"][number] }) {
               <>
                 <Text size="small">
                   {o("today")}: {v.today.orders} ·{" "}
-                  {money(v.today.revenue_minor)}
+                  {money(v.today.captured_minor)}
                 </Text>
                 <Text size="small">
                   {o("week")}: {v.last_7_days.orders} ·{" "}
-                  {money(v.last_7_days.revenue_minor)}
+                  {money(v.last_7_days.captured_minor)}
                 </Text>
                 {v.capped && (
                   <Text size="xsmall" className="text-ui-fg-error">

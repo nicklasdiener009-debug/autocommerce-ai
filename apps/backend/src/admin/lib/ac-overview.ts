@@ -162,7 +162,7 @@ export type OvTile<T> =
 
 export type OvSales = {
   orders: number
-  revenue_minor: number
+  captured_minor: number
   unreadable_orders: number
 }
 
@@ -184,7 +184,7 @@ export type OverviewAnswer = {
       capped: boolean
     }>
     exceptions: OvTile<Record<string, number>>
-    approvals: OvTile<{ pending: number }>
+    approvals: OvTile<{ pending: number; capped: boolean }>
     support: OvTile<{
       escalated_now: number
       cases_7d: number

@@ -29,8 +29,8 @@ export const portsOf = (req: MedusaRequest): OverviewPorts =>
   containerOverviewPorts(req.scope as any)
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  if (!parse(z.strictObject({}), req.query, res)) return
   if (!(await requireUser(req, res))) return
+  if (!parse(z.strictObject({}), req.query, res)) return
   try {
     res.json({ overview: await buildOverview(portsOf(req)) })
   } catch (e) {

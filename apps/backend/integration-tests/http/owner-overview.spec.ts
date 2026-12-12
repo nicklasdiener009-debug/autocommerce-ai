@@ -3,6 +3,10 @@ import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { GOVERNANCE_MODULE } from "../../src/modules/governance"
+import { OPS_EXCEPTION_MODULE } from "../../src/modules/ops-exception"
+import { SUPPORT_MODULE } from "../../src/modules/support"
+import { STORE_LAUNCH_MODULE } from "../../src/modules/store-launch"
+import { createPaidOrder } from "./helpers/paid-order"
 import { seedDemo } from "../../src/scripts/seed-demo"
 
 /**
@@ -63,8 +67,8 @@ medusaIntegrationTestRunner({
         expect(s.sales).toMatchObject({
           state: "ok",
           value: {
-            today: { orders: 0, revenue_minor: 0 },
-            last_7_days: { orders: 0, revenue_minor: 0 },
+            today: { orders: 0, captured_minor: 0 },
+            last_7_days: { orders: 0, captured_minor: 0 },
             capped: false,
           },
         })
@@ -74,7 +78,10 @@ medusaIntegrationTestRunner({
           medium: 0,
           low: 0,
         })
-        expect(s.approvals).toEqual({ state: "ok", value: { pending: 0 } })
+        expect(s.approvals).toEqual({
+          state: "ok",
+          value: { pending: 0, capped: false },
+        })
         expect(s.support.state).toBe("ok")
         expect(s.support.value.escalated_now).toBe(0)
       }
@@ -83,6 +90,48 @@ medusaIntegrationTestRunner({
         value: { total: 0, by_severity: {} },
       })
       expect(o.pauses.value.global_paused).toBe(false)
+    })
+
+    it("counts real data under the keys the modules use (H1): exception, support case, captured order", async () => {
+      const [store] = await container
+        .resolve<any>(STORE_LAUNCH_MODULE)
+        .listStores()
+      const channel = store.sales_channel_id
+      await container.resolve<any>(OPS_EXCEPTION_MODULE).open({
+        kind: "tracking_missing",
+        severity: "high",
+        store_id: channel,
+        subject_type: "shipment",
+        subject_id: "shp_ov",
+        dedupe_key: "overview:1",
+        reason_code: "no_tracking",
+        evidence: {},
+        responsible_role: "operations",
+        recommended_action: "ask_supplier",
+        retry_eligible: false,
+        approval_required: false,
+      })
+      await container
+        .resolve<any>(SUPPORT_MODULE)
+        .createCase(
+          channel,
+          { language: "nl", channel: "email", body: "Waar is mijn pakket?" },
+          { type: "admin", id: "overview_spec" }
+        )
+      await createPaidOrder(container, channel, { capture: 50 })
+      const s = (await get()).data.overview.stores[0]
+      expect(s.exceptions.value).toMatchObject({ high: 1, critical: 0 })
+      expect(s.support.value).toMatchObject({
+        cases_7d: 1,
+        auto_handled_7d: 1,
+        escalated_now: 0,
+      })
+      expect(s.sales.value.today).toMatchObject({
+        orders: 1,
+        captured_minor: 5000,
+        unreadable_orders: 0,
+      })
+      expect(s.sales.value.last_7_days.captured_minor).toBe(5000)
     })
 
     it("shows an active pause", async () => {

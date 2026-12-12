@@ -1,13 +1,9 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import {
-  ContainerRegistrationKeys,
-  MedusaError,
-} from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { activeAlerts } from "../alerts/medusa"
 import { majorToMinor } from "../finance/medusa-facts"
 import { containerMonitoringPorts } from "../monitoring/medusa"
 import { monitoringReport } from "../monitoring/load"
-import { loadSupportAnalytics } from "../support/analytics"
 import { GOVERNANCE_MODULE } from "../../modules/governance"
 import { OPS_EXCEPTION_MODULE } from "../../modules/ops-exception"
 import { STORE_LAUNCH_MODULE } from "../../modules/store-launch"
@@ -38,12 +34,17 @@ type OrderRow = {
 }
 
 /** Captured minor units of one order; null when any capture is unreadable. */
-export function capturedMinor(o: OrderRow): number | null {
+export function capturedMinor(
+  o: OrderRow,
+  storeCurrency: string
+): number | null {
+  const want = storeCurrency.toLowerCase()
   let sum = 0
   for (const pc of o.payment_collections ?? [])
     for (const p of pc?.payments ?? []) {
       const cur = p?.currency_code ?? o.currency_code
-      if (!cur) return null
+      // M3: never add another currency's amount into the store's currency.
+      if (!cur || cur.toLowerCase() !== want) return null
       for (const c of p?.captures ?? []) {
         const v = majorToMinor(c?.amount, cur)
         if (v === null) return null
@@ -84,50 +85,49 @@ export function containerOverviewPorts(c: MedusaContainer): OverviewPorts {
       })
       return (data as OrderRow[]).map((o) => ({
         created_at: o.created_at,
-        captured_minor: capturedMinor(o),
+        captured_minor: capturedMinor(o, store.currency),
       }))
     },
-    async openExceptions(storeId, severity) {
+    async openExceptions(store, severity) {
       return (
         await exc().list({
-          store_id: storeId,
+          store_id: store.sales_channel_id,
           status: "open",
           severity,
           limit: 1,
         })
       ).count
     },
-    async pendingApprovals(storeId) {
-      // Page size 100 is the service's own cap; a full page is reported as is.
-      return (
-        await gov().listApprovals({
-          store_id: storeId,
-          decision: "pending",
-          limit: 100,
-        })
-      ).length
+    async pendingApprovals(store) {
+      // Approvals may be keyed by profile id or channel id (stand-in rule).
+      const PAGE = 100
+      const keys = [...new Set([store.id, store.sales_channel_id])]
+      let total = 0
+      for (const key of keys)
+        total += (
+          await gov().listApprovals({
+            store_id: key,
+            decision: "pending",
+            limit: PAGE + 1,
+          })
+        ).length
+      return { pending: Math.min(total, PAGE), capped: total > PAGE }
     },
-    async supportEscalated(storeId) {
+    async supportEscalated(store) {
       return (
         await support().listCases(
-          storeId,
+          store.sales_channel_id,
           { status: "escalated" },
           { limit: 1 }
         )
       ).count
     },
-    async supportWindow(storeId, from, to) {
-      const a = await loadSupportAnalytics(support(), storeId, { from, to })
-      if (a.cases_total.value === null)
-        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "incomplete")
-      return {
-        total: a.cases_total.value,
-        escalated: a.escalation_rate_bp.escalated_cases,
-      }
+    async supportWindow(store, from, to) {
+      return support().countWindow(store.sales_channel_id, from, to)
     },
-    async supplierFindings(storeId) {
+    async supplierFindings(store) {
       const r = await monitoringReport(containerMonitoringPorts(c), {
-        store_id: storeId,
+        store_id: store.id,
       })
       return r.findings.map((f) => ({ code: f.code, severity: f.severity }))
     },

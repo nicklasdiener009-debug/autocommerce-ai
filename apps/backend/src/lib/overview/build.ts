@@ -17,7 +17,7 @@ export type OverviewStore = {
   currency: string
 }
 
-/** One order as the revenue tile needs it. `captured_minor` null = unreadable. */
+/** One order as the captured-payments tile needs it. `captured_minor` null = unreadable. */
 export type OrderFact = {
   created_at: Date | string
   captured_minor: number | null
@@ -32,18 +32,22 @@ export type OverviewPorts = {
   pauses(): Promise<{ scope: string; target: string | null; active: boolean }[]>
   /** Orders created at or after `since`, at most `cap + 1` rows. */
   orders(store: OverviewStore, since: Date, cap: number): Promise<OrderFact[]>
-  openExceptions(storeId: string, severity: string): Promise<number>
-  pendingApprovals(storeId: string): Promise<number>
-  supportEscalated(storeId: string): Promise<number>
-  /** Cases created in the window and how many of them were escalated. */
+  /** Modules key exceptions and support by the sales channel id (H1). */
+  openExceptions(store: OverviewStore, severity: string): Promise<number>
+  /** Pending approvals (either store key); `capped` when the read hit its page size. */
+  pendingApprovals(
+    store: OverviewStore
+  ): Promise<{ pending: number; capped: boolean }>
+  supportEscalated(store: OverviewStore): Promise<number>
+  /** Cases created in the window and how many of them were escalated (counts only). */
   supportWindow(
-    storeId: string,
+    store: OverviewStore,
     from: Date,
     to: Date
   ): Promise<{ total: number; escalated: number }>
   /** Monitoring findings by code for the store (stock and cost freshness). */
   supplierFindings(
-    storeId: string
+    store: OverviewStore
   ): Promise<{ code: string; severity: string }[]>
 }
 
@@ -56,11 +60,43 @@ export const EXCEPTION_SEVERITY_LIST = [
 ] as const
 export const SUPPORT_WINDOW_DAYS = 7
 
-const DAY = 86_400_000
+/** Both first markets (NL, DE) share this wall clock (L3). */
+export const OVERVIEW_TZ = "Europe/Amsterdam"
 
-/** UTC start of the day of `d`. */
-export const startOfDay = (d: Date) =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+const partsIn = (d: Date, tz: string) => {
+  const o: Record<string, number> = {}
+  for (const p of new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(d))
+    if (p.type !== "literal") o[p.type] = Number(p.value)
+  return o
+}
+
+/** Offset (ms) of `tz` from UTC at instant `d`. */
+const offsetMs = (d: Date, tz: string) => {
+  const p = partsIn(d, tz)
+  return (
+    Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) -
+    Math.floor(d.getTime() / 1000) * 1000
+  )
+}
+
+/** Instant of local midnight (in `tz`) that starts the local day of `d`; `back` local days earlier. */
+export function startOfDay(d: Date, tz = OVERVIEW_TZ, back = 0): Date {
+  const p = partsIn(d, tz)
+  const wall = Date.UTC(p.year, p.month - 1, p.day - back)
+  // Offset can differ at the target midnight (DST), so settle in two steps.
+  let t = wall - offsetMs(new Date(wall), tz)
+  t = wall - offsetMs(new Date(t), tz)
+  return new Date(t)
+}
 
 export async function tile<T>(read: () => Promise<T>): Promise<Tile<T>> {
   try {
@@ -73,23 +109,28 @@ export async function tile<T>(read: () => Promise<T>): Promise<Tile<T>> {
 
 export type SalesWindow = {
   orders: number
-  revenue_minor: number
-  /** Orders whose captured amount could not be read (not in revenue_minor). */
+  /** Gross captured payments of the window; refunds are not netted (L2). */
+  captured_minor: number
+  /** Orders whose captured amount could not be read (not in captured_minor). */
   unreadable_orders: number
 }
 
-/** Pure: today (UTC) and last 7 days (incl. today) from one order list. */
+/** Pure: today and last 7 days (incl. today), store wall clock (Europe/Amsterdam). */
 export function salesFrom(orders: readonly OrderFact[], now: Date) {
   const today0 = startOfDay(now).getTime()
-  const week0 = today0 - 6 * DAY
+  const week0 = startOfDay(now, OVERVIEW_TZ, 6).getTime()
   const win = (from: number): SalesWindow => {
-    const w: SalesWindow = { orders: 0, revenue_minor: 0, unreadable_orders: 0 }
+    const w: SalesWindow = {
+      orders: 0,
+      captured_minor: 0,
+      unreadable_orders: 0,
+    }
     for (const o of orders) {
       const t = new Date(o.created_at).getTime()
       if (!Number.isFinite(t) || t < from || t > now.getTime()) continue
       w.orders += 1
       if (o.captured_minor === null) w.unreadable_orders += 1
-      else w.revenue_minor += o.captured_minor
+      else w.captured_minor += o.captured_minor
     }
     return w
   }
@@ -98,7 +139,7 @@ export function salesFrom(orders: readonly OrderFact[], now: Date) {
 
 export async function buildOverview(ports: OverviewPorts) {
   const now = ports.now()
-  const week0 = new Date(startOfDay(now).getTime() - 6 * DAY)
+  const week0 = startOfDay(now, OVERVIEW_TZ, 6)
   const [alerts, pauses, stores] = await Promise.all([
     tile(async () => {
       const rows = await ports.alerts()
@@ -118,53 +159,61 @@ export async function buildOverview(ports: OverviewPorts) {
   ])
   const storeRows = stores.state === "ok" ? stores.value : []
   const perStore = await Promise.all(
-    storeRows.map(async (s) => ({
-      store_id: s.id,
-      market: s.market,
-      currency: s.currency,
-      sales: await tile(async () => {
-        const rows = await ports.orders(s, week0, ORDER_CAP)
-        const capped = rows.length > ORDER_CAP
-        return {
-          ...salesFrom(rows.slice(0, ORDER_CAP), now),
-          // A capped list undercounts; the page must say so, not show it as exact.
-          capped,
-        }
-      }),
-      exceptions: await tile(async () => {
-        const counts = await Promise.all(
-          EXCEPTION_SEVERITY_LIST.map(
-            async (sev) => [sev, await ports.openExceptions(s.id, sev)] as const
-          )
-        )
-        return Object.fromEntries(counts) as Record<string, number>
-      }),
-      approvals: await tile(async () => ({
-        pending: await ports.pendingApprovals(s.id),
-      })),
-      support: await tile(async () => {
-        const [escalated_now, w] = await Promise.all([
-          ports.supportEscalated(s.id),
-          ports.supportWindow(s.id, week0, now),
+    storeRows.map(async (s) => {
+      const [sales, exceptions, approvals, support, supplier_stock] =
+        await Promise.all([
+          tile(async () => {
+            const rows = await ports.orders(s, week0, ORDER_CAP)
+            return {
+              ...salesFrom(rows.slice(0, ORDER_CAP), now),
+              // A capped list undercounts; the page must say so, not show it as exact.
+              capped: rows.length > ORDER_CAP,
+            }
+          }),
+          tile(async () => {
+            const counts = await Promise.all(
+              EXCEPTION_SEVERITY_LIST.map(
+                async (sev) =>
+                  [sev, await ports.openExceptions(s, sev)] as const
+              )
+            )
+            return Object.fromEntries(counts) as Record<string, number>
+          }),
+          tile(() => ports.pendingApprovals(s)),
+          tile(async () => {
+            const [escalated_now, w] = await Promise.all([
+              ports.supportEscalated(s),
+              ports.supportWindow(s, week0, now),
+            ])
+            return {
+              escalated_now,
+              window_days: SUPPORT_WINDOW_DAYS,
+              cases_7d: w.total,
+              escalated_7d: w.escalated,
+              auto_handled_7d: Math.max(w.total - w.escalated, 0),
+            }
+          }),
+          tile(async () => {
+            const f = (await ports.supplierFindings(s)).filter(
+              (x) => x.code === "stock_stale" || x.code === "cost_stale"
+            )
+            return {
+              stock_stale: f.filter((x) => x.code === "stock_stale").length,
+              cost_stale: f.filter((x) => x.code === "cost_stale").length,
+            }
+          }),
         ])
-        return {
-          escalated_now,
-          window_days: SUPPORT_WINDOW_DAYS,
-          cases_7d: w.total,
-          escalated_7d: w.escalated,
-          auto_handled_7d: Math.max(w.total - w.escalated, 0),
-        }
-      }),
-      supplier_stock: await tile(async () => {
-        const f = (await ports.supplierFindings(s.id)).filter(
-          (x) => x.code === "stock_stale" || x.code === "cost_stale"
-        )
-        return {
-          stock_stale: f.filter((x) => x.code === "stock_stale").length,
-          cost_stale: f.filter((x) => x.code === "cost_stale").length,
-        }
-      }),
-    }))
+      return {
+        store_id: s.id,
+        market: s.market,
+        currency: s.currency,
+        sales,
+        exceptions,
+        approvals,
+        support,
+        supplier_stock,
+      }
+    })
   )
   return {
     generated_at: now.toISOString(),

@@ -1,5 +1,6 @@
 import {
   ORDER_CAP,
+  startOfDay,
   buildOverview,
   salesFrom,
   tile,
@@ -36,7 +37,7 @@ function ports(over: Partial<OverviewPorts> = {}): OverviewPorts {
     ],
     openExceptions: async (_s, sev) =>
       ({ critical: 1, high: 2, medium: 0, low: 4 })[sev]!,
-    pendingApprovals: async () => 3,
+    pendingApprovals: async () => ({ pending: 3, capped: false }),
     supportEscalated: async () => 2,
     supportWindow: async () => ({ total: 10, escalated: 4 }),
     supplierFindings: async () => [
@@ -56,12 +57,12 @@ describe("salesFrom", () => {
       const s = salesFrom(rows, NOW)
       expect(s.today).toEqual({
         orders: 2,
-        revenue_minor: 1000,
+        captured_minor: 1000,
         unreadable_orders: 1,
       })
       expect(s.last_7_days).toEqual({
         orders: 3,
-        revenue_minor: 3500,
+        captured_minor: 3500,
         unreadable_orders: 1,
       })
     })
@@ -100,7 +101,10 @@ describe("buildOverview", () => {
       state: "ok",
       value: { critical: 1, high: 2, medium: 0, low: 4 },
     })
-    expect(s.approvals).toEqual({ state: "ok", value: { pending: 3 } })
+    expect(s.approvals).toEqual({
+      state: "ok",
+      value: { pending: 3, capped: false },
+    })
     expect(s.support).toEqual({
       state: "ok",
       value: {
@@ -187,14 +191,71 @@ describe("tile / capturedMinor", () => {
         { payments: [{ captures: amounts.map((amount) => ({ amount })) }] },
       ],
     })
-    expect(capturedMinor(o([10.5, "2.25"]))).toBe(1275)
-    expect(capturedMinor(o([1.005]))).toBeNull()
-    expect(capturedMinor({ created_at: "x", currency_code: "eur" })).toBe(0)
+    expect(capturedMinor(o([10.5, "2.25"]), "EUR")).toBe(1275)
+    expect(capturedMinor(o([1.005]), "eur")).toBeNull()
     expect(
-      capturedMinor({
-        created_at: "x",
-        payment_collections: [{ payments: [{ captures: [{ amount: 1 }] }] }],
-      })
+      capturedMinor({ created_at: "x", currency_code: "eur" }, "eur")
+    ).toBe(0)
+    expect(
+      capturedMinor(
+        {
+          created_at: "x",
+          payment_collections: [{ payments: [{ captures: [{ amount: 1 }] }] }],
+        },
+        "eur"
+      )
     ).toBeNull()
+  })
+  it("M3: another currency is unreadable, never added into the store currency", () => {
+    const usd = {
+      created_at: "x",
+      currency_code: "usd",
+      payment_collections: [{ payments: [{ captures: [{ amount: 5 }] }] }],
+    }
+    expect(capturedMinor(usd, "eur")).toBeNull()
+    expect(capturedMinor(usd, "USD")).toBe(500)
+  })
+})
+
+describe("startOfDay (L3, Europe/Amsterdam)", () => {
+  it("winter: local midnight is 23:00Z the day before", () => {
+    expect(startOfDay(new Date("2026-12-12T15:00:00Z")).toISOString()).toBe(
+      "2026-12-11T23:00:00.000Z"
+    )
+    // 23:30Z on the 12th is already the 13th in Amsterdam.
+    expect(startOfDay(new Date("2026-12-12T23:30:00Z")).toISOString()).toBe(
+      "2026-12-12T23:00:00.000Z"
+    )
+  })
+  it("summer: local midnight is 22:00Z; 6 days back crosses the DST change", () => {
+    expect(startOfDay(new Date("2026-07-01T10:00:00Z")).toISOString()).toBe(
+      "2026-06-30T22:00:00.000Z"
+    )
+    expect(
+      startOfDay(
+        new Date("2026-03-30T10:00:00Z"),
+        "Europe/Amsterdam",
+        3
+      ).toISOString()
+    ).toBe("2026-03-26T23:00:00.000Z")
+  })
+  it("an order at 23:30Z on the 11th counts as today on the 12th (store time)", () => {
+    const s = salesFrom(
+      [{ created_at: "2026-12-11T23:30:00Z", captured_minor: 7 }],
+      new Date("2026-12-12T15:00:00Z")
+    )
+    expect(s.today.orders).toBe(1)
+  })
+})
+
+describe("capped approvals", () => {
+  it("passes the capped flag through", async () => {
+    const o = await buildOverview(
+      ports({ pendingApprovals: async () => ({ pending: 100, capped: true }) })
+    )
+    expect((o.stores[0].approvals as any).value).toEqual({
+      pending: 100,
+      capped: true,
+    })
   })
 })
