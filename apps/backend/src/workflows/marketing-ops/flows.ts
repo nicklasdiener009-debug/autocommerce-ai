@@ -1639,11 +1639,24 @@ export function sweepMax(): number {
 export type SweepResult = { reports: SyncReport[]; scanned: number; failed: number; capped: boolean }
 
 /**
+ * Where the next capped run resumes (SEC-0915-22, L-2). In process: a restart
+ * falls back to the oldest campaign, which only costs fairness, never
+ * correctness.
+ */
+let resumeCursor: string | null = null
+
+/** Test hook: forget the saved resume point. */
+export function resetSweepCursor(): void {
+  resumeCursor = null
+}
+
+/**
  * Sweep for the job (SEC-0915-22): pages through every campaign that still
  * needs work (active, or holding a committed budget version), across all
  * stores, oldest first, until none is left or the run cap is reached.
- * `capped` says the cap cut the run short; the next run starts again from
- * the oldest, so the job logs it.
+ * `capped` says the cap cut the run short. The cursor of a capped run is
+ * kept, and the next run resumes there and wraps around to the oldest, so
+ * the newest campaigns are not starved. A run that finishes clears it.
  */
 export async function sweepCampaigns(
   container: Resolver,
@@ -1653,11 +1666,24 @@ export async function sweepCampaigns(
   const svc = ops(container)
   const max = opts.max ?? sweepMax()
   const out: SweepResult = { reports: [], scanned: 0, failed: 0, capped: false }
-  let cursor: string | null = null
-  do {
+  const seen = new Set<string>()
+  // Pass 1 starts at the saved cursor; pass 2 (only when pass 1 reached the
+  // end with budget left) wraps to the oldest and stops at the first
+  // campaign pass 1 already synced.
+  let wrapping = false
+  let cursor: string | null = resumeCursor
+  let wrapNeeded = cursor !== null
+  let pass: "resume" | "wrap" = "resume"
+  for (;;) {
     const pageSize = Math.min(opts.page_size ?? 100, max - out.scanned)
     const page: { campaigns: CampaignRow[]; next: string | null } = await svc.sweepPage(cursor, pageSize)
+    let hitSeen = false
     for (const c of page.campaigns) {
+      if (wrapping && seen.has(c.id)) {
+        hitSeen = true
+        break
+      }
+      seen.add(c.id)
       out.scanned++
       try {
         out.reports.push(
@@ -1676,12 +1702,33 @@ export async function sweepCampaigns(
         out.failed++
       }
     }
+    if (hitSeen) {
+      resumeCursor = null
+      break
+    }
     cursor = page.next
     if (cursor !== null && out.scanned >= max) {
       out.capped = true
+      resumeCursor = cursor
       break
     }
-  } while (cursor !== null)
+    if (cursor === null) {
+      if (pass === "resume" && wrapNeeded) {
+        pass = "wrap"
+        wrapping = true
+        wrapNeeded = false
+        if (out.scanned >= max) {
+          // Budget used exactly at the end of pass 1: resume from the oldest.
+          out.capped = true
+          resumeCursor = null
+          break
+        }
+        continue
+      }
+      resumeCursor = null
+      break
+    }
+  }
   return out
 }
 

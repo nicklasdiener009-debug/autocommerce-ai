@@ -2,7 +2,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { SUBJECT_KEY } from "../../../../../../lib/marketing-ops/consent"
-import { checkLimit, clientIpKey, sendRateLimited } from "../../../../../../lib/rate-limit"
+import { checkLimit, clientIpKey, peekLimit, sendRateLimited } from "../../../../../../lib/rate-limit"
 import { MarketingOpsError } from "../../../../../../modules/marketing-ops/errors"
 import { confirmFlow } from "../../../../../../workflows/marketing-ops/flows"
 import { consentConfirmFailIpLimiter } from "../../../rate-limits"
@@ -35,6 +35,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const channels: string[] =
     (req as { publishable_key_context?: { sales_channel_ids?: string[] } })
       .publishable_key_context?.sales_channel_ids ?? []
+  // L-1: a client already over its failure limit gets 429 before any token
+  // is evaluated, so a correct guess cannot slip through.
+  const ipKey = clientIpKey(req)
+  const pre = await peekLimit(consentConfirmFailIpLimiter, ipKey, logger)
+  if (!pre.allowed) {
+    sendRateLimited(res, pre.retryAfterSeconds)
+    return
+  }
   if (parsed.success && channels.includes(parsed.data.store_id)) {
     try {
       const out = await confirmFlow(req.scope, parsed.data.store_id, {
@@ -53,7 +61,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       }
     }
   }
-  const d = await checkLimit(consentConfirmFailIpLimiter, clientIpKey(req), logger)
+  const d = await checkLimit(consentConfirmFailIpLimiter, ipKey, logger)
   if (!d.allowed) {
     sendRateLimited(res, d.retryAfterSeconds)
     return
