@@ -53,6 +53,7 @@ async function Checkout({ locale }: { locale: Locale }) {
       <CheckoutForm
         locale={locale}
         text={dict.checkout}
+        legal={dict.legal}
         shownTotalCents={shownCents(
           cart.total?.amount,
           cart.total?.currencyCode

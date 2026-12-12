@@ -11,10 +11,12 @@ import {
   type CheckoutField,
   type CheckoutFormState,
 } from "@/lib/checkout-form"
+import { ODR_URL, legalHref } from "@/lib/legal"
 import { StatusMessage } from "./StatusMessage"
 import styles from "./CheckoutForm.module.css"
 
 type Text = Dictionary["checkout"]
+type LegalText = Dictionary["legal"]
 
 interface FieldSpec {
   name: CheckoutField
@@ -59,6 +61,7 @@ const addressFields: FieldSpec[] = [
 export function CheckoutFormView({
   locale,
   text,
+  legal,
   shownTotalCents,
   state,
   pending,
@@ -66,6 +69,7 @@ export function CheckoutFormView({
 }: {
   locale: Locale
   text: Text
+  legal: LegalText
   shownTotalCents: number | null
   state: CheckoutFormState
   pending: boolean
@@ -172,6 +176,41 @@ export function CheckoutFormView({
         <p className={styles.hint}>{text.billingNote}</p>
       </fieldset>
 
+      <section
+        className={styles.legal}
+        aria-label={legal.checkoutLinksIntro}
+        data-testid="checkout-legal"
+      >
+        <p data-testid="checkout-prices-note">{legal.checkoutPricesNote}</p>
+        <p data-testid="checkout-withdrawal-note">
+          {legal.checkoutWithdrawalNote}
+        </p>
+        <p>{legal.checkoutIntro}</p>
+        <ul>
+          <li>
+            <a href={legalHref(locale, "terms")}>{legal.terms}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "privacy")}>{legal.privacy}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "withdrawal")}>{legal.withdrawal}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "withdrawal-form")}>
+              {legal.withdrawalFormLink}
+            </a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "imprint")}>{legal.imprint}</a>
+          </li>
+          <li>
+            <a href={ODR_URL} target="_blank" rel="noopener noreferrer">
+              {legal.odrLink}
+            </a>
+          </li>
+        </ul>
+      </section>
       <p className={styles.testNote}>{text.testPaymentNote}</p>
       <button
         type="submit"
@@ -179,7 +218,7 @@ export function CheckoutFormView({
         disabled={pending}
         data-testid="checkout-submit"
       >
-        {pending ? text.submitting : text.submit}
+        {pending ? text.submitting : legal.orderWithObligation}
       </button>
     </form>
   )
@@ -189,10 +228,12 @@ export function CheckoutFormView({
 export function CheckoutForm({
   locale,
   text,
+  legal,
   shownTotalCents,
 }: {
   locale: Locale
   text: Text
+  legal: LegalText
   shownTotalCents: number | null
 }) {
   const [state, action, pending] = useActionState(
@@ -203,6 +244,7 @@ export function CheckoutForm({
     <CheckoutFormView
       locale={locale}
       text={text}
+      legal={legal}
       shownTotalCents={shownTotalCents}
       state={state}
       pending={pending}

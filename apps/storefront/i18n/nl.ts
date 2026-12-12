@@ -33,6 +33,19 @@ export const nl: Dictionary = {
     termsBody: "[PLACEHOLDER] Algemene voorwaarden volgen voor de livegang.",
     withdrawalBody:
       "[PLACEHOLDER] Tekst over het herroepingsrecht (14 dagen) volgt voor de livegang.",
+    withdrawalFormLink: "Modelformulier voor herroeping",
+    withdrawalFormBody:
+      "[PLACEHOLDER] Het modelformulier voor herroeping volgt voor de livegang.",
+    odrLink: "EU-platform voor onlinegeschillenbeslechting",
+    odrNote:
+      "De Europese Commissie biedt een platform voor onlinegeschillenbeslechting (controleer de link voor de livegang).",
+    checkoutIntro: "Lees dit voordat je bestelt:",
+    checkoutPricesNote:
+      "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
+    checkoutWithdrawalNote:
+      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier. [PLACEHOLDER: teksten voor de livegang juridisch laten controleren]",
+    checkoutLinksIntro: "Juridische informatie",
+    pageBack: "Terug naar de winkel",
   },
   nav: {
     skipToContent: "Naar de inhoud",

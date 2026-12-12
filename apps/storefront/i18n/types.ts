@@ -36,6 +36,15 @@ export interface Dictionary {
     privacyBody: string
     termsBody: string
     withdrawalBody: string
+    withdrawalFormLink: string
+    withdrawalFormBody: string
+    odrLink: string
+    odrNote: string
+    checkoutIntro: string
+    checkoutPricesNote: string
+    checkoutWithdrawalNote: string
+    checkoutLinksIntro: string
+    pageBack: string
   }
   nav: {
     skipToContent: string

@@ -85,3 +85,14 @@
   color: var(--warning-text);
   font-size: 0.9rem;
 }
+
+.legal {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.legal ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}

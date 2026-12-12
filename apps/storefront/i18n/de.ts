@@ -34,6 +34,19 @@ export const de: Dictionary = {
     termsBody: "[PLATZHALTER] Die AGB folgen vor dem Livegang.",
     withdrawalBody:
       "[PLATZHALTER] Die Widerrufsbelehrung (14 Tage) folgt vor dem Livegang.",
+    withdrawalFormLink: "Muster-Widerrufsformular",
+    withdrawalFormBody:
+      "[PLATZHALTER] Das Muster-Widerrufsformular folgt vor dem Livegang.",
+    odrLink: "EU-Plattform zur Online-Streitbeilegung",
+    odrNote:
+      "Die EU-Kommission stellt eine Plattform zur Online-Streitbeilegung bereit (Stand der Verlinkung vor dem Livegang prüfen).",
+    checkoutIntro: "Bitte lies vor deiner Bestellung:",
+    checkoutPricesNote:
+      "Alle Preise inklusive MwSt. Die Versandkosten siehst du in der Zusammenfassung, bevor du bestellst.",
+    checkoutWithdrawalNote:
+      "Informationen zu deinem Widerrufsrecht findest du in der Widerrufsbelehrung. Dort gibt es auch das Muster-Widerrufsformular. [PLATZHALTER: Texte vor dem Livegang juristisch prüfen lassen]",
+    checkoutLinksIntro: "Rechtliche Informationen",
+    pageBack: "Zurück zum Shop",
   },
   nav: {
     skipToContent: "Zum Inhalt springen",
