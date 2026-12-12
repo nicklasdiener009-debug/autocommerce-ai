@@ -32,8 +32,11 @@ const PriceProposal = model
     policy_version: model.text().nullable(),
     approval_id: model.text().nullable(),
     conflict_minor: model.number().nullable(),
-    /** Governance attempt: key `price.apply:<id>:<apply_attempt>` (contract 6.1). */
-    apply_attempt: model.number().default(1),
+    /**
+     * Last governance attempt (0 = none yet): key `price.apply:<id>:<n>`
+     * (contract 6.1). Every apply takes a new number before it authorizes.
+     */
+    apply_attempt: model.number().default(0),
     /** Admin whose governed attempt claimed the proposal. */
     claimed_by: model.text().nullable(),
   })

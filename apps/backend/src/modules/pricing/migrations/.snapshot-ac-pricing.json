@@ -1200,7 +1200,7 @@
           "length": null,
           "precision": null,
           "scale": null,
-          "default": "1",
+          "default": "0",
           "comment": null,
           "enumItems": [],
           "mappedType": "integer"

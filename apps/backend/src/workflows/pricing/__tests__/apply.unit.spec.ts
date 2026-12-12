@@ -165,7 +165,7 @@ describe("applyProposal", () => {
       })
       expect(t.governance.calls.map((c) => c.idempotency_key)).toEqual([
         `price.apply:${t.p.id}:1`,
-        `price.apply:${t.p.id}:2`,
+        `price.apply:${t.p.id}:3`,
       ])
       expect(t.prices.writes).toEqual([])
       t.governance.decision = "allow"
@@ -173,12 +173,70 @@ describe("applyProposal", () => {
       expect(t.prices.prices.get(KEY)).toBe(2700)
       expect(
         t.governance.calls[t.governance.calls.length - 1].idempotency_key
-      ).toBe(`price.apply:${t.p.id}:2`)
+      ).toBe(`price.apply:${t.p.id}:4`) // every apply takes a new number
+    })
+
+    it("crash between allow and claim: the stored allow is never replayed (IR-W2-16 F1)", async () => {
+      const t = setup()
+      const claim = t.pricing.claimApply.bind(t.pricing)
+      t.pricing.claimApply = async () => {
+        throw new Error("crash before claim")
+      }
+      await expect(t.run()).rejects.toThrow("crash before claim")
+      // The allow for attempt 1 is stored in governance (replayed on a repeat).
+      expect(t.governance.allows.has(`price.apply:${t.p.id}:1`)).toBe(true)
+      expect(t.state()).toMatchObject({ status: "proposed", apply_attempt: 1 })
+      t.pricing.claimApply = claim
+      t.governance.decision = "deny" // a pause meanwhile
+      expect(await failure(t.run())).toMatchObject({
+        code: "governance_denied",
+      })
+      expect(t.governance.calls.map((c) => c.idempotency_key)).toEqual([
+        `price.apply:${t.p.id}:1`,
+        `price.apply:${t.p.id}:2`,
+      ])
+      expect(t.prices.writes).toEqual([])
+    })
+
+    it("stores only the approval governance returned, never the caller's (SEC-0915-29)", async () => {
+      const t = setup()
+      const orig = t.governance.authorize.bind(t.governance)
+      t.governance.authorize = async (req) => ({
+        ...(await orig(req)),
+        approval_id: undefined,
+      })
+      await applyProposal(
+        t.c,
+        {
+          store_id: S,
+          proposal_id: t.p.id,
+          actor,
+          approval_id: "apr_forged",
+        },
+        NOW,
+        {}
+      )
+      expect(t.state().approval_id).toBeNull()
+    })
+
+    it("409 currency_changed when the store's currency differs from the proposal's (IR-W2-16 F6)", async () => {
+      const t = setup()
+      t.state().currency = "gbp"
+      expect(await failure(t.run())).toMatchObject({
+        code: "currency_changed",
+        status: 409,
+      })
+      expect(t.governance.calls).toEqual([])
+      expect(t.prices.writes).toEqual([])
     })
 
     it("another admin finishes an `applying` proposal whose write happened, without a new authorization", async () => {
       const t = setup()
-      Object.assign(t.state(), { status: "applying", claimed_by: "user_1" })
+      Object.assign(t.state(), {
+        status: "applying",
+        apply_attempt: 1,
+        claimed_by: "user_1",
+      })
       t.prices.prices.set(KEY, 2700)
       const r = await applyProposal(
         t.c,
@@ -199,7 +257,11 @@ describe("applyProposal", () => {
 
     it("an `applying` proposal whose write did not happen: the attempt is released and a new one is authorized for this admin", async () => {
       const t = setup()
-      Object.assign(t.state(), { status: "applying", claimed_by: "user_1" })
+      Object.assign(t.state(), {
+        status: "applying",
+        apply_attempt: 1,
+        claimed_by: "user_1",
+      })
       await applyProposal(
         t.c,
         { store_id: S, proposal_id: t.p.id, actor: other },
@@ -213,14 +275,14 @@ describe("applyProposal", () => {
       expect(t.governance.calls).toHaveLength(1)
       expect(t.governance.calls[0]).toMatchObject({
         actor: other,
-        idempotency_key: `price.apply:${t.p.id}:2`,
+        idempotency_key: `price.apply:${t.p.id}:3`,
       })
       expect(t.prices.writes).toEqual([2700])
     })
 
     it("an `applying` proposal with an unexpected price goes stale with an exception", async () => {
       const t = setup()
-      t.state().status = "applying"
+      Object.assign(t.state(), { status: "applying", apply_attempt: 1 })
       t.prices.prices.set(KEY, 9999)
       expect(await failure(t.run())).toMatchObject({
         code: "price_write_uncertain",

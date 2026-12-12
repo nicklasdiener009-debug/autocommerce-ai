@@ -56,14 +56,21 @@ export class FakeGovernance implements GovernancePort {
   decision: Authorization["decision"] = "allow"
   calls: AuthorizeRequest[] = []
   confirms: { key: string; status: string }[] = []
+  /** Like the real module: an `allow` is stored per key and replayed. */
+  allows = new Map<string, Authorization>()
   async authorize(req: AuthorizeRequest): Promise<Authorization> {
     this.calls.push(req)
-    if (this.decision === "allow")
-      return {
+    const stored = this.allows.get(req.idempotency_key)
+    if (stored) return stored
+    if (this.decision === "allow") {
+      const a: Authorization = {
         decision: "allow",
         policy_version: "fake-v1",
         approval_id: req.approval_id,
       }
+      this.allows.set(req.idempotency_key, a)
+      return a
+    }
     if (this.decision === "deny")
       return {
         decision: "deny",
@@ -148,7 +155,7 @@ export class FakePricing {
       policy_version: null,
       approval_id: null,
       conflict_minor: null,
-      apply_attempt: 1,
+      apply_attempt: 0,
       claimed_by: null,
       ...over,
     } as Proposal
@@ -189,12 +196,25 @@ export class FakePricing {
       ...auth,
     })
   }
+  async beginAttempt(store_id: string, id: string) {
+    const p = this.proposals.get(id)
+    if (!p || p.store_id !== store_id)
+      throw new PricingError("not_found", 404, "x")
+    if (p.status !== "proposed")
+      throw new PricingError("proposal_not_open", 409, "x", {
+        status: p.status,
+      })
+    p.apply_attempt += 1
+    return p.apply_attempt
+  }
   async releaseApply(store_id: string, id: string) {
     const p = this.proposals.get(id)!
     return this.move(store_id, id, ["applying"], {
       status: "proposed",
       apply_attempt: p.apply_attempt + 1,
       claimed_by: null,
+      policy_version: null,
+      approval_id: null,
     })
   }
   recordFail: Error | null = null
