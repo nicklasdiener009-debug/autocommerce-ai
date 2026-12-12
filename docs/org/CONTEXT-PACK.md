@@ -38,6 +38,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | product-research | product_research | PL§2 | index.ts,service.ts,models,migrations | - |
 | product-validation | product_validation | PL§2 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/product-validation |
 | store-launch | store_launch | PL§7.2 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/store-launch |
+| store-registry | store_registry | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/store-registry |
 | stripe-checkout | stripe_checkout | CO§4.7 | index.ts,service.ts | pnpm test:integration:modules -- src/modules/stripe-checkout |
 | supplier | supplier | CO§9.1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/supplier |
 | supplier-catalogue | supplier_catalogue | - | index.ts,service.ts,models,migrations | - |
@@ -46,13 +47,13 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | supplier-sync | supplier_sync | - | index.ts,service.ts,models,migrations | - |
 | support | support | CO§5.1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/support |
 
-**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, owner-digest, post-purchase, pricing, privacy, rate-limit, ready, request-context, research, retention, seo, simulation, store-pricing, supplier, supplier-orders, support, support-intake, validation
+**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, seo, simulation, store-pricing, store-registry, supplier, supplier-orders, support, support-intake, validation
 
-**Workflows** `src/workflows/<area>` (entry `flows.ts`/`workflow.ts`; unit test `pnpm test:unit -- src/workflows/<area>`): commerce-ceo, finance, hooks, marketing-ops, order-ops, post-purchase, pricing, supplier-orders
+**Workflows** `src/workflows/<area>` (entry `flows.ts`/`workflow.ts`; unit test `pnpm test:unit -- src/workflows/<area>`): commerce-ceo, finance, hooks, marketing-ops, order-ops, post-purchase, pricing, store-registry, supplier-orders
 
-**Jobs** `src/jobs/<name>.ts` (unit test `pnpm test:unit -- src/jobs`): ac-alerts, commerce-ceo-cycles, commerce-ceo-reports, data-retention, detect-unreconciled-payments, marketing-ops-sync, measurement-stripe-sync, notification-retries, order-ops-sweep, owner-digest, pricing-alerts, publication-recovery, supplier-order-sweep, supplier-sync-scheduler, support-intake-sweep, validation-expiry
+**Jobs** `src/jobs/<name>.ts` (unit test `pnpm test:unit -- src/jobs`): ac-alerts, commerce-ceo-cycles, commerce-ceo-reports, data-retention, detect-unreconciled-payments, finance-ledger-backfill, marketing-ops-sync, measurement-stripe-sync, notification-retries, order-ops-sweep, owner-digest, pricing-alerts, publication-recovery, refund-reconcile-sweep, supplier-order-sweep, supplier-sync-scheduler, support-intake-sweep, validation-expiry
 
-**Subscribers** `src/subscribers/<name>.ts` (unit test `pnpm test:unit -- src/subscribers`): customer-mail-order-canceled, customer-mail-privacy, customer-mail-refund, customer-mail-return, customer-mail-shipment, governance-budget-overrun, order-ops-order-placed, order-ops-supplier-events, order-placed-confirmation, payment-unreconciled-alert
+**Subscribers** `src/subscribers/<name>.ts` (unit test `pnpm test:unit -- src/subscribers`): customer-mail-order-canceled, customer-mail-privacy, customer-mail-refund, customer-mail-return, customer-mail-shipment, finance-ledger-payment-refs, finance-ledger-supplier-cost, governance-budget-overrun, order-ops-order-placed, order-ops-supplier-events, order-placed-confirmation, payment-unreconciled-alert
 
 **Admin API route groups** `src/api/admin/ac/<group>/**/route.ts` (shared helpers in `shared.ts`)
 
@@ -63,27 +64,28 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | catalogue-import | 3 | catalogue-import |
 | commerce-ceo | 11 | commerce-ceo |
 | exceptions | 5 | finance-exceptions |
-| finance | 4 | finance-exceptions |
-| governance | 14 | governance, supplier-orders-governance |
+| finance | 4 | finance-exceptions, finance-ledger-producers |
+| governance | 14 | governance, order-ops-governance, supplier-orders-governance |
 | launch | 9 | store-launch |
 | lifecycle | 1 | lifecycle |
-| marketing | 31 | marketing-ops |
+| marketing | 30 | marketing-ops |
 | measurement | 5 | measurement, measurement-carts, measurement-stripe |
 | monitoring | 1 | store-monitoring |
-| order-ops | 6 | order-ops |
+| order-ops | 6 | order-ops, order-ops-governance |
 | post-purchase | 8 | post-purchase |
 | pricing | 14 | pricing, store-pricing, store-pricing-processes |
 | privacy-requests | 7 | - |
 | research | 7 | research, research-security |
+| store-registry | 13 | store-registry |
 | stores | 5 | seed-two-stores |
 | supplier-orders | 9 | supplier-orders, supplier-orders-governance |
 | suppliers | 15 | supplier-stock-cost |
 | support | 16 | support, support-handoff, support-intake |
 | validation | 6 | validation, validation-expiry |
 
-**Store API route groups** `src/api/store/ac/<group>` (100 % line coverage, unit tests in `src/api/__tests__`): checkout, orders, support. Rate limits: `src/api/middlewares.ts`, `src/api/store/ac/rate-limits.ts`.
+**Store API route groups** `src/api/store/ac/<group>` (100 % line coverage, unit tests in `src/api/__tests__`): checkout, feed, marketing, orders, storefront-config, support. Rate limits: `src/api/middlewares.ts`, `src/api/store/ac/rate-limits.ts`.
 
-**HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, customer-email-wiring, customer-mail-triggers, finance-exceptions, governance, guest-customer-race, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, owner-digest, post-purchase, pricing, privacy-e2e, rate-limit-processes, request-id-ready, research, research-security, route-authz, seed-two-stores, store-channel-guard, store-checkout-amount, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-two-store-regression, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
+**HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, customer-email-wiring, customer-mail-triggers, finance-exceptions, finance-ledger-producers, governance, guest-customer-race, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, order-ops-governance, owner-digest, paid-order-cancel, post-purchase, pricing, privacy-e2e, rate-limit-processes, request-id-ready, research, research-security, route-authz, seed-two-stores, store-channel-guard, store-checkout-amount, store-isolation, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-registry, store-two-store-regression, stripe-fixture-money, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
 
 **Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, audit, budgets, chargebacks, exceptions, finance, pauses, supplier-orders, support, wave-2
 
@@ -94,6 +96,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | cart | apps/storefront/app/[locale]/cart | see `components/`, `lib/` |
 | checkout | apps/storefront/app/[locale]/checkout | see `components/`, `lib/` |
 | legal | apps/storefront/app/[locale]/legal | see `components/`, `lib/` |
+| newsletter | apps/storefront/app/[locale]/newsletter | see `components/`, `lib/` |
 | order | apps/storefront/app/[locale]/order | see `components/`, `lib/` |
 | products | apps/storefront/app/[locale]/products | see `components/`, `lib/` |
 | chooser, market switch | apps/storefront/app/(chooser), [locale], switch-market | MarketChooser, `lib/` |
