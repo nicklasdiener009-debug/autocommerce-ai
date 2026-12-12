@@ -13,7 +13,10 @@ import {
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
-import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
+import {
+  isAdminOrderCancelPath,
+  refusePaidOrderCancel,
+} from "./guards/paid-order-cancel"
 import {
   authFailureLimit,
   authIpRateLimit,
@@ -157,10 +160,7 @@ const paidCancelInsideLock = (
   res: MedusaResponse,
   next: MedusaNextFunction
 ) =>
-  req.method === "POST" &&
-  /^\/admin\/orders\/[^/]+\/cancel\/?$/.test(
-    String(req.originalUrl ?? req.path).split("?")[0]
-  )
+  req.method === "POST" && isAdminOrderCancelPath(req.originalUrl ?? req.path)
     ? refusePaidOrderCancel(req, res, next)
     : next()
 
