@@ -73,7 +73,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         order_id: order.order_id,
         lines: plan.lines,
         reason_code: body.reason_code,
-        idempotency_key: returnKey(order.order_id, plan.lines, body.reason_code),
+        idempotency_key: returnKey(
+          order.order_id,
+          plan.lines,
+          body.reason_code
+        ),
         actor: {
           type: "system",
           id: `${SELF_SERVICE_ACTOR_ID}:${order.identity}`,
@@ -93,13 +97,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       )
       outcome = saved
     } else if (e instanceof OrderBusyError) {
-      res.status(409).json({ code: ORDER_BUSY_CODE, message: ORDER_BUSY_MESSAGE })
+      res
+        .status(409)
+        .json({ code: ORDER_BUSY_CODE, message: ORDER_BUSY_MESSAGE })
       return
     } else if (!started) {
       // Locking or lookup failed before anything ran (Redis or DB down).
-      res
-        .status(503)
-        .json({ code: "unavailable", message: "Try again later" })
+      res.status(503).json({ code: "unavailable", message: "Try again later" })
       return
     } else {
       const x = e as { code?: unknown; status?: unknown } | null

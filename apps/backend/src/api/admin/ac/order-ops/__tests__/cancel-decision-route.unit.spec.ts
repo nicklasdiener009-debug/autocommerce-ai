@@ -1,3 +1,4 @@
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { OrderOpsError } from "../../../../../modules/order-ops/errors"
 import { POST } from "../[order_id]/cancel-decision/route"
 
@@ -21,6 +22,45 @@ jest.mock("../../../../../workflows/order-ops/flows", () => ({
   advanceOrder: (...a: unknown[]) => advanceOrder(...a),
 }))
 
+/** Order payments the route's authorisation check reads. */
+let payments: Record<string, unknown>[] = []
+/** A per-key mutex like Medusa's locking module (unit fake). */
+const held = new Map<string, Promise<void>>()
+const lockKeys: string[] = []
+let lockFault: ((phase: "before" | "after") => void) | undefined
+const locking = {
+  execute: async (key: string, fn: () => Promise<unknown>) => {
+    lockKeys.push(key)
+    lockFault?.("before")
+    while (held.has(key)) await held.get(key)
+    let release!: () => void
+    held.set(key, new Promise<void>((r) => (release = r)))
+    try {
+      const out = await fn()
+      lockFault?.("after")
+      return out
+    } finally {
+      held.delete(key)
+      release()
+    }
+  },
+}
+const query = {
+  graph: async (c: any) =>
+    c.entity === "order_cart"
+      ? { data: [{ cart_id: "cart_1" }] }
+      : { data: [{ id: "ord_1", payment_collections: [{ payments }] }] },
+}
+/** Holds `key` until the returned function is called (a webhook capture). */
+const hold = (key: string) => {
+  let done!: () => void
+  const p = locking.execute(key, () => new Promise<void>((r) => (done = r)))
+  return async () => {
+    done()
+    await p
+  }
+}
+
 const res = () => {
   const r: any = { statusCode: 200, body: undefined }
   r.status = (c: number) => ((r.statusCode = c), r)
@@ -35,12 +75,16 @@ const req = (body: unknown, opts: { user?: boolean; store?: boolean } = {}) =>
       opts.user === false ? undefined : { actor_type: "user", actor_id: "u_1" },
     scope: {
       resolve: (k: string) =>
-        k === "sales_channel"
-          ? {
-              listSalesChannels: async () =>
-                opts.store === false ? [] : [{ id: "sc_a" }],
-            }
-          : { listUsers: async () => [{ id: "u_1" }] },
+        k === Modules.LOCKING
+          ? locking
+          : k === ContainerRegistrationKeys.QUERY
+            ? query
+            : k === "sales_channel"
+              ? {
+                  listSalesChannels: async () =>
+                    opts.store === false ? [] : [{ id: "sc_a" }],
+                }
+              : { listUsers: async () => [{ id: "u_1" }] },
     },
   }) as never
 const ok = {
@@ -51,6 +95,9 @@ const ok = {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  payments = [{ id: "pay_1", captured_at: "2026-12-12T10:00:00Z" }]
+  lockKeys.length = 0
+  lockFault = undefined
   transition.mockResolvedValue({})
   advanceOrder.mockResolvedValue({ reason: "advanced" })
   check.mockResolvedValue({ ok: true })
@@ -205,5 +252,82 @@ describe("POST /admin/ac/order-ops/:order_id/cancel-decision", () => {
     await POST(req(ok), res())
     expect(check).not.toHaveBeenCalled()
     expect(authorize).not.toHaveBeenCalled()
+  })
+  it("runs under the order money lock and its cart key", async () => {
+    get.mockResolvedValue(requested)
+    await POST(req(approve), res())
+    expect(lockKeys).toEqual(["ac:order-money:ord_1", "cart_1"])
+  })
+  it("approve with a capture arriving mid-way is refused (IR-W2-70)", async () => {
+    get.mockResolvedValue(requested)
+    let captured = false
+    check.mockImplementation(async () =>
+      captured
+        ? { ok: false, code: "refund_required", exception_id: "exc_2" }
+        : { ok: true }
+    )
+    // A Stripe webhook holds the cart key (processPaymentWorkflow) and
+    // captures; the approval waits for it, then sees the capture.
+    const releaseWebhook = hold("cart_1")
+    const r = res()
+    const approving = POST(req(approve), r)
+    await new Promise((x) => setTimeout(x, 10))
+    expect(check).not.toHaveBeenCalled()
+    captured = true
+    await releaseWebhook()
+    await approving
+    expect([r.statusCode, r.body.code]).toEqual([409, "refund_required"])
+    expect(transition).not.toHaveBeenCalled()
+  })
+  it("approve of an authorised but uncaptured payment is 409 payment_authorized", async () => {
+    get.mockResolvedValue(requested)
+    payments = [
+      { id: "pay_0", captured_at: null, canceled_at: "2026-12-12T09:00:00Z" },
+      { id: "pay_1", captured_at: null, canceled_at: null },
+    ]
+    const r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code]).toEqual([409, "payment_authorized"])
+    expect(authorize).not.toHaveBeenCalled()
+    expect(transition).not.toHaveBeenCalled()
+    payments = [null as never]
+    const u = res()
+    await POST(req(approve), u)
+    expect([u.statusCode, u.body.code]).toEqual([409, "payment_authorized"])
+    payments = [{ id: "pay_0", captured_at: null, canceled_at: "x" }]
+    const ok2 = res()
+    await POST(req(approve), ok2)
+    expect(ok2.statusCode).toBe(200)
+  })
+  it("busy 409 order_busy, locking down 503, nothing changes", async () => {
+    get.mockResolvedValue(requested)
+    lockFault = (p) => {
+      if (p === "before") throw new Error("Timed-out acquiring lock.")
+    }
+    let r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code]).toEqual([409, "order_busy"])
+    lockFault = (p) => {
+      if (p === "before") throw new Error("redis down")
+    }
+    r = res()
+    await POST(req(approve), r)
+    expect([r.statusCode, r.body.code]).toEqual([503, "unavailable"])
+    expect(transition).not.toHaveBeenCalled()
+  })
+  it("a lock-release failure after the transition still answers 200", async () => {
+    get.mockResolvedValue(requested)
+    lockFault = (p) => {
+      if (p === "after") throw new Error("release failed")
+    }
+    const r = res()
+    await POST(req(ok), r)
+    expect(r.statusCode).toBe(200)
+    expect(transition).toHaveBeenCalledTimes(1)
+    expect(advanceOrder).toHaveBeenCalledTimes(1)
+  })
+  it("rethrows an uncoded error from inside the lock", async () => {
+    get.mockRejectedValue(new Error("db"))
+    await expect(POST(req(ok), res())).rejects.toThrow("db")
   })
 })

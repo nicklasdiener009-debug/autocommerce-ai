@@ -1,5 +1,12 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { checkOrderCancellable } from "../../../../../guards/paid-order-cancel"
+import {
+  ORDER_BUSY_CODE,
+  ORDER_BUSY_MESSAGE,
+  OrderBusyError,
+  withOrderMoneyLock,
+} from "../../../../../../lib/order-ops/order-lock"
 import { resolveGovernance } from "../../../../../../lib/ops/governance-port"
 import { orderOpsDeps } from "../../../../../../workflows/order-ops/deps"
 import { advanceOrder } from "../../../../../../workflows/order-ops/flows"
@@ -28,6 +35,19 @@ import {
  * `approval_required` with the approval request, or `governance_denied`);
  * a second person's approval comes back as `approval_id`.
  * 409 `invalid_state` unless the order is `cancellation_requested`.
+ *
+ * Under the order's money lock (IR-W2-70): the state read, the paid check,
+ * the authorisation check, governance and the transition run inside
+ * `withOrderMoneyLock` (`ac:order-money:<order>` and the order's cart keys),
+ * so a Stripe webhook capture (which holds the cart key) lands either before
+ * the check (then 409 `refund_required`) or after the transition. A payment
+ * that is authorised but not captured (not cancelled, no `captured_at`)
+ * answers 409 `payment_authorized`: approving would leave the customer's
+ * authorisation open, and voiding it needs the payment provider, so the
+ * operator first cancels the order in Medusa admin (locked, F-01 guarded,
+ * voids the authorisation), then approves.
+ * Busy: 409 `order_busy`; a locking failure before the job: 503.
+ * Decline resumes the orchestration after the lock is released.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const actor = await requireUser(req, res)
@@ -37,22 +57,27 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = parse(cancelDecisionBody, req.body, res)
   if (!body) return
   if (!(await requireStore(req, res, body.store_id))) return
-  try {
-    const deps = orderOpsDeps(req.scope)
+  const deps = orderOpsDeps(req.scope)
+  type Refusal = { status: number; body: Record<string, unknown> }
+  const refuse = (status: number, b: Record<string, unknown>) => ({
+    refusal: { status, body: b },
+  })
+  const decideLocked = async (): Promise<
+    { refusal: Refusal } | { done: true }
+  > => {
     const row = await deps.store.get(order_id, body.store_id)
     const target =
       body.decision === "approve" ? "cancelled" : row.recorded_status
     if (row.status !== "cancellation_requested" || !target) {
-      res.status(409).json({
+      return refuse(409, {
         code: "invalid_state",
         message: "only a cancellation request can be decided here",
       })
-      return
     }
     if (body.decision === "approve") {
       const check = await checkOrderCancellable(req.scope, order_id)
       if (!check.ok) {
-        res.status(409).json({
+        return refuse(409, {
           code: check.code,
           message:
             check.code === "refund_required"
@@ -60,8 +85,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
               : "The order's payments could not be read; the cancellation is not approved.",
           exception_id: check.exception_id,
         })
-        return
       }
+      if (await authorisedNotCaptured(req.scope, order_id))
+        return refuse(409, {
+          code: "payment_authorized",
+          message:
+            "The order has a payment that is authorised but not captured. Cancel the order in Medusa admin first (that voids the authorisation, under the order lock); approving here would leave it open.",
+        })
       let auth: Awaited<
         ReturnType<ReturnType<typeof resolveGovernance>["authorize"]>
       >
@@ -87,21 +117,19 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         }
       }
       if (auth.decision === "require_approval") {
-        res.status(403).json({
+        return refuse(403, {
           code: "approval_required",
           message: "approving this cancellation needs an approval",
           reasons: auth.reasons,
           approval_request_id: auth.approval_request_id,
         })
-        return
       }
       if (auth.decision === "deny") {
-        res.status(403).json({
+        return refuse(403, {
           code: "governance_denied",
           message: "governance denied approving this cancellation",
           reasons: auth.reasons,
         })
-        return
       }
     }
     await deps.store.transition({
@@ -112,9 +140,43 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       actor,
       reason_code: `cancel_${body.decision}:${body.reason_code}`.slice(0, 120),
     })
+    return { done: true }
+  }
+  let started = false
+  let changed = false
+  let decided: { refusal: Refusal } | { done: true }
+  try {
+    decided = await withOrderMoneyLock(req.scope, order_id, async () => {
+      started = true
+      const out = await decideLocked()
+      if ("done" in out) changed = true
+      return out
+    })
+  } catch (e) {
+    if (changed) {
+      // The transition is stored; only releasing the lock failed.
+      decided = { done: true }
+    } else if (e instanceof OrderBusyError) {
+      res
+        .status(409)
+        .json({ code: ORDER_BUSY_CODE, message: ORDER_BUSY_MESSAGE })
+      return
+    } else if (!started) {
+      res.status(503).json({ code: "unavailable", message: "Try again later" })
+      return
+    } else {
+      sendError(res, e)
+      return
+    }
+  }
+  if ("refusal" in decided) {
+    res.status(decided.refusal.status).json(decided.refusal.body)
+    return
+  }
+  try {
     const r =
       body.decision === "decline"
-        ? await advanceOrder(deps, { order_id, actor })
+        ? await advanceOrder(deps, { order_id })
         : undefined
     res.json({
       order_ops: await deps.store.get(order_id, body.store_id),
@@ -123,4 +185,34 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   } catch (e) {
     sendError(res, e)
   }
+}
+
+type Query = { graph: (c: Record<string, unknown>) => Promise<{ data: any[] }> }
+
+/**
+ * True when one of the order's payments is authorised and not captured:
+ * not cancelled and no `captured_at` (Medusa sets it once the payment is
+ * fully captured). Unreadable payments count as open (fail closed).
+ */
+export async function authorisedNotCaptured(
+  scope: { resolve: <T = unknown>(key: string) => T },
+  order_id: string
+): Promise<boolean> {
+  const query = scope.resolve<Query>(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      "id",
+      "payment_collections.payments.id",
+      "payment_collections.payments.captured_at",
+      "payment_collections.payments.canceled_at",
+    ],
+    filters: { id: order_id },
+  })
+  for (const pc of data?.[0]?.payment_collections ?? [])
+    for (const p of pc?.payments ?? []) {
+      if (!p || typeof p !== "object") return true
+      if (!p.canceled_at && !p.captured_at) return true
+    }
+  return false
 }
