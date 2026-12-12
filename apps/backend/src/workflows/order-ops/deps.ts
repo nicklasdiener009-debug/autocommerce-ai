@@ -83,6 +83,14 @@ export type OrderOpsDeps = {
       actor: Actor
     }): Promise<{ decision: string; exception_id?: string | null }>
   }
+  /**
+   * Units ordered and shipped by Medusa's own fulfilments (manual
+   * fulfilment, B111-03); null when the order is not found. Optional: without
+   * it the orchestration never takes the manual-fulfilment path.
+   */
+  manualShipment?(
+    order_id: string
+  ): Promise<{ ordered: number; shipped: number } | null>
   /** Opens through the ExceptionPort; false when no port is bound or it failed. */
   openException(input: OpenExceptionInput): Promise<boolean>
   governance: GovernancePort
@@ -227,6 +235,51 @@ async function prepareNotice(
   }
 }
 
+const qty = (v: unknown): number => {
+  const n = Number(
+    v && typeof v === "object" && "numeric" in (v as object)
+      ? (v as { numeric: unknown }).numeric
+      : v
+  )
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/** Ordered vs shipped units from the order's item details (Medusa fulfilments). */
+export async function readManualShipment(
+  query: Query,
+  order_id: string
+): Promise<{ ordered: number; shipped: number } | null> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: ["id", "items.quantity", "items.detail.shipped_quantity"],
+    filters: { id: order_id },
+  })
+  const order = data[0]
+  if (!order) return null
+  let ordered = 0
+  let shipped = 0
+  for (const item of order.items ?? []) {
+    const q = qty(item?.quantity)
+    ordered += q
+    shipped += Math.min(q, qty(item?.detail?.shipped_quantity))
+  }
+  return { ordered, shipped }
+}
+
+/** The order of a Medusa fulfilment, null when it is not an order's (a return's). */
+export async function orderOfFulfillment(
+  query: Query,
+  fulfillment_id: string
+): Promise<string | null> {
+  const { data } = await query.graph({
+    entity: "order_fulfillment",
+    fields: ["order_id"],
+    filters: { fulfillment_id },
+  })
+  const id = data[0]?.order_id
+  return typeof id === "string" ? id : null
+}
+
 export function orderOpsDeps(
   container: Resolver,
   over: Partial<OrderOpsDeps> = {}
@@ -304,6 +357,11 @@ export function orderOpsDeps(
             : null
       },
     },
+    manualShipment: (order_id) =>
+      readManualShipment(
+        resolve<Query>(ContainerRegistrationKeys.QUERY),
+        order_id
+      ),
     async recentOrderIds(since, page) {
       const { data } = await resolve<Query>(
         ContainerRegistrationKeys.QUERY

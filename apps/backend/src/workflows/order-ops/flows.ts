@@ -14,6 +14,7 @@ import {
   deriveNotices,
   fulfilmentPath,
   fulfilmentProgress,
+  type FulfilmentProgress,
   parcelDelayed,
   type TraceSupplierOrder,
 } from "./rules"
@@ -252,10 +253,48 @@ async function stepEligibility(
   return move(["ready_for_routing"], "eligible")
 }
 
+/**
+ * Manual fulfilment (B111-03, launch F-06): an order with no supplier order
+ * at all (none was ever created, e.g. routing found no offer) that an
+ * operator shipped by hand in Medusa. Null when the order has supplier
+ * orders (the supplier path owns it) or the deployment reads no shipments.
+ */
+async function manualProgress(
+  deps: OrderOpsDeps,
+  row: OrderOpsRow
+): Promise<FulfilmentProgress | null> {
+  if (!deps.manualShipment) return null
+  if ((await liveSupplierOrders(deps, row)).length > 0) return null
+  const m = await deps.manualShipment(row.order_id)
+  if (!m) return null
+  const ordered = Math.max(0, m.ordered)
+  const shipped = Math.min(ordered, Math.max(0, m.shipped))
+  return {
+    ordered,
+    shipped,
+    delivered: 0,
+    any_shipped: shipped > 0,
+    all_shipped: ordered > 0 && shipped >= ordered,
+    all_delivered: false,
+  }
+}
+
+const manualReason = (path: OrderOpsStatus[]) =>
+  path.includes("fulfilled") ? "manual_shipment" : "manual_partial_shipment"
+
 async function stepRouting(
   deps: OrderOpsDeps,
   row: OrderOpsRow
 ): Promise<StepResult> {
+  // Shipped by hand before routing found a supplier: never route it again.
+  const manual = await manualProgress(deps, row)
+  if (manual?.any_shipped) {
+    const path: OrderOpsStatus[] = [
+      "in_fulfilment",
+      ...(fulfilmentPath("in_fulfilment", manual) ?? []),
+    ]
+    return move(path, manualReason(path))
+  }
   try {
     const r = await deps.supplier.createForOrder({
       order_id: row.order_id,
@@ -399,6 +438,15 @@ async function stepFulfilment(
   deps: OrderOpsDeps,
   row: OrderOpsRow
 ): Promise<StepResult> {
+  const manual = await manualProgress(deps, row)
+  if (manual) {
+    // Medusa's own fulfilments are the only evidence; no supplier to poll,
+    // so no tracking/overdue exceptions. Delivery is not tracked: a manual
+    // order stays fulfilled until an admin completes it.
+    const path = fulfilmentPath(row.status, manual)
+    if (path) return move(path, manualReason(path))
+    return wait("manual_fulfilment", null, false)
+  }
   const sos = await liveSupplierOrders(deps, row)
   for (const so of sos) {
     if (!SO_SYNCABLE.has(so.status) || !so.external_order_ref) continue
@@ -653,6 +701,29 @@ export async function onBusinessEvent(
   if (!r.found) return { status: "ignored", reason: "no_order_ops" }
   if (r.duplicate) return { status: "duplicate", reason: null }
   return advanceOrder(deps, { order_id })
+}
+
+/**
+ * Consumer of Medusa's `shipment.created` for order operations (B111-03):
+ * schedules the order once per fulfilment (processed-event marker
+ * `shipment.created:<fulfillment id>`), then advances it. The advance reads
+ * the shipped quantities from Medusa, so a replay, a lost lease or an
+ * out-of-order delivery changes nothing that state does not justify.
+ */
+export async function onManualShipment(
+  deps: OrderOpsDeps,
+  input: { order_id: string; fulfillment_id: string }
+): Promise<
+  AdvanceResult | { status: "ignored" | "duplicate"; reason: string | null }
+> {
+  const r = await deps.store.scheduleFromEvent({
+    order_id: input.order_id,
+    event_id: `shipment.created:${input.fulfillment_id}`,
+    consumer: CONSUMER,
+  })
+  if (!r.found) return { status: "ignored", reason: "no_order_ops" }
+  if (r.duplicate) return { status: "duplicate", reason: null }
+  return advanceOrder(deps, { order_id: input.order_id })
 }
 
 /** Discovery paging: missingOrderIds takes at most 500 ids; 20 pages cover 10,000 orders per window. */
