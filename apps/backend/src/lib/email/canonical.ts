@@ -19,7 +19,11 @@ const LOCAL_OK = /^(?:[\x21-\x7e]|\p{Script=Latin})+$/u
 const DOMAIN_OK = /^(?:[\x21-\x7e]|\p{Script=Latin})+$/u
 
 function fold(raw: string): string {
-  return raw.replace(/\p{Cf}/gu, "").normalize("NFKC").trim().toLowerCase()
+  return raw
+    .replace(/\p{Cf}/gu, "")
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
 }
 
 export function canonicaliseEmail(raw: unknown): string | null {

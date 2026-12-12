@@ -3,19 +3,31 @@ import { emailHash, normaliseEmail } from "../../support-intake/email"
 
 describe("canonicaliseEmail", () => {
   it("folds case, outer spaces, full-width and invisible characters", () => {
-    expect(canonicaliseEmail("  VICTIM@Example.TEST ")).toBe("victim@example.test")
-    expect(canonicaliseEmail("ｖictim@example.test")).toBe("victim@example.test")
-    expect(canonicaliseEmail("vic​tim@example.test")).toBe("victim@example.test")
-    expect(canonicaliseEmail("vic­tim@example.test")).toBe("victim@example.test")
+    expect(canonicaliseEmail("  VICTIM@Example.TEST ")).toBe(
+      "victim@example.test"
+    )
+    expect(canonicaliseEmail("ｖictim@example.test")).toBe(
+      "victim@example.test"
+    )
+    expect(canonicaliseEmail("vic​tim@example.test")).toBe(
+      "victim@example.test"
+    )
+    expect(canonicaliseEmail("vic­tim@example.test")).toBe(
+      "victim@example.test"
+    )
   })
   it("trims NBSP and ideographic space at the ends and refuses them inside", () => {
-    expect(canonicaliseEmail(" victim@example.test　")).toBe("victim@example.test")
+    expect(canonicaliseEmail(" victim@example.test　")).toBe(
+      "victim@example.test"
+    )
     expect(canonicaliseEmail("vic tim@example.test")).toBeNull()
     expect(canonicaliseEmail("vic　tim@example.test")).toBeNull()
   })
   it("allows Latin diacritics and punycodes the domain", () => {
     expect(canonicaliseEmail("Jürgen@Example.test")).toBe("jürgen@example.test")
-    expect(canonicaliseEmail("info@müller-bau.de")).toBe("info@xn--mller-bau-q9a.de")
+    expect(canonicaliseEmail("info@müller-bau.de")).toBe(
+      "info@xn--mller-bau-q9a.de"
+    )
     expect(canonicaliseEmail("info@bäckerei.nl")).toMatch(/^info@xn--.*\.nl$/)
     // NFC and NFD spellings of ü give one address
     expect(canonicaliseEmail("jürgen@example.test")).toBe(

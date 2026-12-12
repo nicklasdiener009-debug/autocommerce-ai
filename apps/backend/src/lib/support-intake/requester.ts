@@ -74,7 +74,10 @@ export function medusaOrderWithEmail(
 }
 
 /** An order address that cannot be canonicalised matches nothing (fail closed). */
-function safeHash(hashEmail: (e: string) => string, email: string): string | null {
+function safeHash(
+  hashEmail: (e: string) => string,
+  email: string
+): string | null {
   try {
     return hashEmail(email)
   } catch (e) {
