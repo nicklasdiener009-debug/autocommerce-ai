@@ -429,9 +429,13 @@ class FinanceLedgerModuleService extends MedusaService({
       : []
     const entries = rows.map(toEntry)
     const found: Discrepancy[] = []
+    // An order given twice is checked once (no duplicate discrepancy rows).
+    const seen = new Set<string>()
     for (const o of [...input.orders].sort((a, b) =>
       a.order_id < b.order_id ? -1 : 1
     )) {
+      if (seen.has(o.order_id)) continue
+      seen.add(o.order_id)
       if (o.facts && o.facts.order_id !== o.order_id)
         throw new FinanceError(
           "invalid_request",
