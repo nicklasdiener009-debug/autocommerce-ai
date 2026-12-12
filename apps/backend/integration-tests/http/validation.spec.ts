@@ -580,8 +580,10 @@ medusaIntegrationTestRunner({
       const option = run.results.find(
         (x: any) => x.check_id === "shipping.option"
       )
-      // Store A sells in NL only.
-      expect(option.details.demo_markets).toEqual(["nl"])
+      // Store A sells in NL only. The seeded shipping option is a real rate
+      // (D-045), no longer the demo option, so no market is demo-only.
+      expect(option.status).toBe("passed")
+      expect(option.details.demo_markets).toBeUndefined()
       expect(r.data.run.store_id).toBe(storeA.id)
 
       const data = await link()
