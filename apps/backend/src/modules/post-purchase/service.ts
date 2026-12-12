@@ -35,8 +35,11 @@ import {
   type RefundReasonCode,
 } from "../../lib/post-purchase/refunds"
 import {
+  assertReturnable,
+  LIVE_RETURN_STATUSES,
   RETURN_REASON_CODES,
   returnPolicySchema,
+  returnRefundCap,
   type ReturnEvaluation,
   type ReturnPolicy,
   type ReturnReasonCode,
@@ -196,6 +199,25 @@ const createRefundSchema = z.strictObject({
   currency,
   reason_code: z.enum(REFUND_REASON_CODES),
   return_request_id: id.nullable().optional(),
+  /**
+   * B119-08 D1: the order's paid line and shipping totals, read by the flow
+   * from Medusa. With a return_request_id the amount is capped at the
+   * return's value (lines, plus shipping on the completing return).
+   */
+  return_value: z
+    .strictObject({
+      ordered: z
+        .array(
+          z.strictObject({
+            order_line_id: id,
+            quantity: z.number().int().min(0),
+            total_minor: minor.nullable(),
+          })
+        )
+        .max(500),
+      shipping_total_minor: minor.nullable(),
+    })
+    .optional(),
   idempotency_key: clientKey,
   actor: actorSchema,
 })
@@ -213,6 +235,16 @@ const createReturnSchema = z.strictObject({
     .regex(/^[a-z]{2}$/)
     .nullable(),
   lines: z.array(lineSchema).min(1).max(100),
+  /** B119-08 D2: the order's line quantities (Medusa); checked against live returns. */
+  ordered: z
+    .array(
+      z.strictObject({
+        order_line_id: id,
+        quantity: z.number().int().min(0),
+      })
+    )
+    .max(500)
+    .optional(),
   reason_code: z.enum(RETURN_REASON_CODES),
   idempotency_key: clientKey,
   policy: returnPolicySchema,
@@ -490,6 +522,23 @@ class PostPurchaseModuleService extends MedusaService({
         throw invalidState("a return is refunded only once it is received")
       if (ret[0].refund_request_id)
         throw invalidState("this return already has a refund request")
+      if (x.return_value) {
+        const r0 = toReturn(ret[0])
+        const earlier = await this.earlierLiveReturnLines(sql, r0)
+        const cap = returnRefundCap({
+          ordered: x.return_value.ordered,
+          shipping_total_minor: x.return_value.shipping_total_minor,
+          earlier,
+          lines: r0.lines,
+        })
+        if (x.amount_minor > cap.max_minor)
+          throw new PostPurchaseError(
+            "refund_exceeds_return",
+            409,
+            "the amount is more than the returned lines (and, on a full return, the shipping) were paid",
+            cap
+          )
+      }
     }
     const committed = await this.committedMinor(sql, x.order_id, null)
     checkRefundAmount(
@@ -1219,6 +1268,22 @@ class PostPurchaseModuleService extends MedusaService({
       if (!same) throw conflict()
       return { return_request: e, created: false }
     }
+    if (x.ordered) {
+      // One return decision per order at a time: concurrent returns of the
+      // same line cannot both pass the quantity check.
+      await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+        `pp_return:${x.order_id}`,
+      ])
+      const live = await sql.execute(
+        `select "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "deleted_at" is null and "status" in (${LIVE_RETURN_STATUSES.map(() => "?").join(", ")})`,
+        [x.order_id, x.store_id, ...LIVE_RETURN_STATUSES]
+      )
+      assertReturnable(
+        x.ordered,
+        live.map((r: any) => json(r.lines)),
+        lines
+      )
+    }
     const returnId = generateEntityId(undefined, "pprtn")
     await sql.execute(
       `insert into "return_request" ("id", "store_id", "order_id", "market", "status", "reason_code", "lines", "policy", "policy_source", "evaluation", "supplier_return_required", "supplier_requirements", "idempotency_key", "requested_by_type", "requested_by_id")
@@ -1632,6 +1697,28 @@ class PostPurchaseModuleService extends MedusaService({
     )
     if (!rows[0]) throw notFound("refund")
     return toRefund(rows[0])
+  }
+
+  /**
+   * Lines of the order's live returns created before `r` (created_at, id
+   * order), excluding `r` itself (B119-08).
+   */
+  private async earlierLiveReturnLines(
+    sql: Sql,
+    r: { id: string; order_id: string; store_id: string; created_at: Date }
+  ): Promise<{ order_line_id: string; quantity: number }[][]> {
+    const rows = await sql.execute(
+      `select "id", "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "id" <> ? and "deleted_at" is null and "status" in (${LIVE_RETURN_STATUSES.map(() => "?").join(", ")}) and ("created_at", "id") < (?, ?) order by "created_at", "id"`,
+      [
+        r.order_id,
+        r.store_id,
+        r.id,
+        ...LIVE_RETURN_STATUSES,
+        r.created_at,
+        r.id,
+      ]
+    )
+    return rows.map((x: any) => json(x.lines))
   }
 
   private async lockReturn(
