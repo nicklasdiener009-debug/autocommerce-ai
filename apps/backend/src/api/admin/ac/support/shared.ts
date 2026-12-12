@@ -200,6 +200,11 @@ export const manualDraftBody = z.strictObject({
   dry_run: z.boolean().optional(),
 })
 export const emptyBody = z.strictObject({})
+/** Staff reply send (AG-010-36); no address, no text: both come from stored records. */
+export const sendBody = z.strictObject({
+  confirm_injection_review: z.boolean().optional(),
+  approval_id: z.string().regex(ROUTE_ID).optional(),
+})
 /** Guest order reference and token (order_access formats); never stored. */
 export const identityBody = z.strictObject({
   order_ref: z.string().min(1).max(64),
