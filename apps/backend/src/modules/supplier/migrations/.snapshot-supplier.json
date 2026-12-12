@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -51,11 +49,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "csv_feed",
-            "json_feed",
-            "rest_api"
-          ],
+          "enumItems": ["csv_feed", "json_feed", "rest_api"],
           "mappedType": "enum"
         },
         "status": {
@@ -253,12 +247,7 @@
           "scale": null,
           "default": "'unknown'",
           "comment": null,
-          "enumItems": [
-            "healthy",
-            "degraded",
-            "failing",
-            "unknown"
-          ],
+          "enumItems": ["healthy", "degraded", "failing", "unknown"],
           "mappedType": "enum"
         },
         "last_attempted_sync_at": {
@@ -365,9 +354,7 @@
         },
         {
           "keyName": "supplier_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
