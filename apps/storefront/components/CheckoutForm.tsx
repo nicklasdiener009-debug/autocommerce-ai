@@ -1,5 +1,5 @@
 "use client"
-import { useActionState } from "react"
+import { useActionState, useEffect, useRef } from "react"
 import type { Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
 import { startCheckoutAction } from "@/lib/actions"
@@ -72,6 +72,15 @@ export function CheckoutFormView({
   action: (formData: FormData) => void
 }) {
   const hasFieldErrors = Object.keys(state.fieldErrors).length > 0
+  const summaryRef = useRef<HTMLDivElement>(null)
+  const erroredFields = [...contactFields, ...addressFields].filter(
+    (field) => state.fieldErrors[field.name]
+  )
+
+  // Move focus to the error summary after each failed submission.
+  useEffect(() => {
+    if (state.formError || hasFieldErrors) summaryRef.current?.focus()
+  }, [state, hasFieldErrors])
 
   const renderField = (field: FieldSpec) => {
     const id = `checkout-${field.name}`
@@ -139,12 +148,36 @@ export function CheckoutFormView({
         value={shownTotalCents ?? ""}
       />
       {state.formError ? (
-        <StatusMessage tone="error" testId="checkout-error">
+        <StatusMessage
+          tone="error"
+          testId="checkout-error"
+          focusRef={summaryRef}
+        >
           <p data-code={state.formError}>{text.errors[state.formError]}</p>
         </StatusMessage>
       ) : hasFieldErrors ? (
-        <StatusMessage tone="error" testId="checkout-error">
+        <StatusMessage
+          tone="error"
+          testId="checkout-error"
+          focusRef={summaryRef}
+        >
           <p>{text.errorSummary}</p>
+          <ul>
+            {erroredFields.map((field) => (
+              <li key={field.name}>
+                <a
+                  href={`#checkout-${field.name}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    document.getElementById(`checkout-${field.name}`)?.focus()
+                  }}
+                >
+                  {text[field.label] as string}
+                </a>
+                : {text.errors[state.fieldErrors[field.name]!]}
+              </li>
+            ))}
+          </ul>
         </StatusMessage>
       ) : null}
 
