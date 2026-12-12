@@ -17,6 +17,8 @@ const KEY = "sk_test_unit_start_return"
 const mockEnv = {
   apiKey: KEY as string | undefined,
   returnSecret: undefined as string | undefined,
+  /** Real stripeOptionsFromEnv throws LiveStripeKeyError for a refused key. */
+  throwLive: false,
 }
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
@@ -24,10 +26,15 @@ jest.mock("../../../../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
 }))
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
-  stripeOptionsFromEnv: () => ({
-    apiKey: mockEnv.apiKey,
-    returnSecret: mockEnv.returnSecret,
-  }),
+  stripeOptionsFromEnv: () => {
+    if (mockEnv.throwLive) {
+      const { LiveStripeKeyError } = jest.requireActual(
+        "../../../../../modules/stripe-checkout/guard"
+      )
+      throw new LiveStripeKeyError("STRIPE_TEST_SECRET_KEY", ["flag_not_true"])
+    }
+    return { apiKey: mockEnv.apiKey, returnSecret: mockEnv.returnSecret }
+  },
   createStripeClient: () => ({
     checkout: { sessions: { retrieve: async () => mockOpenSession() } },
   }),
@@ -327,15 +334,28 @@ describe("resolveReturnBase with a live key (B115-02)", () => {
     }
   })
 
-  it("a listed store with the full policy gets its signed URL", async () => {
+  afterEach(() => {
+    mockEnv.throwLive = false
+  })
+
+  it("B119-10: even a listed store with the full policy is refused while payment paths are TEST-only", async () => {
     mockEnv.apiKey = LIVE
     setEnv(POLICY)
-    const out = (await resolveReturnBase(
-      scope(),
-      { id: CART, sales_channel_id: "sc_1" },
-      log
-    )) as any
-    expect(out.return_base).toBe(STORE_URL)
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+    const line = log.warn.mock.calls.flat().join("\n")
+    expect(line).toContain("start.live_payments_refused")
+  })
+
+  it("IR-W2-101 L1: a key refused by stripeOptionsFromEnv is a 409 with the log line, not a 500", async () => {
+    mockEnv.throwLive = true
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+    const line = log.warn.mock.calls.flat().join("\n")
+    expect(line).toContain("start.live_payments_refused")
+    expect(line).not.toContain("unit_fake")
   })
 
   it.each([

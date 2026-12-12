@@ -14,6 +14,13 @@
  * Even then, checkout start refuses a cart whose store is not on the list
  * (`assertLivePaymentsForStore`). Error messages and logs name variables and
  * reason codes, never a key value. Default: nothing set, test mode only.
+ *
+ * B119-10 (IR-W2-101 H1): the payment paths are still TEST-only (provider
+ * livemode check, webhook livemode refusal, refunds need sk_test_, session
+ * reuse, analytics). Until they are made mode-aware, LIVE_PAYMENT_PATHS_READY
+ * is false and the policy refuses every live key with reason
+ * live_paths_not_ready, so no live Checkout Session can ever be created.
+ * Flipping it needs those paths, their tests and a decision record (D-020).
  */
 import { formatLog } from "../../lib/log"
 
@@ -27,6 +34,12 @@ export const STRIPE_KEY_ENV_NAMES = [
 export const LIVE_PAYMENTS_FLAG_ENV = "AC_ALLOW_LIVE_PAYMENTS"
 export const LIVE_PAYMENT_STORES_ENV = "AC_LIVE_PAYMENT_STORES"
 
+/**
+ * Code gate (not configuration): false while any payment path is TEST-only.
+ * Never read from the environment.
+ */
+export const LIVE_PAYMENT_PATHS_READY = false
+
 const LIVE_ANY = /^(sk|rk|pk)_live_/
 const LIVE_SECRET = /^(sk|rk)_live_/
 const TEST_SECRET = /^(sk|rk)_test_/
@@ -38,6 +51,7 @@ export type LivePaymentsRefusal =
   | "store_flag_invalid"
   | "node_env_not_production"
   | "ac_environment_not_production"
+  | "live_paths_not_ready"
 
 export type LivePaymentsDecision =
   | { allowed: true; stores: ReadonlySet<string> }
@@ -68,8 +82,11 @@ export function isLiveStripeSecret(value: unknown): boolean {
   return typeof value === "string" && LIVE_SECRET.test(value.trim())
 }
 
-/** Evaluates the live-payments policy. Every condition must hold. */
-export function livePaymentsDecision(
+/**
+ * The operator conditions alone (environment), without the code gate. Used by
+ * tests and preflight-style reporting; never enough to allow live payments.
+ */
+export function livePolicyDecision(
   env: Env = process.env
 ): LivePaymentsDecision {
   const reasons: LivePaymentsRefusal[] = []
@@ -97,6 +114,27 @@ export function livePaymentsDecision(
   return reasons.length
     ? { allowed: false, reasons }
     : { allowed: true, stores }
+}
+
+/**
+ * Evaluates the live-payments policy. Every operator condition must hold AND
+ * the code gate must be open (`pathsReady`, default LIVE_PAYMENT_PATHS_READY).
+ */
+export function livePaymentsDecision(
+  env: Env = process.env,
+  pathsReady: boolean = LIVE_PAYMENT_PATHS_READY
+): LivePaymentsDecision {
+  const policy = livePolicyDecision(env)
+  if (pathsReady) {
+    return policy
+  }
+  return {
+    allowed: false,
+    reasons: [
+      ...(policy.allowed ? [] : policy.reasons),
+      "live_paths_not_ready",
+    ],
+  }
 }
 
 /**
@@ -215,12 +253,13 @@ export class LivePaymentsStoreError extends Error {
 export function assertLivePaymentsForStore(
   storeId: string | null | undefined,
   apiKey: string | undefined | null,
-  env: Env = process.env
+  env: Env = process.env,
+  pathsReady: boolean = LIVE_PAYMENT_PATHS_READY
 ): void {
   if (!isLiveStripeSecret(apiKey)) {
     return
   }
-  const decision = livePaymentsDecision(env)
+  const decision = livePaymentsDecision(env, pathsReady)
   if (!decision.allowed || !storeId || !decision.stores.has(storeId)) {
     throw new LivePaymentsStoreError()
   }

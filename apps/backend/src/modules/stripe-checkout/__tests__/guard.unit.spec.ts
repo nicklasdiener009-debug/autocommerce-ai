@@ -4,8 +4,10 @@ import {
   assertStripeKeyAllowed,
   assertStripeKeysForBoot,
   assertStripeTestKey,
+  LIVE_PAYMENT_PATHS_READY,
   LivePaymentsStoreError,
   livePaymentsDecision,
+  livePolicyDecision,
 } from "../guard"
 import { formatLog } from "../log"
 
@@ -92,8 +94,22 @@ describe("live-key guard: test mode (default)", () => {
 })
 
 describe("live-key guard: policy matrix (B115-02)", () => {
-  it("the full policy allows live and lists the stores", () => {
+  it("B119-10: payment paths are TEST-only, so the code gate is closed", () => {
+    expect(LIVE_PAYMENT_PATHS_READY).toBe(false)
     const d = livePaymentsDecision(POLICY)
+    expect(d.allowed).toBe(false)
+    if (!d.allowed) expect(d.reasons).toEqual(["live_paths_not_ready"])
+    for (const key of [SK_LIVE, RK_LIVE]) {
+      expect(() =>
+        assertStripeKeyAllowed(key, "STRIPE_TEST_SECRET_KEY", POLICY)
+      ).toThrow(/live_paths_not_ready/)
+    }
+  })
+
+  it("the full operator policy lists the stores (gate open only in tests)", () => {
+    const p = livePolicyDecision(POLICY)
+    expect(p.allowed).toBe(true)
+    const d = livePaymentsDecision(POLICY, true)
     expect(d.allowed).toBe(true)
     if (d.allowed) {
       expect([...d.stores]).toEqual(["acstore_01ABC", "acstore_02DEF"])
@@ -152,9 +168,12 @@ describe("live-key guard: policy matrix (B115-02)", () => {
 
   it.each(ROWS)("%s: refused (%s)", (_name, over, reason) => {
     const env = { ...POLICY, ...over }
-    const d = livePaymentsDecision(env)
+    const d = livePolicyDecision(env)
     expect(d.allowed).toBe(false)
     if (!d.allowed) expect(d.reasons).toEqual([reason])
+    const g = livePaymentsDecision(env, true)
+    if (!g.allowed) expect(g.reasons).toEqual([reason])
+    expect(g.allowed).toBe(false)
     for (const key of [SK_LIVE, RK_LIVE]) {
       expect(() =>
         assertStripeKeyAllowed(key, "STRIPE_TEST_SECRET_KEY", env)
@@ -173,7 +192,7 @@ describe("live-key guard: policy matrix (B115-02)", () => {
   it("nothing set at all: every reason is listed", () => {
     const d = livePaymentsDecision({})
     expect(d.allowed).toBe(false)
-    if (!d.allowed) expect(d.reasons).toHaveLength(4)
+    if (!d.allowed) expect(d.reasons).toHaveLength(5)
   })
 
   it.each([
@@ -181,14 +200,17 @@ describe("live-key guard: policy matrix (B115-02)", () => {
     ["restricted", { STRIPE_API_KEY: RK_LIVE }],
     ["publishable elsewhere", { STRIPE_PUBLISHABLE_KEY: PK_LIVE }],
   ])(
-    "a %s live key with the full policy boots LIVE and warns loudly",
+    "B119-10: a %s live key with the full policy still refuses to boot (paths TEST-only)",
     (_n, keys) => {
       const log = quiet()
-      expect(assertStripeKeysForBoot({ ...POLICY, ...keys }, log)).toBe("live")
-      const line = log.warn.mock.calls.flat().join("\n")
-      expect(line).toContain("boot.LIVE_PAYMENTS_ENABLED")
-      expect(line).toContain("acstore_01ABC")
+      expect(() =>
+        assertStripeKeysForBoot({ ...POLICY, ...keys }, log)
+      ).toThrow(/live_paths_not_ready/)
+      const line = log.error.mock.calls.flat().join("\n")
+      expect(line).toContain("boot.live_key_refused")
+      expect(line).toContain("live_paths_not_ready")
       expect(line).not.toContain("FAKE_VALUE")
+      expect(log.warn).not.toHaveBeenCalled()
     }
   )
 
@@ -202,20 +224,27 @@ describe("live-key guard: policy matrix (B115-02)", () => {
   })
 
   it("checkout start: only listed stores take live payments", () => {
+    // B119-10: closed gate refuses even a listed store.
     expect(() =>
       assertLivePaymentsForStore("acstore_01ABC", SK_LIVE, POLICY)
+    ).toThrow(LivePaymentsStoreError)
+    // Store-list logic with the gate opened (tests only).
+    expect(() =>
+      assertLivePaymentsForStore("acstore_01ABC", SK_LIVE, POLICY, true)
     ).not.toThrow()
     expect(() =>
-      assertLivePaymentsForStore("acstore_99", SK_LIVE, POLICY)
+      assertLivePaymentsForStore("acstore_99", SK_LIVE, POLICY, true)
     ).toThrow(LivePaymentsStoreError)
-    expect(() => assertLivePaymentsForStore(null, SK_LIVE, POLICY)).toThrow(
-      LivePaymentsStoreError
-    )
     expect(() =>
-      assertLivePaymentsForStore("acstore_01ABC", SK_LIVE, {
-        ...POLICY,
-        AC_ENVIRONMENT: "staging",
-      })
+      assertLivePaymentsForStore(null, SK_LIVE, POLICY, true)
+    ).toThrow(LivePaymentsStoreError)
+    expect(() =>
+      assertLivePaymentsForStore(
+        "acstore_01ABC",
+        SK_LIVE,
+        { ...POLICY, AC_ENVIRONMENT: "staging" },
+        true
+      )
     ).toThrow(LivePaymentsStoreError)
     // Test keys are never affected.
     expect(() => assertLivePaymentsForStore(null, SK_TEST, {})).not.toThrow()

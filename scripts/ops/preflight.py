@@ -9,8 +9,10 @@ names, lengths-as-verdicts and statuses.
 Statuses: OK, WARN (review), BLOCK (do not go live). Exit 0 if no BLOCK,
 1 if any BLOCK, 2 on a usage or file error.
 
-A live Stripe key (sk_live_ / rk_live_ in any variable) is a BLOCK unless the
-owner approved it and ``--owner-approved-live`` is passed (then WARN).
+A live Stripe key (sk_live_ / rk_live_ / pk_live_ in any variable) is always a
+BLOCK: the backend refuses every live key at boot while its payment paths are
+TEST-only (guard.ts LIVE_PAYMENT_PATHS_READY = false, B119-10).
+``--owner-approved-live`` is kept for later and no longer downgrades it.
 
 Usage:
   python3 -I scripts/ops/preflight.py ENV_FILE [--owner-approved-live]
@@ -35,6 +37,9 @@ import sys
 from pathlib import Path
 
 MIN_SECRET_LEN = 32
+# The backend refuses every live key at boot (B119-10); owner approval cannot
+# change that, only a code change plus a decision record (D-020).
+LIVE_REFUSED = "LIVE Stripe key: backend refuses to boot (payment paths TEST-only)"
 LIVE_KEY_RE = re.compile(r"(?:sk|rk)_live_")
 PK_LIVE_RE = re.compile(r"pk_live_")
 WEAK_WORDS = ("changeme", "change-me", "secret", "password", "example", "dummy",
@@ -56,6 +61,8 @@ SPECS = [
     ("MEDUSA_WORKER_MODE", "enum", True, ("shared", "server", "worker"), "jobs only run in worker/shared"),
     ("NODE_ENV", "enum", True, ("production",), "must be production at go-live"),
     ("AC_ENVIRONMENT", "text", False, None, "label (staging/production)"),
+    ("AC_ALLOW_LIVE_PAYMENTS", "livepolicy", False, None, "B115-02 live policy; code-gated off"),
+    ("AC_LIVE_PAYMENT_STORES", "livepolicy", False, None, "B115-02 live store list; code-gated off"),
     ("STRIPE_TEST_SECRET_KEY", "stripe", True, None, "Stripe secret key; mode checked"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),
@@ -160,6 +167,7 @@ def is_weak(val: str, min_len: int) -> str | None:
 
 def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, str, str]]:
     """Return (status, name, message) rows. Messages never contain values."""
+    # owner_live: kept for the CLI; no effect since B119-10 (live keys always BLOCK).
     rows: list[tuple[str, str, str]] = []
     add = lambda s, n, m: rows.append((s, n, m))  # noqa: E731
     smtp = env.get("MAIL_TRANSPORT", "") == "smtp"
@@ -182,10 +190,11 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
             else:
                 add("OK", name, "set, strong enough")
             seen_secrets[name] = val
+        elif kind == "livepolicy":
+            add("WARN", name, "set but has no effect: live payments are code-gated off (B119-10)")
         elif kind == "stripe":
             if LIVE_KEY_RE.search(val):
-                add("WARN" if owner_live else "BLOCK", name,
-                    "LIVE Stripe key" + (" (owner approved)" if owner_live else " without owner approval"))
+                add("BLOCK", name, LIVE_REFUSED)
             elif val.startswith(("sk_test_", "rk_test_")):
                 add("OK", name, "test mode key")
             else:
@@ -236,9 +245,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     # any live key anywhere in the file
     for n, v in env.items():
         if n != "STRIPE_TEST_SECRET_KEY" and LIVE_KEY_RE.search(v):
-            add("WARN" if owner_live else "BLOCK", n, "contains a LIVE Stripe key")
+            add("BLOCK", n, "contains a LIVE Stripe key; " + LIVE_REFUSED)
         elif PK_LIVE_RE.search(v):
-            add("WARN" if owner_live else "BLOCK", n, "contains a LIVE Stripe publishable key")
+            add("BLOCK", n, "contains a LIVE Stripe publishable key; " + LIVE_REFUSED)
     sk = env.get("STRIPE_TEST_SECRET_KEY", "")
     if LIVE_KEY_RE.search(sk) and "STRIPE_TEST_SECRET_KEY" in env:
         pass  # already reported by the stripe check

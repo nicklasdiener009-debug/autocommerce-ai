@@ -196,6 +196,41 @@ describe("provider options and configuration", () => {
 })
 
 describe("initiatePayment", () => {
+  it("B119-10 (IR-W2-101 H1): a live key never reaches checkout.sessions.create", async () => {
+    const fake = fakeStripe()
+    const p = new TestProvider(fake)
+    // A live key that slipped past construction (e.g. policy changed after
+    // boot): the per-call check must refuse before any Stripe request.
+    const live = "sk_" + "live_" + "unit_FAKE_VALUE"
+    ;(p as unknown as { options_: Record<string, unknown> }).options_ = {
+      storefrontUrl: "https://shop.example/",
+      webhookSecret: "whsec_unit_provider",
+      apiKey: live,
+    }
+    const saved = { ...process.env }
+    Object.assign(process.env, {
+      AC_ALLOW_LIVE_PAYMENTS: "true",
+      AC_LIVE_PAYMENT_STORES: "acstore_1",
+      NODE_ENV: "production",
+      AC_ENVIRONMENT: "production",
+    })
+    try {
+      await expect(
+        p.initiatePayment({
+          amount: "12.95",
+          currency_code: "EUR",
+          data: startData(),
+        } as never)
+      ).rejects.toThrow(/live_paths_not_ready/)
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in saved)) delete process.env[k]
+      }
+      Object.assign(process.env, saved)
+    }
+    expect(fake.create).not.toHaveBeenCalled()
+  })
+
   it("creates a TEST-mode EUR session bound to session and amount", async () => {
     const fake = fakeStripe()
     const p = new TestProvider(fake)

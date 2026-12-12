@@ -198,7 +198,12 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     const base = input.returnTo.base
     const query = `ref=${encodeURIComponent(orderRef)}`
 
-    const session = await this.client().checkout.sessions.create(
+    // B119-10 (IR-W2-101 H1): re-check the key against the live policy
+    // BEFORE any Stripe call, so a live Checkout Session is never created
+    // while the payment paths are TEST-only (guard.ts LIVE_PAYMENT_PATHS_READY).
+    assertStripeKeyAllowed(this.options_.apiKey, "STRIPE_TEST_SECRET_KEY")
+    const client = this.client()
+    const session = await client.checkout.sessions.create(
       {
         mode: "payment",
         currency: "eur",

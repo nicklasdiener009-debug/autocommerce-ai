@@ -13,6 +13,7 @@ import { stripeOptionsFromEnv } from "../../../../modules/stripe-checkout/client
 import {
   assertLivePaymentsForStore,
   LivePaymentsStoreError,
+  LiveStripeKeyError,
 } from "../../../../modules/stripe-checkout/guard"
 import { formatLog } from "../../../../lib/log"
 
@@ -54,7 +55,12 @@ export async function resolveReturnBase(
       stripeOptionsFromEnv().apiKey
     )
   } catch (e) {
-    if (e instanceof LivePaymentsStoreError) {
+    // LiveStripeKeyError: stripeOptionsFromEnv refused the key under the
+    // policy (IR-W2-101 L1); same 409 + log as an unlisted store, never a 500.
+    if (
+      e instanceof LivePaymentsStoreError ||
+      e instanceof LiveStripeKeyError
+    ) {
       logger.warn(
         formatLog("checkout", "start.live_payments_refused", {
           cart_id: cart.id,
