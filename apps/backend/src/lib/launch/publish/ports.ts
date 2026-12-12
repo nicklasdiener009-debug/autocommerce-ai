@@ -13,12 +13,16 @@ import type { ProductStatus, StorePrice, StoreProfile } from "../types"
  * port, for example to stop a publication after a given step.
  */
 
+import type { ProductContentFacts } from "./content-gate"
+
 /** Medusa product and store-price reads and writes for one store. */
 export interface CataloguePort {
   /** Null when the product does not exist. */
   product(
     product_id: string
   ): Promise<{ status: string; channel_ids: string[] } | null>
+  /** Image alt texts and parcel data for the content gate; null when absent. */
+  contentFacts(product_id: string): Promise<ProductContentFacts | null>
   /** Upserts region-less rows in the store's own list (store_launch service). */
   setStorePrices(store: StoreProfile, prices: StorePrice[]): Promise<void>
   /** Deletes every row of these variants from the store's own list. */

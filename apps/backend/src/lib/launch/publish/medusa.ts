@@ -42,6 +42,38 @@ export function containerCatalogue(container: MedusaContainer): CataloguePort {
           .filter(Boolean),
       }
     },
+    async contentFacts(product_id) {
+      const { data } = await query().graph({
+        entity: "product",
+        fields: [
+          "id",
+          "images.url",
+          "images.metadata",
+          "variants.id",
+          "variants.weight",
+          "variants.length",
+          "variants.width",
+          "variants.height",
+        ],
+        filters: { id: product_id },
+      })
+      const p = data[0] as any
+      if (!p) return null
+      const n = (v: unknown) => (v == null ? null : Number(v))
+      return {
+        images: (p.images ?? []).map((i: any) => ({
+          url: String(i.url),
+          alt: typeof i.metadata?.alt === "string" ? i.metadata.alt : null,
+        })),
+        variants: (p.variants ?? []).map((v: any) => ({
+          id: v.id,
+          weight_g: n(v.weight),
+          length_mm: n(v.length),
+          width_mm: n(v.width),
+          height_mm: n(v.height),
+        })),
+      }
+    },
     async setStorePrices(store, prices) {
       if (!prices.length) return
       await storeSetup(container).setStorePrices(

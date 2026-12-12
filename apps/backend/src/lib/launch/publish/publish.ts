@@ -16,6 +16,11 @@ import {
   type StoreState,
 } from "../types"
 import {
+  contentGateFailed,
+  contentGateUnavailable,
+  evaluateContentGate,
+} from "./content-gate"
+import {
   LaunchError,
   busy,
   conflict,
@@ -121,6 +126,7 @@ export function leased(deps: LaunchDeps, lease: ProductLease): LaunchDeps {
     ...deps,
     catalogue: {
       product: (id) => c.product(id),
+      contentFacts: (id) => c.contentFacts(id),
       setStorePrices: renewing((s, p) => c.setStorePrices(s, p)),
       removeStorePrices: renewing((s, v) => c.removeStorePrices(s, v)),
       link: renewing((p, ch) => c.link(p, ch)),
@@ -453,6 +459,10 @@ export async function publish(
     // approval stays usable once the pause is lifted (6.5, AG-015-09).
     await requireNotPaused(deps, store.id)
 
+    // Content quality, before the approval is consumed so it stays usable
+    // once the content is fixed (AG-007-22). Fails closed.
+    await requireContentReady(deps, pkg.link_id, store)
+
     const before = await readState(deps, pkg.link_id, pkg.product_id, store)
     const live = await liveStoreIds(deps, pkg.product_id)
     const event = await deps.stores.insertPublicationEvent({
@@ -493,6 +503,23 @@ export async function publish(
       )
     return applyEvent(deps, event, store, actor)
   })
+}
+
+/** 409 `content_gate_failed` (reasons) or `content_gate_unavailable`. */
+export async function requireContentReady(
+  deps: LaunchDeps,
+  link_id: string,
+  store: StoreProfile
+): Promise<void> {
+  let reasons
+  try {
+    const { inputs } = await loadInputs(deps, link_id, store)
+    const facts = await deps.catalogue.contentFacts(inputs.product_id)
+    reasons = evaluateContentGate(inputs, facts, store)
+  } catch {
+    throw contentGateUnavailable()
+  }
+  if (reasons.length) throw contentGateFailed(reasons)
 }
 
 /** `publication.publish` governance action (catalogue 6.6). */
