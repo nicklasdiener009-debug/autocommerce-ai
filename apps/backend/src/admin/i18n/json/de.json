@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Rückbuchungen und Erstattungen",
       "audit": "Audit-Protokoll",
-      "launch": "Produkt-Launch"
+      "launch": "Produkt-Launch",
+      "privacy": "Datenschutzanfragen"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -42,7 +43,8 @@
       "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
       "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt.",
       "selfService": "Rückgabe- und Stornoanfragen von Kunden, die auf eine Entscheidung warten. Von hier wird nichts an Kunden gesendet.",
-      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen."
+      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen.",
+      "privacy": "Auskunfts-, Lösch- und Berichtigungsanfragen mit Frist. Eine verifizierte Anfrage starten oder ablehnen; von hier wird nichts an Kunden gesendet."
     },
     "store": {
       "label": "Shop",
@@ -601,6 +603,31 @@
       },
       "prevCandidates": "Frühere Produkte",
       "nextCandidates": "Weitere Produkte"
+    },
+    "orderOps": {
+      "status": "Status",
+      "all": "Alle",
+      "order": "Auftrag",
+      "reason": "Letzter Grund",
+      "changed": "Geändert",
+      "attempts": "Versuche",
+      "advance": "Jetzt weiter",
+      "resume": "Fortsetzen",
+      "count": "{{count}} Aufträge",
+      "resumeNote": "Erst fortsetzen, wenn die Ursache (ein blockierter Lieferantenauftrag, ein fehlendes Angebot) behoben ist; sonst stoppt der Auftrag erneut."
+    },
+    "privacy": {
+      "due": "Frist",
+      "kind": "Art",
+      "status": "Status",
+      "identity": "Identität",
+      "overdue": "Überfällig",
+      "start": "Starten",
+      "reject": "Ablehnen",
+      "reason": "Ablehnungsgrund",
+      "count": "{{count}} Anfragen",
+      "onlyOverdue": "Nur überfällig",
+      "note": "Abschließen und Exportieren einer Anfrage bleibt vorerst in der API; Starten oder Ablehnen braucht einen angemeldeten Admin-Benutzer."
     }
   }
 }
