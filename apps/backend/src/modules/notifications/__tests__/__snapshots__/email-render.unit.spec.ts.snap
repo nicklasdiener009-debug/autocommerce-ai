@@ -43,3 +43,77 @@ Totaal: € 3.713,45
 
 Vragen? help@shop-nl.example"
 `;
+
+exports[`returns flow mail snapshot de-DE refund-issued (B128-05) matches the snapshot 1`] = `"[TEST] Erstattung für Bestellung #1042"`;
+
+exports[`returns flow mail snapshot de-DE refund-issued (B128-05) matches the snapshot 2`] = `
+"Deine Erstattung wurde veranlasst
+
+Wir haben 12,10 € für Bestellung #1042 erstattet.
+Es kann einige Werktage dauern, bis der Betrag auf deinem Konto erscheint.
+
+Fragen? help@shop-nl.example
+[Store name]"
+`;
+
+exports[`returns flow mail snapshot de-DE return-received (B128-05) matches the snapshot 1`] = `"[TEST] Deine Rücksendung ist bei uns eingegangen (#1042)"`;
+
+exports[`returns flow mail snapshot de-DE return-received (B128-05) matches the snapshot 2`] = `
+"Rücksendung erhalten
+
+Wir haben die zurückgesendeten Artikel zu Bestellung #1042 erhalten und prüfen sie.
+Nach der Prüfung erstatten wir den Betrag für die zurückgesendeten Artikel. Dazu erhältst du eine separate Nachricht.
+
+Fragen? help@shop-nl.example
+[Store name]"
+`;
+
+exports[`returns flow mail snapshot de-DE return-rejected (B128-05) matches the snapshot 1`] = `"[TEST] Zu deiner Rücksendeanfrage (#1042)"`;
+
+exports[`returns flow mail snapshot de-DE return-rejected (B128-05) matches the snapshot 2`] = `
+"Rücksendung nicht genehmigt
+
+Wir können deine Rücksendeanfrage zu Bestellung #1042 leider nicht genehmigen.
+Grund: Artikel gebruikt <b>
+Du meinst, das stimmt nicht? Dann melde dich bei uns.
+
+Fragen? help@shop-nl.example
+[Store name]"
+`;
+
+exports[`returns flow mail snapshot nl-NL refund-issued (B128-05) matches the snapshot 1`] = `"[TEST] Terugbetaling voor bestelling #1042"`;
+
+exports[`returns flow mail snapshot nl-NL refund-issued (B128-05) matches the snapshot 2`] = `
+"Je terugbetaling is gestart
+
+We hebben € 12,10 terugbetaald voor bestelling #1042.
+Het kan een aantal werkdagen duren voordat het bedrag op je rekening staat.
+
+Vragen? help@shop-nl.example
+[Store name]"
+`;
+
+exports[`returns flow mail snapshot nl-NL return-received (B128-05) matches the snapshot 1`] = `"[TEST] We hebben je retour ontvangen (#1042)"`;
+
+exports[`returns flow mail snapshot nl-NL return-received (B128-05) matches the snapshot 2`] = `
+"Retour ontvangen
+
+We hebben de teruggestuurde artikelen van bestelling #1042 ontvangen en controleren ze.
+Na de controle betalen we het bedrag voor de teruggestuurde artikelen terug. Daarover ontvang je apart bericht.
+
+Vragen? help@shop-nl.example
+[Store name]"
+`;
+
+exports[`returns flow mail snapshot nl-NL return-rejected (B128-05) matches the snapshot 1`] = `"[TEST] Over je retouraanvraag (#1042)"`;
+
+exports[`returns flow mail snapshot nl-NL return-rejected (B128-05) matches the snapshot 2`] = `
+"Retour niet goedgekeurd
+
+We kunnen je retouraanvraag voor bestelling #1042 helaas niet goedkeuren.
+Reden: Artikel gebruikt <b>
+Denk je dat dit niet klopt? Neem dan contact met ons op.
+
+Vragen? help@shop-nl.example
+[Store name]"
+`;

@@ -129,17 +129,19 @@ function copyFor(
     case RETURN_RECEIVED:
       return nl
         ? {
-            subject: `We hebben je retouraanvraag ontvangen (${ref})`,
-            heading: "Retouraanvraag ontvangen",
+            subject: `We hebben je retour ontvangen (${ref})`,
+            heading: "Retour ontvangen",
             lines: [
-              `We hebben je retouraanvraag voor bestelling ${ref} ontvangen en kijken er zo snel mogelijk naar.`,
+              `We hebben de teruggestuurde artikelen van bestelling ${ref} ontvangen en controleren ze.`,
+              "Na de controle betalen we het bedrag voor de teruggestuurde artikelen terug. Daarover ontvang je apart bericht.",
             ],
           }
         : {
-            subject: `Deine Rücksendeanfrage ist eingegangen (${ref})`,
-            heading: "Rücksendeanfrage erhalten",
+            subject: `Deine Rücksendung ist bei uns eingegangen (${ref})`,
+            heading: "Rücksendung erhalten",
             lines: [
-              `Wir haben deine Rücksendeanfrage zu Bestellung ${ref} erhalten und prüfen sie so schnell wie möglich.`,
+              `Wir haben die zurückgesendeten Artikel zu Bestellung ${ref} erhalten und prüfen sie.`,
+              "Nach der Prüfung erstatten wir den Betrag für die zurückgesendeten Artikel. Dazu erhältst du eine separate Nachricht.",
             ],
           }
     case RETURN_APPROVED:
