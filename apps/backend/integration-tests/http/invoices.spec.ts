@@ -2,6 +2,10 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { generateJwtToken } from "@medusajs/framework/utils"
+import {
+  createApiKeysWorkflow,
+  linkSalesChannelsToApiKeyWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { createPaidOrder } from "./helpers/paid-order"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
@@ -37,21 +41,30 @@ medusaIntegrationTestRunner({
     let admin: { headers: Record<string, string> }
     let apiKey: { headers: Record<string, string> }
     const ok = { validateStatus: () => true }
+    let pubKey = ""
     const tokenHeader = (token: string) => ({
       ...ok,
-      headers: { "x-ac-order-token": token },
+      headers: { "x-ac-order-token": token, "x-publishable-api-key": pubKey },
     })
     const svc = () => container.resolve<InvoicingModuleService>(INVOICING_MODULE)
     const pg = () => container.resolve(ContainerRegistrationKeys.PG_CONNECTION) as any
 
     /** A paid order with 21 % VAT inside its price (tax-inclusive) and a shipping method. */
-    async function paidOrder(channel: string) {
+    async function paidOrder(channel: string, paid = true, vat = 0) {
       const base = await createPaidOrder(container, channel, {
-        asStripeCheckout: true,
+        asStripeCheckout: paid,
         capture: 121,
       })
       const orders = container.resolve(Modules.ORDER) as any
-      await orders.createOrderLineItemTaxLines?.(base.order_id, [])
+      if (vat) {
+        // Regions are tax-inclusive (D-021): the line price already holds the VAT.
+        await pg().raw(`update order_line_item set is_tax_inclusive = true where id = ?`, [
+          base.line_id,
+        ])
+        await orders.createOrderLineItemTaxLines(base.order_id, [
+          { item_id: base.line_id, code: "nl_vat", rate: vat, description: "VAT" },
+        ])
+      }
       const cart = await container
         .resolve(Modules.CART)
         .createCarts({ currency_code: "eur", sales_channel_id: channel })
@@ -72,6 +85,13 @@ medusaIntegrationTestRunner({
         .createSalesChannels([{ name: "Invoice A" }, { name: "Invoice B" }])
       storeA = channels[0].id
       storeB = channels[1].id
+      const created = await createApiKeysWorkflow(container).run({
+        input: { api_keys: [{ title: "invoices pub", type: "publishable", created_by: "" }] },
+      })
+      await linkSalesChannelsToApiKeyWorkflow(container).run({
+        input: { id: created.result[0].id, add: [storeA, storeB] },
+      })
+      pubKey = created.result[0].token
       const user = await container
         .resolve(Modules.USER)
         .createUsers({ email: "invoices@example.test" })
@@ -104,7 +124,10 @@ medusaIntegrationTestRunner({
       it("lists nothing without a valid token, same 404 as the status route", async () => {
         const o = await paidOrder(storeA)
         const base = `/store/ac/orders/${o.ref}/invoices`
-        const none = await api.get(base, ok)
+        const none = await api.get(base, {
+          ...ok,
+          headers: { "x-publishable-api-key": pubKey },
+        })
         const wrong = await api.get(base, tokenHeader("x".repeat(43)))
         const unknown = await api.get(
           `/store/ac/orders/${"A".repeat(22)}/invoices`,
@@ -162,14 +185,20 @@ medusaIntegrationTestRunner({
       })
 
       it("an unpaid order has no invoice", async () => {
-        const o = await paidOrder(storeA)
-        await pg().raw(
-          `update payment set provider_id = 'pp_system_default' where provider_id = ? and id in (select payment_id from order_payment_collection opc join payment_collection pc on pc.id = opc.payment_collection_id join payment p on p.payment_collection_id = pc.id where opc.order_id = ?)`,
-          [STRIPE_CHECKOUT_PROVIDER_ID, o.order_id]
-        )
+        const o = await paidOrder(storeA, false)
         const r = await api.get(`/store/ac/orders/${o.ref}/invoices`, tokenHeader(o.token))
         expect(r.status).toBe(200)
         expect(r.data.invoices).toEqual([])
+      })
+
+      it("shows 21 % VAT from the order's tax lines (tax-inclusive price)", async () => {
+        const o = await paidOrder(storeA, true, 21)
+        const r = await api.get(`/store/ac/orders/${o.ref}/invoices`, tokenHeader(o.token))
+        expect(r.status).toBe(200)
+        const doc = (await svc().getDocument(r.data.invoices[0].id, null))!.document
+        expect(doc.vat).toEqual([
+          { rate_bp: 2100, gross_minor: 12_100, net_minor: 10_000, vat_minor: 2_100 },
+        ])
       })
     })
 
