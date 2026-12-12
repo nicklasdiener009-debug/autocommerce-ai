@@ -62,6 +62,7 @@ export interface Dictionary {
     serviceNav: string
     cancelLink: string
     returnLink: string
+    withdrawLink: string
     privacyLink: string
   }
   newsletterSignup: {

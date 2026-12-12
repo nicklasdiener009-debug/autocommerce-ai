@@ -63,6 +63,7 @@ export const de: Dictionary = {
     serviceNav: "Kundenservice",
     cancelLink: "Bestellung stornieren",
     returnLink: "Bestellung zurücksenden",
+    withdrawLink: "Vertrag widerrufen",
     privacyLink: "Datenschutzanfrage",
   },
   newsletterSignup: {
