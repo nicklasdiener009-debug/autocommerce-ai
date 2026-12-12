@@ -107,3 +107,16 @@
   color: var(--text);
   font: inherit;
 }
+
+/* Target size (WCAG 2.5.8): legal and error-summary links are at least 24px
+   tall with spacing; 44px for the list links on touch screens. */
+.legal ul {
+  list-style: none;
+  padding-left: 0;
+}
+
+.legal li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
