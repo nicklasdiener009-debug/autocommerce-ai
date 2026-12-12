@@ -91,11 +91,11 @@ export function parseBody<T extends z.ZodTypeAny>(
 }
 
 /**
- * Order proof with its limits (commerce-operations.md 15). Before the check
- * it counts the store's proof budget and the address, then resolves a given
- * reference and token (both lookups always run). Only a proof without a
- * valid token counts against the per-display-id limit, so nobody can lock a
- * customer who holds the token out (IR-W2-54 L4). Unknown order, other
+ * Order proof with its limits (commerce-operations.md 15). It resolves a
+ * given reference and token first (both lookups always run). Only a proof
+ * without a valid token counts against the store's proof budget, the address
+ * and the display id, so nobody can lock a customer who holds the token out
+ * (IR-W2-54 L4, SEC-0915-70/71). Unknown order, other
  * store, wrong e-mail and wrong token all answer one 404.
  */
 export async function proven(
@@ -117,14 +117,6 @@ export async function proven(
     sendRateLimited(res, d.retryAfterSeconds)
     return true
   }
-  if (await refused(selfServiceStoreProofLimiter, store)) return undefined
-  if (
-    await refused(
-      selfServiceProofEmailLimiter,
-      `${store}:${emailLimitKey(proof.email)}`
-    )
-  )
-    return undefined
   const orderAccess =
     req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
   const deps = {
@@ -133,11 +125,24 @@ export async function proven(
       orderAccess.resolveAccess(ref, token),
   }
   const viaToken = await tokenOrder(deps, proof)
-  if (
-    !viaToken &&
-    (await refused(selfServiceOrderLimiter, proofKey(store, proof.display_id)))
-  )
-    return undefined
+  // SEC-0915-70/71: a valid token is a secret nobody can guess, so it is
+  // exempt from every proof limit; otherwise anyone could lock all of a
+  // store's customers (store budget) or one known customer (address limit)
+  // out of their own orders. Proofs without a valid token count as before.
+  if (!viaToken) {
+    if (await refused(selfServiceStoreProofLimiter, store)) return undefined
+    if (
+      await refused(
+        selfServiceProofEmailLimiter,
+        `${store}:${emailLimitKey(proof.email)}`
+      )
+    )
+      return undefined
+    if (
+      await refused(selfServiceOrderLimiter, proofKey(store, proof.display_id))
+    )
+      return undefined
+  }
   const order = await proveOrder(deps, store, proof, viaToken)
   if (!order) {
     res.status(404).json(NOT_FOUND)
