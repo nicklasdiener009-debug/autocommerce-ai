@@ -309,6 +309,7 @@ DEC id=... pick=... why=<5 words>
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
 - 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity"); rules 69-76 from the lead (AG-015-49).
+- 2026-12-12 B131-09: A2A message format and standing token rules 1-7 (owner 23:51Z and 23:52Z) added.
 
 ## CI speed (AG-015-07)
 
@@ -316,4 +317,3 @@ DEC id=... pick=... why=<5 words>
 - Required checks (`stack`, `e2e`, `stripe-gate`, `backend-integration`) are `always()` aggregate jobs that end success or failure, never skipped; the real work runs in `stack-run`, `e2e-run`, `stripe-gate-run` and the shard jobs. The two `changes` jobs have distinct names.
 - Backend integration runs as a matrix (modules plus 4 HTTP shards, one fresh process each, to avoid the V8 heap OOM) with an aggregate job that keeps the required name `backend-integration`.
 - Dependency caching stays on via `setup-node` `cache: pnpm`.
-- 2026-12-12 B131-09: A2A message format and standing token rules 1-7 (owner 23:51Z and 23:52Z) added.
