@@ -10,8 +10,10 @@ import { formatLog } from "../../lib/log"
 import {
   ORDER_BUSY_CODE,
   ORDER_BUSY_MESSAGE,
+  executeWithKeys,
   isLockTimeout,
   lockWaitSeconds,
+  orderLockKeys,
   orderMoneyLockKey,
   type Locking,
 } from "../../lib/order-ops/order-lock"
@@ -39,8 +41,16 @@ export { ORDER_BUSY_CODE, orderMoneyLockKey }
  *   (404). It exists but belongs to no order: 409 `order_not_found`, nothing
  *   runs (fail closed).
  * - Across instances only with Redis locking (REDIS_URL, a production
- *   requirement). Stripe webhook captures run outside this lock; the cart
- *   lock and the payment module's row lock serialise those.
+ *   requirement).
+ * - Stripe webhook captures (AG-015-12b): Medusa's processPaymentWorkflow
+ *   captures while holding the cart's lock (bare cart id). This guard takes
+ *   the order key and then the key of the order's cart (`orderLockKeys`),
+ *   so a webhook capture and an admin cancel, refund or fulfilment of the
+ *   same order never overlap. A webhook that cannot get the cart lock within
+ *   Medusa's 30 s fails and captures nothing (fail closed).
+ * - Checks that must see the order as it is under the lock (F-01's paid
+ *   cancel refusal, IR-W2-51 F4) go in `inside`: they run after every key is
+ *   held and before the route, and an answer from them releases the lock.
  */
 
 type Query = { graph: (c: Record<string, unknown>) => Promise<{ data: any[] }> }
@@ -54,6 +64,7 @@ export type OrderTarget =
   | "claim"
   | "exchange"
   | "return"
+  | "fulfillment"
 
 const ENTITY: Record<"claim" | "exchange" | "return", string> = {
   claim: "order_claim",
@@ -77,6 +88,7 @@ export async function orderIdFor(
   if (!id) return undefined
   if (target === "order") return id
   const query = req.scope.resolve<Query>(ContainerRegistrationKeys.QUERY)
+  if (target === "fulfillment") return orderOfFulfillment(query, id)
   if (target === "claim" || target === "exchange" || target === "return") {
     const { data } = await query.graph({
       entity: ENTITY[target],
@@ -113,7 +125,68 @@ export async function orderIdFor(
   return typeof orderId === "string" ? orderId : null
 }
 
-export function orderMoneyLock(target: OrderTarget) {
+/** An order's fulfilment, or a return's (via the return's order). */
+async function orderOfFulfillment(
+  query: Query,
+  id: string
+): Promise<string | null | undefined> {
+  const { data: links } = await query.graph({
+    entity: "order_fulfillment",
+    fields: ["order_id"],
+    filters: { fulfillment_id: id },
+  })
+  if (typeof links[0]?.order_id === "string") return links[0].order_id
+  const { data } = await query.graph({
+    entity: "fulfillment",
+    fields: ["id"],
+    filters: { id },
+  })
+  if (!data.length) return undefined
+  const { data: returns } = await query.graph({
+    entity: "return_fulfillment",
+    fields: ["return_id"],
+    filters: { fulfillment_id: id },
+  })
+  const returnId = returns[0]?.return_id
+  if (typeof returnId !== "string") return null
+  const { data: ret } = await query.graph({
+    entity: "return",
+    fields: ["id", "order_id"],
+    filters: { id: returnId },
+  })
+  return typeof ret[0]?.order_id === "string" ? ret[0].order_id : null
+}
+
+type Middleware = (
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) => unknown
+
+/** Runs `inside` in order, then `next`; an error goes to `next(err)`. */
+function chain(
+  inside: Middleware[],
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const step =
+    (i: number) =>
+    (err?: unknown): void => {
+      if (err !== undefined || i >= inside.length) {
+        ;(next as (e?: unknown) => void)(err)
+        return
+      }
+      Promise.resolve()
+        .then(() => inside[i](req, res, step(i + 1) as MedusaNextFunction))
+        .catch((e) =>
+          (next as (e?: unknown) => void)(e ?? new Error("check failed"))
+        )
+    }
+  step(0)()
+}
+
+export function orderMoneyLock(target: OrderTarget, inside: Middleware[] = []) {
   return async function orderMoneyLockMiddleware(
     req: MedusaRequest,
     res: MedusaResponse,
@@ -123,8 +196,15 @@ export function orderMoneyLock(target: OrderTarget) {
       warn(m: string): void
     }
     let orderId: string | null | undefined
+    let keys: string[] = []
     try {
       orderId = await orderIdFor(req, target)
+      if (orderId) {
+        keys = await orderLockKeys(
+          req.scope.resolve<Query>(ContainerRegistrationKeys.QUERY),
+          orderId
+        )
+      }
     } catch {
       // Fail closed: without the order we cannot serialise the action.
       logger.warn(formatLog("order-lock", "lookup_failed", { target }))
@@ -146,8 +226,9 @@ export function orderMoneyLock(target: OrderTarget) {
     let started = false
     let abandoned = false
     try {
-      await locking.execute(
-        orderMoneyLockKey(orderId),
+      await executeWithKeys(
+        locking,
+        keys,
         () =>
           new Promise<void>((resolve) => {
             if (gone()) {
@@ -183,9 +264,9 @@ export function orderMoneyLock(target: OrderTarget) {
               if (res.writableFinished) done()
             })
             started = true
-            next()
+            chain(inside, req, res, next)
           }),
-        { timeout: lockWaitSeconds() }
+        lockWaitSeconds()
       )
     } catch (e) {
       if (started) {

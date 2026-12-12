@@ -16,13 +16,16 @@ import {
 type Graph = (c: any) => Promise<{ data: any[] }>
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms))
 
-function fakeLocking(opts: { gate?: Promise<void>; fail?: Error } = {}) {
+function fakeLocking(
+  opts: { gate?: Promise<void>; fail?: Error; busy?: string } = {}
+) {
   const held: string[] = []
   return {
     held,
     execute: jest.fn(async (key: string, job: () => Promise<unknown>) => {
       if (opts.gate) await opts.gate
       if (opts.fail) throw opts.fail
+      if (key === opts.busy) throw new Error("Timed-out acquiring lock.")
       held.push(key)
       try {
         return await job()
@@ -41,7 +44,8 @@ async function serve(
   graph: Graph,
   locking: any,
   route: Route,
-  body?: unknown
+  body?: unknown,
+  inside: any[] = []
 ) {
   const warn = jest.fn()
   const nextCalls: number[] = []
@@ -69,7 +73,12 @@ async function serve(
       return res
     }
     done.push(
-      orderMoneyLock(target)(req, res, () => {
+      orderMoneyLock(target, inside)(req, res, (err?: unknown) => {
+        if (err) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: String(err) }))
+          return
+        }
         nextCalls.push(Date.now())
         route(req, res)
       })
@@ -180,6 +189,154 @@ describe("orderIdFor", () => {
     expect(
       await orderIdFor(req(g([{ id: "x_1" }], [])), "payment_collection")
     ).toBeNull()
+  })
+})
+
+describe("orderIdFor fulfillment (AG-015-12b)", () => {
+  const req = (graph: Graph) =>
+    ({ params: { id: "ful_1" }, scope: { resolve: () => ({ graph }) } }) as any
+  const g =
+    (by: Record<string, any[]>): Graph =>
+    async (c) => ({ data: by[c.entity] ?? [] })
+
+  it("an order's fulfilment: its order link", async () => {
+    expect(
+      await orderIdFor(
+        req(g({ order_fulfillment: [{ order_id: "order_1" }] })),
+        "fulfillment"
+      )
+    ).toBe("order_1")
+  })
+
+  it("a return's fulfilment: the return's order", async () => {
+    expect(
+      await orderIdFor(
+        req(
+          g({
+            fulfillment: [{ id: "ful_1" }],
+            return_fulfillment: [{ return_id: "ret_1" }],
+            return: [{ id: "ret_1", order_id: "order_2" }],
+          })
+        ),
+        "fulfillment"
+      )
+    ).toBe("order_2")
+  })
+
+  it("unknown: undefined; linked to no order: null", async () => {
+    expect(await orderIdFor(req(g({})), "fulfillment")).toBeUndefined()
+    expect(
+      await orderIdFor(
+        req(g({ fulfillment: [{ id: "ful_1" }] })),
+        "fulfillment"
+      )
+    ).toBeNull()
+    expect(
+      await orderIdFor(
+        req(
+          g({
+            fulfillment: [{ id: "ful_1" }],
+            return_fulfillment: [{ return_id: "ret_1" }],
+            return: [{ id: "ret_1" }],
+          })
+        ),
+        "fulfillment"
+      )
+    ).toBeNull()
+  })
+})
+
+describe("orderMoneyLock with the order's cart (AG-015-12b)", () => {
+  const cartGraph: Graph = async (c) => ({
+    data: c.entity === "order_cart" ? [{ cart_id: "cart_1" }] : [],
+  })
+
+  it("takes the order key, then the cart key the webhook capture holds", async () => {
+    const locking = fakeLocking()
+    let heldInRoute: string[] = []
+    const s = await serve("order", cartGraph, locking, (_req, res) => {
+      heldInRoute = [...locking.held]
+      res.json({ ok: true })
+    })
+    expect((await s.call().response).status).toBe(200)
+    await s.close()
+    expect(heldInRoute).toEqual([orderMoneyLockKey("x_1"), "cart_1"])
+    expect(locking.execute.mock.calls.map((c) => c[0])).toEqual([
+      orderMoneyLockKey("x_1"),
+      "cart_1",
+    ])
+    expect(locking.held).toEqual([])
+  })
+
+  it("answers 409 order_busy while a webhook holds the cart, route not run", async () => {
+    const locking = fakeLocking({ busy: "cart_1" })
+    const s = await serve("order", cartGraph, locking, ok)
+    const r = await s.call().response
+    await s.close()
+    expect(r.status).toBe(409)
+    expect(r.body.code).toBe(ORDER_BUSY_CODE)
+    expect(s.nextCalls).toHaveLength(0)
+    expect(locking.held).toEqual([])
+  })
+
+  it("fails closed with 503 when the cart lookup fails", async () => {
+    const locking = fakeLocking()
+    const s = await serve(
+      "order",
+      async () => {
+        throw new Error("db down")
+      },
+      locking,
+      ok
+    )
+    const r = await s.call().response
+    await s.close()
+    expect(r.status).toBe(503)
+    expect(s.nextCalls).toHaveLength(0)
+    expect(locking.execute).not.toHaveBeenCalled()
+  })
+})
+
+describe("orderMoneyLock inside checks (IR-W2-51 F4)", () => {
+  it("runs the check under every key, before the route", async () => {
+    const locking = fakeLocking()
+    const seen: string[][] = []
+    const check = (_req: any, _res: any, next: any) => {
+      seen.push([...locking.held])
+      next()
+    }
+    const s = await serve("order", orderGraph, locking, ok, undefined, [check])
+    expect((await s.call().response).status).toBe(200)
+    await s.close()
+    expect(seen).toEqual([[orderMoneyLockKey("x_1")]])
+    expect(s.nextCalls).toHaveLength(1)
+  })
+
+  it("a check's own answer ends the request and releases the lock", async () => {
+    const locking = fakeLocking()
+    const refuse = (_req: any, res: any) =>
+      res.status(409).json({ code: "refund_required" })
+    const s = await serve("order", orderGraph, locking, ok, undefined, [refuse])
+    const r = await s.call().response
+    await Promise.all(s.done)
+    await s.close()
+    expect(r).toEqual({ status: 409, body: { code: "refund_required" } })
+    expect(s.nextCalls).toHaveLength(0)
+    expect(locking.held).toEqual([])
+  })
+
+  it("a failing check goes to the error handler, not the route", async () => {
+    const locking = fakeLocking()
+    const boom = async () => {
+      throw new Error("boom")
+    }
+    const s = await serve("order", orderGraph, locking, ok, undefined, [boom])
+    const r = await s.call().response
+    await Promise.all(s.done)
+    await s.close()
+    expect(r.status).toBe(500)
+    expect(s.nextCalls).toHaveLength(0)
+    expect(locking.held).toEqual([])
   })
 })
 
@@ -310,7 +467,7 @@ describe("orderMoneyLock", () => {
     expect(locking.execute).toHaveBeenCalledWith(
       "ac:order-money:x_1",
       expect.any(Function),
-      { timeout: 20 }
+      { timeout: 20, expire: 60 }
     )
   })
 

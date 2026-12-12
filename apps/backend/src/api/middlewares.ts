@@ -385,8 +385,11 @@ export default defineMiddlewares({
     // (guards/order-money-lock.ts). Authenticated here as well, so no
     // anonymous call can hold an order's lock. Each path must match exactly
     // one of these entries: two would take the same lock twice and wait.
-    // F-01 (paidOrderCancel) must come AFTER orderMoneyLock("order") on the
-    // cancel route, so its paid check runs inside the lock (IR-W2-51 F4).
+    // F-01 (paid cancel refusal) must run INSIDE the lock, so its paid check
+    // sees any webhook capture that finished first (IR-W2-51 F4): pass it to
+    // orderMoneyLock("order", [check]) on "/admin/orders/:id/*" (the check
+    // tests req.path for /cancel itself), never as a separate entry.
+    // Fulfilment-module routes are locked too (AG-015-12b, IR-W2-51 R1).
     ...(
       [
         ["/admin/orders/:id", "order"],
@@ -407,6 +410,8 @@ export default defineMiddlewares({
         ["/admin/payment-collections", "body_order"],
         ["/admin/payment-collections/:id", "payment_collection"],
         ["/admin/payment-collections/:id/*", "payment_collection"],
+        ["/admin/fulfillments", "body_order"],
+        ["/admin/fulfillments/:id/*", "fulfillment"],
       ] as const
     ).map(([matcher, target]) => ({
       method: ["POST" as const, "DELETE" as const],
