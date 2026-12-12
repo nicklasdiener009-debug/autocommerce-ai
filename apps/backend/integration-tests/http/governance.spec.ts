@@ -308,16 +308,19 @@ medusaIntegrationTestRunner({
         const self = await post(`/approvals/${a.id}/decide`, {
           decision: "approved",
           reason_code: "within_policy",
+          store_id: "store_a",
         })
         expect([self.status, self.data.code]).toEqual([
           403,
           "self_approval_forbidden",
         ])
-        expect((await get(`/approvals/${a.id}`)).data.approval.decision).toBe(
-          "pending"
-        )
         expect(
-          (await post(`/approvals/${a.id}/cancel`, {})).data.approval.decision
+          (await get(`/approvals/${a.id}?store_id=store_a`)).data.approval
+            .decision
+        ).toBe("pending")
+        expect(
+          (await post(`/approvals/${a.id}/cancel`, { store_id: "store_a" }))
+            .data.approval.decision
         ).toBe("cancelled")
       })
 
