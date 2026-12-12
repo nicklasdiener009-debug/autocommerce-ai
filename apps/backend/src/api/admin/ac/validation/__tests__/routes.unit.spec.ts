@@ -1,7 +1,12 @@
 import { ValidationError } from "../../../../../lib/validation/run/run"
 import { ProductValidationError } from "../../../../../modules/product-validation/errors"
 import {
-  attestationBody, paymentFeeBody, runBody, runsQuery, sendError, shippingCostBody,
+  attestationBody,
+  paymentFeeBody,
+  runBody,
+  runsQuery,
+  sendError,
+  shippingCostBody,
 } from "../shared"
 import { GET as listRuns, POST as startRun } from "../runs/route"
 import { GET as getRun } from "../runs/[id]/route"
@@ -10,7 +15,12 @@ import { POST as attest } from "../links/[link_id]/attestations/route"
 import { POST as linkCost } from "../links/[link_id]/cost-inputs/route"
 import { POST as feeCost } from "../cost-inputs/route"
 
-const run = { runValidation: jest.fn(), readEligibility: jest.fn(), addAttestation: jest.fn(), addCostInput: jest.fn() }
+const run = {
+  runValidation: jest.fn(),
+  readEligibility: jest.fn(),
+  addAttestation: jest.fn(),
+  addCostInput: jest.fn(),
+}
 const store = { listRuns: jest.fn(), getRun: jest.fn() }
 jest.mock("../../../../../lib/validation/run/medusa", () => ({
   containerValidationDeps: () => ({ store }),
@@ -54,22 +64,72 @@ describe("schemas", () => {
       expect(shippingCostBody.safeParse({ ...ok, value }).success).toBe(true)
     for (const value of ["", "01", "-1", "1.5", "1234567890123", 5, "1e3"])
       expect(shippingCostBody.safeParse({ ...ok, value }).success).toBe(false)
-    expect(shippingCostBody.safeParse({ ...ok, market: "fr", value: "1" }).success).toBe(false)
-    expect(shippingCostBody.safeParse({ ...ok, kind: "payment_fee_bp", value: "1" }).success).toBe(false)
-    expect(paymentFeeBody.safeParse({ market: "de", kind: "payment_fee_bp", value: "150" }).success).toBe(true)
-    expect(paymentFeeBody.safeParse({ market: "de", kind: "shipping_cost_minor", value: "1" }).success).toBe(false)
+    expect(
+      shippingCostBody.safeParse({ ...ok, market: "fr", value: "1" }).success
+    ).toBe(false)
+    expect(
+      shippingCostBody.safeParse({ ...ok, kind: "payment_fee_bp", value: "1" })
+        .success
+    ).toBe(false)
+    expect(
+      paymentFeeBody.safeParse({
+        market: "de",
+        kind: "payment_fee_bp",
+        value: "150",
+      }).success
+    ).toBe(true)
+    expect(
+      paymentFeeBody.safeParse({
+        market: "de",
+        kind: "shipping_cost_minor",
+        value: "1",
+      }).success
+    ).toBe(false)
   })
 
   it("attestations: confirmed takes only evidence_reviewed, rejected takes its three codes", () => {
     const base = { kind: "safety", catalogue_hash: hash }
-    expect(attestationBody.safeParse({ ...base, decision: "confirmed", reason_code: "evidence_reviewed" }).success).toBe(true)
-    expect(attestationBody.safeParse({ ...base, decision: "confirmed", reason_code: "insufficient_evidence" }).success).toBe(false)
-    expect(attestationBody.safeParse({ ...base, decision: "rejected", reason_code: "requires_follow_up" }).success).toBe(true)
+    expect(
+      attestationBody.safeParse({
+        ...base,
+        decision: "confirmed",
+        reason_code: "evidence_reviewed",
+      }).success
+    ).toBe(true)
+    expect(
+      attestationBody.safeParse({
+        ...base,
+        decision: "confirmed",
+        reason_code: "insufficient_evidence",
+      }).success
+    ).toBe(false)
+    expect(
+      attestationBody.safeParse({
+        ...base,
+        decision: "rejected",
+        reason_code: "requires_follow_up",
+      }).success
+    ).toBe(true)
     for (const bad of [
       { ...base, decision: "maybe", reason_code: "evidence_reviewed" },
-      { ...base, kind: "taste", decision: "confirmed", reason_code: "evidence_reviewed" },
-      { ...base, catalogue_hash: "A".repeat(64), decision: "confirmed", reason_code: "evidence_reviewed" },
-      { ...base, catalogue_hash: "a".repeat(63), decision: "confirmed", reason_code: "evidence_reviewed" },
+      {
+        ...base,
+        kind: "taste",
+        decision: "confirmed",
+        reason_code: "evidence_reviewed",
+      },
+      {
+        ...base,
+        catalogue_hash: "A".repeat(64),
+        decision: "confirmed",
+        reason_code: "evidence_reviewed",
+      },
+      {
+        ...base,
+        catalogue_hash: "a".repeat(63),
+        decision: "confirmed",
+        reason_code: "evidence_reviewed",
+      },
       { ...base, decision: "confirmed", reason_code: "free text", note: "x" },
     ])
       expect(attestationBody.safeParse(bad).success).toBe(false)
@@ -77,13 +137,19 @@ describe("schemas", () => {
 
   it("run body needs both ids; list query pages are bounded", () => {
     expect(runBody.safeParse({ link_id: "l" }).success).toBe(false)
-    expect(runBody.safeParse({ link_id: "l", store_id: "s", force: true }).success).toBe(false)
+    expect(
+      runBody.safeParse({ link_id: "l", store_id: "s", force: true }).success
+    ).toBe(false)
     expect(runsQuery.parse({})).toMatchObject({ limit: 50, offset: 0 })
-    for (const q of [{ limit: "0" }, { limit: "101" }, { status: "great" }]) expect(runsQuery.safeParse(q).success).toBe(false)
+    for (const q of [{ limit: "0" }, { limit: "101" }, { status: "great" }])
+      expect(runsQuery.safeParse(q).success).toBe(false)
   })
 
   it("sendError: the three coded error classes, others rethrown", () => {
-    for (const e of [new ValidationError("a", 409, "m"), new ProductValidationError("a", 409, "m")]) {
+    for (const e of [
+      new ValidationError("a", 409, "m"),
+      new ProductValidationError("a", 409, "m"),
+    ]) {
       const r = res()
       sendError(r, e)
       expect(r.statusCode).toBe(409)
@@ -106,7 +172,11 @@ describe("POST runs", () => {
     const r = res()
     await startRun(req({ body, auth_context: apiKey }), r)
     expect(r.statusCode).toBe(201)
-    expect(run.runValidation.mock.calls[0].slice(1)).toEqual(["link_1", { actor_type: "agent", actor_id: "apk_1" }, "store_1"])
+    expect(run.runValidation.mock.calls[0].slice(1)).toEqual([
+      "link_1",
+      { actor_type: "agent", actor_id: "apk_1" },
+      "store_1",
+    ])
   })
 
   it("a token of a deleted user may not start a run", async () => {
@@ -120,13 +190,20 @@ describe("POST runs", () => {
   it("an existing admin user runs as admin; gate refusals keep their status", async () => {
     run.runValidation.mockResolvedValueOnce({ run: {} })
     await startRun(req({ body }), res())
-    expect(run.runValidation.mock.calls[0][2]).toEqual({ actor_type: "admin", actor_id: "user_1" })
-    run.runValidation.mockRejectedValueOnce(new ValidationError("store_not_ready", 409, "setup"))
+    expect(run.runValidation.mock.calls[0][2]).toEqual({
+      actor_type: "admin",
+      actor_id: "user_1",
+    })
+    run.runValidation.mockRejectedValueOnce(
+      new ValidationError("store_not_ready", 409, "setup")
+    )
     const r = res()
     await startRun(req({ body }), r)
     expect(r.statusCode).toBe(409)
     expect(r.body.code).toBe("store_not_ready")
-    run.runValidation.mockRejectedValueOnce(new ValidationError("validation_busy", 423, "busy"))
+    run.runValidation.mockRejectedValueOnce(
+      new ValidationError("validation_busy", 423, "busy")
+    )
     const r2 = res()
     await startRun(req({ body }), r2)
     expect(r2.statusCode).toBe(423)
@@ -137,8 +214,14 @@ describe("GET runs", () => {
   it("lists with filter, defaults and echoes paging; rejects bad queries", async () => {
     store.listRuns.mockResolvedValue({ runs: [], count: 0 })
     let r = res()
-    await listRuns(req({ query: { link_id: "link_1", status: "passed", limit: "5" } }), r)
-    expect(store.listRuns).toHaveBeenCalledWith({ link_id: "link_1", status: "passed" }, { limit: 5, offset: 0 })
+    await listRuns(
+      req({ query: { link_id: "link_1", status: "passed", limit: "5" } }),
+      r
+    )
+    expect(store.listRuns).toHaveBeenCalledWith(
+      { link_id: "link_1", status: "passed" },
+      { limit: 5, offset: 0 }
+    )
     expect(r.body).toMatchObject({ limit: 5, offset: 0 })
     for (const query of [{ stray: 1 }, { link_id: "a b" }, { offset: "-1" }]) {
       r = res()
@@ -155,7 +238,9 @@ describe("GET runs", () => {
     r = res()
     await getRun(req(), r)
     expect(r.body).toEqual({ run: { id: "vr_1" } })
-    store.getRun.mockRejectedValueOnce(new ProductValidationError("run_not_found", 404, "no"))
+    store.getRun.mockRejectedValueOnce(
+      new ProductValidationError("run_not_found", 404, "no")
+    )
     r = res()
     await getRun(req(), r)
     expect(r.statusCode).toBe(404)
@@ -168,7 +253,10 @@ describe("GET link eligibility", () => {
     await getLink(req(), res())
     expect(run.readEligibility.mock.calls[0].slice(1)).toEqual(["link_1", null])
     await getLink(req({ query: { store_id: "store_1" } }), res())
-    expect(run.readEligibility.mock.calls[1].slice(1)).toEqual(["link_1", "store_1"])
+    expect(run.readEligibility.mock.calls[1].slice(1)).toEqual([
+      "link_1",
+      "store_1",
+    ])
     let r = res()
     await getLink(req({ params: { link_id: "a b" } }), r)
     expect(r.statusCode).toBe(404)
@@ -179,25 +267,46 @@ describe("GET link eligibility", () => {
 })
 
 describe("statements of a person: attestations and costs", () => {
-  const att = { kind: "legal", decision: "confirmed", reason_code: "evidence_reviewed", catalogue_hash: hash }
+  const att = {
+    kind: "legal",
+    decision: "confirmed",
+    reason_code: "evidence_reviewed",
+    catalogue_hash: hash,
+  }
   const cases: [string, any, Record<string, unknown>, jest.Mock][] = [
     ["attestation", attest, att, run.addAttestation],
-    ["link shipping cost", linkCost, { market: "nl", kind: "shipping_cost_minor", value: "495" }, run.addCostInput],
-    ["market payment fee", feeCost, { market: "nl", kind: "payment_fee_bp", value: "150" }, run.addCostInput],
+    [
+      "link shipping cost",
+      linkCost,
+      { market: "nl", kind: "shipping_cost_minor", value: "495" },
+      run.addCostInput,
+    ],
+    [
+      "market payment fee",
+      feeCost,
+      { market: "nl", kind: "payment_fee_bp", value: "150" },
+      run.addCostInput,
+    ],
   ]
-  it.each(cases)("%s: API key and deleted user get 403 and nothing is stored", async (_n, route, body, fn) => {
-    let r = res()
-    await route(req({ body, auth_context: apiKey }), r)
-    expect(r.statusCode).toBe(403)
-    users.listUsers.mockResolvedValue([])
-    r = res()
-    await route(req({ body }), r)
-    expect(r.statusCode).toBe(403)
-    expect(fn).not.toHaveBeenCalled()
-  })
+  it.each(cases)(
+    "%s: API key and deleted user get 403 and nothing is stored",
+    async (_n, route, body, fn) => {
+      let r = res()
+      await route(req({ body, auth_context: apiKey }), r)
+      expect(r.statusCode).toBe(403)
+      users.listUsers.mockResolvedValue([])
+      r = res()
+      await route(req({ body }), r)
+      expect(r.statusCode).toBe(403)
+      expect(fn).not.toHaveBeenCalled()
+    }
+  )
 
   it("link routes: bad link id 404; strict body 400", async () => {
-    for (const [route, body] of [[attest, att], [linkCost, cases[1][2]]] as const) {
+    for (const [route, body] of [
+      [attest, att],
+      [linkCost, cases[1][2]],
+    ] as const) {
       let r = res()
       await route(req({ params: { link_id: "a b" }, body }), r)
       expect(r.statusCode).toBe(404)
@@ -215,13 +324,22 @@ describe("statements of a person: attestations and costs", () => {
     await attest(req({ body: att }), r)
     expect(r.statusCode).toBe(201)
     expect(r.body).toEqual({ attestation: { id: "att_1" } })
-    expect(run.addAttestation.mock.calls[0].slice(1)).toEqual([{ ...att, link_id: "link_1" }, "user_1"])
+    expect(run.addAttestation.mock.calls[0].slice(1)).toEqual([
+      { ...att, link_id: "link_1" },
+      "user_1",
+    ])
     run.addCostInput.mockResolvedValue({ id: "ci_1" })
     r = res()
     await linkCost(req({ body: cases[1][2] }), r)
-    expect(run.addCostInput.mock.calls[0].slice(1)).toEqual([{ ...cases[1][2], link_id: "link_1" }, "user_1"])
+    expect(run.addCostInput.mock.calls[0].slice(1)).toEqual([
+      { ...cases[1][2], link_id: "link_1" },
+      "user_1",
+    ])
     r = res()
-    await linkCost(req({ body: { ...(cases[1][2] as object), link_id: "other" } }), r)
+    await linkCost(
+      req({ body: { ...(cases[1][2] as object), link_id: "other" } }),
+      r
+    )
     expect(r.statusCode).toBe(400)
   })
 
@@ -230,8 +348,13 @@ describe("statements of a person: attestations and costs", () => {
     const r = res()
     await feeCost(req({ body: cases[2][2] }), r)
     expect(r.statusCode).toBe(201)
-    expect(run.addCostInput.mock.calls[0][1]).toEqual({ ...(cases[2][2] as object), link_id: null })
-    run.addAttestation.mockRejectedValueOnce(new ValidationError("catalogue_changed", 409, "changed"))
+    expect(run.addCostInput.mock.calls[0][1]).toEqual({
+      ...(cases[2][2] as object),
+      link_id: null,
+    })
+    run.addAttestation.mockRejectedValueOnce(
+      new ValidationError("catalogue_changed", 409, "changed")
+    )
     const r2 = res()
     await attest(req({ body: att }), r2)
     expect(r2.statusCode).toBe(409)

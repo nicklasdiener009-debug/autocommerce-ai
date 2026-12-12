@@ -124,52 +124,72 @@ describe("sendError", () => {
 
 describe("publish, unpublish, rollback", () => {
   const cases: [string, any, jest.Mock, Record<string, string>][] = [
-    ["publish", publishRoute, lib.publish, { package_id: "pkg_1", approval_id: "apr_1" }],
-    ["unpublish", unpublishRoute, lib.unpublish, { link_id: "l_1", store_id: "s_1" }],
+    [
+      "publish",
+      publishRoute,
+      lib.publish,
+      { package_id: "pkg_1", approval_id: "apr_1" },
+    ],
+    [
+      "unpublish",
+      unpublishRoute,
+      lib.unpublish,
+      { link_id: "l_1", store_id: "s_1" },
+    ],
     ["rollback", rollbackRoute, lib.rollback, { event_id: "ev_1" }],
   ]
-  it.each(cases)("%s: API key gets 403 and nothing runs", async (_n, route, fn, body) => {
-    const r = res()
-    await route(
-      req({ body, auth_context: { actor_type: "api-key", actor_id: "apk" } }),
-      r
-    )
-    expect(r.statusCode).toBe(403)
-    expect(fn).not.toHaveBeenCalled()
-  })
-
-  it.each(cases)("%s: strict body (400 on missing, stray or bad id)", async (_n, route, fn, body) => {
-    const key = Object.keys(body)[0]
-    for (const bad of [
-      {},
-      { ...body, stray: 1 },
-      { ...body, [key]: "a b" },
-      { ...body, [key]: "" },
-    ]) {
+  it.each(cases)(
+    "%s: API key gets 403 and nothing runs",
+    async (_n, route, fn, body) => {
       const r = res()
-      await route(req({ body: bad }), r)
-      expect(r.statusCode).toBe(400)
+      await route(
+        req({ body, auth_context: { actor_type: "api-key", actor_id: "apk" } }),
+        r
+      )
+      expect(r.statusCode).toBe(403)
+      expect(fn).not.toHaveBeenCalled()
     }
-    expect(fn).not.toHaveBeenCalled()
-  })
+  )
 
-  it.each(cases)("%s: 201 with the acting admin, coded errors mapped", async (_n, route, fn, body) => {
-    fn.mockResolvedValueOnce({ ok: true })
-    let r = res()
-    await route(req({ body }), r)
-    expect(r.statusCode).toBe(201)
-    expect(r.body).toEqual({ ok: true })
-    expect(fn.mock.calls[0][1]).toEqual(body)
-    expect(fn.mock.calls[0][2]).toEqual({ actor_type: "admin", actor_id: "user_1" })
-    fn.mockRejectedValueOnce(
-      new LaunchError("publication_busy", 423, "busy")
-    )
-    r = res()
-    await route(req({ body }), r)
-    expect(r.statusCode).toBe(423)
-    fn.mockRejectedValueOnce(new Error("boom"))
-    await expect(route(req({ body }), res())).rejects.toThrow("boom")
-  })
+  it.each(cases)(
+    "%s: strict body (400 on missing, stray or bad id)",
+    async (_n, route, fn, body) => {
+      const key = Object.keys(body)[0]
+      for (const bad of [
+        {},
+        { ...body, stray: 1 },
+        { ...body, [key]: "a b" },
+        { ...body, [key]: "" },
+      ]) {
+        const r = res()
+        await route(req({ body: bad }), r)
+        expect(r.statusCode).toBe(400)
+      }
+      expect(fn).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(cases)(
+    "%s: 201 with the acting admin, coded errors mapped",
+    async (_n, route, fn, body) => {
+      fn.mockResolvedValueOnce({ ok: true })
+      let r = res()
+      await route(req({ body }), r)
+      expect(r.statusCode).toBe(201)
+      expect(r.body).toEqual({ ok: true })
+      expect(fn.mock.calls[0][1]).toEqual(body)
+      expect(fn.mock.calls[0][2]).toEqual({
+        actor_type: "admin",
+        actor_id: "user_1",
+      })
+      fn.mockRejectedValueOnce(new LaunchError("publication_busy", 423, "busy"))
+      r = res()
+      await route(req({ body }), r)
+      expect(r.statusCode).toBe(423)
+      fn.mockRejectedValueOnce(new Error("boom"))
+      await expect(route(req({ body }), res())).rejects.toThrow("boom")
+    }
+  )
 })
 
 describe("packages", () => {
@@ -194,7 +214,9 @@ describe("packages", () => {
       actor_id: "k",
     })
     lib.buildPackage.mockRejectedValueOnce(
-      new LaunchError("not_ready", 409, "not ready", { results: [{ ok: false }] })
+      new LaunchError("not_ready", 409, "not ready", {
+        results: [{ ok: false }],
+      })
     )
     r = res()
     await buildPkg(req({ body: { link_id: "l_1", store_id: "s_1" } }), r)
@@ -211,12 +233,20 @@ describe("packages", () => {
       { limit: 50, offset: 0 }
     )
     expect(r.body).toMatchObject({ limit: 50, offset: 0 })
-    for (const query of [{ limit: "0" }, { limit: "101" }, { offset: "-1" }, { x: "1" }, { link_id: "a b" }]) {
+    for (const query of [
+      { limit: "0" },
+      { limit: "101" },
+      { offset: "-1" },
+      { x: "1" },
+      { link_id: "a b" },
+    ]) {
       r = res()
       await listPackages(req({ query }), r)
       expect(r.statusCode).toBe(400)
     }
-    stores.listLaunchPackages.mockRejectedValueOnce(new StoreLaunchError("x", 503 as any, "m"))
+    stores.listLaunchPackages.mockRejectedValueOnce(
+      new StoreLaunchError("x", 503 as any, "m")
+    )
     r = res()
     await listPackages(req(), r)
     expect(r.statusCode).toBe(503)
@@ -231,7 +261,9 @@ describe("packages", () => {
     r = res()
     await getPkg(req({ params: { id: "pkg_1" } }), r)
     expect(r.body).toEqual({ package: { id: "pkg_1" } })
-    lib.getPackage.mockRejectedValueOnce(new LaunchError("package_not_found", 404, "package not found"))
+    lib.getPackage.mockRejectedValueOnce(
+      new LaunchError("package_not_found", 404, "package not found")
+    )
     r = res()
     await getPkg(req({ params: { id: "pkg_2" } }), r)
     expect(r.statusCode).toBe(404)
@@ -240,9 +272,16 @@ describe("packages", () => {
 
   it("accept: bad id 404, strict body 400, result passed through", async () => {
     let r = res()
-    await accept(req({ params: { id: "a b" }, body: { approval_id: "apr_1" } }), r)
+    await accept(
+      req({ params: { id: "a b" }, body: { approval_id: "apr_1" } }),
+      r
+    )
     expect(r.statusCode).toBe(404)
-    for (const body of [{}, { approval_id: "apr_1", x: 1 }, { approval_id: "a b" }]) {
+    for (const body of [
+      {},
+      { approval_id: "apr_1", x: 1 },
+      { approval_id: "a b" },
+    ]) {
       r = res()
       await accept(req({ params: { id: "pkg_1" }, body }), r)
       expect(r.statusCode).toBe(400)
@@ -250,18 +289,32 @@ describe("packages", () => {
     expect(lib.acceptLaunch).not.toHaveBeenCalled()
     lib.acceptLaunch.mockResolvedValueOnce({ state: 6 })
     r = res()
-    await accept(req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }), r)
+    await accept(
+      req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }),
+      r
+    )
     expect(r.body).toEqual({ state: 6 })
-    expect(lib.acceptLaunch.mock.calls[0].slice(1, 3)).toEqual(["pkg_1", "apr_1"])
-    lib.acceptLaunch.mockRejectedValueOnce(new LaunchError("approval_not_decided", 409, "m"))
+    expect(lib.acceptLaunch.mock.calls[0].slice(1, 3)).toEqual([
+      "pkg_1",
+      "apr_1",
+    ])
+    lib.acceptLaunch.mockRejectedValueOnce(
+      new LaunchError("approval_not_decided", 409, "m")
+    )
     r = res()
-    await accept(req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }), r)
+    await accept(
+      req({ params: { id: "pkg_1" }, body: { approval_id: "apr_1" } }),
+      r
+    )
     expect(r.statusCode).toBe(409)
   })
 
   it("approvals: validates subject_type and expires_at, 201 on success", async () => {
     let r = res()
-    await requestApproval(req({ params: { id: "a b" }, body: { subject_type: "launch" } }), r)
+    await requestApproval(
+      req({ params: { id: "a b" }, body: { subject_type: "launch" } }),
+      r
+    )
     expect(r.statusCode).toBe(404)
     for (const body of [
       {},
@@ -280,7 +333,10 @@ describe("packages", () => {
     await requestApproval(
       req({
         params: { id: "pkg_1" },
-        body: { subject_type: "publication", expires_at: "2027-01-01T00:00:00+01:00" },
+        body: {
+          subject_type: "publication",
+          expires_at: "2027-01-01T00:00:00+01:00",
+        },
       }),
       r
     )
@@ -290,9 +346,14 @@ describe("packages", () => {
     expect(c[1]).toBe("pkg_1")
     expect(c[2]).toBe("publication")
     expect(c[4]).toBe("2027-01-01T00:00:00+01:00")
-    lib.requestPackageApproval.mockRejectedValueOnce(new LaunchError("expiry_too_far", 400, "m"))
+    lib.requestPackageApproval.mockRejectedValueOnce(
+      new LaunchError("expiry_too_far", 400, "m")
+    )
     r = res()
-    await requestApproval(req({ params: { id: "pkg_1" }, body: { subject_type: "launch" } }), r)
+    await requestApproval(
+      req({ params: { id: "pkg_1" }, body: { subject_type: "launch" } }),
+      r
+    )
     expect(r.statusCode).toBe(400)
   })
 })
@@ -301,12 +362,20 @@ describe("events", () => {
   it("list: filters, enums and paging", async () => {
     stores.listPublicationEvents.mockResolvedValue({ events: [], count: 0 })
     let r = res()
-    await listEvents(req({ query: { status: "applied", kind: "publish", limit: "10" } }), r)
+    await listEvents(
+      req({ query: { status: "applied", kind: "publish", limit: "10" } }),
+      r
+    )
     expect(stores.listPublicationEvents).toHaveBeenCalledWith(
       { status: "applied", kind: "publish" },
       { limit: 10, offset: 0 }
     )
-    for (const query of [{ status: "nope" }, { kind: "nope" }, { limit: "x" }, { stray: 1 }]) {
+    for (const query of [
+      { status: "nope" },
+      { kind: "nope" },
+      { limit: "x" },
+      { stray: 1 },
+    ]) {
       r = res()
       await listEvents(req({ query }), r)
       expect(r.statusCode).toBe(400)

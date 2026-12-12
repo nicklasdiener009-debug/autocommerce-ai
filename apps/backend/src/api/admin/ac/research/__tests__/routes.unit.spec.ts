@@ -97,7 +97,11 @@ describe("shared helpers", () => {
       life("gate_not_met", 500),
       life("Bad Code!", 409),
       life("gate_not_met", "409"),
-      Object.assign(new Error("x"), { name: "Other", code: "a_b", status: 409 }),
+      Object.assign(new Error("x"), {
+        name: "Other",
+        code: "a_b",
+        status: 409,
+      }),
     ])
       expect(() => sendError(res(), e)).toThrow()
   })
@@ -111,10 +115,26 @@ describe("candidates", () => {
     expect(store.listCandidates).not.toHaveBeenCalled()
     store.listCandidates.mockResolvedValue([{ id: "c1" }, { id: "c2" }])
     store.latestScores.mockResolvedValue(
-      new Map([["c1", { id: "s1", scoring_version: "v", total: 7, confidence: "low", disqualifiers: [], computed_at: "t", secret_field: "x" }]])
+      new Map([
+        [
+          "c1",
+          {
+            id: "s1",
+            scoring_version: "v",
+            total: 7,
+            confidence: "low",
+            disqualifiers: [],
+            computed_at: "t",
+            secret_field: "x",
+          },
+        ],
+      ])
     )
     r = res()
-    await listCandidates(req({ query: { status: "evaluated", limit: "500", offset: "-1" } }), r)
+    await listCandidates(
+      req({ query: { status: "evaluated", limit: "500", offset: "-1" } }),
+      r
+    )
     expect(store.listCandidates).toHaveBeenCalledWith(
       { status: ["evaluated"] },
       { skip: 0, take: 50 }
@@ -141,7 +161,9 @@ describe("candidates", () => {
     expect(r.statusCode).toBe(404)
     store.listCandidates.mockResolvedValueOnce([{ id: "c1" }])
     store.listScores.mockResolvedValue([{ id: "s" }])
-    store.listAssumptions.mockResolvedValue([{ key: "k", evidence: "measured" }])
+    store.listAssumptions.mockResolvedValue([
+      { key: "k", evidence: "measured" },
+    ])
     r = res()
     await getCandidate(req({ params: { id: "c1" } }), r)
     expect(r.body.assumptions).toEqual([{ key: "k", evidence: "assumed" }])
@@ -156,7 +178,10 @@ describe("candidates", () => {
     r = res()
     await generate(req({ auth_context: apiKey }), r)
     expect(r.body).toEqual({ created: 2 })
-    expect(run.generateCandidates.mock.calls[0][1]).toEqual({ actor_type: "agent", actor_id: "apk_1" })
+    expect(run.generateCandidates.mock.calls[0][1]).toEqual({
+      actor_type: "agent",
+      actor_id: "apk_1",
+    })
   })
 
   it("score: validates candidate_ids (empty, odd chars, over 500)", async () => {
@@ -181,7 +206,10 @@ describe("candidates", () => {
   it("assumptions: 403 for API keys comes first; validates key, value, note", async () => {
     const ok = { key: "selling_price_eur_minor", value: "1999" }
     let r = res()
-    await addAssumptionRoute(req({ auth_context: apiKey, params: { id: "c1" }, body: ok }), r)
+    await addAssumptionRoute(
+      req({ auth_context: apiKey, params: { id: "c1" }, body: ok }),
+      r
+    )
     expect(r.statusCode).toBe(403)
     r = res()
     await addAssumptionRoute(req({ params: { id: "a-b" }, body: ok }), r)
@@ -201,10 +229,17 @@ describe("candidates", () => {
     expect(run.addAssumption).not.toHaveBeenCalled()
     run.addAssumption.mockResolvedValue({ id: "a1" })
     r = res()
-    await addAssumptionRoute(req({ params: { id: "c1" }, body: { ...ok, note: "n" } }), r)
+    await addAssumptionRoute(
+      req({ params: { id: "c1" }, body: { ...ok, note: "n" } }),
+      r
+    )
     expect(r.statusCode).toBe(201)
     expect(r.body).toEqual({ assumption: { id: "a1", evidence: "assumed" } })
-    expect(run.addAssumption.mock.calls[0].slice(1)).toEqual(["c1", { ...ok, note: "n" }, "user_1"])
+    expect(run.addAssumption.mock.calls[0].slice(1)).toEqual([
+      "c1",
+      { ...ok, note: "n" },
+      "user_1",
+    ])
   })
 })
 
@@ -217,7 +252,9 @@ describe("reports", () => {
     r = res()
     await createReportRoute(req(), r)
     expect(r.statusCode).toBe(201)
-    run.createReport.mockRejectedValueOnce(new ResearchError("no_scores", "none", 409))
+    run.createReport.mockRejectedValueOnce(
+      new ResearchError("no_scores", "none", 409)
+    )
     r = res()
     await createReportRoute(req(), r)
     expect(r.statusCode).toBe(409)

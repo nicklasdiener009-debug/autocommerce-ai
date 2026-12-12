@@ -6,10 +6,7 @@ import {
   spendOf,
   type FlowCtx,
 } from "../flows"
-import {
-  MARKETING_MAILER_KEY,
-  MARKETING_ORDER_FACTS_KEY,
-} from "../sources"
+import { MARKETING_MAILER_KEY, MARKETING_ORDER_FACTS_KEY } from "../sources"
 
 const NOW = new Date("2026-03-10T12:00:00Z")
 const ADMIN = { type: "admin", id: "u1" } as const
@@ -33,7 +30,9 @@ function world(opts: {
     findCampaigns: jest.fn(async () => ({ campaigns: opts.campaigns ?? [] })),
     providerConversions: jest.fn(async () => opts.conversions ?? []),
     consentStep: jest.fn(async () => ({ status: "granted", written: true })),
-    getPlan: jest.fn(async () => opts.plan ?? { economics: { break_even_cac_minor: 500 } }),
+    getPlan: jest.fn(
+      async () => opts.plan ?? { economics: { break_even_cac_minor: 500 } }
+    ),
     creativesOfPlan: jest.fn(async () => opts.creatives ?? []),
     addProposal: jest.fn(async (_s: string, p: any) => p),
   }
@@ -58,19 +57,42 @@ function world(opts: {
   return { svc, ctx, reads }
 }
 
-const paid = (order_id: string, net: number, over: Record<string, unknown> = {}) => ({
-  order_id, store_id: "s1", paid_verified: true, net_sales_minor: net, currency: "eur", ...over,
+const paid = (
+  order_id: string,
+  net: number,
+  over: Record<string, unknown> = {}
+) => ({
+  order_id,
+  store_id: "s1",
+  paid_verified: true,
+  net_sales_minor: net,
+  currency: "eur",
+  ...over,
 })
-const claim = (campaign_id: string, order_id: string) => ({ record_type: "order_claim", campaign_id, order_id })
+const claim = (campaign_id: string, order_id: string) => ({
+  record_type: "order_claim",
+  campaign_id,
+  order_id,
+})
 
 describe("attributionFlow", () => {
   it("counts only paid orders of this store and currency; others are listed by reason", async () => {
     const { ctx, reads } = world({
       campaigns: [camp("c1"), camp("c2")],
       conversions: [
-        claim("c1", "o_ok"), claim("c1", "o_missing"), claim("c1", "o_unpaid"),
-        claim("c1", "o_other"), claim("c1", "o_usd"),
-        { record_type: "aggregate", campaign_id: "c1", conversions: 99, value_minor: 99999, currency: "eur", kind: "mock" },
+        claim("c1", "o_ok"),
+        claim("c1", "o_missing"),
+        claim("c1", "o_unpaid"),
+        claim("c1", "o_other"),
+        claim("c1", "o_usd"),
+        {
+          record_type: "aggregate",
+          campaign_id: "c1",
+          conversions: 99,
+          value_minor: 99999,
+          currency: "eur",
+          kind: "mock",
+        },
       ],
       orders: {
         o_ok: paid("o_ok", 4000),
@@ -85,10 +107,17 @@ describe("attributionFlow", () => {
       claimed: 5,
       verified_paid: 1,
       contested: 0,
-      unverified: { not_found: 1, not_paid: 1, other_store: 1, currency_mismatch: 1 },
+      unverified: {
+        not_found: 1,
+        not_paid: 1,
+        other_store: 1,
+        currency_mismatch: 1,
+      },
     })
     // Only claims are looked up as orders; aggregates carry no order id.
-    expect(reads).toEqual([["o_ok", "o_missing", "o_unpaid", "o_other", "o_usd"]])
+    expect(reads).toEqual([
+      ["o_ok", "o_missing", "o_unpaid", "o_other", "o_usd"],
+    ])
     expect(JSON.stringify(r)).toContain("4000")
   })
 
@@ -105,10 +134,18 @@ describe("attributionFlow", () => {
   })
 
   it("campaign_ids narrows the set; the plan filter and store scope reach the module", async () => {
-    const { ctx, svc } = world({ campaigns: [camp("c1"), camp("c2", { currency: "gbp" })] })
+    const { ctx, svc } = world({
+      campaigns: [camp("c1"), camp("c2", { currency: "gbp" })],
+    })
     await attributionFlow(ctx, { plan_id: "p1", campaign_ids: ["c2"] })
-    expect(svc.findCampaigns).toHaveBeenCalledWith("s1", { plan_id: "p1" }, { limit: 100 })
-    expect(svc.providerConversions).toHaveBeenCalledWith("s1", { campaign_ids: ["c2"] })
+    expect(svc.findCampaigns).toHaveBeenCalledWith(
+      "s1",
+      { plan_id: "p1" },
+      { limit: 100 }
+    )
+    expect(svc.providerConversions).toHaveBeenCalledWith("s1", {
+      campaign_ids: ["c2"],
+    })
   })
 
   it("with no campaigns it answers zeroes in euro without calling the order source for ids", async () => {
@@ -123,10 +160,28 @@ describe("attributionFlow", () => {
 
 describe("spendOf", () => {
   it("ignores released reservations and is complete only when all counted ones are confirmed", () => {
-    const v = (state: string, confirmed_minor: number | null) => ({ state, confirmed_minor })
-    expect(spendOf(camp("c", { budget_versions: [] }))).toMatchObject({ amount_minor: 0, complete: false })
-    expect(spendOf(camp("c", { budget_versions: [v("confirmed", 100), v("released", 900)] }))).toMatchObject({ amount_minor: 100, complete: true })
-    expect(spendOf(camp("c", { budget_versions: [v("confirmed", 100), v("committed", null)] }))).toMatchObject({ amount_minor: 100, complete: false })
+    const v = (state: string, confirmed_minor: number | null) => ({
+      state,
+      confirmed_minor,
+    })
+    expect(spendOf(camp("c", { budget_versions: [] }))).toMatchObject({
+      amount_minor: 0,
+      complete: false,
+    })
+    expect(
+      spendOf(
+        camp("c", {
+          budget_versions: [v("confirmed", 100), v("released", 900)],
+        })
+      )
+    ).toMatchObject({ amount_minor: 100, complete: true })
+    expect(
+      spendOf(
+        camp("c", {
+          budget_versions: [v("confirmed", 100), v("committed", null)],
+        })
+      )
+    ).toMatchObject({ amount_minor: 100, complete: false })
   })
 })
 
@@ -137,8 +192,13 @@ describe("confirmFlow", () => {
     const { ctx, svc } = world({})
     await confirmFlow(ctx, input)
     expect(svc.consentStep).toHaveBeenCalledWith(
-      "s1", input.subject_key, "marketing_email",
-      { kind: "confirm", token: input.token }, ADMIN, null, true
+      "s1",
+      input.subject_key,
+      "marketing_email",
+      { kind: "confirm", token: input.token },
+      ADMIN,
+      null,
+      true
     )
   })
 
@@ -152,14 +212,27 @@ describe("confirmFlow", () => {
 
   it("a refused token propagates the module's error", async () => {
     const { ctx, svc } = world({})
-    svc.consentStep.mockRejectedValue(Object.assign(new Error("bad token"), { code: "invalid_token", status: 403 }))
-    await expect(confirmFlow(ctx, input)).rejects.toMatchObject({ code: "invalid_token" })
+    svc.consentStep.mockRejectedValue(
+      Object.assign(new Error("bad token"), {
+        code: "invalid_token",
+        status: 403,
+      })
+    )
+    await expect(confirmFlow(ctx, input)).rejects.toMatchObject({
+      code: "invalid_token",
+    })
   })
 })
 
 describe("experimentFlow design errors", () => {
-  const arms = [{ creative_id: "a", split_bp: 5000 }, { creative_id: "b", split_bp: 5000 }]
-  const approved = [{ id: "a", status: "approved" }, { id: "b", status: "approved" }]
+  const arms = [
+    { creative_id: "a", split_bp: 5000 },
+    { creative_id: "b", split_bp: 5000 },
+  ]
+  const approved = [
+    { id: "a", status: "approved" },
+    { id: "b", status: "approved" },
+  ]
 
   it("an invalid design is a 400 invalid_experiment and nothing is stored", async () => {
     const { ctx, svc } = world({ creatives: approved })
@@ -170,16 +243,30 @@ describe("experimentFlow design errors", () => {
       { arms, max_days: 14, min_orders_per_arm: 1 },
     ]) {
       await expect(
-        experimentFlow(ctx, "p1", { hypothesis_code: "price_test", metric: "verified_paid_orders", ...bad })
+        experimentFlow(ctx, "p1", {
+          hypothesis_code: "price_test",
+          metric: "verified_paid_orders",
+          ...bad,
+        })
       ).rejects.toMatchObject({ code: "invalid_experiment", status: 400 })
     }
     expect(svc.addProposal).not.toHaveBeenCalled()
   })
 
   it("every arm needs an approved creative of the plan (409), checked before the design", async () => {
-    const { ctx, svc } = world({ creatives: [{ id: "a", status: "approved" }, { id: "b", status: "draft" }] })
+    const { ctx, svc } = world({
+      creatives: [
+        { id: "a", status: "approved" },
+        { id: "b", status: "draft" },
+      ],
+    })
     await expect(
-      experimentFlow(ctx, "p1", { hypothesis_code: "price_test", metric: "verified_paid_orders", arms, max_days: 14 })
+      experimentFlow(ctx, "p1", {
+        hypothesis_code: "price_test",
+        metric: "verified_paid_orders",
+        arms,
+        max_days: 14,
+      })
     ).rejects.toMatchObject({ code: "creative_not_approved", status: 409 })
     expect(svc.addProposal).not.toHaveBeenCalled()
   })
