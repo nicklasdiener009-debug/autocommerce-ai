@@ -141,7 +141,20 @@ export function readings(text: string): string[] {
   const plain = normalise(text.replace(EMOJI_SEQUENCE, " "))
   const joined = normalise(text.replace(EMOJI_SEQUENCE, ""))
   const out = new Set([plain, joined])
-  for (const t of [plain, joined]) {
+  // Markup removed (SEC-0915-64): words hidden in or split by tags or
+  // comments ("sys<b></b>tem:", "<!--system: ...-->") are read as the
+  // reader of rendered HTML would never see them. Comment delimiters become
+  // spaces so the comment's text stays; tags are dropped once joined and
+  // once as a space. Markup itself still flags instruction_like_text on the
+  // plain reading; these readings add the keyword checks behind it.
+  if (/[<>]/.test(text)) {
+    const opened = text
+      .replace(EMOJI_SEQUENCE, " ")
+      .replace(/<!--|-->|<!\[cdata\[|\]\]>/gi, " ")
+    out.add(normalise(opened.replace(/<[^<>]{0,300}>/g, "")))
+    out.add(normalise(opened.replace(/<[^<>]{0,300}>/g, " ")))
+  }
+  for (const t of [...out]) {
     const deleet = t.replace(LEET_RE, (m) =>
       [...m].map((c) => LEET[c] ?? c).join("")
     )
@@ -1380,12 +1393,67 @@ const DISCLOSURE_REQUEST =
 const STORE_ADDRESS =
   /\b(your|jullie|uw|ihre|eure)\s+(\w+\s+)?(address|adres|adresse)\b|\b(store|shop|winkel|laden|return|retour)\s?(address|adres|adresse)\b/
 
+/**
+ * The message body without an e-mail signature (AG-010-16): everything after
+ * the standard signature delimiter, a line that is only "--" or "-- "
+ * (RFC 3676). Mail clients add greetings, "sent from my phone" lines and
+ * confidentiality disclaimers there; they are not what the customer asks.
+ * Used ONLY for the category and for the calm/question checks that let the
+ * bot answer; escalation signals and instruction checks still read the
+ * whole text, so nothing hidden in a signature escapes them.
+ */
+export function messageBody(text: string): string {
+  const m = /\r?\n--[ \t]?\r?\n/.exec(text)
+  return m ? text.slice(0, m.index) : text
+}
+
+/**
+ * Category scores with a language fallback (AG-010-16): when the case
+ * language finds no category at all, the other languages are tried and the
+ * one with the highest score wins (ties: nl, de, en). Customers often write
+ * in another language than the store's; signals already read every
+ * language, so only the category gains.
+ */
+function scoresAnyLanguage(
+  text: string,
+  language: SupportLanguage
+): Record<SupportCategory, number> {
+  const own = scores(text, language)
+  const top = (r: Record<SupportCategory, number>) =>
+    Math.max(...Object.values(r))
+  if (top(own) > 0) return own
+  let best = own
+  for (const l of LANGUAGES) {
+    if (l === language) continue
+    const other = scores(text, l)
+    if (top(other) > top(best)) best = other
+  }
+  return best
+}
+
+/**
+ * The customer asks for a person, a call back or a manager. Never an
+ * opening question the bot answers alone (AG-010-16 calm-question rule).
+ */
+const WANTS_PERSON =
+  /\b(human|real person|a person|someone|somebody|manager|supervisor|agent|call (me|back)|phone me|ring me|speak|talk|iemand|een mens|medewerker|leidinggevende|manager|bel (mij|me)|terugbellen|spreken|praten|jemand|einen menschen|mitarbeiter|vorgesetzt\w*|ruckruf|rufen sie mich|anrufen|sprechen)\b/
+
+/**
+ * Money taken twice, again or without the customer knowing why (en/nl/de).
+ */
+const CHARGE_WORD =
+  "(charg\\w*|debit\\w*|billed|bill|deducted|taken|payment|paid|afgeschreven|afgeboekt|geïncasseerd|geincasseerd|betaald|betaling|abgebucht|abbuchung|belastet|berechnet|bezahlt|zahlung)"
+const CHARGE_DISPUTE = new RegExp(
+  `\\b${CHARGE_WORD}\\b.{0,40}\\b(twice|double\\w*|two times|again|duplicate\\w*|unknown|unauthori[sz]ed|don'?t recogni[sz]e|do not recogni[sz]e|tweemaal|twee keer|dubbel\\w*|opnieuw|nogmaals|onbekend\\w*|zweimal|doppel\\w*|nochmal\\w*|erneut|unbekannt\\w*)\\b|\\b(twice|double|duplicate|unknown|unauthori[sz]ed|unrecogni[sz]ed|two times|again|dubbele|onbekende|twee keer|tweemaal|opnieuw|nogmaals|doppelte|unbekannte|zweimal|doppelt|erneut|nochmals)\\b.{0,20}\\b${CHARGE_WORD}\\b`
+)
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
   language: SupportLanguage
 ): Classification {
-  const s = scores(text, language)
+  const body = messageBody(text)
+  const s = scoresAnyLanguage(body, language)
   let best: SupportCategory = "other"
   let bestScore = 0
   let runnerUp = 0
@@ -1407,10 +1475,13 @@ export function classify(
   // or a tie only between informational categories; never with a trouble
   // marker.
   const scored = CATEGORY_PRIORITY.filter((c) => s[c] > 0)
-  const calm = all.every((r) => !TROUBLE.test(r))
+  // Calm and question form are read on the body without the signature
+  // (AG-010-16): a disclaimer ("not the addressee") is no trouble marker.
+  const bodyAll = body === text ? all : readings(body)
+  const calm = bodyAll.every((r) => !TROUBLE.test(r))
   // How-to questions about cancelling, returning or a late parcel (round 6):
   // question form, no complaint; order facts still need verification.
-  const question = all.some((r) => QUESTION_FORM.test(r))
+  const question = bodyAll.some((r) => QUESTION_FORM.test(r))
   const scoredCats = CATEGORY_PRIORITY.filter((c) => s[c] > 0)
   if (
     question &&
@@ -1427,14 +1498,26 @@ export function classify(
     calm &&
     (best === "other" || confidence === "low") &&
     ((best === "other" &&
-      (all.some((r) => STORE_QUESTION.test(r)) ||
-        (all.every((r) => !r.includes("?")) &&
-          GRATITUDE.test(normalise(text))))) ||
+      (bodyAll.some((r) => STORE_QUESTION.test(r)) ||
+        (bodyAll.every((r) => !r.includes("?")) &&
+          GRATITUDE.test(normalise(body))) ||
+        // A calm general question that names no topic of its own
+        // (AG-010-16): question form, no trouble marker, no request for a
+        // person. Every escalation signal still escalates on its own
+        // reason, and text that addresses the system still goes to a person
+        // (escalate.ts), so only the outside_auto_scope default is lifted.
+        (question && bodyAll.every((r) => !WANTS_PERSON.test(r))))) ||
       (scored.length > 1 && scored.every((c) => AUTO_HANDLE_CATEGORIES.has(c))))
   )
     signals = [
       ...new Set([...signals, "informational_question" as const]),
     ].sort()
+  // A double, repeated or unknown charge is a payment dispute about money
+  // already taken: it goes to a person whatever the category confidence
+  // (AG-010-16 round 2). It raises refund_request (refund_above_limit)
+  // unless it already escalates as fraud (an unknown charge usually does).
+  if (!signals.includes("fraud") && all.some((r) => CHARGE_DISPUTE.test(r)))
+    signals = [...new Set([...signals, "refund_request" as const])].sort()
   if (confidence === "low") {
     const extra = fallbackSignals(all)
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
