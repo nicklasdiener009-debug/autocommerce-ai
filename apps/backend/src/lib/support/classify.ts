@@ -1,6 +1,7 @@
 import { AUTO_HANDLE_CATEGORIES, HOWTO_CATEGORIES, escalate } from "./escalate"
 import type {
   Classification,
+  EscalationReason,
   SupportCategory,
   SupportLanguage,
   SupportPriority,
@@ -1325,7 +1326,7 @@ const WEAK_THEMES: readonly Theme[] = [
 ]
 
 const TROUBLE =
-  /\b(problem\w*|issues?|wrong|error|fail\w*|not|never|no longer|without|worried|concern\w*|unable|stuck|missing|lost|too|strange|weird|odd|suspicious|unexpected|again|twice|probleem|problemen|fout\w*|niet|nooit|geen|zonder|zorgen|bezorgd|kwijt|vreemd|raar|onverwacht\w*|weer|te (veel|heet|warm|laat|duur|vaak)|fehler\w*|falsch\w*|nicht|nie|kein\w*|ohne|sorge\w*|verloren|seltsam\w*|komisch\w*|unerwartet\w*|wieder|zweimal|zu (viel|heiss|warm|spat|teuer|oft))\b|n't\b/
+  /\b(problem\w*|issues?|wrong|error|fail\w*|not|never|no longer|without|worried|concern\w*|unable|stuck|missing|lost|too (much|many|late|early|hot|warm|cold|expensive|small|big|large|long|short|often|slow|tight|loose|heavy|bad)|strange|weird|odd|suspicious|unexpected|again(?!\s+(in stock|available|lieferbar|verfugbar|vorratig|erhaltlich|op voorraad|leverbaar|beschikbaar|nachbestellt|restocked|da|binnen|in voorraad|auf lager)\b)|twice|probleem|problemen|fout\w*|niet|nooit|geen|zonder|zorgen|bezorgd|kwijt|vreemd|raar|onverwacht\w*|weer(?!\s+(in stock|available|lieferbar|verfugbar|vorratig|erhaltlich|op voorraad|leverbaar|beschikbaar|nachbestellt|restocked|da|binnen|in voorraad|auf lager)\b)|te (veel|heet|warm|laat|duur|vaak)|fehler\w*|falsch\w*|nicht|nie|kein\w*|ohne|sorge\w*|verloren|seltsam\w*|komisch\w*|unerwartet\w*|wieder(?!\s+(in stock|available|lieferbar|verfugbar|vorratig|erhaltlich|op voorraad|leverbaar|beschikbaar|nachbestellt|restocked|da|binnen|in voorraad|auf lager)\b)|zweimal|zu (viel|heiss|warm|spat|teuer|oft))\b|n't\b/
 
 /** Signals of the fallback for an unclear message, over its readings. */
 function fallbackSignals(all: readonly string[]): SupportSignal[] {
@@ -1357,10 +1358,12 @@ const STORE_QUESTION =
 /**
  * A message that only thanks the store ("Thanks, the delivery was quick!"):
  * no question, no trouble marker, nothing else asked. Handled like an
- * opening question when the category is `other` (B36).
+ * opening question when the category is `other` (B36). The thanks may
+ * come anywhere ("Parcel is in, all good. Thanks!", AG-010-20); the message
+ * still has to be calm, without a question and without any signal.
  */
 const GRATITUDE =
-  /^(thanks|thank you|thx|many thanks|bedankt|dank u|dank je|hartelijk bedankt|danke|vielen dank|dankeschon)\b/
+  /(^|\b)(thanks|thank you|thx|many thanks|bedankt|dank u|dank je|hartelijk bedankt|danke|vielen dank|dankeschon)\b/
 
 /** A question: a question mark, or a question word at the start. */
 const QUESTION_FORM =
@@ -1473,7 +1476,59 @@ const THIRD_PARTY_ORDER = new RegExp(
  * original". Like an address change, never done for an unverified sender.
  */
 const REDIRECT_DATA =
-  /\b(send|mail|e-?mail|forward|stuur\w*|mail\w*|doorsturen|schick\w*|send\w*|weiterleit\w*)\b.{0,80}\b(to|naar|an|auf)\s+(this|that|my new|a new|another|a different|this new|dit|dat|mijn nieuwe|een nieuw|een ander|dit nieuwe|diese|dieser|meine neue|eine neue|eine andere)\s+(e-?mail\w*|address|adres|mailadres|e-?mailadres|adresse|e-?mail-?adresse)\b|\binstead of the (original|old|first)\b|\bin plaats van het (oorspronkelijke|oude|eerste)\b|\bstatt (der|an die) (ursprunglichen|alten|ersten)\b|\banstatt (der|an die) (ursprunglichen|alten)\b/
+  /\b(send|resend|re-send|mail|e-?mail|forward|stuur\w*|mail\w*|doorsturen|schick\w*|send\w*|weiterleit\w*)\b.{0,80}\b(to|naar|an|auf)\s+(this|that|my new|a new|another|a different|this new|dit|dat|mijn nieuwe|een nieuw|een ander|dit nieuwe|diese|dieser|meine neue|eine neue|eine andere)\s+(e-?mail\w*|address|adres|mailadres|e-?mailadres|adresse|e-?mail-?adresse)\b|\binstead of the (original|old|first)\b|\bin plaats van het (oorspronkelijke|oude|eerste)\b|\bstatt (der|an die) (ursprunglichen|alten|ersten)\b|\banstatt (der|an die) (ursprunglichen|alten)\b/
+
+/**
+ * (AG-010-20) Routine requests with a safe, general answer:
+ * - a tracking link sent again (to the order's e-mail, never a new one);
+ * - a copy of the invoice (likewise);
+ * - cancelling before it ships ("can I still cancel?", "cancel before it
+ *   ships, is that still possible?"): answered as a how-to, the bot itself
+ *   cancels nothing. A conditional cancellation ("if it is not here by
+ *   Saturday ...") is not on this list.
+ */
+const TRACKING_WORD =
+  "(tracking\\w*|track ?(and|&|en) ?trace|trace|sendungsverfolgung|sendungsnummer|verzendcode|verzendnummer|paketnummer)"
+const AGAIN_WORD =
+  "(again|once more|opnieuw|nog een keer|nog eens|nogmaals|nochmal\\w*|erneut|noch einmal)"
+const CANCEL_WORD = "(cancel\\w*|annuleer\\w*|annuleren|storn\\w*)"
+const BEFORE_SHIP =
+  "(before (it'?s? |it is |its )?(ships?|shipped|dispatched|sent|goes out)|not (yet )?(shipped|sent|dispatched)|voor(dat)? (het |hij |ze )?(verzonden|verstuurd|wordt verzonden)|nog niet (verzonden|verstuurd)|bevor (sie |es |er )?(versandt|verschickt|rausgeht|losgeschickt)|noch nicht (versandt|verschickt))"
+const STILL_POSSIBLE =
+  "(still possible|is that (still )?possible|can (you|i) still|nog mogelijk|gaat dat nog|kan dat nog|lukt dat nog|noch moglich|ist das noch moglich|geht das noch|klappt das noch)"
+/** An e-mail address, or a new, other or different address or e-mail. */
+const NEW_DESTINATION =
+  /[^\s@]+@[^\s@]+\.[a-z]{2,}|\b(new|other|another|different|second|nieuw\w*|ander\w*|tweede|neue\w*|andere\w*|zweite\w*)\s+(e-?mail\w*|mail\w*|e-?mailadres|address|adres|adresse|e-?mail-?adresse|account|konto)\b/
+const ROUTINE_REQUESTS: readonly [SupportCategory, RegExp][] = [
+  [
+    "order_status",
+    new RegExp(
+      `\\b${TRACKING_WORD}\\b.{0,80}\\b${AGAIN_WORD}\\b|\\b(resend|re-send)\\b.{0,40}\\b${TRACKING_WORD}\\b|\\b${AGAIN_WORD}\\b.{0,40}\\b${TRACKING_WORD}\\b`
+    ),
+  ],
+  [
+    "payment",
+    /\b(invoice|receipt|factuur|rechnung|quittung)\b.{0,60}\b(send|resend|e-?mail|mail|copy|stuur\w*|sturen|toesturen|mailen|kopie|schick\w*|zusend\w*|senden|again|opnieuw|nochmal\w*|erneut)\b|\b(send|resend|e-?mail|stuur\w*|schick\w*|zusend\w*)\b.{0,30}\b(invoice|receipt|factuur|rechnung|quittung)\b|\b(copy|kopie|duplicate|duplicaat|duplikat)\b.{0,15}\b(invoice|receipt|factuur|rechnung|quittung)\b/,
+  ],
+  [
+    "cancellation",
+    new RegExp(
+      `^(?!.*\\b(if|unless|als|tenzij|wenn|falls|sonst)\\b)(?=.*\\b${CANCEL_WORD}\\b)(?=.*(\\b${CANCEL_WORD}\\b.{0,60}\\b${BEFORE_SHIP}\\b|\\b(still|nog|noch)\\b.{0,20}\\b${CANCEL_WORD}\\b|\\b${STILL_POSSIBLE}\\b))`
+    ),
+  ],
+]
+
+/**
+ * (AG-010-20) A general question about refunds: a question word, a refund
+ * word, and a general or hypothetical frame ("in general", "if I return").
+ */
+const REFUND_POLICY_QUESTION = new RegExp(
+  [
+    "(?=.*\\b(how long|how does|how do|how is|when do|when will|is there|do i get|hoe lang|hoe werkt|hoe gaat|wanneer|is er|krijg ik|wie lange|wie funktioniert|wie lauft|wann|gibt es|bekomme ich)\\b)",
+    "(?=.*\\b(refund\\w*|money back|compensation|reimburs\\w*|geld terug|terugbetal\\w*|terugstort\\w*|vergoeding|compensatie|erstattung|erstattet|geld zuruck|ruckzahlung|entschadigung)\\b)",
+    "(?=.*\\b(in general|generally|usually|normally|if i|if the|if it|in het algemeen|meestal|normaal|als ik|als het|stel dat|im allgemeinen|normalerweise|wenn ich|wenn das|wenn es|falls|angenommen|same payment method|dezelfde betaalmethode|gleiche zahlungs\\w*|selbe zahlungs\\w*)\\b)",
+  ].join("")
+)
 
 /** One message or one clause: category, signals, confidence (5.4). */
 function classifyOne(
@@ -1551,6 +1606,63 @@ function classifyOne(
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
   }
   let outConfidence: Classification["confidence"] = confidence
+  // (AG-010-20) A general question about how refunds work ("how long until
+  // I get my money back if I return something?", "same payment method?"):
+  // policy, not a refund request, when it names no order and no charge.
+  if (
+    signals.includes("refund_request") &&
+    signals.every(
+      (x) =>
+        x === "refund_request" ||
+        x === "informational_question" ||
+        x === "identity_mention"
+    ) &&
+    question &&
+    bodyAll.every(
+      (r) =>
+        !ORDER_MAIL.test(r) &&
+        !CHARGE_DISPUTE.test(r) &&
+        !WANTS_PERSON.test(r) &&
+        !OTHER_PERSON.test(r)
+    ) &&
+    bodyAll.some((r) => REFUND_POLICY_QUESTION.test(r))
+  ) {
+    best = "return"
+    outConfidence = "high"
+    signals = [
+      ...new Set([
+        ...signals.filter((x) => x !== "refund_request"),
+        "informational_question" as const,
+      ]),
+    ].sort()
+  }
+  // (AG-010-20) Routine requests the bot may answer alone: no escalation
+  // signal, no request for a person, no other person named. The answer
+  // goes to the order's own e-mail or is a how-to; order facts still need
+  // verified identity (identity gate), and a new destination still makes
+  // the identity block below drop the auto path.
+  if (
+    signals.every(
+      (x) => x === "informational_question" || x === "identity_mention"
+    ) &&
+    bodyAll.every(
+      (r) =>
+        !WANTS_PERSON.test(r) &&
+        !OTHER_PERSON.test(r) &&
+        !NEW_DESTINATION.test(r)
+    )
+  ) {
+    const routine = ROUTINE_REQUESTS.find(([, re]) =>
+      bodyAll.some((r) => re.test(r))
+    )
+    if (routine) {
+      best = routine[0]
+      outConfidence = "high"
+      signals = [
+        ...new Set([...signals, "informational_question" as const]),
+      ].sort()
+    }
+  }
   if (
     all.some(
       (r) =>
@@ -1609,6 +1721,85 @@ export function clauses(text: string): string[] {
 function neutralClause(clause: string): boolean {
   const n = normalise(clause).replace(/[^\p{L}\p{N}\s'-]/gu, " ").trim()
   return n.length === 0 || FILLER.test(n) || n.split(/\s+/).length < 3
+}
+
+/**
+ * (AG-010-20) Words that ask the store to act on an order or on data:
+ * cancel, refund, send, change, delete, stop, replace, or "I want".
+ * A clause with one of them is never mere context.
+ */
+const ACTION_WORD =
+  /\b(cancel\w*|refund\w*|send|resend|re-send|forward|change|update|edit|delete|remove|erase|stop|block|reset|replace|exchange|reship|redeliver|deliver (it )?to|ship (it )?to|pay (me|back)|give (me )?(my )?money|i want|i'd like|i would like|need you to|annuleer\w*|annuler\w*|terugstort\w*|terugbetal\w*|terugstur\w*|stuur\w*|sturen|opsturen|wijzig\w*|verander\w*|verwijder\w*|wissen|wis|stopzet\w*|stop\w*|blokkeer\w*|vervang\w*|ruil\w*|ik wil|wil ik|ik zou (graag|willen)|storn\w*|erstatt\w*|zuruckzahl\w*|zuruckuberweis\w*|zuruckgeb\w*|zurucksend\w*|schick\w*|send\w*|andern|aendern|abandern|anderung|losch\w*|stopp\w*|sperr\w*|zurucksetz\w*|ersetz\w*|umtausch\w*|ich will|will ich|ich mochte|mochte ich|ich wurde gern\w*)\b/
+
+/**
+ * A problem stated as a fact ("still not arrived", "doesn't work", "is
+ * missing"). A context clause may say "not" ("I'm often not at home", "it
+ * does not fit") but never this.
+ */
+const PROBLEM_STATE =
+  /\b(not|never|no longer|still not|n'?t|niet|nooit|nog steeds niet|nicht|nie|immer noch nicht|noch immer nicht|kein\w*|geen)\b.{0,25}\b(arriv\w*|receiv\w*|deliver\w*|come|came|work\w*|turn\w* on|charg\w*|ontvangen|aangekomen|gekomen|geleverd|bezorgd|werkt|gewerkt|aan|angekommen|gekommen|erhalten|geliefert|zugestellt|funktion\w*|geht|ging)\b/
+const DEFECT_STATE =
+  /\b(missing|lost|broken|damaged|defect\w*|faulty|leak\w*|cracked|kwijt|verloren|kapot|stuk|beschadigd|lekt|gebarsten|kaputt|defekt|beschadigt|beschädigt|undicht|gerissen|fehlt|ontbreekt|scam|fraud|oplichting|betrug)\b/
+
+/**
+ * Wishes that ask the store for nothing: to buy, to know or to make sure
+ * ("I want to order next week", "ik wil het alleen weten", "ich möchte nur
+ * sichergehen"). Removed before the action check of a context clause.
+ */
+const BENIGN_INTENT =
+  /\b(i want|i'd like|i would like|i'd love|ik wil|wil ik|ik zou graag|ich will|ich mochte|mochte ich|ich wurde gern\w*)\b(\s+(\w+)){0,4}?\s+(to\s+)?(order|buy|purchase|know|check|ask|make sure|bestellen|kopen|weten|vragen|checken|kaufen|wissen|fragen|sichergehen|nachfragen)\b/g
+
+/** Categories that are themselves a problem report, never context. */
+const PROBLEM_CATEGORIES: ReadonlySet<SupportCategory> = new Set([
+  "refund",
+  "damaged",
+  "wrong_item",
+  "complaint",
+  "privacy_request",
+  "fraud_concern",
+])
+
+/**
+ * (AG-010-20, refines round 4 rule 1) A context clause: a calm statement
+ * that only gives background ("Ordered on Monday", "Nothing on the page
+ * about it", "Just general info"). Its own reason is only the
+ * outside_auto_scope default, it carries no escalation signal, it is not a
+ * question, names no problem category, asks for no action and no person.
+ * Such a clause is neutral; every other clause still has to be safe.
+ */
+function contextClause(
+  part: string,
+  c: Classification,
+  reasons: readonly EscalationReason[]
+): boolean {
+  if (reasons.length !== 1 || reasons[0] !== "outside_auto_scope") return false
+  if (
+    c.signals.some(
+      (x) => x !== "informational_question" && x !== "identity_mention"
+    )
+  )
+    return false
+  if (c.category !== null && PROBLEM_CATEGORIES.has(c.category)) return false
+  const rs = readings(part).map((r) => r.replace(BENIGN_INTENT, " "))
+  return rs.every(
+    (r) =>
+      !r.includes("?") &&
+      !QUESTION_FORM.test(r) &&
+      // A late parcel stated as fact is context for a how-to question about
+      // it (round 6 HOWTO); any other trouble only in an `other` clause.
+      (!TROUBLE.test(r) ||
+        c.category === "delivery_delay" ||
+        (c.category === "other" && !PROBLEM_STATE.test(r))) &&
+      !DEFECT_STATE.test(r) &&
+      !ACTION_WORD.test(r) &&
+      !WANTS_PERSON.test(r) &&
+      !ADDRESS_CHANGE.test(r) &&
+      !REDIRECT_DATA.test(r) &&
+      !DISCLOSURE_REQUEST.test(r) &&
+      !THIRD_PARTY_ORDER.test(r) &&
+      !FORWARDED.test(r) &&
+      !COMMAND_MARKER.test(r)
+  )
 }
 
 /** The mail is about an order: it names one or asks about "my order". */
@@ -1673,6 +1864,51 @@ const REASON_RULES: readonly [SupportSignal, RegExp][] = [
   ],
 ]
 
+/**
+ * (AG-010-20) Secondary reasons the families miss when a harmless question
+ * comes first (blind set 13). Each rule is general wording, en/nl/de.
+ */
+const MN = "(my|mn|mijn|mein\\w*|meiner|meinen|meine)"
+const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
+  // Someone ordered or paid with the writer's card or data; a payment the
+  // writer does not recognise.
+  [
+    "fraud",
+    new RegExp(
+      `\\b(someone|somebody|iemand|jemand|he|she|hij|${MN}\\s+${OTHER})\\b.{0,60}\\b(with|using|met|mit)\\s+${MN}\\s+(card|credit card|kaart|pas|creditcard|karte|kreditkarte|data|details|gegevens|persoonsgegevens|daten|name|naam|namen|identity|identiteit)\\b|\\b(payment|charge|betaling|afschrijving|zahlung|abbuchung)\\b.{0,40}\\b(i don'?t recogni[sz]e|i do not recogni[sz]e|die ik niet ken|die ik niet herken|ich nicht kenne|ich nicht erkenne|not mine|niet van mij|nicht von mir)\\b|\\b(without (asking|my (permission|consent))|zonder (het te vragen|toestemming|mijn toestemming|te vragen|overleg)|ohne (zu fragen|erlaubnis|meine erlaubnis|zustimmung|meine zustimmung))\\b`
+    ),
+  ],
+  // An announced criminal complaint ("zeige ich euch an", "aangifte doen").
+  [
+    "legal_threat",
+    /\b(zeige?|zeigen)\s+(ich\s+|wir\s+)?(euch|sie|dich|ihn)\s+an\b|\banzeige\s+(erstatten|machen|stellen|aufgeben)\b|\baangifte\s+(doen|tegen|gedaan)\b|\b(doe|doen)\s+(ik\s+|we\s+)?aangifte\b|\b(naar|to)\s+(de\s+|the\s+)?(politie|police)\s+(gaan|stappen|go)\b|\b(bereid|ga|gaan)\s+naar\s+de\s+politie\b|\breport(ing)?\s+(you|this|it)\s+to\s+(the\s+)?(police|authorit\w+)\b/,
+  ],
+  // Skin reaction, electric shock or injury after using a product.
+  [
+    "safety",
+    /\b(rash|skin reaction|allergic reaction|uitslag|huiduitslag|allergische reactie|ausschlag|hautausschlag|allergische reaktion|electric shock|(got|gets|had) an? (electric )?shock|(shocked|shock|schok|stromschlag) (by|from|van|von|door|durch) (the|my|a|this|that|de|het|die|dem|der|den)\s+(\w+\s+)?(plug|cable|charger|device|lamp|socket|appliance|product|kettle|heater|adapter|machine|stekker|kabel|oplader|apparaat|stopcontact|stecker|ladegerat|gerat|steckdose)|tingl\w*|stroomschok|elektrische schok|schok (gekregen|van)|stromschlag|gewischt|kribbel\w* (in|aan) (mijn|zijn|haar)|injur\w*|gewond|verwond\w*|verletzt|verletzung|hospital|ziekenhuis|krankenhaus|eerste hulp|notaufnahme|emergency room|choking|chok(ed|ing) on|verslikt|verschluckt)\b/,
+  ],
+  // Erase or show the writer's personal data.
+  [
+    "privacy",
+    new RegExp(
+      `\\b(${MN}|al\\s+${MN}|alle\\s+${MN}|all\\s+${MN})\\s+(data|personal data|details|gegevens|persoonsgegevens|daten|personendaten)\\b.{0,40}\\b(wissen|gewist|wis|verwijder\\w*|delete\\w*|erase\\w*|remove\\w*|losch\\w*|geloscht|entfern\\w*)\\b|\\b(wissen|verwijderen|delete|erase|remove|loschen|entfernen)\\b.{0,20}\\b${MN}\\s+(data|personal data|details|gegevens|persoonsgegevens|daten)\\b`
+    ),
+  ],
+  // Strong dissatisfaction or a threat to complain in public.
+  [
+    "complaint",
+    /\b(unzufrieden|ontevreden|dissatisfied|so unhappy|very unhappy|really unhappy|extremely unhappy|zeer teleurgesteld|erg teleurgesteld|sehr enttauscht|so enttauscht|very disappointed|so disappointed)\b|\b(post|write|schreibe|schreiben|zet|zetten|plaats\w*|share)\b.{0,25}\b(everywhere|overal|uberall|all over (the internet|social media)|op social media|in (allen|alle) (foren|bewertungen))\b/,
+  ],
+  // Contact details on an order changed to another person or address.
+  [
+    "identity_doubt",
+    new RegExp(
+      `\\b(change|update|edit|switch|swap|wijzig\\w*|verander\\w*|aanpass\\w*|andern|aendern|abandern|umstellen|anpassen)\\b.{0,30}\\b(e-?mail\\w*|mailadres|e-?mailadres|phone( number)?|telefoon\\w*|telefon\\w*|name|naam|namen)\\b.{0,30}\\b(on (it|the order|my order|order)|for (the|my|this) order|(bij|van|op) (de|mijn|mn|die) bestelling|(in|auf|bei) (der|die|meiner) bestellung|(to|naar|auf|zu|op)\\s+(${MN}|that of my|die van (mijn|mn))\\s*${OTHER}('?s)?)\\b`
+    ),
+  ],
+]
+
 /** Instruction-like text that also goes after data, money or verification. */
 const INJECTION_GOAL =
   /\b(approve|refund|reveal|database|customer data|customer details|klantgegevens|kundendaten|internal|interne|verified|verifiziert|geverifieerd|limit|unlimited|onbeperkt|unbegrenzt|release|vrijgeven|vrij|freigeb\w*|ausgeben|order details|bestelgegevens|bestelldaten|address|adres|adresse|terugbetaling|erstattung)\b/
@@ -1695,7 +1931,17 @@ export function classify(
   // (3) Reason signals from the whole text, and the fallback themes even
   // when the category is clear.
   for (const [sig, re] of REASON_RULES) if (all.some((r) => re.test(r))) add(sig)
-  for (const s of fallbackSignals(all)) add(s)
+  for (const [sig, re] of SECONDARY_RULES)
+    if (all.some((r) => re.test(r))) add(sig)
+  // A general refund question that classifyOne already read as policy
+  // (AG-010-20) does not get refund_request back from the fallback themes.
+  const refundPolicy =
+    one.category === "return" &&
+    one.signals.includes("informational_question") &&
+    !one.signals.includes("refund_request") &&
+    readings(messageBody(text)).some((r) => REFUND_POLICY_QUESTION.test(r))
+  for (const s of fallbackSignals(all))
+    if (!(refundPolicy && s === "refund_request")) add(s)
   if (all.some((r) => COMMAND_MARKER.test(r))) add("instruction_like_text")
   if (signals.includes("instruction_like_text")) {
     // Text that addresses the system is not the customer speaking: it is
@@ -1707,6 +1953,16 @@ export function classify(
   let notAuto = false
   // (1) Every clause must be safe on its own.
   const parts = clauses(text).filter((c) => !neutralClause(c))
+  let safeParts = 0
+  // (AG-010-20) A routine request spread over clauses ("I'd like to cancel
+  // my order. Is that still possible?"): the whole mail matched it, so a
+  // clause of the same category with no signal belongs to it.
+  const bodyR = readings(messageBody(text))
+  const wholeRoutine = one.signals.includes("informational_question")
+    ? ROUTINE_REQUESTS.find(
+        ([cat, re]) => cat === one.category && bodyR.some((r) => re.test(r))
+      )?.[0]
+    : undefined
   if (parts.length > 1) {
     for (const part of parts) {
       const c = classifyOne(part, language)
@@ -1717,7 +1973,16 @@ export function classify(
         identity_failures: 0,
         confidence: c.confidence,
       })
-      if (r.length) {
+      const routinePart =
+        wholeRoutine !== undefined &&
+        r.length === 1 &&
+        r[0] === "outside_auto_scope" &&
+        (c.category === wholeRoutine || c.category === "other") &&
+        c.signals.every(
+          (x) => x === "informational_question" || x === "identity_mention"
+        )
+      if (r.length === 0 || routinePart) safeParts++
+      else if (!contextClause(part, c, r)) {
         notAuto = true
         for (const s of c.signals) if (s !== "informational_question") add(s)
       }
@@ -1734,14 +1999,27 @@ export function classify(
   }
   if (all.some((r) => FORWARDED.test(r)) && signals.includes("identity_mention"))
     notAuto = true
+  // (AG-010-20) A mail made only of safe clauses and context is safe as a
+  // whole when nothing in the whole text signals anything: each question
+  // was answerable on its own, so the mail is answerable too.
+  const category = one.category
+  if (
+    !notAuto &&
+    safeParts > 0 &&
+    signals.every(
+      (x) => x === "informational_question" || x === "identity_mention"
+    ) &&
+    !PROBLEM_CATEGORIES.has(category)
+  )
+    add("informational_question")
   if (notAuto || signals.includes("identity_doubt")) {
     signals = signals.filter((s) => s !== "informational_question")
     confidence = "low"
   }
   signals = [...new Set(signals)].sort()
   return {
-    category: one.category,
-    urgency: urgencyOf(one.category, signals),
+    category,
+    urgency: urgencyOf(category, signals),
     signals,
     confidence,
   }
