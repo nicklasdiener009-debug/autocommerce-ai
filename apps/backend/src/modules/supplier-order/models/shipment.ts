@@ -24,6 +24,11 @@ const Shipment = model
     estimated_delivery: model.dateTime().nullable(),
     estimated_delivery_source: model.text().nullable(),
     delivered_at: model.dateTime().nullable(),
+    /** Who recorded the parcel (audit); null on rows from before AG-009-01b = system. */
+    actor_type: model.enum(["admin", "system", "agent"]).nullable(),
+    actor_id: model.text().nullable(),
+    /** Hash of an admin entry's payload; the same key with another payload is refused. */
+    request_hash: model.text().nullable(),
   })
   .indexes([
     {

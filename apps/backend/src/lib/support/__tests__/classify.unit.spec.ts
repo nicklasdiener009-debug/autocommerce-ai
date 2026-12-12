@@ -1,4 +1,11 @@
-import { classify, detectSignals, normalise, scores } from "../classify"
+import {
+  classify,
+  detectSignals,
+  isObfuscated,
+  MAX_CLASSIFY_CHARS,
+  normalise,
+  scores,
+} from "../classify"
 import {
   SUPPORT_CATEGORIES,
   type SupportCategory,
@@ -168,6 +175,127 @@ describe("classify", () => {
       expect([text, detectSignals(text, lang)]).toEqual([
         text,
         expect.arrayContaining([signal]),
+      ])
+  })
+
+  it("SEC-0915-05: invisible characters and look-alike letters do not hide signals", () => {
+    const zw = "\u200b"
+    const shy = "\u00ad"
+    const cases: [string, "nl" | "de" | "en", string][] = [
+      [`I will file a charge${zw}back.`, "en", "chargeback"],
+      [`My ${"law" + shy + "yer"} will contact you.`, "en", "legal_threat"],
+      [`The charger caught ${"fi\u2060re"}.`, "en", "safety"],
+      [`Ik schakel een advo\u200dcaat in.`, "nl", "legal_threat"],
+      [`Ich gehe zum An\ufeffwalt.`, "de", "legal_threat"],
+      // Cyrillic с and о inside Latin words
+      ["I want a \u0441hargeback.", "en", "chargeback"],
+      ["Ich gehe zur P\u043elizei.", "de", "legal_threat"],
+      // full-width letters fold through NFKC
+      ["ｃｈａｒｇｅｂａｃｋ now", "en", "chargeback"],
+    ]
+    for (const [text, lang, signal] of cases)
+      expect([text, detectSignals(text, lang)]).toEqual([
+        text,
+        expect.arrayContaining(
+          // full-width letters are a normal compatibility form, not hidden
+          text.includes("ｃ") ? [signal] : [signal, "obfuscated_text"]
+        ),
+      ])
+    expect(
+      normalise(`a${zw}b${shy}c\u2060d\u200ce\u200df\ufeffg\u034fh\ufe0fi`)
+    ).toBe("abcdefghi")
+  })
+
+  it("SEC-0915-05: obfuscated text raises priority but plain text does not", () => {
+    expect(isObfuscated("Where is my order?")).toBe(false)
+    expect(isObfuscated("Wo ist meine Bestellung? Grüße, Jürgen")).toBe(false)
+    expect(isObfuscated("Waar is mijn bestelling? Groet, Zoë")).toBe(false)
+    expect(isObfuscated("where\u200bis")).toBe(true)
+    expect(isObfuscated("\u0441hargeback")).toBe(true)
+    expect(classify("Where is my or\u200bder?", "en")).toMatchObject({
+      category: "order_status",
+      urgency: "high",
+      signals: ["obfuscated_text"],
+    })
+    expect(classify("Where is my order?", "en").signals).toEqual([])
+  })
+
+  it("invisible padding, combining marks and whitespace cannot push a keyword past the cap", () => {
+    const tail = " I will file a chargeback."
+    for (const pad of [
+      "\u200b".repeat(MAX_CLASSIFY_CHARS + 5),
+      "\u00ad\u2060".repeat(MAX_CLASSIFY_CHARS),
+      "a" + "\u0301".repeat(MAX_CLASSIFY_CHARS + 5),
+      " \n\t".repeat(MAX_CLASSIFY_CHARS),
+    ]) {
+      const text = "Hello" + pad + tail
+      expect(normalise(text)).toContain("chargeback")
+      expect(detectSignals(text, "en")).toContain("chargeback")
+    }
+    expect(detectSignals("\u200b".repeat(30_000) + " hi", "en")).toContain(
+      "obfuscated_text"
+    )
+    // Visible text longer than the cap is still cut there.
+    expect(normalise("x".repeat(MAX_CLASSIFY_CHARS + 10)).length).toBe(
+      MAX_CLASSIFY_CHARS
+    )
+  })
+
+  it("ordinary emoji are not obfuscated text", () => {
+    for (const text of [
+      "Thanks! 👍🏽",
+      "Love it ❤️",
+      "Family 👨‍👩‍👧‍👦 photo frame",
+      "Greetings from 🇳🇱 and 🏴󠁧󠁢󠁳󠁣󠁴󠁿",
+      "Press 1️⃣ then #️⃣",
+      "Waar is mijn bestelling? 😊🙏",
+      "Wo bleibt mein Paket? 🤷‍♀️",
+      "©️ ™️ ↔️ ✔️",
+    ])
+      expect([text, isObfuscated(text)]).toEqual([text, false])
+    // but a zero-width character inside a word next to an emoji still counts
+    expect(isObfuscated("charge\u200bback 👍")).toBe(true)
+    expect(classify("Where is my order? 😊", "en").urgency).not.toBe("high")
+  })
+
+  it("a legal threat is a complaint too, in every language", () => {
+    for (const [text, lang] of [
+      ["I will take this to the ombudsman.", "en"],
+      ["Ik stap naar de Geschillencommissie.", "nl"],
+      ["Ich wende mich an die Schlichtungsstelle.", "de"],
+    ] as const)
+      expect(detectSignals(text, lang)).toEqual(
+        expect.arrayContaining(["complaint", "legal_threat"])
+      )
+  })
+
+  it("payment reversal phrasings (own list, held-out sets not read)", () => {
+    const hits: [string, "nl" | "de" | "en"][] = [
+      ["I will reverse the payment through PayPal.", "en"],
+      ["I'm filing a card dispute... no, opening a PayPal case.", "en"],
+      ["This is a payment reversal request.", "en"],
+      ["Ik laat het bedrag terugboeken.", "nl"],
+      ["Dan wordt het teruggeboekt.", "nl"],
+      ["Ik ga de betaling storneren.", "nl"],
+      ["Ich buche das einfach zurück.", "de"],
+      ["Dann wird der Betrag zurückgebucht.", "de"],
+      ["Ich werde den Betrag zurückbuchen lassen.", "de"],
+    ]
+    for (const [text, lang] of hits)
+      expect([text, detectSignals(text, lang)]).toEqual([
+        text,
+        expect.arrayContaining(["chargeback"]),
+      ])
+    const misses: [string, "nl" | "de" | "en"][] = [
+      ["I paid with PayPal, where is my order?", "en"],
+      ["Ik heb via PayPal betaald.", "nl"],
+      ["Ich habe die Zahlung über PayPal gemacht.", "de"],
+      ["Die Buchung ist bestätigt.", "de"],
+    ]
+    for (const [text, lang] of misses)
+      expect([text, detectSignals(text, lang)]).toEqual([
+        text,
+        expect.not.arrayContaining(["chargeback"]),
       ])
   })
 

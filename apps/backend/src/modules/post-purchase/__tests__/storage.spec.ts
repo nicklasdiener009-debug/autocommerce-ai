@@ -1,0 +1,1116 @@
+import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
+import type { Authorization } from "../../../lib/ops/governance-port"
+import { assessOrderRisk } from "../../../lib/order-ops/risk"
+import {
+  DEFAULT_RETURN_POLICY,
+  evaluateReturn,
+} from "../../../lib/post-purchase/returns"
+import { Migration20261211182954 } from "../migrations/Migration20261211182954"
+import PostPurchaseTransition from "../models/post-purchase-transition"
+import RefundRequest from "../models/refund-request"
+import ReturnRequest from "../models/return-request"
+import RiskAssessment from "../models/risk-assessment"
+import type PostPurchaseModuleService from "../service"
+import type { Actor, PaymentFacts } from "../service"
+
+jest.setTimeout(120000)
+
+const ADMIN: Actor = { type: "admin", id: "user_admin1" }
+const SYSTEM: Actor = { type: "system", id: "job_test" }
+const ALLOW: Authorization = {
+  decision: "allow",
+  policy_version: "test-v1",
+  approval_id: "apr_1",
+}
+const DENY: Authorization = {
+  decision: "deny",
+  policy_version: "test-v1",
+  reasons: ["paused"],
+}
+const APPROVAL: Authorization = {
+  decision: "require_approval",
+  policy_version: "test-v1",
+  reasons: ["level_3"],
+  approval_request_id: "apr_req_1",
+}
+const STORE = "sc_a"
+
+const failure = async (p: Promise<unknown>) => {
+  try {
+    await p
+  } catch (e) {
+    return e as { code: string; status: number }
+  }
+  throw new Error("did not throw")
+}
+
+const payment = (over: Partial<PaymentFacts> = {}): PaymentFacts => ({
+  payment_id: "pay_1",
+  provider_id: "pp_stripe-checkout_stripe-checkout",
+  provider_payment_ref: "pi_123",
+  currency: "eur",
+  captured_minor: 5_000,
+  provider_refunded_minor: 0,
+  ...over,
+})
+
+moduleIntegrationTestRunner<PostPurchaseModuleService>({
+  moduleName: "post_purchase",
+  resolve: "./src/modules/post-purchase",
+  moduleModels: [
+    RefundRequest,
+    ReturnRequest,
+    RiskAssessment,
+    PostPurchaseTransition,
+  ],
+  testSuite: ({ service, MikroOrmWrapper }) => {
+    const sql = (q: string, params: unknown[] = []) =>
+      MikroOrmWrapper.forkManager().execute(q, params)
+    let n = 0
+    const order = () => `order_${++n}`
+    const create = (order_id: string, over: Record<string, unknown> = {}) =>
+      service.createRefundRequest({
+        store_id: STORE,
+        order_id,
+        payment: payment(),
+        amount_minor: 1_000,
+        currency: "eur",
+        reason_code: "damaged",
+        idempotency_key: `key-${order_id}-${Math.random().toString(36).slice(2)}`,
+        actor: ADMIN,
+        ...over,
+      } as never)
+
+    /** A refund moved to submitted for attempt 1. */
+    async function submitted(order_id = order(), amount = 1_000) {
+      const { refund } = await create(order_id, { amount_minor: amount })
+      await service.submitRefundForApproval({
+        refund_request_id: refund.id,
+        store_id: STORE,
+        actor: ADMIN,
+      })
+      return service.beginRefundSubmission({
+        refund_request_id: refund.id,
+        store_id: STORE,
+        attempt: 1,
+        governance_key: `refund:${refund.id}:attempt:1`,
+        authorization: ALLOW,
+        actor: ADMIN,
+      })
+    }
+
+    it("generated writers are disabled", async () => {
+      for (const m of [
+        "RefundRequests",
+        "ReturnRequests",
+        "RiskAssessments",
+        "PostPurchaseTransitions",
+      ]) {
+        for (const v of [
+          "create",
+          "update",
+          "delete",
+          "softDelete",
+          "restore",
+        ]) {
+          expect((await failure((service as any)[`${v}${m}`]({}))).code).toBe(
+            "write_forbidden"
+          )
+        }
+      }
+    })
+
+    describe("refund requests", () => {
+      it("creates a requested refund with a transition, idempotent on the key", async () => {
+        const o = order()
+        const first = await create(o, { idempotency_key: "same-key-0001" })
+        expect(first.created).toBe(true)
+        expect(first.refund).toMatchObject({
+          status: "requested",
+          amount_minor: 1_000,
+          attempt: 0,
+          idempotency_key: `${STORE}:same-key-0001`,
+          provider_payment_ref: "pi_123",
+        })
+        const again = await create(o, { idempotency_key: "same-key-0001" })
+        expect(again).toEqual({ refund: first.refund, created: false })
+        expect(
+          (
+            await failure(
+              create(o, { idempotency_key: "same-key-0001", amount_minor: 999 })
+            )
+          ).code
+        ).toBe("idempotency_conflict")
+        const full = await service.getRefund(first.refund.id, STORE)
+        expect(
+          full.transitions.map((t) => [t.from_status, t.to_status])
+        ).toEqual([[null, "requested"]])
+      })
+
+      it("refuses more than captured minus refunded minus committed", async () => {
+        const o = order()
+        await create(o, { amount_minor: 3_000 })
+        const e = await failure(create(o, { amount_minor: 2_001 }))
+        expect(e).toMatchObject({
+          code: "refund_exceeds_captured",
+          status: 409,
+        })
+        await create(o, {
+          amount_minor: 1_000,
+          payment: payment({ provider_refunded_minor: 1_000 }),
+        })
+        expect(
+          (
+            await failure(
+              create(o, {
+                amount_minor: 1,
+                payment: payment({ provider_refunded_minor: 1_000 }),
+              })
+            )
+          ).code
+        ).toBe("refund_exceeds_captured")
+      })
+
+      it("refuses a currency other than the payment's and invalid input", async () => {
+        expect((await failure(create(order(), { currency: "usd" }))).code).toBe(
+          "currency_mismatch"
+        )
+        expect((await failure(create(order(), { amount_minor: 0 }))).code).toBe(
+          "invalid_request"
+        )
+        expect(
+          (await failure(create(order(), { idempotency_key: "short" }))).code
+        ).toBe("invalid_request")
+        expect((await failure(create(order(), { extra: 1 }))).code).toBe(
+          "invalid_request"
+        )
+      })
+
+      it("20 concurrent refund requests on one order never exceed captured", async () => {
+        const o = order()
+        const results = await Promise.allSettled(
+          Array.from({ length: 20 }, (_, i) =>
+            create(o, {
+              amount_minor: 300,
+              idempotency_key: `concurrent-${o}-${i}`,
+            })
+          )
+        )
+        const ok = results.filter((r) => r.status === "fulfilled")
+        const refused = results.filter(
+          (r) =>
+            r.status === "rejected" &&
+            (r.reason as { code?: string }).code === "refund_exceeds_captured"
+        )
+        expect(ok).toHaveLength(16)
+        expect(refused).toHaveLength(4)
+        const [{ total }] = await sql(
+          `select sum("amount_minor")::int as total from "refund_request" where "order_id" = ?`,
+          [o]
+        )
+        expect(total).toBe(4_800)
+      })
+
+      it("20 concurrent mixed amounts across two orders hold per order", async () => {
+        const a = order()
+        const b = order()
+        await Promise.allSettled(
+          Array.from({ length: 20 }, (_, i) =>
+            create(i % 2 ? a : b, {
+              amount_minor: 700 + i * 13,
+              idempotency_key: `mixed-${a}-${i}`,
+            })
+          )
+        )
+        for (const o of [a, b]) {
+          const [{ total }] = await sql(
+            `select coalesce(sum("amount_minor"), 0)::int as total from "refund_request" where "order_id" = ?`,
+            [o]
+          )
+          expect(total).toBeLessThanOrEqual(5_000)
+          expect(total).toBeGreaterThan(5_000 - 1_000)
+        }
+      })
+
+      it("store isolation: another store sees 404 and cannot change it", async () => {
+        const { refund } = await create(order())
+        expect((await failure(service.getRefund(refund.id, "sc_b"))).code).toBe(
+          "refund_not_found"
+        )
+        expect(
+          (
+            await failure(
+              service.cancelRefund({
+                refund_request_id: refund.id,
+                store_id: "sc_b",
+                reason_code: "x",
+                actor: ADMIN,
+              })
+            )
+          ).code
+        ).toBe("refund_not_found")
+        expect(await service.listRefunds({ store_id: "sc_b" })).toEqual([])
+        expect(
+          (
+            await service.listRefunds({
+              store_id: STORE,
+              order_id: refund.order_id,
+            })
+          ).map((r) => r.id)
+        ).toEqual([refund.id])
+      })
+
+      it("governance refusals change nothing but keep the approval request", async () => {
+        const { refund } = await create(order())
+        await service.submitRefundForApproval({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          actor: ADMIN,
+        })
+        const r = await service.recordRefundGovernance({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          authorization: APPROVAL,
+        })
+        expect(r).toMatchObject({
+          status: "awaiting_approval",
+          approval_request_id: "apr_req_1",
+        })
+        const d = await service.recordRefundGovernance({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          authorization: DENY,
+        })
+        expect(d).toMatchObject({
+          status: "awaiting_approval",
+          approval_request_id: "apr_req_1",
+        })
+        expect(
+          (
+            await failure(
+              service.recordRefundGovernance({
+                refund_request_id: refund.id,
+                store_id: STORE,
+                authorization: ALLOW,
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+
+      it("submission needs allow, the next attempt number, and a provider reference", async () => {
+        const { refund } = await create(order())
+        const begin = (over: Record<string, unknown>) =>
+          service.beginRefundSubmission({
+            refund_request_id: refund.id,
+            store_id: STORE,
+            attempt: 1,
+            governance_key: "g",
+            authorization: ALLOW,
+            actor: ADMIN,
+            ...over,
+          } as never)
+        // still `requested`
+        expect((await failure(begin({}))).code).toBe("submission_in_progress")
+        await service.submitRefundForApproval({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          actor: ADMIN,
+        })
+        expect((await failure(begin({ authorization: DENY }))).code).toBe(
+          "governance_denied"
+        )
+        expect((await failure(begin({ attempt: 2 }))).code).toBe(
+          "submission_in_progress"
+        )
+        const sent = await begin({})
+        expect(sent).toMatchObject({
+          status: "submitted",
+          attempt: 1,
+          attempt_state: "sent",
+          approval_id: "apr_1",
+          policy_version: "test-v1",
+        })
+        expect(sent.sent_at).toBeInstanceOf(Date)
+        expect((await failure(begin({}))).code).toBe("submission_in_progress")
+        const noRef = await create(order(), {
+          payment: payment({ provider_payment_ref: null }),
+        })
+        await service.submitRefundForApproval({
+          refund_request_id: noRef.refund.id,
+          store_id: STORE,
+          actor: ADMIN,
+        })
+        expect(
+          (await failure(begin({ refund_request_id: noRef.refund.id }))).code
+        ).toBe("payment_ref_missing")
+      })
+
+      it("two concurrent submissions of one attempt: exactly one wins", async () => {
+        const { refund } = await create(order())
+        await service.submitRefundForApproval({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          actor: ADMIN,
+        })
+        const results = await Promise.allSettled(
+          Array.from({ length: 10 }, () =>
+            service.beginRefundSubmission({
+              refund_request_id: refund.id,
+              store_id: STORE,
+              attempt: 1,
+              governance_key: "g",
+              authorization: ALLOW,
+              actor: ADMIN,
+            })
+          )
+        )
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+        const full = await service.getRefund(refund.id, STORE)
+        expect(full.transitions.map((t) => t.to_status)).toEqual([
+          "requested",
+          "awaiting_approval",
+          "approved",
+          "submitted",
+        ])
+      })
+
+      it("succeeded only from the provider's succeeded refund of the exact amount", async () => {
+        const s = await submitted()
+        const pending = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_1",
+                status: "pending",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        expect(pending.refund).toMatchObject({
+          status: "submitted",
+          attempt_state: "pending",
+          provider_refund_id: "re_1",
+        })
+        const mismatch = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_1",
+                status: "succeeded",
+                amount_minor: 999,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        expect(mismatch.refund).toMatchObject({
+          status: "submitted",
+          attempt_state: "mismatch",
+        })
+        const ok = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "lookup",
+            lookup: {
+              kind: "found",
+              refund: {
+                id: "re_1",
+                status: "succeeded",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+            now: new Date(),
+            settle_ms: 0,
+          },
+          actor: SYSTEM,
+        })
+        expect(ok.applied).toBe(true)
+        expect(ok.refund).toMatchObject({
+          status: "succeeded",
+          attempt_state: "succeeded",
+          provider_status: "succeeded",
+        })
+        expect(ok.refund.succeeded_at).toBeInstanceOf(Date)
+        // A late answer changes nothing.
+        const late = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: { kind: "rejected", code: "x" },
+          },
+          actor: SYSTEM,
+        })
+        expect(late.applied).toBe(false)
+        expect(late.refund.status).toBe("succeeded")
+      })
+
+      it("unknown stays submitted; a lookup inside the settle window is too early; absent after it fails", async () => {
+        const s = await submitted()
+        const unknown = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: { kind: "unknown", code: "stripe_no_answer" },
+          },
+          actor: SYSTEM,
+        })
+        expect(unknown.refund).toMatchObject({
+          status: "submitted",
+          attempt_state: "uncertain",
+          outcome_code: "stripe_no_answer",
+        })
+        const lookup = (now: Date, settle_ms: number) =>
+          service.recordRefundOutcome({
+            refund_request_id: s.id,
+            store_id: STORE,
+            attempt: 1,
+            answer: {
+              source: "lookup",
+              lookup: { kind: "absent" },
+              now,
+              settle_ms,
+            },
+            actor: SYSTEM,
+          })
+        expect((await failure(lookup(new Date(), 60_000))).code).toBe(
+          "reconcile_too_early"
+        )
+        const failed = await lookup(new Date(Date.now() + 120_000), 60_000)
+        expect(failed.refund).toMatchObject({
+          status: "failed",
+          outcome_code: "not_found_at_provider",
+        })
+        // An answer for an older attempt is not applied.
+        const stale = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 0,
+          answer: { source: "create", outcome: { kind: "unknown", code: "x" } },
+          actor: SYSTEM,
+        })
+        expect(stale.applied).toBe(false)
+      })
+
+      it("a rejected submission fails; resubmission is admin-only, needs the confirm, re-checks the amount, attempt 2", async () => {
+        const o = order()
+        const s = await submitted(o, 3_000)
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: { kind: "rejected", code: "stripe_refused" },
+          },
+          actor: SYSTEM,
+        })
+        // A failed request frees its share: another refund can take it.
+        await create(o, { amount_minor: 2_500 })
+        const resubmit = (
+          actor: Actor,
+          p: PaymentFacts | null = payment(),
+          auth: Authorization = ALLOW
+        ) =>
+          service.beginRefundSubmission({
+            refund_request_id: s.id,
+            store_id: STORE,
+            attempt: 2,
+            governance_key: `refund:${s.id}:attempt:2`,
+            authorization: auth,
+            actor,
+            retry_payment: p,
+          })
+        expect((await failure(resubmit(ADMIN))).code).toBe(
+          "governance_unconfirmed"
+        )
+        expect(
+          (
+            await failure(
+              service.markGovernanceConfirmed({
+                refund_request_id: s.id,
+                store_id: STORE,
+                attempt: 2,
+              })
+            )
+          ).code
+        ).toBe("invalid_state")
+        const confirmed = await service.markGovernanceConfirmed({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+        })
+        expect(confirmed.governance_confirmed_at).toBeInstanceOf(Date)
+        expect((await failure(resubmit(SYSTEM))).code).toBe("admin_required")
+        expect((await failure(resubmit(ADMIN, null))).code).toBe(
+          "invalid_state"
+        )
+        expect(
+          (await failure(resubmit(ADMIN, payment({ payment_id: "pay_other" }))))
+            .code
+        ).toBe("invalid_state")
+        expect((await failure(resubmit(ADMIN))).code).toBe(
+          "refund_exceeds_captured"
+        )
+        expect((await failure(resubmit(ADMIN, payment(), DENY))).code).toBe(
+          "governance_denied"
+        )
+        // Still failed after every refusal: nothing is stuck in approved.
+        expect((await service.getRefund(s.id, STORE)).status).toBe("failed")
+        const again = await resubmit(ADMIN, payment({ captured_minor: 6_000 }))
+        expect(again).toMatchObject({
+          status: "submitted",
+          attempt: 2,
+          attempt_state: "sent",
+          outcome_code: null,
+          governance_confirmed_at: null,
+        })
+        expect(
+          (await service.getRefund(s.id, STORE)).transitions
+            .map((t) => t.to_status)
+            .slice(-3)
+        ).toEqual(["failed", "approved", "submitted"])
+        // A live refund object for the old attempt is flagged as a late answer.
+        const late = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_old",
+                status: "succeeded",
+                amount_minor: 3_000,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        expect(late).toMatchObject({ applied: false, late_refund: true })
+        const dead = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_old",
+                status: "failed",
+                amount_minor: 3_000,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        expect(dead).toMatchObject({ applied: false, late_refund: false })
+      })
+
+      it("lookups use the database clock when no time is given", async () => {
+        const s = await submitted()
+        expect(
+          (
+            await failure(
+              service.recordRefundOutcome({
+                refund_request_id: s.id,
+                store_id: STORE,
+                attempt: 1,
+                answer: {
+                  source: "lookup",
+                  lookup: { kind: "absent" },
+                  settle_ms: 60_000,
+                },
+                actor: SYSTEM,
+              })
+            )
+          ).code
+        ).toBe("reconcile_too_early")
+        const r = await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "lookup",
+            lookup: { kind: "absent" },
+            settle_ms: 0,
+          },
+          actor: SYSTEM,
+        })
+        expect(r.refund.status).toBe("failed")
+      })
+
+      it("cancel only from requested, awaiting_approval or failed", async () => {
+        const { refund } = await create(order())
+        const c = await service.cancelRefund({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          reason_code: "customer_withdrew",
+          actor: ADMIN,
+        })
+        expect(c.status).toBe("cancelled")
+        const s = await submitted()
+        expect(
+          (
+            await failure(
+              service.cancelRefund({
+                refund_request_id: s.id,
+                store_id: STORE,
+                reason_code: "x",
+                actor: ADMIN,
+              })
+            )
+          ).code
+        ).toBe("invalid_transition")
+        expect(
+          (
+            await failure(
+              service.cancelRefund({
+                refund_request_id: s.id,
+                store_id: STORE,
+                reason_code: "Bad Code",
+                actor: ADMIN,
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+
+      it("books a succeeded refund once", async () => {
+        const s = await submitted()
+        expect(
+          (
+            await failure(
+              service.markRefundBooked({
+                refund_request_id: s.id,
+                store_id: STORE,
+                ledger_entry_id: "fent_1",
+              })
+            )
+          ).code
+        ).toBe("invalid_state")
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_2",
+                status: "succeeded",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        const b = await service.markRefundBooked({
+          refund_request_id: s.id,
+          store_id: STORE,
+          ledger_entry_id: "fent_1",
+        })
+        expect(b.ledger_entry_id).toBe("fent_1")
+        await service.markRefundBooked({
+          refund_request_id: s.id,
+          store_id: STORE,
+          ledger_entry_id: "fent_1",
+        })
+        expect(
+          (
+            await failure(
+              service.markRefundBooked({
+                refund_request_id: s.id,
+                store_id: STORE,
+                ledger_entry_id: "fent_2",
+              })
+            )
+          ).code
+        ).toBe("invalid_state")
+      })
+
+      it("hasPendingRefund is true until every refund is succeeded or cancelled", async () => {
+        const o = order()
+        expect(await service.hasPendingRefund(o)).toBe(false)
+        const { refund } = await create(o)
+        expect(await service.hasPendingRefund(o)).toBe(true)
+        await service.cancelRefund({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          reason_code: "x",
+          actor: ADMIN,
+        })
+        expect(await service.hasPendingRefund(o)).toBe(false)
+        const s = await submitted(o)
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: { kind: "rejected", code: "x" },
+          },
+          actor: SYSTEM,
+        })
+        expect(await service.hasPendingRefund(o)).toBe(true) // failed can be retried
+        expect((await failure(service.hasPendingRefund("bad id!"))).code).toBe(
+          "invalid_request"
+        )
+      })
+
+      it("transition history is append-only in the database", async () => {
+        const m = new Migration20261211182954({} as never, {} as never)
+        await m.up()
+        for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
+          /trigger|function|refund_request_amount_positive/i.test(q)
+        ))
+          await sql(q)
+        const { refund } = await create(order())
+        await expect(
+          sql(
+            `update "post_purchase_transition" set "reason_code" = 'x' where "subject_id" = ?`,
+            [refund.id]
+          )
+        ).rejects.toThrow(/append_only/)
+        await expect(
+          sql(`delete from "post_purchase_transition" where "subject_id" = ?`, [
+            refund.id,
+          ])
+        ).rejects.toThrow(/append_only/)
+        await expect(
+          sql(`truncate "post_purchase_transition"`)
+        ).rejects.toThrow(/append_only/)
+        await expect(
+          sql(`update "refund_request" set "amount_minor" = 0 where "id" = ?`, [
+            refund.id,
+          ])
+        ).rejects.toThrow(/refund_request_amount_positive/)
+      })
+    })
+
+    describe("returns", () => {
+      const NOW = new Date("2026-12-11T12:00:00Z")
+      const createReturn = (
+        order_id: string,
+        over: Record<string, unknown> = {}
+      ) =>
+        service.createReturnRequest({
+          store_id: STORE,
+          order_id,
+          market: "nl",
+          lines: [
+            { order_line_id: "line_2", quantity: 1 },
+            { order_line_id: "line_1", quantity: 2 },
+          ],
+          reason_code: "damaged",
+          idempotency_key: `ret-${order_id}`,
+          policy: DEFAULT_RETURN_POLICY,
+          policy_source: "default",
+          evaluation: evaluateReturn(DEFAULT_RETURN_POLICY, {
+            delivered_at: NOW,
+            now: NOW,
+            reason_code: "damaged",
+          }),
+          actor: ADMIN,
+          ...over,
+        } as never)
+
+      it("creates under review with the policy stored, idempotent", async () => {
+        const o = order()
+        const r = await createReturn(o)
+        expect(r.created).toBe(true)
+        expect(r.return_request).toMatchObject({
+          status: "under_review",
+          supplier_return_required: true,
+          policy_source: "default",
+          evaluation: { legal_rights: "not_decided_by_code" },
+        })
+        expect(r.return_request.lines.map((l) => l.order_line_id)).toEqual([
+          "line_1",
+          "line_2",
+        ])
+        const again = await createReturn(o, {
+          lines: [
+            { order_line_id: "line_1", quantity: 2 },
+            { order_line_id: "line_2", quantity: 1 },
+          ],
+        })
+        expect(again.created).toBe(false)
+        expect(
+          (await failure(createReturn(o, { reason_code: "other" }))).code
+        ).toBe("idempotency_conflict")
+        expect(
+          (
+            await failure(
+              createReturn(order(), {
+                lines: [
+                  { order_line_id: "l", quantity: 1 },
+                  { order_line_id: "l", quantity: 1 },
+                ],
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+        const full = await service.getReturn(r.return_request.id, STORE)
+        expect(
+          full.transitions.map((t) => [t.to_status, t.actor_type])
+        ).toEqual([
+          ["requested", "admin"],
+          ["under_review", "system"],
+        ])
+        expect(
+          (await failure(service.getReturn(r.return_request.id, "sc_b"))).code
+        ).toBe("return_not_found")
+      })
+
+      it("authorise needs allow and an admin; supplier RMA before transit; refund after receipt; close after settlement", async () => {
+        const o = order()
+        const { return_request: r } = await createReturn(o)
+        const decide = (
+          decision: "authorise" | "reject" | "escalate",
+          authorization: Authorization | null,
+          actor = ADMIN
+        ) =>
+          service.decideReturn({
+            return_request_id: r.id,
+            store_id: STORE,
+            decision,
+            reason_code: "checked",
+            authorization,
+            actor,
+          })
+        expect((await failure(decide("authorise", DENY))).code).toBe(
+          "governance_denied"
+        )
+        expect((await failure(decide("reject", null, SYSTEM))).code).toBe(
+          "admin_required"
+        )
+        expect((await decide("escalate", null)).status).toBe("escalated")
+        const auth = await decide("authorise", ALLOW)
+        expect(auth).toMatchObject({
+          status: "authorised",
+          approval_id: "apr_1",
+        })
+        const advance = (
+          to: "in_transit" | "received" | "closed" | "cancelled",
+          over: Record<string, unknown> = {}
+        ) =>
+          service.advanceReturn({
+            return_request_id: r.id,
+            store_id: STORE,
+            to,
+            reason_code: "update",
+            actor: ADMIN,
+            ...over,
+          } as never)
+        expect((await failure(advance("in_transit"))).code).toBe(
+          "supplier_return_ref_required"
+        )
+        expect((await failure(advance("received"))).code).toBe(
+          "invalid_transition"
+        )
+        // A refund for a return that is not received yet is refused.
+        expect(
+          (await failure(create(o, { return_request_id: r.id }))).code
+        ).toBe("invalid_state")
+        expect(
+          (await advance("in_transit", { supplier_return_ref: "RMA-1" }))
+            .supplier_return_ref
+        ).toBe("RMA-1")
+        const rec = await advance("received", { evidence_ref: "scan:1" })
+        expect(rec.received_at).toBeInstanceOf(Date)
+        const { refund } = await create(o, {
+          return_request_id: r.id,
+          reason_code: "customer_return",
+        })
+        expect(refund.return_request_id).toBe(r.id)
+        expect((await service.getReturn(r.id, STORE)).refund_request_id).toBe(
+          refund.id
+        )
+        expect(
+          (await failure(create(o, { return_request_id: r.id }))).code
+        ).toBe("invalid_state")
+        expect(
+          (await failure(create(order(), { return_request_id: r.id }))).code
+        ).toBe("return_not_found")
+        expect((await failure(advance("closed"))).code).toBe("invalid_state")
+        await service.cancelRefund({
+          refund_request_id: refund.id,
+          store_id: STORE,
+          reason_code: "x",
+          actor: ADMIN,
+        })
+        const closed = await advance("closed")
+        expect(closed.status).toBe("closed")
+        expect(closed.closed_at).toBeInstanceOf(Date)
+      })
+
+      it("a return without a supplier RMA requirement goes in transit directly; withdrawal cancels", async () => {
+        const policy = {
+          ...DEFAULT_RETURN_POLICY,
+          supplier_requirements: {
+            ...DEFAULT_RETURN_POLICY.supplier_requirements,
+            rma_required: false,
+          },
+        }
+        const { return_request: r } = await createReturn(order(), { policy })
+        await service.decideReturn({
+          return_request_id: r.id,
+          store_id: STORE,
+          decision: "authorise",
+          reason_code: "ok",
+          authorization: ALLOW,
+          actor: ADMIN,
+        })
+        const t = await service.advanceReturn({
+          return_request_id: r.id,
+          store_id: STORE,
+          to: "in_transit",
+          reason_code: "shipped",
+          actor: ADMIN,
+        })
+        expect(t.status).toBe("in_transit")
+        const { return_request: w } = await createReturn(order())
+        await service.decideReturn({
+          return_request_id: w.id,
+          store_id: STORE,
+          decision: "authorise",
+          reason_code: "ok",
+          authorization: ALLOW,
+          actor: ADMIN,
+        })
+        expect(
+          (
+            await service.advanceReturn({
+              return_request_id: w.id,
+              store_id: STORE,
+              to: "cancelled",
+              reason_code: "customer_withdrew",
+              actor: ADMIN,
+            })
+          ).status
+        ).toBe("cancelled")
+        expect(
+          (
+            await failure(
+              service.advanceReturn({
+                return_request_id: w.id,
+                store_id: STORE,
+                to: "bogus" as never,
+                reason_code: "x",
+                actor: ADMIN,
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+        expect(
+          (
+            await service.listReturns({ store_id: STORE, status: "cancelled" })
+          ).map((x) => x.id)
+        ).toContain(w.id)
+        expect(
+          (
+            await failure(
+              service.listReturns({ store_id: STORE, status: "bogus" as never })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+    })
+
+    describe("risk assessments", () => {
+      it("stores a result once per facts and links the exception", async () => {
+        const o = order()
+        const result = assessOrderRisk({
+          order_id: o,
+          order_total_minor: 90_000,
+          currency: "eur",
+          billing_country: "BE",
+          shipping_country: "NL",
+          orders_in_window: 1,
+          failed_payment_attempts: 0,
+        })
+        const a = await service.recordRiskAssessment({
+          store_id: STORE,
+          result,
+          actor: SYSTEM,
+        })
+        expect(a.created).toBe(true)
+        expect(a.assessment).toMatchObject({
+          decision: "risk_review",
+          score: 60,
+          reasons: ["address_mismatch", "high_value"],
+        })
+        const b = await service.recordRiskAssessment({
+          store_id: STORE,
+          result,
+          actor: SYSTEM,
+        })
+        expect(b).toEqual({ assessment: a.assessment, created: false })
+        const linked = await service.linkRiskException({
+          assessment_id: a.assessment.id,
+          store_id: STORE,
+          exception_id: "opsexc_1",
+        })
+        expect(linked.exception_id).toBe("opsexc_1")
+        expect(
+          (
+            await failure(
+              service.linkRiskException({
+                assessment_id: a.assessment.id,
+                store_id: STORE,
+                exception_id: "opsexc_2",
+              })
+            )
+          ).code
+        ).toBe("risk_assessment_not_found")
+        expect(
+          (await service.listRiskResults({ store_id: STORE, order_id: o })).map(
+            (x) => x.id
+          )
+        ).toEqual([a.assessment.id])
+        expect(
+          await service.listRiskResults({ store_id: "sc_b", order_id: o })
+        ).toEqual([])
+        expect(
+          (
+            await failure(
+              service.recordRiskAssessment({
+                store_id: STORE,
+                result: { ...result, rule_version: "x" } as never,
+                actor: SYSTEM,
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+    })
+  },
+})

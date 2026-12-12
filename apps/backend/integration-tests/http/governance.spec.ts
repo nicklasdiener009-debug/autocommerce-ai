@@ -286,6 +286,34 @@ medusaIntegrationTestRunner({
         ).toBe("cancelled")
       })
 
+      it("refuses self-approval with 403 self_approval_forbidden (SEC-0915-01)", async () => {
+        const a = await svc().requestApproval(
+          {
+            action: "return.authorise",
+            effect_mode: "live",
+            store_id: "store_a",
+            resource: { type: "return_request", id: "ret_self" },
+            params: {},
+            reason_code: "approval_required",
+          },
+          { type: "admin", id: userId }
+        )
+        const self = await post(`/approvals/${a.id}/decide`, {
+          decision: "approved",
+          reason_code: "within_policy",
+        })
+        expect([self.status, self.data.code]).toEqual([
+          403,
+          "self_approval_forbidden",
+        ])
+        expect((await get(`/approvals/${a.id}`)).data.approval.decision).toBe(
+          "pending"
+        )
+        expect(
+          (await post(`/approvals/${a.id}/cancel`, {})).data.approval.decision
+        ).toBe("cancelled")
+      })
+
       it("sets budget limits as versions; the ai limit needs an owner decision", async () => {
         const created = await post("/budgets", {
           category: "refund",

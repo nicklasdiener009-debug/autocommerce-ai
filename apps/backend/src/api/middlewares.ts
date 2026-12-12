@@ -78,6 +78,26 @@ import {
   SUPPLIER_ORDERS_PATH,
   supplierOrdersAdminRateLimit,
 } from "./admin/ac/supplier-orders/shared"
+import {
+  PRIVACY_REQUESTS_PATH,
+  privacyAdminRateLimit,
+} from "./admin/ac/privacy-requests/shared"
+import {
+  CONTACT_BODY_LIMIT,
+  SUPPORT_CONTACT_PATH,
+} from "./store/ac/support/shared"
+import {
+  COMMERCE_CEO_PATH,
+  commerceCeoAdminRateLimit,
+} from "./admin/ac/commerce-ceo/shared"
+import {
+  MARKETING_PATH,
+  marketingAdminRateLimit,
+} from "./admin/ac/marketing/shared"
+import {
+  POST_PURCHASE_PATH,
+  postPurchaseAdminRateLimit,
+} from "./admin/ac/post-purchase/shared"
 
 const monitoringAdminRateLimit = rateLimit({
   name: "monitoring_admin_ip",
@@ -144,10 +164,31 @@ export default defineMiddlewares({
       matcher: SUPPLIER_ORDERS_PATH,
       middlewares: [supplierOrdersAdminRateLimit],
     },
+    // Runtime commerce CEO API (commerce-operations.md 6.7, 6.8):
+    // admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: `${COMMERCE_CEO_PATH}/*`,
+      middlewares: [commerceCeoAdminRateLimit],
+    },
     {
       method: ["GET", "POST"],
       matcher: `${SUPPLIER_ORDERS_PATH}/*`,
       middlewares: [supplierOrdersAdminRateLimit],
+    },
+    // Marketing admin API (commerce-operations.md 8.3, AG-013-02): admin-only,
+    // shared limiter; decision routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${MARKETING_PATH}/*`,
+      middlewares: [marketingAdminRateLimit],
+    },
+    // Post-purchase API: risk, returns, refunds (commerce-operations.md 4.8):
+    // admin-only, shared limiter; every POST checks for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: `${POST_PURCHASE_PATH}/*`,
+      middlewares: [postPurchaseAdminRateLimit],
     },
     // Supplier admin API (supplier-pipeline.md section 13): admin-only,
     // shared limiter; the sync route takes upload feeds up to 5 MB.
@@ -400,6 +441,25 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/payment-collections/:id/payment-sessions",
       middlewares: [blockStorePaymentCreation],
+    },
+    // Privacy requests API (AG-010-02): admin-only, shared limiter; decision
+    // routes check for a signed-in admin user.
+    {
+      method: ["GET", "POST"],
+      matcher: PRIVACY_REQUESTS_PATH,
+      middlewares: [privacyAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: `${PRIVACY_REQUESTS_PATH}/*`,
+      middlewares: [privacyAdminRateLimit],
+    },
+    // Storefront contact form (AG-010-02): small JSON body; the route counts
+    // per IP and per address hash itself.
+    {
+      method: ["POST"],
+      matcher: SUPPORT_CONTACT_PATH,
+      bodyParser: { sizeLimit: CONTACT_BODY_LIMIT },
     },
   ],
 })
