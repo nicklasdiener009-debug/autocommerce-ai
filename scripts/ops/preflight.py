@@ -15,6 +15,10 @@ owner approved it and ``--owner-approved-live`` is passed (then WARN).
 Usage:
   python3 -I scripts/ops/preflight.py ENV_FILE [--owner-approved-live]
 
+Not covered: variables read dynamically (process.env[name], e.g. supplier secret refs).
+Duplicate keys: the last one wins. Switch names like "test" inside a random secret can
+BLOCK it (fail safe). The jobs table is static.
+
 Variables marked "branch" are read by code that is on a wave 2 branch and not
 yet on main; they are checked now so the file is ready when it lands. Keep
 SPECS in step with `grep process.env apps/backend/src` (a unit test checks the
@@ -31,6 +35,8 @@ import sys
 from pathlib import Path
 
 MIN_SECRET_LEN = 32
+LIVE_KEY_RE = re.compile(r"(?:sk|rk)_live_")
+PK_LIVE_RE = re.compile(r"pk_live_")
 WEAK_WORDS = ("changeme", "change-me", "secret", "password", "example", "dummy",
               "test", "local-dev", "todo", "xxxx", "supersecret")
 
@@ -112,25 +118,32 @@ SWITCH_JOBS = [
 ]
 
 
+def _parse_value(val: str) -> str:
+    """Unquote first (closing quote found, rest discarded), else cut at whitespace + '#'."""
+    if val and val[0] in "'\"":
+        end = val.find(val[0], 1)
+        # unterminated quote: keep everything after the opening quote
+        return val[1:end] if end != -1 else val[1:]
+    m = re.search(r"\s#", val)
+    return (val[: m.start()] if m else val).rstrip()
+
+
 def parse_env(text: str) -> dict[str, str]:
+    """KEY=VALUE lines; `export ` allowed (space or tab); the LAST duplicate key wins;
+    a leading BOM is ignored."""
     env: dict[str, str] = {}
-    for raw in text.splitlines():
+    for raw in text.lstrip("\ufeff").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("export "):
-            line = line[7:].lstrip()
+        if re.match(r"export\s", line):
+            line = line[6:].lstrip()
         if "=" not in line:
             continue
         key, _, val = line.partition("=")
         key = key.strip()
-        val = val.strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
-            val = val[1:-1]
-        elif " #" in val:
-            val = val.split(" #", 1)[0].rstrip()
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-            env[key] = val
+            env[key] = _parse_value(val.strip())
     return env
 
 
@@ -170,7 +183,7 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
                 add("OK", name, "set, strong enough")
             seen_secrets[name] = val
         elif kind == "stripe":
-            if val.startswith(("sk_live_", "rk_live_")):
+            if LIVE_KEY_RE.search(val):
                 add("WARN" if owner_live else "BLOCK", name,
                     "LIVE Stripe key" + (" (owner approved)" if owner_live else " without owner approval"))
             elif val.startswith(("sk_test_", "rk_test_")):
@@ -195,14 +208,20 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
                 bad = [p for p in val.split(",") if not p.strip().startswith("https://")]
                 add("BLOCK" if bad else "OK", name, "every origin must be https://" if bad else "https origins")
             elif name in ("DATABASE_URL", "REDIS_URL"):
-                local = re.search(r"//([^/@]*@)?(localhost|127\.0\.0\.1)", val) is not None
-                add("WARN" if local else "OK", name, "points to localhost" if local else "set")
+                schemes = ("postgres://", "postgresql://") if name == "DATABASE_URL" else ("redis://", "rediss://")
+                if not val.startswith(schemes):
+                    add("BLOCK", name, f"must start with {' or '.join(schemes)}")
+                elif re.search(r"//([^/]*@)?(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|::1)([:/?]|$)", val, re.I):
+                    add("WARN", name, "points to localhost")
+                else:
+                    add("OK", name, "set")
             elif not val.startswith("https://"):
                 add("BLOCK", name, "must be an https:// URL")
             else:
                 add("OK", name, "https URL")
         elif kind == "number":
-            add("OK" if val.isdigit() else "BLOCK", name, "number" if val.isdigit() else "not a whole number")
+            ok = re.fullmatch(r"[0-9]+", val) is not None
+            add("OK" if ok else "BLOCK", name, "number" if ok else "not a whole number")
         else:
             add("OK", name, "set")
 
@@ -216,10 +235,18 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
 
     # any live key anywhere in the file
     for n, v in env.items():
-        if n != "STRIPE_TEST_SECRET_KEY" and v.startswith(("sk_live_", "rk_live_")):
-            add("WARN" if owner_live else "BLOCK", n, "LIVE Stripe key in another variable")
-    if env.get("STOREFRONT_INDEXING") == "on" and env.get("STOREFRONT_SITE_URL", "").startswith("http://"):
-        add("BLOCK", "STOREFRONT_INDEXING", "indexing on with a non-https site URL")
+        if n != "STRIPE_TEST_SECRET_KEY" and LIVE_KEY_RE.search(v):
+            add("WARN" if owner_live else "BLOCK", n, "contains a LIVE Stripe key")
+        elif PK_LIVE_RE.search(v):
+            add("WARN" if owner_live else "BLOCK", n, "contains a LIVE Stripe publishable key")
+    sk = env.get("STRIPE_TEST_SECRET_KEY", "")
+    if LIVE_KEY_RE.search(sk) and "STRIPE_TEST_SECRET_KEY" in env:
+        pass  # already reported by the stripe check
+    if env.get("STOREFRONT_INDEXING") == "on" and not env.get("STOREFRONT_SITE_URL", "").startswith("https://"):
+        add("BLOCK", "STOREFRONT_INDEXING", "indexing on without an https STOREFRONT_SITE_URL")
+    stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
+    if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
+        add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")
@@ -240,6 +267,8 @@ def jobs_report(env: dict[str, str]) -> list[str]:
         out.append(f"  {state.split(' ')[0]:3} {name:32} {cron}" + ("" if state == "YES" else f"  {state[3:]}"))
     for name, var in SWITCH_JOBS:
         v = env.get(var, "off") or "off"
+        if v not in ("off", "dry", "on"):
+            v = "invalid"
         state = "NO" if (not runs_jobs or v == "off") else ("DRY" if v == "dry" else "YES")
         out.append(f"  {state:3} {name:32} {var}={v}")
     return out
@@ -254,8 +283,8 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(a.env_file)
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as e:
-        print(f"cannot read env file: {e.strerror}", file=sys.stderr)
+    except (OSError, UnicodeDecodeError):
+        print("cannot read env file (missing, unreadable or not UTF-8)", file=sys.stderr)
         return 2
     env = parse_env(text)
     rows = check_all(env, a.owner_approved_live)
@@ -269,5 +298,15 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if blocks else 0
 
 
+def _safe_main() -> int:
+    try:
+        return main()
+    except SystemExit:
+        raise
+    except Exception:  # never show a traceback: it could carry data
+        print("preflight failed unexpectedly (no details printed on purpose)", file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_safe_main())

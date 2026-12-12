@@ -27,6 +27,7 @@ def good_env() -> dict[str, str]:
             env[name] = "1"
         else:
             env[name] = "ops@shop.example.net"
+    env["REDIS_URL"] = "redis://cache.internal:6379"
     env["MEDUSA_WORKER_MODE"] = "shared"
     env["MAIL_TRANSPORT"] = "smtp"
     env["STRIPE_TEST_SECRET_KEY"] = "sk_test_" + "a1B2c3D4e5F6g7H8i9J0"
@@ -101,6 +102,72 @@ class PreflightTest(unittest.TestCase):
         env["MEDUSA_WORKER_MODE"] = "server"
         out = "\n".join(pf.jobs_report(env))
         self.assertNotIn("YES", out)
+
+    def test_parse_quotes_and_comments(self):
+        env = pf.parse_env('A="short" # c\nB=v\t# c\nC="unterminated\nD=a=b\r\nexport\tE=1\nF=1\nF=2\n')
+        self.assertEqual(env["A"], "short")
+        self.assertEqual(env["B"], "v")
+        self.assertEqual(env["C"], "unterminated")
+        self.assertEqual(env["D"], "a=b")
+        self.assertEqual(env["E"], "1")
+        self.assertEqual(env["F"], "2")
+        self.assertEqual(pf.parse_env("\ufeffK=1")["K"], "1")
+
+    def test_quoted_weak_secret_with_comment_blocks(self):
+        env = good_env()
+        env.update(pf.parse_env('JWT_SECRET="short" # ' + "x" * 40))
+        self.assertEqual(statuses(pf.check_all(env))["JWT_SECRET"], "BLOCK")
+
+    def test_bad_bytes_and_directory_exit_2(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "bad.env"
+            f.write_bytes(b"A=\xff\xfe\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(pf.main([str(f)]), 2)
+                self.assertEqual(pf.main([d]), 2)
+            self.assertNotIn("0xff", err.getvalue())
+
+    def test_jobs_report_hides_invalid_switch_value(self):
+        env = good_env()
+        env["DATA_RETENTION"] = "sk_live_CANARYCANARYCANARY"
+        out = "\n".join(pf.jobs_report(env))
+        self.assertNotIn("CANARY", out)
+        self.assertIn("DATA_RETENTION=invalid", out)
+
+    def test_db_urls(self):
+        for bad in ("garbage", "http://x"):
+            env = good_env()
+            env["DATABASE_URL"] = bad
+            self.assertEqual(statuses(pf.check_all(env))["DATABASE_URL"], "BLOCK")
+        for local in ("postgres://u:p@[::1]:5432/d", "redis://0.0.0.0:6379", "redis://localhost"):
+            env = good_env()
+            env["REDIS_URL"] = local
+            if local.startswith("postgres"):
+                env["DATABASE_URL"] = local
+            st = statuses(pf.check_all(env))
+            self.assertEqual(st["REDIS_URL" if local.startswith("redis") else "DATABASE_URL"], "WARN")
+
+    def test_live_key_embedded_anywhere(self):
+        env = good_env()
+        env["SOMETHING"] = "Bearer sk_live_abcdefghijklmnop"
+        env["OTHER"] = '{"k":"pk_live_abc"}'
+        st = statuses(pf.check_all(env))
+        self.assertEqual(st["SOMETHING"], "BLOCK")
+        self.assertEqual(st["OTHER"], "BLOCK")
+
+    def test_number_unicode_and_indexing_without_url(self):
+        env = good_env()
+        env["TRUSTED_PROXY_HOPS"] = "\u0661"
+        del env["STOREFRONT_SITE_URL"]
+        env["STOREFRONT_INDEXING"] = "on"
+        st = statuses(pf.check_all(env))
+        self.assertEqual(st["TRUSTED_PROXY_HOPS"], "BLOCK")
+        self.assertEqual(st["STOREFRONT_INDEXING"], "BLOCK")
+
+    def test_jobs_table_matches_jobs_directory(self):
+        files = {f.stem for f in (ROOT / "apps/backend/src/jobs").glob("*.ts")}
+        self.assertEqual({j[0] for j in pf.JOBS} - files, set())
 
     def test_main_never_prints_values_and_exit_codes(self):
         env = good_env()
