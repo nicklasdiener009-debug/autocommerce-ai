@@ -106,6 +106,25 @@ describe("AG-010-16 general rules", () => {
     expect(auto("Kann ich bitte einen Mitarbeiter sprechen?", "de")).not.toEqual([])
   })
 
+  it.each([
+    ["en", "Why was I charged twice?"],
+    ["en", "There is an unknown charge from your shop on my card."],
+    ["en", "My card was debited again for the same order."],
+    ["nl", "Waarom is het bedrag twee keer afgeschreven?"],
+    ["nl", "Er staat een onbekende betaling van jullie op mijn rekening."],
+    ["de", "Warum wurde der Betrag zweimal abgebucht?"],
+    ["de", "Ich sehe eine unbekannte Abbuchung von Ihrem Shop."],
+  ] as const)("a double or unknown charge goes to a person (%s: %s)", (l, text) => {
+    const reasons = auto(text, l)
+    expect(
+      reasons.includes("refund_above_limit") || reasons.includes("fraud")
+    ).toBe(true)
+  })
+
+  it("a plain payment how-to is not a dispute", () => {
+    expect(auto("Can I pay with iDEAL?")).toEqual([])
+  })
+
   it("a calm question with trouble or an escalation signal still escalates", () => {
     expect(auto("Can you check why my package never came?")).not.toEqual([])
     expect(auto("Can you delete all my personal data?")).not.toEqual([])

@@ -1429,6 +1429,15 @@ function scoresAnyLanguage(
 const WANTS_PERSON =
   /\b(human|real person|a person|someone|somebody|manager|supervisor|agent|call (me|back)|phone me|ring me|speak|talk|iemand|een mens|medewerker|leidinggevende|manager|bel (mij|me)|terugbellen|spreken|praten|jemand|einen menschen|mitarbeiter|vorgesetzt\w*|ruckruf|rufen sie mich|anrufen|sprechen)\b/
 
+/**
+ * Money taken twice, again or without the customer knowing why (en/nl/de).
+ */
+const CHARGE_WORD =
+  "(charg\\w*|debit\\w*|billed|bill|deducted|taken|payment|paid|afgeschreven|afgeboekt|geïncasseerd|geincasseerd|betaald|betaling|abgebucht|abbuchung|belastet|berechnet|bezahlt|zahlung)"
+const CHARGE_DISPUTE = new RegExp(
+  `\\b${CHARGE_WORD}\\b.{0,40}\\b(twice|double\\w*|two times|again|duplicate\\w*|unknown|unauthori[sz]ed|don'?t recogni[sz]e|do not recogni[sz]e|tweemaal|twee keer|dubbel\\w*|opnieuw|nogmaals|onbekend\\w*|zweimal|doppel\\w*|nochmal\\w*|erneut|unbekannt\\w*)\\b|\\b(twice|double|duplicate|unknown|unauthori[sz]ed|unrecogni[sz]ed|two times|again|dubbele|onbekende|twee keer|tweemaal|opnieuw|nogmaals|doppelte|unbekannte|zweimal|doppelt|erneut|nochmals)\\b.{0,20}\\b${CHARGE_WORD}\\b`
+)
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
@@ -1494,6 +1503,12 @@ export function classify(
     signals = [
       ...new Set([...signals, "informational_question" as const]),
     ].sort()
+  // A double, repeated or unknown charge is a payment dispute about money
+  // already taken: it goes to a person whatever the category confidence
+  // (AG-010-16 round 2). It raises refund_request (refund_above_limit)
+  // unless it already escalates as fraud (an unknown charge usually does).
+  if (!signals.includes("fraud") && all.some((r) => CHARGE_DISPUTE.test(r)))
+    signals = [...new Set([...signals, "refund_request" as const])].sort()
   if (confidence === "low") {
     const extra = fallbackSignals(all)
     if (extra.length) signals = [...new Set([...signals, ...extra])].sort()
