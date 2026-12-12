@@ -1,6 +1,8 @@
 import { Modules } from "@medusajs/framework/utils"
+import { EXCEPTION_PORT_KEY } from "../../../lib/ops/exception-port"
 import {
   MedusaStorePrices,
+  openException,
   STORE_PRICE_GATEWAY_KEY,
   log,
   resolveStorePrices,
@@ -186,5 +188,55 @@ describe("resolveStorePrices and log", () => {
         {}
       )
     ).not.toThrow()
+  })
+})
+
+describe("openException (B114-03)", () => {
+  const input = {
+    kind: "pricing_inconsistent",
+    severity: "high",
+    reason_code: "price_apply_unknown",
+    store_id: "acstore_a",
+  } as any
+  function container(port: unknown) {
+    const warn = jest.fn()
+    return {
+      warn,
+      c: {
+        resolve: (k: string) => {
+          if (k === "logger") return { warn }
+          if (k === EXCEPTION_PORT_KEY) {
+            if (port instanceof Error) throw port
+            return port
+          }
+          throw new Error(k)
+        },
+      } as any,
+    }
+  }
+  it("returns the opened exception id", async () => {
+    const open = jest.fn(async () => ({ id: "exc_1" }))
+    expect(await openException(container({ open }).c, input)).toBe("exc_1")
+    expect(open).toHaveBeenCalledWith(input)
+  })
+  it("a missing, unregistered or malformed port is logged and answers null", async () => {
+    for (const port of [undefined, new Error("not registered"), { open: 1 }]) {
+      const { c, warn } = container(port)
+      expect(await openException(c, input)).toBeNull()
+      expect(warn.mock.calls[0][0]).toContain("exception.port_missing")
+      expect(warn.mock.calls[0][0]).toContain("price_apply_unknown")
+    }
+  })
+  it("a failing open is logged with its code only and never throws", async () => {
+    const { c, warn } = container({
+      open: async () => {
+        throw Object.assign(new Error("secret detail"), { code: "db_down" })
+      },
+    })
+    expect(await openException(c, input)).toBeNull()
+    const line = warn.mock.calls[0][0]
+    expect(line).toContain("exception.open_failed")
+    expect(line).toContain("db_down")
+    expect(line).not.toContain("secret detail")
   })
 })
