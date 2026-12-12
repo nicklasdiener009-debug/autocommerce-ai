@@ -4,6 +4,7 @@ import { acceptLaunch } from "../../../../../../../lib/launch/publish/package"
 import { ROUTE_ID, notFound, parse } from "../../../../lifecycle/shared"
 import { actorOf } from "../../../../research/shared"
 import { id, launchDeps, requireStoreScope, sendError } from "../../../shared"
+import { refuseDeletedUser } from "../../../../live-actor"
 
 /** store_id is required (400 store_required); another store's package is 404. */
 const body = z.strictObject({ approval_id: id, store_id: id.optional() })
@@ -15,6 +16,7 @@ const body = z.strictObject({ approval_id: id, store_id: id.optional() })
  * stays where it is.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const pid = req.params.id ?? ""
   if (!ROUTE_ID.test(pid)) return notFound(res, "package")
   const input = parse(body, req.body, res)

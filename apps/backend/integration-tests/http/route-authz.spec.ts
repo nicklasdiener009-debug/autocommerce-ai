@@ -14,8 +14,15 @@ import type GovernanceModuleService from "../../src/modules/governance/service"
  * - every /admin/ac route answers 401 without credentials;
  * - every route that records a person's decision (its handler calls a
  *   `requireUser` helper or the exceptions `decide`) answers 403 to a secret
- *   API key and to the token of a user that no longer exists;
- * - every /store/ac route refuses a request without a publishable key.
+ *   API key and to the token of a user that no longer exists; a validation
+ *   run (`requireRunner`) may be started by a key, so only its deleted-user
+ *   branch is checked;
+ * - every other mutating route that records who acted (`refuseDeletedUser`)
+ *   answers 403 to a deleted user;
+ * - every mutating admin route is one of those, or on NOT_SWEPT with a
+ *   reason, so a route that loses its guard fails here (IR-W2-45 M1);
+ * - every /store/ac route answers Medusa's publishable-key error without a
+ *   key.
  * - every governance by-id route (AG-015-08b, contract 12) answers 400
  *   store_required without a store scope and 404 for another store's record.
  * - so does every launch package, publication event and measurement report
@@ -52,7 +59,28 @@ const API_DIR = join(__dirname, "../../src/api")
 const METHOD =
   /^export\s+(?:const|async\s+function|function)\s+(GET|POST|PUT|PATCH|DELETE)\b/gm
 /** A handler that records a person's decision (contract 2.1). */
-const DECISION = /\brequireUser\(|\bdecide\(req, res|approval_forbidden/
+const DECISION =
+  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden/
+/** A handler that accepts an API key but refuses a deleted user. */
+const LIVE_ACTOR = /\brefuseDeletedUser\(/
+/**
+ * Mutating admin routes outside both sweeps, each with its reason. Medusa
+ * authenticates them (401 sweep); they are open to secret API keys (agents
+ * and jobs) and record no person's decision.
+ */
+const NOT_SWEPT: Record<string, string> = {
+  "POST /admin/ac/catalogue-import":
+    "agent import; preview by default, apply only writes drafts",
+  "POST /admin/ac/research/reports": "derived report over stored scores",
+  "POST /admin/ac/suppliers": "supplier registration by an agent or operator",
+  "POST /admin/ac/suppliers/authz_x":
+    "supplier config edit; status changes go through /status (user only)",
+  "POST /admin/ac/suppliers/authz_x/sync": "starts a sync run (a job)",
+  "POST /admin/ac/suppliers/authz_x/validate":
+    "connection check, writes nothing",
+  "POST /admin/ac/support/knowledge":
+    "a draft version only; approval needs a user (decide routes)",
+}
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -78,8 +106,10 @@ function routes(area: "admin/ac" | "store/ac"): Route[] {
 
 const ADMIN = routes("admin/ac")
 const STORE = routes("store/ac")
-const DECISIONS = ADMIN.filter(
-  (r) => r.method !== "GET" && DECISION.test(r.source)
+const MUTATING = ADMIN.filter((r) => r.method !== "GET")
+const DECISIONS = MUTATING.filter((r) => DECISION.test(r.source))
+const LIVE_ACTORS = MUTATING.filter(
+  (r) => !DECISION.test(r.source) && LIVE_ACTOR.test(r.source)
 )
 /** Governance routes that address one record by id (`[id]` in the path). */
 const GOVERNANCE_BY_ID = routeFiles(join(API_DIR, "admin/ac/governance"))
@@ -180,6 +210,19 @@ medusaIntegrationTestRunner({
       expect(DECISIONS.length).toBeGreaterThan(30)
     })
 
+    it("every mutating admin route is swept or listed with a reason", () => {
+      const swept = new Set([...DECISIONS, ...LIVE_ACTORS].map(label))
+      const unguarded = MUTATING.map(label).filter(
+        (l) => !swept.has(l) && !(l in NOT_SWEPT)
+      )
+      expect(unguarded).toEqual([])
+      const all = new Set(MUTATING.map(label))
+      const stale = Object.keys(NOT_SWEPT).filter(
+        (l) => !all.has(l) || swept.has(l)
+      )
+      expect(stale).toEqual([])
+    })
+
     it("every admin route answers 401 without credentials", async () => {
       const wrong: string[] = []
       for (const r of ADMIN) {
@@ -212,6 +255,16 @@ medusaIntegrationTestRunner({
           const k = await call(r, basic.headers)
           if (k.status !== 403) wrong.push(`api key ${label(r)} -> ${k.status}`)
         }
+        const g = await call(r, ghost.headers)
+        if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every route that records who acted refuses a deleted user", async () => {
+      expect(LIVE_ACTORS.length).toBeGreaterThanOrEqual(11)
+      const wrong: string[] = []
+      for (const r of LIVE_ACTORS) {
         const g = await call(r, ghost.headers)
         if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
       }
@@ -415,8 +468,11 @@ medusaIntegrationTestRunner({
       const wrong: string[] = []
       for (const r of STORE) {
         const res = await call(r)
-        if (res.status < 400 || res.status >= 500) {
-          wrong.push(`${label(r)} -> ${res.status}`)
+        if (
+          res.status !== 400 ||
+          !/publishable api key/i.test(String(res.data?.message))
+        ) {
+          wrong.push(`${label(r)} -> ${res.status} ${res.data?.message}`)
         }
       }
       expect(wrong).toEqual([])
