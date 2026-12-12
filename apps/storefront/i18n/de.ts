@@ -257,8 +257,8 @@ export const de: Dictionary = {
       invalid_postal_code:
         "Bitte gib eine gültige deutsche Postleitzahl ein, zum Beispiel 10115.",
       invalid_cart:
-        "Dein Warenkorb ist nicht mehr gültig. Gehe zurück zum Warenkorb und versuche es erneut.",
-      cart_completed: "Dieser Warenkorb wurde bereits bezahlt.",
+        "Dein Warenkorb ist nicht mehr gültig. Bitte gehe zurück zum Warenkorb und versuche es erneut.",
+      cart_completed: "Dieser Warenkorb wurde bereits abgeschlossen.",
       missing_field: "Es fehlen Angaben. Bitte fülle alle Pflichtfelder aus.",
       invalid_address: "Die Adresse ist unvollständig oder ungültig.",
       unsupported_country: "In dieses Land können wir nicht liefern.",
@@ -290,7 +290,7 @@ export const de: Dictionary = {
     pendingText:
       "Wir warten auf die Bestätigung deiner Zahlung. Diese Seite aktualisiert sich automatisch.",
     pendingStalled:
-      "Die Bestätigung dauert länger als erwartet. Prüfe es später erneut; es wird nichts doppelt abgebucht.",
+      "Die Bestätigung dauert länger als erwartet. Bitte prüfe es später erneut; es wird nichts doppelt abgebucht.",
     checkAgain: "Erneut prüfen",
     checking: "Wird geprüft …",
     paidTitle: "Vielen Dank für deine Bestellung",
@@ -307,9 +307,9 @@ export const de: Dictionary = {
       "Deine Zahlung ist nicht gelungen. Es wurde nichts abgebucht. Du kannst es über deinen Warenkorb erneut versuchen.",
     expiredTitle: "Zahlungssitzung abgelaufen",
     expiredText:
-      "Die Zahlungssitzung ist abgelaufen. Es wurde nichts abgebucht. Starte den Bezahlvorgang erneut über deinen Warenkorb.",
-    canceledTitle: "Zahlung storniert",
-    canceledText: "Die Zahlung wurde storniert. Es wurde nichts abgebucht.",
+      "Die Zahlungssitzung ist abgelaufen. Es wurde nichts abgebucht. Bitte starte den Bezahlvorgang erneut über deinen Warenkorb.",
+    canceledTitle: "Zahlung abgebrochen",
+    canceledText: "Die Zahlung wurde abgebrochen. Es wurde nichts abgebucht.",
     needsAttentionTitle: "Zahlung erhalten",
     needsAttentionText:
       "Wir haben deine Zahlung erhalten, konnten deine Bestellung aber noch nicht abschließen. Wir melden uns bei dir. Du musst nicht erneut bezahlen.",
@@ -344,16 +344,16 @@ export const de: Dictionary = {
     },
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",
-    returnCta: "Rückgabe beantragen",
+    returnCta: "Rücksendung beantragen",
     cancellationRequested:
       "Dein Stornierungswunsch ist eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
     backToOrder: "Zurück zu deiner Bestellung",
     cancelTitle: "Stornierung beantragen",
     cancelIntro:
       "Wir können stornieren, solange deine Bestellung noch nicht versandt ist. Ein Mitarbeiter prüft deinen Wunsch; eine Erstattung folgt erst nach dieser Prüfung.",
-    returnTitle: "Rückgabe beantragen",
+    returnTitle: "Rücksendung beantragen",
     returnIntro:
-      "Beantrage eine Rückgabe für die Artikel, die du erhalten hast. Ein Mitarbeiter prüft deinen Antrag und sagt dir, wie du zurücksenden kannst.",
+      "Beantrage eine Rücksendung für die Artikel, die du erhalten hast. Ein Mitarbeiter prüft deinen Antrag und sagt dir, wie du zurücksenden kannst.",
     emailLabel: "E-Mail-Adresse deiner Bestellung",
     emailHint: "Zur Kontrolle: die Adresse, mit der du bestellt hast.",
     reasonLabel: "Grund",
@@ -378,19 +378,19 @@ export const de: Dictionary = {
         "Stornierungswunsch eingegangen. Wir melden uns per E-Mail.",
       received: "Antrag eingegangen. Wir melden uns per E-Mail.",
       under_review:
-        "Rückgabeantrag eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
+        "Rücksendeantrag eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
       not_found:
         "Wir konnten deine Bestellung mit dieser E-Mail-Adresse nicht finden. Prüfe die Adresse und versuche es erneut.",
       not_cancellable:
-        "Diese Bestellung kann nicht mehr storniert werden. Hast du das Paket erhalten? Dann beantrage eine Rückgabe.",
+        "Diese Bestellung kann nicht mehr storniert werden. Hast du das Paket erhalten? Dann beantrage eine Rücksendung.",
       return_already_requested:
-        "Für diese Artikel wurde bereits eine Rückgabe beantragt.",
+        "Für diese Artikel wurde bereits eine Rücksendung beantragt.",
       return_not_possible:
-        "Eine Rückgabe ist für diese Bestellung derzeit nicht möglich. Melde dich bei uns, wenn du Fragen hast.",
+        "Eine Rücksendung ist für diese Bestellung derzeit nicht möglich. Melde dich bei uns, wenn du Fragen hast.",
       rate_limited:
         "Zu viele Versuche. Bitte warte kurz und versuche es später erneut.",
       unavailable:
-        "Das klappt gerade nicht. Versuche es in ein paar Minuten erneut.",
+        "Das klappt gerade nicht. Bitte versuche es in ein paar Minuten erneut.",
       invalid: "Bitte prüfe deine Eingaben und versuche es erneut.",
     },
   },
