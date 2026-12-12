@@ -4,6 +4,9 @@ import { GOVERNANCE_PORT_KEY } from "../../../lib/ops/governance-port"
 import { MARKETING_OPS_MODULE } from "../../../modules/marketing-ops"
 import {
   activateFlow,
+  adminReconcileFlow,
+  reconcileFlow,
+  syncCampaignFlow,
   createCreativeFlow,
   createPlanFlow,
   experimentFlow,
@@ -1228,6 +1231,585 @@ describe("sweepCampaigns", () => {
     expect(svc.findCampaigns.mock.calls[0][0]).toBeNull()
     expect(svc.findCampaigns.mock.calls[0][1]).toEqual({
       status: ["active", "paused", "completed", "cancelled"],
+    })
+  })
+})
+
+// ----- reconciliation -------------------------------------------------------------------
+
+const uncertainCampaign = (over: Record<string, unknown> = {}) => ({
+  status: "reconciliation_required",
+  attempts: [{ attempt: 1, idempotency_key: "key1", result: "uncertain" }],
+  budget_versions: [
+    {
+      n: 1,
+      governance_key: "g1",
+      from: "2026-03-10",
+      to: "2026-03-12",
+      daily_minor: 1000,
+      currency: "eur",
+      reserved_minor: 3000,
+      state: "uncertain",
+      confirmed_minor: null,
+      closed_on: null,
+    },
+  ],
+  ...over,
+})
+
+describe("reconcileFlow", () => {
+  it("refuses a campaign that does not need reconciliation", async () => {
+    const { a, ctx } = setup({ campaign: { status: "active" } })
+    await expect(reconcileFlow(ctx, "c1")).rejects.toMatchObject({
+      code: "invalid_transition",
+    })
+    expect(a.findCampaign).toBeUndefined()
+  })
+
+  it("a provider that has the campaign makes it active with its ref and accepted attempt", async () => {
+    const a = adapter({
+      findCampaign: jest.fn(async () => ({
+        external_campaign_ref: "ext9",
+      })),
+    } as never)
+    const { svc, ctx } = setup({ campaign: uncertainCampaign(), adapter: a })
+    const out = await reconcileFlow(ctx, "c1")
+    expect(a.findCampaign).toHaveBeenCalledWith({ idempotency_key: "key1" })
+    expect(out.status).toBe("active")
+    expect(out.external_campaign_ref).toBe("ext9")
+    expect(out.attempts[0].result).toBe("accepted")
+    // The budget version stays uncertain until an admin settles it in governance.
+    expect(out.budget_versions[0].state).toBe("uncertain")
+    expect(svc.state.events.at(-1).type).toBe("reconcile.auto")
+  })
+
+  it("not found with guaranteed key lookup fails the campaign and cuts the uncertain version", async () => {
+    const a = adapter({ findCampaign: jest.fn(async () => null) } as never)
+    const { ctx } = setup({ campaign: uncertainCampaign(), adapter: a })
+    const out = await reconcileFlow(ctx, "c1")
+    expect(out.status).toBe("failed")
+    expect(out.attempts[0].result).toBe("not_sent")
+    expect(out.budget_versions[0].to < out.budget_versions[0].from).toBe(true)
+    expect(out.external_campaign_ref).toBeNull()
+  })
+
+  it("a failed lookup, or a lookup that is not guaranteed, never concludes: it stays undecided", async () => {
+    const boom = adapter({
+      findCampaign: jest.fn(async () => {
+        throw new Error("timeout")
+      }),
+    } as never)
+    const s1 = setup({ campaign: uncertainCampaign(), adapter: boom })
+    const o1 = await reconcileFlow(s1.ctx, "c1")
+    expect(o1.status).toBe("reconciliation_required")
+    expect(o1.attempts[0].result).toBe("uncertain")
+    expect(o1.last_reconcile).toMatchObject({ reason: "lookup_failed" })
+    expect(s1.svc.state.events.at(-1).type).toBe("reconcile.undecided")
+
+    const notFound = adapter({
+      findCampaign: jest.fn(async () => null),
+    } as never)
+    const s2 = setup({ campaign: uncertainCampaign(), adapter: notFound })
+    s2.ctx.container = {
+      resolve: (k: string) =>
+        k === MARKETING_ADAPTERS_KEY
+          ? { get: () => notFound, keyLookupGuaranteed: () => false }
+          : (s2.ctx.container as any).__resolve(k),
+    } as never
+    ;(s2.ctx.container as any).__resolve = (k: string) =>
+      k === MARKETING_OPS_MODULE ? s2.svc : undefined
+    const o2 = await reconcileFlow(s2.ctx, "c1")
+    expect(o2.status).toBe("reconciliation_required")
+    expect(o2.last_reconcile).toMatchObject({ reason: "lookup_unsupported" })
+  })
+})
+
+describe("adminReconcileFlow", () => {
+  const undecided = uncertainCampaign({
+    last_reconcile: {
+      state: "reconciliation_required",
+      reason: "lookup_failed",
+    },
+  })
+
+  it("is only allowed after an undecided automatic reconciliation", async () => {
+    for (const campaign of [
+      uncertainCampaign(), // never tried
+      uncertainCampaign({
+        last_reconcile: { state: "active", external_campaign_ref: "x" },
+      }),
+      { status: "active" },
+    ]) {
+      const { svc, ctx } = setup({ campaign })
+      await expect(
+        adminReconcileFlow(ctx, "c1", { state: "failed", evidence_ref: "tkt" })
+      ).rejects.toMatchObject({
+        code: "reconciliation_not_undecided",
+        status: 409,
+      })
+      expect(svc.applyCampaign).not.toHaveBeenCalled()
+    }
+  })
+
+  it("needs an admin, evidence and, to mark active, a provider reference", async () => {
+    const sys = setup({ campaign: undecided })
+    sys.ctx.actor = { type: "system", id: "job" }
+    await expect(
+      adminReconcileFlow(sys.ctx, "c1", { state: "failed", evidence_ref: "t" })
+    ).rejects.toMatchObject({ code: "admin_required", status: 403 })
+    const noEv = setup({ campaign: undecided })
+    await expect(
+      adminReconcileFlow(noEv.ctx, "c1", {
+        state: "failed",
+        evidence_ref: "  ",
+      })
+    ).rejects.toMatchObject({ code: "evidence_required", status: 400 })
+    const noRef = setup({ campaign: undecided })
+    await expect(
+      adminReconcileFlow(noRef.ctx, "c1", {
+        state: "active",
+        evidence_ref: "t",
+      })
+    ).rejects.toMatchObject({ code: "external_ref_required", status: 400 })
+    for (const s of [sys, noEv, noRef])
+      expect(s.svc.applyCampaign).not.toHaveBeenCalled()
+  })
+
+  it("records the admin decision with its evidence", async () => {
+    const act = setup({ campaign: undecided })
+    const a = await adminReconcileFlow(act.ctx, "c1", {
+      state: "active",
+      evidence_ref: " console-export-1 ",
+      external_campaign_ref: " ext7 ",
+    })
+    expect(a.status).toBe("active")
+    expect(a.external_campaign_ref).toBe("ext7")
+    expect(act.svc.state.events.at(-1)).toMatchObject({
+      type: "reconcile.admin",
+      data: { state: "active", evidence_ref: "console-export-1" },
+    })
+    const fail = setup({ campaign: undecided })
+    const f = await adminReconcileFlow(fail.ctx, "c1", {
+      state: "failed",
+      evidence_ref: "t",
+    })
+    expect(f.status).toBe("failed")
+    expect(f.attempts[0].result).toBe("not_sent")
+  })
+})
+
+// ----- sync ----------------------------------------------------------------------------------
+
+const version = (over: Record<string, unknown> = {}) => ({
+  n: 1,
+  governance_key: "g1",
+  from: "2026-03-08",
+  to: "2026-03-12",
+  daily_minor: 1000,
+  currency: "eur",
+  reserved_minor: 5000,
+  state: "committed",
+  confirmed_minor: null,
+  closed_on: null,
+  ...over,
+})
+const snap = (status: string, daily = 1000) => ({
+  external_campaign_ref: "ext1",
+  idempotency_key: "key1",
+  status,
+  budget: { daily_minor: daily, currency: "eur" },
+  observed_at: NOW.toISOString(),
+  kind: "mock",
+})
+function syncAdapter(
+  over: Record<string, unknown> = {},
+  caps: Record<string, boolean> = {}
+) {
+  return adapter({
+    capabilities: { get_spend: false, get_conversions: false, ...caps },
+    getStatus: jest.fn(async () => snap("active")),
+    getSpend: jest.fn(async () => ({
+      days: [],
+      complete: true,
+      currency: "eur",
+    })),
+    getConversions: jest.fn(async () => ({
+      conversions: 2,
+      value_minor: 500,
+      currency: "eur",
+      kind: "mock",
+    })),
+    ...over,
+  } as never)
+}
+const live = (over: Record<string, unknown> = {}) => ({
+  status: "active",
+  external_campaign_ref: "ext1",
+  start_day: "2026-03-08",
+  end_day: "2026-03-12",
+  budget_versions: [version()],
+  ...over,
+})
+
+describe("syncCampaignFlow", () => {
+  it("does nothing for a campaign that cannot spend or has no provider reference", async () => {
+    for (const campaign of [
+      { status: "scheduled", external_campaign_ref: "ext1" },
+      { status: "active", external_campaign_ref: null },
+    ]) {
+      const a = syncAdapter()
+      const { svc, ctx } = setup({ campaign, adapter: a })
+      const r = await syncCampaignFlow(ctx, "c1")
+      expect(r).toMatchObject({ findings: [], exceptions: 0 })
+      expect(a.getStatus).not.toHaveBeenCalled()
+      expect(svc.applyCampaign).not.toHaveBeenCalled()
+    }
+  })
+
+  it("provider running while we are paused: pauses it again, keeps it paused and opens one exception", async () => {
+    const open = jest.fn(async (_e: unknown) => ({ created: true }))
+    const a = syncAdapter({ getStatus: jest.fn(async () => snap("active")) })
+    const { svc, ctx } = setup({
+      campaign: live({ status: "paused" }),
+      adapter: a,
+      exceptions: { open },
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.findings).toEqual(["provider_running_while_paused"])
+    expect(a.pause).toHaveBeenCalledTimes(1)
+    expect(r.exceptions).toBe(1)
+    expect(r.status).toBe("paused")
+    expect(open.mock.calls[0][0]).toMatchObject({
+      kind: "budget_overrun",
+      severity: "critical",
+      reason_code: "provider_running_while_paused",
+    })
+    expect(svc.state.events.map((e: any) => e.type)).toContain("drift.status")
+  })
+
+  it("a provider rejection by policy pauses an active campaign and opens a reconciliation exception", async () => {
+    const open = jest.fn(async (_e: unknown) => ({ created: true }))
+    const a = syncAdapter({ getStatus: jest.fn(async () => snap("rejected")) })
+    const { svc, ctx } = setup({
+      campaign: live(),
+      adapter: a,
+      exceptions: { open },
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.findings).toContain("provider_rejected_by_policy")
+    expect(svc.state.c.status).toBe("paused")
+    expect(open.mock.calls[0][0]).toMatchObject({
+      kind: "reconciliation_discrepancy",
+    })
+    // The pause call is skipped: the provider is not running.
+    expect(a.pause).not.toHaveBeenCalled()
+  })
+
+  it("an exception that already exists is not counted twice, and a missing exception port does not break the sync", async () => {
+    const dup = setup({
+      campaign: live({ status: "paused" }),
+      adapter: syncAdapter(),
+      exceptions: { open: jest.fn(async () => ({ created: false })) },
+    })
+    expect((await syncCampaignFlow(dup.ctx, "c1")).exceptions).toBe(0)
+    const none = setup({
+      campaign: live({ status: "paused" }),
+      adapter: syncAdapter(),
+    })
+    expect((await syncCampaignFlow(none.ctx, "c1")).exceptions).toBe(0)
+  })
+
+  it("a failed provider pause still pauses locally and raises the exception", async () => {
+    const open = jest.fn(async (_e: unknown) => ({ created: true }))
+    const a = syncAdapter({
+      pause: jest.fn(async () => {
+        throw new Error("down")
+      }),
+    })
+    const { svc, ctx } = setup({
+      campaign: live({ status: "cancelled" }),
+      adapter: a,
+      exceptions: { open },
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.findings).toEqual(["provider_running_while_closed"])
+    expect(r.exceptions).toBe(1)
+    expect(svc.state.c.status).toBe("cancelled")
+  })
+
+  it("follows a benign provider pause or end instead of treating it as critical", async () => {
+    for (const [provider, expected] of [
+      ["paused", "paused"],
+      ["ended", "completed"],
+    ] as const) {
+      const a = syncAdapter({ getStatus: jest.fn(async () => snap(provider)) })
+      const open = jest.fn()
+      const { svc, ctx } = setup({
+        campaign: live(),
+        adapter: a,
+        exceptions: { open },
+      })
+      const r = await syncCampaignFlow(ctx, "c1")
+      expect(r.status).toBe(expected)
+      expect(open).not.toHaveBeenCalled()
+      expect(svc.state.events.map((e: any) => e.type)).toContain(
+        "drift.followed"
+      )
+    }
+  })
+
+  it("a status lookup failure is recorded and the sync carries on", async () => {
+    const a = syncAdapter({
+      getStatus: jest.fn(async () => {
+        throw new Error("rate limited")
+      }),
+    })
+    const { svc, ctx } = setup({ campaign: live(), adapter: a })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.findings).toEqual([])
+    expect(svc.state.events.map((e: any) => e.type)).toContain(
+      "sync.status_failed"
+    )
+  })
+
+  it("spend above the allowed daily budget pauses the campaign and opens a budget_overrun", async () => {
+    const open = jest.fn(async (_e: unknown) => ({ created: true }))
+    const a = syncAdapter(
+      {
+        getSpend: jest.fn(async () => ({
+          days: [
+            {
+              day: "2026-03-09",
+              amount_minor: 9000,
+              currency: "eur",
+              label: "actual",
+            },
+          ],
+          complete: true,
+          currency: "eur",
+        })),
+      },
+      { get_spend: true }
+    )
+    const { svc, ctx } = setup({
+      campaign: live(),
+      adapter: a,
+      exceptions: { open },
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.findings.length).toBeGreaterThan(0)
+    expect(svc.state.c.status).toBe("paused")
+    expect(a.pause).toHaveBeenCalled()
+    expect(open.mock.calls[0][0]).toMatchObject({ kind: "budget_overrun" })
+    // The overrun is never settled as a success: the version is not confirmed here.
+    expect(r.confirmed_versions).toEqual([])
+  })
+
+  it("a failed spend lookup is recorded, not mistaken for zero spend", async () => {
+    const a = syncAdapter(
+      {
+        getSpend: jest.fn(async () => {
+          throw new Error("no data")
+        }),
+      },
+      { get_spend: true }
+    )
+    const { gov, svc, ctx } = setup({
+      campaign: live({ end_day: "2026-03-09", status: "completed" }),
+      adapter: a,
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(svc.state.events.map((e: any) => e.type)).toContain(
+      "sync.spend_failed"
+    )
+    // Not final: nothing is confirmed in governance without the spend report.
+    expect(r.confirmed_versions).toEqual([])
+    expect(gov.confirm).not.toHaveBeenCalled()
+  })
+
+  it("completes an active campaign after its end day and stops the provider", async () => {
+    const a = syncAdapter()
+    const { svc, ctx } = setup({
+      campaign: live({
+        end_day: "2026-03-09",
+        budget_versions: [version({ to: "2026-03-09" })],
+      }),
+      adapter: a,
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.status).toBe("completed")
+    expect(a.pause).toHaveBeenCalledTimes(1)
+    expect(svc.state.events.map((e: any) => e.type)).toContain(
+      "campaign.completed"
+    )
+    // Completion is recorded even when the provider pause fails.
+    const bad = syncAdapter({
+      pause: jest.fn(async () => {
+        throw new Error("x")
+      }),
+    })
+    const s2 = setup({
+      campaign: live({ end_day: "2026-03-09", budget_versions: [] }),
+      adapter: bad,
+    })
+    expect((await syncCampaignFlow(s2.ctx, "c1")).status).toBe("completed")
+  })
+
+  it("settles a finished version with the provider's final spend and confirms it in governance", async () => {
+    const a = syncAdapter(
+      {
+        getSpend: jest.fn(async () => ({
+          days: [
+            {
+              day: "2026-03-08",
+              amount_minor: 900,
+              currency: "eur",
+              label: "actual",
+            },
+            {
+              day: "2026-03-09",
+              amount_minor: 800,
+              currency: "eur",
+              label: "actual",
+            },
+          ],
+          complete: true,
+          currency: "eur",
+        })),
+      },
+      { get_spend: true }
+    )
+    const { gov, svc, ctx } = setup({
+      campaign: live({
+        status: "completed",
+        end_day: "2026-03-09",
+        budget_versions: [version({ to: "2026-03-09", reserved_minor: 2000 })],
+      }),
+      adapter: a,
+    })
+    const r = await syncCampaignFlow(ctx, "c1")
+    expect(r.confirmed_versions).toEqual([1])
+    expect(gov.confirm).toHaveBeenCalledWith(
+      { idempotency_key: "g1" },
+      { status: "succeeded", amount_minor: 1700 }
+    )
+    expect(svc.state.c.budget_versions[0]).toMatchObject({
+      state: "confirmed",
+      confirmed_minor: 1700,
+    })
+    expect(svc.state.events.at(-1).type).toBe("spend.confirmed")
+  })
+
+  it("spend above the reservation is confirmed but raises an overrun exception; an incomplete report waits", async () => {
+    const open = jest.fn(async (_e: unknown) => ({ created: true }))
+    const days = [
+      {
+        day: "2026-03-08",
+        amount_minor: 900,
+        currency: "eur",
+        label: "actual",
+      },
+      {
+        day: "2026-03-09",
+        amount_minor: 900,
+        currency: "eur",
+        label: "actual",
+      },
+    ]
+    const over = syncAdapter(
+      {
+        getSpend: jest.fn(async () => ({
+          days,
+          complete: true,
+          currency: "eur",
+        })),
+      },
+      { get_spend: true }
+    )
+    const camp = live({
+      status: "completed",
+      end_day: "2026-03-09",
+      budget_versions: [version({ to: "2026-03-09", reserved_minor: 1000 })],
+    })
+    const a = setup({ campaign: camp, adapter: over, exceptions: { open } })
+    const r = await syncCampaignFlow(a.ctx, "c1")
+    expect(r.confirmed_versions).toEqual([1])
+    expect(open.mock.calls.map((c) => (c[0] as any).reason_code)).toContain(
+      "version_1_over_reservation"
+    )
+    const pending = syncAdapter(
+      {
+        getSpend: jest.fn(async () => ({
+          days,
+          complete: false,
+          currency: "eur",
+        })),
+      },
+      { get_spend: true }
+    )
+    const b = setup({ campaign: camp, adapter: pending })
+    expect((await syncCampaignFlow(b.ctx, "c1")).confirmed_versions).toEqual([])
+    expect(b.gov.confirm).not.toHaveBeenCalled()
+  })
+
+  it("an e-mail version (no media spend) is confirmed at zero only once its range is over", async () => {
+    const run = async (to: string) => {
+      const s = setup({
+        campaign: live({
+          channel: "email",
+          status: "completed",
+          end_day: to,
+          budget_versions: [version({ to, reserved_minor: 0 })],
+        }),
+        adapter: syncAdapter(),
+      })
+      return { r: await syncCampaignFlow(s.ctx, "c1"), gov: s.gov }
+    }
+    const done = await run("2026-03-09")
+    expect(done.r.confirmed_versions).toEqual([1])
+    expect(done.gov.confirm).toHaveBeenCalledWith(expect.anything(), {
+      status: "succeeded",
+      amount_minor: 0,
+    })
+    const open = await run("2026-03-12")
+    expect(open.r.confirmed_versions).toEqual([])
+  })
+
+  it("records provider conversions for final days only, skips known days and stops at the first provider error", async () => {
+    const getConversions = jest
+      .fn()
+      .mockResolvedValueOnce({
+        conversions: 2,
+        value_minor: 500,
+        currency: "eur",
+        kind: "mock",
+      })
+      .mockRejectedValueOnce(new Error("quota"))
+    const a = syncAdapter({ getConversions }, { get_conversions: true })
+    const { svc, ctx } = setup({
+      campaign: live({
+        start_day: "2026-03-05",
+        end_day: "2026-03-12",
+        budget_versions: [],
+      }),
+      adapter: a,
+    })
+    svc.providerConversions = jest.fn(async () => [
+      { record_type: "aggregate", period_from: "2026-03-05" },
+      { record_type: "order_claim", period_from: "2026-03-06" },
+    ])
+    svc.recordProviderAggregate = jest.fn(async () => ({ created: true }))
+    const r = await syncCampaignFlow(ctx, "c1")
+    // Final days are up to two days before today: 05..08. Day 05 is known.
+    expect(getConversions.mock.calls.map((c) => c[1].from)).toEqual([
+      "2026-03-06",
+      "2026-03-07",
+    ])
+    expect(r.conversion_days).toBe(1)
+    expect(svc.recordProviderAggregate.mock.calls[0][1]).toMatchObject({
+      period_from: "2026-03-06",
+      conversions: 2,
+      idempotency_key: "agg:c1:2026-03-06",
     })
   })
 })
