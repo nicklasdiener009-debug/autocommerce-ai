@@ -5,24 +5,8 @@ name: Stack CI
 # Actions quota: one job, path filters, superseded runs cancelled.
 on:
   pull_request:
-    paths:
-      - "apps/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "turbo.json"
-      - ".nvmrc"
-      - ".github/workflows/stack-ci.yml"
   push:
     branches: [main]
-    paths:
-      - "apps/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "turbo.json"
-      - ".nvmrc"
-      - ".github/workflows/stack-ci.yml"
 
 permissions:
   contents: read
@@ -37,8 +21,40 @@ env:
   TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
-  stack:
-    name: stack
+  changes:
+    name: changes (stack-ci)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # Replaces the workflow-level `paths:` filter. A path-filtered workflow
+      # never reports its required checks on docs-only PRs; a job skipped
+      # through `if:` does report (as skipped), so merging is not blocked.
+      - name: Did code, lockfile or this workflow change?
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')" || { echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if printf '%s\n' "$files" | grep -Eq '^(apps/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|\.nvmrc$|\.github/workflows/stack-ci.yml)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docs-only change: heavy jobs skipped (reported as skipped, not failed)."
+          fi
+
+  stack-run:
+    name: stack-run
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -65,3 +81,21 @@ jobs:
         run: pnpm build
       - name: Typecheck with generated Medusa types
         run: pnpm typecheck
+
+  # Required check `stack`: always reports success or failure, never skipped.
+  stack:
+    name: stack
+    needs: [changes, stack-run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the stack run (or a docs-only change)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          RUN: ${{ needs.stack-run.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ]; then echo "docs-only change: stack not needed"; exit 0; fi
+          [ "$RUN" = "success" ] || { echo "::error::stack-run result: $RUN"; exit 1; }
