@@ -26,13 +26,16 @@ class CaddyLogPrivacy(unittest.TestCase):
     def test_every_log_block_is_filtered(self):
         self.assertEqual(CADDY.count("format filter"), BLOCKS)
 
-    def test_access_logs_kept_14_days(self):
-        """AG-011-08 / D-046: every log block writes a file that Caddy deletes after 14 days."""
-        self.assertEqual(CADDY.count("output file /var/log/caddy/"), BLOCKS)
-        self.assertEqual(CADDY.count("roll_keep_for 336h"), BLOCKS)
-        self.assertNotIn("output stdout", CADDY)
+    def test_access_log_kept_14_days(self):
+        """AG-011-08 / D-046: the site access log is a file Caddy prunes; the runtime log stays on stdout."""
+        self.assertEqual(CADDY.count("output file /var/log/caddy/"), 1)
+        self.assertEqual(CADDY.count("roll_keep_for 336h"), 1)
+        self.assertEqual(CADDY.count("output stdout"), 1)
         compose = (pathlib.Path(__file__).resolve().parents[2] / "docker-compose.staging.yml").read_text()
         self.assertIn('"/var/log/caddy:uid=65534', compose)
+        # worst case roll_size 10 MiB x (roll_keep 3 + active) must fit the tmpfs
+        size = int(compose.split("/var/log/caddy:uid=65534")[1].split("size=")[1].split("m")[0])
+        self.assertGreaterEqual(size, 10 * 4 * 2)
 
 
 if __name__ == "__main__":

@@ -274,7 +274,7 @@ Cloud session, x86_64, Docker 29.9.3, Compose 5.7.1, images built from main at 1
 | Users | backend, worker, storefront uid 1000; caddy, mailpit uid 65534; redis-server as `redis` |
 | Crash recovery | `kill -9` of the backend process: restarted (`RestartCount` 1), `healthy`, `/health` OK |
 | Stripe forwarder guard | `sk_live_...` refused, exit 1; `sk_test_...` passes the guard (then fails on the blocked network, expected) |
-| Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB |
+| Logs | Medusa and Caddy log JSON lines; Docker rotation 5 x 10 MB; Caddy request log in tmpfs `/var/log/caddy` (14 days, see data-retention.md) |
 | Backup / restore drill (local restic repo) | backup + `restic check` "no errors" (6 s); drill restored `products=8 orders=0`, matching live (7 s) |
 | Idle memory | backend 218 MiB, worker 188 MiB, storefront 67 MiB, postgres 81 MiB, caddy 11 MiB, mailpit 8 MiB, redis 5 MiB |
 Security-review fixes, re-run 2026-11-27 09:20-09:26 UTC with the backend image from main at cc8ec51 (includes guest order emails), local restic repo:

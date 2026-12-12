@@ -91,7 +91,7 @@ Symptom: storefront pages render the error state; backend is healthy on its own.
 2. Server-side requests from the storefront container need an address it can reach (`http://backend:9000` on the compose network), browser requests need the public URL; check which one failed.
 3. CORS: `STORE_CORS` on the backend must list the storefront origin exactly (scheme, host, port). Browser console shows `blocked by CORS policy`.
 4. Missing or wrong `x-publishable-api-key`: Store API answers `400`/`401`. The key must belong to the demo sales channel.
-5. TLS/proxy on staging: `docker compose logs caddy` for certificate or upstream errors.
+5. TLS/proxy on staging: `docker compose logs caddy` for certificate or startup errors; request lines (masked, kept 14 days) are in `docker compose exec caddy sh -c 'cat /var/log/caddy/*.log'`.
 
 ## Docker image builds
 - `429 Too Many Requests` from Docker Hub: pull through a mirror, e.g. `--build-arg NODE_IMAGE=mirror.gcr.io/library/node:26.13.1-bookworm-slim`, or log in to Docker Hub (free account limit is higher).
