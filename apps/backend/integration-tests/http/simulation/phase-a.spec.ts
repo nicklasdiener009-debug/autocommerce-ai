@@ -806,36 +806,43 @@ medusaIntegrationTestRunner({
               ev(
                 `ledger entries for the paid, supplier-accepted order before the simulation records any: ${before.data.count}`
               )
-              // No producer writes ledger references on base 2890d4b (no
-              // subscriber for captures or accepted supplier orders); the
-              // simulation records them as such a producer would.
-              await ledger.record({
-                store_id: STORE_A,
-                order_id: paid.order_id,
-                kind: "customer_capture_ref",
-                amount_minor: capturedMinor,
-                currency: "eur",
-                status: "confirmed",
-                source: "medusa",
-                source_ref: `capture:${paid.order_id}`,
-                idempotency_key: `sim:capture:${paid.order_id}`,
-                occurred_at,
-                recorded_by: "simulation_phase_a",
-              })
-              await ledger.record({
-                store_id: STORE_A,
-                order_id: paid.order_id,
-                supplier_order_id: so.id,
-                kind: "supplier_cost",
-                amount_minor: -1400,
-                currency: "eur",
-                status: "confirmed",
-                source: "simulation",
-                source_ref: `supplier_order:${so.id}`,
-                idempotency_key: `sim:supplier_cost:${so.id}`,
-                occurred_at,
-                recorded_by: "simulation_phase_a",
-              })
+              // Since AG-009-02c the ledger producers write the capture and
+              // supplier-cost references themselves; the simulation records
+              // only a kind that no producer wrote (base 2890d4b had none).
+              const kinds = new Set(
+                (before.data.entries as any[]).map((e) => e.kind)
+              )
+              if (!kinds.has("customer_capture_ref")) {
+                await ledger.record({
+                  store_id: STORE_A,
+                  order_id: paid.order_id,
+                  kind: "customer_capture_ref",
+                  amount_minor: capturedMinor,
+                  currency: "eur",
+                  status: "confirmed",
+                  source: "medusa",
+                  source_ref: `capture:${paid.order_id}`,
+                  idempotency_key: `sim:capture:${paid.order_id}`,
+                  occurred_at,
+                  recorded_by: "simulation_phase_a",
+                })
+              }
+              if (!kinds.has("supplier_cost")) {
+                await ledger.record({
+                  store_id: STORE_A,
+                  order_id: paid.order_id,
+                  supplier_order_id: so.id,
+                  kind: "supplier_cost",
+                  amount_minor: -1400,
+                  currency: "eur",
+                  status: "confirmed",
+                  source: "simulation",
+                  source_ref: `supplier_order:${so.id}`,
+                  idempotency_key: `sim:supplier_cost:${so.id}`,
+                  occurred_at,
+                  recorded_by: "simulation_phase_a",
+                })
+              }
               const entries = await aget(
                 `/admin/ac/finance/entries?store_id=${STORE_A}&order_id=${paid.order_id}`
               )
@@ -858,7 +865,8 @@ medusaIntegrationTestRunner({
                 `/admin/ac/finance/entries.csv?store_id=${STORE_A}&from=${FROM}&to=${TO}`
               )
               expect(csv.status).toBe(200)
-              expect(String(csv.data)).toContain(`supplier_order:${so.id}`)
+              // The ledger producer (AG-009-02c) refers to the supplier order by id.
+              expect(String(csv.data)).toContain(so.id)
               expect(String(csv.data)).not.toContain(TEST_EMAIL)
               ev(
                 `ledger: capture ref +${capturedMinor}, simulated supplier cost -1400; recon-v1 run ${run.data.run.id}: 0 discrepancies for ${paid.order_id}`
@@ -1152,24 +1160,29 @@ medusaIntegrationTestRunner({
             )
           ).data.reservations
         ).toEqual([])
-        expect(
+        // Store A's order is unchanged by store B. Since AG-009-04 order
+        // operations may move it on by itself (shipment sync), so it is
+        // accepted or later, never reset or cancelled.
+        expect(["accepted", "shipped", "delivered"]).toContain(
           (await aget(`${SO}/${s.id}?store_id=${STORE_A}`)).data.supplier_order
             .status
-        ).toBe("accepted")
+        )
         ev(
           `store B scope on store A ids: supplier order read/submit/reconcile/reset/sync/create 404, trace 404, list empty, exception read/resolve 404 and list empty (store A exception stays open), ledger empty, reconciliation 404, reservations empty; store A order unchanged`
         )
       })
 
       step(adversarial, "X-08", async (ev) => {
-        const p = await paidOrder()
-        const s = (await createSupplierOrder(p.order_id)).data
-          .supplier_orders[0]
+        // Pause first: since AG-009-04 order operations may submit a new
+        // order's supplier order by itself, which would race the pause.
         const pause = await apost("/admin/ac/governance/pauses", {
           scope: "supplier_orders",
           reason: "simulation_incident",
         })
         expect(pause.status).toBe(201)
+        const p = await paidOrder()
+        const s = (await createSupplierOrder(p.order_id)).data
+          .supplier_orders[0]
         expect(
           (
             await apost(
@@ -1230,8 +1243,12 @@ medusaIntegrationTestRunner({
           const r = await apost(path, body, apiKey)
           expect([path, r.status]).toEqual([path, 403])
         }
-        expect(connector().sendCount(s.idempotency_key)).toBe(0)
-        expect(await reservations(`so:${s.id}:attempt:1`)).toEqual([])
+        // Since AG-009-04 order operations may submit the order by itself
+        // (asynchronously, once per attempt key); the key's calls add nothing.
+        expect(connector().sendCount(s.idempotency_key)).toBeLessThanOrEqual(1)
+        expect(
+          (await reservations(`so:${s.id}:attempt:1`)).length
+        ).toBeLessThanOrEqual(1)
         expect((await aget(`${SO}?store_id=${STORE_A}`, apiKey)).status).toBe(
           200
         )

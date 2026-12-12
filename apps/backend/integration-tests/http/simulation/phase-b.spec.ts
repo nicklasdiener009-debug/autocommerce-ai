@@ -658,7 +658,7 @@ medusaIntegrationTestRunner({
           store_id: STORE_A,
           amount_minor: amount,
           currency: "eur",
-          idempotency_key: `refund:${id}:attempt:1`,
+          idempotency_key: `refund:${id}:attempt:1:g1`,
         })
         expect(executor.creates).toHaveLength(1)
         expect(executor.creates[0].req.idempotency_key).toBe(
@@ -675,7 +675,7 @@ medusaIntegrationTestRunner({
         expect(refundEntries[0]).toMatchObject({
           amount_minor: -amount,
           refund_request_id: id,
-          source: "simulation",
+          source: "stripe_test", // contract 13
         })
         // A repeat sends nothing and books nothing.
         expect(
@@ -767,7 +767,7 @@ medusaIntegrationTestRunner({
         expect(executor.creates).toHaveLength(1)
         expect(refundConfirms()).toEqual([
           {
-            key: `refund:${id}:attempt:1`,
+            key: `refund:${id}:attempt:1:g1`,
             status: "succeeded",
             amount_minor: amount,
           },
