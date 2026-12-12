@@ -253,6 +253,8 @@ export const nl: Dictionary = {
       "Testmodus: er wordt geen echt geld afgeschreven. Gebruik een testkaart van Stripe.",
     emptyCart: "Je winkelwagen is leeg. Voeg eerst een product toe.",
     errorSummary: "Controleer de gemarkeerde velden.",
+    retryHint: "Je gegevens zijn bewaard. Er is niets afgeschreven.",
+    retry: "Opnieuw proberen",
     errors: {
       required: "Dit veld is verplicht.",
       invalid_email: "Vul een geldig e-mailadres in.",

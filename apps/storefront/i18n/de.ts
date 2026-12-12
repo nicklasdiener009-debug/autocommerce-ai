@@ -257,6 +257,8 @@ export const de: Dictionary = {
       "Testmodus: Es wird kein echtes Geld abgebucht. Verwende eine Testkarte von Stripe.",
     emptyCart: "Dein Warenkorb ist leer. Lege zuerst ein Produkt hinein.",
     errorSummary: "Bitte prüfe die markierten Felder.",
+    retryHint: "Deine Angaben sind gespeichert. Es wurde nichts abgebucht.",
+    retry: "Erneut versuchen",
     errors: {
       required: "Dieses Feld ist erforderlich.",
       invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",

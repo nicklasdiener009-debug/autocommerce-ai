@@ -60,6 +60,13 @@ const addressFields: FieldSpec[] = [
   { name: "city", label: "city", autoComplete: "address-level2" },
 ]
 
+/** Errors that are temporary: the same details can simply be sent again. */
+export const RETRYABLE_ERRORS = [
+  "generic",
+  "backend_unavailable",
+  "rate_limited",
+] as const
+
 export function CheckoutFormView({
   locale,
   text,
@@ -147,6 +154,11 @@ export function CheckoutFormView({
       action={action}
       className={styles.form}
       noValidate
+      aria-busy={pending || undefined}
+      // Double-submit guard: Enter in a field must not resend while pending.
+      onSubmit={(event) => {
+        if (pending) event.preventDefault()
+      }}
       data-testid="checkout-form"
     >
       <input type="hidden" name="locale" value={locale} />
@@ -162,6 +174,19 @@ export function CheckoutFormView({
           focusRef={summaryRef}
         >
           <p data-code={state.formError}>{text.errors[state.formError]}</p>
+          {(RETRYABLE_ERRORS as readonly string[]).includes(state.formError) ? (
+            <>
+              <p>{text.retryHint}</p>
+              <button
+                type="submit"
+                className="button"
+                disabled={pending}
+                data-testid="checkout-retry"
+              >
+                {pending ? text.submitting : text.retry}
+              </button>
+            </>
+          ) : null}
         </StatusMessage>
       ) : hasFieldErrors ? (
         <StatusMessage

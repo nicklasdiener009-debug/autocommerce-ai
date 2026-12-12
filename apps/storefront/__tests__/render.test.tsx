@@ -455,4 +455,30 @@ describe("a11y follow-up (AG-013-06)", () => {
     expect(html).toContain('href="#checkout-city"')
     expect(html).not.toContain('href="#checkout-address_1"')
   })
+
+  it("offers a retry for temporary checkout errors and guards double submit", () => {
+    const view = (
+      formError: "backend_unavailable" | "item_unavailable",
+      pending = false
+    ) =>
+      renderToStaticMarkup(
+        <CheckoutFormView
+          locale="de"
+          text={de.checkout}
+          legal={de.legal}
+          shownTotalCents={2501}
+          state={{ ...emptyCheckoutState, formError }}
+          pending={pending}
+          action={noop}
+        />
+      )
+    const temp = view("backend_unavailable")
+    expect(temp).toContain('data-testid="checkout-retry"')
+    expect(temp).toContain(de.checkout.retry)
+    expect(view("item_unavailable")).not.toContain("checkout-retry")
+    const busy = view("backend_unavailable", true)
+    expect(busy).toContain('aria-busy="true"')
+    expect(busy).toMatch(/data-testid="checkout-retry"/)
+    expect(busy).toContain("disabled")
+  })
 })
