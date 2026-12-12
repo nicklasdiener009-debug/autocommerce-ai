@@ -72,7 +72,9 @@ function fakePorts(opts: {
           new Date(c.created_at as string) >= filter.created_from &&
           new Date(c.created_at as string) < filter.created_to &&
           (c.items ?? []).some((i) =>
-            filter.product_ids.includes(i.product_id as string)
+            (filter.product_ids ?? [i.product_id]).includes(
+              i.product_id as string
+            )
           )
       )
     },

@@ -64,7 +64,7 @@ export type MeasurementResult = {
    * present when the caller passed `CartCountsWiring`. `{ disabled:
    * "cart_counts_disabled" }` while the store's switch is off.
    */
-  cart_counts?: CartCountsResult
+  cart_counts?: CartCountsResult | { error: "cart_counts_unavailable" }
 }
 
 /** Turns the cart counts on for one report: store profile ID plus read ports. */
@@ -172,17 +172,20 @@ export async function buildMeasurement(
     )
   })
 
-  const cart_counts = carts
-    ? await cartCounts(
-        {
-          store: carts.store,
-          product_ids: products.map((p) => p.product_id),
-          from: start,
-          to: end,
-        },
+  // Optional section: a failed cart read marks it unavailable, not the report.
+  let cart_counts:
+    CartCountsResult | { error: "cart_counts_unavailable" } | undefined
+  if (carts) {
+    try {
+      cart_counts = await cartCounts(
+        // No product list: carted but unsold products count too.
+        { store: carts.store, from: start, to: end },
         carts.ports
       )
-    : undefined
+    } catch {
+      cart_counts = { error: "cart_counts_unavailable" }
+    }
+  }
 
   return {
     store_id: q.store_id,

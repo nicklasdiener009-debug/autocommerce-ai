@@ -23,7 +23,8 @@ export type RawOrderAccess = { cart_id: string }
 
 export type CartFilter = {
   sales_channel_id: string
-  product_ids: string[]
+  /** Omitted: every product found in the carts. */
+  product_ids?: string[]
   /** Carts created in `[created_from, created_to)`. */
   created_from: Date
   created_to: Date
@@ -61,7 +62,8 @@ export type CartCountPorts = {
 export type CartCountsInput = {
   /** `store_profile.id`. */
   store: string
-  product_ids: string[]
+  /** Omitted: every carted product, sold or not. */
+  product_ids?: string[]
   /** Period `[from, to)`. */
   from: Date
   to: Date
@@ -91,7 +93,7 @@ const time = (v: RawCart["created_at"]): number =>
  */
 function productsByCart(
   rows: RawCart[],
-  wanted: Set<string>,
+  wanted: Set<string> | null,
   accept: (cart: RawCart) => boolean
 ): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>()
@@ -100,7 +102,7 @@ function productsByCart(
     const found = out.get(cart.id) ?? new Set<string>()
     out.set(cart.id, found)
     for (const item of cart.items ?? [])
-      if (item.product_id && wanted.has(item.product_id))
+      if (item.product_id && (!wanted || wanted.has(item.product_id)))
         found.add(item.product_id)
   }
   return out
@@ -115,17 +117,20 @@ export async function cartCounts(
   if (store.measurement_cart_counts_enabled !== true)
     return { disabled: CART_COUNTS_DISABLED }
 
-  const product_ids = [...new Set(input.product_ids)]
-  const wanted = new Set(product_ids)
+  const product_ids = input.product_ids
+    ? [...new Set(input.product_ids)]
+    : undefined
+  const wanted = product_ids ? new Set(product_ids) : null
   const products: Record<string, CartCount> = {}
-  for (const id of product_ids)
-    products[id] = {
+  const slot = (id: string): CartCount =>
+    (products[id] ??= {
       carts_with_product: 0,
       carts_label: "actual",
       checkout_starts: 0,
       checkout_starts_label: "estimated",
-    }
-  if (!product_ids.length) return { products }
+    })
+  for (const id of product_ids ?? []) slot(id)
+  if (product_ids && !product_ids.length) return { products }
 
   const from = input.from.getTime()
   const to = input.to.getTime()
@@ -149,7 +154,7 @@ export async function cartCounts(
   )
   const counted: string[] = []
   for (const [cart_id, found] of cartProducts) {
-    for (const id of found) products[id].carts_with_product++
+    for (const id of found) slot(id).carts_with_product++
     if (found.size) counted.push(cart_id)
   }
   if (!counted.length) return { products }
@@ -167,6 +172,6 @@ export async function cartCounts(
     (cart) => allowed.has(cart.id) && inStore(cart)
   )
   for (const found of current.values())
-    for (const id of found) products[id].checkout_starts++
+    for (const id of found) slot(id).checkout_starts++
   return { products }
 }

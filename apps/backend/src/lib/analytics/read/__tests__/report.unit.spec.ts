@@ -500,12 +500,12 @@ describe("buildMeasurement cart counts", () => {
           }
         },
         carts: async (f: {
-          product_ids: string[]
+          product_ids?: string[]
           created_from: Date
           created_to: Date
         }) => {
           calls.push(
-            `carts:${f.product_ids.join(",")}:${f.created_from.toISOString()}:${f.created_to.toISOString()}`
+            `carts:${(f.product_ids ?? ["ALL"]).join(",")}:${f.created_from.toISOString()}:${f.created_to.toISOString()}`
           )
           return [
             {
@@ -554,7 +554,7 @@ describe("buildMeasurement cart counts", () => {
       },
     })
     expect(p.calls).toContain(
-      "carts:prod_1:2026-09-30T22:00:00.000Z:2026-10-31T23:00:00.000Z"
+      "carts:ALL:2026-09-30T22:00:00.000Z:2026-10-31T23:00:00.000Z"
     )
   })
 
@@ -567,5 +567,42 @@ describe("buildMeasurement cart counts", () => {
     })
     expect(m.cart_counts).toEqual({ disabled: "cart_counts_disabled" })
     expect(p.calls).toEqual(["getStore"])
+  })
+
+  it("counts a carted product that has no order", async () => {
+    const { source } = fakeSource({ checked: CHECKED })
+    const p = ports(true)
+    const base = p.ports.carts
+    p.ports.carts = async (f) => [
+      ...(await base(f)),
+      {
+        id: "cart_2",
+        sales_channel_id: "sc_1",
+        created_at: "2026-10-03T10:00:00.000Z",
+        items: [{ product_id: "prod_unsold" }],
+      },
+    ]
+    const m = await buildMeasurement(source, OCT, NOW, {
+      store: "store_1",
+      ports: p.ports,
+    })
+    expect((m.cart_counts as any).products.prod_unsold).toMatchObject({
+      carts_with_product: 1,
+      checkout_starts: 0,
+    })
+  })
+
+  it("marks only the cart section unavailable when its read fails", async () => {
+    const { source } = fakeSource({ checked: CHECKED })
+    const p = ports(true)
+    p.ports.carts = async () => {
+      throw new Error("db down")
+    }
+    const m = await buildMeasurement(source, OCT, NOW, {
+      store: "store_1",
+      ports: p.ports,
+    })
+    expect(m.cart_counts).toEqual({ error: "cart_counts_unavailable" })
+    expect(m.products).toHaveLength(1)
   })
 })

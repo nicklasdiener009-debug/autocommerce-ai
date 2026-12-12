@@ -13,6 +13,15 @@ import type { CartCountsWiring } from "./report"
  * live ones only. No address, email or customer field is asked for.
  */
 
+/** Most cart rows one report reads; more fails the cart section only. */
+export const MAX_CART_ROWS = 20000
+export class CartReadTooLarge extends Error {
+  readonly code = "cart_read_too_large"
+  constructor() {
+    super("too many carts in the period")
+  }
+}
+
 const PAGE = 200
 const CHUNK = 500
 
@@ -41,6 +50,7 @@ export function containerCartCountPorts(
         ...(withDeleted ? { withDeleted: true } : {}),
       })
       out.push(...data)
+      if (out.length > MAX_CART_ROWS) throw new CartReadTooLarge()
       if (data.length < PAGE) return out
     }
   }
@@ -69,7 +79,7 @@ export function containerCartCountPorts(
             $gte: f.created_from.toISOString(),
             $lt: f.created_to.toISOString(),
           },
-          items: { product_id: f.product_ids },
+          ...(f.product_ids ? { items: { product_id: f.product_ids } } : {}),
         },
         true
       )
@@ -91,10 +101,26 @@ export async function cartCountsWiring(
   container: MedusaContainer,
   sales_channel_id: string
 ): Promise<CartCountsWiring | undefined> {
-  const store = await container
-    .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
-    .findStoreByChannel(sales_channel_id)
-  return store
-    ? { store: store.id, ports: containerCartCountPorts(container) }
-    : undefined
+  try {
+    const store = await container
+      .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
+      .findStoreByChannel(sales_channel_id)
+    return store
+      ? { store: store.id, ports: containerCartCountPorts(container) }
+      : undefined
+  } catch (e) {
+    // The cart section is optional: report it as unavailable, not the report.
+    const fail = async (): Promise<never> => {
+      throw e
+    }
+    return {
+      store: "",
+      ports: {
+        getStore: fail,
+        carts: fail,
+        currentCarts: fail,
+        orderAccess: fail,
+      },
+    }
+  }
 }
