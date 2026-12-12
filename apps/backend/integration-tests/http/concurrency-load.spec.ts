@@ -63,12 +63,16 @@ medusaIntegrationTestRunner({
     const adminDelete = (path: string) => api.delete(path, { ...ok, ...admin })
     /** Holds an order's money lock (as another instance would) until released. */
     async function holdOrderLock(orderId: string) {
+      return holdKey(`ac:order-money:${orderId}`)
+    }
+    /** Holds one lock key (a cart id is what Medusa's webhook capture takes). */
+    async function holdKey(key: string) {
       const locking = container.resolve(Modules.LOCKING) as any
       let release!: () => void
       const held = new Promise<void>((r) => (release = r))
       let taken!: () => void
       const acquired = new Promise<void>((r) => (taken = r))
-      const done = locking.execute(`ac:order-money:${orderId}`, () => {
+      const done = locking.execute(key, () => {
         taken()
         return held
       })
@@ -703,6 +707,172 @@ medusaIntegrationTestRunner({
       expect(r.status).toBe(200)
       expect(Date.now() - t0).toBeGreaterThanOrEqual(1000)
       expect(r.data.order.status).toBe("canceled")
+    })
+
+    it("AG-015-12b: a webhook capture waits for the cart lock the order guard takes", async () => {
+      // Medusa's processPaymentWorkflow authorises and captures under the
+      // cart's lock (bare cart id). The guard takes that key after the
+      // order key, so while an admin money action holds it the webhook
+      // neither captures nor creates the order.
+      await setStock(SKU, 5)
+      const cartId = await readyCart(SKU, 1)
+      expect((await start(cartId)).status).toBe(200)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const session = stripe.markPaid(ps.data.checkout_session_id)
+      const ev = signedEvent("checkout.session.completed", session)
+      const release = await holdKey(cartId)
+      let released = false
+      try {
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        await sleep(3000)
+        const { data: caps } = await query().graph({
+          entity: "payment",
+          fields: ["id", "captures.id"],
+          filters: { payment_session_id: ps.id },
+        })
+        expect(caps.flatMap((p: any) => p.captures ?? [])).toHaveLength(0)
+        expect(await ordersForCart(container, cartId)).toHaveLength(0)
+      } finally {
+        await release()
+        released = true
+      }
+      expect(released).toBe(true)
+      await waitFor(
+        async () =>
+          payments((await orderFor(cartId)) ?? {})[0]?.captures?.length === 1,
+        { timeoutMs: 40_000 }
+      )
+    })
+
+    it("AG-015-12b: admin money and fulfilment routes answer 409 while a webhook holds the cart, and fulfilment-module routes take the order lock", async () => {
+      await setStock(SKU, 5)
+      const cartId = await readyCart(SKU, 2)
+      expect((await start(cartId)).status).toBe(200)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const session = stripe.markPaid(ps.data.checkout_session_id)
+      const ev = signedEvent("checkout.session.completed", session)
+      expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+      await waitFor(async () => {
+        const o = await orderFor(cartId)
+        return payments(o ?? {})[0]?.captures?.length === 1
+      })
+      const order = await orderFor(cartId)
+      const { data } = await query().graph({
+        entity: "order",
+        fields: ["items.id", "items.variant_id"],
+        filters: { id: order.id },
+      })
+      const lineId = (data[0] as any).items[0].id
+      const payId = payments(order)[0].id
+      const made = await adminPost(`/admin/orders/${order.id}/fulfillments`, {
+        items: [{ id: lineId, quantity: 1 }],
+      })
+      expect(made.status).toBe(200)
+      const { data: links } = await query().graph({
+        entity: "order_fulfillment",
+        fields: ["fulfillment_id"],
+        filters: { order_id: order.id },
+      })
+      const fulId = (links[0] as any).fulfillment_id as string
+      expect(fulId).toBeTruthy()
+
+      const previous = process.env.ORDER_LOCK_WAIT_SECONDS
+      process.env.ORDER_LOCK_WAIT_SECONDS = "1"
+      const answers = async (calls: [string, () => Promise<any>][]) => {
+        const out: Record<string, string> = {}
+        for (const [name, call] of calls) {
+          const r = await call()
+          out[name] = `${r.status} ${r.data?.code ?? ""}`.trim()
+        }
+        return out
+      }
+      const busy = (calls: [string, unknown][]) =>
+        Object.fromEntries(calls.map(([n]) => [n, "409 order_busy"]))
+      try {
+        // 1. The cart key held, as a running webhook capture holds it.
+        const releaseCart = await holdKey(cartId)
+        const cartCalls: [string, () => Promise<any>][] = [
+          ["cancel", () => adminPost(`/admin/orders/${order.id}/cancel`)],
+          [
+            "refund",
+            () => adminPost(`/admin/payments/${payId}/refund`, { amount: 1 }),
+          ],
+          [
+            "fulfilment",
+            () =>
+              adminPost(`/admin/orders/${order.id}/fulfillments`, {
+                items: [{ id: lineId, quantity: 1 }],
+              }),
+          ],
+          [
+            "fulfilment cancel",
+            () => adminPost(`/admin/fulfillments/${fulId}/cancel`),
+          ],
+        ]
+        try {
+          expect(await answers(cartCalls)).toEqual(busy(cartCalls))
+        } finally {
+          await releaseCart()
+        }
+        // 2. Fulfilment-module routes take the order's lock (IR-W2-51 R1).
+        const releaseOrder = await holdOrderLock(order.id)
+        const fulCalls: [string, () => Promise<any>][] = [
+          [
+            "fulfilment cancel",
+            () => adminPost(`/admin/fulfillments/${fulId}/cancel`),
+          ],
+          [
+            "shipment",
+            () =>
+              adminPost(`/admin/fulfillments/${fulId}/shipment`, {
+                labels: [],
+              }),
+          ],
+          [
+            "fulfilment create",
+            () =>
+              adminPost("/admin/fulfillments", {
+                order_id: order.id,
+                location_id: "sloc_unused",
+                provider_id: "manual_manual",
+                delivery_address: {},
+                items: [],
+                labels: [],
+                data: null,
+                metadata: null,
+              }),
+          ],
+        ]
+        try {
+          expect(await answers(fulCalls)).toEqual(busy(fulCalls))
+        } finally {
+          await releaseOrder()
+        }
+      } finally {
+        if (previous === undefined) delete process.env.ORDER_LOCK_WAIT_SECONDS
+        else process.env.ORDER_LOCK_WAIT_SECONDS = previous
+      }
+      // Nothing ran: still pending and captured once, one live fulfilment.
+      const after = await orderFor(cartId)
+      expect(after.status).toBe("pending")
+      expect(payments(after)[0].captures).toHaveLength(1)
+      const { data: ful } = await query().graph({
+        entity: "fulfillment",
+        fields: ["id", "canceled_at", "shipped_at"],
+        filters: { id: fulId },
+      })
+      expect((ful[0] as any).canceled_at).toBeNull()
+      expect((ful[0] as any).shipped_at).toBeNull()
+      // Unlocked, the fulfilment-module cancel runs.
+      expect(
+        (await adminPost(`/admin/fulfillments/${fulId}/cancel`)).status
+      ).toBe(200)
+      // An unknown fulfilment reaches Medusa's own answer.
+      expect([400, 404]).toContain(
+        (await adminPost("/admin/fulfillments/ful_missing/cancel")).status
+      )
     })
 
     it("parallel cancels of an unpaid order release its stock exactly once", async () => {
