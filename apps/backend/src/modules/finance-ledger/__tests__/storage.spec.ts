@@ -510,6 +510,37 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       })
     })
 
+    describe("source", () => {
+      it("accepts a stripe_test entry and the database check rejects an unknown source", async () => {
+        const { entry, created } = await service.record(
+          cost({
+            source: "stripe_test",
+            source_ref: "evt_test_1",
+            idempotency_key: "src:stripe_test",
+          })
+        )
+        expect(created).toBe(true)
+        expect(entry.source).toBe("stripe_test")
+        const [row] = await sql(
+          `select source from financial_entry where id = ?`,
+          [entry.id]
+        )
+        expect(row.source).toBe("stripe_test")
+
+        // bypass the service validation: the constraint itself must refuse
+        await expect(
+          sql(
+            `insert into "financial_entry" ("id", "store_id", "kind", "amount_minor", "raw_amount_minor", "currency", "status", "source", "source_ref", "idempotency_key", "occurred_at", "recorded_at", "recorded_by")
+             values ('fent_badsrc', 'sc_a', 'supplier_cost', -1, '-1'::jsonb, 'eur', 'estimated', 'bogus_source', 'x', 'src:bogus', now(), now(), 'system_test')`
+          )
+        ).rejects.toThrow(/financial_entry_source_check/)
+        const rows = await sql(
+          `select id from financial_entry where idempotency_key = 'src:bogus'`
+        )
+        expect(rows).toHaveLength(0)
+      })
+    })
+
     describe("migration", () => {
       it("blocks UPDATE and DELETE at the database level", async () => {
         const m = new Migration20261211164431({} as never, {} as never)
