@@ -15,7 +15,14 @@ const STORE = {
   storefront_url: "https://shop.example.test",
   publication_enabled: true,
 }
-let w: { store: any; paused: boolean; pauseScope?: any }
+let w: {
+  store: any
+  paused: boolean
+  pauseScope?: any
+  rows?: any[]
+  listStatus?: string
+  headers?: Record<string, string>
+}
 
 const prod = (id: string, channel: string, status = "published") => ({
   id,
@@ -44,10 +51,12 @@ const run = async (channels: string[] | undefined, query: any = {}) => {
     },
     [STORE_LAUNCH_MODULE]: { findStoreByChannel: async () => w.store },
     [Modules.PRICING]: {
-      listPrices: async () => [
-        { price_set_id: "ps_p1", currency_code: "eur", amount: 9.99 },
-        { price_set_id: "ps_p2", currency_code: "eur", amount: 5 },
-      ],
+      listPriceLists: async () => [{ status: w.listStatus ?? "active" }],
+      listPrices: async () =>
+        w.rows ?? [
+          { price_set_id: "ps_p1", currency_code: "eur", amount: 9.99 },
+          { price_set_id: "ps_p2", currency_code: "eur", amount: 5 },
+        ],
     },
     [GOVERNANCE_PORT_KEY]: {
       authorize: async () => ({}),
@@ -70,6 +79,9 @@ const run = async (channels: string[] | undefined, query: any = {}) => {
     },
     json(b: unknown) {
       this.body = b
+    },
+    setHeader(k: string, v: string) {
+      w.headers = { ...w.headers, [k]: v }
     },
     type(t: string) {
       this.ct = t
@@ -106,6 +118,45 @@ describe("GET /store/ac/feed", () => {
       action: "publication.publish",
       store_id: "acstore_1",
     })
+  })
+  it("sets short public cache headers", async () => {
+    await run(["sc_a"])
+    expect(w.headers).toMatchObject({
+      "Cache-Control": "public, max-age=900",
+      Vary: "x-publishable-api-key",
+    })
+  })
+  it("uses only the base price row, not tier or rule rows", async () => {
+    w.rows = [
+      { price_set_id: "ps_p1", currency_code: "eur", amount: 9.99 },
+      {
+        price_set_id: "ps_p1",
+        currency_code: "eur",
+        amount: 1,
+        min_quantity: 5,
+      },
+      {
+        price_set_id: "ps_p1",
+        currency_code: "eur",
+        amount: 2,
+        rules_count: 1,
+      },
+      {
+        price_set_id: "ps_p1",
+        currency_code: "eur",
+        amount: 3,
+        price_rules: [{ attribute: "region_id" }],
+      },
+    ]
+    const res = await run(["sc_a"])
+    expect(res.body).toContain("9.99 EUR")
+    expect(res.body).not.toMatch(/(^|>)(1|2|3)\.00 EUR/)
+  })
+  it("lists nothing when the store price list is not active", async () => {
+    w.listStatus = "draft"
+    const res = await run(["sc_a"])
+    expect(res.code).toBe(200)
+    expect(res.body).not.toContain("<item>")
   })
   it("serves TSV on request", async () => {
     const res = await run(["sc_a"], { format: "tsv" })

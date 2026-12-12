@@ -54,7 +54,12 @@ const MAX_DESC = 5000
 
 const clean = (v: unknown): string =>
   typeof v === "string"
-    ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim()
+    ? v
+        .replace(
+          /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+          ""
+        )
+        .trim()
     : ""
 
 const httpsUrl = (v: unknown): string | null => {

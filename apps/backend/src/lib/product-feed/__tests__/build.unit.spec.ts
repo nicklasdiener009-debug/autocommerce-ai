@@ -91,6 +91,12 @@ describe("product feed mapping", () => {
     ).toEqual([])
     expect(buildFeed({ ...store, currency: "usd" }, [product()])).toEqual([])
   })
+  it("strips XML-invalid characters but keeps valid pairs", () => {
+    const [i] = buildFeed(store, [
+      product({ title: "A\ufffeB\uffffC\ud800D\udc00E😀" }),
+    ])
+    expect(i.title).toBe("ABCDE😀")
+  })
   it("formats prices", () => {
     expect(formatPrice("7")).toBe("7.00 EUR")
     expect(formatPrice(NaN)).toBeNull()
