@@ -260,6 +260,15 @@ medusaIntegrationTestRunner({
           expect(
             (await post(`/alerts/run`, { store_id: storeA }, h)).status
           ).toBe(403)
+          expect(
+            (
+              await post(
+                `/alerts/palert_x/acknowledge`,
+                { store_id: storeA },
+                h
+              )
+            ).status
+          ).toBe(403)
           expect((await post(`/experiments`, {}, h)).status).toBe(403)
           expect(
             (
@@ -711,6 +720,56 @@ medusaIntegrationTestRunner({
         expect((await get(`/alerts?store_id=${storeB}`)).data.alerts).toEqual(
           []
         )
+        expect(await livePrice()).toBe(1500)
+      })
+
+      it("an admin acknowledges an alert once; a repeat answers the first record; another store gets 404", async () => {
+        await propose(2700)
+        await setPrice(1500)
+        await post("/alerts/run", { store_id: storeA })
+        const [alert] = (await get(`/alerts?store_id=${storeA}&status=open`))
+          .data.alerts
+        expect(alert).toMatchObject({
+          acknowledged_by: null,
+          acknowledged_at: null,
+        })
+        const first = await post(`/alerts/${alert.id}/acknowledge`, {
+          store_id: storeA,
+        })
+        expect(first.status).toBe(201)
+        expect(first.data).toMatchObject({
+          alert_id: alert.id,
+          created: true,
+          acknowledged_by: expect.stringMatching(/^user_/),
+        })
+        const again = await post(`/alerts/${alert.id}/acknowledge`, {
+          store_id: storeA,
+        })
+        expect(again.status).toBe(200)
+        expect(again.data).toMatchObject({
+          created: false,
+          acknowledged_by: first.data.acknowledged_by,
+          acknowledged_at: first.data.acknowledged_at,
+        })
+        const listed = (await get(`/alerts?store_id=${storeA}`)).data.alerts
+        expect(listed[0]).toMatchObject({
+          id: alert.id,
+          status: "open",
+          acknowledged_by: first.data.acknowledged_by,
+        })
+        // Not the store's alert, unknown alert, bad body.
+        expect(
+          (await post(`/alerts/${alert.id}/acknowledge`, { store_id: storeB }))
+            .status
+        ).toBe(404)
+        expect(
+          (await post(`/alerts/palert_nope/acknowledge`, { store_id: storeA }))
+            .status
+        ).toBe(404)
+        expect((await post(`/alerts/${alert.id}/acknowledge`, {})).status).toBe(
+          400
+        )
+        // No price changed.
         expect(await livePrice()).toBe(1500)
       })
     })

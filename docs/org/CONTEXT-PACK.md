@@ -73,7 +73,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | monitoring | 1 | store-monitoring |
 | order-ops | 7 | order-ops, order-ops-governance |
 | post-purchase | 8 | post-purchase |
-| pricing | 14 | pricing, store-pricing, store-pricing-processes |
+| pricing | 15 | pricing, store-pricing, store-pricing-processes |
 | privacy-requests | 7 | - |
 | research | 7 | research, research-security |
 | store-registry | 13 | store-registry |
