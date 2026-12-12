@@ -1344,15 +1344,17 @@ medusaIntegrationTestRunner({
       it("an edit after the webhook pre-check is caught at cart completion", async () => {
         const s = await startedCart()
         stripe.markPaid(s.csId)
-        // As if the webhook pre-check had passed and the customer edited the
-        // email before Medusa's worker processed the event.
-        expect(
-          (
-            await post(`/store/carts/${s.cartId}`, {
-              email: "late.edit@example.com",
-            })
-          ).status
-        ).toBe(200)
+        // The store API refuses an edit once Stripe shows the payment
+        // (B114-08), so a late edit can only land through another path, as
+        // if it slipped in between the webhook pre-check and Medusa's worker.
+        const refused = await post(`/store/carts/${s.cartId}`, {
+          email: "late.edit@example.com",
+        })
+        expect(refused.status).toBe(409)
+        expect(refused.data.code).toBe("payment_pending")
+        await container
+          .resolve(Modules.CART)
+          .updateCarts(s.cartId, { email: "late.edit@example.com" })
         await processPaymentWorkflow(container)
           .run({
             input: {
