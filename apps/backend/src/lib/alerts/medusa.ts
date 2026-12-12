@@ -6,11 +6,7 @@ import { OPS_EXCEPTION_MODULE } from "../../modules/ops-exception"
 import { STORE_LAUNCH_MODULE } from "../../modules/store-launch"
 import { SUPPORT_MODULE } from "../../modules/support"
 import { OPS_ALERT } from "../../modules/notifications/templates"
-import {
-  OwnerEmailSink,
-  WebhookSink,
-  type OwnerMailer,
-} from "./sinks"
+import { OwnerEmailSink, WebhookSink, type OwnerMailer } from "./sinks"
 import {
   runAlerts,
   type AlertState,
@@ -133,7 +129,8 @@ export async function collectSignals(c: MedusaContainer): Promise<Signals> {
           { limit: 1, offset: r.count - 1 }
         )
         const at = last.cases[0]?.created_at
-        if (at) oldest = Math.max(oldest, (now - new Date(at).getTime()) / 60000)
+        if (at)
+          oldest = Math.max(oldest, (now - new Date(at).getTime()) / 60000)
       }
     }
   }
@@ -173,7 +170,10 @@ export function containerSinks(
   const sinks: AlertSink[] = [new CacheBannerSink(cacheOf(c))]
   if (env.OWNER_ALERT_EMAIL)
     sinks.push(
-      new OwnerEmailSink({ to: env.OWNER_ALERT_EMAIL, send: containerMailer(c) })
+      new OwnerEmailSink({
+        to: env.OWNER_ALERT_EMAIL,
+        send: containerMailer(c),
+      })
     )
   const hook = new WebhookSink({
     enabled: env.ALERT_WEBHOOK_ENABLED === "true",

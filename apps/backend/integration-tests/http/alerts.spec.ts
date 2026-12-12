@@ -23,7 +23,8 @@ medusaIntegrationTestRunner({
     let container: MedusaContainer
     let admin: { headers: Record<string, string> }
     const ok = { validateStatus: () => true }
-    const alertMail = () => memoryOutbox.filter((m) => m.template === "ops-alert")
+    const alertMail = () =>
+      memoryOutbox.filter((m) => m.template === "ops-alert")
     const banner = async () =>
       (await api.get("/admin/ac/alerts", { ...ok, ...admin })).data.alerts as {
         rule: string
@@ -35,10 +36,14 @@ medusaIntegrationTestRunner({
       const user = await container
         .resolve(Modules.USER)
         .createUsers({ email: "alerts@example.test" })
-      const identity = await container.resolve(Modules.AUTH).createAuthIdentities({
-        provider_identities: [{ provider: "emailpass", entity_id: "alerts@example.test" }],
-        app_metadata: { user_id: user.id },
-      })
+      const identity = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
+          provider_identities: [
+            { provider: "emailpass", entity_id: "alerts@example.test" },
+          ],
+          app_metadata: { user_id: user.id },
+        })
       const jwt = generateJwtToken(
         {
           actor_id: user.id,
@@ -70,7 +75,10 @@ medusaIntegrationTestRunner({
       )
       await acAlerts(container)
       expect(await banner()).toEqual([
-        expect.objectContaining({ rule: "governance_pause", key: "advertising" }),
+        expect.objectContaining({
+          rule: "governance_pause",
+          key: "advertising",
+        }),
       ])
       expect(alertMail()).toHaveLength(1)
       expect(alertMail()[0].to).toBe("owner@example.com")

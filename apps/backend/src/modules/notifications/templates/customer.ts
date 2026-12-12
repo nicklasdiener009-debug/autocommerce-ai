@@ -83,7 +83,9 @@ function copyFor(
         : {
             subject: `Deine Bestellung ${ref} wurde versandt`,
             heading: "Deine Bestellung ist unterwegs",
-            lines: [`Gute Nachrichten: Bestellung ${ref} wurde versandt${carrier}.`],
+            lines: [
+              `Gute Nachrichten: Bestellung ${ref} wurde versandt${carrier}.`,
+            ],
             action: "Sendung verfolgen",
           }
     case ORDER_CANCELLED:
@@ -91,48 +93,70 @@ function copyFor(
         ? {
             subject: `Je bestelling ${ref} is geannuleerd`,
             heading: "Bestelling geannuleerd",
-            lines: [`Bestelling ${ref} is geannuleerd.`, "Als er al is betaald, ontvang je hiervan apart bericht over de terugbetaling."],
+            lines: [
+              `Bestelling ${ref} is geannuleerd.`,
+              "Als er al is betaald, ontvang je hiervan apart bericht over de terugbetaling.",
+            ],
           }
         : {
             subject: `Deine Bestellung ${ref} wurde storniert`,
             heading: "Bestellung storniert",
-            lines: [`Bestellung ${ref} wurde storniert.`, "Falls bereits bezahlt wurde, erhältst du eine separate Nachricht zur Erstattung."],
+            lines: [
+              `Bestellung ${ref} wurde storniert.`,
+              "Falls bereits bezahlt wurde, erhältst du eine separate Nachricht zur Erstattung.",
+            ],
           }
     case REFUND_ISSUED:
       return nl
         ? {
             subject: `Terugbetaling voor bestelling ${ref}`,
             heading: "Je terugbetaling is gestart",
-            lines: [`We hebben ${money} terugbetaald voor bestelling ${ref}.`, "Het kan een aantal werkdagen duren voordat het bedrag op je rekening staat."],
+            lines: [
+              `We hebben ${money} terugbetaald voor bestelling ${ref}.`,
+              "Het kan een aantal werkdagen duren voordat het bedrag op je rekening staat.",
+            ],
           }
         : {
             subject: `Erstattung für Bestellung ${ref}`,
             heading: "Deine Erstattung wurde veranlasst",
-            lines: [`Wir haben ${money} für Bestellung ${ref} erstattet.`, "Es kann einige Werktage dauern, bis der Betrag auf deinem Konto erscheint."],
+            lines: [
+              `Wir haben ${money} für Bestellung ${ref} erstattet.`,
+              "Es kann einige Werktage dauern, bis der Betrag auf deinem Konto erscheint.",
+            ],
           }
     case RETURN_RECEIVED:
       return nl
         ? {
             subject: `We hebben je retouraanvraag ontvangen (${ref})`,
             heading: "Retouraanvraag ontvangen",
-            lines: [`We hebben je retouraanvraag voor bestelling ${ref} ontvangen en kijken er zo snel mogelijk naar.`],
+            lines: [
+              `We hebben je retouraanvraag voor bestelling ${ref} ontvangen en kijken er zo snel mogelijk naar.`,
+            ],
           }
         : {
             subject: `Deine Rücksendeanfrage ist eingegangen (${ref})`,
             heading: "Rücksendeanfrage erhalten",
-            lines: [`Wir haben deine Rücksendeanfrage zu Bestellung ${ref} erhalten und prüfen sie so schnell wie möglich.`],
+            lines: [
+              `Wir haben deine Rücksendeanfrage zu Bestellung ${ref} erhalten und prüfen sie so schnell wie möglich.`,
+            ],
           }
     case RETURN_APPROVED:
       return nl
         ? {
             subject: `Je retour is goedgekeurd (${ref})`,
             heading: "Retour goedgekeurd",
-            lines: [`Je retour voor bestelling ${ref} is goedgekeurd.`, "We sturen je apart de stappen voor het terugsturen."],
+            lines: [
+              `Je retour voor bestelling ${ref} is goedgekeurd.`,
+              "We sturen je apart de stappen voor het terugsturen.",
+            ],
           }
         : {
             subject: `Deine Rücksendung wurde genehmigt (${ref})`,
             heading: "Rücksendung genehmigt",
-            lines: [`Deine Rücksendung zu Bestellung ${ref} wurde genehmigt.`, "Die nächsten Schritte für den Rückversand senden wir dir separat."],
+            lines: [
+              `Deine Rücksendung zu Bestellung ${ref} wurde genehmigt.`,
+              "Die nächsten Schritte für den Rückversand senden wir dir separat.",
+            ],
           }
     case RETURN_REJECTED:
       return nl
@@ -159,13 +183,19 @@ function copyFor(
         ? {
             subject: "Bevestig je inschrijving voor de nieuwsbrief",
             heading: "Bevestig je inschrijving",
-            lines: ["Klik op de link om je inschrijving voor onze nieuwsbrief te bevestigen.", "Heb je je niet aangemeld? Negeer dit bericht, dan gebeurt er niets."],
+            lines: [
+              "Klik op de link om je inschrijving voor onze nieuwsbrief te bevestigen.",
+              "Heb je je niet aangemeld? Negeer dit bericht, dan gebeurt er niets.",
+            ],
             action: "Inschrijving bevestigen",
           }
         : {
             subject: "Bestätige deine Newsletter-Anmeldung",
             heading: "Anmeldung bestätigen",
-            lines: ["Klicke auf den Link, um deine Anmeldung zu unserem Newsletter zu bestätigen.", "Du hast dich nicht angemeldet? Ignoriere diese Nachricht, dann passiert nichts."],
+            lines: [
+              "Klicke auf den Link, um deine Anmeldung zu unserem Newsletter zu bestätigen.",
+              "Du hast dich nicht angemeldet? Ignoriere diese Nachricht, dann passiert nichts.",
+            ],
             action: "Anmeldung bestätigen",
           }
     default:
@@ -173,12 +203,18 @@ function copyFor(
         ? {
             subject: `Je privacyverzoek is afgehandeld (${ref})`,
             heading: "Privacyverzoek afgehandeld",
-            lines: [`We hebben je privacyverzoek ${ref} afgehandeld.`, "Heb je vragen over de uitkomst? Antwoord dan op dit bericht of neem contact met ons op."],
+            lines: [
+              `We hebben je privacyverzoek ${ref} afgehandeld.`,
+              "Heb je vragen over de uitkomst? Antwoord dan op dit bericht of neem contact met ons op.",
+            ],
           }
         : {
             subject: `Deine Datenschutzanfrage wurde bearbeitet (${ref})`,
             heading: "Datenschutzanfrage bearbeitet",
-            lines: [`Wir haben deine Datenschutzanfrage ${ref} bearbeitet.`, "Fragen zum Ergebnis? Antworte auf diese Nachricht oder kontaktiere uns."],
+            lines: [
+              `Wir haben deine Datenschutzanfrage ${ref} bearbeitet.`,
+              "Fragen zum Ergebnis? Antworte auf diese Nachricht oder kontaktiere uns.",
+            ],
           }
   }
 }

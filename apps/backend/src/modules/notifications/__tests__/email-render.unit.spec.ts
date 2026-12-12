@@ -228,7 +228,11 @@ describe("customer e-mail specifics", () => {
   it("shipped links tracking with escaped ampersand in html, https only", () => {
     const ok = render(
       "order-shipped",
-      { locale: "nl-NL", display_id: 1, tracking_url: "https://t.example/a?x=1&y=2" },
+      {
+        locale: "nl-NL",
+        display_id: 1,
+        tracking_url: "https://t.example/a?x=1&y=2",
+      },
       opts
     )
     expect(ok.text).toContain("https://t.example/a?x=1&y=2")

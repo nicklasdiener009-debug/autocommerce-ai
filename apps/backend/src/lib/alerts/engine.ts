@@ -29,7 +29,11 @@ export class MemoryAlertStateStore implements AlertStateStore {
 
 const cid = (c: Pick<AlertCondition, "rule" | "key">) => `${c.rule}:${c.key}`
 
-export type RunResult = { fired: Alert[]; recovered: Alert[]; suppressed: number }
+export type RunResult = {
+  fired: Alert[]
+  recovered: Alert[]
+  suppressed: number
+}
 
 /**
  * One evaluation pass. Fires on a new condition, repeats at most every

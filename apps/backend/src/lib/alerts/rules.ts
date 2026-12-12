@@ -27,15 +27,13 @@ const jobFailures: AlertRule = {
     return Object.entries(s.job_failures ?? {})
       .filter(([, n]) => n >= JOB_FAILURE_THRESHOLD)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(
-        ([job, n]): AlertCondition => ({
-          rule: "job_failures",
-          severity: "SEV2",
-          key: job,
-          summary: `Job ${job} keeps failing`,
-          details: { job, failures: n },
-        })
-      )
+      .map(([job, n]): AlertCondition => ({
+        rule: "job_failures",
+        severity: "SEV2",
+        key: job,
+        summary: `Job ${job} keeps failing`,
+        details: { job, failures: n },
+      }))
   },
 }
 
@@ -83,7 +81,10 @@ const supportBacklog: AlertRule = {
   evaluate(s) {
     const open = s.support_open ?? 0
     const oldest = s.support_oldest_minutes ?? 0
-    if (open < SUPPORT_BACKLOG_COUNT && !(open > 0 && oldest >= SUPPORT_BACKLOG_MINUTES))
+    if (
+      open < SUPPORT_BACKLOG_COUNT &&
+      !(open > 0 && oldest >= SUPPORT_BACKLOG_MINUTES)
+    )
       return []
     return [
       {
@@ -100,15 +101,15 @@ const supportBacklog: AlertRule = {
 const governancePause: AlertRule = {
   id: "governance_pause",
   evaluate(s) {
-    return [...new Set(s.active_pauses ?? [])].sort().map(
-      (scope): AlertCondition => ({
+    return [...new Set(s.active_pauses ?? [])]
+      .sort()
+      .map((scope): AlertCondition => ({
         rule: "governance_pause",
         severity: "SEV2",
         key: scope,
         summary: `Governance pause active: ${scope}`,
         details: { scope },
-      })
-    )
+      }))
   },
 }
 

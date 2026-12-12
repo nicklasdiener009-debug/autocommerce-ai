@@ -30,7 +30,11 @@ export const OWNER_ALERT_TEMPLATE = "ops-alert"
 export class OwnerEmailSink implements AlertSink {
   readonly id = "owner_email"
   constructor(
-    private opts: { to: string; send: OwnerMailer; minSeverity?: "SEV1" | "SEV2" | "SEV3" }
+    private opts: {
+      to: string
+      send: OwnerMailer
+      minSeverity?: "SEV1" | "SEV2" | "SEV3"
+    }
   ) {}
   async deliver(a: Alert) {
     const rank = { SEV1: 1, SEV2: 2, SEV3: 3 }
@@ -58,7 +62,10 @@ export class WebhookSink implements AlertSink {
     private opts: {
       enabled?: boolean
       url?: string
-      fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>
+      fetch?: (
+        url: string,
+        init: { method: string; headers: Record<string, string>; body: string }
+      ) => Promise<{ ok: boolean; status: number }>
     }
   ) {}
   get enabled() {
@@ -83,7 +90,11 @@ export class WebhookSink implements AlertSink {
   }
 }
 
-export function buildSinks(env: Record<string, string | undefined>, send: OwnerMailer, banner: BannerSink): AlertSink[] {
+export function buildSinks(
+  env: Record<string, string | undefined>,
+  send: OwnerMailer,
+  banner: BannerSink
+): AlertSink[] {
   const sinks: AlertSink[] = [banner]
   if (env.OWNER_ALERT_EMAIL)
     sinks.push(new OwnerEmailSink({ to: env.OWNER_ALERT_EMAIL, send }))
