@@ -7,8 +7,8 @@
 // missing piece, so the gap is visible in every report:
 //  - paying with the system payment provider (checkout/start only creates
 //    Stripe Checkout sessions, STRIPE_CHECKOUT_PROVIDER_ID),
-//  - newsletter confirmation, cancel request, return request, privacy
-//    request (no store route or storefront page exists on main yet).
+//  (newsletter, cancel, return and privacy requests run against the
+//  AG-016-01 store routes; see the self-service block at the end).
 // The Stripe paid journey stays in checkout.stripe.spec.ts.
 import { expect, test, type Browser } from "@playwright/test"
 import { cartCookies, getCart, regionId } from "./support/backend"
@@ -120,17 +120,127 @@ for (const store of STORES) {
   }
 }
 
-// Missing on main (checked 2026-12-12): each needs a backend route and
-// storefront page first. Keep one fixme per journey so the gap stays listed.
+// Still missing: each needs a backend route first. One fixme per journey
+// keeps the gap listed.
 for (const [name, missing] of [
   [
     "checkout with the system payment provider and order confirmation",
     "checkout/start creates Stripe sessions only; no pp_system path",
   ],
-  ["newsletter sign-up and confirm", "no newsletter route or page"],
-  ["cancel request for an order", "no cancel-request route or page"],
-  ["return request for an order", "no return-request route or page"],
-  ["privacy request (export / erasure)", "no privacy-request route or page"],
 ] as const)
   for (const locale of LOCALES)
     test.fixme(`${name} (${locale}): ${missing}`, () => {})
+
+// Self-service pages (AG-016-02) against the store routes of contract
+// section 15. A real paid order is not needed: an unknown order must answer
+// the one identical "not found" text, which proves the whole form -> action
+// -> backend path. Sign-up needs the consent hash key on the backend.
+const SERVICE = [
+  ["cancel", "cancel request for an order"],
+  ["return", "return request for an order"],
+] as const
+for (const [kind, name] of SERVICE)
+  for (const locale of LOCALES)
+    test(`${name} (${locale}): unknown order answers the identical not-found text`, async ({
+      browser,
+    }) => {
+      const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
+      try {
+        await page.goto(`/${locale}/service/${kind}`)
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+          "content",
+          /noindex/
+        )
+        await page.locator('input[name="display_id"]').fill("987654321")
+        await page.locator('input[name="email"]').fill("nobody@example.com")
+        await tid(page, T.serviceSubmit).click()
+        const outcome = tid(page, T.serviceOutcome)
+        await expect(outcome).toBeVisible()
+        await expect(outcome.locator("[data-outcome]")).toHaveAttribute(
+          "data-outcome",
+          /not_found|rate_limited/
+        )
+        expect(page.url()).not.toContain("nobody")
+      } finally {
+        await context.close()
+      }
+    })
+
+for (const locale of LOCALES) {
+  test(`cancel form (${locale}): empty submit shows linked field errors`, async ({
+    browser,
+  }) => {
+    const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
+    try {
+      await page.goto(`/${locale}/service/cancel`)
+      await tid(page, T.serviceSubmit).click()
+      await expect(tid(page, T.serviceErrors)).toBeVisible()
+      await expect(tid(page, T.serviceErrors)).toBeFocused()
+      await expect(page.locator("#svc-email")).toHaveAttribute(
+        "aria-invalid",
+        "true"
+      )
+    } finally {
+      await context.close()
+    }
+  })
+
+  test(`privacy request (${locale}): export / erasure is received`, async ({
+    browser,
+  }) => {
+    const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
+    try {
+      await page.goto(`/${locale}/service/privacy`)
+      await page.locator('input[name="email"]').fill("privacy-e2e@example.com")
+      await page.locator('input[name="kind"][value="access"]').check()
+      await tid(page, T.serviceSubmit).click()
+      await expect(
+        tid(page, T.serviceOutcome).locator("[data-outcome]")
+      ).toHaveAttribute("data-outcome", /received|rate_limited/)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test(`newsletter sign-up (${locale}): footer form asks for confirmation`, async ({
+    browser,
+  }) => {
+    const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
+    try {
+      await chooseFooter(page, locale)
+      await page
+        .locator("#newsletter-email")
+        .fill(`news-${Date.now()}@example.com`)
+      await tid(page, T.newsletterSubmit).click()
+      const out = tid(page, T.newsletterOutcome).locator("[data-outcome]")
+      await expect(out).toBeVisible()
+      test.skip(
+        (await out.getAttribute("data-outcome")) === "unavailable",
+        "backend has no consent hash key"
+      )
+      await expect(out).toHaveAttribute("data-outcome", /received|rate_limited/)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test(`footer links the self-service pages (${locale})`, async ({
+    browser,
+  }) => {
+    const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
+    try {
+      await chooseFooter(page, locale)
+      const links = tid(page, T.footerService).getByRole("link")
+      await expect(links).toHaveCount(3)
+      await links.first().click()
+      await expect(page).toHaveURL(new RegExp(`/${locale}/service/cancel$`))
+    } finally {
+      await context.close()
+    }
+  })
+}
+
+async function chooseFooter(page: import("@playwright/test").Page, locale: Locale) {
+  await page.goto(`/${locale}`)
+  await expect(tid(page, T.demoBanner)).toBeVisible()
+}

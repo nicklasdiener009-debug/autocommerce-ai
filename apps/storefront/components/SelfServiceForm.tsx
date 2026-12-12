@@ -1,0 +1,274 @@
+"use client"
+import { useActionState, useEffect, useRef } from "react"
+import type { Locale } from "@/i18n/config"
+import type { Dictionary } from "@/i18n/types"
+import {
+  cancelRequestAction,
+  privacyRequestAction,
+  returnRequestAction,
+} from "@/lib/self-service-actions"
+import {
+  CANCEL_REASONS,
+  MAX_MESSAGE,
+  PRIVACY_KINDS,
+  RETURN_REASONS,
+  emptyServiceState,
+  outcomeText,
+  type ServiceField,
+  type ServiceKind,
+  type ServiceState,
+} from "@/lib/self-service"
+import { StatusMessage } from "./StatusMessage"
+import styles from "./CheckoutForm.module.css"
+
+type Text = Dictionary["service"]
+
+const actions = {
+  cancel: cancelRequestAction,
+  return: returnRequestAction,
+  privacy: privacyRequestAction,
+}
+
+export function SelfServiceFormView({
+  kind,
+  locale,
+  text,
+  orderRef,
+  state,
+  pending,
+  action,
+}: {
+  kind: ServiceKind
+  locale: Locale
+  text: Text
+  /** Order reference from the order status link (not secret). */
+  orderRef: string | null
+  state: ServiceState
+  pending: boolean
+  action: (formData: FormData) => void
+}) {
+  const noticeRef = useRef<HTMLDivElement>(null)
+  const errored = (Object.keys(state.fieldErrors) as ServiceField[]).filter(
+    (f) => state.fieldErrors[f]
+  )
+  const hasNotice = state.outcome !== null || errored.length > 0
+
+  // Move focus to the result or the error summary after each submit.
+  useEffect(() => {
+    if (hasNotice) noticeRef.current?.focus()
+  }, [state, hasNotice])
+
+  const labelOf = (field: ServiceField): string =>
+    field === "display_id"
+      ? text.orderNumber
+      : field === "email"
+        ? text.email
+        : field === "kind"
+          ? text.requestKind
+          : field === "message"
+            ? text.message
+            : text.reason
+
+  const describedBy = (field: ServiceField, hint: boolean) =>
+    [
+      hint ? `svc-${field}-hint` : null,
+      state.fieldErrors[field] ? `svc-${field}-error` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined
+
+  const fieldError = (field: ServiceField) => {
+    const key = state.fieldErrors[field]
+    return key ? (
+      <p
+        id={`svc-${field}-error`}
+        className={styles.error}
+        data-testid={`error-${field}`}
+      >
+        {text.fieldErrors[key]}
+      </p>
+    ) : null
+  }
+
+  const reasons = kind === "cancel" ? CANCEL_REASONS : RETURN_REASONS
+  const received = state.outcome === "received"
+
+  return (
+    <form
+      action={action}
+      className={styles.form}
+      noValidate
+      data-testid={`service-form-${kind}`}
+    >
+      <input type="hidden" name="locale" value={locale} />
+      {orderRef ? <input type="hidden" name="order_ref" value={orderRef} /> : null}
+
+      {state.outcome ? (
+        <StatusMessage
+          tone={received ? "success" : "error"}
+          testId="service-outcome"
+          focusRef={noticeRef}
+        >
+          <p data-outcome={state.outcome}>
+            {outcomeText(kind, state.outcome, text.outcomes)}
+          </p>
+        </StatusMessage>
+      ) : errored.length > 0 ? (
+        <StatusMessage tone="error" testId="service-errors" focusRef={noticeRef}>
+          <p>{text.errorSummary}</p>
+          <ul>
+            {errored.map((field) => (
+              <li key={field}>
+                <a
+                  href={`#svc-${field}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    document.getElementById(`svc-${field}`)?.focus()
+                  }}
+                >
+                  {labelOf(field)}
+                </a>
+                : {text.fieldErrors[state.fieldErrors[field]!]}
+              </li>
+            ))}
+          </ul>
+        </StatusMessage>
+      ) : null}
+
+      {kind !== "privacy" ? (
+        <div className={styles.field}>
+          <label htmlFor="svc-display_id">{text.orderNumber}</label>
+          <p id="svc-display_id-hint" className={styles.hint}>
+            {text.orderNumberHint}
+          </p>
+          <input
+            id="svc-display_id"
+            name="display_id"
+            inputMode="numeric"
+            autoComplete="off"
+            required
+            maxLength={11}
+            defaultValue={state.values.display_id ?? ""}
+            aria-invalid={state.fieldErrors.display_id ? true : undefined}
+            aria-describedby={describedBy("display_id", true)}
+          />
+          {fieldError("display_id")}
+        </div>
+      ) : null}
+
+      <div className={styles.field}>
+        <label htmlFor="svc-email">{text.email}</label>
+        <p id="svc-email-hint" className={styles.hint}>
+          {text.emailHint}
+        </p>
+        <input
+          id="svc-email"
+          name="email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          required
+          maxLength={254}
+          defaultValue={state.values.email ?? ""}
+          aria-invalid={state.fieldErrors.email ? true : undefined}
+          aria-describedby={describedBy("email", true)}
+        />
+        {fieldError("email")}
+      </div>
+
+      {kind === "privacy" ? (
+        <fieldset
+          className={styles.fieldset}
+          aria-describedby={describedBy("kind", false)}
+        >
+          <legend>{text.requestKind}</legend>
+          {PRIVACY_KINDS.map((value) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="kind"
+                value={value}
+                required
+                defaultChecked={state.values.kind === value}
+              />{" "}
+              {value === "access" ? text.kindAccess : text.kindDeletion}
+            </label>
+          ))}
+          {fieldError("kind")}
+        </fieldset>
+      ) : (
+        <div className={styles.field}>
+          <label htmlFor="svc-reason">{text.reason}</label>
+          <select
+            id="svc-reason"
+            name="reason"
+            defaultValue={state.values.reason ?? reasons[0]}
+          >
+            {reasons.map((value) => (
+              <option key={value} value={value}>
+                {text.reasons[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {kind === "privacy" ? (
+        <div className={styles.field}>
+          <label htmlFor="svc-message">
+            {text.message}
+            <span className={styles.optional}> ({text.optional})</span>
+          </label>
+          <p id="svc-message-hint" className={styles.hint}>
+            {text.messageHint}
+          </p>
+          <textarea
+            id="svc-message"
+            name="message"
+            rows={4}
+            maxLength={MAX_MESSAGE}
+            defaultValue={state.values.message ?? ""}
+            aria-describedby={describedBy("message", true)}
+          />
+        </div>
+      ) : null}
+
+      <button
+        type="submit"
+        className="button"
+        disabled={pending}
+        data-testid="service-submit"
+      >
+        {pending ? text.submitting : text.submit}
+      </button>
+    </form>
+  )
+}
+
+export function SelfServiceForm({
+  kind,
+  locale,
+  text,
+  orderRef,
+}: {
+  kind: ServiceKind
+  locale: Locale
+  text: Text
+  orderRef: string | null
+}) {
+  const [state, action, pending] = useActionState(
+    actions[kind],
+    emptyServiceState
+  )
+  return (
+    <SelfServiceFormView
+      kind={kind}
+      locale={locale}
+      text={text}
+      orderRef={orderRef}
+      state={state}
+      pending={pending}
+      action={action}
+    />
+  )
+}

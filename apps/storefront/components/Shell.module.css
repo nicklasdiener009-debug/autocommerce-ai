@@ -83,3 +83,18 @@
   color: var(--accent-contrast);
   font-size: 0.8rem;
 }
+
+.footerLinks {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.75rem 0;
+  padding: 0;
+}
+
+.footerLinks a {
+  display: inline-block;
+  min-height: 44px;
+  line-height: 44px;
+}

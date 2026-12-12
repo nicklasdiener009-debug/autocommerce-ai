@@ -6,6 +6,7 @@ import type { Dictionary } from "@/i18n/types"
 import { legalHref } from "@/lib/legal"
 import { LocaleSwitcher } from "./LocaleSwitcher"
 import switcherStyles from "./LocaleSwitcher.module.css"
+import { NewsletterForm } from "./NewsletterForm"
 import styles from "./Shell.module.css"
 
 export function DemoBanner({ text }: { text: string }) {
@@ -125,6 +126,26 @@ export function SiteFooter({
           </Link>{" "}
           <Link href={legalHref(locale, "imprint")}>{dict.legal.imprint}</Link>
         </nav>
+        <nav aria-label={dict.footer.serviceNav} data-testid="footer-service">
+          <ul className={styles.footerLinks}>
+            <li>
+              <Link href={`/${locale}/service/cancel`}>
+                {dict.footer.cancelLink}
+              </Link>
+            </li>
+            <li>
+              <Link href={`/${locale}/service/return`}>
+                {dict.footer.returnLink}
+              </Link>
+            </li>
+            <li>
+              <Link href={`/${locale}/service/privacy`}>
+                {dict.footer.privacyLink}
+              </Link>
+            </li>
+          </ul>
+        </nav>
+        <NewsletterForm locale={locale} text={dict.newsletter} />
       </div>
     </footer>
   )

@@ -11,6 +11,9 @@ export const nl: Dictionary = {
     cartTitle: "Winkelwagen",
     checkoutTitle: "Afrekenen",
     orderTitle: "Je bestelling",
+    cancelTitle: "Bestelling annuleren",
+    returnTitle: "Bestelling retourneren",
+    privacyTitle: "Privacyverzoek",
   },
   chooser: {
     title: "Kies je winkel",
@@ -58,6 +61,92 @@ export const nl: Dictionary = {
     demoNote:
       "Dit is een demowinkel. Producten zijn fictief en er wordt niets verzonden.",
     pricesNote: "Alle prijzen in euro, inclusief btw (testconfiguratie).",
+    serviceNav: "Klantenservice",
+    cancelLink: "Bestelling annuleren",
+    returnLink: "Bestelling retourneren",
+    privacyLink: "Privacyverzoek",
+  },
+  newsletter: {
+    heading: "Nieuwsbrief",
+    label: "E-mailadres",
+    hint: "We sturen je eerst een e-mail om je aanmelding te bevestigen.",
+    submit: "Aanmelden",
+    submitting: "Bezig met aanmelden…",
+    received:
+      "Aanvraag ontvangen. We sturen je een e-mail om je aanmelding te bevestigen.",
+    invalid: "Vul een geldig e-mailadres in.",
+    rateLimited: "Te veel pogingen. Wacht even en probeer het later opnieuw.",
+    unavailable: "Aanmelden is nu niet mogelijk. Probeer het later opnieuw.",
+  },
+  service: {
+    hubTitle: "Klantenservice",
+    orderProofHint:
+      "Vul het bestelnummer en het e-mailadres van je bestelling in. Je vindt ze in je bestelbevestiging.",
+    cancelTitle: "Bestelling annuleren",
+    cancelIntro:
+      "Je kunt hier vragen om je bestelling te annuleren. Dit is een verzoek: we beoordelen het en e-mailen je het resultaat. Er wordt niet automatisch geld teruggestort.",
+    returnTitle: "Bestelling retourneren",
+    returnIntro:
+      "Je kunt hier een retour aanvragen voor je hele bestelling. We beoordelen je verzoek en e-mailen je wat de volgende stap is.",
+    privacyTitle: "Privacyverzoek",
+    privacyIntro:
+      "Vraag inzage in je gegevens of verwijdering ervan. We controleren eerst of het verzoek van jou komt en e-mailen je daarna.",
+    orderNumber: "Bestelnummer",
+    orderNumberHint: "Alleen het nummer, bijvoorbeeld 1042.",
+    email: "E-mailadres van de bestelling",
+    emailHint: "Het e-mailadres dat je bij het afrekenen hebt gebruikt.",
+    reason: "Reden",
+    message: "Toelichting",
+    messageHint: "Schrijf hier geen wachtwoorden of betaalgegevens.",
+    optional: "optioneel",
+    requestKind: "Wat wil je aanvragen?",
+    kindAccess: "Inzage in mijn gegevens",
+    kindDeletion: "Verwijdering van mijn gegevens",
+    submit: "Verzoek versturen",
+    submitting: "Bezig met versturen…",
+    errorSummary: "Controleer de volgende velden:",
+    backToStatus: "Terug naar je bestelling",
+    backToShop: "Terug naar de winkel",
+    reasons: {
+      changed_mind: "Ik heb me bedacht",
+      ordered_by_mistake: "Ik heb per ongeluk besteld",
+      delivery_too_slow: "De levering duurt te lang",
+      damaged: "Beschadigd ontvangen",
+      defective: "Defect",
+      wrong_item: "Verkeerd product ontvangen",
+      not_as_described: "Niet zoals beschreven",
+      late_delivery: "Te laat geleverd",
+      other: "Andere reden",
+    },
+    fieldErrors: {
+      required: "Dit veld is verplicht.",
+      invalid_email: "Vul een geldig e-mailadres in.",
+      invalid_order_number: "Vul alleen het bestelnummer in, zonder letters.",
+    },
+    outcomes: {
+      cancelReceived:
+        "Verzoek ontvangen. We beoordelen je annuleringsverzoek en e-mailen je het resultaat.",
+      returnReceived:
+        "Verzoek ontvangen. We beoordelen je retour en e-mailen je de volgende stap.",
+      privacyReceived:
+        "Verzoek ontvangen. We e-mailen je zodra we het hebben behandeld.",
+      notFound:
+        "We hebben geen bestelling gevonden met deze gegevens. Controleer het bestelnummer en het e-mailadres.",
+      notCancellable:
+        "Deze bestelling kan niet meer worden geannuleerd. Is je pakket al onderweg of bezorgd? Vraag dan een retour aan.",
+      alreadyRequested:
+        "Voor deze producten is al een retour aangevraagd. We e-mailen je zodra we het hebben beoordeeld.",
+      rateLimited:
+        "Te veel pogingen. Wacht een paar minuten en probeer het opnieuw.",
+      invalid: "We konden je verzoek niet verwerken. Controleer de gegevens.",
+      unavailable:
+        "Dit is nu niet mogelijk. Probeer het later opnieuw; er is niets verstuurd.",
+    },
+  },
+  statusLinks: {
+    heading: "Hulp nodig bij deze bestelling?",
+    cancel: "Annulering aanvragen",
+    returnOrder: "Retour aanvragen",
   },
   states: {
     loading: "Bezig met laden…",

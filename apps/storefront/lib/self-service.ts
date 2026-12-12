@@ -1,0 +1,218 @@
+// Customer self-service requests (contract section 15, AG-016-02): pure form
+// parsing and answer mapping. The server actions call the backend; nothing
+// here touches cookies, the network or personal data beyond the arguments.
+import type { Locale } from "@/i18n/config"
+import { marketCountry } from "@/i18n/config"
+
+export type ServiceKind = "cancel" | "return" | "privacy"
+
+export const CANCEL_REASONS = [
+  "changed_mind",
+  "ordered_by_mistake",
+  "delivery_too_slow",
+  "other",
+] as const
+export const RETURN_REASONS = [
+  "changed_mind",
+  "damaged",
+  "defective",
+  "wrong_item",
+  "not_as_described",
+  "late_delivery",
+  "other",
+] as const
+export const PRIVACY_KINDS = ["access", "deletion"] as const
+
+export type ServiceFieldError =
+  | "required"
+  | "invalid_email"
+  | "invalid_order_number"
+
+export type ServiceOutcome =
+  | "received"
+  | "not_found"
+  | "not_cancellable"
+  | "already_requested"
+  | "rate_limited"
+  | "invalid"
+  | "unavailable"
+
+export type ServiceField =
+  | "display_id"
+  | "email"
+  | "reason"
+  | "kind"
+  | "message"
+
+export interface ServiceState {
+  outcome: ServiceOutcome | null
+  /** What the form shows again after a failed submit (never put in a URL). */
+  values: Partial<Record<ServiceField, string>>
+  fieldErrors: Partial<Record<ServiceField, ServiceFieldError>>
+}
+
+export const emptyServiceState: ServiceState = {
+  outcome: null,
+  values: {},
+  fieldErrors: {},
+}
+
+export const MAX_MESSAGE = 2000
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
+type FormLike = { get(name: string): unknown }
+
+function text(form: FormLike, name: string): string {
+  const value = form.get(name)
+  return typeof value === "string" ? value.trim() : ""
+}
+
+export interface ParsedService {
+  values: ServiceState["values"]
+  fieldErrors: ServiceState["fieldErrors"]
+  display_id?: number
+  email: string
+  reason: string
+  kind: string
+  message: string
+}
+
+export function parseServiceForm(
+  kind: ServiceKind,
+  form: FormLike
+): ParsedService {
+  const email = text(form, "email").toLowerCase()
+  const displayRaw = text(form, "display_id").replace(/^#/, "")
+  const reasons = kind === "cancel" ? CANCEL_REASONS : RETURN_REASONS
+  const reasonRaw = text(form, "reason")
+  const reason = (reasons as readonly string[]).includes(reasonRaw)
+    ? reasonRaw
+    : "other"
+  const kindRaw = text(form, "kind")
+  const privacyKind = (PRIVACY_KINDS as readonly string[]).includes(kindRaw)
+    ? kindRaw
+    : ""
+  const message = text(form, "message").slice(0, MAX_MESSAGE)
+  const fieldErrors: ServiceState["fieldErrors"] = {}
+
+  if (!email) fieldErrors.email = "required"
+  else if (email.length > 254 || !EMAIL.test(email))
+    fieldErrors.email = "invalid_email"
+
+  let display_id: number | undefined
+  if (kind !== "privacy") {
+    if (!displayRaw) fieldErrors.display_id = "required"
+    else if (!/^\d{1,10}$/.test(displayRaw))
+      fieldErrors.display_id = "invalid_order_number"
+    else {
+      const n = Number(displayRaw)
+      if (n >= 1 && n <= 2_147_483_647) display_id = n
+      else fieldErrors.display_id = "invalid_order_number"
+    }
+  } else if (!privacyKind) {
+    fieldErrors.kind = "required"
+  }
+
+  return {
+    values: {
+      display_id: displayRaw,
+      email: text(form, "email"),
+      reason: kind === "privacy" ? undefined : reason,
+      kind: privacyKind,
+      message,
+    },
+    fieldErrors,
+    display_id,
+    email,
+    reason,
+    kind: privacyKind,
+    message,
+  }
+}
+
+/** Request body for the backend route of this kind (contract section 15). */
+export function buildServiceBody(
+  kind: ServiceKind,
+  parsed: ParsedService,
+  proof: { orderRef?: string; token?: string },
+  locale: Locale
+): Record<string, unknown> {
+  if (kind === "privacy") {
+    return {
+      kind: parsed.kind,
+      email: parsed.email,
+      language: locale,
+      market: marketCountry[locale],
+      ...(parsed.message ? { message: parsed.message } : {}),
+      ...(proof.orderRef && proof.token
+        ? { order_ref: proof.orderRef, token: proof.token }
+        : {}),
+    }
+  }
+  const order = {
+    display_id: parsed.display_id,
+    email: parsed.email,
+    ...(proof.orderRef && proof.token
+      ? { order_ref: proof.orderRef, token: proof.token }
+      : {}),
+  }
+  return kind === "cancel"
+    ? { order, reason: parsed.reason, language: locale }
+    : { order, reason_code: parsed.reason }
+}
+
+/** Maps a backend answer to the one outcome the customer sees. */
+export function outcomeFromResponse(res: {
+  ok: boolean
+  status: number
+  code: string | null
+}): ServiceOutcome {
+  if (res.ok) return "received"
+  if (res.status === 404) return "not_found"
+  if (res.status === 429) return "rate_limited"
+  if (res.status === 409 && res.code === "not_cancellable")
+    return "not_cancellable"
+  if (res.status === 409 && res.code === "return_already_requested")
+    return "already_requested"
+  if (res.status === 400 && res.code === "invalid_request") return "invalid"
+  if (res.status === 400) return "unavailable"
+  if (res.status === 409) return "invalid"
+  return "unavailable"
+}
+
+export function outcomeText(
+  kind: ServiceKind,
+  outcome: ServiceOutcome,
+  t: {
+    cancelReceived: string
+    returnReceived: string
+    privacyReceived: string
+    notFound: string
+    notCancellable: string
+    alreadyRequested: string
+    rateLimited: string
+    invalid: string
+    unavailable: string
+  }
+): string {
+  switch (outcome) {
+    case "received":
+      return kind === "cancel"
+        ? t.cancelReceived
+        : kind === "return"
+          ? t.returnReceived
+          : t.privacyReceived
+    case "not_found":
+      return t.notFound
+    case "not_cancellable":
+      return t.notCancellable
+    case "already_requested":
+      return t.alreadyRequested
+    case "rate_limited":
+      return t.rateLimited
+    case "invalid":
+      return t.invalid
+    default:
+      return t.unavailable
+  }
+}
