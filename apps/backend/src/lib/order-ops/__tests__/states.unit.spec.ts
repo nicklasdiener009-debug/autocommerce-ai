@@ -65,7 +65,12 @@ describe("listed transitions", () => {
       ...ORDER_CHAIN,
       ...fan("payment_verified", "risk_review"),
       ...fan("risk_review", "eligibility_pending", "cancellation_requested"),
-      ...fan("ready_for_routing", "awaiting_approval", "blocked_by_policy"),
+      ...fan(
+        "ready_for_routing",
+        "awaiting_approval",
+        "blocked_by_policy",
+        "in_fulfilment"
+      ),
       ...fan(
         "awaiting_approval",
         "routed",

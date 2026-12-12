@@ -33,8 +33,14 @@ import type OrderOpsModuleService from "../../src/modules/order-ops/service"
 import { SUPPLIER_ORDER_MODULE } from "../../src/modules/supplier-order"
 import type SupplierOrderModuleService from "../../src/modules/supplier-order/service"
 import orderPlaced from "../../src/subscribers/order-ops-order-placed"
-import { orderOpsDeps } from "../../src/workflows/order-ops/deps"
-import { runOrderOpsSweep } from "../../src/workflows/order-ops/flows"
+import {
+  orderOfFulfillment,
+  orderOpsDeps,
+} from "../../src/workflows/order-ops/deps"
+import {
+  onManualShipment,
+  runOrderOpsSweep,
+} from "../../src/workflows/order-ops/flows"
 import {
   orderOpsSweepJob,
   supplierOrderSweepJob,
@@ -306,6 +312,83 @@ medusaIntegrationTestRunner({
     })
 
     describe("paid order to completed", () => {
+      it("moves a manually shipped order without a supplier offer to fulfilled from Medusa's shipped quantities (B111-03, F-06)", async () => {
+        container.register(
+          ROUTING_OFFERS_KEY,
+          asValue({ offersFor: async () => [] })
+        )
+        const order = await paidOrder()
+        await orderPlaced({
+          event: { data: { id: order.id } },
+          container,
+        } as any)
+        expect(await status(order.id)).toBe("ready_for_routing")
+        const orders = container.resolve(Modules.ORDER) as any
+        const {
+          items: [item],
+        } = (await orders.retrieveOrder(order.id, {
+          relations: ["items"],
+        })) as { items: { id: string }[] }
+        const ship = async (quantity: number) => {
+          await orders.registerFulfillment({
+            order_id: order.id,
+            items: [{ id: item.id, quantity }],
+          })
+          await orders.registerShipment({
+            order_id: order.id,
+            items: [{ id: item.id, quantity }],
+          })
+        }
+        await ship(1)
+        const deps = orderOpsDeps(container)
+        expect(await deps.manualShipment!(order.id)).toEqual({
+          ordered: 2,
+          shipped: 1,
+        })
+        expect(
+          (
+            await onManualShipment(deps, {
+              order_id: order.id,
+              fulfillment_id: "ful_manual_1",
+            })
+          ).status
+        ).toBe("partially_fulfilled")
+        await ship(1)
+        expect(
+          (
+            await onManualShipment(deps, {
+              order_id: order.id,
+              fulfillment_id: "ful_manual_2",
+            })
+          ).status
+        ).toBe("fulfilled")
+        // No supplier order was ever created; a later cancel request is refused (409).
+        const { supplier_orders } = await soService().listScoped({
+          store_id: STORE_A,
+          order_id: order.id,
+        })
+        expect(supplier_orders).toHaveLength(0)
+        await expect(
+          container
+            .resolve<OrderOpsModuleService>(ORDER_OPS_MODULE)
+            .transition({
+              order_id: order.id,
+              expected_from: "fulfilled",
+              path: ["cancellation_requested"],
+              actor: { type: "admin", id: "user_x" },
+              reason_code: "customer_cancel",
+            })
+        ).rejects.toMatchObject({ status: 409 })
+        expect(await status(order.id)).toBe("fulfilled")
+        // A fulfilment that belongs to no order (a return's, or unknown) is ignored.
+        expect(
+          await orderOfFulfillment(
+            container.resolve(ContainerRegistrationKeys.QUERY),
+            "ful_unknown"
+          )
+        ).toBeNull()
+      })
+
       it("handles duplicate order.placed deliveries once, ships, delivers and mails each notice once", async () => {
         const order = await paidOrder()
         // Duplicate webhook deliveries: the subscriber runs several times, concurrently.
