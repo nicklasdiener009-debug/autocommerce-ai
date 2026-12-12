@@ -171,6 +171,7 @@ class ScriptedRefundExecutor {
     },
   })
   lookupNext: any = { kind: "absent" }
+  readonly succeed = this.next
   creates: { req: any; decision: string }[] = []
   lookups: any[] = []
   async create(req: any, a: Authorization) {
@@ -246,6 +247,7 @@ medusaIntegrationTestRunner({
     let admin: { headers: Record<string, string> }
     let reviewer: { headers: Record<string, string> }
     let adminId = ""
+    let reviewerId = ""
     let realGovernance: any
     const ok = { validateStatus: () => true }
     const connector = () => sharedSimulationConnector()
@@ -489,6 +491,7 @@ medusaIntegrationTestRunner({
       const second = await container
         .resolve(Modules.USER)
         .createUsers({ email: "simulation-b-reviewer@example.test" })
+      reviewerId = second.id
       reviewer = bearer(second.id, "authid_sim_reviewer")
       await seedSupplier()
 
@@ -538,6 +541,7 @@ medusaIntegrationTestRunner({
       executor.creates = []
       executor.lookups = []
       executor.lookupNext = { kind: "absent" }
+      executor.next = executor.succeed
     })
 
     // =================================================================
@@ -1265,10 +1269,11 @@ medusaIntegrationTestRunner({
         ])
         expect(adapters.mock_google_ads.providerCampaignCount).toBe(0)
         const approval_id = first.data.approval_request_id as string
+        // Four-eyes: the admin who asked cannot decide; the second admin does.
         await realGovernance.decideActionApproval(
           approval_id,
           { decision: "approved", reason_code: "evidence_reviewed" },
-          actor,
+          { type: "admin", id: reviewerId },
           { store_id: MK_A }
         )
         const r = await mpost(`/campaigns/${id}/activate`, { approval_id })
