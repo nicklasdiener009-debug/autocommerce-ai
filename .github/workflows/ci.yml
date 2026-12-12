@@ -42,6 +42,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Validate programme checklists
         run: python3 scripts/org/checklist_validate.py
+      - name: Module map is current
+        run: python3 scripts/org/module_map.py --check
 
   workflow-lint:
     name: workflow-lint
