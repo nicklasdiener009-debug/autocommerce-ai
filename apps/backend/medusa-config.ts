@@ -230,5 +230,10 @@ module.exports = defineConfig({
       // designs (docs/architecture/commerce-operations.md section 7.3)
       resolve: "./src/modules/pricing",
     },
+    {
+      // Order operations state, transitions, event dedupe, fulfilment notices
+      // (docs/architecture/commerce-operations.md sections 4.1, 2.4 and 4.8)
+      resolve: "./src/modules/order-ops",
+    },
   ],
 })
