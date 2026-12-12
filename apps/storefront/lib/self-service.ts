@@ -232,6 +232,9 @@ export function outcomeFromResponse(res: {
     return "already_requested"
   if (res.status === 400 && res.code === "invalid_request") return "invalid"
   if (res.status === 400) return "unavailable"
+  // Another request for this order is running (backend order lock): a
+  // retry later works, so this is not the customer's input (B120-07).
+  if (res.status === 409 && res.code === "order_busy") return "unavailable"
   if (res.status === 409) return "invalid"
   return "unavailable"
 }
