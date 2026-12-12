@@ -96,3 +96,14 @@
   margin: 0;
   padding-left: 1.25rem;
 }
+
+.field select,
+.field textarea {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
