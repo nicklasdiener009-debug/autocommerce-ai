@@ -16,7 +16,7 @@ const one = (s: string) => s.replace(/[\r\n]+/g, " ")
 
 export function eur(minor: string | number | null): string {
   if (minor === null) return "unknown"
-  const n = BigInt(minor)
+  const n = BigInt(typeof minor === "number" ? Math.round(minor) : minor)
   const abs = n < 0n ? -n : n
   const cents = (abs % 100n).toString().padStart(2, "0")
   return `${n < 0n ? "-" : ""}EUR ${abs / 100n}.${cents}`
@@ -43,18 +43,26 @@ export function renderOwnerDigest(
       L.push(
         `  ${m.market}: revenue ${eur(m.revenue_minor)}, contribution ${eur(m.contribution_minor)} (${m.complete_lines}/${m.total_lines} lines complete), paid orders ${m.paid_orders}${m.test_data ? " [test data]" : ""}`
       )
+    const lb = (k: string) =>
+      s.truncated?.includes(k) ? " [at least: read limit hit]" : ""
     L.push(
-      `  Refunds: ${s.refunds.count} (${sums(s.refunds.minor_by_currency)})`,
-      `  Chargebacks: ${s.chargebacks.count} (${sums(s.chargebacks.minor_by_currency)})`,
+      `  Refunds (net money out): ${s.refunds.count} (${sums(s.refunds.minor_by_currency)})${lb("refunds")}`,
+      `  Chargebacks (net money out): ${s.chargebacks.count} (${sums(s.chargebacks.minor_by_currency)})${lb("chargebacks")}`,
       `  Open ops exceptions: ${s.exceptions.open} (high or critical: ${s.exceptions.high_open})`,
       `  Support cases: ${s.support.escalated} escalated, ${s.support.auto_handled} auto-handled, ${s.support.open} still open${s.support.truncated ? " (scan truncated)" : ""}`,
-      `  Pending approvals: ${s.pending_approvals}`
+      `  Pending approvals: ${s.pending_approvals}${lb("approvals")}`
     )
     if (s.unavailable.length)
       L.push(`  Unavailable: ${s.unavailable.join(", ")}`)
     L.push("")
   }
-  if (!data.stores.length) L.push("No stores.", "")
+  if (!data.stores.length)
+    L.push(
+      data.unavailable.includes("stores")
+        ? "Stores: unknown (store list unavailable)"
+        : "No stores.",
+      ""
+    )
   L.push(
     `Active alerts: ${data.active_alerts.length}`,
     ...data.active_alerts.map((a) => `  ${a.severity} ${a.rule}: ${a.summary}`),

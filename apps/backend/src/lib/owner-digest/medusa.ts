@@ -9,29 +9,44 @@ import { STORE_LAUNCH_MODULE } from "../../modules/store-launch"
 import { SUPPORT_MODULE } from "../../modules/support"
 import type { DigestPorts } from "./types"
 
+const LEDGER_MAX = 2000
+const APPROVALS_MAX = 200
 const OPEN = ["open", "in_progress", "waiting_approval"] as const
 const HIGH = ["high", "critical"] as const
 
 /** Read-only Medusa wiring of the digest ports. */
 export function containerPorts(c: MedusaContainer, now: Date): DigestPorts {
   const r = <T>(k: string) => c.resolve<T>(k) as any
+  // Measurement is scoped by sales channel; every other module by store profile id.
+  const channels = new Map<string, string>()
   return {
     async stores() {
-      return (await r(STORE_LAUNCH_MODULE).listStores()).map(
-        (s: { id: string }) => s.id
-      )
+      const list: { id: string; sales_channel_id: string }[] =
+        await r(STORE_LAUNCH_MODULE).listStores()
+      for (const s of list) channels.set(s.id, s.sales_channel_id)
+      return list.map((s) => s.id)
     },
     markets: () => MARKETS,
     measurement: (store_id, market, from, to) =>
       buildMeasurement(
         containerMeasurementSource(c),
-        { store_id, market: market as (typeof MARKETS)[number], from, to },
+        {
+          store_id: channels.get(store_id) ?? store_id,
+          market: market as (typeof MARKETS)[number],
+          from,
+          to,
+        },
         now
       ),
     async ledger(store_id, kind, start, end) {
       const svc = r(FINANCE_LEDGER_MODULE)
       const out: { currency: string; amount_minor: number }[] = []
-      for (let offset = 0; offset < 2000; offset += 200) {
+      let truncated = false
+      for (let offset = 0; ; offset += 200) {
+        if (offset >= LEDGER_MAX) {
+          truncated = true
+          break
+        }
         const page = await svc.listEntries({
           store_id,
           kind,
@@ -43,7 +58,7 @@ export function containerPorts(c: MedusaContainer, now: Date): DigestPorts {
         out.push(...page.entries)
         if (offset + 200 >= page.count) break
       }
-      return out
+      return { entries: out, truncated }
     },
     async exceptions(store_id) {
       const ex = r(OPS_EXCEPTION_MODULE)
@@ -77,13 +92,15 @@ export function containerPorts(c: MedusaContainer, now: Date): DigestPorts {
       return out
     },
     async pendingApprovals(store_id) {
-      return (
-        await r(GOVERNANCE_MODULE).listApprovals({
-          store_id,
-          decision: "pending",
-          limit: 200,
-        })
-      ).length
+      const rows = await r(GOVERNANCE_MODULE).listApprovals({
+        store_id,
+        decision: "pending",
+        limit: APPROVALS_MAX + 1,
+      })
+      return {
+        count: Math.min(rows.length, APPROVALS_MAX),
+        truncated: rows.length > APPROVALS_MAX,
+      }
     },
     async alerts() {
       return (await activeAlerts(c)).map((a) => ({

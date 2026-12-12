@@ -1,3 +1,4 @@
+import { dayOf, dayStart } from "../analytics/read/time"
 import {
   SUPPORT_SCAN_MAX,
   type DigestMarket,
@@ -13,18 +14,31 @@ import {
  */
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const day = (d: Date) => d.toISOString().slice(0, 10)
-
-/** Last complete Monday-to-Sunday week (UTC days) before `now`. */
-export function lastWeek(now: Date): { start: Date; end: Date } {
-  const today = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate()
-  )
-  const weekday = (new Date(today).getUTCDay() + 6) % 7
-  const end = today - weekday * DAY_MS
-  return { start: new Date(end - 7 * DAY_MS), end: new Date(end) }
+/**
+ * Last complete Europe/Amsterdam week, Monday 00:00 to the next Monday 00:00.
+ * Every source uses these same days and instants (measurement by day, ledger
+ * and support by instant).
+ */
+export function lastWeek(now: Date): {
+  from: string
+  to: string
+  start: Date
+  end: Date
+} {
+  const today = dayOf(now)
+  const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7
+  const shift = (d: string, n: number) =>
+    new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY_MS)
+      .toISOString()
+      .slice(0, 10)
+  const endDay = shift(today, -weekday)
+  const from = shift(endDay, -7)
+  return {
+    from,
+    to: shift(endDay, -1),
+    start: dayStart(from),
+    end: dayStart(endDay),
+  }
 }
 
 function sumBigint(values: (string | null)[]): string | null {
@@ -39,13 +53,20 @@ function sumBigint(values: (string | null)[]): string | null {
   return any ? t.toString() : null
 }
 
+/**
+ * Ledger amounts are signed (money out negative, a reversal positive). The
+ * total is the net money out per currency; the count is the entries that
+ * moved money out.
+ */
 function byCurrency(rows: { currency: string; amount_minor: number }[]) {
   const out: Record<string, number> = {}
+  let count = 0
   for (const r of rows) {
     const c = r.currency.toLowerCase()
-    out[c] = (out[c] ?? 0) + Math.abs(r.amount_minor)
+    out[c] = (out[c] ?? 0) - r.amount_minor
+    if (r.amount_minor < 0) count += 1
   }
-  return { count: rows.length, minor_by_currency: out }
+  return { count, minor_by_currency: out }
 }
 
 export function classifyCases(
@@ -86,12 +107,11 @@ async function attempt<T>(
 export async function assembleStore(
   ports: DigestPorts,
   store_id: string,
-  start: Date,
-  end: Date
+  week: { from: string; to: string; start: Date; end: Date }
 ): Promise<StoreDigest> {
   const unavailable: string[] = []
-  const from = day(start)
-  const to = day(new Date(end.getTime() - DAY_MS))
+  const truncated: string[] = []
+  const { from, to, start, end } = week
   const markets: DigestMarket[] = []
   for (const market of ports.markets(store_id)) {
     const m = await attempt(
@@ -122,17 +142,26 @@ export async function assembleStore(
       attempt(
         unavailable,
         "refunds",
-        async () =>
-          byCurrency(
-            await ports.ledger(store_id, "customer_refund_ref", start, end)
-          ),
+        async () => {
+          const l = await ports.ledger(
+            store_id,
+            "customer_refund_ref",
+            start,
+            end
+          )
+          if (l.truncated) truncated.push("refunds")
+          return byCurrency(l.entries)
+        },
         null
       ),
       attempt(
         unavailable,
         "chargebacks",
-        async () =>
-          byCurrency(await ports.ledger(store_id, "chargeback", start, end)),
+        async () => {
+          const l = await ports.ledger(store_id, "chargeback", start, end)
+          if (l.truncated) truncated.push("chargebacks")
+          return byCurrency(l.entries)
+        },
         null
       ),
       attempt(
@@ -150,7 +179,11 @@ export async function assembleStore(
       attempt(
         unavailable,
         "approvals",
-        () => ports.pendingApprovals(store_id),
+        async () => {
+          const a = await ports.pendingApprovals(store_id)
+          if (a.truncated) truncated.push("approvals")
+          return a.count
+        },
         null
       ),
     ])
@@ -165,9 +198,14 @@ export async function assembleStore(
       ...(cases
         ? classifyCases(cases, start, end)
         : { escalated: 0, auto_handled: 0, open: 0 }),
-      truncated: (cases?.length ?? 0) >= SUPPORT_SCAN_MAX,
+      truncated:
+        !!cases &&
+        cases.length >= SUPPORT_SCAN_MAX &&
+        new Date(cases[cases.length - 1].created_at).getTime() >=
+          start.getTime(),
     },
     pending_approvals: approvals ?? 0,
+    truncated,
     unavailable,
   }
 }
@@ -176,7 +214,7 @@ export async function assembleDigest(
   ports: DigestPorts,
   now: Date
 ): Promise<OwnerDigest> {
-  const { start, end } = lastWeek(now)
+  const week = lastWeek(now)
   const unavailable: string[] = []
   const ids = await attempt(
     unavailable,
@@ -185,9 +223,9 @@ export async function assembleDigest(
     [] as string[]
   )
   const stores: StoreDigest[] = []
-  for (const id of ids) stores.push(await assembleStore(ports, id, start, end))
+  for (const id of ids) stores.push(await assembleStore(ports, id, week))
   return {
-    period: { from: day(start), to: day(new Date(end.getTime() - DAY_MS)) },
+    period: { from: week.from, to: week.to },
     generated_at: now.toISOString(),
     stores,
     active_alerts: await attempt(

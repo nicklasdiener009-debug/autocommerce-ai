@@ -1,6 +1,10 @@
 const send = jest.fn()
 const assemble = jest.fn()
-jest.mock("../../lib/alerts/medusa", () => ({ containerMailer: () => send }))
+const failure = jest.fn()
+jest.mock("../../lib/alerts/medusa", () => ({
+  containerMailer: () => send,
+  recordJobFailure: (...a: unknown[]) => failure(...a),
+}))
 jest.mock("../../lib/owner-digest/assemble", () => ({
   assembleDigest: (...a: unknown[]) => assemble(...a),
 }))
@@ -11,7 +15,12 @@ jest.mock("../../lib/owner-digest/medusa", () => ({
 import job, { config } from "../owner-digest"
 
 const logger = { warn: jest.fn(), error: jest.fn(), info: jest.fn() }
-const container = { resolve: () => logger } as never
+const locking = {
+  execute: jest.fn(async (_k: string, fn: () => Promise<unknown>) => fn()),
+}
+const container = {
+  resolve: (k: string) => (k === "locking" ? locking : logger),
+} as never
 
 describe("owner digest job", () => {
   beforeEach(() => {
@@ -52,6 +61,19 @@ describe("owner digest job", () => {
     send.mockReset()
     await job(container, { OWNER_DIGEST_SCHEDULE: "on" })
     expect(send).not.toHaveBeenCalled()
+    // switched on without an address counts as a job failure
+    expect(failure).toHaveBeenCalledWith(container, "ac-owner-digest")
+  })
+  it("sends inside a per-week lock", async () => {
+    await job(container, {
+      OWNER_DIGEST_SCHEDULE: "on",
+      OWNER_DIGEST_EMAIL: "o@example.test",
+    })
+    expect(locking.execute).toHaveBeenCalledWith(
+      "owner-digest:2026-12-07",
+      expect.any(Function),
+      expect.anything()
+    )
   })
   it("never throws when sending fails", async () => {
     send.mockRejectedValue(new Error("x"))
@@ -62,5 +84,6 @@ describe("owner digest job", () => {
       })
     ).resolves.toBeUndefined()
     expect(logger.error).toHaveBeenCalled()
+    expect(failure).toHaveBeenCalledWith(container, "ac-owner-digest")
   })
 })

@@ -32,6 +32,8 @@ export type StoreDigest = {
     truncated: boolean
   }
   pending_approvals: number
+  /** Sources that hit a read limit: the figure is a lower bound. */
+  truncated: string[]
   /** Sources that failed: the figure is unknown, never zero. */
   unavailable: string[]
 }
@@ -74,11 +76,16 @@ export type DigestPorts = {
     kind: "customer_refund_ref" | "chargeback",
     start: Date,
     end: Date
-  ): Promise<{ currency: string; amount_minor: number }[]>
+  ): Promise<{
+    entries: { currency: string; amount_minor: number }[]
+    truncated: boolean
+  }>
   exceptions(store_id: string): Promise<{ open: number; high_open: number }>
   /** Newest first; the port stops paging once cases are older than `since`. */
   cases(store_id: string, since: Date, max: number): Promise<SupportCaseLite[]>
-  pendingApprovals(store_id: string): Promise<number>
+  pendingApprovals(
+    store_id: string
+  ): Promise<{ count: number; truncated: boolean }>
   alerts(): Promise<{ rule: string; severity: string; summary: string }[]>
   pauses(): Promise<string[]>
 }

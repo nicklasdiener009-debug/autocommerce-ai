@@ -1,6 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { containerMailer } from "../lib/alerts/medusa"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { containerMailer, recordJobFailure } from "../lib/alerts/medusa"
 import { formatLog } from "../lib/log"
 import { assembleDigest } from "../lib/owner-digest/assemble"
 import { containerPorts } from "../lib/owner-digest/medusa"
@@ -14,28 +14,41 @@ import { DIGEST_ENV, DIGEST_TEMPLATE } from "../lib/owner-digest/types"
  */
 export default async function ownerDigest(
   container: MedusaContainer,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  now: Date = new Date()
 ) {
   if (env[DIGEST_ENV] !== "on") return
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const to = env.OWNER_DIGEST_EMAIL || env.OWNER_ALERT_EMAIL
   if (!to) {
+    // Switched on without an address is a misconfiguration: alert on it.
     logger.warn(formatLog("owner_digest", "no_recipient", {}))
+    await recordJobFailure(container, config.name)
     return
   }
   try {
-    const now = new Date()
     const digest = await assembleDigest(containerPorts(container, now), now)
-    await containerMailer(container)({
-      to,
-      template: DIGEST_TEMPLATE,
-      data: digest as unknown as Record<string, unknown>,
-      idempotency_key: `owner-digest:${digest.period.from}`,
-    })
+    // One send per week even with two workers: the lock serialises them and
+    // the second finds the notification record with the same idempotency key
+    // (Medusa's own check is not race-free, hence the lock).
+    const locking = container.resolve(Modules.LOCKING)
+    await locking.execute(
+      `owner-digest:${digest.period.from}`,
+      async () => {
+        await containerMailer(container)({
+          to,
+          template: DIGEST_TEMPLATE,
+          data: digest as unknown as Record<string, unknown>,
+          idempotency_key: `owner-digest:${digest.period.from}`,
+        })
+      },
+      { timeout: 30 }
+    )
     logger.info(
       formatLog("owner_digest", "sent", { stores: digest.stores.length })
     )
   } catch (e) {
+    await recordJobFailure(container, config.name)
     logger.error(
       formatLog("owner_digest", "failed", {
         error: e instanceof Error ? e.name : "unknown",
@@ -46,6 +59,6 @@ export default async function ownerDigest(
 
 export const config = {
   name: "ac-owner-digest",
-  // Mondays 06:00 UTC: after the previous Amsterdam week has ended.
+  // Mondays 06:00 UTC: after the previous Europe/Amsterdam Monday to Sunday week has ended.
   schedule: "0 6 * * 1",
 }
