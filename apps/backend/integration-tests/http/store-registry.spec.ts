@@ -28,7 +28,7 @@ import { storeSetup } from "../../src/modules/store-launch"
  */
 
 applyTestEnv()
-process.env.STORES_ADMIN_RATE_LIMIT = "1000"
+process.env.STORE_REGISTRY_ADMIN_RATE_LIMIT = "1000"
 jest.setTimeout(240 * 1000)
 
 const P = "/admin/ac/store-registry"
