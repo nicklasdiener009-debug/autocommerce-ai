@@ -289,3 +289,7 @@ Not run here: Stripe TEST checkout and webhook delivery (blocked network; covere
 - 2026-11-27 PROMPT-003 AG-003-01: backups switched from R2 to Backblaze B2 (P3-04): S3 endpoint, key scopes, Object Lock 30 days governance, lifecycle rule.
 - 2026-11-27 PROMPT-003 AG-003-01: run C step 6a (X-Forwarded-For check) added.
 - 2026-11-27 PROMPT-003 AG-003-01: security review fixes. S3-01: backup fails loudly, dump size and table checks, OnFailure marker, drill assertions. S3-02: no delete on the VM, bucket lock, owner-run prune. S3-04: worker on the mail network. S3-08: admin invite instead of a password argument. S3-09: unfiltered egress accepted for staging.
+
+## Go-live preflight (AG-015-22)
+
+Before the first real start, run `python3 -I scripts/ops/preflight.py <env-file>`. It checks every secret and switch the backend needs (missing or weak secrets under 32 characters, live Stripe keys, CORS and URL schemes, job switches), lists which scheduled jobs would run, and never prints a value. Exit 1 means at least one BLOCK. A live Stripe key stays a BLOCK unless the owner approved it and `--owner-approved-live` is passed. Keep its `SPECS` table in step with the backend (a unit test fails when main reads an unlisted variable).
