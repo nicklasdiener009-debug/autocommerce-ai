@@ -1,8 +1,8 @@
 {
   "schema": "ac-checklist/2",
   "title": "AutoCommerce AI programme checklist",
-  "updated_at": "2026-12-11T17:02:26Z",
-  "last_reconciliation": "REC-0005",
+  "updated_at": "2026-12-12T04:50:21Z",
+  "last_reconciliation": "REC-0006",
   "requirements": [
     {
       "id": "P004-STAGE",
@@ -438,12 +438,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -462,9 +466,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-02",
@@ -476,9 +487,9 @@
         "P009-01"
       ],
       "agent": "AG-009-04",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-04 head e04ebec after IR-W2-06 and IR-W2-25 (static, gates not run by reviewer); post-purchase wiring 009-05 1d45f23 after IR-W2-20. CI result pending on the wave 2b branch.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -493,9 +504,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-03",
@@ -508,12 +526,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -532,9 +554,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-04",
@@ -546,12 +575,16 @@
         "P009-03"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -570,9 +603,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-05",
@@ -585,12 +625,16 @@
         "P009-11"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -609,9 +653,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-06",
@@ -624,12 +675,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -648,9 +703,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-07",
@@ -662,12 +724,16 @@
         "P009-06"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -686,9 +752,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-08",
@@ -700,12 +773,16 @@
         "P009-06"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -724,9 +801,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-09",
@@ -738,12 +822,16 @@
         "P009-08"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -762,9 +850,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-10",
@@ -776,12 +871,16 @@
         "P009-01"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -800,9 +899,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-11",
@@ -815,12 +921,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-02",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-02 (head 1683900); 009-02b 2f61a5c (IR-W2-14 accept with fixes) and ledger producers 009-02c 0391d65 not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -839,9 +949,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-12",
@@ -854,12 +971,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-009-02",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-02 (head 1683900); 009-02b 2f61a5c (IR-W2-14 accept with fixes) and ledger producers 009-02c 0391d65 not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -878,9 +999,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-13",
@@ -893,12 +1021,16 @@
         "P009-11"
       ],
       "agent": "AG-009-02",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-02 (head 1683900); 009-02b 2f61a5c (IR-W2-14 accept with fixes) and ledger producers 009-02c 0391d65 not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -917,9 +1049,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-14",
@@ -931,12 +1070,16 @@
         "P009-12"
       ],
       "agent": "AG-009-02",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-009-02-finance-exceptions head 474dd0d; unit 3030, module 46, HTTP 8 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-02 (head 1683900); 009-02b 2f61a5c (IR-W2-14 accept with fixes) and ledger producers 009-02c 0391d65 not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -955,9 +1098,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-02 reports done at 474dd0d; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-15",
@@ -969,9 +1119,9 @@
         "P0915-W1"
       ],
       "agent": "AG-009-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-03 237fb94 (IR-W2-07 accept with fixes, gates reproduced) plus refund lows 009-03c 51a7fb0 (IR-W2-31 PASS on money safety, static). Stripe TEST refunds only.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -986,9 +1136,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-16",
@@ -1000,9 +1157,9 @@
         "P0915-W1"
       ],
       "agent": "AG-009-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-03 237fb94 (IR-W2-07 accept with fixes, gates reproduced) plus refund lows 009-03c 51a7fb0 (IR-W2-31 PASS on money safety, static). Stripe TEST refunds only.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1017,9 +1174,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-17",
@@ -1031,9 +1195,9 @@
         "P0915-W1"
       ],
       "agent": "AG-009-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-03 237fb94 (IR-W2-07 accept with fixes, gates reproduced) plus refund lows 009-03c 51a7fb0 (IR-W2-31 PASS on money safety, static). Stripe TEST refunds only.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1048,9 +1212,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-18",
@@ -1062,9 +1233,9 @@
         "P009-17"
       ],
       "agent": "AG-009-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-03 237fb94 (IR-W2-07 accept with fixes, gates reproduced) plus refund lows 009-03c 51a7fb0 (IR-W2-31 PASS on money safety, static). Stripe TEST refunds only.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1079,9 +1250,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-19",
@@ -1093,9 +1271,9 @@
         "P0915-W1"
       ],
       "agent": "AG-009-04",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-04 head e04ebec after IR-W2-06 and IR-W2-25 (static, gates not run by reviewer); post-purchase wiring 009-05 1d45f23 after IR-W2-20. CI result pending on the wave 2b branch.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1110,9 +1288,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-20",
@@ -1124,9 +1309,9 @@
         "P009-19"
       ],
       "agent": "AG-009-04",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-009-04 head e04ebec after IR-W2-06 and IR-W2-25 (static, gates not run by reviewer); post-purchase wiring 009-05 1d45f23 after IR-W2-20. CI result pending on the wave 2b branch.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1141,9 +1326,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-21",
@@ -1156,12 +1348,16 @@
         "P009-11"
       ],
       "agent": "AG-009-01",
-      "status": "IN PROGRESS",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-009-01 (head 637d32c, governance fix 3e2b739); follow-ups 009-01b 0448ac4 (IR-W2-08 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1180,9 +1376,16 @@
           "to": "IN PROGRESS",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-009-01 coding"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-22",
@@ -1195,7 +1398,7 @@
         "P009-18"
       ],
       "agent": "AG-015-02",
-      "status": "NOT STARTED",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -1212,9 +1415,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-23",
@@ -1226,7 +1436,7 @@
         "P009-22"
       ],
       "agent": "AG-015-02",
-      "status": "NOT STARTED",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -1243,9 +1453,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P009-24",
@@ -1289,12 +1506,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1313,9 +1534,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-02",
@@ -1328,12 +1556,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1352,9 +1584,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-03",
@@ -1367,12 +1606,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "Blind holdouts on the classifier now on main: holdout 5 missed 5 escalations (HOLDOUT-5-measurement.md), holdout 6 missed 14 and 11/12 injections not escalated (HOLDOUT-6), holdout 7 missed 14 with 16/30 benign over-escalated (HOLDOUT-7). Fixes up to round 6 (48f8b0f, inverted default) are accepted but not merged; support is NOT ready for live.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1391,9 +1634,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-04",
@@ -1406,12 +1656,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1430,9 +1684,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-05",
@@ -1444,12 +1705,16 @@
         "P010-04"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1468,9 +1733,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-06",
@@ -1483,12 +1755,16 @@
         "P010-02"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1507,9 +1783,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-07",
@@ -1522,12 +1805,16 @@
         "P011-01"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1546,9 +1833,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-08",
@@ -1560,12 +1854,16 @@
         "P010-03"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "REVISION REQUIRED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "Escalation rules on main miss must-escalate cases in blind holdouts 5, 6 and 7 (see HOLDOUT-5/6/7-measurement.md). Round 5/6 fixes (f6c2e90, 48f8b0f) are accepted but not merged; support is NOT ready for live.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1584,9 +1882,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "REVISION REQUIRED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-09",
@@ -1598,12 +1903,16 @@
         "P010-06"
       ],
       "agent": "AG-010-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-010-01-support head b886e09; unit 3209, module 18, HTTP 10 pass; eval 66 synthetic cases, 0 safety failures (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-010-01 (head 90ccd18); hardening 759654d/c8ee88e (IR-W2-09 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1622,9 +1931,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-010-01 reports done at b886e09; independent review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-10",
@@ -1636,9 +1952,9 @@
         "P0915-W1"
       ],
       "agent": "AG-010-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-010-02 support intake, analytics, privacy requests, head 7d60798 after IR-W2-01 (accept with fixes, gates reproduced).",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1653,9 +1969,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P010-11",
@@ -1700,12 +2023,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-011-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-011-01 (head 2411d3c); hardening 011-01b d96e7f5 (IR-W2-13 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1724,9 +2051,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-02",
@@ -1738,12 +2072,16 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-011-01 (head 2411d3c); hardening 011-01b d96e7f5 (IR-W2-13 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1762,9 +2100,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-03",
@@ -1776,12 +2121,16 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-011-01 (head 2411d3c); hardening 011-01b d96e7f5 (IR-W2-13 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1800,9 +2149,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-04",
@@ -1814,12 +2170,16 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-011-01 (head 2411d3c); hardening 011-01b d96e7f5 (IR-W2-13 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1838,9 +2198,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-05",
@@ -1852,12 +2219,16 @@
         "P011-01"
       ],
       "agent": "AG-011-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-011-01 (head 2411d3c); hardening 011-01b d96e7f5 (IR-W2-13 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1876,9 +2247,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-06",
@@ -1891,12 +2269,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-011-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-011-01-governance head e4e2be5; unit 3194, module 48 (50 parallel reservations hold the limit; 1 of 20 concurrent approval consumers wins), HTTP 17 pass (agent-reported)",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-011-01 (head 2411d3c); hardening 011-01b d96e7f5 (IR-W2-13 ACCEPT) not merged yet.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -1915,9 +2297,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-011-01 reports done at e4e2be5; independent and security review next"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-07",
@@ -1929,9 +2318,9 @@
         "P0915-W1"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1946,9 +2335,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-08",
@@ -1960,9 +2356,9 @@
         "P0915-W1"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -1977,9 +2373,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-09",
@@ -1991,9 +2394,9 @@
         "P011-08"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2008,9 +2411,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-10",
@@ -2022,9 +2432,9 @@
         "P011-08"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2039,9 +2449,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-11",
@@ -2053,9 +2470,9 @@
         "P0915-W1"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2070,9 +2487,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-12",
@@ -2084,9 +2508,9 @@
         "P011-10"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2101,9 +2525,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P011-13",
@@ -2147,12 +2578,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "REVISION REQUIRED",
+      "status": "AWAITING VERIFICATION",
       "evidence_class": "independently-reproduced",
-      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-012-01 (head d79fabd); pure code, no storage.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2171,9 +2606,16 @@
           "to": "REVISION REQUIRED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P012-02",
@@ -2186,12 +2628,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "REVISION REQUIRED",
+      "status": "AWAITING VERIFICATION",
       "evidence_class": "independently-reproduced",
-      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-012-01 (head d79fabd); pure code, no storage.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2210,9 +2656,16 @@
           "to": "REVISION REQUIRED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P012-03",
@@ -2224,12 +2677,16 @@
         "P012-01"
       ],
       "agent": "AG-012-01",
-      "status": "REVISION REQUIRED",
+      "status": "AWAITING VERIFICATION",
       "evidence_class": "independently-reproduced",
-      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-012-01 (head d79fabd); pure code, no storage.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2248,9 +2705,16 @@
           "to": "REVISION REQUIRED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P012-04",
@@ -2262,9 +2726,9 @@
         "P0915-W1"
       ],
       "agent": "AG-012-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-012-02 99684aa and price compare-and-set 3436a77 after IR-W2-03, IR-W2-16, IR-W2-26 (accept with fixes). Lows batch AG-012-03 pending.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2279,9 +2743,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P012-05",
@@ -2293,9 +2764,9 @@
         "P0915-W1"
       ],
       "agent": "AG-012-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-012-02 99684aa and price compare-and-set 3436a77 after IR-W2-03, IR-W2-16, IR-W2-26 (accept with fixes). Lows batch AG-012-03 pending.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2310,9 +2781,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P012-06",
@@ -2418,12 +2896,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-013-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-013-01 (head 735c03a, mock adapters only).",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2442,9 +2924,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-02",
@@ -2457,12 +2946,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-013-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-013-01 (head 735c03a, mock adapters only).",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2481,9 +2974,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-03",
@@ -2496,12 +2996,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-013-01",
-      "status": "AWAITING REVIEW",
-      "evidence_class": "agent-reported",
-      "evidence": "task/AG-013-01-channels-seo head 2e8b86e; 3240 unit tests pass (agent-reported); independent review at 29ef5f8 accept with fixes; fixes pushed",
+      "status": "AWAITING VERIFICATION",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-013-01 (head 735c03a, mock adapters only).",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2520,9 +3024,16 @@
           "to": "AWAITING REVIEW",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: AG-013-01 reviewed (accept with fixes, no High); fixes pushed at 2e8b86e, awaiting re-review"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-04",
@@ -2534,9 +3045,9 @@
         "P0915-W1"
       ],
       "agent": "AG-013-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: marketing ops 3119fa9 (IR-W2-05), budget alert 5612676 (IR-W2-19), consent hardening 3bedf6b (IR-W2-28 PASS static), confirm page 2cfedc8 (IR-W2-30). Lows batch AG-013-05 pending. Row-by-row coverage taken from the briefs scope.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2551,9 +3062,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-05",
@@ -2565,9 +3083,9 @@
         "P013-04"
       ],
       "agent": "AG-013-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: marketing ops 3119fa9 (IR-W2-05), budget alert 5612676 (IR-W2-19), consent hardening 3bedf6b (IR-W2-28 PASS static), confirm page 2cfedc8 (IR-W2-30). Lows batch AG-013-05 pending. Row-by-row coverage taken from the briefs scope.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2582,9 +3100,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-06",
@@ -2596,9 +3121,9 @@
         "P0915-W1"
       ],
       "agent": "AG-013-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: marketing ops 3119fa9 (IR-W2-05), budget alert 5612676 (IR-W2-19), consent hardening 3bedf6b (IR-W2-28 PASS static), confirm page 2cfedc8 (IR-W2-30). Lows batch AG-013-05 pending. Row-by-row coverage taken from the briefs scope.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2613,9 +3138,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-07",
@@ -2627,9 +3159,9 @@
         "P011-04"
       ],
       "agent": "AG-013-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: marketing ops 3119fa9 (IR-W2-05), budget alert 5612676 (IR-W2-19), consent hardening 3bedf6b (IR-W2-28 PASS static), confirm page 2cfedc8 (IR-W2-30). Lows batch AG-013-05 pending. Row-by-row coverage taken from the briefs scope.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2644,9 +3176,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P013-08",
@@ -2752,12 +3291,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "REVISION REQUIRED",
+      "status": "AWAITING VERIFICATION",
       "evidence_class": "independently-reproduced",
-      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-012-01 (head d79fabd); pure code, no storage.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2776,9 +3319,16 @@
           "to": "REVISION REQUIRED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P014-02",
@@ -2791,12 +3341,16 @@
         "P0915-Z08"
       ],
       "agent": "AG-012-01",
-      "status": "REVISION REQUIRED",
+      "status": "AWAITING VERIFICATION",
       "evidence_class": "independently-reproduced",
-      "evidence": "task/AG-012-01-pricing-currency head b4e5de8; 61 tests, 100 % lines and branches (reviewer reproduced); Medium findings: order-contribution-v1 not reused, missing optional costs labelled actual, price limits without currency, market approval not bound to the definition",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). AG-012-01 (head d79fabd); pure code, no storage.",
       "files": [],
-      "commits": [],
-      "prs": [],
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
       "tests": "",
       "reviewer": "",
       "blocker": "",
@@ -2815,9 +3369,16 @@
           "to": "REVISION REQUIRED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "REC-0005: independent review of AG-012-01 at b4e5de8: accept with fixes (4 Medium)"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: merged to main with PR 98"
         }
       ],
-      "last_reconciled": "2026-12-11T17:02:26Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P014-03",
@@ -2829,9 +3390,9 @@
         "P0915-W1"
       ],
       "agent": "AG-014-01",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: store registry AG-014-01 c2cc2e3 (IR-W2-11, IR-W2-21), compensation fix 151a1e9 (IR-W2-29), checkout paused guard 76ff252 (IR-W2-30).",
       "files": [],
       "commits": [],
       "prs": [],
@@ -2846,9 +3407,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P014-04",
@@ -3150,9 +3718,9 @@
         "P0915-W1"
       ],
       "agent": "AG-015-01",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: owner control centre AG-015-01 6df018a (IR-W2-10 ACCEPT WITH FIXES, LOW only; tsc, lint, unit and build reproduced).",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3167,9 +3735,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-03",
@@ -3181,9 +3756,9 @@
         "P011-11"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3198,9 +3773,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-04",
@@ -3212,9 +3794,9 @@
         "P011-10"
       ],
       "agent": "AG-011-02",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-011-02 runtime commerce CEO bf04291 after IR-W2-02 (accept with fixes, gates reproduced at 775a645). Coverage of each row by this package is taken from the AG-011-02 brief scope (objectives, cycles, reports, workflow); not confirmed row by row.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3229,9 +3811,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-05",
@@ -3274,9 +3863,9 @@
         "P0915-W1"
       ],
       "agent": "AG-015-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Security phase 1 30e4552 and phase 2 delta d44fefb (SEC-W2-delta.md, status draft, evidence class code reading, no PoC); not merged. Findings still being fixed in the fix rounds.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3291,9 +3880,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-07",
@@ -3305,9 +3901,9 @@
         "P0915-W1"
       ],
       "agent": "AG-015-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-015-03a 5f63aa2 after IR-W2-04 (restore drill OK in a sandbox, not production). Observability plan part only for P015-07.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3322,9 +3918,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-08",
@@ -3334,9 +3937,9 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "AG-015-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-015-03a 5f63aa2 after IR-W2-04 (restore drill OK in a sandbox, not production). Observability plan part only for P015-07.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3351,9 +3954,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-09",
@@ -3363,9 +3973,9 @@
       "priority": "P1",
       "depends_on": [],
       "agent": "AG-015-03",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "AWAITING REVIEW",
+      "evidence_class": "agent-reported",
+      "evidence": "Accepted by the lead, not merged: AG-015-03a 5f63aa2 after IR-W2-04 (restore drill OK in a sandbox, not production). Observability plan part only for P015-07.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -3380,9 +3990,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-10",
@@ -3425,7 +4042,7 @@
         "P009-22"
       ],
       "agent": "AG-015-02",
-      "status": "NOT STARTED",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -3442,9 +4059,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-12",
@@ -3456,7 +4080,7 @@
         "P015-11"
       ],
       "agent": "AG-015-02",
-      "status": "NOT STARTED",
+      "status": "IN PROGRESS",
       "evidence_class": "not-tested",
       "evidence": "",
       "files": [],
@@ -3473,9 +4097,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: reconciled against main, briefs and review files"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P015-13",
@@ -3617,14 +4248,18 @@
         "P014-01"
       ],
       "agent": "AG-0915-W1",
-      "status": "NOT STARTED",
-      "evidence_class": "not-tested",
-      "evidence": "",
+      "status": "VERIFIED",
+      "evidence_class": "independently-reproduced",
+      "evidence": "PR 98 merged into main as d60a524 (wave 1 integration); CI 8/8 green on the exact head ba986c5 (e2e, backend-integration, stack, stripe-gate, docs, secrets, workflow-lint, tooling-tests); per-package independent reviews and an integration review before merge (PR 98 body). Merged under D-019 with a merge commit.",
       "files": [],
-      "commits": [],
-      "prs": [],
-      "tests": "",
-      "reviewer": "",
+      "commits": [
+        "d60a524"
+      ],
+      "prs": [
+        "98"
+      ],
+      "tests": "CI 8/8 green on ba986c5 (PR 98 head)",
+      "reviewer": "independent package reviewers and integration reviewer; CEO acceptance (PROMPT-009..015 lead)",
       "blocker": "",
       "origin": "new",
       "history": [
@@ -3634,9 +4269,16 @@
           "to": "NOT STARTED",
           "by": "CEO (PROMPT-009..015 lead)",
           "note": "row created in Phase Zero"
+        },
+        {
+          "at": "2026-12-12T04:50:21Z",
+          "from": "NOT STARTED",
+          "to": "VERIFIED",
+          "by": "CEO (PROMPT-009..015 lead)",
+          "note": "REC-0006: PR 98 merged as d60a524, CI 8/8 on exact head"
         }
       ],
-      "last_reconciled": "2026-12-11T16:29:45Z"
+      "last_reconciled": "2026-12-12T04:50:21Z"
     },
     {
       "id": "P0915-Z01",
@@ -6875,6 +7517,370 @@
       ],
       "blockers": [
         "Wave 2 packages AG-012-02, AG-013-02, AG-014-01 wait for PROMPT-007 wave 1 on main"
+      ]
+    },
+    {
+      "id": "REC-0006",
+      "requested_at": "2026-12-12T04:50:21Z",
+      "started_at": "2026-12-12T04:50:21Z",
+      "finished_at": "2026-12-12T04:50:21Z",
+      "trigger": "ceo",
+      "summary": "Reconciled PROMPT-009..015 against main 8dac359 and the review files: wave 1 (PR 98, d60a524) moved to AWAITING VERIFICATION, P0915-W1 VERIFIED, accepted-but-unmerged heads set to AWAITING REVIEW, support classification and escalation rows set to REVISION REQUIRED after blind holdouts 5-7. 70 rows changed. Page rows are written by the lead.",
+      "changed": [
+        {
+          "id": "P009-01",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-03",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-04",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-05",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-06",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-07",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-08",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-09",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-10",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-21",
+          "from": "IN PROGRESS",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-11",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-12",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-13",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-14",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-01",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-02",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-04",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-05",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-06",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-07",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P010-09",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P011-01",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P011-02",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P011-03",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P011-04",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P011-05",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P011-06",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P012-01",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P012-02",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P012-03",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P014-01",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P014-02",
+          "from": "REVISION REQUIRED",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P013-01",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P013-02",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P013-03",
+          "from": "AWAITING REVIEW",
+          "to": "AWAITING VERIFICATION"
+        },
+        {
+          "id": "P009-02",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-19",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-20",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-15",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-16",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-17",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-18",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P010-10",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-07",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-08",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-09",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-10",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-11",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P011-12",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-03",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-04",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P012-04",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P012-05",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-04",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-05",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-06",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P013-07",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P014-03",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-02",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-06",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-07",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-08",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P015-09",
+          "from": "NOT STARTED",
+          "to": "AWAITING REVIEW"
+        },
+        {
+          "id": "P009-22",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P009-23",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P015-11",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P015-12",
+          "from": "NOT STARTED",
+          "to": "IN PROGRESS"
+        },
+        {
+          "id": "P010-03",
+          "from": "AWAITING REVIEW",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P010-08",
+          "from": "AWAITING REVIEW",
+          "to": "REVISION REQUIRED"
+        },
+        {
+          "id": "P0915-W1",
+          "from": "NOT STARTED",
+          "to": "VERIFIED"
+        }
+      ],
+      "blockers": [
+        "Support is not ready for live: blind holdouts 5, 6 and 7 still miss must-escalate cases on main; fixes to 48f8b0f are not merged.",
+        "Wave 2a (PR 108) and wave 2b are not merged; reviews for most accepted heads were static, gates not run by the reviewer."
       ]
     }
   ]
