@@ -57,6 +57,24 @@ class HookRewrite(unittest.TestCase):
         out = hook.rewrite("TEST_TYPE=unit jest")
         self.assertTrue(out.startswith("env TEST_TYPE=unit "))
 
+    def test_review_fixes(self):
+        out = hook.rewrite("pnpm test")
+        self.assertNotIn("CLAUDE_PROJECT_DIR", out)
+        self.assertTrue(out.startswith(str(ORG)) or out.startswith("'" + str(ORG)))
+        for cmd in ("pnpm test:watch", "jest --watch", "pnpm dev", "vitest --ui",
+                    "/x/quiet.sh pnpm test", "env A=b /x/quiet.sh pnpm test"):
+            self.assertIsNone(hook.rewrite(cmd), cmd)
+        self.assertIsNotNone(hook.rewrite("pnpm test --reporter quiet.sh"))
+
+    def test_settings_hook_fail_open(self):
+        cmd = json.loads((ORG.parents[1] / ".claude/settings.json").read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run(["sh", "-c", cmd], env=dict(os.environ, CLAUDE_PROJECT_DIR=d), capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+        r = subprocess.run(["sh", "-c", cmd], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "pnpm test"}}),
+                           env=dict(os.environ, CLAUDE_PROJECT_DIR=str(ORG.parents[1])), capture_output=True, text=True)
+        self.assertIn("deny", r.stdout)
+
     def _run(self, payload, env_extra=None):
         env = dict(os.environ, **(env_extra or {}))
         return subprocess.run(
@@ -107,6 +125,12 @@ class Summary(unittest.TestCase):
         self.assertIn("Tests:       1 failed, 9 passed, 10 total", r.stdout)
         self.assertIn("● Cart › adds item", r.stdout)
         self.assertIn("expect(received).toBe(2)", r.stdout)
+
+    def test_jest_failure_without_items_shows_tail_and_masks_env(self):
+        script = "echo 'coverage threshold not met'; printf 'Test Suites: 1 passed, 1 total\\nTests: 3 passed, 3 total\\n'; exit 1"
+        r, _ = self.run_sh("sh", "-c", script + " # TOKEN=abc123")
+        self.assertIn("coverage threshold not met", r.stdout)
+        self.assertNotIn("abc123", r.stdout)
 
     def test_tsc_and_pass(self):
         r, _ = self.run_sh("sh", "-c", "echo \"a.ts(1,2): error TS2322: bad\"; exit 2")

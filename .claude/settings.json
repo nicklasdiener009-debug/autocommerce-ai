@@ -22,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/scripts/org/quiet_hook.py"
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/org/quiet_hook.py\"; [ -f \"$f\" ] && python3 -I \"$f\"; exit 0"
           }
         ]
       }
@@ -32,7 +32,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/scripts/org/rtk_setup.py"
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/org/rtk_setup.py\"; [ -f \"$f\" ] && python3 -I \"$f\"; exit 0",
+            "timeout": 900
           }
         ]
       }

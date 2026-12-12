@@ -12,7 +12,9 @@ Disable with AC_QUIET_HOOK=off. Standard library only.
 from __future__ import annotations
 
 import json
+import pathlib
 import re
+import shlex
 import sys
 
 UNSAFE = re.compile(r"[;&|<>`\n\\]|\$\(|\$\{")
@@ -25,23 +27,27 @@ NOISY = [
     r"(npx |pnpm exec )?(next|medusa) build( .*)?",
     r"turbo run (test|lint|typecheck|build)( .*)?",
 ]
+WATCH = re.compile(r"(--watch\b|--watchAll\b|:watch\b|\bwatch\b|\bdev\b|\bstart\b|--ui\b|--headed\b|--debug\b)")
+WRAPPER = str(pathlib.Path(__file__).resolve().with_name("quiet.sh"))
 NOISY_RE = [re.compile(f"^{p}$") for p in NOISY]
 
 
 def rewrite(cmd: str) -> str | None:
     cmd = cmd.strip()
-    if not cmd or UNSAFE.search(cmd) or "quiet.sh" in cmd:
+    if not cmd or UNSAFE.search(cmd):
         return None
     words = cmd.split(" ")
     i = 0
     while i < len(words) and ENV.match(words[i]):
         i += 1
     rest = " ".join(words[i:])
+    if rest.split(" ")[0].endswith("quiet.sh") or WATCH.search(rest):
+        return None
     if not any(r.match(rest) for r in NOISY_RE):
         return None
     # env words go first so `quiet.sh` still sees them through `env`
     prefix = "env " + " ".join(words[:i]) + " " if i else ""
-    return f'{prefix}"$CLAUDE_PROJECT_DIR"/scripts/org/quiet.sh {rest}'
+    return f"{prefix}{shlex.quote(WRAPPER)} {rest}"
 
 
 def main() -> int:

@@ -10,7 +10,8 @@ mkdir -p "$dir"
 log="$(mktemp "$dir/run-XXXXXX.log")"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 start=$(date +%s)
-"$@" >"$log" 2>&1
+find "$dir" -name "run-*.log" -mtime +1 -delete 2>/dev/null
+"$@" >"$log" 2>&1 </dev/null
 code=$?
 secs=$(( $(date +%s) - start ))
 python3 -I "$here/quiet_summary.py" "$log" "$code" "$secs" "$*"

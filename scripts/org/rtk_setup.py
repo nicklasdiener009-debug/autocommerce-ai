@@ -2,7 +2,7 @@
 """SessionStart option: install RTK (https://github.com/rtk-ai/rtk) when asked. OFF by default.
 
 Does nothing unless AC_INSTALL_RTK=1 is set in the environment. Never fails the session:
-every problem is reported on stderr and the exit code stays 0. Installs with
+every problem is reported on stderr and the exit code stays 0. Pin a commit with AC_RTK_REV (recommended). Installs with
 `cargo install --git https://github.com/rtk-ai/rtk` only when cargo exists and rtk does not.
 RTK is a command-output compressor; use it alongside or instead of scripts/org/quiet.sh.
 Standard library only.
@@ -26,7 +26,7 @@ def main() -> int:
         return 0
     try:
         subprocess.run(
-            ["cargo", "install", "--git", "https://github.com/rtk-ai/rtk"],
+            ["cargo", "install", "--git", "https://github.com/rtk-ai/rtk", *(["--rev", os.environ["AC_RTK_REV"]] if os.environ.get("AC_RTK_REV") else [])],
             check=False, timeout=900, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     except Exception as exc:  # noqa: BLE001

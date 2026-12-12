@@ -108,6 +108,14 @@ def build(lines: list[str]) -> list[str] | None:
     return (["build output errors:"] + hits[:MAX]) if hits else None
 
 
+def has_items(body: list[str]) -> bool:
+    """True when the body holds at least one extracted failure item, not just count lines."""
+    return any(ln.startswith(("●", "FAIL", "×", "✗", "  ", "    ")) or re.match(r"\s*\d+\) ", ln) or ".ts" in ln for ln in body[2:]) or len(body) > 3
+
+
+ENVWORD = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)=\S+")
+
+
 def main() -> int:
     log, code, secs, cmd = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
     with open(log, encoding="utf-8", errors="replace") as fh:
@@ -121,9 +129,9 @@ def main() -> int:
         body = []
     elif body is None:
         body = [f"(no known format) last {TAIL} lines:"] + [ln[:200] for ln in lines[-TAIL:] if ln.strip()]
-    elif code != 0 and len(body) <= 1:
+    elif code != 0 and not has_items(body):
         body += [ln[:200] for ln in lines[-TAIL:] if ln.strip()]
-    print(f"[quiet] {'PASS' if code == 0 else 'FAIL'} exit={code} {secs}s lines={len(lines)} cmd: {cmd[:120]}")
+    print(f"[quiet] {'PASS' if code == 0 else 'FAIL'} exit={code} {secs}s lines={len(lines)} cmd: {ENVWORD.sub(r"\1=***", cmd)[:120]}")
     for ln in body:
         print(ln)
     print(f"[quiet] full log: {log}  (grep/tail it; do not cat it)")
