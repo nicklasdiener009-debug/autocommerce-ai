@@ -26,7 +26,7 @@ export interface Dictionary {
   }
   /**
    * EU legal wording. PLACEHOLDERS ONLY (market-and-checkout-rules.md): the
-   * real texts come from counsel before any live launch. Every `*Body` value
+   * real texts come from counsel before any live launch. `draftNote`
    * must start with the placeholder marker; nothing here is legal advice.
    */
   legal: {
@@ -35,12 +35,11 @@ export interface Dictionary {
     terms: string
     withdrawal: string
     orderWithObligation: string
-    imprintBody: string
-    privacyBody: string
-    termsBody: string
-    withdrawalBody: string
     withdrawalFormLink: string
-    withdrawalFormBody: string
+    shipping: string
+    cookies: string
+    draftNote: string
+    sellerIncompleteNote: string
     checkoutIntro: string
     checkoutPricesNote: string
     checkoutWithdrawalNote: string

@@ -31,14 +31,13 @@ export const nl: Dictionary = {
     terms: "Algemene voorwaarden",
     withdrawal: "Herroepingsrecht",
     orderWithObligation: "Bestelling met betalingsverplichting",
-    imprintBody: "[PLACEHOLDER] Bedrijfsgegevens volgen voor de livegang.",
-    privacyBody: "[PLACEHOLDER] Privacyverklaring volgt voor de livegang.",
-    termsBody: "[PLACEHOLDER] Algemene voorwaarden volgen voor de livegang.",
-    withdrawalBody:
-      "[PLACEHOLDER] Tekst over het herroepingsrecht (14 dagen) volgt voor de livegang.",
+    shipping: "Verzending en retour",
+    cookies: "Cookies",
+    draftNote:
+      "[PLACEHOLDER] Concept: deze tekst is nog niet door een jurist gecontroleerd en is niet geldig voor echte verkopen.",
+    sellerIncompleteNote:
+      "Let op: de verkopergegevens zijn nog niet ingevuld; waarden als […] zijn plaatshouders.",
     withdrawalFormLink: "Modelformulier voor herroeping",
-    withdrawalFormBody:
-      "[PLACEHOLDER] Het modelformulier voor herroeping volgt voor de livegang.",
     checkoutIntro: "Lees dit voordat je bestelt:",
     checkoutPricesNote:
       "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
