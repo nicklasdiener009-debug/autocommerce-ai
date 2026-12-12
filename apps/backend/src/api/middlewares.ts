@@ -40,6 +40,8 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
+import { READY_PATH, readyRateLimit } from "./ready/shared"
+import { requestIdMiddleware } from "./request-id"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -111,6 +113,17 @@ const monitoringAdminRateLimit = rateLimit({
  */
 export default defineMiddlewares({
   routes: [
+    // Request id for logs and the access log (AG-015-21).
+    {
+      matcher: "/*",
+      middlewares: [requestIdMiddleware],
+    },
+    // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
+    {
+      method: ["GET"],
+      matcher: READY_PATH,
+      middlewares: [readyRateLimit],
+    },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
     {
