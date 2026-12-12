@@ -50,6 +50,7 @@ Severity: **B** blocks a real launch, **M** needs work before launch, **S** smal
 | F-11 | S | `GET /admin/ac/governance/pauses` returns lifted pauses as `current` (with `active: false`). | Open |
 | F-12 | S | Admin browser console: a React hydration warning on the order page (a block inside a paragraph, Medusa order page extension) and a 401 and a 404 on first load; the admin loads fonts from `cdn.jsdelivr.net`, which is unreachable here (the page still works). | Open, not investigated |
 | F-13 | S | The seed's first store has no `store_profile`, so `GET /admin/ac/stores` lists only the DE store. | Open (follows from F-03) |
+| F-15 | S | After merging the preflight and two-store-seed branches, `test_preflight` failed because `MARKETING_SWEEP_MAX` and `SEED_SECOND_STORE` were unlisted. | **Fixed** (added to IGNORED) |
 | F-14 | S | Not rehearsed: real Stripe checkout and webhooks, a real VM, backups on staging, Arm, ad campaigns, supplier orders, returns, customer-facing mail other than the order confirmation. |  |
 
 ## Launch-day order of work, as the stack allows today
