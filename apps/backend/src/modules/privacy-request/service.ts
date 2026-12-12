@@ -579,40 +579,37 @@ class PrivacyRequestModuleService extends MedusaService({
   }
 
   /**
-   * The support case ids of the requester's contacts in this store, for a
-   * deletion that is about to complete (SEC-W2-05): the caller redacts the
-   * inbound messages of these cases before `completeRequest`. Same gates as
-   * completion (admin user, in_progress, a kind that a deletion closes), so
-   * an unverified request never reaches the redaction. Read-only.
+   * What a deletion must erase outside this module (SEC-W2-05): the support
+   * case ids of the requester's contacts in this store and their addresses
+   * (for cases opened by admin manual intake, which hold only a sender hash).
+   * Same gates as completion (admin user, in_progress, a kind that a deletion
+   * closes), so an unverified request never reaches the redaction. Read-only.
+   * The caller redacts, then passes the case ids to `completeRequest`, which
+   * re-checks them under its lock (IR-W2-50 F2).
    */
   @InjectManager()
-  async erasureCaseIds(
+  async erasureTargets(
     store_id: string,
     request_id: string,
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<string[]> {
-    return this.erasureCaseIds_(store_id, request_id, actor, sharedContext)
+  ): Promise<ErasureTargets> {
+    return this.erasureTargets_(store_id, request_id, actor, sharedContext)
   }
 
   @InjectTransactionManager()
-  protected async erasureCaseIds_(
+  protected async erasureTargets_(
     store_id: string,
     request_id: string,
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<string[]> {
+  ): Promise<ErasureTargets> {
     requireAdmin(actor)
     const sql = sharedContext.transactionManager as unknown as Sql
     const r = await this.lock(sql, store_id, request_id)
     requireMove(r.status, "completed")
     requireResolution(r.kind, "contact_data_erased")
-    const contacts = await this.requesterContacts(sql, r)
-    return [
-      ...new Set(
-        contacts.map((c) => c.case_id).filter((id): id is string => !!id)
-      ),
-    ]
+    return erasureTargetsOf(await this.requesterContacts(sql, r))
   }
 
   /**
@@ -628,8 +625,12 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution: Resolution
       corrected_email?: string
       corrected_email_hash?: string
-      /** Inbound support messages the caller redacted first (SEC-W2-05), recorded as a count. */
-      messages_redacted?: number
+      /**
+       * Required for `contact_data_erased` (SEC-W2-05, IR-W2-50 F4): the
+       * case ids from `erasureTargets` whose support data the caller already
+       * redacted, and how many messages that changed.
+       */
+      erasure?: { case_ids: readonly string[]; messages_redacted: number }
     },
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
@@ -651,8 +652,12 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution: Resolution
       corrected_email?: string
       corrected_email_hash?: string
-      /** Inbound support messages the caller redacted first (SEC-W2-05), recorded as a count. */
-      messages_redacted?: number
+      /**
+       * Required for `contact_data_erased` (SEC-W2-05, IR-W2-50 F4): the
+       * case ids from `erasureTargets` whose support data the caller already
+       * redacted, and how many messages that changed.
+       */
+      erasure?: { case_ids: readonly string[]; messages_redacted: number }
     },
     actor: PrivacyActor,
     @MedusaContext() sharedContext: Context = {}
@@ -671,6 +676,22 @@ class PrivacyRequestModuleService extends MedusaService({
       )
     const contacts = await this.requesterContacts(sql, r)
     const ids = contacts.map((c) => c.id)
+    let messagesRedacted = 0
+    if (resolution === "contact_data_erased") {
+      const erasure = requireErasure(input?.erasure)
+      // IR-W2-50 F2: a contact (case) that arrived after the caller's
+      // redaction would be erased here with its messages kept; refuse, and
+      // the caller redacts again with the current targets.
+      const want = erasureTargetsOf(contacts).case_ids
+      const done = new Set(erasure.case_ids)
+      if (want.some((id) => !done.has(id)))
+        throw new PrivacyRequestError(
+          "erasure_targets_changed",
+          409,
+          "the requester's support cases changed; redact again and retry"
+        )
+      messagesRedacted = erasure.messages_redacted
+    }
     if (resolution === "contact_data_erased" && ids.length) {
       const rows = await sql.execute(
         `update "intake_contact" set "email" = null, "email_hash" = null, "erased_at" = now(), "updated_at" = now()
@@ -705,7 +726,7 @@ class PrivacyRequestModuleService extends MedusaService({
       resolution,
       contacts_changed: affected,
       ...(resolution === "contact_data_erased"
-        ? { messages_redacted: messagesRedacted(input?.messages_redacted) }
+        ? { messages_redacted: messagesRedacted }
         : {}),
     })
     return out
@@ -884,7 +905,31 @@ class PrivacyRequestModuleService extends MedusaService({
 
 export default PrivacyRequestModuleService
 
-/** A non-negative safe integer count, else 0 (the count is informational). */
-function messagesRedacted(n: unknown): number {
-  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0
+export type ErasureTargets = { case_ids: string[]; emails: string[] }
+
+function erasureTargetsOf(contacts: ContactRow[]): ErasureTargets {
+  const uniq = (xs: (string | null | undefined)[]) =>
+    [...new Set(xs.filter((x): x is string => !!x))].sort()
+  return {
+    case_ids: uniq(contacts.map((c) => c.case_id)),
+    emails: uniq(contacts.map((c) => c.email)),
+  }
+}
+
+/** IR-W2-50 F4: an erasure completes only with the caller's redaction result. */
+function requireErasure(e: unknown): {
+  case_ids: readonly string[]
+  messages_redacted: number
+} {
+  const x = e as { case_ids?: unknown; messages_redacted?: unknown } | undefined
+  if (
+    !x ||
+    !Array.isArray(x.case_ids) ||
+    !x.case_ids.every((id) => typeof id === "string") ||
+    typeof x.messages_redacted !== "number" ||
+    !Number.isSafeInteger(x.messages_redacted) ||
+    x.messages_redacted < 0
+  )
+    throw bad("erasure", "must hold the redacted case ids and count")
+  return x as { case_ids: readonly string[]; messages_redacted: number }
 }

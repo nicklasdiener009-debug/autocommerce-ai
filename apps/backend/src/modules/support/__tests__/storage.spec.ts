@@ -843,6 +843,119 @@ moduleIntegrationTestRunner<SupportModuleService>({
         expect(ev).toHaveLength(2)
         expect(JSON.stringify(ev)).not.toContain("0612345678")
       })
+
+      it("eraseRequester redacts inbound and unapproved drafts of intake and sender-matched cases (IR-W2-50 F1/F3)", async () => {
+        const viaForm = await newCase()
+        const manual = await service.createCase(
+          A,
+          {
+            market: "nl",
+            language: "en",
+            channel: "email",
+            body: "Call me on 0687654321",
+            sender_email: " Erase.Me@Example.test ",
+          },
+          admin
+        )
+        const otherStore = await service.createCase(
+          B,
+          {
+            market: "nl",
+            language: "en",
+            channel: "email",
+            body: "kept in store B",
+            sender_email: "erase.me@example.test",
+          },
+          admin
+        )
+        const unrelated = await newCase()
+        await service.addInternalNote(A, manual.id, "note stays", admin)
+        const raw = (
+          id: string,
+          c: string,
+          dir: string,
+          body: string,
+          del = false
+        ) =>
+          sql(
+            `insert into "support_message" ("id", "case_id", "store_id", "direction", "body", "language", "created_by", "deleted_at")
+             values (?, ?, ?, ?, ?, 'en', 'test', ${del ? "now()" : "null"})`,
+            [id, c, A, dir, body]
+          )
+        await raw(
+          "smsg_t_draft",
+          manual.id,
+          "outbound_draft",
+          "You said 0687654321"
+        )
+        await raw(
+          "smsg_t_appr",
+          manual.id,
+          "outbound_approved",
+          "approved stays"
+        )
+        await raw(
+          "smsg_t_del",
+          viaForm.id,
+          "inbound",
+          "deleted 0611111111",
+          true
+        )
+        await expect(
+          service.eraseRequester(
+            A,
+            { case_ids: [], emails: [] },
+            {
+              type: "agent",
+              id: "a1",
+            }
+          )
+        ).rejects.toMatchObject({ status: 403 })
+        const r = await service.eraseRequester(
+          A,
+          {
+            case_ids: [viaForm.id, "scase_unknown"],
+            emails: ["erase.me@example.test"],
+          },
+          admin
+        )
+        expect(r.case_ids.sort()).toEqual([viaForm.id, manual.id].sort())
+        // viaForm: inbound + deleted inbound; manual: inbound + draft
+        expect(r.redacted).toBe(4)
+        const rows = await sql(
+          `select "id", "case_id", "direction", "body" from "support_message" where "case_id" in (?, ?, ?, ?)`,
+          [viaForm.id, manual.id, otherStore.id, unrelated.id]
+        )
+        for (const m of rows) {
+          const erased =
+            [viaForm.id, manual.id].includes(m.case_id) &&
+            ["inbound", "outbound_draft"].includes(m.direction)
+          if (erased) expect(m.body).toBe(REDACTED_BODY)
+          else expect(m.body).not.toBe(REDACTED_BODY)
+        }
+        const [hashes] = await sql(
+          `select count(*)::int as n from "support_case" where "id" = ? and "sender_email_hash" is null`,
+          [manual.id]
+        )
+        expect(hashes.n).toBe(1)
+        const [kept] = await sql(
+          `select "sender_email_hash" from "support_case" where "id" = ?`,
+          [otherStore.id]
+        )
+        expect(kept.sender_email_hash).not.toBeNull()
+        const ev = (await service.getCase(A, manual.id)).events.filter(
+          (e) => e.type === "requester_erased"
+        )
+        expect(ev).toHaveLength(1)
+        expect(JSON.stringify(ev)).not.toContain("0687654321")
+        // Idempotent: nothing left to redact, and the sender hash is gone.
+        const again = await service.eraseRequester(
+          A,
+          { case_ids: [viaForm.id], emails: ["erase.me@example.test"] },
+          admin
+        )
+        expect(again).toEqual({ case_ids: [viaForm.id], redacted: 0 })
+      })
     })
 
     describe("migration", () => {

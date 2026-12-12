@@ -360,6 +360,19 @@ medusaIntegrationTestRunner({
       expect((await apost(`/${req.id}/start`)).data.request.status).toBe(
         "in_progress"
       )
+      // IR-W2-50 F1: a case an admin recorded manually with the address.
+      const support = container.resolve<SupportModuleService>(SUPPORT_MODULE)
+      const manual = await support.createCase(
+        storeA,
+        {
+          market: "nl",
+          language: "en",
+          channel: "email",
+          body: "Synthetic manual case, phone 0600000000",
+          sender_email: email.toUpperCase(),
+        },
+        { type: "admin", id: "user_test" }
+      )
       const done = await apost(`/${req.id}/complete`, {
         resolution: "contact_data_erased",
       })
@@ -388,6 +401,17 @@ medusaIntegrationTestRunner({
       expect(bodies.length).toBeGreaterThan(0)
       expect(new Set(bodies)).toEqual(new Set(["[redacted]"]))
       expect(done.data.request.retention_note).toContain("redacted")
+      const manualRows = (
+        await pg().raw(
+          `select m."body", c."sender_email_hash" from "support_message" m join "support_case" c on c."id" = m."case_id" where c."id" = ? and m."direction" = 'inbound'`,
+          [manual.id]
+        )
+      ).rows
+      expect(manualRows).toHaveLength(1)
+      expect(manualRows[0]).toEqual({
+        body: "[redacted]",
+        sender_email_hash: null,
+      })
       const [kept] = await container
         .resolve(Modules.ORDER)
         .listOrders({ id: order.id })

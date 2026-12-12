@@ -1,6 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { SUPPORT_MODULE, SupportError } from "../../../../../../modules/support"
+import { SUPPORT_MODULE } from "../../../../../../modules/support"
 import type SupportModuleService from "../../../../../../modules/support/service"
+import { PrivacyRequestError } from "../../../../../../modules/privacy-request/rules"
 import { notFound, parse } from "../../../lifecycle/shared"
 import {
   completeBody,
@@ -16,10 +17,15 @@ import {
  * POST /admin/ac/privacy-requests/:id/complete {resolution, corrected_email?}
  * (admin user only). `export_provided` needs a generated export;
  * `contact_data_erased` erases the requester's contact addresses in this
- * store and first redacts the inbound message bodies of their support cases
- * (SEC-W2-05; redaction is idempotent, so a failed completion can be retried); `corrected` replaces them with `corrected_email`. Orders, payments
- * and invoices are never deleted (legal retention, recorded on the request).
+ * store and first redacts their support data (`eraseRequester`, SEC-W2-05;
+ * idempotent, so a failed completion can be retried); `corrected` replaces
+ * them with `corrected_email`. Orders, payments and invoices are never
+ * deleted (legal retention, recorded on the request).
  */
+
+/** Redaction rounds before a still-changing request answers 409. */
+const MAX_ERASURE_ATTEMPTS = 3
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const user = await requireUser(req, res)
   if (!user) return
@@ -34,44 +40,57 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     corrected_email_hash = hashOr503(res, body.corrected_email)
     if (!corrected_email_hash) return
   }
+  const complete = (erasure?: {
+    case_ids: string[]
+    messages_redacted: number
+  }) =>
+    privacy(req).completeRequest(
+      store,
+      id,
+      {
+        resolution: body.resolution,
+        ...(body.corrected_email
+          ? {
+              corrected_email: body.corrected_email,
+              corrected_email_hash,
+            }
+          : {}),
+        ...(erasure ? { erasure } : {}),
+      },
+      { type: "admin", id: user }
+    )
   try {
-    let messages_redacted: number | undefined
+    const admin = { type: "admin" as const, id: user }
     if (body.resolution === "contact_data_erased") {
-      const caseIds = await privacy(req).erasureCaseIds(store, id, {
-        type: "admin",
-        id: user,
-      })
       const support = req.scope.resolve<SupportModuleService>(SUPPORT_MODULE)
-      messages_redacted = 0
-      for (const case_id of caseIds) {
+      // Redact, then complete; completion re-checks the targets under its
+      // lock and answers 409 erasure_targets_changed if a contact arrived in
+      // between (IR-W2-50 F2), so redact again with the new targets.
+      for (let attempt = 1; ; attempt++) {
+        const targets = await privacy(req).erasureTargets(store, id, admin)
+        const r = await support.eraseRequester(store, targets, admin)
         try {
-          const r = await support.redactInbound(store, case_id, null, {
-            type: "admin",
-            id: user,
+          const request = await complete({
+            case_ids: targets.case_ids,
+            messages_redacted: r.redacted,
           })
-          messages_redacted += r.redacted
+          // Second pass: messages that reached these cases between the
+          // redaction and the completion (idempotent).
+          await support.eraseRequester(store, targets, admin)
+          res.json({ request })
+          return
         } catch (e) {
-          if (!(e instanceof SupportError && e.status === 404)) throw e
+          if (
+            attempt < MAX_ERASURE_ATTEMPTS &&
+            e instanceof PrivacyRequestError &&
+            e.code === "erasure_targets_changed"
+          )
+            continue
+          throw e
         }
       }
     }
-    res.json({
-      request: await privacy(req).completeRequest(
-        store,
-        id,
-        {
-          resolution: body.resolution,
-          ...(body.corrected_email
-            ? {
-                corrected_email: body.corrected_email,
-                corrected_email_hash,
-              }
-            : {}),
-          ...(messages_redacted !== undefined ? { messages_redacted } : {}),
-        },
-        { type: "admin", id: user }
-      ),
-    })
+    res.json({ request: await complete() })
   } catch (e) {
     sendError(res, e)
   }

@@ -522,31 +522,70 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
         `select "case_id" from "intake_contact" where "id" = ?`,
         [s.contact_id]
       )
+      const targets = await service.erasureTargets("sc_a", s.id, admin)
+      expect(targets).toEqual({
+        case_ids: [earlier.case_id, own.case_id].sort(),
+        // the request's own contact was recorded under the same hash
+        emails: ["erase-me@example.test", "guest@example.test"],
+      })
       expect(
-        (await service.erasureCaseIds("sc_a", s.id, admin)).sort()
-      ).toEqual([earlier.case_id, own.case_id].sort())
-      expect(
-        (await failure(service.erasureCaseIds("sc_b", s.id, admin))).status
+        (await failure(service.erasureTargets("sc_b", s.id, admin))).status
       ).toBe(404)
       expect(
-        (await failure(service.erasureCaseIds("sc_a", s.id, system))).status
+        (await failure(service.erasureTargets("sc_a", s.id, system))).status
       ).toBe(403)
+      // IR-W2-50 F4: no completion without the redaction result.
+      expect(
+        (
+          await failure(
+            service.completeRequest(
+              "sc_a",
+              s.id,
+              { resolution: "contact_data_erased" },
+              admin
+            )
+          )
+        ).status
+      ).toBe(400)
+      // IR-W2-50 F2: a contact that arrived after the redaction is refused.
+      const late = await contact("sc_a", H3, "erase-me@example.test")
+      expect(
+        (
+          await failure(
+            service.completeRequest(
+              "sc_a",
+              s.id,
+              {
+                resolution: "contact_data_erased",
+                erasure: { case_ids: targets.case_ids, messages_redacted: 0 },
+              },
+              admin
+            )
+          )
+        ).code
+      ).toBe("erasure_targets_changed")
+      const again = await service.erasureTargets("sc_a", s.id, admin)
+      expect(again.case_ids).toContain(late.case_id)
       const done = await service.completeRequest(
         "sc_a",
         s.id,
-        { resolution: "contact_data_erased", messages_redacted: 3 },
+        {
+          resolution: "contact_data_erased",
+          erasure: { case_ids: again.case_ids, messages_redacted: 3 },
+        },
         admin
       )
       expect(done.status).toBe("completed")
       expect(done.retention_note).toBe(ERASURE_RETENTION_NOTE)
-      // Completed: no more case ids are handed out.
+      // Completed: no more targets are handed out.
       expect(
-        (await failure(service.erasureCaseIds("sc_a", s.id, admin))).status
+        (await failure(service.erasureTargets("sc_a", s.id, admin))).status
       ).toBe(409)
       const rows = await sql(
         `select * from "intake_contact" where "id" in (?, ?)`,
         [earlier.id, s.contact_id]
       )
+      expect(rows).toHaveLength(2)
       for (const r of rows) {
         expect(r.email).toBeNull()
         expect(r.email_hash).toBeNull()
@@ -560,7 +599,7 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
       const ev = (await service.getRequest("sc_a", s.id)).events.slice(-1)[0]
       expect(ev.data).toEqual({
         resolution: "contact_data_erased",
-        contacts_changed: 2,
+        contacts_changed: 3,
         messages_redacted: 3,
       })
       // An erased contact cannot carry a new request.
@@ -732,18 +771,20 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
 
     it("concurrent decisions: exactly one wins", async () => {
       const s = await started("deletion", "sc_a", "7".repeat(64))
+      const t = await service.erasureTargets("sc_a", s.id, admin)
+      const erasure = { case_ids: t.case_ids, messages_redacted: 0 }
       const results = await Promise.allSettled([
         service.completeRequest(
           "sc_a",
           s.id,
-          { resolution: "contact_data_erased" },
+          { resolution: "contact_data_erased", erasure },
           admin
         ),
         service.rejectRequest("sc_a", s.id, "duplicate", admin),
         service.completeRequest(
           "sc_a",
           s.id,
-          { resolution: "contact_data_erased" },
+          { resolution: "contact_data_erased", erasure },
           admin
         ),
       ])
