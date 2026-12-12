@@ -24,9 +24,11 @@ import type {
 import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
 import {
   StripeRefundRefused,
+  createStripeRefundExecutor,
   type StripeRefundExecutor,
   type StripeRefundRequest,
 } from "../../src/modules/stripe-checkout/refund"
+import { POST_PURCHASE_MODULE } from "../../src/modules/post-purchase"
 import { assertSupplierSubmissionAllowed } from "../../src/workflows/post-purchase/flows"
 import { reconcileFinanceWorkflow } from "../../src/workflows/finance/reconcile"
 import {
@@ -142,6 +144,56 @@ class FakeExecutor implements StripeRefundExecutor {
   async lookup(ref: { payment_intent_id: string; idempotency_key: string }) {
     this.lookups.push(ref)
     return this.lookupNext
+  }
+}
+
+/**
+ * B132-02: an in-memory Stripe `refunds` API behind the REAL adapter
+ * (createStripeRefundExecutor). Like Stripe it replays a request with a
+ * seen idempotency key and lists refunds per PaymentIntent with metadata.
+ * `fail` scripts the next create calls: an error thrown after or before
+ * the refund is created (a lost answer or a refusal).
+ */
+type StripeFail = {
+  type: string
+  code?: string
+  /** true = Stripe created the refund, then the answer was lost. */
+  created: boolean
+}
+class FakeStripeRefunds {
+  refunds: any[] = []
+  creates: { key: string; amount: number }[] = []
+  fail: StripeFail[] = []
+  private byKey = new Map<string, any>()
+  async create(params: any, opts: any) {
+    const key = opts?.idempotencyKey as string
+    this.creates.push({ key, amount: params.amount })
+    const f = this.fail.shift()
+    let refund = this.byKey.get(key)
+    if (!refund && (!f || f.created)) {
+      refund = {
+        id: `re_fake${this.refunds.length + 1}`,
+        object: "refund",
+        amount: params.amount,
+        currency: "eur",
+        status: "succeeded",
+        payment_intent: params.payment_intent,
+        metadata: { ...params.metadata },
+      }
+      this.refunds.push(refund)
+      this.byKey.set(key, refund)
+    }
+    if (f)
+      throw Object.assign(new Error(f.type), { type: f.type, code: f.code })
+    return refund
+  }
+  async list(params: any) {
+    return {
+      data: this.refunds.filter(
+        (r) => r.payment_intent === params.payment_intent
+      ),
+      has_more: false,
+    }
   }
 }
 
@@ -1272,6 +1324,163 @@ medusaIntegrationTestRunner({
         expect(
           (await post("/refunds", refundBody("order_missing", 100))).status
         ).toBe(404)
+      })
+    })
+
+    describe("B132-02 Stripe refund failures through the real adapter", () => {
+      let stripe: FakeStripeRefunds
+      const ledgerCount = async (order_id: string) =>
+        (
+          await (container.resolve(FINANCE_LEDGER_MODULE) as any).listEntries({
+            store_id: STORE_A,
+            order_id,
+          })
+        ).entries.length
+      beforeEach(() => {
+        stripe = new FakeStripeRefunds()
+        container.register(
+          REFUND_EXECUTOR_KEY,
+          asValue(
+            createStripeRefundExecutor(
+              { STRIPE_TEST_SECRET_KEY: "sk_" + "test_b13202fake" },
+              { refunds: stripe as any }
+            )
+          )
+        )
+      })
+
+      it("a 5xx after Stripe created the refund: uncertain, a second click sends nothing, reconcile by the same key books once", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 900))).data
+          .refund.id
+        stripe.fail = [{ type: "StripeAPIError", created: true }]
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data).toMatchObject({
+          outcome: "uncertain",
+          refund: { status: "submitted" },
+        })
+        const again = await post(`/refunds/${id}/execute`, {
+          store_id: STORE_A,
+        })
+        expect(again.status).toBe(409)
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data).toMatchObject({
+          outcome: "succeeded",
+          refund: { status: "succeeded", provider_refund_id: "re_fake1" },
+        })
+        await post(`/refunds/${id}/reconcile`, { store_id: STORE_A })
+        expect(stripe.creates.map((c) => c.key)).toEqual([`ac-refund:${id}:a1`])
+        expect(stripe.refunds).toHaveLength(1)
+        expect(await ledgerCount(order_id)).toBe(1)
+      })
+
+      it("a timeout before Stripe saw the request: failed after settle, the admin retry uses a new key, one refund in total", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 800))).data
+          .refund.id
+        stripe.fail = [{ type: "StripeConnectionError", created: false }]
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data.outcome).toBe("uncertain")
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data.refund.status).toBe("failed")
+        const retry = await post(`/refunds/${id}/retry`, { store_id: STORE_A })
+        expect(retry.data).toMatchObject({
+          attempt: 2,
+          outcome: "succeeded",
+          refund: { status: "succeeded" },
+        })
+        expect(stripe.creates.map((c) => c.key)).toEqual([
+          `ac-refund:${id}:a1`,
+          `ac-refund:${id}:a2`,
+        ])
+        expect(stripe.refunds).toHaveLength(1)
+        expect(await ledgerCount(order_id)).toBe(1)
+      })
+
+      it("Stripe succeeded but recording the answer failed: the row stays submitted, reconcile finds the refund and books once", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 700))).data
+          .refund.id
+        const svc = container.resolve(POST_PURCHASE_MODULE) as any
+        const spy = jest
+          .spyOn(svc, "recordRefundOutcome")
+          .mockRejectedValueOnce(new Error("db connection lost"))
+        try {
+          const ex = await post(`/refunds/${id}/execute`, {
+            store_id: STORE_A,
+          })
+          expect(ex.status).toBeGreaterThanOrEqual(500)
+        } finally {
+          spy.mockRestore()
+        }
+        const row = await get(`/refunds/${id}?store_id=${STORE_A}`)
+        expect(row.data.refund.status).toBe("submitted")
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).status
+        ).toBe(409)
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data.refund).toMatchObject({
+          status: "succeeded",
+          provider_refund_id: "re_fake1",
+        })
+        expect(rec.data.refund.ledger_entry_id).toMatch(/^fent_/)
+        expect(stripe.creates).toHaveLength(1)
+        expect(await ledgerCount(order_id)).toBe(1)
+      })
+
+      it("duplicate admin clicks: two parallel executes send one Stripe refund", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 500))).data
+          .refund.id
+        const res = await Promise.all([
+          post(`/refunds/${id}/execute`, { store_id: STORE_A }),
+          post(`/refunds/${id}/execute`, { store_id: STORE_A }),
+        ])
+        expect(res.map((r) => r.status).sort()).toEqual([200, 409])
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).status
+        ).toBe(409)
+        expect(stripe.creates).toHaveLength(1)
+        expect(await ledgerCount(order_id)).toBe(1)
+      })
+
+      it("a refund over the captured money is refused at create and, when money was refunded elsewhere since, at execute before Stripe", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        expect(
+          (await post("/refunds", refundBody(order_id, 5_001))).data.code
+        ).toBe("refund_exceeds_captured")
+        const id = (await post("/refunds", refundBody(order_id, 5_000))).data
+          .refund.id
+        // The payment was refunded 20 EUR outside this flow (Medusa / dashboard).
+        const facts = container.resolve(ORDER_PAYMENT_FACTS_KEY) as any
+        container.register(
+          ORDER_PAYMENT_FACTS_KEY,
+          asValue({
+            read: async (oid: string) => {
+              const f = await facts.read(oid)
+              return (
+                f && {
+                  ...f,
+                  payments: f.payments.map((p: any) => ({
+                    ...p,
+                    provider_refunded_minor: 2_000,
+                  })),
+                }
+              )
+            },
+          })
+        )
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.status).toBe(409)
+        expect(ex.data.code).toBe("refund_exceeds_captured")
+        expect(stripe.creates).toHaveLength(0)
+        expect(await ledgerCount(order_id)).toBe(0)
       })
     })
 
