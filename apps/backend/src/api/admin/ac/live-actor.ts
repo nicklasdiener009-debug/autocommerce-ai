@@ -30,3 +30,26 @@ export async function refuseDeletedUser(
     .json({ code: "forbidden", message: "this user no longer exists" })
   return false
 }
+
+/** Every custom admin route (`/admin/ac/*`), wired in middlewares.ts. */
+export const ADMIN_AC_PATH = "/admin/ac/*"
+
+/**
+ * Middleware on every `/admin/ac` route (AG-015-27): resolves the actor
+ * before any handler reads the store scope, query or body, so a token of a
+ * user that no longer exists always gets 403 and never a 400 or 404 that
+ * tells it something about the route. Medusa's `authenticate` has already
+ * run (401 without valid credentials); an API key passes here, and decision
+ * routes refuse it with their own `requireUser` as their first step.
+ */
+export async function liveAdminActor(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: (err?: unknown) => void
+): Promise<void> {
+  try {
+    if (await refuseDeletedUser(req, res)) next()
+  } catch (e) {
+    next(e)
+  }
+}

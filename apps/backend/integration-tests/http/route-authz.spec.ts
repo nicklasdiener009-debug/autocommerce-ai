@@ -21,6 +21,11 @@ import type GovernanceModuleService from "../../src/modules/governance/service"
  *   answers 403 to a deleted user;
  * - every mutating admin route is one of those, or on NOT_SWEPT with a
  *   reason, so a route that loses its guard fails here (IR-W2-45 M1);
+ * - every admin route answers 403 to a deleted user, and every decision
+ *   route 403 to an API key, before it reads scope, query or body
+ *   (AG-015-27: the actor is resolved first);
+ * - every marketing and privacy-request mutating route answers 400
+ *   store_scope_required without the `x-ac-store-id` header (AG-015-27);
  * - every /store/ac route answers Medusa's publishable-key error without a
  *   key.
  * - every governance by-id route (AG-015-08b, contract 12) answers 400
@@ -60,8 +65,9 @@ const API_DIR = join(__dirname, "../../src/api")
 const METHOD =
   /^export\s+(?:const|async\s+function|function)\s+(GET|POST|PUT|PATCH|DELETE)\b/gm
 /** A handler that records a person's decision (contract 2.1). */
+// marketing routes pass `user: true` to their shared `run` (AG-015-27)
 const DECISION =
-  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden/
+  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden|\buser: true\b/
 /** A handler that accepts an API key but refuses a deleted user. */
 // research routes keep their stricter requireActiveActor (AG-005-F4): same 403 for a deleted user
 const LIVE_ACTOR = /\b(refuseDeletedUser|requireActiveActor)\(/
@@ -73,7 +79,6 @@ const LIVE_ACTOR = /\b(refuseDeletedUser|requireActiveActor)\(/
 const NOT_SWEPT: Record<string, string> = {
   "POST /admin/ac/catalogue-import":
     "agent import; preview by default, apply only writes drafts",
-  "POST /admin/ac/research/reports": "derived report over stored scores",
   "POST /admin/ac/suppliers": "supplier registration by an agent or operator",
   "POST /admin/ac/suppliers/authz_x":
     "supplier config edit; status changes go through /status (user only)",
@@ -82,7 +87,49 @@ const NOT_SWEPT: Record<string, string> = {
     "connection check, writes nothing",
   "POST /admin/ac/support/knowledge":
     "a draft version only; approval needs a user (decide routes)",
+  // Marketing (AG-013-02, AG-015-27): drafts, mock-adapter work and steps that
+  // stop spend; every approval, budget, activation, resume and consent
+  // decision is a `user: true` route. All are store scoped (swept below).
+  "POST /admin/ac/marketing/plans": "draft plan; approve needs a user",
+  "POST /admin/ac/marketing/plans/authz_x/experiments":
+    "an experiment design, stored as a proposal only",
+  "POST /admin/ac/marketing/plans/authz_x/recommendations":
+    "computes and stores proposals; nothing executes",
+  "POST /admin/ac/marketing/creatives":
+    "draft creative with its claim check; approve and reject need a user",
+  "POST /admin/ac/marketing/campaigns":
+    "draft campaign on a mock adapter; approve and activate need a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/audience":
+    "audience after the consent and suppression check; nothing is sent",
+  "POST /admin/ac/marketing/campaigns/authz_x/claims":
+    "a simulated provider's order claim, untrusted until verified",
+  "POST /admin/ac/marketing/campaigns/authz_x/submit":
+    "moves a draft to review; review and approve need a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/schedule":
+    "schedules an approved campaign; activation (spend) needs a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/pause":
+    "stops spend; an agent may always pause, resume needs a user",
+  "POST /admin/ac/marketing/campaigns/authz_x/cancel":
+    "stops a campaign for good, no spend; agents may stop spend",
+  "POST /admin/ac/marketing/campaigns/authz_x/sync":
+    "pulls mock-adapter metrics (a job), writes no decision",
+  "POST /admin/ac/marketing/campaigns/authz_x/reconcile":
+    "compares spend with the adapter (a job); resolving needs a user",
+  "POST /admin/ac/marketing/consent/unsubscribe":
+    "withdraws consent: an agent must be able to honour an opt-out at once",
+  "POST /admin/ac/marketing/consent/status":
+    "reads one subject's consent state (POST keeps the address out of URLs)",
+  "POST /admin/ac/marketing/suppressions":
+    "adds a suppression (sends less, never more); agents may suppress",
+  // Privacy requests (AG-010-02): start, export, complete and reject are
+  // user decisions; these two record or check a request and decide nothing.
+  "POST /admin/ac/privacy-requests":
+    "records a request received by e-mail or letter (opens a support case)",
+  "POST /admin/ac/privacy-requests/authz_x/verify":
+    "checks the requester's order token; verifying is no decision on the request",
 }
+/** Route groups whose store scope comes from the `x-ac-store-id` header. */
+const HEADER_SCOPED = /^\/admin\/ac\/(marketing|privacy-requests)\//
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -269,6 +316,37 @@ medusaIntegrationTestRunner({
       for (const r of LIVE_ACTORS) {
         const g = await call(r, ghost.headers)
         if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every admin route answers 403 to a deleted user before it reads scope or body", async () => {
+      // liveAdminActor (AG-015-27) runs before every /admin/ac handler.
+      const wrong: string[] = []
+      for (const r of ADMIN) {
+        const g = await call(r, ghost.headers)
+        if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every marketing and privacy-request mutating route needs a store scope", async () => {
+      const admin = await token(`authz-header-${Date.now()}@example.test`)
+      const scoped = MUTATING.filter((r) => HEADER_SCOPED.test(r.path))
+      expect(scoped.length).toBeGreaterThanOrEqual(33)
+      const wrong: string[] = []
+      for (const r of scoped) {
+        const u = await call(r, admin.headers)
+        if (u.status !== 400 || u.data?.code !== "store_scope_required") {
+          wrong.push(`user ${label(r)} -> ${u.status} ${u.data?.code}`)
+        }
+        // A key-allowed route is scoped for an API key too.
+        if (!DECISION.test(r.source)) {
+          const k = await call(r, basic.headers)
+          if (k.status !== 400 || k.data?.code !== "store_scope_required") {
+            wrong.push(`api key ${label(r)} -> ${k.status} ${k.data?.code}`)
+          }
+        }
       }
       expect(wrong).toEqual([])
     })

@@ -31,10 +31,11 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
  * the store runs; the same key returns the first cycle (200).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
-  const q = await scoped(req, res, storeQuery)
-  if (!q) return
+  // Actor first (AG-015-27): an API key or a deleted user gets 403 before the query or body is read.
   const user = await requireUser(req, res)
   if (!user) return
+  const q = await scoped(req, res, storeQuery)
+  if (!q) return
   const b = parse(cycleBody, req.body, res)
   if (!b) return
   const idempotency_key = `manual:${b.idempotency_key ?? randomUUID()}`

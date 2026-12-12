@@ -18,11 +18,12 @@ import {
  * request id) and leaves the campaign scheduled.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  // Actor first (AG-015-27): an API key or a deleted user gets 403 before scope or body.
+  if (!(await requireUser(req, res))) return
   const id = pathId(req, res)
   if (!id) return
   const store_id = await storeScope(req, res)
   if (!store_id) return
-  if (!(await requireUser(req, res))) return
   const body = parse(approvalBody, req.body, res)
   if (!body) return
   try {
