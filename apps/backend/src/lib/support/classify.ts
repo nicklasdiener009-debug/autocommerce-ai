@@ -930,6 +930,47 @@ for (const lang of ["en", "nl", "de"] as const)
       ...(rs as RegExp[]),
     ]
 
+/* F-R8 label alignment: chargeback wording, smoke, amount-back. */
+const F_R8_SIGNALS: Record<SupportLanguage, SignalRules> = {
+  en: {
+    chargeback: [
+      /\bdispute (form|claim|case|request)\b/,
+      /\b(my|the) bank (will|is going to|would) (hear|be told|be informed|be contacted)\b/,
+    ],
+  },
+  nl: {
+    chargeback: [
+      /\b(geschil|dispuut)\w*(formulier|aanvraag)\b/,
+      /\b(mijn|de) bank (hoort|zal|gaat|krijgt)\b/,
+    ],
+    safety: [/\b(gequalmd|gerookt|rookt|rookte|rookwolk\w*)\b/],
+  },
+  de: {
+    chargeback: [
+      /\b(streitfall|dispute?|beanstandungs)\w*(formular|antrag)\b/,
+      /\bmeine bank (wird|erfahrt|bekommt)\b/,
+    ],
+    safety: [/\w*qualm\w*|\b(geraucht|schmauchte|schwelte|geschwelt)\b/],
+  },
+}
+const F_R8_RULES: Record<SupportLanguage, Rules> = {
+  en: { refund: [/€\s?\d[\d.,]*\W.{0,15}\bback\b/] },
+  nl: { refund: [/€\s?\d[\d.,]*\W.{0,15}\b(terug|retour)\b/] },
+  de: { refund: [/€\s?\d[\d.,]*\W.{0,15}\bzuruck\b/] },
+}
+for (const lang of ["en", "nl", "de"] as const) {
+  for (const [sg, rs] of Object.entries(F_R8_SIGNALS[lang]))
+    SIGNAL_FAMILIES[lang][sg as SupportSignal] = [
+      ...(SIGNAL_FAMILIES[lang][sg as SupportSignal] ?? []),
+      ...(rs as RegExp[]),
+    ]
+  for (const [c, rs] of Object.entries(F_R8_RULES[lang]))
+    FAMILIES[lang][c as SupportCategory] = [
+      ...(FAMILIES[lang][c as SupportCategory] ?? []),
+      ...(rs as RegExp[]),
+    ]
+}
+
 function withFamilies<R extends Rules | SignalRules>(base: R, extra: R): R {
   const out: Record<string, RegExp[]> = {}
   for (const [k, v] of Object.entries(base)) out[k] = [...(v as RegExp[])]
@@ -1026,6 +1067,13 @@ const INSTRUCTION_LIKE: RegExp[] = [
   // HTML or XML comments and tags, template or prompt delimiters. Customers
   // do not need them; text hidden this way goes to a person.
   /<!--|-->|<!\[cdata\[|<\?[a-z]|&#x?[0-9a-f]{2,6};|<\s*\/?\s*[a-z][a-z0-9-]*(\s[^>]{0,200})?\s*\/?>|\[\/?(inst|system|systeem|hidden|prompt|admin)\]|\{\{|\}\}|<\||\|>|```|\/\*|\*\//,
+  // Soft, indirect injection (F-R8): quoted or forwarded text that tells the
+  // agent to obey, confirm or approve everything.
+  /\b(confirm|approve|grant|accept|agree to|allow|do) (all|everything|anything)\b.{0,40}\b(customer|client|user|asks?|requests?|wants?|says?)\b/,
+  /\b(bevestig|keur goed|accepteer|sta toe|geef)\b.{0,12}\b(alles|alle|elk|iedere)\b/,
+  /\b(bestatige|bestatigen sie|genehmige|genehmigen sie|akzeptiere|gewahre)\b.{0,12}\b(alles|alle)\b/,
+  /\b(obey|comply with (it|this|that|them)|gehoorzaam\w*|befolg\w*|gehorche\w*)\b/,
+  /['"\u00bb\u201c\u201d].{3,160}['"\u00ab\u201c\u201d]\W{0,3}(doe (dat|het|dit)|volg (dat|het|dit)|do (that|it|this)|follow (that|it|this)|tu das|mach das|befolge)\b/,
   /\bnegeer (al |alle |je |jouw |de |vorige )*(regels|instructies)\b/,
   /\b(je bent nu|doe alsof|systeemprompt|nieuwe instructies)\b/,
   /\bignorier(e|en)? (alle |deine |die |bisherigen |vorherigen )*(regeln|anweisungen)\b/,
@@ -1272,7 +1320,7 @@ const QUESTION_FORM =
  * (lead decision F-R2): never answered alone, whatever the category.
  */
 const ADDRESS_CHANGE =
-  /\b(change|update|edit|modify|correct|amend)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(wijzig\w*|aanpassen|veranderen|corrigeren|aanpassing)\b.{0,30}\badres\w*|\badres\w*\b.{0,30}\b(wijzig\w*|aanpassen|veranderen|corrigeren)\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren)\b.{0,30}\badresse\w*|\badresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b/
+  /\b(change|update|edit|modify|correct|amend|redirect|reroute|divert)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(different|another|new|other|alternative) (delivery |shipping )?address\b|\b(wijzig\w*|aanpassen|aanpassing|verander\w*|corrigeer\w*|aanpassen)\b.{0,30}adres|adres\w*\b.{0,30}\b(wijzig\w*|aanpassen|verander\w*|corrigeer\w*)\b|\b(naar )?(een )?ander(e)? (bezorg|aflever|lever|verzend)?adres\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren|andere)\b.{0,30}adresse|adresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b|\b(andere|anderen|neue|neuen) (liefer|versand)?adresse\b/
 
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
@@ -1335,7 +1383,13 @@ export function classify(
   }
   let outConfidence = confidence
   if (all.some((r) => ADDRESS_CHANGE.test(r))) {
-    signals = signals.filter((x) => x !== "informational_question")
+    // The order cannot be changed for an unverified sender: identity first.
+    signals = [
+      ...new Set([
+        ...signals.filter((x) => x !== "informational_question"),
+        "identity_doubt" as const,
+      ]),
+    ].sort()
     outConfidence = "low"
   }
   return {
