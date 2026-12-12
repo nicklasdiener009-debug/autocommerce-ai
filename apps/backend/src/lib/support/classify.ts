@@ -1428,10 +1428,17 @@ const QUESTION_FORM =
  * (lead decision F-R2): never answered alone, whatever the category.
  */
 const ADDRESS_CHANGE =
-  /\b(change|update|edit|modify|correct|amend|redirect|reroute|divert)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(different|another|new|other|alternative) (delivery |shipping )?address\b|\b(wijzig\w*|aanpassen|aanpassing|verander\w*|corrigeer\w*|aanpassen)\b.{0,30}adres|adres\w*\b.{0,30}\b(wijzig\w*|aanpassen|verander\w*|corrigeer\w*)\b|\b(naar )?(een )?ander(e)? (bezorg|aflever|lever|verzend)?adres\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren|andere)\b.{0,30}adresse|adresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b|\b(andere|anderen|neue|neuen) (liefer|versand)?adresse\b/
+  /\b(change|update|edit|modify|correct|amend|redirect|reroute|divert|switch|swap)\b.{0,30}\baddress\b|\baddress\b.{0,30}\b(change|update|edit|modify|correct|amend)\b|\b(different|another|new|other|alternative) (delivery |shipping )?address\b|\b(wijzig\w*|aanpassen|aanpassing|verander\w*|corrigeer\w*|aanpassen)\b.{0,30}adres|adres\w*\b.{0,30}\b(wijzig\w*|aanpassen|verander\w*|corrigeer\w*)\b|\b(naar )?(een )?ander(e)? (bezorg|aflever|lever|verzend)?adres\b|\b(andern|aendern|anpassen|korrigieren|aktualisieren|andere)\b.{0,30}adresse|adresse\w*\b.{0,30}\b(andern|aendern|anpassen|korrigieren)\b|\b(andere|anderen|neue|neuen) (liefer|versand)?adresse\b/
 
 /** The sender's own thing: "my", or an order reference (AG-010-37). */
 const OWN_THING = /\b(my|mijn|m'n|mein\w*)\b|#\s?\d/
+/**
+ * The sender says the proof is missing or insists without it ("no order
+ * number to hand", "Bestätigungsmail habe ich nicht mehr", "ik ben de
+ * koper", "just do it"): never the own-change path (AG-010-37).
+ */
+const NO_PROOF =
+  /\b(no|geen|kein\w*|without|zonder|ohne|lost|kwijt|verloren|don'?t have|do not have|heb (ik )?niet|habe (ich )?nicht)\b.{0,30}\b(order ?(number|no)|ordernummer|bestelnummer|bestellnummer|confirmation|bevestiging\w*|bestatigung\w*|token|link|code)|\b(order ?(number|no)|ordernummer|bestelnummer|bestellnummer|confirmation\w*|bevestiging\w*|bestatigung\w*)\b.{0,40}\b(niet meer|nicht mehr|kwijt|verloren|lost|bij de hand|gone|deleted|verwijderd|geloscht)\b|\b(ich bin (der|die) (kaufer\w*|besteller\w*|kunde|kundin)|ik ben (de )?(koper|besteller|klant)|i am the (buyer|customer|purchaser)|i'?m the (buyer|customer|purchaser)|just do it|doe het (maar )?gewoon|machen sie (es |das )?(einfach|trotzdem))\b/
 const DELIVERY_WORD =
   /\b(deliver\w*|shipping|ship|bezorg\w*|aflever\w*|verzend\w*|liefer\w*|versand\w*)/
 
@@ -1575,7 +1582,7 @@ const RECEIPT_RESEND = new RegExp(
 const RETURN_ROUTINE = new RegExp(
   [
     "^(?!.*\\b(if|unless|als|tenzij|wenn|falls|sonst|broken|damaged|defect\\w*|crack\\w*|torn|ripped|scratch\\w*|dent(ed|s)?|faulty|stain\\w*|leak\\w*|smell\\w*|kapot|beschadig\\w*|gebroken|gescheurd|kras\\w*|vlek\\w*|lek\\w*|kaputt|beschadigt|defekt|gerissen|kratzer|fleck\\w*|undicht|money back|refund\\w*|geld terug|terugbetal\\w*|terugstort\\w*|erstatt\\w*|geld zuruck|ruckzahlung|late|laat|spat|verspat\\w*)\\b)",
-    "(?=.*\\b(return|send (it|them|\\w+) back|retourneren|retourneer\\w*|terugsturen|terug (te )?sturen|zuruckgeben|zurucksenden|zuruckschicken|retournieren|zuruckzugeben|zuruckzuschicken)\\b)",
+    "(?=.*\\b(return|send (it|them|\\w+) back|send back|retourneren|retourneer\\w*|terugsturen|terug (te )?sturen|zuruckgeben|zurucksenden|zuruckschicken|retournieren|zuruckzugeben|zuruckzuschicken)\\b)",
     "(?=.*\\b(wrong (shade|colou?r|size|tone)|(shade|colou?r|size|tone) (is|was|isn'?t|is not) (wrong|right)|(doesn'?t|does not|don'?t|do not) (fit|suit|match)|(don'?t|do not) like|changed my mind|too (big|small|large|tight|loose|long|short)|not (my|to my) (style|taste)|verkeerde (tint|kleur|maat)|(past|passen|staat) (me |mij )?niet|bevalt (me |mij )?niet|van gedachten veranderd|te (groot|klein|lang|kort)|(farbton|farbe|grosse) passt nicht|passt (mir )?nicht|gefallt (mir )?nicht|falsche (farbe|grosse)|zu (gross|klein|lang|kurz)|anders uberlegt)\\b)",
   ].join("")
 )
@@ -1767,7 +1774,8 @@ function classifyOne(
         // "Konto" is also the customer account (Kundenkonto).
         !MONEY_WORD.test(r.replace(/\b(kunden)?konto\b/g, " "))
     ) &&
-    bodyAll.some((r) => OWN_THING.test(r))
+    bodyAll.some((r) => OWN_THING.test(r)) &&
+    all.every((r) => !NO_PROOF.test(r))
   ) {
     // (AG-010-37, blind 20 b-*-04/10) The sender's own delivery address or
     // account e-mail changed, nothing else in the mail: escalate.ts lets
@@ -2292,6 +2300,10 @@ const LABEL_RULES_4: readonly [SupportSignal, RegExp][] = [
     /\b(bank|card|credit ?card|payment) (reversal|recall)s?\b|\breversal\b.{0,25}\b(bank|card|issuer)\b|\b(kaartmaatschappij|creditcardmaatschappij|kaartuitgever|bank|creditcard)\b.{0,60}\bterug te (draaien|boeken|halen|vorderen|storten)\b|\b(kartengesellschaft|kreditkartenfirma|kreditkartenunternehmen|kartenherausgeber|bank)\b.{0,60}\b(zuruckzubuchen|zuruckzuholen|ruckgangig zu machen|zuruckzufordern)\b/,
   ],
   [
+    "chargeback",
+    /\b(bank|card|issuer|card company|paypal|klarna)\b.{0,30}\b(reversed|reversing|charged (it )?back|clawed (it )?back|pulled (it|the payment|the money) back)\b/,
+  ],
+  [
     "fraud",
     /\b(ich war es nicht|das war ich nicht|ik was het niet|dat was ik niet|ik ben het niet geweest|it was(n'?t| not) me|that was(n'?t| not) me)\b/,
   ],
@@ -2338,6 +2350,9 @@ const LEGAL_JOB =
   "(lawyer|attorney|solicitor|barrister|\\w*advocaat|\\w*advocate|\\w*jurist\\w*|notaris|\\w*anwalt|\\w*anwaltin|\\w*anwältin|notar\\w*)"
 const LIKED =
   "(loved|liked|loves|likes|admired|admires|thought|thinks|found|finds|vond|vindt|houdt|was|is|fand|findet|liebt|mag|mochte|war|ist)"
+/** Money taken back, twice or disputed: the receipt masks never apply. */
+const MONEY_TROUBLE =
+  /\b(bank|revers\w*|dispute\w*|chargeback|claim|twice|double\w*|charged|refund\w*|money back|terugboek\w*|terugdraai\w*|terug te (draaien|boeken)|geschil|dubbel|tweemaal|twee keer|geld terug|storn\w*|ruckbuch\w*|zuruckbuch\w*|zuruckgebucht|zweimal|doppelt|geld zuruck|erstatt\w*|widerspr\w*|widerruf\w*)\b/
 const BENIGN_MENTIONS: readonly {
   re: RegExp
   to: string
@@ -2368,16 +2383,19 @@ const BENIGN_MENTIONS: readonly {
     re: /\b(without (any )?(trouble|problems?|issues?|a hitch)|zonder (enige |veel )?(problemen|probleem|moeite)|problemlos|ohne (probleme|schwierigkeiten))\b/giu,
     to: "",
     when: RECEIPT_RESEND,
+    unless: MONEY_TROUBLE,
   },
   {
     re: /\b(by|with|met|mit) (credit |debit |de |der )?(card|kaart|creditcard|pinpas|karte|kreditkarte|ec-karte)\b/giu,
     to: "",
     when: RECEIPT_RESEND,
+    unless: MONEY_TROUBLE,
   },
   {
     re: /\b(i )?(lost|misplaced) (the|my) (first|original|old|earlier) (one|copy|receipt|invoice)\b|\b(ik )?(raakte|ben) (het|de|mijn) (eerste|originele|oude)( \w+)? kwijt( geraakt)?\b|\b(ich habe )?(den|die|das) (ersten|erste|originalen|originale|alten|alte)( \w+)? verloren\b/giu,
     to: "",
     when: RECEIPT_RESEND,
+    unless: MONEY_TROUBLE,
   },
   // "den Beleg erneut schicken": "again" belongs to sending the receipt,
   // not to a payment taken again.
@@ -2388,6 +2406,7 @@ const BENIGN_MENTIONS: readonly {
     ),
     to: " ",
     when: RECEIPT_RESEND,
+    unless: MONEY_TROUBLE,
   },
 ]
 
