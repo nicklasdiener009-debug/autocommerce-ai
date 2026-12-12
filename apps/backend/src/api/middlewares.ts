@@ -1,5 +1,4 @@
 import { authenticate, defineMiddlewares } from "@medusajs/framework/http"
-import { anonymiseRequestLog } from "../lib/privacy/request-log"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -66,8 +65,6 @@ import {
  */
 export default defineMiddlewares({
   routes: [
-    // AG-015-05: no raw client IP or user agent in the HTTP access log.
-    { matcher: /.*/, middlewares: [anonymiseRequestLog as never] },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
     {

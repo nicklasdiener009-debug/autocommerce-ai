@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto"
-import { anonymiseIp, dailyKeyedHash, redactPersonalText } from "../index"
-import { anonymiseRequestLog } from "../request-log"
+import {
+  anonymiseIp,
+  assertLogHashSecret,
+  dailyKeyedHash,
+  redactPersonalText,
+} from "../index"
 import { hashedKey } from "../../rate-limit"
 
 describe("anonymiseIp", () => {
@@ -73,28 +77,30 @@ describe("redactPersonalText", () => {
   })
 })
 
-describe("anonymiseRequestLog", () => {
-  it("replaces req.ip and the user agent before the access log reads them", () => {
-    const req: any = {
-      ip: "203.0.113.77",
-      headers: {
-        "user-agent": "Mozilla/5.0 X",
-        "x-forwarded-for": "203.0.113.77",
-      },
-    }
-    let called = false
-    anonymiseRequestLog(req, {}, () => {
-      called = true
-    })
-    expect(called).toBe(true)
-    expect(req.ip).toBe("203.0.113.0/24")
-    expect(req.headers["user-agent"]).toBe("redacted")
-    // rate limiting still sees the real forwarded header
-    expect(req.headers["x-forwarded-for"]).toBe("203.0.113.77")
+describe("assertLogHashSecret", () => {
+  it("only production needs the secret", () => {
+    expect(() => assertLogHashSecret({})).not.toThrow()
+    expect(() =>
+      assertLogHashSecret({ AC_ENVIRONMENT: "staging" })
+    ).not.toThrow()
   })
-  it("falls back to the socket address", () => {
-    const req: any = { headers: {}, socket: { remoteAddress: "198.51.100.9" } }
-    anonymiseRequestLog(req, {}, () => {})
-    expect(req.ip).toBe("198.51.100.0/24")
+  it.each([
+    [{}],
+    [{ LOG_HASH_SECRET: "" }],
+    [{ LOG_HASH_SECRET: "short" }],
+    [{ LOG_HASH_SECRET: "replace-with-local-random-value" }],
+    [{ JWT_SECRET: "0123456789abcdef0123456789abcdef" }],
+  ])("production refuses %j", (extra) => {
+    expect(() =>
+      assertLogHashSecret({ AC_ENVIRONMENT: "production", ...extra })
+    ).toThrow(/LOG_HASH_SECRET/)
+  })
+  it("production accepts a real secret", () => {
+    expect(() =>
+      assertLogHashSecret({
+        AC_ENVIRONMENT: "production",
+        LOG_HASH_SECRET: "d41d8cd98f00b204e9800998ecf8427e",
+      })
+    ).not.toThrow()
   })
 })

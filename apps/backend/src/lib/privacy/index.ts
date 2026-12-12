@@ -1,3 +1,4 @@
+import { MedusaError } from "@medusajs/framework/utils"
 import { createHmac, randomBytes } from "node:crypto"
 import { isIP } from "node:net"
 
@@ -64,18 +65,37 @@ export function utcDay(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10)
 }
 
-// Used only when no secret is configured: one process, so counters are not
-// shared between instances, which is the safe direction (no raw value stored).
+// Used only outside production when no LOG_HASH_SECRET is set (one process).
 const PROCESS_SECRET = randomBytes(32).toString("hex")
 
+const PLACEHOLDER = /replace-with|changeme|example/i
+
+/** Env name of the dedicated log/counter hash key (name only in .env.example). */
+export const LOG_HASH_SECRET_ENV = "LOG_HASH_SECRET"
+
+/**
+ * Production must have a real LOG_HASH_SECRET (16+ characters, not the
+ * .env.example placeholder): without it counters would not be shared across
+ * instances and the hash would be guessable. Other environments may run
+ * without it and use a random per-process key.
+ */
+export function assertLogHashSecret(
+  env: Record<string, string | undefined> = process.env
+): void {
+  if (env.AC_ENVIRONMENT !== "production") {
+    return
+  }
+  const v = env[LOG_HASH_SECRET_ENV]
+  if (!v || v.length < 16 || PLACEHOLDER.test(v)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `${LOG_HASH_SECRET_ENV} must be set to a random value (16+ characters) when AC_ENVIRONMENT is production`
+    )
+  }
+}
+
 function hashSecret(env: Record<string, string | undefined>): string {
-  return (
-    env.LOG_HASH_SECRET ||
-    env.RATE_LIMIT_HASH_SECRET ||
-    env.JWT_SECRET ||
-    env.COOKIE_SECRET ||
-    PROCESS_SECRET
-  )
+  return env[LOG_HASH_SECRET_ENV] || PROCESS_SECRET
 }
 
 /**
