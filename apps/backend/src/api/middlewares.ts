@@ -40,6 +40,7 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
+import { requestIdMiddleware } from "../lib/request-context"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -114,6 +115,11 @@ import { PRICING_PATH, pricingAdminRateLimit } from "./admin/ac/pricing/shared"
  */
 export default defineMiddlewares({
   routes: [
+    // Request id on every route (AG-015-10): header plus structured logs.
+    {
+      matcher: "/*",
+      middlewares: [requestIdMiddleware as never],
+    },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
     {
