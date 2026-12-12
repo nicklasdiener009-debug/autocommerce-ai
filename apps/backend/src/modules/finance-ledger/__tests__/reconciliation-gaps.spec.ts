@@ -434,18 +434,18 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
         expect(unmatched.dedupe_key.length).toBeLessThanOrEqual(300)
       })
 
-      it("an order listed twice yields each discrepancy once", async () => {
+      it("refuses an order listed twice instead of dropping it", async () => {
         await service.record(entry({ amount_minor: 900 }))
         const o = {
           order_id: "order_1",
           facts: facts(),
           supplier_orders: null,
         }
-        const r = await run([o, { ...o }])
-        expect(r.discrepancies.map((d) => d.code)).toEqual([
-          "capture_ref_mismatch",
-        ])
-        expect(r.run.summary).toMatchObject({ orders: 1, discrepancies: 1 })
+        const e = await failure(run([o, { ...o }]))
+        expect(e).toMatchObject({ code: "invalid_request", status: 400 })
+        expect(
+          (await sql(`select count(*)::int as n from reconciliation_run`))[0].n
+        ).toBe(0)
       })
 
       it("only reads the entries of the run's store", async () => {
@@ -465,43 +465,46 @@ moduleIntegrationTestRunner<FinanceLedgerModuleService>({
       it("a stored run and its discrepancies cannot be changed or deleted (migration triggers)", async () => {
         const m = new Migration20261211164431({} as never, {} as never)
         await m.up()
-        for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
-          /trigger|function/i.test(q)
-        ))
-          await sql(q)
-        await service.record(entry({ amount_minor: 900 }))
-        const r = await run([
-          { order_id: "order_1", facts: facts(), supplier_orders: null },
-        ])
-        expect(r.discrepancies).toHaveLength(1)
-        for (const q of [
-          [
-            `update "reconciliation_run" set "created_by" = 'x' where "id" = ?`,
-            r.run.id,
-          ],
-          [`delete from "reconciliation_run" where "id" = ?`, r.run.id],
-          [
-            `update "reconciliation_discrepancy" set "code" = 'x' where "id" = ?`,
-            r.discrepancies[0].id,
-          ],
-          [
-            `delete from "reconciliation_discrepancy" where "id" = ?`,
-            r.discrepancies[0].id,
-          ],
-        ])
-          await expect(sql(q[0], [q[1]])).rejects.toThrow(
-            /finance_ledger_insert_only/
-          )
-        await expect(
-          sql(`truncate reconciliation_run cascade`)
-        ).rejects.toThrow(/finance_ledger_insert_only/)
-        for (const t of [
-          "financial_entry",
-          "reconciliation_run",
-          "reconciliation_discrepancy",
-        ]) {
-          await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
-          await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
+        try {
+          for (const q of (m.getQueries() as unknown as string[]).filter((q) =>
+            /trigger|function/i.test(q)
+          ))
+            await sql(q)
+          await service.record(entry({ amount_minor: 900 }))
+          const r = await run([
+            { order_id: "order_1", facts: facts(), supplier_orders: null },
+          ])
+          expect(r.discrepancies).toHaveLength(1)
+          for (const q of [
+            [
+              `update "reconciliation_run" set "created_by" = 'x' where "id" = ?`,
+              r.run.id,
+            ],
+            [`delete from "reconciliation_run" where "id" = ?`, r.run.id],
+            [
+              `update "reconciliation_discrepancy" set "code" = 'x' where "id" = ?`,
+              r.discrepancies[0].id,
+            ],
+            [
+              `delete from "reconciliation_discrepancy" where "id" = ?`,
+              r.discrepancies[0].id,
+            ],
+          ])
+            await expect(sql(q[0], [q[1]])).rejects.toThrow(
+              /finance_ledger_insert_only/
+            )
+          await expect(
+            sql(`truncate reconciliation_run cascade`)
+          ).rejects.toThrow(/finance_ledger_insert_only/)
+        } finally {
+          for (const t of [
+            "financial_entry",
+            "reconciliation_run",
+            "reconciliation_discrepancy",
+          ]) {
+            await sql(`drop trigger if exists ${t}_insert_only on ${t}`)
+            await sql(`drop trigger if exists ${t}_no_truncate on ${t}`)
+          }
         }
       })
     })

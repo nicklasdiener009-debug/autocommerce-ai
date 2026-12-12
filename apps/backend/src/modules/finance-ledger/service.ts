@@ -418,9 +418,13 @@ class FinanceLedgerModuleService extends MedusaService({
         `more than ${RECON_MAX_ORDERS} orders; narrow the period`
       )
     const sql = sharedContext.transactionManager as unknown as Sql
-    const ids = [
-      ...new Set(input.orders.map((o) => requireId(o.order_id, "order_id"))),
-    ]
+    const ids = input.orders.map((o) => requireId(o?.order_id, "order_id"))
+    if (new Set(ids).size !== ids.length)
+      throw new FinanceError(
+        "invalid_request",
+        400,
+        "orders must not list the same order twice"
+      )
     const rows = ids.length
       ? await sql.execute(
           `select * from "financial_entry" where "store_id" = ? and "order_id" in (?) and "deleted_at" is null`,
@@ -429,13 +433,9 @@ class FinanceLedgerModuleService extends MedusaService({
       : []
     const entries = rows.map(toEntry)
     const found: Discrepancy[] = []
-    // An order given twice is checked once (no duplicate discrepancy rows).
-    const seen = new Set<string>()
     for (const o of [...input.orders].sort((a, b) =>
       a.order_id < b.order_id ? -1 : 1
     )) {
-      if (seen.has(o.order_id)) continue
-      seen.add(o.order_id)
       if (o.facts && o.facts.order_id !== o.order_id)
         throw new FinanceError(
           "invalid_request",
