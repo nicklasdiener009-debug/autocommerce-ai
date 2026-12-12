@@ -154,6 +154,7 @@ export const nl: Dictionary = {
     heading: "Hulp nodig bij deze bestelling?",
     cancel: "Annulering aanvragen",
     returnOrder: "Retour aanvragen",
+    invoice: "Factuur downloaden (concept)",
   },
   states: {
     loading: "Bezig met laden…",

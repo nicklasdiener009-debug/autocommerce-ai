@@ -79,6 +79,7 @@ const COPY: Record<
     total: string
     support: string
     statusLink: string
+    invoiceNote: string
   }
 > = {
   "nl-NL": {
@@ -100,6 +101,8 @@ const COPY: Record<
     total: "Totaal",
     support: "Vragen?",
     statusLink: "Bekijk status en verzending van je bestelling",
+    invoiceNote:
+      "Je factuur (concept) kun je downloaden op de statuspagina van je bestelling.",
   },
   "de-DE": {
     subject: (ref) => `Bestätigung deiner Bestellung ${ref}`,
@@ -121,6 +124,8 @@ const COPY: Record<
     total: "Gesamt",
     support: "Fragen?",
     statusLink: "Status und Versand deiner Bestellung ansehen",
+    invoiceNote:
+      "Deine Rechnung (Entwurf) kannst du auf der Statusseite deiner Bestellung herunterladen.",
   },
 }
 
@@ -217,6 +222,8 @@ export function renderOrderConfirmation(
     `${c.total}: ${money(data.total)}`,
     ...(statusUrl ? ["", `${c.statusLink}: ${statusUrl}`] : []),
     "",
+    c.invoiceNote,
+    "",
     `${c.support} ${opts.supportContact}`,
   ].join("\n")
 
@@ -237,7 +244,8 @@ export function renderOrderConfirmation(
 <tbody>${rows}</tbody>
 </table>
 <p>${e(c.subtotal)}: ${e(money(data.subtotal))}<br>${e(c.shipping)}: ${e(money(data.shipping_total))}<br>${e(c.tax)}: ${e(money(data.tax_total))}<br><strong>${e(c.total)}: ${e(money(data.total))}</strong></p>
-${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.support)} ${e(opts.supportContact)}</p>
+${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.invoiceNote)}</p>
+<p>${e(c.support)} ${e(opts.supportContact)}</p>
 </body></html>`
   return { subject, text, html }
 }
