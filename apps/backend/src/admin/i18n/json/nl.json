@@ -628,6 +628,26 @@
       "count": "{{count}} verzoeken",
       "onlyOverdue": "Alleen te laat",
       "note": "Afronden en exporteren van een verzoek blijft voorlopig in de API; starten of afwijzen vraagt een ingelogde admin-gebruiker."
+    },
+    "privacyComplete": {
+      "title": "Lopende verzoeken afronden",
+      "resolution": "Afhandeling",
+      "email": "Gecorrigeerd e-mailadres",
+      "complete": "Afronden",
+      "apiOnly": "Inzageverzoeken hebben een gegenereerde export nodig: alleen via de API.",
+      "note": "Bestellingen, betalingen en facturen worden nooit verwijderd (wettelijke bewaarplicht). Vereist een ingelogde beheerder.",
+      "res": {
+        "contact_data_erased": "Contactgegevens gewist",
+        "corrected": "Gecorrigeerd",
+        "nothing_to_correct": "Niets te corrigeren"
+      }
+    },
+    "orderNotices": {
+      "title": "Bestelbericht versturen",
+      "noticeId": "Bericht-id",
+      "approvalId": "Goedkeurings-id (optioneel)",
+      "send": "Bericht versturen",
+      "note": "Zet een geweigerd, op goedkeuring wachtend of mislukt bericht terug en probeert het één keer. Governance beslist nog steeds; een verstuurd bericht gaat nooit twee keer."
     }
   }
 }
