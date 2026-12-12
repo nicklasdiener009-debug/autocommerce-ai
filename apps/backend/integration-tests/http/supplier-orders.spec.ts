@@ -19,6 +19,7 @@ import {
   singleConnectorRegistry,
 } from "../../src/lib/supplier-orders/registry"
 import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
+import { ORDER_OPS_MODULE } from "../../src/modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../src/modules/post-purchase"
 import { ORDER_PAYMENT_FACTS_KEY } from "../../src/workflows/post-purchase/sources"
 import {
@@ -306,6 +307,41 @@ medusaIntegrationTestRunner({
         expect(governance.calls.length).toBe(calls)
         const trace = await get(
           `/orders/order_gate_1/trace?store_id=${STORE_A}`
+        )
+        const t = trace.data.trace.supplier_orders[0]
+        expect(t.submissions).toEqual([])
+        expect(t.status).toBe("draft")
+      })
+    })
+
+    describe("cancellation during submission (B106-03)", () => {
+      it("a customer cancel request parks submit: 409, no claim, no governance call, nothing sent", async () => {
+        const so = await created("order_gate_cancel")
+        const ops = container.resolve(ORDER_OPS_MODULE) as any
+        const actor = { type: "system", id: "customer_self_service" }
+        await ops.ensure({
+          order_id: "order_gate_cancel",
+          store_id: STORE_A,
+          actor,
+        })
+        await ops.transition({
+          order_id: "order_gate_cancel",
+          store_id: STORE_A,
+          expected_from: "received",
+          path: ["cancellation_requested"],
+          actor,
+          reason_code: "customer_cancel:order_token:changed_mind",
+        })
+        const calls = governance.calls.length
+        const send = jest.spyOn(connector, "createOrder")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.status).toBe(409)
+        expect(r.data).toMatchObject({ code: "supplier_submission_blocked" })
+        expect(JSON.stringify(r.data)).toContain("cancellation_requested")
+        expect(governance.calls.length).toBe(calls)
+        expect(send).not.toHaveBeenCalled()
+        const trace = await get(
+          `/orders/order_gate_cancel/trace?store_id=${STORE_A}`
         )
         const t = trace.data.trace.supplier_orders[0]
         expect(t.submissions).toEqual([])

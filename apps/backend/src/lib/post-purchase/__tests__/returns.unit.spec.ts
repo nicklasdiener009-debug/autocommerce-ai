@@ -118,6 +118,23 @@ describe("supplier submission gate", () => {
     ).toEqual(["risk_review"])
   })
 
+  it("blocks an order whose order_ops has a cancellation open (B106-03)", () => {
+    expect(
+      supplierSubmissionBlockers({
+        order_status: "pending",
+        has_pending_refund: false,
+        cancellation_open: true,
+      })
+    ).toEqual(["cancellation_requested"])
+    expect(
+      supplierSubmissionBlockers({
+        order_status: "pending",
+        has_pending_refund: false,
+        cancellation_open: false,
+      })
+    ).toEqual([])
+  })
+
   it("blocks cancelled orders, unknown status and pending refunds", () => {
     expect(
       supplierSubmissionBlockers({
