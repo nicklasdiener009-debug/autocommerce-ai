@@ -8,7 +8,8 @@
 import { currentRequestId } from "../request-context"
 
 const SAFE_VALUE = /^[A-Za-z0-9_.:-]{1,120}$/
-const SECRET_LIKE = /^(sk|rk|pk)_(live|test)_|^whsec_/
+// B128-02: `l1.<exp>.<mac>` order-link tokens pass SAFE_VALUE; never log them.
+const SECRET_LIKE = /^(sk|rk|pk)_(live|test)_|^whsec_|^l1\.\d+\./
 
 export function formatLog(
   scope: string,
