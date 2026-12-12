@@ -18,13 +18,17 @@ export function SiteHeader({
   locale,
   dict,
   cartLink,
+  banner,
 }: {
   locale: Locale
   dict: Dictionary
   cartLink: ReactNode
+  /** Rendered inside the header landmark so no content sits outside one. */
+  banner?: ReactNode
 }) {
   return (
     <header className={styles.header}>
+      {banner}
       <div className={styles.headerInner}>
         <Link href={`/${locale}`} className={styles.brand}>
           {dict.meta.siteName}

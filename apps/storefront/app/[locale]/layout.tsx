@@ -45,8 +45,8 @@ export default async function LocaleLayout({
         <a href="#main" className="skip-link">
           {dict.nav.skipToContent}
         </a>
-        <DemoBanner text={dict.banner.text} />
         <SiteHeader
+          banner={<DemoBanner text={dict.banner.text} />}
           locale={locale}
           dict={dict}
           cartLink={
