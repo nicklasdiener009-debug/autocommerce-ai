@@ -475,6 +475,10 @@ medusaIntegrationTestRunner({
         ex.data.export.support_cases[0].inbound_messages[0].body
       ).toContain("meine Daten")
       expect(ex.data.export.order).toMatchObject({ order_id: order.id })
+      expect(ex.data.export.privacy_requests.map((r: any) => r.id)).toContain(
+        id
+      )
+      expect(Array.isArray(ex.data.export.consent_records)).toBe(true)
       expect(ex.data.export.order.fields_held_in_medusa).toContain(
         "shipping_address"
       )

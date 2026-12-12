@@ -1109,6 +1109,48 @@ class MarketingOpsModuleService extends MedusaService({
     return out
   }
 
+  /**
+   * Every consent record of the given subjects (privacy export). Consent
+   * records are append-only proof of consent and hold no address, only the
+   * store-scoped subject key, so they are listed, not erased.
+   */
+  @InjectManager()
+  async consentHistory(
+    store_id: string,
+    subject_keys: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    Array<{
+      purpose: string
+      status: string
+      source: string
+      recorded_at: Date
+      simulated: boolean
+    }>
+  > {
+    const store = requireId(store_id, "store_id")
+    const keys = [
+      ...new Set(
+        subject_keys.map((k) => check(subjectKeySchema, k, "subject_key"))
+      ),
+    ]
+    if (!keys.length) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "purpose", "status", "source", "recorded_at", "simulated" from "marketing_consent"
+       where "store_id" = ? and "deleted_at" is null and "subject_key" in (?)
+       order by "recorded_at" asc, "id" asc`,
+      [store, keys]
+    )
+    return rows.map((r) => ({
+      purpose: r.purpose,
+      status: r.status,
+      source: r.source,
+      recorded_at: new Date(r.recorded_at),
+      simulated: r.simulated === true,
+    }))
+  }
+
   /** Suppresses a subject (idempotent: the first reason stays). */
   @InjectTransactionManager()
   async suppress(

@@ -958,6 +958,76 @@ moduleIntegrationTestRunner<SupportModuleService>({
       })
     })
 
+    describe("retention sweep", () => {
+      it("redacts inbound text of old resolved/closed cases only, once, with one event per case", async () => {
+        const old = await newCase()
+        const open = await newCase()
+        const fresh = await newCase()
+        for (const c of [old, open, fresh])
+          await service.addInboundMessage(A, c.id, "call 0612345678", admin)
+        await service.addInternalNote(A, old.id, "note stays", admin)
+        await sql(
+          `update "support_case" set "status" = 'closed', "updated_at" = '2020-01-01' where "id" = ?`,
+          [old.id]
+        )
+        await sql(
+          `update "support_case" set "updated_at" = '2020-01-01' where "id" = ?`,
+          [open.id]
+        )
+        await sql(
+          `update "support_case" set "status" = 'resolved' where "id" = ?`,
+          [fresh.id]
+        )
+        const before = new Date("2024-01-01T00:00:00Z")
+        const r = await service.redactExpiredInbound(before)
+        expect(r.cases).toBe(1)
+        expect(r.redacted).toBeGreaterThanOrEqual(1)
+        const oldAfter = await service.getCase(A, old.id)
+        for (const m of oldAfter.messages)
+          expect(m.body).toBe(
+            m.direction === "inbound" ? REDACTED_BODY : "note stays"
+          )
+        const ev = oldAfter.events.filter((e) => e.type === "inbound_redacted")
+        expect(ev).toHaveLength(1)
+        expect(JSON.stringify(ev)).not.toContain("0612345678")
+        // open (not resolved/closed) and recently updated cases are untouched
+        for (const c of [open, fresh])
+          expect(
+            (await service.getCase(A, c.id)).messages.some(
+              (m) => m.body === "call 0612345678"
+            )
+          ).toBe(true)
+        // excluded case and dry mode: nothing to do / nothing changed
+        const again = await newCase()
+        await service.addInboundMessage(A, again.id, "call 0687654321", admin)
+        await sql(
+          `update "support_case" set "status" = 'closed', "updated_at" = '2020-01-01' where "id" = ?`,
+          [again.id]
+        )
+        expect(
+          await service.redactExpiredInbound(before, {
+            exclude_case_ids: [again.id],
+          })
+        ).toEqual({ cases: 0, redacted: 0 })
+        expect(
+          await service.redactExpiredInbound(before, { dry: true })
+        ).toEqual({ cases: 1, redacted: 2 })
+        expect(
+          (await service.getCase(A, again.id)).messages.some(
+            (m) => m.body === "call 0687654321"
+          )
+        ).toBe(true)
+        expect(
+          await service.redactExpiredInbound(before, { batch: 1 })
+        ).toEqual({ cases: 1, redacted: 2 })
+        // idempotent
+        expect(await service.redactExpiredInbound(before)).toEqual({
+          cases: 0,
+          redacted: 0,
+        })
+      })
+    })
+
     describe("migration", () => {
       const queries = async (dir: "up" | "down") => {
         const m = new Migration20261211165018({} as never, {} as never)

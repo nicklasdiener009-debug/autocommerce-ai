@@ -2,6 +2,7 @@ import { moduleIntegrationTestRunner } from "@medusajs/test-utils"
 import IntakeContact from "../models/intake-contact"
 import PrivacyRequest from "../models/privacy-request"
 import PrivacyRequestEvent from "../models/privacy-request-event"
+import RetentionRun from "../models/retention-run"
 import PrivacyRequestModuleService from "../service"
 import { ERASURE_RETENTION_NOTE, RETENTION_NOTE } from "../rules"
 import { Migration20261211182507 } from "../migrations/Migration20261211182507"
@@ -32,10 +33,15 @@ const H3 = "c".repeat(64)
 moduleIntegrationTestRunner<PrivacyRequestModuleService>({
   moduleName: "privacy_request",
   resolve: "./src/modules/privacy-request",
-  moduleModels: [IntakeContact, PrivacyRequest, PrivacyRequestEvent],
+  moduleModels: [
+    IntakeContact,
+    PrivacyRequest,
+    PrivacyRequestEvent,
+    RetentionRun,
+  ],
   testSuite: ({ service, MikroOrmWrapper }) => {
     const sql = (q: string, params: unknown[] = []) =>
-      MikroOrmWrapper.forkManager().execute(q, params)
+      MikroOrmWrapper.forkManager().execute(q, params) as Promise<any[]>
     let n = 0
     const contact = (store = "sc_a", hash = H1, email = "guest@example.test") =>
       service.recordContact(store, {
@@ -793,6 +799,150 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
         (e) => ["completed", "rejected"].includes(e.type)
       )
       expect(decided).toHaveLength(1)
+    })
+
+    describe("retention sweep and export listing", () => {
+      beforeEach(async () => {
+        await sql(
+          `create table if not exists "support_case" ("id" text primary key, "status" text, "deleted_at" timestamptz)`
+        )
+      })
+      const pol = { contact_email_days: 365, privacy_details_days: 365 }
+      const old = (id: string, ts = "2020-01-01") =>
+        sql(`update "intake_contact" set "created_at" = ? where "id" = ?`, [
+          ts,
+          id,
+        ])
+
+      it("erases old contact addresses, keeps recent ones and ones with an open request", async () => {
+        const gone = await contact("sc_a", H1)
+        const recent = await contact("sc_a", H2)
+        const open = await request("access", "sc_a", H3)
+        await old(gone.id)
+        await old(open.contact_id)
+        const r = await service.purgeExpired(new Date(), pol)
+        expect(r.contacts_erased).toBe(1)
+        const rows = await sql(
+          `select "id", "email", "email_hash", "erased_at" from "intake_contact" where "id" in (?, ?, ?)`,
+          [gone.id, recent.id, open.contact_id]
+        )
+        const by = (id: string) => rows.find((x: any) => x.id === id)
+        expect(by(gone.id)).toMatchObject({ email: null, email_hash: null })
+        expect(by(gone.id).erased_at).not.toBeNull()
+        expect(by(recent.id).email).not.toBeNull()
+        expect(by(open.contact_id).email).not.toBeNull()
+        // idempotent
+        expect(
+          (await service.purgeExpired(new Date(), pol)).contacts_erased
+        ).toBe(0)
+      })
+
+      it("clears the details of long-decided requests only", async () => {
+        const c1 = await contact("sc_a", H1)
+        const done = await service.createRequest(
+          "sc_a",
+          { kind: "correction", contact_id: c1.id, details: "my name is X" },
+          system
+        )
+        await service.rejectRequest("sc_a", done.id, "duplicate", admin)
+        const c2 = await contact("sc_a", H2)
+        const live = await service.createRequest(
+          "sc_a",
+          { kind: "correction", contact_id: c2.id, details: "keep me" },
+          system
+        )
+        await sql(
+          `update "privacy_request" set "decided_at" = '2020-01-01' where "id" = ?`,
+          [done.id]
+        )
+        const r = await service.purgeExpired(new Date(), pol)
+        expect(r.privacy_details_cleared).toBeGreaterThanOrEqual(1)
+        const rows = await sql(
+          `select "id", "details" from "privacy_request" where "id" in (?, ?)`,
+          [done.id, live.id]
+        )
+        expect(rows.find((x: any) => x.id === done.id).details).toBeNull()
+        expect(rows.find((x: any) => x.id === live.id).details).toBe("keep me")
+      })
+
+      it("keeps contacts of open support cases and of any contact sharing an open request's address", async () => {
+        const live = await contact("sc_a", H1)
+        const done = await contact("sc_a", H2)
+        await sql(
+          `insert into "support_case" values (?, 'waiting_customer', null), (?, 'closed', null)`,
+          [live.case_id, done.case_id]
+        )
+        const a = await contact("sc_a", H3)
+        const b = await contact("sc_a", H3) // same address, other contact
+        await request("access", "sc_a", H3) // open request about a third contact with H3
+        for (const c of [live, done, a, b]) await old(c.id)
+        const r = await service.purgeExpired(new Date(), pol)
+        expect(r.contacts_erased).toBe(1)
+        const rows = await sql(
+          `select "id", "email" from "intake_contact" where "id" in (?, ?, ?, ?)`,
+          [live.id, done.id, a.id, b.id]
+        )
+        const email = (id: string) => rows.find((x: any) => x.id === id).email
+        expect(email(done.id)).toBeNull()
+        for (const id of [live.id, a.id, b.id]) expect(email(id)).not.toBeNull()
+      })
+
+      it("works in batches and dry mode deletes nothing; rejects a bad policy", async () => {
+        const cs = []
+        for (let i = 0; i < 5; i++) {
+          const c = await contact("sc_a", H1)
+          await old(c.id)
+          cs.push(c.id)
+        }
+        const dry = await service.purgeExpired(new Date(), pol, { dry: true })
+        expect(dry.contacts_erased).toBeGreaterThanOrEqual(5)
+        expect(
+          (
+            await sql(
+              `select 1 from "intake_contact" where "id" in (?) and "email" is not null`,
+              [cs]
+            )
+          ).length
+        ).toBe(5)
+        const r = await service.purgeExpired(new Date(), pol, { batch: 2 })
+        expect(r.contacts_erased).toBeGreaterThanOrEqual(5)
+        expect(
+          (
+            await sql(
+              `select 1 from "intake_contact" where "id" in (?) and "email" is not null`,
+              [cs]
+            )
+          ).length
+        ).toBe(0)
+        await expect(
+          service.purgeExpired(new Date(), { ...pol, contact_email_days: 0 })
+        ).rejects.toThrow("retention_policy_invalid")
+      })
+
+      it("lists case ids with open requests and writes counts-only audit rows", async () => {
+        const r = await request("access", "sc_a", H2)
+        expect(await service.openRequestCaseIds()).toContain(r.case_id)
+        await service.recordRetentionRun({
+          mode: "dry",
+          contacts_erased: 3,
+          support_messages_redacted: 2,
+          privacy_details_cleared: 1,
+          failed_steps: 0,
+        })
+        const rows = await sql(`select * from "retention_run"`)
+        expect(rows[rows.length - 1]).toMatchObject({
+          mode: "dry",
+          contacts_erased: 3,
+        })
+      })
+
+      it("lists the requester's requests, scoped to the store", async () => {
+        const r = await request("access", "sc_a", H1)
+        const list = await service.exportRequests("sc_a", [r.contact_id])
+        expect(list.map((x) => x.id)).toEqual([r.id])
+        expect(await service.exportRequests("sc_b", [r.contact_id])).toEqual([])
+        expect(await service.exportRequests("sc_a", [])).toEqual([])
+      })
     })
   },
 })

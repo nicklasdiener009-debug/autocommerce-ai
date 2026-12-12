@@ -436,6 +436,27 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
 
       describe("consent and suppression", () => {
         const token = "tok_test_1"
+        it("lists the consent history of a subject, scoped to the store", async () => {
+          const s = subjectKey(A, "history@example.test")
+          await service.consentStep(
+            A,
+            s,
+            "marketing_email",
+            { kind: "request", token_hash: tokenHash("tok_hist") },
+            system,
+            "form_v1"
+          )
+          const h = await service.consentHistory(A, [s])
+          expect(h).toHaveLength(1)
+          expect(h[0]).toMatchObject({
+            purpose: "marketing_email",
+            status: "pending",
+          })
+          expect(JSON.stringify(h)).not.toContain("history@example.test")
+          expect(await service.consentHistory(B, [s])).toEqual([])
+          expect(await service.consentHistory(A, [])).toEqual([])
+        })
+
         it("runs double opt-in and never confirms with a wrong token", async () => {
           const s = subjectKey(A, "person@example.test")
           expect(
