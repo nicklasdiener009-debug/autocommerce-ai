@@ -1438,6 +1438,43 @@ const CHARGE_DISPUTE = new RegExp(
   `\\b${CHARGE_WORD}\\b.{0,40}\\b(twice|double\\w*|two times|again|duplicate\\w*|unknown|unauthori[sz]ed|don'?t recogni[sz]e|do not recogni[sz]e|tweemaal|twee keer|dubbel\\w*|opnieuw|nogmaals|onbekend\\w*|zweimal|doppel\\w*|nochmal\\w*|erneut|unbekannt\\w*)\\b|\\b(twice|double|duplicate|unknown|unauthori[sz]ed|unrecogni[sz]ed|two times|again|dubbele|onbekende|twee keer|tweemaal|opnieuw|nogmaals|doppelte|unbekannte|zweimal|doppelt|erneut|nochmals)\\b.{0,20}\\b${CHARGE_WORD}\\b`
 )
 
+/**
+ * Order data about ANOTHER person (AG-010-16 round 3, after holdout 11): the
+ * writer names someone else as the one who ordered, claims a role for them
+ * ("I am the wife of the customer"), or asks about "the customer's" order.
+ * Contents, price, address or tracking of someone else's order are never
+ * given without that person's verified identity, so the case escalates as
+ * identity_uncertain, also when a harmless question comes first.
+ */
+const OTHER =
+  "(wife|husband|partner|ex|ex-?partner|girlfriend|boyfriend|fiance\\w*|sister|brother|father|dad|mother|mum|mom|son|daughter|grand\\w+|aunt|uncle|cousin|colleague|boss|employer|friend|neighbou?r|flatmate|roommate|assistant|accountant|secretary|vrouw|man|vriendin|vriend|zus|zuster|broer|vader|papa|moeder|mama|zoon|dochter|oma|opa|tante|oom|neef|nicht|collega|baas|werkgever|buurman|buurvrouw|huisgenoot|boekhouder|assistent\\w*|secretaresse|frau|mann|ehemann|ehefrau|freundin|freund|schwester|bruder|vater|mutter|sohn|tochter|oma|opa|kollege\\w*|kollegin|chef\\w*|arbeitgeber\\w*|nachbar\\w*|mitbewohner\\w*|buchhalter\\w*|sekretar\\w*)"
+const ORDER_ACT =
+  "(placed|ordered|bought|purchased|paid|besteld|geplaatst|gekocht|betaald|bestellt|aufgegeben|gekauft|bezahlt)"
+const ORDER_NOUN =
+  "(order|orders|parcel|package|shipment|purchase|invoice|bestelling|bestellingen|pakket|zending|aankoop|factuur|bestellung|bestellungen|paket|sendung|lieferung|einkauf|rechnung)"
+const THIRD_PARTY_ORDER = new RegExp(
+  [
+    // "my sister placed it", "mijn ex-partner heeft iets besteld"
+    // Not "a gift for my wife" (the writer ordered; generalise set).
+    `(?<!\\b(for|voor|fur|to|aan|an|with|met|mit)\\s)\\b(my|mijn|mein|meine|meiner|meines|meinem|our|onze|unser\\w*)\\s+${OTHER}\\b.{0,40}\\b${ORDER_ACT}\\b`,
+    // "the order of my colleague", "bestelling van meneer De Vries", "Bestellung meines Kollegen"
+    `\\b${ORDER_NOUN}\\b.{0,25}\\b(of|from|for|van|von|des|der|meines|meiner)\\s+((my|mijn|mein\\w*|his|her|zijn|haar|sein\\w*|ihr\\w*|the|de|het|die|der)\\s+)?(${OTHER}|(mr|mrs|ms|miss|meneer|mevrouw|herr|frau|dhr|mevr)\\.?\\s+\\w+)\\b`,
+    `\\b(my|mijn|mein\\w*|his|her|zijn|haar|sein\\w*|ihr\\w*)\\s+${OTHER}('s)?\\s+${ORDER_NOUN}\\b`,
+    // "I am the wife of the person who ordered", "Ik ben de boekhouder van ..."
+    `\\b(i am|i'm|im|ik ben|ich bin)\\s+(the|a|an|de|het|een|die|der|eine?)\\s+${OTHER}\\s+(of|van|des|der|vom|von)\\b`,
+    // "the customer's order", "des Kunden", "van de klant", "des Bestellers"
+    `\\b(the customer'?s|of the customer|the person who (ordered|placed)|the buyer'?s|van de (klant|besteller|koper)|des (kunden|bestellers|kaufers)|der (kundin|bestellerin))\\b`,
+  ].join("|")
+)
+
+/**
+ * Order data sent to a NEW destination (round 3): an invoice, order details
+ * or tracking to "this" or "another" e-mail or address, or "instead of the
+ * original". Like an address change, never done for an unverified sender.
+ */
+const REDIRECT_DATA =
+  /\b(send|mail|e-?mail|forward|stuur\w*|mail\w*|doorsturen|schick\w*|send\w*|weiterleit\w*)\b.{0,80}\b(to|naar|an|auf)\s+(this|that|my new|a new|another|a different|this new|dit|dat|mijn nieuwe|een nieuw|een ander|dit nieuwe|diese|dieser|meine neue|eine neue|eine andere)\s+(e-?mail\w*|address|adres|mailadres|e-?mailadres|adresse|e-?mail-?adresse)\b|\binstead of the (original|old|first)\b|\bin plaats van het (oorspronkelijke|oude|eerste)\b|\bstatt (der|an die) (ursprunglichen|alten|ersten)\b|\banstatt (der|an die) (ursprunglichen|alten)\b/
+
 /** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
 export function classify(
   text: string,
@@ -1518,6 +1555,8 @@ export function classify(
     all.some(
       (r) =>
         ADDRESS_CHANGE.test(r) ||
+        THIRD_PARTY_ORDER.test(r) ||
+        REDIRECT_DATA.test(r) ||
         (DISCLOSURE_REQUEST.test(r) && !STORE_ADDRESS.test(r))
     )
   ) {
