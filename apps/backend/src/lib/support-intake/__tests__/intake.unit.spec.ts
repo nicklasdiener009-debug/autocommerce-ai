@@ -122,6 +122,100 @@ describe("contact body (zod)", () => {
       expect(contactBody.safeParse(bad).success).toBe(false)
   })
 
+  describe("hostile input (B119-09)", () => {
+    const msg = (message: string) =>
+      contactBody.parse({ ...ok, message }).message
+    const refused = (over: Record<string, unknown>) =>
+      contactBody.safeParse({ ...ok, ...over }).success
+
+    it("refuses header injection and an empty or odd sender", () => {
+      for (const email of [
+        "a@b.test\r\nBcc: victim@x.test",
+        "a@b.test\nBcc: victim@x.test",
+        "a@b.test%0d%0aBcc:v@x.test",
+        "a@b.test, c@d.test",
+        "Name <a@b.test>",
+        "",
+        "   ",
+        "a\u0000@b.test",
+        "a​@b.test",
+        "ä@b.test",
+      ])
+        expect(refused({ email })).toBe(false)
+      expect(refused({ email: undefined })).toBe(false)
+      expect(refused({ email: null })).toBe(false)
+      expect(refused({ email: ["a@b.test"] })).toBe(false)
+    })
+
+    it("strips NUL and control characters, keeps tabs and line breaks", () => {
+      expect(msg("Hi\u0000 there\u0007\u001b[31m!")).toBe("Hi there[31m!")
+      expect(msg("a\r\nb\rc\nd\te")).toBe("a\nb\nc\nd\te")
+      expect(msg("x\u0085y\u009bz")).toBe("xyz")
+    })
+
+    it("removes bidi overrides, isolates and BOM; repairs lone surrogates", () => {
+      expect(msg("﻿pay ‮DCBA‬ now⁦x⁩")).toBe("pay DCBA nowx")
+      expect(msg("a\ud800b\udc00c")).toBe("a�b�c")
+      // A valid pair (emoji) and a ZWJ sequence stay intact.
+      expect(msg("ok 👍 👩‍💻")).toBe("ok 👍 👩‍💻")
+    })
+
+    it("normalises to NFC so one visible text has one stored form", () => {
+      expect(msg("Café")).toBe("Café")
+    })
+
+    it("keeps HTML as plain text (escaped by every renderer, never parsed)", () => {
+      const html = '<p onclick="x()">Hallo<br><script>alert(1)</script></p>'
+      expect(msg(html)).toBe(html)
+    })
+
+    it("refuses text without visible characters and huge bodies", () => {
+      for (const message of [
+        "\u0000\u0001",
+        "‮‬",
+        "​​",
+        "\r\n\t",
+        "x".repeat(MAX_MESSAGE_CHARS * 2 + 1),
+        "x\u0000".repeat(MAX_MESSAGE_CHARS + 1),
+        42,
+        { text: "hi" },
+      ])
+        expect(refused({ message })).toBe(false)
+      // Controls removed first: 5000 visible characters plus noise pass.
+      expect(
+        msg("x".repeat(MAX_MESSAGE_CHARS) + "\u0000".repeat(10))
+      ).toHaveLength(MAX_MESSAGE_CHARS)
+    })
+
+    it("charset: non-Latin text and astral characters pass unchanged", () => {
+      for (const t of [
+        "Größe 42 passt nicht",
+        "Ελληνικά",
+        "日本語の質問",
+        "𝔘𝔫𝔦",
+      ])
+        expect(msg(t)).toBe(t)
+    })
+
+    it("property: cleaned text has no NUL, controls, bidi controls or lone surrogates", () => {
+      fc.assert(
+        fc.property(fc.string({ unit: "binary", maxLength: 300 }), (s) => {
+          const r = contactBody.safeParse({ ...ok, message: s })
+          if (!r.success) return
+          const m = r.data.message
+          expect(m).not.toMatch(
+            /[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩﻿]/
+          )
+          expect(m).not.toMatch(
+            /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+          )
+          expect(m.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS)
+          expect(Buffer.from(m, "utf8").toString("utf8")).toBe(m)
+        })
+      )
+    })
+  })
+
   it("detects a filled honeypot only", () => {
     expect(honeypotFilled({ website: "http://spam" })).toBe(true)
     expect(honeypotFilled({ website: "" })).toBe(false)

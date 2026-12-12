@@ -15,6 +15,36 @@ export const CONTACT_BODY_LIMIT = "16kb"
 
 export const HONEYPOT_FIELD = "website"
 
+/**
+ * Cleans customer message text before it is stored (B119-09). The text
+ * stays plain text (never HTML-stripped: the admin and the classifier read
+ * it as text and every renderer escapes it), but characters that only cause
+ * harm are removed:
+ * - NUL and other C0/C1 controls except tab and newline (Postgres `text`
+ *   refuses NUL, and controls can garble logs and terminals);
+ * - bidi embedding/override/isolate controls (U+202A-202E, U+2066-2069), so
+ *   an admin sees the text in the order it was typed ("Trojan source");
+ * - lone UTF-16 surrogates (no valid UTF-8 form), replaced by U+FFFD;
+ * - BOM / zero-width no-break space (U+FEFF).
+ * Line breaks become `\n`, and the text is NFC-normalised so one visible
+ * text has one stored form.
+ */
+export function cleanMessage(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
+    .replace(/[\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .replace(
+      /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+      "\ufffd"
+    )
+    .normalize("NFC")
+    .trim()
+}
+
+/** At least one letter, digit, punctuation mark or symbol. */
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
+
 const EMAIL =
   /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,251}\.[a-z]{2,63}$/i
 
@@ -37,7 +67,18 @@ export const contactBody = z
       .string()
       .regex(/^[a-z]{2}$/)
       .optional(),
-    message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
+    message: z
+      .string()
+      // Raw size first, so a huge body is refused before any cleaning work.
+      .max(MAX_MESSAGE_CHARS * 2)
+      .transform(cleanMessage)
+      .pipe(
+        z
+          .string()
+          .min(1)
+          .max(MAX_MESSAGE_CHARS)
+          .refine((v) => VISIBLE.test(v), "message has no visible text")
+      ),
     /** Optional guest order reference and token (order_access formats); never stored. */
     order_ref: z.string().min(1).max(64).optional(),
     token: z.string().min(1).max(256).optional(),
