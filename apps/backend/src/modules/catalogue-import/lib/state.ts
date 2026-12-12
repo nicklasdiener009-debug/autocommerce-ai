@@ -54,6 +54,33 @@ export async function assertNotStoreChannel(
     throw new ImportTargetStoreChannelError()
 }
 
+/**
+ * True when the product is linked to any store's channel (lead review of
+ * S-03): an import must not add variants to, or change the status of, a
+ * product a store sells; that goes through store publication.
+ */
+export async function isStoreLinkedProduct(
+  container: MedusaContainer,
+  productId: string
+): Promise<boolean> {
+  const stores = (await (
+    container.resolve(STORE_LAUNCH_MODULE) as {
+      listStores(): Promise<{ sales_channel_id: string }[]>
+    }
+  ).listStores()) as { sales_channel_id: string }[]
+  if (!stores.length) return false
+  const channels = new Set(stores.map((s) => s.sales_channel_id))
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "product",
+    fields: ["id", "sales_channels.id"],
+    filters: { id: productId },
+  })
+  return ((data[0] as any)?.sales_channels ?? []).some((c: any) =>
+    channels.has(c?.id)
+  )
+}
+
 export async function resolveTargets(
   container: MedusaContainer,
   env: NodeJS.ProcessEnv = process.env

@@ -93,6 +93,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           leases.push(lease)
           return locked(i + 1)
         })
+      // Renew before and after the check: taking many locks one by one
+      // can take long enough for the first leases to run short.
+      for (const lease of leases) await lease.renew()
       if (await blocked()) return "blocked"
       for (const lease of leases) await lease.renew()
       return storeSetup(req.scope).setStorePrices(sid, input.prices)

@@ -386,6 +386,16 @@ medusaIntegrationTestRunner({
         )
       })
 
+      it("cannot change tax-inclusive price preferences (lead review)", async () => {
+        const r = await post("/admin/price-preferences", {
+          attribute: "currency_code",
+          value: "eur",
+          is_tax_inclusive: true,
+        })
+        expect(r.status).toBe(403)
+        expect(r.data.code).toBe("price_preferences_managed")
+      })
+
       it("keeps normal admin behaviour for products outside every store", async () => {
         const p = await product()
         const linked = await post(

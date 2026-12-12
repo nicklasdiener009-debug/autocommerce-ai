@@ -22,6 +22,7 @@ import { countRecords, type ImportReport } from "./report"
 import {
   ImportSetupError,
   ImportTargetStoreChannelError,
+  isStoreLinkedProduct,
   loadState,
   resolveTargets,
 } from "./state"
@@ -215,6 +216,21 @@ export async function runImport(
           try {
             if (rec.action === "create") {
               rec.product_id = await applyCreate(ctx, vp.product, rec)
+            } else if (
+              await isStoreLinkedProduct(
+                ctx.container,
+                state.owned.get(vp.product.external_id)!.id
+              )
+            ) {
+              rec.result = "failed"
+              rec.errors.push({
+                external_id: rec.external_id,
+                path: "",
+                code: "store_linked_product",
+                message:
+                  "the product sells in a store; change it through store publication",
+              })
+              continue
             } else {
               await applyUpdate(
                 ctx,

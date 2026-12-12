@@ -623,6 +623,50 @@ medusaIntegrationTestRunner({
         expect((data[0] as any).products ?? []).toHaveLength(0)
       })
 
+      it("does not update a product that sells in a store (lead review of S-03)", async () => {
+        const feed = feedFor("linked-src")
+        // First import without the second colour, so a re-import can add it.
+        const blue = feed.products[0].variants.pop()!
+        await importFeed(feed, { apply: true, publish: true })
+        const [before] = (await productsOf("linked-src")).filter((x) =>
+          x.external_id.endsWith(feed.products[0].external_id)
+        )
+        const {
+          result: [storeChannel],
+        } = await createSalesChannelsWorkflow(container).run({
+          input: { salesChannelsData: [{ name: "linked-src store channel" }] },
+        })
+        await container.resolve<any>(STORE_LAUNCH_MODULE).insertStoreProfile({
+          sales_channel_id: storeChannel.id,
+          publishable_key_id: "apk_linkedsrc",
+          price_list_id: "plist_linkedsrc",
+          market: "nl",
+          locales: ["nl"],
+          storefront_url: "https://linked.example.test",
+        })
+        await linkProductsToSalesChannelWorkflow(container).run({
+          input: { id: storeChannel.id, add: [before.id] },
+        })
+
+        feed.products[0].variants.push(blue)
+        const run = await importFeed(feed, {
+          apply: true,
+          confirm_updates: true,
+        })
+        const rec = run.data.report.records.find(
+          (r: any) => r.external_id === feed.products[0].external_id
+        )
+        expect(rec.result).toBe("failed")
+        expect(rec.errors.map((e: any) => e.code)).toEqual([
+          "store_linked_product",
+        ])
+        const [after] = (await productsOf("linked-src")).filter(
+          (x) => x.id === before.id
+        )
+        expect(after.variants).toHaveLength(before.variants.length)
+        expect(after.status).toBe(before.status)
+      })
+
       it("lets only one apply per source run at a time (no duplicates)", async () => {
         const feed = feedFor("lock-src")
         const content = JSON.stringify(feed)

@@ -202,3 +202,20 @@ export function rejectManualWorkflowRuns(
 ) {
   refuse(res)
 }
+
+/**
+ * POST and DELETE /admin/price-preferences: switching tax-inclusive pricing
+ * for EUR or a region changes every store's effective price by the VAT
+ * amount, outside any price approval (lead review of the fix round).
+ */
+export function rejectPricePreferenceWrites(
+  _req: MedusaRequest,
+  res: MedusaResponse,
+  _next: MedusaNextFunction
+) {
+  res.status(403).json({
+    code: "price_preferences_managed",
+    message:
+      "Tax-inclusive price preferences change every store price; they are fixed by configuration",
+  })
+}

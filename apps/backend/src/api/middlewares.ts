@@ -60,6 +60,7 @@ import {
   guardProductUpdate,
   guardVariantCreate,
   rejectManualWorkflowRuns,
+  rejectPricePreferenceWrites,
   rejectMedusaProductImport,
 } from "./guards/store-channels"
 import { FINANCE_PATH, financeAdminRateLimit } from "./admin/ac/finance/shared"
@@ -296,6 +297,13 @@ export default defineMiddlewares({
       matcher: "/admin/workflows-executions/*",
       middlewares: [rejectManualWorkflowRuns],
     },
+    ...["/admin/price-preferences", "/admin/price-preferences/*"].map(
+      (matcher) => ({
+        method: ["POST" as const, "DELETE" as const],
+        matcher,
+        middlewares: [rejectPricePreferenceWrites],
+      })
+    ),
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],
