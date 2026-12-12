@@ -55,18 +55,28 @@ describe("tokenOrder and proveOrder", () => {
   const withToken = { ...proof, order_ref: "REF", token: "tok" }
 
   it("tokenOrder names the token's order only when its display id matches", async () => {
-    expect(await tokenOrder(deps(), proof)).toBeNull()
-    expect(await tokenOrder(deps(), withToken)).toBe("order_1")
-    expect(await tokenOrder(deps(), { ...withToken, display_id: 8 })).toBeNull()
-    expect(await tokenOrder(deps(), { ...withToken, token: "bad" })).toBeNull()
-    expect(await tokenOrder(deps([order], "order_2"), withToken)).toBeNull()
-    expect(await tokenOrder(deps([order], ""), withToken)).toBeNull()
+    expect(await tokenOrder(deps(), proof, "sc_a")).toBeNull()
+    expect(await tokenOrder(deps(), withToken, "sc_a")).toBe("order_1")
+    expect(
+      await tokenOrder(deps(), { ...withToken, display_id: 8 }, "sc_a")
+    ).toBeNull()
+    expect(
+      await tokenOrder(deps(), { ...withToken, token: "bad" }, "sc_a")
+    ).toBeNull()
+    expect(
+      await tokenOrder(deps([order], "order_2"), withToken, "sc_a")
+    ).toBeNull()
+    expect(await tokenOrder(deps([order], ""), withToken, "sc_a")).toBeNull()
+  })
+
+  it("a token of another store's order names nothing (IR-W2-87 Low-1)", async () => {
+    expect(await tokenOrder(deps(), withToken, "sc_b")).toBeNull()
   })
 
   it("always runs all lookups when a reference is given", async () => {
     const d = deps()
     const spy = jest.spyOn(d.query, "graph")
-    await tokenOrder(d, { ...withToken, token: "bad" })
+    await tokenOrder(d, { ...withToken, token: "bad" }, "sc_a")
     expect(spy).toHaveBeenCalledTimes(2)
   })
 

@@ -294,6 +294,29 @@ describe("shared steps", () => {
     expect(logs()).toContain("proof.store_budget_exhausted")
   })
 
+  it("a token of another store's order does not skip this store's limits (IR-W2-87 Low-1)", async () => {
+    process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1"
+    process.env.RATE_LIMIT_PREFIX = `ss-unit-store-${++ipSeq}`
+    try {
+      orders = [{ ...ORDER, sales_channel_id: "sc_other" }]
+      expect((await send(cancel, { order: proof(TOKEN) })).code).toBe(404)
+      expect((await send(cancel, { order: proof(TOKEN) })).code).toBe(429)
+    } finally {
+      process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1000"
+    }
+  })
+
+  it("a leaked token cannot guess the e-mail without a limit (IR-W2-87 Low-2)", async () => {
+    // afterEach restores the environment.
+    process.env.SELF_SERVICE_ORDER_RATE_LIMIT = "2"
+    const guess = (i: number) => ({
+      order: proof({ ...TOKEN, email: `guess${i}@example.test` }),
+    })
+    expect((await send(cancel, guess(1))).code).toBe(404)
+    expect((await send(cancel, guess(2))).code).toBe(404)
+    expect((await send(cancel, guess(3))).code).toBe(429)
+  })
+
   it("a valid token is exempt from the address and store limits (SEC-0915-70/71)", async () => {
     process.env.SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT = "1"
     process.env.SELF_SERVICE_STORE_PROOF_RATE_LIMIT = "1"
