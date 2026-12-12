@@ -11,7 +11,9 @@ import {
   type CheckoutField,
   type CheckoutFormState,
 } from "@/lib/checkout-form"
+import type { CheckoutQuote } from "@/lib/checkout-quote"
 import { legalHref } from "@/lib/legal"
+import { formatMoney } from "@/lib/money"
 import { StatusMessage } from "./StatusMessage"
 import styles from "./CheckoutForm.module.css"
 
@@ -63,6 +65,7 @@ export function CheckoutFormView({
   text,
   legal,
   shownTotalCents,
+  quote,
   state,
   pending,
   action,
@@ -71,6 +74,7 @@ export function CheckoutFormView({
   text: Text
   legal: LegalText
   shownTotalCents: number | null
+  quote: CheckoutQuote
   state: CheckoutFormState
   pending: boolean
   action: (formData: FormData) => void
@@ -243,10 +247,39 @@ export function CheckoutFormView({
         </ul>
       </section>
       <p className={styles.testNote}>{text.testPaymentNote}</p>
+      <section
+        aria-label={text.orderSummaryLegend}
+        data-testid="checkout-final-summary"
+      >
+        {quote.state === "ready" ? (
+          <dl>
+            <div>
+              <dt>{text.shippingMethod}</dt>
+              <dd data-testid="checkout-final-shipping">
+                {quote.free
+                  ? text.shippingFree
+                  : formatMoney(quote.shipping, quote.currencyCode, locale)}
+              </dd>
+            </div>
+            <div>
+              <dt>{text.totalInclShipping}</dt>
+              <dd data-testid="checkout-final-total">
+                <strong>
+                  {formatMoney(quote.total, quote.currencyCode, locale)}
+                </strong>
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p role="status" data-testid="checkout-shipping-pending">
+            {text.shippingPending}
+          </p>
+        )}
+      </section>
       <button
         type="submit"
         className="button"
-        disabled={pending}
+        disabled={pending || quote.state !== "ready"}
         data-testid="checkout-submit"
       >
         {pending ? text.submitting : legal.orderWithObligation}
@@ -261,11 +294,13 @@ export function CheckoutForm({
   text,
   legal,
   shownTotalCents,
+  quote,
 }: {
   locale: Locale
   text: Text
   legal: LegalText
   shownTotalCents: number | null
+  quote: CheckoutQuote
 }) {
   const [state, action, pending] = useActionState(
     startCheckoutAction,
@@ -277,6 +312,7 @@ export function CheckoutForm({
       text={text}
       legal={legal}
       shownTotalCents={shownTotalCents}
+      quote={quote}
       state={state}
       pending={pending}
       action={action}

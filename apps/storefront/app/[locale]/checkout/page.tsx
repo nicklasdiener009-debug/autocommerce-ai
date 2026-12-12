@@ -9,7 +9,9 @@ import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
 import { loadCart, type CartPageData } from "@/lib/cart-page"
 import { BackendUnavailableError } from "@/lib/medusa/client"
+import { buildCheckoutQuote } from "@/lib/checkout-quote"
 import { formatMoney, shownCents } from "@/lib/money"
+import { listShippingOptions } from "@/lib/store"
 import { pageLocale } from "@/lib/page-locale"
 import { privateRobots } from "@/lib/seo"
 import styles from "./checkout.module.css"
@@ -52,16 +54,22 @@ async function Checkout({ locale }: { locale: Locale }) {
     )
   }
   const cart = data.cart
+  const options = cart.hasShippingMethod
+    ? null
+    : await listShippingOptions(cart.id).catch(() => null)
+  const quote = buildCheckoutQuote(cart, options)
   return (
     <div className={styles.layout}>
       <CheckoutForm
         locale={locale}
         text={dict.checkout}
         legal={dict.legal}
-        shownTotalCents={shownCents(
-          cart.total?.amount,
-          cart.total?.currencyCode
-        )}
+        quote={quote}
+        shownTotalCents={
+          quote.state === "ready"
+            ? shownCents(quote.total, quote.currencyCode)
+            : null
+        }
       />
       <aside
         className={styles.summary}
