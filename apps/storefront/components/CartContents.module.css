@@ -67,7 +67,7 @@
 .qtyForm select {
   min-height: 44px;
   padding: 0 0.5rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-small);
   background: var(--surface);
 }
