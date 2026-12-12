@@ -20,7 +20,8 @@
       "stores": "Winkels",
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Terugboekingen en restituties",
-      "audit": "Auditlogboek"
+      "audit": "Auditlogboek",
+      "launch": "Productlancering"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -38,7 +39,8 @@
       "stores": "Winkelregister en inrichting.",
       "commerceCeo": "Bedrijfsstatus, beslissingen en operationele cycli.",
       "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
-      "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd."
+      "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd.",
+      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren."
     },
     "store": {
       "label": "Winkel",
@@ -382,6 +384,74 @@
       "product_facts_unavailable": "De afbeeldings- en verzendgegevens van het product konden niet worden gelezen.",
       "content_gate_unavailable": "De inhoudscontrole kon niet draaien, daarom is publiceren geweigerd.",
       "content_gate_failed": "De inhoud is nog niet klaar om te publiceren:"
+    },
+    "launch": {
+      "store": "Winkel",
+      "products": "Producten in deze winkel",
+      "note": "Rijen komen uit de validatieruns, lanceerpakketten en publicatiegebeurtenissen van deze winkel. Goedkeuringen worden door een tweede ingelogde beheerder gegeven; deze pagina vraagt alleen aan.",
+      "switchOn": "Publiceren aan",
+      "switchOff": "Publiceren uit",
+      "restartRequired": "Herstart nodig",
+      "live": "Live",
+      "pending": "Wordt gepubliceerd",
+      "notLive": "Niet live",
+      "validation": "Validatie",
+      "noRun": "Nog geen run",
+      "minMargin": "Laagste marge",
+      "margin": "marge",
+      "nextStep": "Volgende stap",
+      "updated": "Laatste activiteit",
+      "show": "Details tonen",
+      "hide": "Details verbergen",
+      "eligibility": "Validatieresultaat",
+      "eligible": "Geldig voor deze winkel",
+      "prices": "Winkelprijzen",
+      "noPackage": "Nog geen lanceerpakket",
+      "readinessTitle": "Gereedheid",
+      "allReady": "Alle controles zijn gereed",
+      "approvals": "Goedkeuringen",
+      "launchApproval": "Lanceergoedkeuring",
+      "publicationApproval": "Publicatiegoedkeuring",
+      "fourEyes": "Aanvragen vragen alleen. Een andere ingelogde beheerder beslist over elke goedkeuring, zoals voorheen.",
+      "validate": "Valideren",
+      "buildPackage": "Pakket maken",
+      "requestLaunch": "Lanceergoedkeuring aanvragen",
+      "accept": "Pakket accepteren",
+      "requestPublication": "Publicatiegoedkeuring aanvragen",
+      "publish": "Publiceren",
+      "unpublish": "Depubliceren",
+      "needValidation": "Validatie is niet geslaagd",
+      "needCurrentPackage": "Maak eerst een pakket voor de laatste validatie",
+      "needApproval": "De goedkeuring is nog niet beslist",
+      "refused": "Geweigerd (HTTP {{status}}):",
+      "step": {
+        "pending": "Publicatie loopt",
+        "live": "Live in deze winkel",
+        "validate": "Validatie uitvoeren",
+        "build_package": "Lanceerpakket maken",
+        "fix_readiness": "Gereedheidscontroles oplossen",
+        "approve_and_publish": "Goedkeuringen vragen, dan publiceren"
+      },
+      "readiness": {
+        "stock_fresh": "Voorraad is niet actueel ({{reason}})",
+        "cost_fresh": "Kosten zijn niet actueel ({{reason}})",
+        "shipping_option": "Verzendoptie ontbreekt ({{reason}})",
+        "no_open_duplicate": "Open dubbele overeenkomst ({{reason}})",
+        "store_setup": "Winkelinstelling is niet compleet ({{reason}})",
+        "store_restarted": "De winkel is nog niet herstart ({{reason}})",
+        "publication_enabled": "Publiceren staat uit voor deze winkel ({{reason}})",
+        "store_prices_complete": "Winkelprijzen zijn onvolledig ({{reason}})"
+      },
+      "ineligible": {
+        "no_finished_run": "Geen afgeronde validatierun",
+        "state_below_evaluated": "Onderzoek heeft dit product nog niet beoordeeld",
+        "run_failed": "Validatie is mislukt",
+        "run_blocked": "Validatie is geblokkeerd",
+        "run_pending": "Validatie loopt nog",
+        "run_expired": "Validatie is verlopen",
+        "run_requires_owner_approval": "Validatie vraagt goedkeuring van de eigenaar",
+        "store_required": "Kies een winkel"
+      }
     }
   }
 }

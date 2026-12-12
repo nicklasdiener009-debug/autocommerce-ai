@@ -20,7 +20,8 @@
       "stores": "Shops",
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Rückbuchungen und Erstattungen",
-      "audit": "Audit-Protokoll"
+      "audit": "Audit-Protokoll",
+      "launch": "Produkt-Launch"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -38,7 +39,8 @@
       "stores": "Shop-Register und Einrichtung.",
       "commerceCeo": "Geschäftslage, Entscheidungen und Betriebszyklen.",
       "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
-      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt."
+      "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt.",
+      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen."
     },
     "store": {
       "label": "Shop",
@@ -382,6 +384,74 @@
       "product_facts_unavailable": "Die Bild- und Versanddaten des Produkts konnten nicht gelesen werden.",
       "content_gate_unavailable": "Die Inhaltsprüfung konnte nicht laufen, daher wird die Veröffentlichung abgelehnt.",
       "content_gate_failed": "Der Inhalt ist noch nicht veröffentlichungsbereit:"
+    },
+    "launch": {
+      "store": "Shop",
+      "products": "Produkte in diesem Shop",
+      "note": "Die Zeilen stammen aus den Validierungsläufen, Launch-Paketen und Veröffentlichungsereignissen dieses Shops. Freigaben entscheidet ein zweiter angemeldeter Admin; diese Seite fragt nur an.",
+      "switchOn": "Veröffentlichen an",
+      "switchOff": "Veröffentlichen aus",
+      "restartRequired": "Neustart nötig",
+      "live": "Live",
+      "pending": "Wird veröffentlicht",
+      "notLive": "Nicht live",
+      "validation": "Validierung",
+      "noRun": "Noch kein Lauf",
+      "minMargin": "Niedrigste Marge",
+      "margin": "Marge",
+      "nextStep": "Nächster Schritt",
+      "updated": "Letzte Aktivität",
+      "show": "Details anzeigen",
+      "hide": "Details ausblenden",
+      "eligibility": "Validierungsergebnis",
+      "eligible": "Gültig für diesen Shop",
+      "prices": "Shop-Preise",
+      "noPackage": "Noch kein Launch-Paket",
+      "readinessTitle": "Bereitschaft",
+      "allReady": "Alle Prüfungen sind bereit",
+      "approvals": "Freigaben",
+      "launchApproval": "Launch-Freigabe",
+      "publicationApproval": "Veröffentlichungsfreigabe",
+      "fourEyes": "Anfragen fragen nur an. Ein anderer angemeldeter Admin entscheidet jede Freigabe, wie bisher.",
+      "validate": "Validieren",
+      "buildPackage": "Paket erstellen",
+      "requestLaunch": "Launch-Freigabe anfragen",
+      "accept": "Paket annehmen",
+      "requestPublication": "Veröffentlichungsfreigabe anfragen",
+      "publish": "Veröffentlichen",
+      "unpublish": "Zurückziehen",
+      "needValidation": "Die Validierung ist nicht bestanden",
+      "needCurrentPackage": "Erst ein Paket zur letzten Validierung erstellen",
+      "needApproval": "Die Freigabe ist noch nicht entschieden",
+      "refused": "Abgelehnt (HTTP {{status}}):",
+      "step": {
+        "pending": "Veröffentlichung läuft",
+        "live": "Live in diesem Shop",
+        "validate": "Validierung starten",
+        "build_package": "Launch-Paket erstellen",
+        "fix_readiness": "Bereitschaftsprüfungen beheben",
+        "approve_and_publish": "Freigaben holen, dann veröffentlichen"
+      },
+      "readiness": {
+        "stock_fresh": "Bestand ist nicht aktuell ({{reason}})",
+        "cost_fresh": "Kosten sind nicht aktuell ({{reason}})",
+        "shipping_option": "Versandoption fehlt ({{reason}})",
+        "no_open_duplicate": "Offener Dublettentreffer ({{reason}})",
+        "store_setup": "Shop-Einrichtung unvollständig ({{reason}})",
+        "store_restarted": "Der Shop wurde noch nicht neu gestartet ({{reason}})",
+        "publication_enabled": "Veröffentlichen ist für diesen Shop aus ({{reason}})",
+        "store_prices_complete": "Shop-Preise sind unvollständig ({{reason}})"
+      },
+      "ineligible": {
+        "no_finished_run": "Kein abgeschlossener Validierungslauf",
+        "state_below_evaluated": "Die Recherche hat dieses Produkt noch nicht bewertet",
+        "run_failed": "Validierung fehlgeschlagen",
+        "run_blocked": "Validierung ist blockiert",
+        "run_pending": "Validierung läuft noch",
+        "run_expired": "Validierung ist abgelaufen",
+        "run_requires_owner_approval": "Validierung braucht eine Freigabe des Inhabers",
+        "store_required": "Shop wählen"
+      }
     }
   }
 }

@@ -128,6 +128,8 @@ describe("ac-api", () => {
       status: 403,
       code: "approval_required",
       message: "needs approval",
+      // the whole JSON body stays, so the page can list gate reasons
+      body: { code: "approval_required", message: "needs approval" },
     })
   })
 
@@ -155,7 +157,7 @@ describe("ac-api", () => {
         { method: "GET", path: "/admin/ac/x" },
         { fetch: odd.fn, base: "" }
       )
-    ).toEqual({ ok: false, status: 409, code: "http_409", message: "" })
+    ).toMatchObject({ ok: false, status: 409, code: "http_409", message: "" })
     const broken = fakeFetch(500, "{not json")
     expect(
       await acRequest(

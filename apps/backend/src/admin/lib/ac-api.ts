@@ -25,6 +25,8 @@ export type AcFail = {
   status: number
   code: string
   message: string
+  /** The backend's JSON error body (reasons, readiness...), when it sent one. */
+  body?: Record<string, unknown>
 }
 export type AcResult<T> = AcOk<T> | AcFail
 
@@ -178,7 +180,17 @@ export async function acRequest<T>(
         : `http_${res.status}`
   const message =
     typeof err.message === "string" ? err.message.slice(0, 300) : ""
-  return { ok: false, status: res.status, code, message }
+  const failBody =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined
+  return {
+    ok: false,
+    status: res.status,
+    code,
+    message,
+    ...(failBody ? { body: failBody } : {}),
+  }
 }
 
 /** For query functions: data or an AcRequestError. */

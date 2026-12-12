@@ -20,7 +20,8 @@
       "stores": "Stores",
       "commerceCeo": "Commerce CEO",
       "chargebacks": "Chargebacks and refunds",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "launch": "Product launch"
     },
     "intro": {
       "overview": "Business state, freshness and labels at a glance.",
@@ -38,7 +39,8 @@
       "stores": "Store registry and provisioning.",
       "commerceCeo": "Business state, decisions and operating cycles.",
       "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split.",
-      "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted."
+      "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted.",
+      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish."
     },
     "store": {
       "label": "Store",
@@ -382,6 +384,74 @@
       "product_facts_unavailable": "The product's image and parcel data could not be read.",
       "content_gate_unavailable": "The content check could not run, so publishing is refused.",
       "content_gate_failed": "The content is not ready to publish:"
+    },
+    "launch": {
+      "store": "Store",
+      "products": "Products in this store",
+      "note": "Rows come from this store's validation runs, launch packages and publication events. Approvals are decided by a second signed-in admin on the approval route; this page only asks.",
+      "switchOn": "Publishing on",
+      "switchOff": "Publishing off",
+      "restartRequired": "Restart required",
+      "live": "Live",
+      "pending": "Publishing",
+      "notLive": "Not live",
+      "validation": "Validation",
+      "noRun": "No run yet",
+      "minMargin": "Lowest margin",
+      "margin": "margin",
+      "nextStep": "Next step",
+      "updated": "Last activity",
+      "show": "Show details",
+      "hide": "Hide details",
+      "eligibility": "Validation result",
+      "eligible": "Valid for this store",
+      "prices": "Store prices",
+      "noPackage": "No launch package yet",
+      "readinessTitle": "Readiness",
+      "allReady": "All checks are ready",
+      "approvals": "Approvals",
+      "launchApproval": "Launch approval",
+      "publicationApproval": "Publication approval",
+      "fourEyes": "Requests only ask. A different signed-in admin decides each approval, as before.",
+      "validate": "Validate",
+      "buildPackage": "Build package",
+      "requestLaunch": "Request launch approval",
+      "accept": "Accept package",
+      "requestPublication": "Request publication approval",
+      "publish": "Publish",
+      "unpublish": "Unpublish",
+      "needValidation": "Validation has not passed",
+      "needCurrentPackage": "Build a package for the latest validation first",
+      "needApproval": "The approval is not decided yet",
+      "refused": "Refused (HTTP {{status}}):",
+      "step": {
+        "pending": "Publishing is in progress",
+        "live": "Live in this store",
+        "validate": "Run validation",
+        "build_package": "Build a launch package",
+        "fix_readiness": "Fix the readiness checks",
+        "approve_and_publish": "Ask for approvals, then publish"
+      },
+      "readiness": {
+        "stock_fresh": "Stock is not fresh ({{reason}})",
+        "cost_fresh": "Cost is not fresh ({{reason}})",
+        "shipping_option": "Shipping option missing ({{reason}})",
+        "no_open_duplicate": "Open duplicate match ({{reason}})",
+        "store_setup": "Store setup is not complete ({{reason}})",
+        "store_restarted": "The store has not restarted yet ({{reason}})",
+        "publication_enabled": "Publishing is switched off for this store ({{reason}})",
+        "store_prices_complete": "Store prices are incomplete ({{reason}})"
+      },
+      "ineligible": {
+        "no_finished_run": "No finished validation run",
+        "state_below_evaluated": "Research has not evaluated this product",
+        "run_failed": "Validation failed",
+        "run_blocked": "Validation is blocked",
+        "run_pending": "Validation is still running",
+        "run_expired": "Validation has expired",
+        "run_requires_owner_approval": "Validation needs an owner approval",
+        "store_required": "Choose a store"
+      }
     }
   }
 }
