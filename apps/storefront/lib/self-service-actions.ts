@@ -32,7 +32,11 @@ async function submit(
   const locale = readLocale(formData)
   const parsed = parseServiceForm(kind, formData)
   if (Object.keys(parsed.fieldErrors).length > 0) {
-    return { outcome: null, values: parsed.values, fieldErrors: parsed.fieldErrors }
+    return {
+      outcome: null,
+      values: parsed.values,
+      fieldErrors: parsed.fieldErrors,
+    }
   }
   const ref = formData.get("order_ref")
   const proof: { orderRef?: string; token?: string } = {}
@@ -101,18 +105,22 @@ export async function newsletterSignupAction(
     return { outcome: "invalid" }
   }
   try {
-    const res = await storeFetch<unknown>("/store/ac/marketing/consent/signup", {
-      method: "POST",
-      body: { email, language: locale },
-      locale,
-    })
+    const res = await storeFetch<unknown>(
+      "/store/ac/marketing/consent/signup",
+      {
+        method: "POST",
+        body: { email, language: locale },
+        locale,
+      }
+    )
     if (res.ok) return { outcome: "received" }
     if (res.status === 429) return { outcome: "rate_limited" }
     if (res.status === 400 && res.code === "invalid_request")
       return { outcome: "invalid" }
     return { outcome: "unavailable" }
   } catch (error) {
-    if (error instanceof BackendUnavailableError) return { outcome: "unavailable" }
+    if (error instanceof BackendUnavailableError)
+      return { outcome: "unavailable" }
     throw error
   }
 }
