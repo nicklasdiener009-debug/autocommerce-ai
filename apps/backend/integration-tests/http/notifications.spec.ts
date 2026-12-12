@@ -313,6 +313,149 @@ medusaIntegrationTestRunner({
       )
     })
 
+    it("a customer_messages pause holds the confirmation without using attempts; lifted, the job sends it once (AG-015-09)", async () => {
+      const gov = container.resolve("governance") as any
+      const admin = { type: "admin", id: "user_pause_test" }
+      // Another domain's pause does not stop customer messages.
+      await gov.setPause({ scope: "publication", reason: "incident" }, admin)
+      await gov.setPause(
+        { scope: "customer_messages", reason: "incident" },
+        admin
+      )
+      try {
+        const s = await startedCart("nl")
+        const ev = await pay(s)
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        const id = await orderId(s.cartId)
+        const row = await waitFor(async () => {
+          const r = (await dispatches()).find((d: any) => d.subject_id === id)
+          return r?.status === "retry" ? r : null
+        })
+        expect(row).toMatchObject({ last_error: "paused", attempts: 0 })
+        expect(customerMail()).toHaveLength(0)
+        expect(logs.some((l) => l.includes("notification.paused"))).toBe(true)
+        // The order itself is unaffected.
+        await waitFor(async () => (await status(s)).data.state === "paid")
+
+        // Still paused when due again: deferred again, no attempt used.
+        const svc = container.resolve(AC_NOTIFICATIONS_MODULE) as any
+        const due = () =>
+          svc.updateNotificationDispatches({
+            id: row.id,
+            next_attempt_at: new Date(Date.now() - 1000),
+          })
+        await due()
+        expect(await runDueDispatches(dispatchDeps(container))).toMatchObject({
+          paused: 1,
+          sent: 0,
+        })
+        expect(customerMail()).toHaveLength(0)
+
+        await gov.liftPause(
+          { scope: "customer_messages", reason: "resolved" },
+          admin
+        )
+        // The pause cache lives at most pause_cache_ms (default 1 s).
+        await new Promise((r) => setTimeout(r, 1100))
+        await due()
+        await runDueDispatches(dispatchDeps(container))
+        await runDueDispatches(dispatchDeps(container))
+        expect(customerMail()).toHaveLength(1)
+        const [after] = await svc.listNotificationDispatches({ id: row.id })
+        expect(after).toMatchObject({ status: "sent", attempts: 1 })
+      } finally {
+        for (const scope of ["customer_messages", "publication"])
+          await gov.liftPause({ scope, reason: "cleanup" }, admin)
+      }
+    })
+
+    it("a confirmation held by a pause for over 72 h is dropped with an ops exception; deferral needs the lease (IR-W2-55 L2, L3)", async () => {
+      const gov = container.resolve("governance") as any
+      const admin = { type: "admin", id: "user_pause_test" }
+      await gov.setPause(
+        { scope: "customer_messages", reason: "incident" },
+        admin
+      )
+      try {
+        const s = await startedCart("nl")
+        const ev = await pay(s)
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        const id = await orderId(s.cartId)
+        const row = await waitFor(async () => {
+          const r = (await dispatches()).find((d: any) => d.subject_id === id)
+          return r?.status === "retry" ? r : null
+        })
+        const svc = container.resolve(AC_NOTIFICATIONS_MODULE) as any
+        // Deferral is conditional on the lease: a row nobody holds, or a
+        // stale attempt number, changes nothing.
+        expect(await svc.markDeferred(row.id, 1, "paused", new Date())).toBe(
+          false
+        )
+        await svc.updateNotificationDispatches({
+          id: row.id,
+          next_attempt_at: new Date(Date.now() - 1000),
+        })
+        const claimed = await svc.claim(row.id, 120)
+        expect(claimed.attempts).toBe(1)
+        expect(await svc.markDeferred(row.id, 0, "paused", new Date())).toBe(
+          false
+        )
+        expect(
+          await svc.markDeferred(
+            row.id,
+            1,
+            "paused",
+            new Date(Date.now() - 1000)
+          )
+        ).toBe(true)
+        const [back] = await svc.listNotificationDispatches({ id: row.id })
+        expect(back).toMatchObject({ status: "retry", attempts: 0 })
+
+        // Recorded 73 h ago and still paused: dropped, never sent late.
+        const knex = container.resolve(
+          ContainerRegistrationKeys.PG_CONNECTION
+        ) as any
+        await knex("ac_notification_dispatch")
+          .where({ id: row.id })
+          .update({ created_at: new Date(Date.now() - 73 * 3600 * 1000) })
+        expect(await runDueDispatches(dispatchDeps(container))).toMatchObject({
+          skipped: 1,
+          sent: 0,
+        })
+        const [after] = await svc.listNotificationDispatches({ id: row.id })
+        expect(after).toMatchObject({
+          status: "skipped",
+          last_error: "paused_expired",
+        })
+        const opened = await knex("ops_exception").where({
+          subject_id: row.id,
+        })
+        expect(opened).toEqual([
+          expect.objectContaining({
+            kind: "governance_denied",
+            reason_code: "customer_message_paused_expired",
+            order_id: id,
+            subject_type: "notification_dispatch",
+          }),
+        ])
+        expect(JSON.stringify(opened[0].evidence)).not.toContain(TEST_EMAIL)
+
+        // Lifting the pause later does not send it.
+        await gov.liftPause(
+          { scope: "customer_messages", reason: "resolved" },
+          admin
+        )
+        await new Promise((r) => setTimeout(r, 1100))
+        await runDueDispatches(dispatchDeps(container))
+        expect(customerMail()).toHaveLength(0)
+      } finally {
+        await gov.liftPause(
+          { scope: "customer_messages", reason: "cleanup" },
+          admin
+        )
+      }
+    })
+
     it("a crash mid-send (Medusa record left pending) is delivered after the lease, once (AG7-01)", async () => {
       failNextSends(1, "ECONNREFUSED")
       const s = await startedCart("nl")

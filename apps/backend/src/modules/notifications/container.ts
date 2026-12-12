@@ -2,6 +2,12 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { formatLog } from "../../lib/log"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionPort,
+} from "../../lib/ops/exception-port"
+import { pauseCheck } from "../../lib/ops/pause-guard"
+import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
 import { AC_NOTIFICATIONS_MODULE } from "."
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { enqueueAndAttempt } from "./dispatch"
@@ -25,6 +31,82 @@ import {
 
 type Query = {
   graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
+}
+
+/** Governance action of every message to a customer (catalogue 6.6). */
+export const CUSTOMER_MESSAGE_ACTION = "customer_message.send"
+
+type StoreByChannel = {
+  findStoreByChannel(id: string): Promise<{ id: string } | null>
+}
+
+/**
+ * Pause check for a customer message: the store key is the store profile of
+ * the order's sales channel (none: only global and category pauses apply).
+ * A failed store lookup counts as paused.
+ */
+export function messagePauseCheck(container: {
+  resolve: (key: string) => unknown
+}): (s: {
+  action: string
+  sales_channel_id: string | null
+}) => Promise<boolean> {
+  const isPaused = pauseCheck(container)
+  return async ({ action, sales_channel_id }) => {
+    let store_id: string | null = null
+    if (sales_channel_id) {
+      try {
+        const stores = container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        store_id =
+          (await stores.findStoreByChannel(sales_channel_id))?.id ?? null
+      } catch {
+        return true
+      }
+    }
+    return isPaused({ action, store_id })
+  }
+}
+
+/**
+ * Opens one `governance_denied` exception for a customer message that a
+ * pause held past PAUSE_MAX_AGE_SECONDS and that is dropped, so an operator
+ * can contact the customer by hand. Identifiers only, no personal data.
+ * Throws when it cannot open it (the message then keeps waiting).
+ */
+export function pauseExpiredException(container: {
+  resolve: (key: string) => unknown
+}): (
+  row: { id: string; template: string; subject_id: string; created_at?: Date },
+  s: { action: string; sales_channel_id: string | null }
+) => Promise<void> {
+  return async (row, { action, sales_channel_id }) => {
+    const port = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    const store = sales_channel_id
+      ? await (
+          container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        ).findStoreByChannel(sales_channel_id)
+      : null
+    await port.open({
+      kind: "governance_denied",
+      severity: "medium",
+      store_id: store?.id ?? "global",
+      order_id: row.template === ORDER_CONFIRMATION ? row.subject_id : null,
+      subject_type: "notification_dispatch",
+      subject_id: row.id,
+      dedupe_key: `notification-paused-expired:${row.id}`,
+      reason_code: "customer_message_paused_expired",
+      evidence: {
+        dispatch_id: row.id,
+        template: row.template,
+        action,
+        recorded_at: row.created_at?.toISOString() ?? null,
+      },
+      responsible_role: "operations",
+      recommended_action: "contact_customer_manually",
+      retry_eligible: false,
+      approval_required: false,
+    })
+  }
 }
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
@@ -73,6 +155,7 @@ export async function prepareOrderConfirmation(
       "items.unit_price",
       "items.total",
       "shipping_address.country_code",
+      "sales_channel_id",
       "payment_collections.status",
       "payment_collections.payments.captured_at",
       "payment_collections.payments.provider_id",
@@ -111,6 +194,13 @@ export async function prepareOrderConfirmation(
     kind: "ready",
     to: order.email,
     data: payload as unknown as Record<string, unknown>,
+    pause: {
+      action: CUSTOMER_MESSAGE_ACTION,
+      sales_channel_id:
+        typeof order.sales_channel_id === "string"
+          ? order.sales_channel_id
+          : null,
+    },
   }
 }
 
@@ -198,7 +288,10 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       markSent: (id, a, ext) => store.markSent(id, a, ext),
       markRetry: (id, a, r, at) => store.markRetry(id, a, r, at),
       markFinal: (id, a, st, r) => store.markFinal(id, a, st, r),
+      markDeferred: (id, a, r, at) => store.markDeferred(id, a, r, at),
     },
+    isPaused: messagePauseCheck(container as never),
+    onPauseExpired: pauseExpiredException(container as never),
     prepare: async (template, subjectId) => {
       switch (template) {
         case ORDER_CONFIRMATION:

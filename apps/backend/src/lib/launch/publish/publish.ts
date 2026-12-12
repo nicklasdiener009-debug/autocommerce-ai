@@ -449,6 +449,10 @@ export async function publish(
     const binding = approvalBinding(pkg, "publication")
     await checkApproval(deps, input.approval_id, binding, hash)
 
+    // A pause stops the publication before the approval is consumed, so the
+    // approval stays usable once the pause is lifted (6.5, AG-015-09).
+    await requireNotPaused(deps, store.id)
+
     const before = await readState(deps, pkg.link_id, pkg.product_id, store)
     const live = await liveStoreIds(deps, pkg.product_id)
     const event = await deps.stores.insertPublicationEvent({
@@ -489,6 +493,22 @@ export async function publish(
       )
     return applyEvent(deps, event, store, actor)
   })
+}
+
+/** `publication.publish` governance action (catalogue 6.6). */
+export const PUBLISH_ACTION = "publication.publish"
+
+/** 409 `paused` while a pause stops `publication.publish` in this store. */
+export async function requireNotPaused(deps: LaunchDeps, store_id: string) {
+  // Fail closed: an unknown status refuses too.
+  if (
+    (await deps.pauseStatus({ action: PUBLISH_ACTION, store_id })) !== "clear"
+  )
+    throw conflict(
+      "paused",
+      `${PUBLISH_ACTION} is paused by an active governance pause`,
+      { action: PUBLISH_ACTION }
+    )
 }
 
 /**

@@ -29,6 +29,8 @@ import {
 import { medusaLock } from "../../src/lib/supplier/orchestrator/lock"
 import { recoverPublications } from "../../src/lib/launch/publish/recovery"
 import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
+import { messagePauseCheck } from "../../src/modules/notifications/container"
+import { pauseStatus } from "../../src/lib/ops/pause-guard"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
 import {
@@ -53,6 +55,7 @@ process.env.SUPPLIER_ADMIN_RATE_LIMIT = "1000"
 process.env.VALIDATION_ADMIN_RATE_LIMIT = "1000"
 process.env.STORES_ADMIN_RATE_LIMIT = "1000"
 process.env.LAUNCH_ADMIN_RATE_LIMIT = "1000"
+process.env.GOVERNANCE_ADMIN_RATE_LIMIT = "1000"
 process.env.SUPPLIER_TEST_ALLOW_LOCALHOST = "1"
 process.env.CATALOGUE_IMAGE_HOSTS = "img.example.test"
 process.env.SUPPLIER_ACME_LAUNCH__API_KEY = "fixture-only-secret"
@@ -1232,6 +1235,244 @@ medusaIntegrationTestRunner({
       )
       await lock.acquire(key, "other-process", 60)
       await lock.release(key, "other-process")
+    })
+
+    // ----- governance pauses (AG-015-09, commerce-operations.md 6.5) -----
+    const pause = (scope: string, target?: string) =>
+      post("/admin/ac/governance/pauses", {
+        scope,
+        ...(target ? { target } : {}),
+        reason: "incident",
+      })
+    const lift = (scope: string, target?: string) =>
+      post("/admin/ac/governance/pauses/lift", {
+        scope,
+        ...(target ? { target } : {}),
+        reason: "resolved",
+      })
+    /** Longer than the governance pause cache (pause_cache_ms, 1 s). */
+    const pauseCache = () => new Promise((r) => setTimeout(r, 1100))
+    const writePrices = (store: Store, amount: number) =>
+      post(`/admin/ac/stores/${store.id}/prices`, {
+        prices: good.variants.map((variant_id) => ({
+          variant_id,
+          amount,
+          currency: "eur",
+        })),
+      })
+    const pausedAnswer = (action: string) => [409, "paused", action]
+    const answer = (r: any) => [r.status, r.data.code, r.data.action]
+
+    it("a price_changes, global or store pause stops store price writes; lifted, they go through (AG-015-09)", async () => {
+      for (const [scope, target] of [
+        ["price_changes"],
+        ["global"],
+        ["action_category", "restricted"],
+        ["store", storeA.id],
+      ] as const) {
+        expect((await pause(scope, target)).status).toBe(201)
+        expect([
+          scope,
+          ...answer(await writePrices(storeA, PRICE_A + 100)),
+        ]).toEqual([scope, ...pausedAnswer("price.apply")])
+        expect(Object.values(await listPrices(storeA))).toEqual(
+          good.variants.map(() => PRICE_A)
+        )
+        if (scope === "store") {
+          // Another store's pause does not stop this store.
+          expect((await writePrices(storeB, PRICE_B + 100)).status).toBe(200)
+        }
+        expect((await lift(scope, target)).status).toBe(201)
+      }
+      // Other domains' pauses do not stop price writes.
+      await pause("publication")
+      await pause("customer_messages")
+      await pause("advertising")
+      expect((await writePrices(storeA, PRICE_A + 100)).status).toBe(200)
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A + 100)
+      )
+    })
+
+    it("a publication pause stops publishing without using the approval; lifted, the same approval publishes (AG-015-09)", async () => {
+      await validate(storeA)
+      const a = await launch(storeA)
+      expect((await pause("publication")).status).toBe(201)
+      const r = await publishVia(a.pkg.id, a.publication)
+      expect(answer(r)).toEqual(pausedAnswer("publication.publish"))
+      expect(await product()).toMatchObject({ status: "draft" })
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+      expect(
+        (await lifecycle().getApproval(a.publication)).consumed_at
+      ).toBeFalsy()
+      expect(
+        (await profiles().listPublicationEvents({ store_id: storeA.id })).events
+      ).toHaveLength(0)
+      // A store pause for B does not stop A; a store pause for A does.
+      await lift("publication")
+      await pause("store", storeA.id)
+      expect(answer(await publishVia(a.pkg.id, a.publication))).toEqual(
+        pausedAnswer("publication.publish")
+      )
+      await lift("store", storeA.id)
+      await pause("store", storeB.id)
+      await pause("price_changes")
+
+      const ok = await publishVia(a.pkg.id, a.publication)
+      expect([ok.status, ok.data.code]).toEqual([201, undefined])
+      expect(await product()).toEqual({
+        status: "published",
+        channels: [storeA.sales_channel_id],
+      })
+      expect(await shopperPrice(storeA, "nl")).toBe(PRICE_A / 100)
+    })
+
+    it("the recovery job undoes, not finishes, a stopped publication while publication is paused, and skips it while governance cannot answer (AG-015-09)", async () => {
+      await validate(storeA)
+      const a = await launch(storeA)
+      const real = containerLaunchDeps(container)
+      let dead = false
+      const stopped = () => {
+        dead = true
+        throw new Error("process stopped")
+      }
+      const alive =
+        <A extends unknown[], R>(fn: (...a: A) => Promise<R>) =>
+        async (...args: A): Promise<R> => {
+          if (dead) throw new Error("process stopped")
+          return fn(...args)
+        }
+      const c = real.catalogue
+      // The process stops at its first Medusa write, after the approval was
+      // consumed, and can record nothing afterwards: the event stays pending.
+      const dying: LaunchDeps = {
+        ...real,
+        catalogue: {
+          product: alive(c.product),
+          setStorePrices: async () => stopped(),
+          removeStorePrices: async () => stopped(),
+          link: async () => stopped(),
+          unlink: async () => stopped(),
+          setStatus: async () => stopped(),
+        },
+        stores: Object.assign(Object.create(real.stores), {
+          finishPublicationEvent: alive(
+            real.stores.finishPublicationEvent.bind(real.stores)
+          ),
+        }),
+      }
+      await expect(
+        publish(
+          dying,
+          { package_id: a.pkg.id, approval_id: a.publication },
+          { actor_type: "admin", actor_id: userId }
+        )
+      ).rejects.toThrow()
+      const [pending] = (
+        await real.stores.listPublicationEvents({ status: "pending" })
+      ).events
+      expect(pending?.approval_id).toBe(a.publication)
+      expect(
+        (await lifecycle().getApproval(a.publication)).consumed_at
+      ).toBeTruthy()
+
+      const later = (): LaunchDeps => ({
+        ...containerLaunchDeps(container),
+        now: () => new Date(Date.now() + 6 * 60 * 1000),
+      })
+      // Governance cannot answer (IR-W2-55 M1): the event is neither undone
+      // nor finished; it stays pending for the next run.
+      const broken = {
+        resolve: () => ({
+          authorize: async () => ({ decision: "deny" }),
+          confirm: async () => undefined,
+          isPaused: async () => {
+            throw new Error("governance unavailable")
+          },
+        }),
+      }
+      expect(
+        await recoverPublications({
+          ...later(),
+          pauseStatus: pauseStatus(broken),
+        })
+      ).toEqual({ checked: 1, applied: 0, failed: 0, skipped: 1 })
+      expect((await real.stores.getPublicationEvent(pending.id))?.status).toBe(
+        "pending"
+      )
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+
+      // A definite pause undoes it.
+      await pause("publication")
+      expect(await recoverPublications(later())).toEqual({
+        checked: 1,
+        applied: 0,
+        failed: 1,
+        skipped: 0,
+      })
+      expect((await real.stores.getPublicationEvent(pending.id))?.status).toBe(
+        "failed"
+      )
+      expect(await product()).toMatchObject({ status: "draft" })
+      expect((await product()).channels).not.toContain(storeA.sales_channel_id)
+      expect(await shopperPrice(storeA, "nl")).toBeNull()
+    })
+
+    it("a snapshot restore erases the pause; re-activating it as the runbook says stops every guarded path again (IR-W2-04 H1, AG-015-09)", async () => {
+      await validate(storeA)
+      const a = await launch(storeA)
+      const knex = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      const messagePaused = () =>
+        messagePauseCheck(container)({
+          action: "customer_message.send",
+          sales_channel_id: storeA.sales_channel_id,
+        })
+      const active = async () =>
+        (await get("/admin/ac/governance/pauses?active_only=true")).data
+          .current as any[]
+
+      // Snapshot T: the pause events that exist before the incident.
+      const atT: string[] = await knex("pause_switch_event").pluck("id")
+      // Incident: the operator pauses everything, then restores snapshot T.
+      expect((await pause("global")).status).toBe(201)
+      expect(answer(await writePrices(storeA, PRICE_A + 100))).toEqual(
+        pausedAnswer("price.apply")
+      )
+      expect(await messagePaused()).toBe(true)
+
+      // SIMULATED restore of snapshot T: pause_switch_event holds only the
+      // rows of T, and the restarted backend has no pause cache.
+      await knex("pause_switch_event").whereNotIn("id", atT).delete()
+      await pauseCache()
+      // The hazard of H1: the containment pause is gone.
+      expect(await active()).toEqual([])
+      expect(await messagePaused()).toBe(false)
+
+      // Runbook (backup-restore.md section 4 step 6): with only the backend
+      // started, re-activate `global` and confirm it before the worker runs.
+      expect((await pause("global")).status).toBe(201)
+      expect(await active()).toEqual([
+        expect.objectContaining({ scope: "global" }),
+      ])
+      expect(answer(await writePrices(storeA, PRICE_A + 100))).toEqual(
+        pausedAnswer("price.apply")
+      )
+      expect(answer(await publishVia(a.pkg.id, a.publication))).toEqual(
+        pausedAnswer("publication.publish")
+      )
+      expect(await messagePaused()).toBe(true)
+      expect(Object.values(await listPrices(storeA))).toEqual(
+        good.variants.map(() => PRICE_A)
+      )
+      expect(await product()).toMatchObject({ status: "draft" })
+
+      // Reconciled: lifting the pause lets the paths act again.
+      expect((await lift("global")).status).toBe(201)
+      const ok = await publishVia(a.pkg.id, a.publication)
+      expect([ok.status, ok.data.code]).toEqual([201, undefined])
+      expect(await messagePaused()).toBe(false)
     })
 
     it("rolls back one store's link and prices only, and never puts a product online again", async () => {

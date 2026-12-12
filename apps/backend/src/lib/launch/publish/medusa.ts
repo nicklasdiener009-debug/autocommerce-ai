@@ -13,6 +13,7 @@ import {
 } from "../../../modules/store-launch/setup"
 import type StoreLaunchModuleService from "../../../modules/store-launch/service"
 import { formatLog } from "../../log"
+import { pauseStatus } from "../../ops/pause-guard"
 import type { SafeLogger } from "../../supplier/contract"
 import { medusaLock } from "../../supplier/orchestrator/lock"
 import { containerValidationDeps } from "../../validation/run/medusa"
@@ -118,5 +119,6 @@ export function containerLaunchDeps(container: MedusaContainer): LaunchDeps {
     lock: medusaLock(container),
     logger: launchLogger(container),
     now: () => new Date(),
+    pauseStatus: pauseStatus(container),
   }
 }
