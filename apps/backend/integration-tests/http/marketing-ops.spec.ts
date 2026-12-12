@@ -1612,7 +1612,8 @@ medusaIntegrationTestRunner({
         await realGovernance.decideActionApproval(
           approval_id,
           { decision: "approved", reason_code: "evidence_reviewed" },
-          actor,
+          // A second admin decides: self-approval is refused since AG-011-01b.
+          { type: "admin", id: `${adminId}_reviewer` },
           { store_id: A }
         )
         const r = await post(`/campaigns/${campaign.id}/activate`, {
