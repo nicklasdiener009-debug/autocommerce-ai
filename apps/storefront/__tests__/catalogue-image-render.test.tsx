@@ -86,6 +86,29 @@ describe("product mapping (product page gallery)", () => {
   })
 })
 
+describe("CatalogueImage LCP hint (B115-07)", () => {
+  const render = (priority?: boolean) =>
+    renderToStaticMarkup(
+      createElement(CatalogueImage, {
+        src: REMOTE,
+        alt: "Mok",
+        size: 600,
+        sizes: "100vw",
+        priority,
+      })
+    )
+  it("fetches the LCP image eagerly at high priority", () => {
+    const html = render(true)
+    expect(html).toMatch(/fetchPriority="high"/i)
+    expect(html).not.toContain('loading="lazy"')
+  })
+  it("lazy-loads every other image without a priority hint", () => {
+    const html = render()
+    expect(html).toContain('loading="lazy"')
+    expect(html).not.toMatch(/fetchPriority/i)
+  })
+})
+
 describe("ProductGrid", () => {
   it("renders a remote product image with sizes and fixed size", () => {
     const html = renderToStaticMarkup(

@@ -38,6 +38,17 @@ export function buildImageConfig(rawHosts: string | undefined) {
       dangerouslyAllowLocalIP: false,
       maximumRedirects: 0,
       maximumResponseBody: 5 * 1024 * 1024,
+      // B115-07: pin the optimizer output so one VPS cannot be made to encode
+      // and store unbounded variants. WebP only: AVIF is ~20 % smaller but
+      // much slower to encode on first request and doubles the disk cache.
+      // Quality 75 only (the Next 16 default, stated so it cannot drift).
+      // Widths: product images are shown at most ~960 CSS px, so 2048/3840
+      // are dropped. Disk cache capped at 500 MB (default is unbounded).
+      formats: ["image/webp" as const],
+      qualities: [75],
+      deviceSizes: [640, 750, 828, 1080, 1200, 1920],
+      minimumCacheTTL: 14400,
+      maximumDiskCacheSize: 500_000_000,
     },
   }
 }

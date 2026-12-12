@@ -79,6 +79,12 @@ describe("next config images", () => {
     expect(images.dangerouslyAllowLocalIP).toBe(false)
     expect(images.maximumRedirects).toBe(0)
     expect(images.maximumResponseBody).toBeLessThanOrEqual(5 * 1024 * 1024)
+    // Bounded optimizer output (B115-07): one format, one quality, no 4K.
+    expect(images.formats).toEqual(["image/webp"])
+    expect(images.qualities).toEqual([75])
+    expect(Math.max(...images.deviceSizes)).toBeLessThanOrEqual(1920)
+    expect(images.maximumDiskCacheSize).toBeGreaterThan(0)
+    expect(images.maximumDiskCacheSize).toBeLessThanOrEqual(1_000_000_000)
     expect(toRemotePatterns(["a.example.com"])[0].hostname).not.toContain("*")
   })
 

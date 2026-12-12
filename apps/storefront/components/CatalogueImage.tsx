@@ -5,7 +5,8 @@ import { isRemoteImage } from "@/lib/catalogue-image"
  * Catalogue image with a fixed intrinsic size, so the layout never shifts.
  * Local SVG placeholders are served as they are; allow-listed remote images go
  * through the image optimizer. A remote image that fails to load shows the
- * browser's broken-image box inside the same reserved space.
+ * browser's broken-image box inside the same reserved space. `priority`
+ * marks the page's LCP image (preloaded, high fetch priority).
  */
 export function CatalogueImage({
   src,
@@ -31,7 +32,10 @@ export function CatalogueImage({
       height={size}
       sizes={sizes}
       unoptimized={!remote}
-      priority={priority}
+      // Next 16 deprecates `priority`: preload the LCP image and ask the
+      // browser to fetch it first (B115-07).
+      preload={priority}
+      fetchPriority={priority ? "high" : undefined}
       className={className}
     />
   )
