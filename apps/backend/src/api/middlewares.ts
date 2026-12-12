@@ -89,6 +89,8 @@ import {
   CONTACT_BODY_LIMIT,
   SUPPORT_CONTACT_PATH,
 } from "./store/ac/support/shared"
+import { SELF_SERVICE_PATHS } from "./store/ac/self-service/shared"
+import { SELF_SERVICE_BODY_LIMIT } from "../lib/self-service"
 import {
   COMMERCE_CEO_PATH,
   commerceCeoAdminRateLimit,
@@ -497,5 +499,12 @@ export default defineMiddlewares({
       matcher: SUPPORT_CONTACT_PATH,
       bodyParser: { sizeLimit: CONTACT_BODY_LIMIT },
     },
+    // Customer self-service (AG-016-01, contract 15): small JSON bodies; the
+    // routes count per IP, per order and per address themselves.
+    ...SELF_SERVICE_PATHS.map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      bodyParser: { sizeLimit: SELF_SERVICE_BODY_LIMIT },
+    })),
   ],
 })
