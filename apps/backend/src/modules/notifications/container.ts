@@ -98,6 +98,7 @@ export function hardBounceCheck(container: {
     }
     const store_id =
       (await stores.findStoreByChannel(sales_channel_id))?.id ??
+      // Same fallback as the pause check: a scope id may already be a store id.
       (stores.getStore
         ? (await stores.getStore(sales_channel_id).catch(() => null))?.id
         : null) ??
@@ -107,6 +108,43 @@ export function hardBounceCheck(container: {
       isHardBounced(store: string, subject: string): Promise<boolean>
     }
     return ops.isHardBounced(store_id, subjectKey(store_id, to, key))
+  }
+}
+
+/**
+ * Opens one `governance_denied` exception (reason customer_message_undeliverable)
+ * for customer mail skipped because the recipient hard-bounced, so an operator
+ * contacts the customer another way (IR-W2-102 M1). Identifiers only. Throws
+ * when it cannot open it (dispatch then retries the row).
+ */
+export function hardBouncedException(container: {
+  resolve: (key: string) => unknown
+}): (
+  row: { id: string; template: string; subject_id: string; created_at?: Date },
+  s: { action: string; sales_channel_id: string | null }
+) => Promise<void> {
+  return async (row, { action, sales_channel_id }) => {
+    const port = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    const store = sales_channel_id
+      ? await (
+          container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        ).findStoreByChannel(sales_channel_id)
+      : null
+    await port.open({
+      kind: "governance_denied",
+      severity: "medium",
+      store_id: store?.id ?? "global",
+      order_id: row.template === ORDER_CONFIRMATION ? row.subject_id : null,
+      subject_type: "notification_dispatch",
+      subject_id: row.id,
+      dedupe_key: `notification-hard-bounced:${row.id}`,
+      reason_code: "customer_message_undeliverable",
+      evidence: { dispatch_id: row.id, template: row.template, action },
+      responsible_role: "operations",
+      recommended_action: "contact_customer_manually",
+      retry_eligible: false,
+      approval_required: false,
+    })
   }
 }
 
@@ -342,6 +380,7 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
     },
     isPaused: messagePauseCheck(container as never),
     isHardBounced: hardBounceCheck(container as never),
+    onHardBounced: hardBouncedException(container as never),
     onPauseExpired: pauseExpiredException(container as never),
     prepare: async (template, subjectId) => {
       switch (template) {

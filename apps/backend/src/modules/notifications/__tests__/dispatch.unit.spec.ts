@@ -138,6 +138,7 @@ function setup(
     isPaused?: DispatchDeps["isPaused"]
     onPauseExpired?: DispatchDeps["onPauseExpired"]
     isHardBounced?: DispatchDeps["isHardBounced"]
+    onHardBounced?: DispatchDeps["onHardBounced"]
   } = {}
 ) {
   const clock = { t: 1_000_000 }
@@ -166,6 +167,7 @@ function setup(
     isPaused: opts.isPaused,
     onPauseExpired: opts.onPauseExpired,
     isHardBounced: opts.isHardBounced,
+    onHardBounced: opts.onHardBounced,
   }
   return { clock, store, logs, sends, deps }
 }
@@ -718,9 +720,15 @@ describe("hard bounce gate (B115-01)", () => {
   })
   const run = (
     isHardBounced: DispatchDeps["isHardBounced"],
-    prepared = customer
+    prepared = customer,
+    onHardBounced: DispatchDeps["onHardBounced"] = async () => {}
   ) => {
-    const s = setup({ prepared, isPaused: async () => false, isHardBounced })
+    const s = setup({
+      prepared,
+      isPaused: async () => false,
+      isHardBounced,
+      onHardBounced,
+    })
     return enqueueAndAttempt(s.deps, "order-confirmation", "order_1").then(
       (r) => ({ r, s })
     )
@@ -743,6 +751,43 @@ describe("hard bounce gate (B115-01)", () => {
       { action: "customer_message.send", sales_channel_id: "sc_1" },
     ])
   })
+  it("opens an exception for the skipped mail (IR-W2-102 M1)", async () => {
+    const opened: unknown[] = []
+    const { r } = await run(
+      async () => true,
+      customer,
+      async (row, subject) => {
+        opened.push([row.template, row.subject_id, subject.action])
+      }
+    )
+    expect(r).toBe("skipped")
+    expect(opened).toEqual([
+      ["order-confirmation", "order_1", "customer_message.send"],
+    ])
+  })
+  it("if the exception cannot be opened the row is retried, never dropped silently", async () => {
+    for (const hook of [
+      async () => {
+        throw new Error("port down")
+      },
+      undefined,
+    ]) {
+      const s = setup({
+        prepared: customer,
+        isPaused: async () => false,
+        isHardBounced: async () => true,
+        onHardBounced: hook,
+      })
+      expect(
+        await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+      ).toBe("retry")
+      expect([...s.store.rows.values()][0]).toMatchObject({
+        status: "retry",
+        last_error: "hard_bounce_exception_failed",
+      })
+      expect(s.sends).toHaveLength(0)
+    }
+  })
   it("a suppressed but not hard-bounced recipient still gets order mail", async () => {
     const { r, s } = await run(async () => false)
     expect(r).toBe("sent")
@@ -760,6 +805,7 @@ describe("hard bounce gate (B115-01)", () => {
       prepared: customer,
       isPaused: async () => false,
       isHardBounced: async () => true,
+      onHardBounced: async () => {},
     })
     s.store.markFinal = async () => false
     expect(

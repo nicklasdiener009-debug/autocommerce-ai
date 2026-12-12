@@ -108,6 +108,13 @@ export type DispatchDeps = {
    */
   isHardBounced?(to: string, subject: PauseSubject): Promise<boolean>
   /**
+   * Opens the operational exception for customer mail skipped because the
+   * recipient hard-bounced (the customer got no confirmation, an operator
+   * must reach them). Missing or throwing: the row is not skipped, it is
+   * retried and finally failed, so the drop is never silent (IR-W2-102 M1).
+   */
+  onHardBounced?(row: DispatchRow, subject: PauseSubject): Promise<void>
+  /**
    * Opens the operational exception for a message dropped after
    * PAUSE_MAX_AGE_SECONDS. Missing or throwing: the message keeps waiting,
    * it is never dropped silently.
@@ -321,6 +328,13 @@ export async function attemptDispatch(
         log(deps, "warn", "notification.bounce_check_failed", fields)
       }
       if (bounced) {
+        try {
+          if (!deps.onHardBounced) throw new Error("no exception port")
+          await deps.onHardBounced(row, prepared.pause)
+        } catch {
+          log(deps, "error", "notification.bounce_exception_failed", fields)
+          return await retryOrFail("hard_bounce_exception_failed")
+        }
         if (
           !held(
             await deps.store.markFinal(

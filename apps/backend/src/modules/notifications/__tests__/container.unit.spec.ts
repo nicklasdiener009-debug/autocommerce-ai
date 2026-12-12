@@ -4,6 +4,7 @@ import {
   alertUnreconciled,
   dispatchDeps,
   pauseExpiredException,
+  hardBouncedException,
   isCapturedOrder,
   prepareOpsUnreconciled,
   prepareOrderConfirmation,
@@ -646,5 +647,40 @@ describe("pauseExpiredException (IR-W2-55 L2)", () => {
         sales_channel_id: null,
       })
     ).rejects.toThrow()
+  })
+})
+
+describe("hardBouncedException (IR-W2-102 M1)", () => {
+  it("opens one exception with identifiers only, under the order's store", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    const row = {
+      id: "ndsp_2",
+      template: ORDER_CONFIRMATION,
+      subject_id: "order_1",
+    }
+    await hardBouncedException(c.container)(row, {
+      action: "customer_message.send",
+      sales_channel_id: "sc_store",
+    })
+    await hardBouncedException(c.container)(
+      { ...row, id: "ndsp_3" },
+      { action: "customer_message.send", sales_channel_id: null }
+    )
+    expect(exceptions.opened[0]).toEqual(
+      expect.objectContaining({
+        kind: "governance_denied",
+        store_id: "store_1",
+        order_id: "order_1",
+        dedupe_key: "notification-hard-bounced:ndsp_2",
+        reason_code: "customer_message_undeliverable",
+        evidence: {
+          dispatch_id: "ndsp_2",
+          template: ORDER_CONFIRMATION,
+          action: "customer_message.send",
+        },
+      })
+    )
+    expect(exceptions.opened[1]).toMatchObject({ store_id: "global" })
   })
 })
