@@ -42,11 +42,13 @@ import {
   evaluateReturn,
   resolveReturnPolicy,
   returnPoliciesFromEnv,
+  supplierCancelledUnits,
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import {
   AC_REFUND_SUCCEEDED,
@@ -188,6 +190,49 @@ function singlePayment(
   return list[0]
 }
 
+/**
+ * B125-07: units of the order that the supplier cancelled (every supplier
+ * order holding the line is `cancelled`). The module counts them towards a
+ * full withdrawal only when the customer got an `order_cancelled` refund. A
+ * failed read answers none: no early shipping refund (fail safe).
+ */
+async function cancelledUnits(
+  container: Resolver,
+  store_id: string,
+  order_id: string
+): Promise<{ order_line_id: string; quantity: number }[]> {
+  try {
+    const so = container.resolve(SUPPLIER_ORDER_MODULE) as {
+      listScoped: (
+        f: { store_id: string; order_id: string },
+        p: { limit: number }
+      ) => Promise<{ supplier_orders: { id: string; status: string }[] }>
+      getSupplierOrder: (
+        id: string,
+        store_id: string
+      ) => Promise<{
+        status: string
+        items: { order_line_id: string; quantity: number }[]
+      }>
+    }
+    const { supplier_orders } = await so.listScoped(
+      { store_id, order_id },
+      { limit: 100 }
+    )
+    if (!supplier_orders.some((o) => o.status === "cancelled")) return []
+    const full = await Promise.all(
+      supplier_orders.map((o) => so.getSupplierOrder(o.id, store_id))
+    )
+    return supplierCancelledUnits(full)
+  } catch (e) {
+    warn(container, "supplier_orders_unreadable", {
+      order_id,
+      code: (e as { code?: string })?.code ?? "unknown",
+    })
+    return []
+  }
+}
+
 // ----- refunds --------------------------------------------------------------------
 
 export async function createRefund(
@@ -229,6 +274,11 @@ export async function createRefund(
               total_minor: l.total_minor ?? null,
             })),
             shipping_total_minor: facts.shipping_total_minor ?? null,
+            cancelled: await cancelledUnits(
+              container,
+              input.store_id,
+              input.order_id
+            ),
           },
         }
       : {}),

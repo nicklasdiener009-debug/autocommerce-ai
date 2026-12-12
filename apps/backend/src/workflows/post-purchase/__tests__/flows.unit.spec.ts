@@ -257,6 +257,71 @@ describe("createRefund", () => {
   })
 })
 
+describe("createRefund: supplier-cancelled units (B125-07)", () => {
+  const input = {
+    store_id: STORE,
+    order_id: "order_1",
+    amount_minor: 1_000,
+    currency: "eur",
+    reason_code: "customer_return" as const,
+    return_request_id: "ret_1",
+    idempotency_key: "k",
+    actor: ADMIN,
+  }
+  const withSupplier = (supplier: unknown) => {
+    const s = setup()
+    const base = s.container.resolve
+    s.container.resolve = (k: string) =>
+      k === "supplier_order" ? supplier : base(k)
+    return s
+  }
+  const sent = (s: ReturnType<typeof setup>) =>
+    (s.service.createRefundRequest as jest.Mock).mock.calls[0][0].return_value
+      .cancelled
+
+  it("passes the lines whose every supplier order is cancelled", async () => {
+    const orders: Record<string, unknown> = {
+      so_1: {
+        status: "cancelled",
+        items: [{ order_line_id: "ol_2", quantity: 1 }],
+      },
+      so_2: {
+        status: "accepted",
+        items: [{ order_line_id: "ol_1", quantity: 2 }],
+      },
+    }
+    const s = withSupplier({
+      listScoped: jest.fn(async () => ({
+        supplier_orders: [
+          { id: "so_1", status: "cancelled" },
+          { id: "so_2", status: "accepted" },
+        ],
+      })),
+      getSupplierOrder: jest.fn(async (id: string) => orders[id]),
+    })
+    await createRefund(s.container, input)
+    expect(sent(s)).toEqual([{ order_line_id: "ol_2", quantity: 1 }])
+  })
+
+  it("passes none when no supplier order is cancelled or the read fails", async () => {
+    const quiet = withSupplier({
+      listScoped: jest.fn(async () => ({
+        supplier_orders: [{ id: "so_1", status: "accepted" }],
+      })),
+      getSupplierOrder: jest.fn(),
+    })
+    await createRefund(quiet.container, input)
+    expect(sent(quiet)).toEqual([])
+    const down = withSupplier({
+      listScoped: jest.fn(async () => {
+        throw new Error("db down")
+      }),
+    })
+    await createRefund(down.container, input)
+    expect(sent(down)).toEqual([])
+  })
+})
+
 describe("executeRefund state and governance guards", () => {
   const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
 
