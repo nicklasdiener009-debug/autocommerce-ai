@@ -14,8 +14,7 @@ const order = (captures: unknown[], refunds: unknown[] = [], extra = {}) => ({
   ...extra,
 })
 
-function run(o: any) {
-  const port = new RecordingExceptionPort()
+function run(o: any, port = new RecordingExceptionPort()) {
   const res: any = { statusCode: 0, body: null }
   res.status = (s: number) => ((res.statusCode = s), res)
   res.json = (b: unknown) => ((res.body = b), res)
@@ -48,6 +47,49 @@ describe("paid-order cancel guard (AG-015-F01)", () => {
     expect(unrefundedCapture(order([], [])).outstanding_minor).toBe(0)
   })
 
+  it("uses the currency exponent: JPY has no minor digits", () => {
+    expect(
+      unrefundedCapture(
+        order([{ amount: 2590 }], [{ amount: 1000 }], { currency_code: "JPY" })
+      )
+    ).toEqual({
+      captured_minor: 2590,
+      refunded_minor: 1000,
+      outstanding_minor: 1590,
+    })
+    // A fraction is not a valid JPY amount: unreadable, so the guard fails closed.
+    expect(() =>
+      unrefundedCapture(order([{ amount: 25.9 }], [], { currency_code: "jpy" }))
+    ).toThrow()
+  })
+
+  it("sums several payment collections, payments and partial captures", () => {
+    const o = {
+      id: "order_1",
+      currency_code: "eur",
+      payment_collections: [
+        {
+          payments: [
+            { captures: [{ amount: 10 }, { amount: 5.5 }], refunds: [] },
+            { captures: [{ amount: 4 }], refunds: [{ amount: 4 }] },
+          ],
+        },
+        {
+          payments: [
+            { captures: [{ amount: 6.4 }], refunds: [{ amount: 15.5 }] },
+          ],
+        },
+      ],
+    }
+    expect(unrefundedCapture(o)).toEqual({
+      captured_minor: 2590,
+      refunded_minor: 1950,
+      outstanding_minor: 640,
+    })
+    o.payment_collections[1].payments[0].refunds.push({ amount: 6.4 })
+    expect(unrefundedCapture(o).outstanding_minor).toBe(0)
+  })
+
   it("refuses a paid order with 409 and opens one deduped exception", async () => {
     const { port, res, next } = await run(order([{ amount: 25.9 }]))
     expect(next).not.toHaveBeenCalled()
@@ -60,12 +102,28 @@ describe("paid-order cancel guard (AG-015-F01)", () => {
       order_id: "order_1",
       evidence: { currency: "eur", outstanding_minor: 2590 },
     })
+    // A second cancel with the same port is refused again and reuses the exception.
+    const again = await run(order([{ amount: 25.9 }]), port)
+    expect([again.res.statusCode, again.res.body.exception_id]).toEqual([
+      409,
+      res.body.exception_id,
+    ])
+    expect(port.opened).toHaveLength(1)
   })
 
   it("fails closed when an amount cannot be read", async () => {
     const { res, port } = await run(order([{ amount: "not-a-number" }]))
     expect([res.statusCode, res.body.code]).toEqual([409, "payment_unreadable"])
     expect(port.opened[0].reason_code).toBe("payment_unreadable")
+    expect(port.opened[0].dedupe_key).toBe(
+      "order_cancel:order_1:payment_unreadable"
+    )
+    // Once readable, the outstanding amount opens its own exception (F1).
+    await run(order([{ amount: 25.9 }]), port)
+    expect(port.opened.map((e) => e.dedupe_key)).toEqual([
+      "order_cancel:order_1:payment_unreadable",
+      "order_cancel:order_1:refund_required",
+    ])
   })
 
   it("passes refunded, unpaid, unknown and already cancelled orders to Medusa", async () => {

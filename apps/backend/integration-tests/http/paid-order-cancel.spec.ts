@@ -155,6 +155,14 @@ medusaIntegrationTestRunner({
       expect((await state(id)).status).toBe("pending")
     })
 
+    it("answers 401 to an unauthenticated cancel and opens no exception", async () => {
+      const id = await order(25.9)
+      const r = await api.post(`/admin/orders/${id}/cancel`, {}, ok)
+      expect(r.status).toBe(401)
+      expect(await exceptionsOf(id)).toHaveLength(0)
+      expect((await state(id)).status).toBe("pending")
+    })
+
     it("lets Medusa cancel a fully refunded order and an unpaid order", async () => {
       const refunded = await order(25.9, [25.9])
       const r1 = await post(`/admin/orders/${refunded}/cancel`)
