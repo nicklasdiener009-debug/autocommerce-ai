@@ -7,6 +7,7 @@ import {
   type ExceptionSeverity,
 } from "../../lib/ops/exception-port"
 import {
+  GOVERNANCE_PORT_KEY,
   resolveGovernance,
   type Authorization,
 } from "../../lib/ops/governance-port"
@@ -293,7 +294,19 @@ export async function executeRefund(
       "the payment has no provider reference to refund"
     )
   const attempt = refund.attempt + 1
-  const governance_key = refundGovernanceKey(refund.id, attempt)
+  // SEC-0915-58: refuse a self-approved approval before governance consumes it.
+  if (input.approval_id)
+    await assertNotSelfApproved(container, {
+      approval_id: input.approval_id,
+      store_id: input.store_id,
+      requested_by_id: refund.requested_by_id,
+    })
+  // SEC-0915-57: a new key for every authorize call, never a replayed allow.
+  const seq = await service.claimGovernanceSeq({
+    refund_request_id: refund.id,
+    store_id: input.store_id,
+  })
+  const governance_key = refundGovernanceKey(refund.id, attempt, seq)
   const governance = resolveGovernance(container)
   let authorization: Authorization
   try {
@@ -358,8 +371,22 @@ export async function executeRefund(
       { reasons: authorization.reasons, refund: r }
     )
   }
-  // A concurrent caller with the same attempt also calls authorize and gets
-  // the same allow back (same key, same reservation); only one wins here.
+  // The allow may rest on an approval: checked again now that it is decided
+  // and consumed (a pending approval can be decided between the two checks).
+  if (authorization.approval_id) {
+    try {
+      await assertNotSelfApproved(container, {
+        approval_id: authorization.approval_id,
+        store_id: input.store_id,
+        requested_by_id: refund.requested_by_id,
+      })
+    } catch (e) {
+      await releaseUnsentReservation(container, refund, governance_key)
+      throw e
+    }
+  }
+  // A concurrent caller claims its own key and reservation; only one wins
+  // the attempt here and the loser releases its reservation.
   let sent: RefundRow
   try {
     sent = await service.beginRefundSubmission({
@@ -695,6 +722,12 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
   }
 }
 
+/**
+ * Cancels a refund. A failed refund holds its amount until it is cancelled
+ * (SEC-0915-56): first the final outcome is confirmed to governance, then
+ * every attempt is looked up at the provider by its own key, and only when
+ * none moved money is it cancelled (bound to the attempt that was checked).
+ */
 export async function cancelRefund(
   container: Resolver,
   input: {
@@ -704,7 +737,15 @@ export async function cancelRefund(
     actor: Actor
   }
 ) {
-  return postPurchase(container).cancelRefund(input)
+  const service = postPurchase(container)
+  const refund = await service.getRefund(
+    input.refund_request_id,
+    input.store_id
+  )
+  if (refund.status !== "failed") return service.cancelRefund(input)
+  const r = await confirmFinal(container, refund)
+  await assertEarlierAttemptsClear(container, r)
+  return service.cancelRefund({ ...input, checked_attempt: r.attempt })
 }
 
 /** Resubmits a failed refund (admin user): a new attempt with new keys, through governance. */
@@ -839,8 +880,64 @@ export async function decideReturn(
         "governance denied authorising this return",
         { reasons: authorization.reasons }
       )
+    if (authorization.approval_id)
+      await assertNotSelfApproved(container, {
+        approval_id: authorization.approval_id,
+        store_id: input.store_id,
+        requested_by_id: ret.requested_by_id,
+      })
   }
   return service.decideReturn({ ...input, authorization })
+}
+
+type ApprovalReader = {
+  getApproval(
+    id: string,
+    scope: { store_id?: string | null }
+  ): Promise<{
+    actor_id: string
+    decided_by: string | null
+    decision: string
+  }>
+}
+
+/**
+ * SEC-0915-58 (governance 6.3, four eyes): the user who decided an approval
+ * must be neither the one who asked for the refund or return nor the actor
+ * governance recorded as the approval's requester. The bound governance
+ * must expose `getApproval`; when it does not, or the approval cannot be
+ * read, the step is refused (fail closed). An undecided approval passes
+ * here and governance itself refuses it.
+ */
+async function assertNotSelfApproved(
+  container: Resolver,
+  input: { approval_id: string; store_id: string; requested_by_id: string }
+): Promise<void> {
+  let approval: Awaited<ReturnType<ApprovalReader["getApproval"]>>
+  try {
+    const g = container.resolve(GOVERNANCE_PORT_KEY) as Partial<ApprovalReader>
+    if (!g || typeof g.getApproval !== "function")
+      throw new Error("no approval reader")
+    approval = await g.getApproval(input.approval_id, {
+      store_id: input.store_id,
+    })
+  } catch {
+    throw new PostPurchaseError(
+      "approval_unverifiable",
+      403,
+      "the approval could not be checked for four eyes"
+    )
+  }
+  if (!approval.decided_by) return
+  if (
+    approval.decided_by === input.requested_by_id ||
+    approval.decided_by === approval.actor_id
+  )
+    throw new PostPurchaseError(
+      "self_approval",
+      403,
+      "an approval must be decided by another admin user than the requester"
+    )
 }
 
 export async function advanceReturn(

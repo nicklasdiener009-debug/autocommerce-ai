@@ -81,6 +81,7 @@ export type RefundRow = {
   attempt_state: AttemptState | null
   outcome_code: string | null
   governance_key: string | null
+  governance_seq: number
   policy_version: string | null
   approval_request_id: string | null
   approval_id: string | null
@@ -295,6 +296,7 @@ const toRefund = (r: Record<string, any>): RefundRow => ({
   attempt_state: r.attempt_state ?? null,
   outcome_code: r.outcome_code ?? null,
   governance_key: r.governance_key ?? null,
+  governance_seq: int(r.governance_seq ?? 0),
   policy_version: r.policy_version ?? null,
   approval_request_id: r.approval_request_id ?? null,
   approval_id: r.approval_id ?? null,
@@ -896,7 +898,35 @@ class PostPurchaseModuleService extends MedusaService({
     return toRefund(rows[0])
   }
 
-  /** requested | awaiting_approval | failed -> cancelled. */
+  /**
+   * Claims the next governance call number of a refund (SEC-0915-57). Every
+   * authorize call uses its own key `refundGovernanceKey(id, attempt, seq)`,
+   * so a stored allow is never replayed after a refused or lost submission.
+   */
+  @InjectManager()
+  async claimGovernanceSeq(
+    input: { refund_request_id: string; store_id: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `update "refund_request" set "governance_seq" = "governance_seq" + 1, "updated_at" = now() where "id" = ? and "store_id" = ? and "deleted_at" is null returning "governance_seq"`,
+      [
+        requireId(input.refund_request_id, "refund_request_id"),
+        requireId(input.store_id, "store_id"),
+      ]
+    )
+    if (!rows[0]) throw notFound("refund")
+    return int(rows[0].governance_seq)
+  }
+
+  /**
+   * requested | awaiting_approval | failed -> cancelled. A failed refund
+   * still holds its amount (SEC-0915-56), because a Stripe refund of one of
+   * its attempts may exist; it is cancelled only with `checked_attempt`
+   * equal to its current attempt, which the cancel flow passes after every
+   * attempt was looked up at the provider and found to have moved no money.
+   */
   @InjectManager()
   async cancelRefund(
     input: {
@@ -904,6 +934,7 @@ class PostPurchaseModuleService extends MedusaService({
       store_id: string
       reason_code: string
       actor: Actor
+      checked_attempt?: number
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RefundRow> {
@@ -917,6 +948,7 @@ class PostPurchaseModuleService extends MedusaService({
       store_id: string
       reason_code: string
       actor: Actor
+      checked_attempt?: number
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RefundRow> {
@@ -928,6 +960,12 @@ class PostPurchaseModuleService extends MedusaService({
       input.refund_request_id,
       input.store_id
     )
+    if (r.status === "failed" && input.checked_attempt !== r.attempt)
+      throw new PostPurchaseError(
+        "provider_check_required",
+        409,
+        "a failed refund is cancelled only after its attempts were looked up at the provider"
+      )
     return this.moveRefund(sql, r, "cancelled", actor, reason)
   }
 

@@ -526,8 +526,12 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
           },
           actor: SYSTEM,
         })
-        // A failed request frees its share: another refund can take it.
-        await create(o, { amount_minor: 2_500 })
+        // SEC-0915-56: a failed request still holds its share (its Stripe
+        // refund may exist): 3_000 + 2_500 > 5_000 is refused, 2_000 fits.
+        expect((await failure(create(o, { amount_minor: 2_500 }))).code).toBe(
+          "refund_exceeds_captured"
+        )
+        await create(o, { amount_minor: 2_000 })
         const resubmit = (
           actor: Actor,
           p: PaymentFacts | null = payment(),
@@ -570,9 +574,11 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
           (await failure(resubmit(ADMIN, payment({ payment_id: "pay_other" }))))
             .code
         ).toBe("invalid_state")
-        expect((await failure(resubmit(ADMIN))).code).toBe(
-          "refund_exceeds_captured"
-        )
+        // The retry excludes its own row: 5_000 - 2_000 fits 3_000, 4_000 does not.
+        expect(
+          (await failure(resubmit(ADMIN, payment({ captured_minor: 4_000 }))))
+            .code
+        ).toBe("refund_exceeds_captured")
         expect((await failure(resubmit(ADMIN, payment(), DENY))).code).toBe(
           "governance_denied"
         )
@@ -699,6 +705,70 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
             )
           ).code
         ).toBe("invalid_request")
+      })
+
+      it("SEC-0915-56: a failed refund holds capacity and is cancelled only for the checked attempt", async () => {
+        const o = order()
+        const s = await submitted(o, 4_000)
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: { kind: "rejected", code: "stripe_refused" },
+          },
+          actor: SYSTEM,
+        })
+        expect((await service.getRefund(s.id, STORE)).status).toBe("failed")
+        // PoC: the failed 4_000 no longer counted, so 5_000 could pay out again.
+        expect((await failure(create(o, { amount_minor: 1_001 }))).code).toBe(
+          "refund_exceeds_captured"
+        )
+        const cancel = (checked_attempt?: number) =>
+          service.cancelRefund({
+            refund_request_id: s.id,
+            store_id: STORE,
+            reason_code: "provider_checked",
+            actor: ADMIN,
+            ...(checked_attempt === undefined ? {} : { checked_attempt }),
+          })
+        expect((await failure(cancel())).code).toBe("provider_check_required")
+        expect((await failure(cancel(0))).code).toBe("provider_check_required")
+        expect((await failure(cancel(2))).code).toBe("provider_check_required")
+        expect((await service.getRefund(s.id, STORE)).status).toBe("failed")
+        expect((await cancel(1)).status).toBe("cancelled")
+        // Cancelled releases the amount.
+        expect((await create(o, { amount_minor: 5_000 })).created).toBe(true)
+      })
+
+      it("SEC-0915-57: every governance call claims a new number", async () => {
+        const { refund } = await create(order())
+        expect(refund.governance_seq).toBe(0)
+        const claim = () =>
+          service.claimGovernanceSeq({
+            refund_request_id: refund.id,
+            store_id: STORE,
+          })
+        expect(await claim()).toBe(1)
+        expect(await claim()).toBe(2)
+        const parallel = await Promise.all(
+          Array.from({ length: 8 }, () => claim())
+        )
+        expect(new Set(parallel).size).toBe(8)
+        expect(
+          (
+            await failure(
+              service.claimGovernanceSeq({
+                refund_request_id: refund.id,
+                store_id: "sc_other",
+              })
+            )
+          ).code
+        ).toBe("refund_not_found")
+        expect((await service.getRefund(refund.id, STORE)).governance_seq).toBe(
+          10
+        )
       })
 
       it("books a succeeded refund once", async () => {
