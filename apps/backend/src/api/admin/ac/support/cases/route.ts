@@ -10,6 +10,7 @@ import {
   storeScope,
   support,
 } from "../shared"
+import { refuseDeletedUser } from "../../live-actor"
 
 /** GET /admin/ac/support/cases[?status&category&priority&limit&offset]: the store's cases, newest first. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -31,6 +32,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 
 /** POST /admin/ac/support/cases {market?, language, channel, body}: manual intake. */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const store = await storeScope(req, res)
   if (!store) return
   const body = parse(caseBody, req.body, res)
