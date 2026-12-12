@@ -51,6 +51,31 @@ class PreflightTest(unittest.TestCase):
         rows = pf.check_all(good_env())
         self.assertEqual([r for r in rows if r[0] == "BLOCK"], [])
 
+    def test_staging_profile_accepts_image_names_and_localhost(self):
+        env = good_env()
+        for n in ("NODE_ENV", "MEDUSA_WORKER_MODE"):
+            del env[n]
+        env["STORE_CORS"] = "http://localhost:8000,http://127.0.0.1:8000"
+        env["STOREFRONT_URL"] = "http://localhost:8000"
+        strict = statuses(pf.check_all(env))
+        self.assertEqual(strict["NODE_ENV"], "BLOCK")
+        self.assertEqual(strict["STORE_CORS"], "BLOCK")
+        st = statuses(pf.check_all(env, staging=True))
+        self.assertEqual(st["NODE_ENV"], "OK")
+        self.assertEqual(st["MEDUSA_WORKER_MODE"], "OK")
+        self.assertEqual(st["STORE_CORS"], "WARN")
+        self.assertEqual(st["STOREFRONT_URL"], "WARN")
+
+    def test_staging_profile_still_blocks_real_problems(self):
+        env = good_env()
+        env["STORE_CORS"] = "http://shop.example.net"
+        env["JWT_SECRET"] = "changeme"
+        del env["STRIPE_TEST_SECRET_KEY"]
+        st = statuses(pf.check_all(env, staging=True))
+        self.assertEqual(st["STORE_CORS"], "BLOCK")
+        self.assertEqual(st["JWT_SECRET"], "BLOCK")
+        self.assertEqual(st["STRIPE_TEST_SECRET_KEY"], "BLOCK")
+
     def test_missing_secret_blocks(self):
         env = good_env()
         del env["CHECKOUT_RETURN_SECRET"]

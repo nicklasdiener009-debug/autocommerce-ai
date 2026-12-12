@@ -12,7 +12,7 @@ Statuses: OK, WARN (review), BLOCK (do not go live). Exit 0 if no BLOCK,
 A live Stripe key (sk_live_ / rk_live_ in any variable) is a BLOCK unless the
 owner approved it and ``--owner-approved-live`` is passed (then WARN).
 
-Usage:
+Usage (staging stack: add --staging):
   python3 -I scripts/ops/preflight.py ENV_FILE [--owner-approved-live]
 
 Not covered: variables read dynamically (process.env[name], e.g. supplier secret refs).
@@ -158,8 +158,21 @@ def is_weak(val: str, min_len: int) -> str | None:
     return None
 
 
-def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, str, str]]:
-    """Return (status, name, message) rows. Messages never contain values."""
+STAGING_PROVIDED = {
+    "NODE_ENV": "set by the image (production)",
+    "MEDUSA_WORKER_MODE": "set per service by docker-compose.staging.yml (server and worker)",
+}
+LOCAL_HTTP_RE = re.compile(r"^http://(localhost|127\.\d+\.\d+\.\d+)(:\d+)?(/|$)", re.I)
+
+
+def check_all(env: dict[str, str], owner_live: bool = False, staging: bool = False) -> list[tuple[str, str, str]]:
+    """Return (status, name, message) rows. Messages never contain values.
+
+    `staging` (AG-015-42, F-02) is for the private staging stack only: names the
+    image or compose sets are reported as provided, and http://localhost
+    origins and URLs are a WARN instead of a BLOCK. Everything else
+    (secrets, Stripe, mail) is judged exactly as for go-live.
+    """
     rows: list[tuple[str, str, str]] = []
     add = lambda s, n, m: rows.append((s, n, m))  # noqa: E731
     smtp = env.get("MAIL_TRANSPORT", "") == "smtp"
@@ -167,6 +180,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
 
     for name, kind, req, extra, note in SPECS:
         val = env.get(name, "")
+        if not val and staging and name in STAGING_PROVIDED:
+            add("OK", name, f"not in the env file: {STAGING_PROVIDED[name]}")
+            continue
         if not val:
             if name in ("SMTP_HOST", "SMTP_PORT") and smtp:
                 add("BLOCK", name, "missing, needed because MAIL_TRANSPORT=smtp")
@@ -205,8 +221,12 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
                 add("OK", name, f"{val}")
         elif kind == "url":
             if name in ("STORE_CORS", "ADMIN_CORS", "AUTH_CORS"):
-                bad = [p for p in val.split(",") if not p.strip().startswith("https://")]
-                add("BLOCK" if bad else "OK", name, "every origin must be https://" if bad else "https origins")
+                parts = [p.strip() for p in val.split(",")]
+                bad = [p for p in parts if not p.startswith("https://")]
+                if bad and staging and all(LOCAL_HTTP_RE.match(p) for p in bad):
+                    add("WARN", name, "http://localhost origin (staging only)")
+                else:
+                    add("BLOCK" if bad else "OK", name, "every origin must be https://" if bad else "https origins")
             elif name in ("DATABASE_URL", "REDIS_URL"):
                 schemes = ("postgres://", "postgresql://") if name == "DATABASE_URL" else ("redis://", "rediss://")
                 if not val.startswith(schemes):
@@ -215,6 +235,8 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
                     add("WARN", name, "points to localhost")
                 else:
                     add("OK", name, "set")
+            elif staging and LOCAL_HTTP_RE.match(val):
+                add("WARN", name, "http://localhost URL (staging only)")
             elif not val.startswith("https://"):
                 add("BLOCK", name, "must be an https:// URL")
             else:
@@ -279,6 +301,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("env_file")
     p.add_argument("--owner-approved-live", action="store_true",
                    help="owner approved live Stripe keys: downgrade that BLOCK to WARN")
+    p.add_argument("--staging", action="store_true",
+                   help="private staging stack: image/compose-provided names and localhost URLs are not blockers")
     a = p.parse_args(argv)
     path = Path(a.env_file)
     try:
@@ -287,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         print("cannot read env file (missing, unreadable or not UTF-8)", file=sys.stderr)
         return 2
     env = parse_env(text)
-    rows = check_all(env, a.owner_approved_live)
+    rows = check_all(env, a.owner_approved_live, a.staging)
     for status, name, msg in rows:
         print(f"{status:5} {name}: {msg}")
     print("\nJobs that would run:")
