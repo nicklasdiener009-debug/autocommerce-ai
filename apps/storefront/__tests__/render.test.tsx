@@ -177,6 +177,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="de"
         text={de.checkout}
+        legal={de.legal}
         shownTotalCents={2501}
         state={emptyCheckoutState}
         pending={false}
@@ -204,6 +205,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={2501}
         state={{
           values: { email: "x" },
@@ -230,6 +232,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={cents}
         state={emptyCheckoutState}
         pending={false}
@@ -241,11 +244,45 @@ describe("checkout form", () => {
     )
   })
 
+  it.each([
+    ["nl", nl, "Bestelling met betalingsverplichting"],
+    ["de", de, "Zahlungspflichtig bestellen"],
+  ] as const)(
+    "shows the %s order button wording and legal links",
+    (loc, dict, label) => {
+      const html = renderToStaticMarkup(
+        <CheckoutFormView
+          locale={loc}
+          text={dict.checkout}
+          legal={dict.legal}
+          shownTotalCents={2501}
+          state={emptyCheckoutState}
+          pending={false}
+          action={noop}
+        />
+      )
+      expect(html).toMatch(
+        new RegExp(`data-testid="checkout-submit"[^>]*>${label}<`)
+      )
+      expect(html).toContain(dict.legal.checkoutPricesNote)
+      for (const page of [
+        "terms",
+        "privacy",
+        "withdrawal",
+        "withdrawal-form",
+        "imprint",
+      ])
+        expect(html).toContain(`href="/${loc}/legal/${page}"`)
+      expect(html).toContain("https://ec.europa.eu/consumers/odr")
+    }
+  )
+
   it("disables submit while pending", () => {
     const html = renderToStaticMarkup(
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={2501}
         state={emptyCheckoutState}
         pending
