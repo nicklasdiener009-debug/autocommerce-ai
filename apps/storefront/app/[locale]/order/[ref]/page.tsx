@@ -5,10 +5,14 @@ import { LoadingState } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
 import { loadOrderStatus } from "@/lib/order-page"
+import { noindexRobots } from "@/lib/seo"
 import { pageLocale } from "@/lib/page-locale"
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: getDictionary(await pageLocale()).meta.orderTitle }
+  return {
+    title: getDictionary(await pageLocale()).meta.orderTitle,
+    robots: noindexRobots,
+  }
 }
 
 async function OrderStatus({

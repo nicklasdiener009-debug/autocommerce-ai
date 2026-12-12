@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import { Suspense } from "react"
 import { ProductGrid } from "@/components/ProductGrid"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
@@ -6,6 +7,7 @@ import { getDictionary } from "@/i18n"
 import { toProductViews, type ProductView } from "@/lib/catalogue"
 import { BackendUnavailableError } from "@/lib/medusa/client"
 import { pageLocale } from "@/lib/page-locale"
+import { alternatesFor } from "@/lib/seo"
 import { listProducts } from "@/lib/store"
 
 async function Catalogue({ locale }: { locale: Locale }) {
@@ -24,6 +26,10 @@ async function Catalogue({ locale }: { locale: Locale }) {
     )
   }
   return <ProductGrid locale={locale} dict={dict} products={products} />
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { alternates: alternatesFor(await pageLocale(), "") }
 }
 
 export default async function HomePage() {
