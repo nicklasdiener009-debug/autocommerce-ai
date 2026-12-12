@@ -5,7 +5,7 @@
 #
 # Access model "private" (P3-02 recommendation): NOTHING listens on a public
 # interface. Caddy publishes three ports on the VM's loopback only
-# (127.0.0.1:8000 shop, :9000 API + admin, :8025 mail catcher); the owner
+# (127.0.0.1:8000 shop, :8001 second shop, :9000 API + admin, :8025 mail catcher); the owner
 # reaches them through an SSH tunnel. Stripe TEST webhooks arrive through the
 # outbound-only Stripe CLI forwarder (profile "stripe"), so no inbound route.
 #
@@ -17,7 +17,7 @@
 #
 # Files on the VM, chmod 600, never committed (names in the runbook, examples
 # in docs/operations/staging/): ./staging.env (backend + worker),
-# ./storefront.env (storefront only), ./stripe-cli.env (forwarder only),
+# ./storefront.env and ./storefront-de.env (storefronts only), ./stripe-cli.env (forwarder only),
 # ./secrets/postgres_password, ./secrets/redis_password.
 # DATABASE_URL must end in ?sslmode=disable (internal Postgres without TLS).
 # REDIS_URL carries the Redis password: redis://:<password>@redis:6379.
@@ -53,6 +53,7 @@ services:
     # (P3-02); Docker-published ports bypass ufw.
     ports:
       - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8001"
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:8025:8025"
     # Non-root. In the private mode Caddy issues no certificates and keeps no
@@ -64,6 +65,7 @@ services:
     depends_on:
       backend: { condition: service_healthy }
       storefront: { condition: service_healthy }
+      storefront-de: { condition: service_healthy }
     networks: [app, egress]
     # Ports are above 1024, so Caddy needs no capabilities.
     security_opt: ["no-new-privileges:true"]
@@ -110,6 +112,20 @@ services:
     # TRUSTED_PROXY_HOPS=1 (Caddy is the one proxy hop).
     # Never the backend's staging.env.
     env_file: ./storefront.env
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [app]
+    mem_limit: 1g
+    logging: *logging
+
+  # Second store's storefront (AG-015-42, F-03): the SAME image with the second
+  # store's publishable key at run time (the storefront reads it per request),
+  # so each registry store has its own shop on its own port (8001 = DE demo).
+  storefront-de:
+    <<: *hardened
+    image: ${STOREFRONT_IMAGE:-autocommerce-storefront:staging}
+    env_file: ./storefront-de.env
     restart: unless-stopped
     depends_on:
       backend: { condition: service_healthy }

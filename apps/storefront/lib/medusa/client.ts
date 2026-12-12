@@ -34,12 +34,23 @@ export interface StoreResponse<T> {
   code: string | null
 }
 
+/**
+ * Reads an environment variable at run time. A dynamic key is not replaced by
+ * Next.js at build time (it inlines `process.env.NEXT_PUBLIC_*`), so one image
+ * can serve several stores: staging runs a second container of the same image
+ * with the second store's key (AG-015-42, F-03).
+ */
+const runtimeEnv = (name: string): string | undefined => {
+  const env: Record<string, string | undefined> = process.env
+  return env[name]
+}
+
 export function backendConfig() {
   // NEXT_PUBLIC_ names are shared with the E2E workflow. They are read only
   // here, in server code, so neither value is shipped to the browser bundle.
   const baseUrl =
-    process.env.NEXT_PUBLIC_MEDUSA_BACKEND_URL ?? "http://localhost:9000"
-  const publishableKey = process.env.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY ?? ""
+    runtimeEnv("NEXT_PUBLIC_MEDUSA_BACKEND_URL") ?? "http://localhost:9000"
+  const publishableKey = runtimeEnv("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY") ?? ""
   return { baseUrl: baseUrl.replace(/\/+$/, ""), publishableKey }
 }
 

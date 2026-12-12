@@ -64,10 +64,10 @@ command -v docker >/dev/null || die "docker is not installed"
 docker info >/dev/null 2>&1 || die "the Docker daemon is not running (cloud container: start it with 'dockerd &' as root)"
 command -v curl >/dev/null || die "curl is required"
 command -v openssl >/dev/null || die "openssl is required"
-for p in 8000 9000 8025; do
+for p in 8000 8001 9000 8025; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then die "port $p on 127.0.0.1 is already in use (stop the other stack first)"; fi
 done
-ok "docker daemon, curl, openssl, ports 8000/9000/8025 free"
+ok "docker daemon, curl, openssl, ports 8000/8001/9000/8025 free"
 
 step "1. Build images (from the clean checkout at $(git -C "$REPO" rev-parse --short HEAD))"
 SECRET_ARGS=()
@@ -121,6 +121,9 @@ grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q "$PK2" "$SMOKE_DIR/seed2.log" &&
 
 step "4. Storefront image (Next.js inlines the key at build time)"
 sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK/" "$SMOKE_DIR/storefront.env"
+# Second store's shop: same image, its own key (read at run time, F-03).
+sed "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK2/" "$SMOKE_DIR/storefront.env" > "$SMOKE_DIR/storefront-de.env"
+chmod 600 "$SMOKE_DIR/storefront-de.env"
 docker build ${SECRET_ARGS[@]+"${SECRET_ARGS[@]}"} -f "$REPO/apps/storefront/Dockerfile" \
   --build-arg NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://backend:9000 \
   --build-arg "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK" \
@@ -169,6 +172,8 @@ P1=$(store_products "$PK"); P2=$(store_products "$PK2")
 [ "$(code http://127.0.0.1:9000/app)" = 200 ] && ok "admin /app 200" || bad "admin /app"
 [ "$(code http://127.0.0.1:8000/nl)" = 200 ] && ok "storefront /nl 200" || bad "storefront /nl"
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
+[ "$(code http://127.0.0.1:8001/de)" = 200 ] && ok "second storefront :8001 /de 200" || bad "second storefront :8001 /de"
+if curl -s --max-time 20 http://127.0.0.1:8001/de | grep -q "demo-socks"; then bad "second storefront shows store 1 products (key not applied)"; else ok "second storefront serves store 2's catalogue (no demo-socks)"; fi
 [ "$(code http://127.0.0.1:8025/)" = 200 ] && ok "mail catcher UI 200" || bad "mail catcher UI"
 dc logs worker 2>&1 | grep -q "Server is ready" && ok "worker started (Server is ready, worker mode)" || bad "worker did not log ready"
 [ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 7 ] && ok "all 7 containers running (incl. mailpit)" || bad "a container is not running"
