@@ -87,6 +87,14 @@ Cache-read rules 51-62 (owner, 2026-12-12 05:10 UTC: 1.5 billion cache-read toke
 66. **Blocking CI watch:** wait for CI with one blocking watch command or a PR subscription, never repeated status calls.
 67. **Scripts for repeat work:** merges of worker heads, middleware rebuilds and setup run from scripts in `scripts/org/`, not hand-typed each time.
 68. **Batch reviews:** the lead reviews reports in batches (several heads per review subagent), not one review per report as it arrives; full capacity is kept by queueing briefs ahead.
+69. **Setup named in every brief:** every brief names `scripts/org/cloud_setup.py` and `docs/org/CONTEXT-PACK.md`.
+70. **Review by risk:** independent review only for money, security, data-loss and concurrency changes; docs, copy, tests and UI polish get CI only.
+71. **Batch low findings:** one batched worker per group of low-severity findings, never one thread per finding.
+72. **Priority = launch path:** staging blockers, the wave 2c merge, unit-test green, lawyer and accountant items and money paths come first; admin polish and extras wait.
+73. **No support-set churn:** no new support blind sets and no benign-over-escalation tuning until a real classifier change lands.
+74. **No filler work:** idle slots stay idle and are reported, not filled with low-value work.
+75. **Model by role:** coordinator and leads run on Sonnet, briefs default to sonnet, opus only for payments, security and concurrency.
+76. **Quiet output:** run noisy gates through `scripts/org/quiet.sh` (full log to a file, short summary in chat; AG-015-49).
 
 Items marked "planned" are not in place yet; each needs its own change (lead-owned `.github/` or `scripts/`) and is tracked in the [improvements register](registers/improvements.md) when started.
 
@@ -274,7 +282,7 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
-- 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity").
+- 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity"); rules 69-76 from the lead (AG-015-49).
 
 ## CI speed (AG-015-07)
 
