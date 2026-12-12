@@ -22,11 +22,11 @@ import {
  * before every project middleware), so `req.publishable_key_context` holds a
  * validated, unrevoked key and its sales channels.
  *
- * Response headers: `x-ac-cache: hit | miss | shared | bypass`. Cached and
- * cacheable responses carry `Cache-Control: public, max-age=0,
- * s-maxage=<ttl>, stale-while-revalidate=<ttl>` and `Vary` on the key and
- * locale headers, for a reverse proxy that caches; everything else gets
- * `private, no-store`.
+ * Response headers: `x-ac-cache: hit | miss | shared | bypass`. Responses
+ * that were stored carry `Cache-Control: public, max-age=0, s-maxage=<ttl>`
+ * and `Vary` on the key and locale headers, for a reverse proxy that caches;
+ * everything else (credentials, errors, answers not stored because an
+ * invalidation raced them, the cache being off) gets `private, no-store`.
  *
  * Wiring: `src/api/middlewares.ts`, after `capStorePagination`.
  */
@@ -62,9 +62,13 @@ export function setStoreReadCacheForTests(c: StoreReadCache | null): void {
   instance = c
 }
 
+/**
+ * No stale-while-revalidate: nothing purges a reverse proxy when an event
+ * clears this cache, so a proxy must never serve past `s-maxage`.
+ */
 function publicControl(ttlMs: number): string {
   const s = Math.max(1, Math.floor(ttlMs / 1000))
-  return `public, max-age=0, s-maxage=${s}, stale-while-revalidate=${s}`
+  return `public, max-age=0, s-maxage=${s}`
 }
 
 /** Requests that may be personal: credentials of any kind. */
@@ -101,12 +105,22 @@ export function makeStoreReadCacheMiddleware(get: () => StoreReadCache) {
     const ctx = (req as any).publishable_key_context as
       { key?: string; sales_channel_ids?: string[] } | undefined
     if (carriesCredentials(req) || !ctx?.key || !ctx.sales_channel_ids) {
-      res.setHeader("Cache-Control", NO_STORE)
-      res.setHeader("x-ac-cache", "bypass")
-      return next()
+      return bypass(res, next)
     }
 
+    // Registered before the first await: a client that leaves while the
+    // shared counter is being read must not become a leader nobody settles.
+    let closed = false
+    res.on("close", () => {
+      closed = true
+    })
+
     await cache.sync()
+    if (closed || res.destroyed || res.writableEnded) return
+    // The shared counter is unreachable: other processes may hold entries this
+    // one cannot clear, so answer uncached until it is back.
+    if (!cache.usable) return bypass(res, next)
+
     const url = req.originalUrl ?? req.url ?? ""
     const q = url.indexOf("?")
     const key = cacheKey({
@@ -122,9 +136,12 @@ export function makeStoreReadCacheMiddleware(get: () => StoreReadCache) {
 
     const waiting = cache.pending(key)
     if (waiting) {
-      const entry = await waiting
+      const entry = await waitFor(waiting, cache.followerWaitMs)
+      if (closed) return
       if (entry) return serve(res, entry, "shared", cache.ttlMs, Date.now())
-      // The fill failed or was not cacheable: compute our own answer.
+      // The fill failed, was not cacheable or took too long: compute our own
+      // answer, uncached.
+      res.setHeader("Cache-Control", NO_STORE)
       res.setHeader("x-ac-cache", "miss")
       return next()
     }
@@ -134,24 +151,52 @@ export function makeStoreReadCacheMiddleware(get: () => StoreReadCache) {
     res.on("close", () => settle(null))
     const json = res.json.bind(res)
     res.json = ((body: unknown) => {
-      let entry: CacheEntry | null = null
-      if (res.statusCode === 200) {
+      if (res.statusCode !== 200) {
+        res.setHeader("Cache-Control", NO_STORE)
+        settle(null)
+        return json(body)
+      }
+      // Store only after the shared counter is read again and unchanged: a
+      // response computed before a change seen later is never kept.
+      void (async () => {
+        let entry: CacheEntry | null = null
         try {
-          entry = cache.set(key, JSON.stringify(body), gen)
+          if (await cache.verifyShared()) {
+            entry = cache.set(key, JSON.stringify(body), gen)
+          }
         } catch {
           entry = null
         }
-        res.setHeader("Cache-Control", publicControl(cache.ttlMs))
-        res.setHeader("Vary", VARY)
-      } else {
-        res.setHeader("Cache-Control", NO_STORE)
-      }
-      settle(entry)
-      return json(body)
+        if (entry) {
+          res.setHeader("Cache-Control", publicControl(cache.ttlMs))
+          res.setHeader("Vary", VARY)
+        } else {
+          res.setHeader("Cache-Control", NO_STORE)
+        }
+        settle(entry)
+        json(body)
+      })()
+      return res
     }) as typeof res.json
     res.setHeader("x-ac-cache", "miss")
     return next()
   }
+}
+
+function bypass(res: MedusaResponse, next: MedusaNextFunction) {
+  res.setHeader("Cache-Control", NO_STORE)
+  res.setHeader("x-ac-cache", "bypass")
+  return next()
+}
+
+/** `p`, or null after `ms` (the timer never keeps the process alive). */
+function waitFor<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms)
+    timer.unref?.()
+  })
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer))
 }
 
 export const storeReadCacheMiddleware =

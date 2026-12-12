@@ -163,15 +163,50 @@ describe("StoreReadCache", () => {
     expect(b.cache.get("k")).toBeUndefined()
   })
 
-  it("keeps serving when the shared counter is unreachable", async () => {
-    const { cache } = make({
+  it("turns off and drops entries when the shared counter is unreachable", async () => {
+    let down = false
+    const { cache, clock } = make({
       generations: {
-        get: () => Promise.reject(new Error("down")),
-        bump: () => Promise.reject(new Error("down")),
+        get: async () => {
+          if (down) throw new Error("down")
+          return "1"
+        },
+        bump: async () => undefined,
       },
     })
+    await cache.sync()
     cache.set("k", "{}", cache.generation())
+    down = true
+    clock.advance(GENERATION_CHECK_MS)
     await expect(cache.sync()).resolves.toBeUndefined()
-    expect(cache.get("k")).toBeDefined()
+    expect(cache.usable).toBe(false)
+    expect(cache.enabled).toBe(true)
+    expect(cache.get("k")).toBeUndefined()
+    expect(cache.set("k2", "{}", cache.generation())).toBeNull()
+    // Back again: usable, and anything from before the outage is gone.
+    down = false
+    clock.advance(GENERATION_CHECK_MS)
+    await cache.sync()
+    expect(cache.usable).toBe(true)
+    expect(cache.set("k3", "{}", cache.generation())).not.toBeNull()
+  })
+
+  it("turns off when the bump fails, and verifyShared detects a change", async () => {
+    const gens = new MemoryGenerationStore()
+    const failing = {
+      get: () => gens.get(),
+      bump: () => Promise.reject(new Error("down")),
+    }
+    const a = make({ generations: failing })
+    await expect(a.cache.invalidate()).rejects.toThrow("down")
+    expect(a.cache.usable).toBe(false)
+
+    const b = make({ generations: gens })
+    await b.cache.sync()
+    expect(await b.cache.verifyShared()).toBe(true)
+    gens.value++
+    const gen = b.cache.generation()
+    expect(await b.cache.verifyShared()).toBe(false)
+    expect(b.cache.set("k", "{}", gen)).toBeNull() // cleared by the change
   })
 })

@@ -15,9 +15,11 @@ import { createHash } from "node:crypto"
  * - Requests that carry credentials (Authorization header or any cookie) are
  *   never cached: Medusa may price them for a customer group.
  * - Only 200 responses are stored. Memory is bounded by entry count and bytes.
- * - Any product, variant, price, stock, channel, region or translation event
- *   clears every process: a Redis generation counter is bumped and each
- *   process compares it at most once a second.
+ * - Any product, variant, price, stock, channel, region, tax, store or
+ *   translation event clears every process: a Redis generation counter is
+ *   bumped and each process compares it at most once a second. A fill is
+ *   stored only if the counter is unchanged when its answer is ready. While
+ *   the counter cannot be read or bumped the cache is off (uncached).
  */
 
 export const MAX_TTL_MS = 30_000
@@ -45,6 +47,8 @@ export type CacheOptions = {
   maxBytes: number
   generations?: GenerationStore | null
   now?: () => number
+  /** Longest a follower waits for the request that fills its key. */
+  followerWaitMs?: number
 }
 
 /** Reads a TTL from env: 0 disables, values above 30 s are clamped. */
@@ -87,6 +91,7 @@ export class StoreReadCache {
   private readonly maxBytes: number
   private readonly generations: GenerationStore | null
   private readonly now: () => number
+  readonly followerWaitMs: number
   private readonly entries = new Map<string, CacheEntry>()
   private readonly inflight = new Map<string, Promise<CacheEntry | null>>()
   private bytes = 0
@@ -103,10 +108,28 @@ export class StoreReadCache {
     this.maxBytes = Math.max(1, o.maxBytes)
     this.generations = o.generations ?? null
     this.now = o.now ?? Date.now
+    this.followerWaitMs = o.followerWaitMs ?? this.ttlMs
   }
+
+  /** False while the last shared-counter read or bump failed. */
+  private healthy = true
 
   get enabled(): boolean {
     return this.ttlMs > 0
+  }
+
+  /**
+   * Enabled and the shared counter is reachable. When the counter cannot be
+   * read or bumped other processes may hold entries this one cannot clear, so
+   * the cache fails open to uncached until a read succeeds again.
+   */
+  get usable(): boolean {
+    return this.enabled && this.healthy
+  }
+
+  private markUnhealthy(): void {
+    this.healthy = false
+    this.clear()
   }
 
   get size(): number {
@@ -137,7 +160,7 @@ export class StoreReadCache {
 
   /** Stores `body` unless a clear happened since `gen` or it is too large. */
   set(key: string, body: string, gen: number): CacheEntry | null {
-    if (!this.enabled || gen !== this.localGen) return null
+    if (!this.usable || gen !== this.localGen) return null
     const bytes = Buffer.byteLength(body)
     if (bytes > this.maxBytes / 4) return null
     this.delete(key)
@@ -180,7 +203,36 @@ export class StoreReadCache {
   /** Clears this process and tells every other process (shared counter). */
   async invalidate(): Promise<void> {
     this.clear()
-    if (this.generations) await this.generations.bump()
+    if (!this.generations) return
+    try {
+      await this.generations.bump()
+    } catch (e) {
+      // Other processes cannot learn about this change: stop caching here
+      // until the counter answers again.
+      this.markUnhealthy()
+      throw e
+    }
+  }
+
+  /**
+   * Reads the shared counter now (no throttle), for a fill that is about to
+   * be stored. False when it changed since the last check (the cache is
+   * cleared, so a response computed before the change is not stored) or when
+   * the counter cannot be read.
+   */
+  async verifyShared(): Promise<boolean> {
+    if (!this.generations) return true
+    try {
+      const g = await this.generations.get()
+      const same = this.sharedGen === undefined || g === this.sharedGen
+      this.sharedGen = g
+      this.healthy = true
+      if (!same) this.clear()
+      return same
+    } catch {
+      this.markUnhealthy()
+      return false
+    }
   }
 
   /**
@@ -197,10 +249,17 @@ export class StoreReadCache {
     this.checking = (async () => {
       try {
         const g = await this.generations!.get()
-        if (this.sharedGen !== undefined && g !== this.sharedGen) this.clear()
+        // A change, or a counter that was away (events may have been missed),
+        // clears everything.
+        if (
+          !this.healthy ||
+          (this.sharedGen !== undefined && g !== this.sharedGen)
+        )
+          this.clear()
         this.sharedGen = g
+        this.healthy = true
       } catch {
-        // Keep serving; TTL bounds staleness.
+        this.markUnhealthy()
       } finally {
         this.checking = null
       }

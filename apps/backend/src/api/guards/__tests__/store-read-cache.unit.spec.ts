@@ -63,6 +63,8 @@ beforeEach(() => {
   mw = makeStoreReadCacheMiddleware(() => cache)
 })
 
+const flush = () => new Promise((r) => setImmediate(r))
+
 /** Runs the middleware; on a miss the "route" answers with `body`. */
 async function run(r: any, body: unknown, status = 200) {
   const out = res()
@@ -72,6 +74,7 @@ async function run(r: any, body: unknown, status = 200) {
     out.status(status)
     out.json(body)
   })
+  await flush() // the stored answer is sent after one counter check
   const served =
     out.sent !== undefined ? JSON.parse(out.sent) : (out.body as unknown)
   return { out, routed, served }
@@ -83,7 +86,7 @@ describe("store read cache middleware", () => {
     expect(first.routed).toBe(true)
     expect(first.out.headers["x-ac-cache"]).toBe("miss")
     expect(first.out.headers["cache-control"]).toMatch(
-      /^public, max-age=0, s-maxage=10, stale-while-revalidate=10$/
+      /^public, max-age=0, s-maxage=10$/
     )
     const second = await run(req(), { products: ["SHOULD NOT ROUTE"] })
     expect(second.routed).toBe(false)
@@ -187,6 +190,21 @@ describe("store read cache middleware", () => {
   })
 
   it("a follower computes its own answer when the leader fails", async () => {
+    // Original order (M1): the client leaves while the leader is still inside
+    // its counter check, before the leader could register anything.
+    const leader = res()
+    const p1 = mw(req(), leader, () => undefined)
+    const follower = res()
+    let followerRouted = false
+    const p2 = mw(req(), follower, () => {
+      followerRouted = true
+    })
+    leader.emit("close")
+    await Promise.all([p1, p2])
+    expect(followerRouted).toBe(true)
+  })
+
+  it("a follower is released when the leader closes after registering", async () => {
     const leader = res()
     await mw(req(), leader, () => undefined) // fill registered, no answer
     const follower = res()
@@ -194,10 +212,39 @@ describe("store read cache middleware", () => {
     const p2 = mw(req(), follower, () => {
       followerRouted = true
     })
-    await new Promise((r) => setImmediate(r)) // follower now waits
+    await flush() // follower now waits
     leader.emit("close") // client went away before the route answered
     await p2
     expect(followerRouted).toBe(true)
+    expect(follower.headers["cache-control"]).toBe("private, no-store")
+  })
+
+  it("a follower stops waiting after the cap and computes its own answer", async () => {
+    cache = new StoreReadCache({
+      ttlMs: 10_000,
+      maxEntries: 10,
+      maxBytes: 100_000,
+      followerWaitMs: 20,
+    })
+    mw = makeStoreReadCacheMiddleware(() => cache)
+    await mw(req(), res(), () => undefined) // leader never answers or closes
+    const follower = res()
+    let followerRouted = false
+    await mw(req(), follower, () => {
+      followerRouted = true
+    })
+    expect(followerRouted).toBe(true)
+  })
+
+  it("does nothing for a client that already left during the counter check", async () => {
+    const out = res()
+    out.destroyed = true
+    let routed = false
+    await mw(req(), out, () => {
+      routed = true
+    })
+    expect(routed).toBe(false)
+    expect(cache.pending("anything")).toBeUndefined()
   })
 
   it("an invalidation during a fill keeps the old answer out", async () => {
@@ -205,7 +252,88 @@ describe("store read cache middleware", () => {
     await mw(req(), out, () => undefined)
     await cache.invalidate()
     out.json({ products: ["stale"] })
+    await flush()
     expect(cache.size).toBe(0)
+    // Lost the race: not marked public for a reverse proxy either.
+    expect(out.headers["cache-control"]).toBe("private, no-store")
+  })
+
+  it("does not store an answer computed before a change seen later (L2)", async () => {
+    const gens = new MemoryGenerationStore()
+    cache = new StoreReadCache({
+      ttlMs: 10_000,
+      maxEntries: 10,
+      maxBytes: 100_000,
+      generations: gens,
+    })
+    mw = makeStoreReadCacheMiddleware(() => cache)
+    const out = res()
+    await mw(req(), out, () => undefined) // fill starts, counter at 0
+    gens.value++ // another process published something meanwhile
+    out.json({ products: ["computed-before-the-change"] })
+    await flush()
+    expect(cache.size).toBe(0)
+    expect(out.headers["cache-control"]).toBe("private, no-store")
+    expect(out.body).toEqual({ products: ["computed-before-the-change"] })
+  })
+
+  it("is off while the shared counter cannot be read", async () => {
+    let down = false
+    const gens = {
+      get: async () => {
+        if (down) throw new Error("redis down")
+        return "1"
+      },
+      bump: async () => undefined,
+    }
+    let t = 0
+    cache = new StoreReadCache({
+      ttlMs: 10_000,
+      maxEntries: 10,
+      maxBytes: 100_000,
+      generations: gens,
+      now: () => t,
+    })
+    mw = makeStoreReadCacheMiddleware(() => cache)
+    await run(req(), { v: 1 })
+    expect((await run(req(), { v: 2 })).out.headers["x-ac-cache"]).toBe("hit")
+    down = true
+    t += 1_000 // next counter check
+    const a = await run(req(), { v: 3 })
+    expect(a.routed).toBe(true)
+    expect(a.out.headers["x-ac-cache"]).toBe("bypass")
+    expect(a.out.headers["cache-control"]).toBe("private, no-store")
+    expect(cache.size).toBe(0)
+    // Never stores while down, even for a fill that finishes later.
+    const b = await run(req(), { v: 4 })
+    expect(b.routed).toBe(true)
+    expect(cache.size).toBe(0)
+    down = false
+    t += 1_000
+    const c = await run(req(), { v: 5 })
+    expect(c.out.headers["x-ac-cache"]).toBe("miss")
+    expect((await run(req(), { v: 6 })).out.headers["x-ac-cache"]).toBe("hit")
+  })
+
+  it("is off in this process when an invalidation cannot reach the others", async () => {
+    cache = new StoreReadCache({
+      ttlMs: 10_000,
+      maxEntries: 10,
+      maxBytes: 100_000,
+      generations: {
+        get: async () => "1",
+        bump: async () => {
+          throw new Error("redis down")
+        },
+      },
+    })
+    mw = makeStoreReadCacheMiddleware(() => cache)
+    await run(req(), { v: 1 })
+    await expect(cache.invalidate()).rejects.toThrow("redis down")
+    expect(cache.usable).toBe(false)
+    expect(cache.size).toBe(0)
+    const r = await run(req(), { v: 2 })
+    expect(r.out.headers["x-ac-cache"]).toBe("bypass")
   })
 })
 
@@ -224,6 +352,9 @@ describe("invalidation subscriber", () => {
       "inventory-level.updated",
       "reservation-item.created",
       "sales-channel.updated",
+      "tax-rate.updated",
+      "tax-region.updated",
+      "store.updated",
     ]) {
       expect(events).toContain(e)
     }

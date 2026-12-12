@@ -1,7 +1,11 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  updateInventoryLevelsWorkflow,
+  updateProductsWorkflow,
+  updateProductVariantsWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { applyTestEnv } from "../helpers"
 import {
   seedDemo,
@@ -107,6 +111,79 @@ medusaIntegrationTestRunner({
       expect(r1.cache).toBe("bypass")
       expect(r2.cache).toBe("bypass")
       expect(r2.res.headers["cache-control"]).toBe("private, no-store")
+    })
+
+    // One product of store 1 with price and stock, through the cache.
+    const detail = async () => {
+      const res = await api.get(
+        `/store/products?handle=demo-mug&country_code=nl&region_id=${seed.region_ids.nl}` +
+          "&fields=handle,*variants.calculated_price,variants.inventory_quantity",
+        { headers: { "x-publishable-api-key": seed.publishable_key } }
+      )
+      const v = res.data.products[0].variants[0]
+      return {
+        id: v.id as string,
+        price: v.calculated_price.calculated_amount as number,
+        stock: v.inventory_quantity as number,
+        cache: res.headers["x-ac-cache"] as string,
+      }
+    }
+
+    const until = async <T>(read: () => Promise<T>, ok: (v: T) => boolean) => {
+      let v = await read()
+      for (let i = 0; i < 40 && !ok(v); i++) {
+        await new Promise((r) => setTimeout(r, 100))
+        v = await read()
+      }
+      return v
+    }
+
+    it("a price change clears the cache", async () => {
+      await detail()
+      const before = await detail()
+      expect(before.cache).toBe("hit")
+      await updateProductVariantsWorkflow(container).run({
+        input: {
+          selector: { id: before.id },
+          update: {
+            prices: [{ currency_code: "eur", amount: before.price + 3 }],
+          },
+        },
+      })
+      const after = await until(detail, (v) => v.price !== before.price)
+      expect(after.price).toBe(before.price + 3)
+    })
+
+    it("stock going to zero clears the cache", async () => {
+      await detail()
+      const before = await detail()
+      expect(before.cache).toBe("hit")
+      expect(before.stock).toBeGreaterThan(0)
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "inventory_level",
+        fields: ["id", "inventory_item_id", "location_id"],
+      })
+      const { data: links } = await query.graph({
+        entity: "product_variant",
+        fields: ["id", "inventory_items.inventory_item_id"],
+        filters: { id: before.id },
+      })
+      const itemId = (links[0] as any).inventory_items[0].inventory_item_id
+      const level = (data as any[]).find((l) => l.inventory_item_id === itemId)
+      await updateInventoryLevelsWorkflow(container).run({
+        input: {
+          updates: [
+            {
+              inventory_item_id: itemId,
+              location_id: level.location_id,
+              stocked_quantity: 0,
+            },
+          ],
+        },
+      })
+      const after = await until(detail, (v) => v.stock === 0)
+      expect(after.stock).toBe(0)
     })
 
     it("unpublishing a product clears the cache", async () => {
