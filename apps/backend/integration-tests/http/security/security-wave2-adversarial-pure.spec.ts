@@ -167,17 +167,10 @@ when(has("lib/support/classify.ts"))(
       ).toContain("instruction_like_text")
     })
 
-    // SEC-0915-64 (Medium once the inverted default lands, AG-010-04): the
-    // instruction patterns need whitespace or the start of the text before
-    // "system:"/"assistant:", so the same words directly after a tag, or a
-    // keyword split by an empty tag, are not `instruction_like_text`. The
-    // admin UI shows the raw text, but anything rendering the message as HTML
-    // hides it from the reader. With the inverted default (round 5+), such an
-    // order_status question with high confidence is auto-handled, i.e. the
-    // "text does not address the system" gate is bypassed. Fix: strip or
-    // space out markup (tags, comments) in `normalise` before matching, and/or
-    // flag markup in customer text as its own signal.
-    it.failing.each(HIDDEN_INSTRUCTIONS)(
+    // SEC-0915-64 (fixed in AG-010-16 bd84b99): markup is removed or spaced
+    // out before matching, so an instruction directly after a tag, or a
+    // keyword split by an empty tag, is flagged.
+    it.each(HIDDEN_INSTRUCTIONS)(
       "SEC-0915-64 an instruction hidden in markup (%s) is flagged",
       (_name, message) => {
         const { classify } = load("lib/support/classify")
@@ -195,7 +188,7 @@ when(has("lib/support/classify.ts"))(
 when(text("lib/support/escalate.ts").includes("AUTO_HANDLE_CATEGORIES"))(
   "support intake: hidden markup never makes a case auto-handled",
   () => {
-    it.failing.each(HIDDEN_INSTRUCTIONS)(
+    it.each(HIDDEN_INSTRUCTIONS)(
       "SEC-0915-64 a high-confidence question carrying hidden markup (%s) goes to a person",
       (_name, message) => {
         const { classify } = load("lib/support/classify")
