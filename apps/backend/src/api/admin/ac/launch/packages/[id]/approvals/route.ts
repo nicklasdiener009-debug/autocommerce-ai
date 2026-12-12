@@ -4,6 +4,7 @@ import { requestPackageApproval } from "../../../../../../../lib/launch/publish/
 import { ROUTE_ID, notFound, parse } from "../../../../lifecycle/shared"
 import { actorOf } from "../../../../research/shared"
 import { launchDeps, sendError } from "../../../shared"
+import { refuseDeletedUser } from "../../../../live-actor"
 
 const body = z.strictObject({
   subject_type: z.enum(["launch", "publication"]),
@@ -19,6 +20,7 @@ const body = z.strictObject({
  * POST /admin/ac/approvals/:id/decision (signed-in user only).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const pid = req.params.id ?? ""
   if (!ROUTE_ID.test(pid)) return notFound(res, "package")
   const input = parse(body, req.body, res)

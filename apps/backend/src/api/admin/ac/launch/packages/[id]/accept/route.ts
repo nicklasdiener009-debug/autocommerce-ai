@@ -4,6 +4,7 @@ import { acceptLaunch } from "../../../../../../../lib/launch/publish/package"
 import { ROUTE_ID, notFound, parse } from "../../../../lifecycle/shared"
 import { actorOf } from "../../../../research/shared"
 import { id, launchDeps, sendError } from "../../../shared"
+import { refuseDeletedUser } from "../../../../live-actor"
 
 const body = z.strictObject({ approval_id: id })
 
@@ -14,6 +15,7 @@ const body = z.strictObject({ approval_id: id })
  * stays where it is.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const pid = req.params.id ?? ""
   if (!ROUTE_ID.test(pid)) return notFound(res, "package")
   const input = parse(body, req.body, res)

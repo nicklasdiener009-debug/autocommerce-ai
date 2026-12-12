@@ -9,9 +9,11 @@ import {
   storeScope,
   support,
 } from "../../../shared"
+import { refuseDeletedUser } from "../../../../live-actor"
 
 /** POST /admin/ac/support/cases/:id/classify: deterministic classification and escalation (5.4). */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)
