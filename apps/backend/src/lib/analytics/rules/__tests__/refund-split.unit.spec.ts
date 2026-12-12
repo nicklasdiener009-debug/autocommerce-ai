@@ -15,6 +15,10 @@ describe("largestRemainder", () => {
     expect(largestRemainder(0n, [5n, 7n])).toEqual([0n, 0n])
     expect(largestRemainder(3n, [0n, 0n])).toEqual([2n, 1n])
   })
+  it("refuses a negative total or weight", () => {
+    expect(() => largestRemainder(-1n, [1n])).toThrow(/non-negative/)
+    expect(() => largestRemainder(1n, [2n, -1n])).toThrow(/non-negative/)
+  })
 })
 
 describe("splitOrderRefund (refund-split-v1)", () => {
@@ -111,6 +115,27 @@ describe("splitOrderRefund (refund-split-v1)", () => {
     ).toEqual([
       ["a", "0", "0"],
       ["b", "0", "0"],
+    ])
+  })
+
+  it("a fully refunded line refunds exactly its revenue without VAT (keeps 0 cents)", () => {
+    // Two lines of 1.00 at 21 %: revenue without VAT 83 + 83 under contribution-v1.
+    const lines = [
+      { line_id: "a", total: "100", vat_bp: "2100" },
+      { line_id: "b", total: "100", vat_bp: "2100" },
+    ]
+    expect(splitOrderRefund("200", lines).map((x) => x.excl_vat_minor)).toEqual(
+      [String(net(100, 2100)), String(net(100, 2100))]
+    )
+    // The leftover cent makes line a (total 0.01) fully refunded: it is
+    // pinned at its own revenue without VAT; line b gets the rest of the rate.
+    const r = splitOrderRefund("2", [
+      { line_id: "a", total: "1", vat_bp: "2100" },
+      { line_id: "b", total: "2", vat_bp: "2100" },
+    ])
+    expect(r.map((x) => [x.gross_minor, x.excl_vat_minor])).toEqual([
+      ["1", String(net(1, 2100))],
+      ["1", String(net(2, 2100) - net(1, 2100))],
     ])
   })
 

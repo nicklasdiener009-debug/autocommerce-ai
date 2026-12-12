@@ -208,7 +208,9 @@ export function fakeSource(over: Partial<FakeData> = {}) {
         (e) =>
           e.store_id === store_id &&
           order_ids.includes(e.order_id ?? "") &&
-          (e.kind === "chargeback" || e.kind === "correction")
+          (e.kind === "chargeback" ||
+            e.kind === "chargeback_reversal" ||
+            e.kind === "correction")
       )
     },
   }

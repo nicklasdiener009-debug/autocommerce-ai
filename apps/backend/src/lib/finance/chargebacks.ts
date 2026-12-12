@@ -4,8 +4,8 @@ import type { LedgerEntry } from "./types"
 /**
  * Chargebacks of a set of ledger entries (commerce-operations.md 4.7.1),
  * pure. Medusa holds no chargeback data, so the ledger is the source: a
- * `chargeback` entry is money out (negative), a chargeback reversal (a won
- * dispute) is a positive `chargeback` entry. Only confirmed entries count,
+ * `chargeback` entry is money out (negative), a `chargeback_reversal` (a won
+ * dispute) is money back in (positive). Only confirmed entries count,
  * each at its net after corrections; an entry whose net is zero
  * (superseded) does not count. Estimated and pending entries, and entries
  * in another currency, are counted apart so a report can flag them.
@@ -41,7 +41,7 @@ export function chargebackTotals(
   }
   const orders = new Set<string>()
   for (const e of entries) {
-    if (e.kind !== "chargeback") continue
+    if (e.kind !== "chargeback" && e.kind !== "chargeback_reversal") continue
     if (e.status !== "confirmed") {
       out.unconfirmed_entries += 1
       continue
@@ -52,7 +52,7 @@ export function chargebackTotals(
     }
     const net = netOfBig(e, entries)
     if (net === 0n) continue
-    if (net < 0n) out.chargebacks_minor += net
+    if (e.kind === "chargeback") out.chargebacks_minor += net
     else out.reversals_minor += net
     orders.add(e.order_id ?? `entry:${e.id}`)
   }

@@ -34,6 +34,8 @@ export function largestRemainder(
   total: bigint,
   weights: readonly bigint[]
 ): bigint[] {
+  if (total < 0n || weights.some((w) => w < 0n))
+    throw invalid("largestRemainder needs a non-negative total and weights")
   const sum = weights.reduce((a, b) => a + b, 0n)
   const w = sum === 0n ? weights.map(() => 1n) : weights
   const ws = sum === 0n ? BigInt(weights.length) : sum
@@ -64,10 +66,14 @@ const exclVat = (gross: bigint, vat_bp: bigint) => {
  * 1. Lines are taken in line ID order. The gross refund is split over them
  *    in proportion to their totals by largest remainder (cent-exact; no
  *    line gets more than its total).
- * 2. Per VAT rate, the refund without VAT is the rate's gross share without
- *    VAT, rounded half up once (as on a credit note per rate), then split
- *    over that rate's lines in proportion to their gross shares by largest
- *    remainder. So the line entries add up exactly to the per-rate amounts.
+ * 2. A fully refunded line (share = its total) gets exactly its revenue
+ *    without VAT under contribution-v1 (half up on the line), so it keeps
+ *    0 cents of contribution.
+ * 3. Per VAT rate, the other lines share the rate's gross share without VAT
+ *    rounded half up once (as on a credit note per rate), less what the
+ *    fully refunded lines took, in proportion to their gross shares by
+ *    largest remainder. So the entries add up to the per-rate amount, up to
+ *    the cents a fully refunded line's own rounding moves.
  *
  * The refund is cumulative: it is the order's whole refund on its lines so
  * far, and every line gets a share (0 included), which replaces that line's
@@ -99,12 +105,25 @@ export function splitOrderRefund(
   const excl = gross.map(() => 0n)
   for (const rate of [...new Set(rates)]) {
     const idx = rates.flatMap((r, i) => (r === rate ? [i] : []))
+    // A fully refunded line refunds exactly its revenue without VAT
+    // (contribution-v1's rounding), so it keeps 0 cents of contribution.
+    const full = idx.filter((i) => gross[i] > 0n && gross[i] === totals[i])
+    const rest = idx.filter((i) => !full.includes(i))
+    for (const i of full) excl[i] = exclVat(gross[i], rate)
     const group = idx.reduce((a, i) => a + gross[i], 0n)
-    const parts = largestRemainder(
-      exclVat(group, rate),
-      idx.map((i) => gross[i])
-    )
-    idx.forEach((i, k) => (excl[i] = group === 0n ? 0n : parts[k]))
+    const pinned = full.reduce((a, i) => a + excl[i], 0n)
+    const restGross = rest.reduce((a, i) => a + gross[i], 0n)
+    let target = exclVat(group, rate) - pinned
+    if (target < 0n) target = 0n
+    if (target > restGross) target = restGross
+    const parts =
+      restGross === 0n
+        ? rest.map(() => 0n)
+        : largestRemainder(
+            target,
+            rest.map((i) => gross[i])
+          )
+    rest.forEach((i, k) => (excl[i] = parts[k]))
   }
   return sorted.map((l, i) => ({
     line_id: l.line_id,
