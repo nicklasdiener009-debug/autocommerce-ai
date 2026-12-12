@@ -253,3 +253,9 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
+
+## CI speed (AG-015-07)
+
+- Heavy workflows (`stack-ci.yml`, `e2e.yml`) no longer use workflow-level `paths:` filters, which leave required checks pending on docs-only PRs. A small `changes` job decides, and heavy jobs are skipped through `if:` so every check still reports.
+- Backend integration runs as a matrix (modules plus 4 HTTP shards, one fresh process each, to avoid the V8 heap OOM) with an aggregate job that keeps the required name `backend-integration`.
+- Dependency caching stays on via `setup-node` `cache: pnpm`.
