@@ -124,7 +124,7 @@ export async function proven(
     resolveAccess: (ref: unknown, token: unknown) =>
       orderAccess.resolveAccess(ref, token),
   }
-  const viaToken = await tokenOrder(deps, proof)
+  const viaToken = await tokenOrder(deps, proof, store)
   // SEC-0915-70/71: a valid token is a secret nobody can guess, so it is
   // exempt from every proof limit; otherwise anyone could lock all of a
   // store's customers (store budget) or one known customer (address limit)
@@ -144,6 +144,18 @@ export async function proven(
       return undefined
   }
   const order = await proveOrder(deps, store, proof, viaToken)
+  // IR-W2-87 Low-2: a valid token skips the shared limits above, so a wrong
+  // e-mail with it is counted on its own key. Only a holder of this token
+  // can spend it, so nobody else can lock the owner out.
+  if (
+    !order &&
+    viaToken &&
+    (await refused(
+      selfServiceOrderLimiter,
+      `${proofKey(store, proof.display_id)}:tok`
+    ))
+  )
+    return undefined
   if (!order) {
     res.status(404).json(NOT_FOUND)
     return undefined
