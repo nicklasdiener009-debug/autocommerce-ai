@@ -1,0 +1,1284 @@
+import { asValue } from "@medusajs/framework/awilix"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { applyTestEnv, TEST_ENV } from "../helpers"
+import {
+  EXCEPTION_PORT_KEY,
+  RecordingExceptionPort,
+} from "../../src/lib/ops/exception-port"
+import {
+  GOVERNANCE_PORT_KEY,
+  type Authorization,
+  type AuthorizeRequest,
+  type GovernancePort,
+} from "../../src/lib/ops/governance-port"
+import type {
+  ProviderLookup,
+  ProviderOutcome,
+} from "../../src/lib/post-purchase/refunds"
+import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
+import {
+  StripeRefundRefused,
+  type StripeRefundExecutor,
+  type StripeRefundRequest,
+} from "../../src/modules/stripe-checkout/refund"
+import { assertSupplierSubmissionAllowed } from "../../src/workflows/post-purchase/flows"
+import {
+  ORDER_PAYMENT_FACTS_KEY,
+  REFUND_EXECUTOR_KEY,
+  medusaOrderPayments,
+} from "../../src/workflows/post-purchase/sources"
+
+/**
+ * Post-purchase admin API (commerce-operations.md 4.8; brief AG-009-03):
+ * the real module, routes and workflows against real Medusa orders and
+ * payments made with Medusa's built-in system payment provider
+ * (`pp_system_default`: SIMULATED customer payments, real Medusa payment
+ * data). Stripe is replaced at the governed method boundary by a scriptable
+ * executor, so no network call is made; governance and exceptions are fake
+ * ports bound in the app container (proving the bound ports are used); the
+ * finance ledger is the real wave 1 module.
+ */
+
+applyTestEnv()
+process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "10000"
+process.env.REFUND_RECONCILE_SETTLE_MS = "0"
+jest.setTimeout(240 * 1000)
+
+const BASE = "/admin/ac/post-purchase"
+const STORE_A = "sc_pp_store_a"
+const STORE_B = "sc_pp_store_b"
+
+class FakeGovernance implements GovernancePort {
+  decision: "allow" | "deny" | "require_approval" = "allow"
+  calls: AuthorizeRequest[] = []
+  confirms: { key: string; status: string; amount_minor?: number }[] = []
+  async authorize(req: AuthorizeRequest): Promise<Authorization> {
+    this.calls.push(req)
+    if (this.decision === "allow")
+      return {
+        decision: "allow",
+        policy_version: "fake-v1",
+        reservation_id: "res_1",
+      }
+    if (this.decision === "deny")
+      return {
+        decision: "deny",
+        policy_version: "fake-v1",
+        reasons: ["paused"],
+      }
+    return {
+      decision: "require_approval",
+      policy_version: "fake-v1",
+      reasons: ["level_3"],
+      approval_request_id: "apr_fake_1",
+    }
+  }
+  async confirm(
+    ref: { idempotency_key: string },
+    o: { status: string; amount_minor?: number }
+  ) {
+    this.confirms.push({ key: ref.idempotency_key, ...o })
+  }
+  async isPaused() {
+    return false
+  }
+}
+
+/** SIMULATED Stripe TEST boundary: scripted answers, every call recorded. */
+class FakeExecutor implements StripeRefundExecutor {
+  next: (r: StripeRefundRequest) => ProviderOutcome = (r) => ({
+    kind: "refund",
+    refund: {
+      id: `re_${r.refund_request_id.slice(-8)}_${r.attempt}`,
+      status: "succeeded",
+      amount_minor: r.amount_minor,
+      currency: r.currency,
+    },
+  })
+  lookupNext: ProviderLookup = { kind: "absent" }
+  creates: { req: StripeRefundRequest; decision: string }[] = []
+  lookups: { payment_intent_id: string; idempotency_key: string }[] = []
+  async create(req: StripeRefundRequest, a: Authorization) {
+    this.creates.push({ req, decision: a.decision })
+    return this.next(req)
+  }
+  async lookup(ref: { payment_intent_id: string; idempotency_key: string }) {
+    this.lookups.push(ref)
+    return this.lookupNext
+  }
+}
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let admin: { headers: Record<string, string> }
+    let ghost: { headers: Record<string, string> }
+    let apiKey: { headers: Record<string, string> }
+    const ok = { validateStatus: () => true }
+    let governance = new FakeGovernance()
+    let exceptions = new RecordingExceptionPort()
+    let executor = new FakeExecutor()
+    let keyN = 0
+    const key = () => `http-key-${Date.now()}-${++keyN}`
+
+    const get = (p: string, h = admin) =>
+      api.get(`${BASE}${p}`, { ...ok, ...h })
+    const post = (p: string, b: unknown, h = admin) =>
+      api.post(`${BASE}${p}`, b, { ...ok, ...h })
+
+    function bind() {
+      container.register(GOVERNANCE_PORT_KEY, asValue(governance))
+      container.register(EXCEPTION_PORT_KEY, asValue(exceptions))
+      container.register(REFUND_EXECUTOR_KEY, asValue(executor))
+      // Real Medusa payment facts, reading the system provider's payments.
+      // The system provider has no PaymentIntent, so a SIMULATED reference
+      // stands in for the Stripe one.
+      const medusa = medusaOrderPayments(container, {
+        providers: ["pp_system_default"],
+      })
+      container.register(
+        ORDER_PAYMENT_FACTS_KEY,
+        asValue({
+          read: async (id: string) => {
+            const f = await medusa.read(id)
+            if (!f) return f
+            return {
+              ...f,
+              payments: f.payments.map((p) => ({
+                ...p,
+                provider_payment_ref:
+                  p.provider_payment_ref ?? `pi_sim_${p.payment_id.slice(-10)}`,
+              })),
+            }
+          },
+        })
+      )
+    }
+
+    beforeEach(async () => {
+      container = getContainer()
+      governance = new FakeGovernance()
+      exceptions = new RecordingExceptionPort()
+      executor = new FakeExecutor()
+      bind()
+      // Stores exist (contract 12; a store is a sales channel until store_profile).
+      await container.resolve(Modules.SALES_CHANNEL).createSalesChannels([
+        { id: STORE_A, name: "Post-purchase A" },
+        { id: STORE_B, name: "Post-purchase B" },
+      ] as never)
+      const users = container.resolve(Modules.USER)
+      const [user] = await users.listUsers({
+        email: "post-purchase@example.test",
+      })
+      const u =
+        user ??
+        (await users.createUsers({ email: "post-purchase@example.test" }))
+      const bearer = (actor_id: string) => ({
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            {
+              actor_id,
+              actor_type: "user",
+              auth_identity_id: "authid_test",
+              app_metadata: { user_id: actor_id },
+            },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      })
+      admin = bearer(u.id)
+      ghost = bearer("user_deleted")
+      const k = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "post-purchase test key",
+        type: "secret",
+        created_by: u.id,
+      })
+      apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${k.token}:`).toString("base64")}`,
+        },
+      }
+    })
+
+    /** A Medusa order of a store with one line and a captured system-provider payment (major units). */
+    async function paidOrder(
+      store: string,
+      capture: number,
+      over: Record<string, unknown> = {}
+    ) {
+      const order: { id: string } = await (
+        container.resolve(Modules.ORDER) as any
+      ).createOrders({
+        currency_code: "eur",
+        sales_channel_id: store,
+        email: `buyer-${Date.now()}-${++keyN}@example.test`,
+        items: [
+          { title: "Synthetic item", quantity: 2, unit_price: capture / 2 },
+        ],
+        shipping_address: { country_code: "nl" },
+        billing_address: { country_code: "nl" },
+        ...over,
+      } as never)
+      const payments = container.resolve(Modules.PAYMENT)
+      const [pc] = await payments.createPaymentCollections([
+        { currency_code: "eur", amount: capture },
+      ])
+      await container.resolve(ContainerRegistrationKeys.LINK).create({
+        [Modules.ORDER]: { order_id: order.id },
+        [Modules.PAYMENT]: { payment_collection_id: pc.id },
+      })
+      const session = await payments.createPaymentSession(pc.id, {
+        provider_id: "pp_system_default",
+        amount: capture,
+        currency_code: "eur",
+        data: {},
+      })
+      const payment = (await payments.authorizePaymentSession(session.id, {}))!
+      await payments.capturePayment({ payment_id: payment.id, amount: capture })
+      const full = await container
+        .resolve(Modules.ORDER)
+        .retrieveOrder(order.id, { relations: ["items"] })
+      return { order_id: order.id, line_id: full.items![0].id }
+    }
+
+    const refundBody = (
+      order_id: string,
+      amount_minor: number,
+      over: Record<string, unknown> = {}
+    ) => ({
+      store_id: STORE_A,
+      order_id,
+      amount_minor,
+      currency: "eur",
+      reason_code: "damaged",
+      idempotency_key: key(),
+      ...over,
+    })
+
+    describe("auth and validation", () => {
+      it("decision routes reject API keys and deleted users with 403; reads accept API keys", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        for (const h of [apiKey, ghost]) {
+          expect(
+            (await post("/refunds", refundBody(order_id, 100), h)).status
+          ).toBe(403)
+          expect(
+            (await post("/refunds/pprfd_x/execute", { store_id: STORE_A }, h))
+              .status
+          ).toBe(403)
+          expect(
+            (await post("/refunds/pprfd_x/reconcile", { store_id: STORE_A }, h))
+              .status
+          ).toBe(403)
+          expect(
+            (await post("/refunds/pprfd_x/cancel", { store_id: STORE_A }, h))
+              .status
+          ).toBe(403)
+          expect(
+            (await post("/refunds/pprfd_x/retry", { store_id: STORE_A }, h))
+              .status
+          ).toBe(403)
+          expect(
+            (
+              await post(
+                "/returns",
+                {
+                  store_id: STORE_A,
+                  order_id,
+                  lines: [],
+                  reason_code: "other",
+                  idempotency_key: key(),
+                },
+                h
+              )
+            ).status
+          ).toBe(403)
+          expect(
+            (
+              await post(
+                "/returns/pprtn_x/decide",
+                { store_id: STORE_A, decision: "reject", reason_code: "x" },
+                h
+              )
+            ).status
+          ).toBe(403)
+          expect(
+            (
+              await post(
+                "/returns/pprtn_x/transition",
+                { store_id: STORE_A, to: "received", reason_code: "x" },
+                h
+              )
+            ).status
+          ).toBe(403)
+          expect(
+            (await post("/risk", { store_id: STORE_A, order_id }, h)).status
+          ).toBe(403)
+        }
+        expect(executor.creates).toHaveLength(0)
+        expect((await get(`/refunds?store_id=${STORE_A}`, apiKey)).status).toBe(
+          200
+        )
+        expect((await get(`/returns?store_id=${STORE_A}`, apiKey)).status).toBe(
+          200
+        )
+        expect((await get(`/risk?store_id=${STORE_A}`, apiKey)).status).toBe(
+          200
+        )
+        expect(
+          (await api.get(`${BASE}/refunds?store_id=${STORE_A}`, ok)).status
+        ).toBe(401)
+      })
+
+      it("requires a store scope and strict bodies", async () => {
+        expect((await get("/refunds")).data.code).toBe("invalid_request")
+        expect((await post("/refunds", { store_id: STORE_A })).status).toBe(400)
+        const { order_id } = await paidOrder(STORE_A, 50)
+        expect((await post("/refunds", refundBody(order_id, 1.5))).status).toBe(
+          400
+        )
+        expect(
+          (await post("/refunds", refundBody(order_id, 100, { extra: true })))
+            .status
+        ).toBe(400)
+        expect(
+          (await post("/refunds/pprfd_x/bogus", { store_id: STORE_A })).status
+        ).toBe(404)
+        expect(
+          (
+            await post(
+              "/refunds",
+              refundBody(order_id, 100, { currency: "usd" })
+            )
+          ).data.code
+        ).toBe("currency_unsupported")
+        // An unknown store answers 404 store_not_found (contract 12).
+        for (const res of [
+          await get("/refunds?store_id=sc_pp_unknown"),
+          await post(
+            "/refunds",
+            refundBody(order_id, 100, { store_id: "sc_pp_unknown" })
+          ),
+          await get("/returns?store_id=sc_pp_unknown"),
+          await post("/risk", { store_id: "sc_pp_unknown", order_id }),
+        ])
+          expect(res.data).toMatchObject({ code: "store_not_found" })
+        expect(executor.creates).toHaveLength(0)
+      })
+    })
+
+    describe("refunds", () => {
+      it("creates, executes through governance and Stripe TEST, books the ledger once", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const body = refundBody(order_id, 1_250)
+        const created = await post("/refunds", body)
+        expect(created.status).toBe(201)
+        const id = created.data.refund.id
+        expect(created.data.refund).toMatchObject({
+          status: "requested",
+          amount_minor: 1_250,
+          provider_id: "pp_system_default",
+        })
+        const again = await post("/refunds", body)
+        expect(again.status).toBe(200)
+        expect(again.data.refund.id).toBe(id)
+        expect(
+          (await post("/refunds", refundBody(order_id, 3_751))).data
+        ).toMatchObject({
+          code: "refund_exceeds_captured",
+          capacity_minor: 3_750,
+        })
+
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.status).toBe(200)
+        expect(ex.data).toMatchObject({ attempt: 1, outcome: "succeeded" })
+        expect(ex.data.refund).toMatchObject({
+          status: "succeeded",
+          attempt_state: "succeeded",
+        })
+        // Governance got the bound parameters.
+        expect(governance.calls).toHaveLength(1)
+        expect(governance.calls[0]).toMatchObject({
+          action: "refund.execute",
+          effect_mode: "simulation",
+          store_id: STORE_A,
+          market: "nl",
+          amount_minor: 1_250,
+          currency: "eur",
+          resource: { type: "refund_request", id },
+          idempotency_key: `refund:${id}:attempt:1`,
+          params: {
+            refund_request_id: id,
+            order_id,
+            amount_minor: 1_250,
+            currency: "eur",
+            reason_code: "damaged",
+          },
+        })
+        expect(
+          Date.now() -
+            Date.parse(governance.calls[0].data_observed_at as string)
+        ).toBeLessThan(60_000)
+        expect(governance.confirms).toEqual([
+          {
+            key: `refund:${id}:attempt:1`,
+            status: "succeeded",
+            amount_minor: 1_250,
+          },
+        ])
+        // Stripe got the attempt key, only once, with allow.
+        expect(executor.creates).toHaveLength(1)
+        expect(executor.creates[0]).toMatchObject({
+          decision: "allow",
+          req: {
+            amount_minor: 1_250,
+            currency: "eur",
+            idempotency_key: `ac-refund:${id}:a1`,
+            attempt: 1,
+          },
+        })
+        expect(executor.creates[0].req.payment_intent_id).toMatch(/^pi_sim_/)
+        // One ledger reference entry, linked from the refund.
+        const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
+        const { entries } = await ledger.listEntries({
+          store_id: STORE_A,
+          order_id,
+        })
+        expect(entries).toHaveLength(1)
+        expect(entries[0]).toMatchObject({
+          kind: "customer_refund_ref",
+          amount_minor: -1_250,
+          refund_request_id: id,
+          // Stripe TEST is labelled simulated, never read as real money.
+          source: "simulation",
+          source_ref: expect.stringMatching(/^stripe_test:re_/),
+          status: "confirmed",
+        })
+        const detail = await get(`/refunds/${id}?store_id=${STORE_A}`)
+        expect(detail.data.refund.ledger_entry_id).toBe(entries[0].id)
+        expect(
+          detail.data.refund.transitions.map((t: any) => t.to_status)
+        ).toEqual([
+          "requested",
+          "awaiting_approval",
+          "approved",
+          "submitted",
+          "succeeded",
+        ])
+        // A second execute or reconcile never sends again and never books twice.
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).data
+            .code
+        ).toBe("invalid_state")
+        expect(
+          (await post(`/refunds/${id}/reconcile`, { store_id: STORE_A })).status
+        ).toBe(200)
+        expect(executor.creates).toHaveLength(1)
+        expect(
+          (await ledger.listEntries({ store_id: STORE_A, order_id })).entries
+        ).toHaveLength(1)
+        // Supplier submission is allowed again: the refund is settled.
+        await expect(
+          assertSupplierSubmissionAllowed(container, {
+            order_id,
+            store_id: STORE_A,
+          })
+        ).resolves.toBeUndefined()
+      })
+
+      it("governance require_approval, deny and an unbound port never reach Stripe", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 500))).data
+          .refund.id
+        governance.decision = "require_approval"
+        const a = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(a.status).toBe(403)
+        expect(a.data).toMatchObject({
+          code: "approval_required",
+          approval_request_id: "apr_fake_1",
+        })
+        expect(a.data.refund).toMatchObject({
+          status: "awaiting_approval",
+          approval_request_id: "apr_fake_1",
+        })
+        governance.decision = "deny"
+        const d = await post(`/refunds/${id}/execute`, {
+          store_id: STORE_A,
+          approval_id: "apr_fake_1",
+        })
+        expect(d.status).toBe(403)
+        expect(d.data.code).toBe("governance_denied")
+        expect(governance.calls[1].approval_id).toBe("apr_fake_1")
+        expect(exceptions.opened.map((e) => e.kind)).toEqual([
+          "governance_denied",
+        ])
+        container.register(GOVERNANCE_PORT_KEY, asValue(null))
+        const unbound = await post(`/refunds/${id}/execute`, {
+          store_id: STORE_A,
+        })
+        expect(unbound.status).toBe(403)
+        expect(unbound.data.reasons).toEqual(["governance_not_configured"])
+        expect(executor.creates).toHaveLength(0)
+        expect(governance.confirms).toHaveLength(0)
+        // Supplier submission stays blocked while the refund is pending.
+        await expect(
+          assertSupplierSubmissionAllowed(container, {
+            order_id,
+            store_id: STORE_A,
+          })
+        ).rejects.toMatchObject({
+          code: "supplier_submission_blocked",
+          details: { reasons: ["refund_pending"] },
+        })
+        const c = await post(`/refunds/${id}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "customer_withdrew",
+        })
+        expect(c.data.refund.status).toBe("cancelled")
+      })
+
+      it("an unknown Stripe answer stays submitted, is reconciled by lookup and never re-sent", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 700))).data
+          .refund.id
+        executor.next = () => ({ kind: "unknown", code: "stripe_no_answer" })
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data).toMatchObject({
+          outcome: "uncertain",
+          refund: { status: "submitted" },
+        })
+        expect(governance.confirms).toHaveLength(0)
+        expect(exceptions.opened.map((e) => [e.kind, e.subject_id])).toEqual([
+          ["payment_uncertain", id],
+        ])
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).data
+            .code
+        ).toBe("invalid_state")
+        executor.lookupNext = { kind: "unknown", code: "stripe_no_answer" }
+        expect(
+          (await post(`/refunds/${id}/reconcile`, { store_id: STORE_A })).data
+            .outcome
+        ).toBe("uncertain")
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_found_1",
+            status: "succeeded",
+            amount_minor: 700,
+            currency: "eur",
+          },
+        }
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data).toMatchObject({
+          outcome: "succeeded",
+          refund: { status: "succeeded", provider_refund_id: "re_found_1" },
+        })
+        expect(executor.creates).toHaveLength(1)
+        expect(executor.lookups).toEqual([
+          {
+            payment_intent_id: executor.creates[0].req.payment_intent_id,
+            idempotency_key: `ac-refund:${id}:a1`,
+          },
+          {
+            payment_intent_id: executor.creates[0].req.payment_intent_id,
+            idempotency_key: `ac-refund:${id}:a1`,
+          },
+        ])
+        expect(governance.confirms).toEqual([
+          {
+            key: `refund:${id}:attempt:1`,
+            status: "succeeded",
+            amount_minor: 700,
+          },
+        ])
+        const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
+        expect(
+          (await ledger.listEntries({ store_id: STORE_A, order_id })).entries
+        ).toHaveLength(1)
+      })
+
+      it("a refused refund fails, opens an exception; a denied retry stays failed; an admin retry uses new keys", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 900))).data
+          .refund.id
+        executor.next = () => ({
+          kind: "rejected",
+          code: "stripe_charge_disputed",
+        })
+        // The failed confirm is lost first, and repeated by reconcile.
+        const realConfirm = governance.confirm.bind(governance)
+        governance.confirm = async () => {
+          throw new Error("governance down")
+        }
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data).toMatchObject({
+          outcome: "failed",
+          refund: {
+            status: "failed",
+            outcome_code: "stripe_charge_disputed",
+            governance_confirmed_at: null,
+          },
+        })
+        expect(exceptions.opened.map((e) => e.kind)).toEqual(["refund_failed"])
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).data
+            .code
+        ).toBe("invalid_state")
+        governance.confirm = realConfirm
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data.refund.governance_confirmed_at).not.toBeNull()
+        expect(governance.confirms).toEqual([
+          { key: `refund:${id}:attempt:1`, status: "failed" },
+        ])
+        // A denied retry leaves the request failed, not stuck in approved.
+        governance.decision = "deny"
+        expect(
+          (await post(`/refunds/${id}/retry`, { store_id: STORE_A })).data.code
+        ).toBe("governance_denied")
+        expect(
+          (await get(`/refunds/${id}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("failed")
+        governance.decision = "allow"
+        executor.next = (r) => ({
+          kind: "refund",
+          refund: {
+            id: "re_retry",
+            status: "pending",
+            amount_minor: r.amount_minor,
+            currency: "eur",
+          },
+        })
+        const ex2 = await post(`/refunds/${id}/retry`, { store_id: STORE_A })
+        expect(ex2.data).toMatchObject({
+          attempt: 2,
+          outcome: "pending",
+          refund: { status: "submitted" },
+        })
+        expect(executor.creates.map((c) => c.req.idempotency_key)).toEqual([
+          `ac-refund:${id}:a1`,
+          `ac-refund:${id}:a2`,
+        ])
+        expect(governance.calls.map((c) => c.idempotency_key)).toEqual([
+          `refund:${id}:attempt:1`,
+          `refund:${id}:attempt:2`,
+          `refund:${id}:attempt:2`,
+        ])
+        expect(
+          (await post(`/refunds/${id}/retry`, { store_id: STORE_A })).data.code
+        ).toBe("invalid_state")
+      })
+
+      it("a retry is refused while an earlier attempt may exist at Stripe (IR-W2-07 M1)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        // A 429 after a timed-out client retry is not a refusal: uncertain.
+        const a = (await post("/refunds", refundBody(order_id, 700))).data
+          .refund.id
+        executor.next = () => ({ kind: "unknown", code: "stripe_rate_limited" })
+        expect(
+          (await post(`/refunds/${a}/execute`, { store_id: STORE_A })).data
+        ).toMatchObject({
+          outcome: "uncertain",
+          refund: { status: "submitted", outcome_code: "stripe_rate_limited" },
+        })
+        expect(
+          (await post(`/refunds/${a}/retry`, { store_id: STORE_A })).data.code
+        ).toBe("invalid_state")
+        expect(governance.confirms).toHaveLength(0)
+
+        // A refusal seen on a retried try: failed, but the first try created it.
+        const b = (await post("/refunds", refundBody(order_id, 600))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        await post(`/refunds/${b}/execute`, { store_id: STORE_A })
+        executor.lookupNext = { kind: "unknown", code: "stripe_no_answer" }
+        expect(
+          (await post(`/refunds/${b}/retry`, { store_id: STORE_A })).data
+        ).toMatchObject({ code: "earlier_attempt_unchecked", attempt: 1 })
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_first_try",
+            status: "succeeded",
+            amount_minor: 600,
+            currency: "eur",
+          },
+        }
+        expect(
+          (await post(`/refunds/${b}/retry`, { store_id: STORE_A })).data
+        ).toMatchObject({ code: "earlier_attempt_found", attempt: 1 })
+        expect(executor.lookups.slice(-1)[0]).toMatchObject({
+          idempotency_key: `ac-refund:${b}:a1`,
+        })
+        expect(
+          exceptions.opened.find(
+            (e) => e.reason_code === "earlier_attempt_refund_found"
+          )
+        ).toMatchObject({
+          kind: "reconciliation_discrepancy",
+          severity: "critical",
+          subject_id: b,
+        })
+        // Never re-sent, no new governance attempt, still failed.
+        expect(executor.creates).toHaveLength(2)
+        expect(
+          governance.calls.filter((c) =>
+            c.idempotency_key.startsWith(`refund:${b}:`)
+          )
+        ).toHaveLength(1)
+        expect(
+          (await get(`/refunds/${b}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("failed")
+        // A refund that ended failed at Stripe moved no money: retry goes on.
+        executor.lookupNext = {
+          kind: "found",
+          refund: {
+            id: "re_first_try",
+            status: "failed",
+            amount_minor: 600,
+            currency: "eur",
+          },
+        }
+        executor.next = new FakeExecutor().next
+        expect(
+          (await post(`/refunds/${b}/retry`, { store_id: STORE_A })).data
+        ).toMatchObject({ attempt: 2, outcome: "succeeded" })
+      })
+
+      it("an allow followed by a refused submission releases the reservation (IR-W2-07 L1)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const a = (await post("/refunds", refundBody(order_id, 3_000))).data
+          .refund.id
+        executor.next = () => ({ kind: "rejected", code: "stripe_refused" })
+        await post(`/refunds/${a}/execute`, { store_id: STORE_A })
+        // The failed refund freed its share; another request takes most of it.
+        expect(
+          (await post("/refunds", refundBody(order_id, 2_500))).status
+        ).toBe(201)
+        const retry = await post(`/refunds/${a}/retry`, { store_id: STORE_A })
+        expect(retry.data).toMatchObject({
+          code: "refund_exceeds_captured",
+          capacity_minor: 2_500,
+        })
+        expect(governance.confirms).toEqual([
+          { key: `refund:${a}:attempt:1`, status: "failed" },
+          { key: `refund:${a}:attempt:2`, status: "failed" },
+        ])
+        expect(executor.creates).toHaveLength(1)
+      })
+
+      it("10 parallel refund requests over HTTP never exceed the captured amount", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const results = await Promise.all(
+          Array.from({ length: 10 }, () =>
+            post("/refunds", refundBody(order_id, 1_000))
+          )
+        )
+        expect(results.filter((r) => r.status === 201)).toHaveLength(5)
+        expect(
+          results.filter((r) => r.data.code === "refund_exceeds_captured")
+        ).toHaveLength(5)
+      })
+
+      it("store isolation: store B cannot see or act on store A's order or refund", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        expect(
+          (
+            await post(
+              "/refunds",
+              refundBody(order_id, 100, { store_id: STORE_B })
+            )
+          ).status
+        ).toBe(404)
+        const id = (await post("/refunds", refundBody(order_id, 100))).data
+          .refund.id
+        expect((await get(`/refunds/${id}?store_id=${STORE_B}`)).status).toBe(
+          404
+        )
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_B })).status
+        ).toBe(404)
+        expect(
+          (await post(`/refunds/${id}/cancel`, { store_id: STORE_B })).status
+        ).toBe(404)
+        expect(
+          (await get(`/refunds?store_id=${STORE_B}&order_id=${order_id}`)).data
+            .refunds
+        ).toEqual([])
+        expect(executor.creates).toHaveLength(0)
+      })
+
+      it("refuses orders without a captured payment", async () => {
+        const order: { id: string } = await (
+          container.resolve(Modules.ORDER) as any
+        ).createOrders({
+          currency_code: "eur",
+          sales_channel_id: STORE_A,
+        } as never)
+        expect(
+          (await post("/refunds", refundBody(order.id, 100))).data.code
+        ).toBe("payment_not_captured")
+        expect(
+          (await post("/refunds", refundBody("order_missing", 100))).status
+        ).toBe(404)
+      })
+    })
+
+    describe("failure paths", () => {
+      it("governance errors deny; executor refusals fail; executor errors are uncertain", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const mk = async (amount: number) =>
+          (await post("/refunds", refundBody(order_id, amount))).data.refund.id
+        const g = await mk(100)
+        governance.authorize = async () => {
+          throw new Error("down")
+        }
+        const denied = await post(`/refunds/${g}/execute`, {
+          store_id: STORE_A,
+        })
+        expect(denied.data).toMatchObject({
+          code: "governance_denied",
+          reasons: ["governance_unavailable"],
+        })
+        governance = new FakeGovernance()
+        bind()
+
+        const refusedId = await mk(200)
+        executor.create = async () => {
+          throw new StripeRefundRefused("stripe_key_not_test")
+        }
+        const refused = await post(`/refunds/${refusedId}/execute`, {
+          store_id: STORE_A,
+        })
+        expect(refused.data).toMatchObject({
+          outcome: "failed",
+          refund: { status: "failed", outcome_code: "stripe_key_not_test" },
+        })
+
+        const errId = await mk(300)
+        executor.create = async () => {
+          throw new Error("boom")
+        }
+        const err = await post(`/refunds/${errId}/execute`, {
+          store_id: STORE_A,
+        })
+        expect(err.data).toMatchObject({
+          outcome: "uncertain",
+          refund: { status: "submitted", outcome_code: "executor_error" },
+        })
+        executor.lookup = async () => {
+          throw new Error("boom")
+        }
+        expect(
+          (await post(`/refunds/${errId}/reconcile`, { store_id: STORE_A }))
+            .data.outcome
+        ).toBe("uncertain")
+        // Only a submitted (or booked) refund is reconciled.
+        expect(
+          (await post(`/refunds/${g}/reconcile`, { store_id: STORE_A })).data
+            .code
+        ).toBe("invalid_state")
+      })
+
+      it("a refund object in another amount is a mismatch: stays submitted, critical discrepancy", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 400))).data
+          .refund.id
+        executor.next = () => ({
+          kind: "refund",
+          refund: {
+            id: "re_wrong",
+            status: "succeeded",
+            amount_minor: 399,
+            currency: "eur",
+          },
+        })
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data).toMatchObject({
+          outcome: "mismatch",
+          refund: { status: "submitted" },
+        })
+        expect(exceptions.opened[0]).toMatchObject({
+          kind: "reconciliation_discrepancy",
+          severity: "critical",
+        })
+        expect(governance.confirms).toEqual([
+          { key: `refund:${id}:attempt:1`, status: "uncertain" },
+        ])
+      })
+
+      it("a ledger failure leaves the refund unbooked until reconcile books it once", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 600))).data
+          .refund.id
+        const real = container.resolve(FINANCE_LEDGER_MODULE)
+        container.register(
+          FINANCE_LEDGER_MODULE,
+          asValue({
+            record: async () => {
+              throw new Error("ledger down")
+            },
+          })
+        )
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data.refund).toMatchObject({
+          status: "succeeded",
+          ledger_entry_id: null,
+        })
+        container.register(FINANCE_LEDGER_MODULE, asValue(real))
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.data.refund.ledger_entry_id).toMatch(/^fent_/)
+        expect(executor.creates).toHaveLength(1)
+        expect(executor.lookups).toHaveLength(0)
+      })
+
+      it("works without an exception port (logged, state unchanged)", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 100))).data
+          .refund.id
+        container.register(EXCEPTION_PORT_KEY, asValue(null))
+        governance.decision = "deny"
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).data
+            .code
+        ).toBe("governance_denied")
+        container.register(
+          EXCEPTION_PORT_KEY,
+          asValue({
+            open: async () => {
+              throw new Error("x")
+            },
+          })
+        )
+        expect(
+          (await post(`/refunds/${id}/execute`, { store_id: STORE_A })).data
+            .code
+        ).toBe("governance_denied")
+        expect(
+          (await get(`/refunds/${id}?store_id=${STORE_A}`)).data.refund.status
+        ).toBe("awaiting_approval")
+      })
+
+      it("refuses orders with two captured payments and invalid configuration", async () => {
+        container.register(
+          ORDER_PAYMENT_FACTS_KEY,
+          asValue({
+            read: async (order_id: string) => ({
+              order_id,
+              store_id: STORE_A,
+              currency: "eur",
+              status: "pending",
+              canceled_at: null,
+              market: "nl",
+              delivered_at: null,
+              lines: [],
+              payments: ["pay_a", "pay_b"].map((payment_id) => ({
+                payment_id,
+                provider_id: "pp_system_default",
+                provider_payment_ref: null,
+                currency: "eur",
+                captured_minor: 1_000,
+                provider_refunded_minor: 0,
+              })),
+            }),
+          })
+        )
+        expect(
+          (await post("/refunds", refundBody("order_two_payments", 100))).data
+            .code
+        ).toBe("multiple_payments_unsupported")
+        bind()
+        const { order_id } = await paidOrder(STORE_A, 20)
+        process.env.POST_PURCHASE_RISK_RULES = "{"
+        try {
+          expect(
+            (await post("/risk", { store_id: STORE_A, order_id })).data.code
+          ).toBe("risk_rules_invalid")
+        } finally {
+          delete process.env.POST_PURCHASE_RISK_RULES
+        }
+      })
+
+      it("uses the store's configured return policy", async () => {
+        const { order_id, line_id } = await paidOrder(STORE_A, 20)
+        process.env.POST_PURCHASE_RETURN_POLICIES = JSON.stringify({
+          [`${STORE_A}:nl`]: {
+            window_days: 30,
+            accepted_reasons: ["damaged"],
+            supplier_return_required: false,
+            supplier_requirements: {
+              rma_required: false,
+              ship_to_supplier: false,
+              photo_evidence: true,
+            },
+          },
+        })
+        try {
+          const r = await post("/returns", {
+            store_id: STORE_A,
+            order_id,
+            lines: [{ order_line_id: line_id, quantity: 1 }],
+            reason_code: "changed_mind",
+            idempotency_key: key(),
+          })
+          expect(r.data.return_request).toMatchObject({
+            policy_source: `${STORE_A}:nl`,
+            supplier_return_required: false,
+            evaluation: {
+              reasons: ["delivery_unknown", "reason_not_accepted"],
+              recommendation: "review",
+            },
+          })
+        } finally {
+          delete process.env.POST_PURCHASE_RETURN_POLICIES
+        }
+      })
+    })
+
+    describe("returns", () => {
+      it("request, governed authorise, supplier RMA, receipt, linked refund, close", async () => {
+        const { order_id, line_id } = await paidOrder(STORE_A, 40)
+        const created = await post("/returns", {
+          store_id: STORE_A,
+          order_id,
+          lines: [{ order_line_id: line_id, quantity: 1 }],
+          reason_code: "damaged",
+          idempotency_key: key(),
+        })
+        expect(created.status).toBe(201)
+        const r = created.data.return_request
+        expect(r).toMatchObject({
+          status: "under_review",
+          market: "nl",
+          policy_source: "default",
+          // No delivery evidence in Medusa: review, never an automatic reject.
+          evaluation: {
+            within_policy: false,
+            reasons: ["delivery_unknown"],
+            recommendation: "review",
+            legal_rights: "not_decided_by_code",
+          },
+        })
+        expect(
+          (
+            await post("/returns", {
+              store_id: STORE_A,
+              order_id,
+              lines: [{ order_line_id: line_id, quantity: 3 }],
+              reason_code: "damaged",
+              idempotency_key: key(),
+            })
+          ).data.code
+        ).toBe("quantity_exceeds_order")
+        expect(
+          (
+            await post("/returns", {
+              store_id: STORE_A,
+              order_id,
+              lines: [{ order_line_id: "line_other", quantity: 1 }],
+              reason_code: "damaged",
+              idempotency_key: key(),
+            })
+          ).data.code
+        ).toBe("line_not_in_order")
+
+        governance.decision = "require_approval"
+        const needs = await post(`/returns/${r.id}/decide`, {
+          store_id: STORE_A,
+          decision: "authorise",
+          reason_code: "checked",
+        })
+        expect(needs.data).toMatchObject({
+          code: "approval_required",
+          approval_request_id: "apr_fake_1",
+        })
+        governance.decision = "deny"
+        expect(
+          (
+            await post(`/returns/${r.id}/decide`, {
+              store_id: STORE_A,
+              decision: "authorise",
+              reason_code: "checked",
+            })
+          ).data.code
+        ).toBe("governance_denied")
+        governance.decision = "allow"
+        const auth = await post(`/returns/${r.id}/decide`, {
+          store_id: STORE_A,
+          decision: "authorise",
+          reason_code: "checked",
+          approval_id: "apr_fake_1",
+        })
+        expect(auth.data.return_request.status).toBe("authorised")
+        expect(governance.calls[governance.calls.length - 1]).toMatchObject({
+          action: "return.authorise",
+          resource: { type: "return_request", id: r.id },
+          approval_id: "apr_fake_1",
+          params: { return_request_id: r.id, order_id },
+        })
+        const tr = (to: string, extra: Record<string, unknown> = {}) =>
+          post(`/returns/${r.id}/transition`, {
+            store_id: STORE_A,
+            to,
+            reason_code: "update",
+            ...extra,
+          })
+        expect((await tr("in_transit")).data.code).toBe(
+          "supplier_return_ref_required"
+        )
+        expect(
+          (await tr("in_transit", { supplier_return_ref: "RMA-77" })).data
+            .return_request.status
+        ).toBe("in_transit")
+        expect(
+          (await tr("received", { evidence_ref: "scan:1" })).data.return_request
+            .status
+        ).toBe("received")
+        const refund = await post(
+          "/refunds",
+          refundBody(order_id, 2_000, {
+            return_request_id: r.id,
+            reason_code: "customer_return",
+          })
+        )
+        expect(refund.status).toBe(201)
+        expect((await tr("closed")).data.code).toBe("invalid_state")
+        await post(`/refunds/${refund.data.refund.id}/execute`, {
+          store_id: STORE_A,
+        })
+        const closed = await tr("closed")
+        expect(closed.data.return_request).toMatchObject({
+          status: "closed",
+          refund_request_id: refund.data.refund.id,
+        })
+        expect((await get(`/returns/${r.id}?store_id=${STORE_B}`)).status).toBe(
+          404
+        )
+        const detail = await get(`/returns/${r.id}?store_id=${STORE_A}`)
+        expect(
+          detail.data.return_request.transitions.map((t: any) => t.to_status)
+        ).toEqual([
+          "requested",
+          "under_review",
+          "authorised",
+          "in_transit",
+          "received",
+          "closed",
+        ])
+      })
+
+      it("an admin rejects or escalates without governance", async () => {
+        const { order_id, line_id } = await paidOrder(STORE_A, 40)
+        const r = (
+          await post("/returns", {
+            store_id: STORE_A,
+            order_id,
+            lines: [{ order_line_id: line_id, quantity: 1 }],
+            reason_code: "changed_mind",
+            idempotency_key: key(),
+          })
+        ).data.return_request
+        governance.decision = "deny"
+        expect(
+          (
+            await post(`/returns/${r.id}/decide`, {
+              store_id: STORE_A,
+              decision: "escalate",
+              reason_code: "legal_check",
+            })
+          ).data.return_request.status
+        ).toBe("escalated")
+        expect(
+          (
+            await post(`/returns/${r.id}/decide`, {
+              store_id: STORE_A,
+              decision: "reject",
+              reason_code: "outside_policy",
+            })
+          ).data.return_request.status
+        ).toBe("rejected")
+        expect(governance.calls).toHaveLength(0)
+      })
+    })
+
+    describe("risk screening", () => {
+      it("screens a real order: mismatch and high value go to review with an exception", async () => {
+        const { order_id } = await paidOrder(STORE_A, 900, {
+          billing_address: { country_code: "be" },
+        })
+        const r = await post("/risk", { store_id: STORE_A, order_id })
+        expect(r.status).toBe(201)
+        expect(r.data.assessment).toMatchObject({
+          order_id,
+          decision: "risk_review",
+          reasons: ["address_mismatch", "high_value"],
+          facts: {
+            order_total_minor: 90_000,
+            billing_country: "BE",
+            shipping_country: "NL",
+            failed_payment_attempts: 0,
+          },
+        })
+        expect(JSON.stringify(r.data.assessment)).not.toContain("example.test")
+        expect(exceptions.opened).toHaveLength(1)
+        expect(exceptions.opened[0]).toMatchObject({
+          kind: "risk_review",
+          subject_id: order_id,
+          dedupe_key: `risk_review:${order_id}`,
+        })
+        expect(r.data.assessment.exception_id).toBe("exc_1")
+        const again = await post("/risk", { store_id: STORE_A, order_id })
+        expect(again.status).toBe(200)
+        expect(exceptions.opened).toHaveLength(1)
+        expect(
+          (await post("/risk", { store_id: STORE_B, order_id })).status
+        ).toBe(404)
+        expect(
+          (await get(`/risk?store_id=${STORE_A}&order_id=${order_id}`)).data
+            .assessments
+        ).toHaveLength(1)
+      })
+
+      it("a plain order passes", async () => {
+        const { order_id } = await paidOrder(STORE_A, 20, {
+          email: `solo-${Date.now()}@example.test`,
+        })
+        const r = await post("/risk", { store_id: STORE_A, order_id })
+        expect(r.data.assessment).toMatchObject({
+          decision: "pass",
+          reasons: [],
+          facts: { orders_in_window: 1 },
+        })
+        expect(exceptions.opened).toHaveLength(0)
+      })
+    })
+
+    describe("supplier submission gate", () => {
+      it("blocks a cancelled order", async () => {
+        const { order_id } = await paidOrder(STORE_A, 20)
+        await container.resolve(Modules.ORDER).cancel(order_id)
+        await expect(
+          assertSupplierSubmissionAllowed(container, {
+            order_id,
+            store_id: STORE_A,
+          })
+        ).rejects.toMatchObject({
+          code: "supplier_submission_blocked",
+          details: { reasons: ["order_cancelled"] },
+        })
+      })
+    })
+  },
+})

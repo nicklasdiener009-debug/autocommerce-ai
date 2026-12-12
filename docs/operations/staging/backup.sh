@@ -12,6 +12,11 @@
 #      BACKUP_MIN_TABLES table-data entries (pg_restore --list).
 #   3. restic backup (encrypted client-side) from that file, then delete it.
 #   4. restic check on a 5 % data sample.
+# It also records row counts of key tables (order, product, financial_entry,
+# supplier_order, ops_exception), counted right after the dump, in the status
+# file, so a restore can be compared with them (backup-restore.md section 4).
+# Writes during the dump make them approximate; a failed count is recorded as
+# "counts=unavailable" and does not fail the backup.
 # The VM never runs forget/prune and never initialises the repository: its
 # bucket key should not be able to delete backups. Retention is applied by
 # the owner from the Mac (prune-from-mac.sh, runbook section 9).
@@ -53,10 +58,14 @@ tables="$($COMPOSE exec -T postgres pg_restore --list < "$DUMP" | grep -c 'TABLE
   || fail "dump unreadable by pg_restore --list"
 [ "$tables" -ge "$MIN_TABLES" ] || fail "dump has $tables table-data entries < $MIN_TABLES"
 
+COUNT_SQL="select coalesce(string_agg(t || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I', t), false, true, '')))[1]::text, ' ' order by t), 'none') from unnest(array['order','product','financial_entry','supplier_order','ops_exception']) t where to_regclass(quote_ident(t)) is not null"
+counts="$($COMPOSE exec -T postgres psql -X -At -U autocommerce -d autocommerce -c "$COUNT_SQL" 2>/dev/null)" \
+  && [ -n "$counts" ] || counts="counts=unavailable"
+
 restic backup --stdin --stdin-filename autocommerce.dump --tag staging \
   --host autocommerce-staging < "$DUMP" || fail "restic backup exited non-zero"
 rm -f "$DUMP"
 restic check --read-data-subset=5% || fail "restic check found errors"
 
-printf 'ok %s bytes=%s tables=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$size" "$tables" > "$STATUS_FILE"
-echo "backup ok $(date -u +%Y-%m-%dT%H:%M:%SZ) bytes=$size tables=$tables"
+printf 'ok %s bytes=%s tables=%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$size" "$tables" "$counts" > "$STATUS_FILE"
+echo "backup ok $(date -u +%Y-%m-%dT%H:%M:%SZ) bytes=$size tables=$tables $counts"

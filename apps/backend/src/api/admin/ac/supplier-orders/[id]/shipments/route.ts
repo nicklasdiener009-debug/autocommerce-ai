@@ -36,6 +36,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       estimated_delivery: body.estimated_delivery ?? null,
       estimated_delivery_source: body.estimated_delivery ? "admin" : null,
       items: body.items,
+      actor,
     })
     res
       .status(r.created ? 201 : 200)

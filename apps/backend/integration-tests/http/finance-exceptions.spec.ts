@@ -354,6 +354,37 @@ medusaIntegrationTestRunner({
         ).toHaveLength(2)
       })
 
+      it("listing never fails on stored data; admin keys live in their own namespace (SEC-0915-07, -15)", async () => {
+        const order_id = "order_overflow"
+        for (const i of [1, 2]) {
+          const w = await post("/admin/ac/finance/entries", {
+            kind: "adjustment",
+            store_id: STORE_A,
+            order_id,
+            amount_minor: Number.MAX_SAFE_INTEGER,
+            currency: "eur",
+            status: "confirmed",
+            source_ref: `ovf-${i}`,
+            idempotency_key: `ovf-${i}`,
+            occurred_at: "2026-12-01T10:00:00.000Z",
+          })
+          expect(w.status).toBe(201)
+          expect(w.data.entry.idempotency_key).toBe(`admin:${STORE_A}:ovf-${i}`)
+        }
+        const r = await get(
+          `/admin/ac/finance/entries?store_id=${STORE_A}&order_id=${order_id}`
+        )
+        expect(r.status).toBe(200)
+        expect(r.data.count).toBe(2)
+        expect(r.data.totals[0]).toMatchObject({
+          overflow: true,
+          confirmed: { adjustment: null, net: null },
+        })
+        // A system writer's key is never taken by an admin write.
+        const sys = await ref(STORE_A, order_id, "adjustment", 1, "ovf-1")
+        expect(sys.created).toBe(true)
+      })
+
       it("the database refuses updates and deletes of ledger rows", async () => {
         const { entry } = await ref(
           STORE_A,
@@ -643,6 +674,35 @@ medusaIntegrationTestRunner({
           (await get(`/admin/ac/exceptions?store_id=${STORE_A}&status=open`))
             .data.count
         ).toBe(0)
+
+        // SEC-0915-08: approval-required exceptions are never dismissed.
+        const c = await svc.open({
+          ...base,
+          dedupe_key: "http:c",
+          kind: "operating_cycle_failed",
+          approval_required: true,
+        })
+        const no = await post(`/admin/ac/exceptions/${c.id}/dismiss`, {
+          store_id: STORE_A,
+          note_code: "accepted_risk",
+        })
+        expect([no.status, no.data.code]).toEqual([403, "approval_required"])
+        expect(
+          (
+            await post(`/admin/ac/exceptions/${c.id}/resolve`, {
+              store_id: STORE_A,
+              note_code: "duplicate",
+            })
+          ).status
+        ).toBe(400)
+        expect(
+          (
+            await post(`/admin/ac/exceptions/${c.id}/resolve`, {
+              store_id: STORE_A,
+              note_code: "accepted_risk",
+            })
+          ).data.exception.status
+        ).toBe("resolved")
       })
     })
   },

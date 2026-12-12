@@ -21,6 +21,7 @@ export const EXCEPTION_KINDS = [
   "risk_review",
   "governance_denied",
   "budget_overrun",
+  "operating_cycle_failed",
 ] as const satisfies readonly ExceptionKind[]
 
 // Compile-time check that the list covers every ExceptionKind.
@@ -65,6 +66,19 @@ export const NOTE_CODES = [
   "needs_owner_decision",
 ] as const
 export type NoteCode = (typeof NOTE_CODES)[number]
+
+/**
+ * Notes that state an outcome. An exception opened with
+ * `approval_required: true` (for example `budget_overrun`) can only be
+ * resolved, by a signed-in admin user, with one of these; it can never be
+ * dismissed, and a system or agent actor can close nothing (SEC-0915-08).
+ */
+export const RESOLUTION_NOTE_CODES = [
+  "investigated",
+  "fixed_upstream",
+  "corrected_in_ledger",
+  "accepted_risk",
+] as const satisfies readonly NoteCode[]
 
 export type ExceptionKindT = (typeof EXCEPTION_KINDS)[number]
 export type Severity = (typeof EXCEPTION_SEVERITIES)[number]
