@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Suspense } from "react"
 import { CartContents } from "@/components/CartContents"
 import { ForgetStaleCart } from "@/components/ForgetStaleCart"
+import { RetryButton } from "@/components/RetryButton"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
@@ -32,9 +33,15 @@ async function Cart({
   }
   if (data.kind === "unavailable") {
     return (
-      <StatusMessage tone="error" testId="backend-unavailable">
-        <p>{dict.states.backendUnavailable}</p>
-      </StatusMessage>
+      <>
+        <StatusMessage tone="error" testId="backend-unavailable">
+          <p>{dict.states.backendUnavailable}</p>
+        </StatusMessage>
+        <RetryButton
+          label={dict.states.retry}
+          busyLabel={dict.payment.checking}
+        />
+      </>
     )
   }
   return (

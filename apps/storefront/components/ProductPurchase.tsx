@@ -110,7 +110,7 @@ export function ProductPurchase({
       {state.status === "added" && !pending ? (
         <StatusMessage tone="success" testId="add-to-cart-success">
           <p>
-            {text.added} <Link href={`/${locale}/cart`}>{text.viewCart}</Link>
+            {text.added} <Link href={`/${locale}/cart`} className="touch-link">{text.viewCart}</Link>
           </p>
         </StatusMessage>
       ) : null}

@@ -1,5 +1,6 @@
 import { Suspense } from "react"
 import { ProductGrid } from "@/components/ProductGrid"
+import { RetryButton } from "@/components/RetryButton"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
@@ -18,9 +19,15 @@ async function Catalogue({ locale }: { locale: Locale }) {
   }
   if (!products) {
     return (
-      <StatusMessage tone="error" testId="backend-unavailable">
-        <p>{dict.states.backendUnavailable}</p>
-      </StatusMessage>
+      <>
+        <StatusMessage tone="error" testId="backend-unavailable">
+          <p>{dict.states.backendUnavailable}</p>
+        </StatusMessage>
+        <RetryButton
+          label={dict.states.retry}
+          busyLabel={dict.payment.checking}
+        />
+      </>
     )
   }
   return <ProductGrid locale={locale} dict={dict} products={products} />

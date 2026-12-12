@@ -131,7 +131,10 @@ export function CartContents({
               <div className={styles.info}>
                 <p className={styles.lineTitle}>
                   {line.handle ? (
-                    <Link href={`/${locale}/products/${line.handle}`}>
+                    <Link
+                      href={`/${locale}/products/${line.handle}`}
+                      className="touch-link"
+                    >
                       {line.title}
                     </Link>
                   ) : (

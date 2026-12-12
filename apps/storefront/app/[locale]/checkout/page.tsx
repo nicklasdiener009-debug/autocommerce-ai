@@ -4,6 +4,7 @@ import { Suspense } from "react"
 import { CartNoticeMessage, CartTotals } from "@/components/CartContents"
 import { CheckoutForm } from "@/components/CheckoutForm"
 import { ForgetStaleCart } from "@/components/ForgetStaleCart"
+import { RetryButton } from "@/components/RetryButton"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
 import { getDictionary } from "@/i18n"
@@ -28,9 +29,15 @@ async function Checkout({ locale }: { locale: Locale }) {
   }
   if (data.kind === "unavailable") {
     return (
-      <StatusMessage tone="error" testId="backend-unavailable">
-        <p>{dict.states.backendUnavailable}</p>
-      </StatusMessage>
+      <>
+        <StatusMessage tone="error" testId="backend-unavailable">
+          <p>{dict.states.backendUnavailable}</p>
+        </StatusMessage>
+        <RetryButton
+          label={dict.states.retry}
+          busyLabel={dict.payment.checking}
+        />
+      </>
     )
   }
   if (!data.cart || data.cart.lines.length === 0) {
@@ -84,7 +91,9 @@ async function Checkout({ locale }: { locale: Locale }) {
         </ul>
         <CartTotals cart={cart} dict={dict} locale={locale} />
         <p className={styles.note}>{dict.cart.inclVatNote}</p>
-        <Link href={`/${locale}/cart`}>{dict.payment.backToCart}</Link>
+        <Link href={`/${locale}/cart`} className="touch-link">
+          {dict.payment.backToCart}
+        </Link>
       </aside>
     </div>
   )

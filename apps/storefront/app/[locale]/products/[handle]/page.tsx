@@ -3,6 +3,7 @@ import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { CatalogueImage } from "@/components/CatalogueImage"
 import { ProductPurchase } from "@/components/ProductPurchase"
+import { RetryButton } from "@/components/RetryButton"
 import { LoadingState, StatusMessage } from "@/components/StatusMessage"
 import type { Locale } from "@/i18n/config"
 import { fill, getDictionary } from "@/i18n"
@@ -32,9 +33,15 @@ async function ProductDetail({
   }
   if (unavailable) {
     return (
-      <StatusMessage tone="error" testId="backend-unavailable">
-        <p>{dict.states.backendUnavailable}</p>
-      </StatusMessage>
+      <>
+        <StatusMessage tone="error" testId="backend-unavailable">
+          <p>{dict.states.backendUnavailable}</p>
+        </StatusMessage>
+        <RetryButton
+          label={dict.states.retry}
+          busyLabel={dict.payment.checking}
+        />
+      </>
     )
   }
   if (!product) notFound()

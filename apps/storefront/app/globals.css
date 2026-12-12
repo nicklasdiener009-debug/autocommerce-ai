@@ -165,6 +165,12 @@ select {
   color: var(--accent-strong);
 }
 
+.touch-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .button-link {
   min-height: 44px;
   padding: 0.25rem 0.5rem;

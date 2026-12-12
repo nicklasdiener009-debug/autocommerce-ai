@@ -43,6 +43,7 @@ function OrderConfirmation({
               ? "–"
               : new Intl.DateTimeFormat(localeTag[locale], {
                   dateStyle: "long",
+                  timeZone: "Europe/Amsterdam",
                 }).format(date)}
           </dd>
         </div>
