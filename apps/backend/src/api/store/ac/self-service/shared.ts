@@ -33,6 +33,7 @@ import type { z } from "@medusajs/framework/zod"
 
 export const SELF_SERVICE_PATHS = [
   "/store/ac/self-service/cancel-request",
+  "/store/ac/self-service/order-lines",
   "/store/ac/self-service/return-request",
   "/store/ac/self-service/privacy-request",
   "/store/ac/marketing/consent/signup",

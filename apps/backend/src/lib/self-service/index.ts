@@ -119,6 +119,8 @@ export const CANCEL_REASONS = [
   "other",
 ] as const
 
+export const orderLinesBody = z.strictObject({ order: orderProof })
+
 export const cancelBody = z.strictObject({
   order: orderProof,
   reason: z.enum(CANCEL_REASONS).default("other"),
