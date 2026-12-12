@@ -4,6 +4,7 @@ import { locales, type Locale } from "@/i18n/config"
 import { dictionaries, fill } from "@/i18n"
 import type { Dictionary } from "@/i18n/types"
 import { LocaleSwitcher } from "./LocaleSwitcher"
+import { NewsletterForm } from "./NewsletterForm"
 import styles from "./Shell.module.css"
 
 export function DemoBanner({ text }: { text: string }) {
@@ -81,12 +82,38 @@ export function CartLinkView({
   )
 }
 
-export function SiteFooter({ dict }: { dict: Dictionary }) {
+export function SiteFooter({
+  locale,
+  dict,
+}: {
+  locale: Locale
+  dict: Dictionary
+}) {
   return (
     <footer className={styles.footer}>
       <div className={styles.footerInner}>
         <p>{dict.footer.demoNote}</p>
         <p>{dict.footer.pricesNote}</p>
+        <nav aria-label={dict.footer.serviceNav} data-testid="footer-service">
+          <ul className={styles.footerLinks}>
+            <li>
+              <Link href={`/${locale}/service/cancel`}>
+                {dict.footer.cancelLink}
+              </Link>
+            </li>
+            <li>
+              <Link href={`/${locale}/service/return`}>
+                {dict.footer.returnLink}
+              </Link>
+            </li>
+            <li>
+              <Link href={`/${locale}/service/privacy`}>
+                {dict.footer.privacyLink}
+              </Link>
+            </li>
+          </ul>
+        </nav>
+        <NewsletterForm locale={locale} text={dict.newsletter} />
       </div>
     </footer>
   )

@@ -10,6 +10,9 @@ export interface Dictionary {
     cartTitle: string
     checkoutTitle: string
     orderTitle: string
+    cancelTitle: string
+    returnTitle: string
+    privacyTitle: string
   }
   chooser: {
     title: string
@@ -50,6 +53,78 @@ export interface Dictionary {
   footer: {
     demoNote: string
     pricesNote: string
+    serviceNav: string
+    cancelLink: string
+    returnLink: string
+    privacyLink: string
+  }
+  newsletter: {
+    heading: string
+    label: string
+    hint: string
+    submit: string
+    submitting: string
+    received: string
+    invalid: string
+    rateLimited: string
+    unavailable: string
+  }
+  service: {
+    hubTitle: string
+    orderProofHint: string
+    cancelTitle: string
+    cancelIntro: string
+    returnTitle: string
+    returnIntro: string
+    privacyTitle: string
+    privacyIntro: string
+    orderNumber: string
+    orderNumberHint: string
+    email: string
+    emailHint: string
+    reason: string
+    message: string
+    messageHint: string
+    optional: string
+    requestKind: string
+    kindAccess: string
+    kindDeletion: string
+    submit: string
+    submitting: string
+    errorSummary: string
+    backToStatus: string
+    backToShop: string
+    reasons: {
+      changed_mind: string
+      ordered_by_mistake: string
+      delivery_too_slow: string
+      damaged: string
+      defective: string
+      wrong_item: string
+      not_as_described: string
+      late_delivery: string
+      other: string
+    }
+    fieldErrors: {
+      required: string
+      invalid_email: string
+      invalid_order_number: string
+    }
+    outcomes: {
+      cancelReceived: string
+      returnReceived: string
+      privacyReceived: string
+      notFound: string
+      notCancellable: string
+      rateLimited: string
+      invalid: string
+      unavailable: string
+    }
+  }
+  statusLinks: {
+    heading: string
+    cancel: string
+    returnOrder: string
   }
   states: {
     loading: string

@@ -11,6 +11,9 @@ export const de: Dictionary = {
     cartTitle: "Warenkorb",
     checkoutTitle: "Kasse",
     orderTitle: "Deine Bestellung",
+    cancelTitle: "Bestellung stornieren",
+    returnTitle: "Bestellung zurücksenden",
+    privacyTitle: "Datenschutzanfrage",
   },
   chooser: {
     title: "Wähle deinen Shop",
@@ -49,6 +52,94 @@ export const de: Dictionary = {
     demoNote:
       "Dies ist ein Demoshop. Die Produkte sind fiktiv und es wird nichts versendet.",
     pricesNote: "Alle Preise in Euro, inklusive MwSt. (Testkonfiguration).",
+    serviceNav: "Kundenservice",
+    cancelLink: "Bestellung stornieren",
+    returnLink: "Bestellung zurücksenden",
+    privacyLink: "Datenschutzanfrage",
+  },
+  newsletter: {
+    heading: "Newsletter",
+    label: "E-Mail-Adresse",
+    hint: "Wir schicken dir zuerst eine E-Mail, um deine Anmeldung zu bestätigen.",
+    submit: "Anmelden",
+    submitting: "Anmeldung läuft…",
+    received:
+      "Anfrage erhalten. Wir schicken dir eine E-Mail, um deine Anmeldung zu bestätigen.",
+    invalid: "Bitte gib eine gültige E-Mail-Adresse ein.",
+    rateLimited:
+      "Zu viele Versuche. Bitte warte einen Moment und versuche es später erneut.",
+    unavailable:
+      "Die Anmeldung ist gerade nicht möglich. Bitte versuche es später erneut.",
+  },
+  service: {
+    hubTitle: "Kundenservice",
+    orderProofHint:
+      "Gib die Bestellnummer und die E-Mail-Adresse deiner Bestellung ein. Du findest beides in deiner Bestellbestätigung.",
+    cancelTitle: "Bestellung stornieren",
+    cancelIntro:
+      "Hier kannst du die Stornierung deiner Bestellung beantragen. Das ist eine Anfrage: Wir prüfen sie und schicken dir das Ergebnis per E-Mail. Es wird nicht automatisch Geld erstattet.",
+    returnTitle: "Bestellung zurücksenden",
+    returnIntro:
+      "Hier kannst du eine Rücksendung für deine gesamte Bestellung beantragen. Wir prüfen deine Anfrage und schicken dir per E-Mail den nächsten Schritt.",
+    privacyTitle: "Datenschutzanfrage",
+    privacyIntro:
+      "Beantrage Auskunft über deine Daten oder deren Löschung. Wir prüfen zuerst, ob die Anfrage von dir kommt, und melden uns danach per E-Mail.",
+    orderNumber: "Bestellnummer",
+    orderNumberHint: "Nur die Nummer, zum Beispiel 1042.",
+    email: "E-Mail-Adresse der Bestellung",
+    emailHint: "Die E-Mail-Adresse, die du beim Bezahlen verwendet hast.",
+    reason: "Grund",
+    message: "Anmerkung",
+    messageHint: "Schreibe hier keine Passwörter oder Zahlungsdaten.",
+    optional: "optional",
+    requestKind: "Was möchtest du beantragen?",
+    kindAccess: "Auskunft über meine Daten",
+    kindDeletion: "Löschung meiner Daten",
+    submit: "Anfrage senden",
+    submitting: "Wird gesendet…",
+    errorSummary: "Bitte prüfe diese Felder:",
+    backToStatus: "Zurück zu deiner Bestellung",
+    backToShop: "Zurück zum Shop",
+    reasons: {
+      changed_mind: "Ich habe es mir anders überlegt",
+      ordered_by_mistake: "Ich habe versehentlich bestellt",
+      delivery_too_slow: "Die Lieferung dauert zu lange",
+      damaged: "Beschädigt erhalten",
+      defective: "Defekt",
+      wrong_item: "Falsches Produkt erhalten",
+      not_as_described: "Nicht wie beschrieben",
+      late_delivery: "Zu spät geliefert",
+      other: "Anderer Grund",
+    },
+    fieldErrors: {
+      required: "Dieses Feld ist erforderlich.",
+      invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
+      invalid_order_number:
+        "Gib nur die Bestellnummer ein, ohne Buchstaben.",
+    },
+    outcomes: {
+      cancelReceived:
+        "Anfrage erhalten. Wir prüfen deine Stornierungsanfrage und schicken dir das Ergebnis per E-Mail.",
+      returnReceived:
+        "Anfrage erhalten. Wir prüfen deine Rücksendung und schicken dir den nächsten Schritt per E-Mail.",
+      privacyReceived:
+        "Anfrage erhalten. Wir melden uns per E-Mail, sobald wir sie bearbeitet haben.",
+      notFound:
+        "Wir haben mit diesen Angaben keine Bestellung gefunden. Bitte prüfe Bestellnummer und E-Mail-Adresse.",
+      notCancellable:
+        "Diese Bestellung kann nicht mehr storniert werden. Ist dein Paket schon unterwegs oder geliefert? Dann beantrage eine Rücksendung.",
+      rateLimited:
+        "Zu viele Versuche. Bitte warte einige Minuten und versuche es erneut.",
+      invalid:
+        "Wir konnten deine Anfrage nicht verarbeiten. Bitte prüfe deine Angaben.",
+      unavailable:
+        "Das ist gerade nicht möglich. Bitte versuche es später erneut; es wurde nichts gesendet.",
+    },
+  },
+  statusLinks: {
+    heading: "Hilfe zu dieser Bestellung?",
+    cancel: "Stornierung beantragen",
+    returnOrder: "Rücksendung beantragen",
   },
   states: {
     loading: "Wird geladen …",

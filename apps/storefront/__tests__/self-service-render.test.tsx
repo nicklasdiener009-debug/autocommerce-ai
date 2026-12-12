@@ -1,0 +1,76 @@
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+
+vi.mock("@/lib/self-service-actions", () => ({
+  cancelRequestAction: vi.fn(),
+  returnRequestAction: vi.fn(),
+  privacyRequestAction: vi.fn(),
+  newsletterSignupAction: vi.fn(),
+}))
+
+import { NewsletterFormView } from "@/components/NewsletterForm"
+import { SelfServiceFormView } from "@/components/SelfServiceForm"
+import { de } from "@/i18n/de"
+import { nl } from "@/i18n/nl"
+import { emptyServiceState, type ServiceState } from "@/lib/self-service"
+
+const noop = () => {}
+const render = (kind: "cancel" | "return" | "privacy", state: ServiceState, orderRef: string | null = null, locale: "nl" | "de" = "nl") =>
+  renderToStaticMarkup(
+    <SelfServiceFormView
+      kind={kind}
+      locale={locale}
+      text={(locale === "nl" ? nl : de).service}
+      orderRef={orderRef}
+      state={state}
+      pending={false}
+      action={noop}
+    />
+  )
+
+describe("self-service form", () => {
+  it("labels every input and links hints", () => {
+    const html = render("cancel", emptyServiceState)
+    for (const id of ["svc-display_id", "svc-email", "svc-reason"])
+      expect(html).toContain(`for="${id}"`)
+    expect(html).toContain('aria-describedby="svc-display_id-hint"')
+  })
+  it("links errors to fields and gives a focusable summary", () => {
+    const html = render("return", {
+      outcome: null,
+      values: { display_id: "x" },
+      fieldErrors: { display_id: "invalid_order_number", email: "required" },
+    })
+    expect(html).toContain('id="svc-display_id-error"')
+    expect(html).toContain("svc-display_id-error")
+    expect(html).toContain('aria-invalid="true"')
+    expect(html).toContain('tabindex="-1"')
+    expect(html).toContain('href="#svc-email"')
+  })
+  it("shows the received outcome as a status, errors as alerts", () => {
+    expect(render("privacy", { ...emptyServiceState, outcome: "received" })).toContain('role="status"')
+    const nf = render("cancel", { ...emptyServiceState, outcome: "not_found" })
+    expect(nf).toContain('role="alert"')
+    expect(nf).toContain(nl.service.outcomes.notFound)
+  })
+  it("puts only the order reference, never a token or e-mail, in the page", () => {
+    const html = render("cancel", emptyServiceState, "ord_ref_1234567890abcdef")
+    expect(html).toContain('name="order_ref"')
+    expect(html).not.toMatch(/token/i)
+  })
+  it("renders the privacy kind choice in German", () => {
+    const html = render("privacy", emptyServiceState, null, "de")
+    expect(html).toContain(de.service.kindDeletion)
+    expect(html).toContain("<legend>")
+  })
+})
+
+describe("newsletter form", () => {
+  it("announces the outcome politely", () => {
+    const html = renderToStaticMarkup(
+      <NewsletterFormView locale="nl" text={nl.newsletter} state={{ outcome: "received" }} pending={false} action={noop} />
+    )
+    expect(html).toContain('aria-live="polite"')
+    expect(html).toContain(nl.newsletter.received)
+  })
+})
