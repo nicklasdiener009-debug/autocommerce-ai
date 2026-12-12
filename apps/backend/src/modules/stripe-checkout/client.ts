@@ -1,6 +1,7 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import Stripe from "stripe"
 import { assertStripeTestKey } from "./guard"
+import { assertReturnSecret } from "./return-url"
 
 export type StripeEndpoint = {
   host: string
@@ -13,6 +14,13 @@ export type StripeCheckoutOptions = {
   apiKey?: string
   /** Webhook signing secret (whsec_...). */
   webhookSecret?: string
+  /**
+   * Dedicated HMAC secret for store return URLs (AG-007-17). Falls back to
+   * apiKey when unset.
+   */
+  returnSecret?: string
+  /** Previous return URL secret, accepted only for verification (rotation). */
+  returnSecretPrevious?: string
   /** Storefront origin used for success and cancel URLs. */
   storefrontUrl?: string
   /**
@@ -31,6 +39,9 @@ export function stripeOptionsFromEnv(
 ): StripeCheckoutOptions {
   const apiKey = env.STRIPE_TEST_SECRET_KEY || undefined
   assertStripeTestKey(apiKey)
+  const returnSecret = env.CHECKOUT_RETURN_SECRET || undefined
+  const returnSecretPrevious = env.CHECKOUT_RETURN_SECRET_PREVIOUS || undefined
+  assertReturnSecret(returnSecret, "CHECKOUT_RETURN_SECRET")
   let apiEndpoint: StripeEndpoint | undefined
   if (env.NODE_ENV === "test" && env.STRIPE_FIXTURE_API_URL) {
     const url = new URL(env.STRIPE_FIXTURE_API_URL)
@@ -49,6 +60,8 @@ export function stripeOptionsFromEnv(
   return {
     apiKey,
     webhookSecret: env.STRIPE_WEBHOOK_SECRET || undefined,
+    returnSecret,
+    returnSecretPrevious,
     storefrontUrl: env.STOREFRONT_URL || undefined,
     apiEndpoint,
   }

@@ -1,9 +1,11 @@
 import StripeCheckoutProviderService from "../service"
 import {
   normalizeReturnBase,
+  returnSigningKeys,
   signReturnBase,
   verifyReturnBase,
 } from "../return-url"
+import { stripeOptionsFromEnv } from "../client"
 
 /**
  * AG-007-05: the store return URL. The provider uses a passed URL only with
@@ -28,7 +30,7 @@ function cs(over: Record<string, unknown> = {}) {
   }
 }
 
-function setup() {
+function setup(options: Record<string, string | undefined> = {}) {
   const create = jest.fn(async () => cs())
   const retrieve = jest.fn(async () => cs())
   const expire = jest.fn(async () => cs({ status: "expired" }))
@@ -41,6 +43,7 @@ function setup() {
   const provider = new P({ logger: log } as never, {
     apiKey: KEY,
     storefrontUrl: "http://localhost:8000/",
+    ...options,
   })
   return { provider, create, retrieve, expire, log }
 }
@@ -215,5 +218,150 @@ describe("provider return URL", () => {
     expect(retrieve).not.toHaveBeenCalled()
     expect(expire).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * AG-007-17: a dedicated signing secret with a previous-key grace window, so
+ * rotating the Stripe key (or the signing secret) does not break open store
+ * sessions.
+ */
+describe("return URL key rotation", () => {
+  const SECRET = "r".repeat(32)
+  const OLD_SECRET = "o".repeat(32)
+  const update = (signed: Record<string, string>) => ({
+    amount: 20,
+    data: {
+      session_id: SESSION_ID,
+      cart_id: CART_ID,
+      order_ref: ORDER_REF,
+      locale: "nl",
+      checkout_session_id: "cs_test_ret0",
+      amount_cents: 1295,
+      ...signed,
+    },
+  })
+
+  it("returnSigningKeys: dedicated secret first, Stripe key only as fallback", () => {
+    expect(returnSigningKeys({ apiKey: KEY })).toEqual({
+      sign: KEY,
+      verify: [KEY],
+    })
+    expect(
+      returnSigningKeys({
+        apiKey: KEY,
+        returnSecret: SECRET,
+        returnSecretPrevious: OLD_SECRET,
+      })
+    ).toEqual({ sign: SECRET, verify: [SECRET, OLD_SECRET] })
+    expect(
+      returnSigningKeys({ returnSecret: SECRET, returnSecretPrevious: SECRET })
+    ).toEqual({ sign: SECRET, verify: [SECRET] })
+    // A previous key alone verifies nothing: there is no key to re-sign with.
+    expect(returnSigningKeys({ returnSecretPrevious: OLD_SECRET })).toEqual({
+      sign: undefined,
+      verify: [],
+    })
+  })
+
+  it("verifyReturnBase accepts any listed key and nothing else", () => {
+    const old = signReturnBase(OLD_SECRET, CART_ID, STORE)
+    expect(
+      verifyReturnBase([SECRET, OLD_SECRET], CART_ID, STORE, old.return_sig)
+    ).toBe(true)
+    expect(verifyReturnBase([SECRET], CART_ID, STORE, old.return_sig)).toBe(
+      false
+    )
+    expect(verifyReturnBase([], CART_ID, STORE, old.return_sig)).toBe(false)
+    expect(verifyReturnBase([""], CART_ID, STORE, old.return_sig)).toBe(false)
+  })
+
+  it("a Stripe key rotation no longer breaks a session signed with the dedicated secret", async () => {
+    const signed = signReturnBase(SECRET, CART_ID, STORE)
+    const { provider, create } = setup({
+      apiKey: "sk_test_rotated_key",
+      returnSecret: SECRET,
+    })
+    const out = await provider.updatePayment(update(signed) as never)
+    expect(urls(create)[0]).toBe(`${STORE}/nl/checkout/return?ref=${ORDER_REF}`)
+    expect(out.data).toMatchObject(signed)
+  })
+
+  it("migration: a session signed with the old Stripe key passes in the grace window and is re-signed", async () => {
+    const legacy = signReturnBase(KEY, CART_ID, STORE)
+    const { provider, create } = setup({
+      apiKey: "sk_test_rotated_key",
+      returnSecret: SECRET,
+      returnSecretPrevious: KEY,
+    })
+    const out = await provider.updatePayment(update(legacy) as never)
+    expect(urls(create)[0]).toBe(`${STORE}/nl/checkout/return?ref=${ORDER_REF}`)
+    expect(out.data).toMatchObject(signReturnBase(SECRET, CART_ID, STORE))
+    expect(out.data?.return_sig).not.toBe(legacy.return_sig)
+  })
+
+  it("secret rotation: previous secret accepted, then refused once removed", async () => {
+    const old = signReturnBase(OLD_SECRET, CART_ID, STORE)
+    const grace = setup({
+      returnSecret: SECRET,
+      returnSecretPrevious: OLD_SECRET,
+    })
+    await expect(
+      grace.provider.updatePayment(update(old) as never)
+    ).resolves.toBeDefined()
+
+    const after = setup({ returnSecret: SECRET })
+    await expect(
+      after.provider.updatePayment(update(old) as never)
+    ).rejects.toThrow(/checkout start route/)
+    expect(after.expire).not.toHaveBeenCalled()
+    expect(after.create).not.toHaveBeenCalled()
+  })
+
+  it("with a dedicated secret, a signature made with the Stripe key is refused", async () => {
+    const { provider, create } = setup({ returnSecret: SECRET })
+    await expect(
+      provider.initiatePayment(
+        start(signReturnBase(KEY, CART_ID, STORE)) as never
+      )
+    ).rejects.toThrow(/checkout start route/)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it("the grace key never helps a forged URL", async () => {
+    const { provider, create } = setup({
+      returnSecret: SECRET,
+      returnSecretPrevious: OLD_SECRET,
+    })
+    await expect(
+      provider.initiatePayment(
+        start({
+          return_base: "https://evil.example",
+          return_sig: signReturnBase(OLD_SECRET, CART_ID, STORE).return_sig,
+        }) as never
+      )
+    ).rejects.toThrow(/checkout start route/)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it("stripeOptionsFromEnv reads both secrets and refuses a short one by name only", () => {
+    expect(
+      stripeOptionsFromEnv({
+        CHECKOUT_RETURN_SECRET: SECRET,
+        CHECKOUT_RETURN_SECRET_PREVIOUS: OLD_SECRET,
+      })
+    ).toMatchObject({ returnSecret: SECRET, returnSecretPrevious: OLD_SECRET })
+    expect(stripeOptionsFromEnv({})).toMatchObject({
+      returnSecret: undefined,
+      returnSecretPrevious: undefined,
+    })
+    let message = ""
+    try {
+      stripeOptionsFromEnv({ CHECKOUT_RETURN_SECRET: "short-secret-value" })
+    } catch (e) {
+      message = (e as Error).message
+    }
+    expect(message).toContain("CHECKOUT_RETURN_SECRET")
+    expect(message).not.toContain("short-secret-value")
   })
 })
