@@ -39,7 +39,12 @@ import {
 } from "./webhook"
 import { formatLog } from "./log"
 import { paymentInFlight, paymentPendingError } from "./errors"
-import { verifyReturnBase, type ReturnBaseData } from "./return-url"
+import {
+  returnSigningKeys,
+  signReturnBase,
+  verifyReturnBase,
+  type ReturnBaseData,
+} from "./return-url"
 
 /**
  * Stripe-hosted Checkout payment provider (first-shopping-journey.md section 6).
@@ -152,7 +157,8 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     if (base === undefined && sig === undefined) {
       return { base: this.storefrontUrl() }
     }
-    if (!verifyReturnBase(this.options_.apiKey, cartId, base, sig)) {
+    const keys = returnSigningKeys(this.options_)
+    if (!verifyReturnBase(keys.verify, cartId, base, sig)) {
       this.warn("checkout_session.return_url_refused", {
         payment_session_id: data.session_id,
         order_ref: data.order_ref,
@@ -162,9 +168,15 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
         "Return URL was not issued by the checkout start route"
       )
     }
+    // Re-signed with the current key, so a session verified with the
+    // previous key during a rotation carries the current signature onward.
     return {
       base: base as string,
-      signed: { return_base: base as string, return_sig: sig as string },
+      signed: signReturnBase(
+        keys.sign as string,
+        cartId as string,
+        base as string
+      ),
     }
   }
 
