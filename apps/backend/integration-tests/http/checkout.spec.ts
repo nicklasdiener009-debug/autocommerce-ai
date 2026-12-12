@@ -195,7 +195,7 @@ medusaIntegrationTestRunner({
         ).toHaveLength(1)
         expect(
           await fulfillment.listShippingOptions({
-            name: "Demo shipping (test only)",
+            name: "Standard shipping",
           })
         ).toHaveLength(2)
         const translation = container.resolve(Modules.TRANSLATION) as any
@@ -225,10 +225,10 @@ medusaIntegrationTestRunner({
         expect(res.data.checkout_url).toBe(cs.url)
         expect(cs.metadata).toEqual({
           session_id: ps.id,
-          amount_cents: "2590",
+          amount_cents: "3085",
           order_ref: res.data.order_ref,
         })
-        expect(cs.amount_total).toBe(2590)
+        expect(cs.amount_total).toBe(3085)
         expect(cs.currency).toBe("eur")
         expect(cs.locale).toBe("nl")
         expect(cs.client_reference_id).toBe(res.data.order_ref)
@@ -243,7 +243,7 @@ medusaIntegrationTestRunner({
         const create = stripe.calls.find(
           (c) => c.path === "/v1/checkout/sessions"
         )
-        expect(create?.idempotencyKey).toBe(`ac-checkout:${ps.id}:2590`)
+        expect(create?.idempotencyKey).toBe(`ac-checkout:${ps.id}:3085`)
       })
     })
 
@@ -664,7 +664,7 @@ medusaIntegrationTestRunner({
           stripe.mustGet(
             (await currentSession(cartId)).data.checkout_session_id
           ).amount_total
-        ).toBe(2590 + 1700)
+        ).toBe(3085 + 1700)
       })
 
       it("a failed start leaves the previous token valid (B-03)", async () => {
@@ -802,7 +802,7 @@ medusaIntegrationTestRunner({
         expect((await start(cartId)).status).toBe(200)
         const ps = await currentSession(cartId)
         expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
-          2990
+          3485
         )
       })
 
@@ -821,7 +821,7 @@ medusaIntegrationTestRunner({
         const ps = await currentSession(cartId)
         expect(ps.data.checkout_session_id).not.toBe(oldCs)
         expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
-          1990
+          2485
         )
       })
 
@@ -929,7 +929,7 @@ medusaIntegrationTestRunner({
         expect((await start(cartId)).status).toBe(200)
         const ps = await currentSession(cartId)
         expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
-          2590
+          3085
         )
       })
 
@@ -1079,7 +1079,7 @@ medusaIntegrationTestRunner({
         expect(st.status).toBe(200)
         expect(st.data.state).toBe("paid")
         const order = st.data.order
-        expect(order.total).toBe(25.9)
+        expect(order.total).toBe(30.85)
         expect(order.currency_code).toBe("eur")
         expect(order.email).toBe("g***@example.com")
         expect(order.items[0]).toMatchObject({
@@ -1140,7 +1140,7 @@ medusaIntegrationTestRunner({
         expect((await deliver(forged.payload, forged.header)).status).toBe(400)
         expect((await deliver(good.payload)).status).toBe(400)
         expect(
-          (await deliver(good.payload.replace("2590", "1"), good.header)).status
+          (await deliver(good.payload.replace("3085", "1"), good.header)).status
         ).toBe(400)
         const old = signedEvent("checkout.session.completed", session, {
           timestamp: Math.floor(Date.now() / 1000) - 600,
@@ -1180,7 +1180,7 @@ medusaIntegrationTestRunner({
         // livemode event
         const live = signedEvent("checkout.session.completed", {
           ...tampered,
-          amount_total: 2590,
+          amount_total: 3085,
           livemode: true,
         })
         expect((await deliver(live.payload, live.header)).status).toBe(200)
@@ -1357,7 +1357,7 @@ medusaIntegrationTestRunner({
           .run({
             input: {
               action: "captured",
-              data: { session_id: s.ps.id, amount: 25.9 },
+              data: { session_id: s.ps.id, amount: 30.85 },
             } as any,
             throwOnError: false,
           })
