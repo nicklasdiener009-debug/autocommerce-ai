@@ -24,7 +24,7 @@ export const RETURN_REASONS = [
 export const PRIVACY_KINDS = ["access", "deletion"] as const
 
 export type ServiceFieldError =
-  "required" | "invalid_email" | "invalid_order_number"
+  "required" | "invalid_email" | "invalid_order_number" | "no_items"
 
 export type ServiceOutcome =
   | "received"
@@ -36,7 +36,63 @@ export type ServiceOutcome =
   | "unavailable"
 
 export type ServiceField =
-  "display_id" | "email" | "reason" | "kind" | "message"
+  "display_id" | "email" | "reason" | "kind" | "message" | "lines"
+
+/** One returnable order line, as the order-lines route answers it. */
+export interface ReturnLine {
+  order_line_id: string
+  quantity: number
+  returnable_quantity: number
+}
+
+/** What the picker shows: null until the customer asked for their items. */
+export interface LinesState {
+  lines: ReturnLine[] | null
+  outcome: ServiceOutcome | null
+}
+
+export const emptyLinesState: LinesState = { lines: null, outcome: null }
+
+const LINE_ID = /^[A-Za-z0-9_-]{1,128}$/
+export const QTY_PREFIX = "qty_"
+
+/**
+ * Quantities the customer picked (form fields qty_<line id>), units above 0
+ * only, in form order. Whole numbers only; anything else counts as 0.
+ */
+export function parsePickedLines(
+  entries: Iterable<[string, unknown]>
+): { order_line_id: string; quantity: number }[] {
+  const out: { order_line_id: string; quantity: number }[] = []
+  for (const [name, value] of entries) {
+    if (!name.startsWith(QTY_PREFIX) || typeof value !== "string") continue
+    const id = name.slice(QTY_PREFIX.length)
+    if (!LINE_ID.test(id) || !/^\d{1,4}$/.test(value.trim())) continue
+    const quantity = Number(value.trim())
+    if (quantity >= 1) out.push({ order_line_id: id, quantity })
+  }
+  return out
+}
+
+/** Keeps only well-formed lines from the order-lines answer. */
+export function readReturnLines(data: unknown): ReturnLine[] {
+  const raw = (data as { lines?: unknown } | null)?.lines
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((l: Record<string, unknown>) =>
+    typeof l?.order_line_id === "string" &&
+    LINE_ID.test(l.order_line_id) &&
+    Number.isInteger(l.quantity) &&
+    Number.isInteger(l.returnable_quantity)
+      ? [
+          {
+            order_line_id: l.order_line_id,
+            quantity: l.quantity as number,
+            returnable_quantity: Math.max(0, l.returnable_quantity as number),
+          },
+        ]
+      : []
+  )
+}
 
 export interface ServiceState {
   outcome: ServiceOutcome | null
@@ -129,7 +185,8 @@ export function buildServiceBody(
   kind: ServiceKind,
   parsed: ParsedService,
   proof: { orderRef?: string; token?: string },
-  locale: Locale
+  locale: Locale,
+  lines?: { order_line_id: string; quantity: number }[]
 ): Record<string, unknown> {
   if (kind === "privacy") {
     return {
@@ -152,7 +209,12 @@ export function buildServiceBody(
   }
   return kind === "cancel"
     ? { order, reason: parsed.reason, language: locale }
-    : { order, reason_code: parsed.reason }
+    : {
+        order,
+        reason_code: parsed.reason,
+        // No picker used: the whole order (the backend's default).
+        ...(lines && lines.length > 0 ? { lines } : {}),
+      }
 }
 
 /** Maps a backend answer to the one outcome the customer sees. */

@@ -33,6 +33,8 @@ export const T = {
   checkoutCancelled: "checkout-cancelled",
   backToCart: "back-to-cart",
   serviceSubmit: "service-submit",
+  serviceLoadLines: "service-load-lines",
+  serviceLines: "service-lines",
   serviceOutcome: "service-outcome",
   serviceErrors: "service-errors",
   newsletterSubmit: "newsletter-signup-submit",

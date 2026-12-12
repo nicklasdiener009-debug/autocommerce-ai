@@ -3,6 +3,7 @@
 // join the newsletter in the browser, and an admin decides through the real
 // admin routes. Needs the backend fixtures (see support/self-service.ts), not
 // Stripe: nothing here is paid through a payment provider.
+import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Browser } from "@playwright/test"
 import { STOREFRONT_URL, type Locale } from "./support/env"
 import {
@@ -204,6 +205,65 @@ for (const locale of LOCALES) {
         reason_code: "other",
       })
       expect(again.status).toBe(202)
+    })
+
+    test("partial return in the browser: pick units per line, axe clean, units are used up", async ({
+      browser,
+    }) => {
+      const order = seedOrder(a.store, fakeEmail("picker"), false)
+      const [first, second] = order.lines
+      const { context, page } = await shopper(browser, locale)
+      try {
+        await giveOrderLink(context, order)
+        await page.goto(`/${locale}/service/return?order=${order.order_ref}`)
+        await fillOrderForm(page, order.display_id, order.email)
+        await tid(page, T.serviceLoadLines).click()
+        const picker = tid(page, T.serviceLines)
+        await expect(picker).toBeVisible()
+        // One labelled quantity field per line, capped at what can be returned.
+        await expect(page.locator("#svc-qty-1")).toHaveAttribute("max", "2")
+        await expect(page.locator("#svc-qty-2")).toHaveAttribute("max", "1")
+        const axe = await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .analyze()
+        expect(
+          axe.violations
+            .filter((v) => v.impact === "serious" || v.impact === "critical")
+            .map((v) => v.id)
+        ).toEqual([])
+        // Nothing chosen: the form says so and sends nothing.
+        await tid(page, T.serviceSubmit).click()
+        await expect(page.getByTestId("error-lines")).toBeVisible()
+        await expect(tid(page, T.serviceOutcome)).toHaveCount(0)
+        // One of the two units of the first line.
+        await page.locator("#svc-qty-1").fill("1")
+        await page.locator("#svc-reason").selectOption("damaged")
+        await tid(page, T.serviceSubmit).click()
+        await expect(outcome(page)).toHaveAttribute("data-outcome", "received")
+      } finally {
+        await context.close()
+      }
+      const after = await customer.post(LINES, { order: proof(order) })
+      expect(after.body.lines).toEqual([
+        { order_line_id: first.id, quantity: 2, returnable_quantity: 1 },
+        { order_line_id: second.id, quantity: 1, returnable_quantity: 1 },
+      ])
+      // A second visit sees the new limit (1 left on the first line).
+      const again = await shopper(browser, locale)
+      try {
+        await giveOrderLink(again.context, order)
+        await again.page.goto(
+          `/${locale}/service/return?order=${order.order_ref}`
+        )
+        await fillOrderForm(again.page, order.display_id, order.email)
+        await tid(again.page, T.serviceLoadLines).click()
+        await expect(again.page.locator("#svc-qty-1")).toHaveAttribute(
+          "max",
+          "1"
+        )
+      } finally {
+        await again.context.close()
+      }
     })
 
     test("partial return: lines and quantities are checked, the admin authorises under governance", async () => {

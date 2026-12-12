@@ -1,10 +1,11 @@
 "use client"
-import { useActionState, useEffect, useRef } from "react"
+import { startTransition, useActionState, useEffect, useRef } from "react"
 import type { Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
 import {
   cancelRequestAction,
   privacyRequestAction,
+  orderLinesAction,
   returnRequestAction,
 } from "@/lib/self-service-actions"
 import {
@@ -12,8 +13,11 @@ import {
   MAX_MESSAGE,
   PRIVACY_KINDS,
   RETURN_REASONS,
+  emptyLinesState,
   emptyServiceState,
   outcomeText,
+  QTY_PREFIX,
+  type LinesState,
   type ServiceField,
   type ServiceKind,
   type ServiceState,
@@ -37,6 +41,9 @@ export function SelfServiceFormView({
   state,
   pending,
   action,
+  linesState = emptyLinesState,
+  linesPending = false,
+  loadLines,
 }: {
   kind: ServiceKind
   locale: Locale
@@ -46,6 +53,10 @@ export function SelfServiceFormView({
   state: ServiceState
   pending: boolean
   action: (formData: FormData) => void
+  /** Return form only: the units the customer can still send back. */
+  linesState?: LinesState
+  linesPending?: boolean
+  loadLines?: (formData: FormData) => void
 }) {
   const noticeRef = useRef<HTMLDivElement>(null)
   const errored = (Object.keys(state.fieldErrors) as ServiceField[]).filter(
@@ -67,7 +78,9 @@ export function SelfServiceFormView({
           ? text.requestKind
           : field === "message"
             ? text.message
-            : text.reason
+            : field === "lines"
+              ? text.pickerLegend
+              : text.reason
 
   const describedBy = (field: ServiceField, hint: boolean) =>
     [
@@ -92,6 +105,9 @@ export function SelfServiceFormView({
 
   const reasons = kind === "cancel" ? CANCEL_REASONS : RETURN_REASONS
   const received = state.outcome === "received"
+  // The picker disappears after a sent request; asking again shows it again.
+  const lines = received ? null : linesState.lines
+  const linesOutcome = lines ? null : linesState.outcome
 
   return (
     <form
@@ -239,6 +255,75 @@ export function SelfServiceFormView({
         </div>
       ) : null}
 
+      {kind === "return" && loadLines ? (
+        <div className={styles.field}>
+          <button
+            // type=button: Enter in a field must send the request, not load items.
+            type="button"
+            onClick={(event) => {
+              const form = event.currentTarget.form
+              if (form) startTransition(() => loadLines(new FormData(form)))
+            }}
+            className="button"
+            disabled={pending || linesPending}
+            data-testid="service-load-lines"
+            aria-describedby="svc-lines-intro"
+          >
+            {linesPending ? text.loadingItems : text.loadItems}
+          </button>
+          <p id="svc-lines-intro" className={styles.hint}>
+            {text.pickerHint}
+          </p>
+          {linesOutcome ? (
+            <p role="alert" data-testid="service-lines-error">
+              {outcomeText(kind, linesOutcome, text.outcomes)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {lines ? (
+        <fieldset
+          id="svc-lines"
+          tabIndex={-1}
+          className={styles.fieldset}
+          data-testid="service-lines"
+          aria-describedby={describedBy("lines", false)}
+        >
+          <legend>{text.pickerLegend}</legend>
+          <input type="hidden" name="lines_loaded" value="1" />
+          {lines.map((line, index) => {
+            const id = `svc-qty-${index + 1}`
+            return (
+              <div key={line.order_line_id} className={styles.field}>
+                <label htmlFor={id}>
+                  {text.item} {index + 1}{" "}
+                  <span className={styles.hint}>
+                    ({text.pickedOf.replace(
+                      "{max}",
+                      String(line.returnable_quantity)
+                    )})
+                  </span>
+                </label>
+                <input
+                  id={id}
+                  name={`${QTY_PREFIX}${line.order_line_id}`}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={line.returnable_quantity}
+                  step={1}
+                  defaultValue={0}
+                  disabled={line.returnable_quantity === 0}
+                  data-testid={`service-qty-${index + 1}`}
+                />
+              </div>
+            )
+          })}
+          {fieldError("lines")}
+        </fieldset>
+      ) : null}
+
       <button
         type="submit"
         className="button"
@@ -266,6 +351,10 @@ export function SelfServiceForm({
     actions[kind],
     emptyServiceState
   )
+  const [linesState, loadLines, linesPending] = useActionState(
+    orderLinesAction,
+    emptyLinesState
+  )
   return (
     <SelfServiceFormView
       kind={kind}
@@ -275,6 +364,9 @@ export function SelfServiceForm({
       state={state}
       pending={pending}
       action={action}
+      linesState={linesState}
+      linesPending={linesPending}
+      loadLines={kind === "return" ? loadLines : undefined}
     />
   )
 }
