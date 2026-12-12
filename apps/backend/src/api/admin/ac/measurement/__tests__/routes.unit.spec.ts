@@ -280,9 +280,10 @@ describe("GET reports/:id", () => {
         "measurement report not found"
       )
     })
+    const scope = { store_id: "sc_1" }
     const ok = await call(
       getReport,
-      { params: { id: "mrep_1" }, auth: KEY },
+      { params: { id: "mrep_1" }, query: scope, auth: KEY },
       { getReport: getReport_ }
     )
     expect(ok.body.report.id).toBe("mrep_1")
@@ -290,11 +291,44 @@ describe("GET reports/:id", () => {
       (
         await call(
           getReport,
-          { params: { id: "mrep_2" } },
+          { params: { id: "mrep_2" }, query: scope },
           { getReport: getReport_ }
         )
       ).status
     ).toBe(404)
+    // Contract 12 (AG-015-08c): no scope is 400, another store's is 404.
+    expect(
+      await call(
+        getReport,
+        { params: { id: "mrep_1" } },
+        { getReport: getReport_ }
+      )
+    ).toEqual({
+      status: 400,
+      body: { code: "store_required", message: "store_id is required" },
+    })
+    expect(
+      await call(
+        getReport,
+        { params: { id: "mrep_1" }, query: { store_id: "sc_2" } },
+        { getReport: getReport_ }
+      )
+    ).toEqual({
+      status: 404,
+      body: {
+        code: "report_not_found",
+        message: "measurement report not found",
+      },
+    })
+    expect(
+      (
+        await call(
+          getReport,
+          { params: { id: "mrep_1" }, query: { store_id: "../x" } },
+          { getReport: getReport_ }
+        )
+      ).status
+    ).toBe(400)
     const bad = await call(
       getReport,
       { params: { id: "../x" } },

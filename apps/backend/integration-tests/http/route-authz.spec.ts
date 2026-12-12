@@ -25,6 +25,8 @@ import type GovernanceModuleService from "../../src/modules/governance/service"
  *   key.
  * - every governance by-id route (AG-015-08b, contract 12) answers 400
  *   store_required without a store scope and 404 for another store's record.
+ * - so does every launch package, publication event and measurement report
+ *   by-id route (AG-015-08c).
  * Further store isolation is tested per area in finance-exceptions,
  * governance, supplier-orders and support specs.
  */
@@ -125,6 +127,23 @@ const BY_ID_BODY: Record<string, Record<string, unknown>> = {
   decide: { decision: "rejected", reason_code: "outside_policy" },
   cancel: {},
   resolve: { state: "released" },
+}
+/** Launch and measurement routes that address one record by id (AG-015-08c). */
+const LAUNCH_BY_ID = ["admin/ac/launch", "admin/ac/measurement"]
+  .flatMap((d) => routeFiles(join(API_DIR, d)))
+  .filter((f) => f.includes("[id]"))
+  .flatMap((file) => {
+    const source = readFileSync(file, "utf8")
+    const rel = relative(API_DIR, file).split(sep).slice(0, -1).join("/")
+    return [...source.matchAll(METHOD)].map((m) => ({
+      method: m[1],
+      template: `/${rel}`,
+    }))
+  })
+/** A valid body per launch by-id POST route, so only the store scope is missing. */
+const LAUNCH_BODY: Record<string, Record<string, unknown>> = {
+  approvals: { subject_type: "launch" },
+  accept: { approval_id: "appr_authz" },
 }
 const label = (r: Route) => `${r.method} ${r.path}`
 
@@ -352,6 +371,93 @@ medusaIntegrationTestRunner({
           const mine = await send(own)
           if (mine.status !== 200) {
             wrong.push(`${own} ${r.method} ${r.template} -> ${mine.status}`)
+          }
+        }
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every launch and measurement by-id route needs a store scope and hides another store's record", async () => {
+      const admin = await token(`authz-launch-${Date.now()}@example.test`)
+      const launch = container.resolve<any>("store_launch")
+      const hash = "a".repeat(64)
+      const pkg = await launch.insertLaunchPackage({
+        link_id: "link_authz",
+        product_id: "prod_authz",
+        store_id: "store_a",
+        validation_run_id: "vrun_authz",
+        prices: [],
+        catalogue_hash: hash,
+        readiness: [],
+        evidence_hash: hash,
+        created_by: admin.user.id,
+      })
+      const event = await launch.insertPublicationEvent({
+        link_id: "link_authz",
+        product_id: "prod_authz",
+        store_id: "store_a",
+        kind: "unpublish",
+        approval_id: null,
+        before: {},
+        intended: {},
+        actor_type: "admin",
+        actor_id: admin.user.id,
+      })
+      const report = await container
+        .resolve<any>("commerce_analytics")
+        .storeReport({
+          store_id: "store_a",
+          market: "nl",
+          period_from: new Date("2026-10-01T00:00:00.000Z"),
+          period_to: new Date("2026-10-31T23:59:59.999Z"),
+          rule_version: "measurement-v1",
+          body: { products: [] },
+        })
+      const records: Record<string, string> = {
+        packages: pkg.id,
+        events: event.id,
+        reports: report.id,
+      }
+
+      expect(LAUNCH_BY_ID.length).toBeGreaterThanOrEqual(5)
+      const wrong: string[] = []
+      for (const r of LAUNCH_BY_ID) {
+        const area = /\/([a-z-]+)\/\[id\]/.exec(r.template)?.[1] ?? ""
+        const id = records[area]
+        const action = r.template.split("/").pop() ?? ""
+        const body = r.method === "GET" ? undefined : LAUNCH_BODY[action]
+        if (!id || (r.method !== "GET" && !body)) {
+          wrong.push(`${r.method} ${r.template}: no test record or body`)
+          continue
+        }
+        const url = r.template.replace("[id]", id)
+        const send = (store?: string) =>
+          r.method === "GET"
+            ? api.get(store ? `${url}?store_id=${store}` : url, {
+                ...ok,
+                headers: admin.headers,
+              })
+            : api.request({
+                method: r.method,
+                url,
+                data: store ? { ...body, store_id: store } : body,
+                headers: admin.headers,
+                ...ok,
+              })
+        const missing = await send()
+        if (missing.status !== 400 || missing.data.code !== "store_required") {
+          wrong.push(
+            `no scope ${r.method} ${r.template} -> ${missing.status} ${missing.data.code}`
+          )
+        }
+        const cross = await send("store_b")
+        if (cross.status !== 404) {
+          wrong.push(`store_b ${r.method} ${r.template} -> ${cross.status}`)
+        }
+        if (r.method === "GET") {
+          const mine = await send("store_a")
+          if (mine.status !== 200) {
+            wrong.push(`store_a ${r.method} ${r.template} -> ${mine.status}`)
           }
         }
       }

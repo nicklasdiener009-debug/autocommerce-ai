@@ -98,3 +98,25 @@ export function sendError(res: MedusaResponse, e: unknown) {
   }
   throw e
 }
+
+/** `?store_id=` of a by-id read (contract 12, AG-015-08c). */
+export const storeQuery = z.strictObject({ store_id: id.optional() })
+
+/**
+ * Contract 12: a by-id launch or measurement route needs the store it acts
+ * for. Without one it answers 400 store_required; a record of another store
+ * then answers 404 like an unknown id, so its existence is not disclosed
+ * (AG-015-08c, same rule as governance in AG-015-08b). Medusa admin has no
+ * per-store roles, so the scope cannot come from the actor.
+ */
+export function requireStoreScope(
+  scope: { store_id?: string },
+  res: MedusaResponse
+): string | undefined {
+  if (scope.store_id !== undefined) return scope.store_id
+  res.status(400).json({
+    code: "store_required",
+    message: "store_id is required",
+  })
+  return undefined
+}

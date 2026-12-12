@@ -575,16 +575,29 @@ medusaIntegrationTestRunner({
       for (const s of [...secret, TEST_EMAIL, "Teststraat", "ordli_", "cus_"])
         expect(text).not.toContain(s)
       // The API key may read a stored report; it reads the same later.
-      const again = await get(`/reports/${report.id}`, apiKey)
+      const scoped = `/reports/${report.id}?store_id=${seed.sales_channel_id}`
+      const again = await get(scoped, apiKey)
       expect(again.data.report).toEqual(report)
+      // Contract 12 (AG-015-08c): the store scope is required, and another
+      // store's report reads as unknown.
+      const unscoped = await get(`/reports/${report.id}`)
+      expect([unscoped.status, unscoped.data.code]).toEqual([
+        400,
+        "store_required",
+      ])
+      const cross = await get(`/reports/${report.id}?store_id=sc_other`)
+      expect([cross.status, cross.data.code]).toEqual([404, "report_not_found"])
       await enter({
         kind: "refund_minor",
         store_id: seed.sales_channel_id,
         order_line_id: nl.line_id,
         value: "100",
       })
-      expect((await get(`/reports/${report.id}`)).data.report).toEqual(report)
-      expect((await get("/reports/mrep_unknown")).status).toBe(404)
+      expect((await get(scoped)).data.report).toEqual(report)
+      expect(
+        (await get(`/reports/mrep_unknown?store_id=${seed.sales_channel_id}`))
+          .status
+      ).toBe(404)
     })
 
     it("answers 401 without authentication", async () => {
