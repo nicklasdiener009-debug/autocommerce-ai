@@ -94,6 +94,9 @@ export function createLimiter(
     get options() {
       return resolve()
     },
+    isOver(identifier: string, logger?: Logger) {
+      return new RateLimiter(store ?? defaultStore(logger), resolve()).isOver(identifier)
+    },
     hit(identifier: string, logger?: Logger): Promise<HitResult> {
       return new RateLimiter(store ?? defaultStore(logger), resolve()).hit(
         identifier
@@ -137,6 +140,28 @@ export async function checkLimit(
     return failMode === "open"
       ? { allowed: true, degraded: true }
       : { allowed: false, retryAfterSeconds: win }
+  }
+}
+
+/**
+ * Failure-counting limiters: asks whether the client is already over its
+ * limit, without counting a hit. Same fail mode as `checkLimit`.
+ */
+export async function peekLimit(
+  limiter: Limiter,
+  identifier: string,
+  logger?: Logger
+): Promise<LimitDecision> {
+  const { name, failMode, windowSeconds: win } = limiter.options
+  try {
+    const r = await limiter.isOver(identifier, logger)
+    return r.over ? { allowed: false, retryAfterSeconds: r.retryAfterSeconds } : { allowed: true }
+  } catch (e) {
+    if (!(e instanceof RateLimitUnavailableError)) throw e
+    logger?.warn(
+      formatLog("rate-limit", "rate_limit.unavailable", { limiter: name, fail_mode: failMode })
+    )
+    return failMode === "open" ? { allowed: true, degraded: true } : { allowed: false, retryAfterSeconds: win }
   }
 }
 

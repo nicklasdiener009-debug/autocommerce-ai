@@ -837,7 +837,9 @@ class MarketingOpsModuleService extends MedusaService({
     let cursor = ""
     if (after !== null) {
       const sep = typeof after === "string" ? after.lastIndexOf("|") : -1
-      if (sep < 1) throw invalid("cursor is invalid")
+      if (sep < 1 || Number.isNaN(Date.parse(after.slice(0, sep)))) {
+        throw invalid("cursor is invalid")
+      }
       cursor = `and ("created_at", "id") > (?::timestamptz, ?)`
       params.push(
         after.slice(0, sep),
