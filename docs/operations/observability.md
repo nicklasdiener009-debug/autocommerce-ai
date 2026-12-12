@@ -12,6 +12,7 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 | Check | Where | What it proves |
 |---|---|---|
 | `GET /health` → `200 OK` | Medusa `commands/start.js` (built in) | the Node process answers HTTP. **Liveness only**: it does not touch Postgres or Redis |
+| `GET /ready` → `200`/`503` JSON (AG-015-21) | [src/api/ready/route.ts](../../apps/backend/src/api/ready/route.ts) | **Readiness**: Postgres `select 1`, Redis `PING` (when `REDIS_URL` is set, else `skipped`) and the governance pause state readable, each with a 1.5 s timeout. Body `{status, checks:{database,redis,pause_state}}` with `ok`/`fail`/`skipped` only: no hosts, errors or pause values. Failures log `[ready] check.failed check=<name> reason=timeout\|error`. Unauthenticated and uncached; use it for the VM probe |
 | Backend image `HEALTHCHECK` | [apps/backend/Dockerfile](../../apps/backend/Dockerfile) (fetch `/health` every 30 s) | same as above |
 | Storefront image `HEALTHCHECK` | [apps/storefront/Dockerfile](../../apps/storefront/Dockerfile) (`GET /` < 500) | Next.js renders |
 | Postgres `pg_isready`, Redis `redis-cli ping` | [docker-compose.yml](../../docker-compose.yml), [docker-compose.staging.yml](../../docker-compose.staging.yml) | the database and Redis accept connections |
@@ -41,7 +42,7 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 ### Correlation ids
 | Id | Where it is set | Where it appears |
 |---|---|---|
-| `request_id` | Medusa sets `req.requestId` from the `x-request-id` header or a random UUID (`medusa/dist/loaders/index.js`) | HTTP access log only |
+| `request_id` | Global middleware [request-id.ts](../../apps/backend/src/api/request-id.ts) (AG-015-21) keeps a client `x-request-id` only if it is 8 to 64 characters of letters, digits, `_`, `-`, otherwise generates a UUID; sets `req.requestId`, the `x-request-id` response header and an AsyncLocalStorage context ([request-context.ts](../../apps/backend/src/lib/log/request-context.ts)) | HTTP access log and every `formatLog` line written while the request is handled (`request_id=<id>`; an explicit `request_id` field wins). Lines from jobs, subscribers and scripts have none |
 | `correlation_id` in the business event envelope | `AcEvent` ([src/lib/ops/events.ts](../../apps/backend/src/lib/ops/events.ts), contract 2.4); supplier order events use the order id ([supplier-order/service.ts](../../apps/backend/src/modules/supplier-order/service.ts)), governance events the idempotency key ([governance/service.ts](../../apps/backend/src/modules/governance/service.ts)) | events on the bus |
 | `idempotency_key`, `event_id` | every business event, ledger entry, governance reservation | database rows and events |
 | Stripe `event_id`, `payment_session_id`, `cart_id`, `order_ref` | webhook and checkout code | log lines above |
@@ -58,9 +59,9 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 ## 2. Gaps
 | # | Gap | Impact | Proposed fix | Owner of the fix |
 |---|---|---|---|---|
-| G1 | `/health` is liveness only; no readiness check of Postgres and Redis | a backend that lost its database still reports healthy | add `GET /admin/ac/ops/ready` or a store-safe `/ready` that runs `select 1` and a Redis `PING` with short timeouts | backend package, PROMPT-015 later wave |
+| G1 | **Closed by AG-015-21** (`GET /ready`, section 1). `/health` stays liveness only; no readiness check of Postgres and Redis | a backend that lost its database still reports healthy | add `GET /admin/ac/ops/ready` or a store-safe `/ready` that runs `select 1` and a Redis `PING` with short timeouts | backend package, PROMPT-015 later wave |
 | G2 | No external alert of any kind; a failure is seen only when someone looks | silent outages, silent backup failures | section 3 | owner decision for the channel |
-| G3 | App log lines do not carry `request_id`, and Medusa accepts any client `x-request-id` | cannot join an app event to its HTTP request except by time; a client can inject a misleading id | pass `req.requestId` into `formatLog` fields from routes; cap and pattern-check incoming ids or always generate | backend |
+| G3 | **Closed by AG-015-21** for request-handled code (section 1). Was: app log lines do not carry `request_id`, and Medusa accepts any client `x-request-id` | cannot join an app event to its HTTP request except by time; a client can inject a misleading id | pass `req.requestId` into `formatLog` fields from routes; cap and pattern-check incoming ids or always generate | backend |
 | G4 | Production HTTP access log contains `client_ip` and `user_agent` | personal data in logs, against "no personal data in logs" ([security baseline](../security/security-baseline.md)) unless justified | decide retention (5 × 10 MB rotation keeps days) or drop/anonymise the fields via a custom logger; record the decision | owner decision, then backend |
 | G5 | No metrics (request rate, error rate, latency percentiles, queue depth) | SLOs cannot be measured | derive from the JSON access log with a small stdlib script on the VM first; no metrics stack until volume needs it | CEO |
 | G6 | Event-bus jobs are removed on failure (`removeOnFail: true`, [medusa-config.ts](../../apps/backend/medusa-config.ts)) | a failed subscriber leaves only a log line | count `error` log lines per subscriber in the probe (section 3); keep the setting (it protects Redis memory) | CEO |
@@ -76,7 +77,7 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 | Rule | Condition | Severity |
 |---|---|---|
 | backend down | `/health` not 200 twice in a row | SEV1 |
-| not ready | `pg_isready` or Redis `PING` fails (until G1 adds a route) | SEV1 |
+| not ready | `GET /ready` not 200 twice in a row (G1 closed) | SEV1 |
 | backup failed | `BACKUP_FAILED` exists, or `backup-status` older than 26 h | SEV2 |
 | critical exception | any open `ops_exception` with severity `critical` | SEV1 |
 | exception backlog | more than 20 open exceptions, or any open longer than 24 h | SEV3 |
@@ -95,3 +96,4 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
+- 2026-12-12 AG-015-21: added `GET /ready` (closes G1) and request id propagation into `formatLog` (closes G3); not yet run against a live Medusa server, covered by unit tests only.
