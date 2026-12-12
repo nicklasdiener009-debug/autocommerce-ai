@@ -8,6 +8,7 @@ import {
   privacy,
   privacyActor,
   requesterDeps,
+  requireUser,
   sendError,
   storeScope,
   verifyBody,
@@ -22,6 +23,8 @@ import {
  * stored nor echoed.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  // Human admins only: a secret API key gets 403 (SEC-0915-23).
+  if (!(await requireUser(req, res))) return
   const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)

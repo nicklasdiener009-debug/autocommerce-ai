@@ -57,10 +57,11 @@ export const WAVE2_AREAS: readonly Wave2Area[] = [
     source: "worker_branch",
     storeScope: "query",
   },
-  // AG-014-01 (head 86a6f77): GET /admin/ac/stores?status&limit&offset, no store scope.
+  // AG-014-01 (head 86a6f77): GET /admin/ac/store-registry?status&limit&offset, no store scope
+  // (moved in INT-W2-B; PROMPT-007 owns /admin/ac/stores).
   {
     key: "stores",
-    probe: "/admin/ac/stores",
+    probe: "/admin/ac/store-registry",
     source: "worker_branch",
     storeScope: "none",
   },

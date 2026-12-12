@@ -176,7 +176,7 @@ describe("listed transitions", () => {
       ...fan("submitted", "failed"),
       ...fan("requested", "cancelled"),
       ...fan("awaiting_approval", "cancelled"),
-      ...fan("failed", "approved", "cancelled"),
+      ...fan("failed", "approved", "cancelled", "succeeded"),
     ],
   }
 

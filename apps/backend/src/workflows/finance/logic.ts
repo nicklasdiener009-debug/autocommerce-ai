@@ -1,6 +1,8 @@
 import {
+  COST_BEARING_STATUSES,
   FinanceError,
   factsFromOrder,
+  type AcceptedSupplierOrder,
   discrepancySeverity,
   type MedusaOrderPayments,
 } from "../../lib/finance"
@@ -50,6 +52,44 @@ export type LedgerReads = {
   }): Promise<{ count: number }>
 }
 
+/** Reads accepted supplier orders (AG-009-01); absent = check not run. */
+export type SupplierOrderReads = {
+  listScoped(
+    filter: { store_id: string; order_id: string },
+    page: { limit: number }
+  ): Promise<{
+    supplier_orders: { id: string; status: string; currency: string }[]
+    count: number
+  }>
+}
+
+/** Most supplier orders read per customer order; more = check not run for it. */
+export const RECON_MAX_SUPPLIER_ORDERS = 100
+
+/**
+ * Supplier orders a confirmed cost must exist for (statuses at or after
+ * acceptance), or null when the order has more than one page of supplier
+ * orders: the check is then reported as not run for it (summary `partial`)
+ * instead of silently using a truncated list.
+ */
+export async function acceptedSupplierOrders(
+  reads: SupplierOrderReads,
+  store_id: string,
+  order_id: string
+): Promise<AcceptedSupplierOrder[] | null> {
+  const { supplier_orders, count } = await reads.listScoped(
+    { store_id, order_id },
+    { limit: RECON_MAX_SUPPLIER_ORDERS }
+  )
+  if (count > supplier_orders.length) return null
+  return supplier_orders
+    .filter((so) =>
+      (COST_BEARING_STATUSES as readonly string[]).includes(so.status)
+    )
+    .map((so) => ({ supplier_order_id: so.id, currency: so.currency }))
+    .sort((a, b) => (a.supplier_order_id < b.supplier_order_id ? -1 : 1))
+}
+
 export const PAYMENT_FIELDS = [
   "id",
   "currency_code",
@@ -64,14 +104,16 @@ export const PAYMENT_FIELDS = [
  * Which orders a run covers, and their Medusa facts: orders with ledger
  * entries in the period, Medusa orders of the store (sales channel stand-in,
  * contract 2.3) created in the period, and explicitly named orders. An
- * explicit order of another store is refused. Supplier-order facts have no
- * source in wave 1, so that check is reported as not run.
+ * explicit order of another store is refused. Accepted supplier orders come
+ * from the supplier_order module when a reader is given (F-03); without one
+ * the supplier-cost check is not run.
  */
 export async function collectReconInput(
   query: GraphQuery,
   ledger: LedgerReads,
   input: ReconcileInput,
-  maxOrders: number
+  maxOrders: number,
+  supplierOrders?: SupplierOrderReads | null
 ): Promise<ReconOrderFacts[]> {
   const ids = new Set(
     await ledger.orderIdsInPeriod({
@@ -136,6 +178,13 @@ export async function collectReconInput(
   const byId = new Map<string, MedusaOrderPayments>(
     data.map((o: any) => [o.id, o])
   )
+  const accepted = new Map<string, AcceptedSupplierOrder[] | null>()
+  if (supplierOrders)
+    for (const id of mine)
+      accepted.set(
+        id,
+        await acceptedSupplierOrders(supplierOrders, input.store_id, id)
+      )
   return list.map((order_id): ReconOrderFacts => {
     if (channel.has(order_id) && channel.get(order_id) !== input.store_id) {
       // Reached through this store's ledger, but Medusa files it under another store.
@@ -154,7 +203,11 @@ export async function collectReconInput(
       order_id,
       facts: result.facts,
       facts_reason: result.reason,
-      supplier_orders: null,
+      supplier_orders: !supplierOrders
+        ? null
+        : accepted.has(order_id)
+          ? (accepted.get(order_id) as AcceptedSupplierOrder[] | null)
+          : [],
     }
   })
 }

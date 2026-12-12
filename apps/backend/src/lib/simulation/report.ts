@@ -63,6 +63,16 @@ export class SimulationRecorder {
     return r
   }
 
+  /**
+   * Marks a step whose package is not on this base as todo, with the reason
+   * as evidence. It is shown in the report and never counted as passed.
+   */
+  markTodo(id: string, reason: string): void {
+    const r = this.get(id)
+    r.result = "todo"
+    r.evidence = [assertEvidenceSafe(reason)]
+  }
+
   addEvidence(id: string, line: string): void {
     this.get(id).evidence.push(assertEvidenceSafe(line))
   }

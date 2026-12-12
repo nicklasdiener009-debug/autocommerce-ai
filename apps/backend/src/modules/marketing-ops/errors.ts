@@ -40,3 +40,11 @@ export const hashKeyMissing = () =>
     503,
     "MARKETING_CONSENT_HASH_KEY is not configured"
   )
+
+/** SEC-0915-21: only the person, through the confirmation link, confirms a double opt-in. */
+export const customerOnlyConfirm = () =>
+  new MarketingOpsError(
+    "confirmation_customer_only",
+    403,
+    "a double opt-in is confirmed only by the person through the confirmation link"
+  )

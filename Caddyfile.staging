@@ -10,7 +10,26 @@
 	auto_https off
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			# AG-015-05: no raw IP, port or user agent in access logs.
+			fields {
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>remote_port delete
+				request>headers>User-Agent delete
+				request>headers>X-Forwarded-For delete
+				request>headers>X-Real-Ip delete
+				request>headers>Forwarded delete
+				request>headers>Referer delete
+			}
+		}
 	}
 }
 
@@ -24,7 +43,26 @@
 	}
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			# AG-015-05: no raw IP, port or user agent in access logs.
+			fields {
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>remote_port delete
+				request>headers>User-Agent delete
+				request>headers>X-Forwarded-For delete
+				request>headers>X-Real-Ip delete
+				request>headers>Forwarded delete
+				request>headers>Referer delete
+			}
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 import {
   PHASE_A_ADVERSARIAL,
   PHASE_A_STEPS,
+  PHASE_B_STEPS,
   SimulationRecorder,
   assertEvidenceSafe,
   defineSteps,
@@ -164,5 +165,17 @@ describe("simulation recorder and report", () => {
     expect(() => renderReport([], meta, [f(true, "a@b.example")])).toThrow(
       "personal data"
     )
+  })
+
+  it("phase B has 15 unique steps, none static todo; markTodo shows a missing module as todo", () => {
+    expect(PHASE_B_STEPS).toHaveLength(15)
+    expect(PHASE_B_STEPS.filter((s) => s.label === "todo")).toEqual([])
+    for (const s of PHASE_B_STEPS)
+      if (s.stand_ins.some((x) => x !== "synthetic-data"))
+        expect(s.label).toBe("simulated")
+    const rec = new SimulationRecorder("b", PHASE_B_STEPS)
+    rec.markTodo("B-01", "blocked: module missing")
+    expect(rec.summary()).toMatchObject({ todo: 1, not_reached: 14 })
+    expect(rec.list()[0].result).toBe("todo")
   })
 })
