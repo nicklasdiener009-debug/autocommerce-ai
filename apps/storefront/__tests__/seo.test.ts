@@ -5,6 +5,7 @@ import {
   breadcrumbJsonLd,
   indexingEnabled,
   jsonLdString,
+  organizationJsonLd,
   productJsonLd,
   publicRobots,
   robotsFor,
@@ -177,5 +178,27 @@ describe("structured data", () => {
     const out = jsonLdString({ name: "</script><script>alert(1)" })
     expect(out).not.toContain("<")
     expect(JSON.parse(out).name).toBe("</script><script>alert(1)")
+  })
+})
+
+describe("structured data respects the indexing switch", () => {
+  const view = toProductView(mugProduct)!
+  const urlOnly = { STOREFRONT_SITE_URL: "https://shop.example" }
+
+  it("emits no JSON-LD while STOREFRONT_INDEXING is off", () => {
+    expect(productJsonLd(view, "nl", urlOnly)).toBeNull()
+    expect(breadcrumbJsonLd("nl", "Shop", view, urlOnly)).toBeNull()
+    expect(organizationJsonLd("nl", "Shop", urlOnly)).toBeNull()
+  })
+
+  it("builds an Organization per locale and never shows a discount", () => {
+    expect(organizationJsonLd("de", "Shop", on)).toEqual({
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: "Shop",
+      url: "https://shop.example/de",
+    })
+    const text = JSON.stringify(productJsonLd(view, "nl", on))
+    expect(text).not.toMatch(/priceValidUntil|highPrice|discount|listPrice/i)
   })
 })

@@ -157,7 +157,7 @@ function absoluteImage(src: string, origin: string): string {
 
 /**
  * schema.org Product with one Offer per variant, priced in the store's own
- * currency from the Store API (never converted). Null without a site origin.
+ * currency from the Store API (never converted). Null without a site origin or while indexing is off.
  */
 export function productJsonLd(
   product: ProductView,
@@ -165,7 +165,7 @@ export function productJsonLd(
   env: Record<string, string | undefined> = process.env
 ) {
   const origin = siteUrl(env)
-  if (!origin) return null
+  if (!origin || !indexingEnabled(env)) return null
   const url = `${origin}/${locale}/products/${product.handle}`
   const offers = product.variants
     .filter((v) => v.price)
@@ -212,7 +212,7 @@ export function breadcrumbJsonLd(
   env: Record<string, string | undefined> = process.env
 ) {
   const origin = siteUrl(env)
-  if (!origin) return null
+  if (!origin || !indexingEnabled(env)) return null
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -230,6 +230,22 @@ export function breadcrumbJsonLd(
         item: `${origin}/${locale}/products/${product.handle}`,
       },
     ],
+  }
+}
+
+/** schema.org Organization for the homepage; null while indexing is off. */
+export function organizationJsonLd(
+  locale: Locale,
+  name: string,
+  env: Record<string, string | undefined> = process.env
+) {
+  const origin = siteUrl(env)
+  if (!origin || !indexingEnabled(env)) return null
+  return {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name,
+    url: `${origin}/${locale}`,
   }
 }
 
