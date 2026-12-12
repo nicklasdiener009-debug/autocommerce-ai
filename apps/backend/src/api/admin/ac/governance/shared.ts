@@ -113,6 +113,24 @@ export function parse<T>(
   return undefined
 }
 
+/**
+ * Contract 12: a by-id route needs a store scope ("global" for store_id
+ * null). Without one it answers 400 store_required, so a record of another
+ * store is never read or changed (AG-015-08b). Medusa admin has no per-store
+ * roles, so the scope cannot be derived from the actor.
+ */
+export function requireStore(
+  scope: { store_id?: string | null },
+  res: MedusaResponse
+): { store_id: string | null } | undefined {
+  if (scope.store_id !== undefined) return { store_id: scope.store_id }
+  res.status(400).json({
+    code: "store_required",
+    message: "store_id is required (an id, or global)",
+  })
+  return undefined
+}
+
 export function notFound(res: MedusaResponse, what: string) {
   res
     .status(404)
