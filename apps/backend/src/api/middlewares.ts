@@ -28,8 +28,8 @@ import {
   validateCartCreateItems,
 } from "./guards/public-abuse"
 import {
-  STRIPE_WEBHOOK_PATH,
-  stripeWebhookGuard,
+  PAYMENT_WEBHOOK_MATCHER,
+  stripeWebhookRouteGuard,
 } from "./guards/stripe-webhook"
 import {
   BODY_LIMIT,
@@ -388,12 +388,14 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
-    // Stripe webhook: signature pre-check and event de-duplication.
+    // Stripe webhook: signature pre-check and event de-duplication, on every
+    // URL Medusa resolves to our provider (pp_ prefix, percent-encoding;
+    // B123-05), not only the literal STRIPE_WEBHOOK_PATH.
     {
       method: ["POST"],
-      matcher: STRIPE_WEBHOOK_PATH,
+      matcher: PAYMENT_WEBHOOK_MATCHER,
       bodyParser: { preserveRawBody: true },
-      middlewares: [stripeWebhookGuard],
+      middlewares: [stripeWebhookRouteGuard],
     },
     // Product pages show the price of the key's store (product-lifecycle.md
     // 7.2). Medusa's own matchers, so these run after its setPricingContext.

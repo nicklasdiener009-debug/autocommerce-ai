@@ -16,6 +16,45 @@ import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
 
+/** Matcher of Medusa's own payment webhook route (all providers). */
+export const PAYMENT_WEBHOOK_MATCHER = "/hooks/payment/:provider"
+
+const PROVIDER_SEGMENT = /^\/hooks\/payment\/([^/?#]+)\/?(?:[?#].*)?$/
+
+/**
+ * True when a request URL reaches Medusa's webhook route for our Stripe
+ * provider (B123-05). Medusa decodes the `:provider` segment and adds `pp_`
+ * when it is missing, so `pp_stripe-checkout_stripe-checkout` and a
+ * percent-encoded id resolve to the same provider as the literal path; a
+ * guard bound to the literal path alone was skipped for them.
+ */
+export function isStripeWebhookUrl(url: string | undefined): boolean {
+  const m = PROVIDER_SEGMENT.exec(String(url ?? ""))
+  if (!m) return false
+  let id: string
+  try {
+    id = decodeURIComponent(m[1])
+  } catch {
+    return false
+  }
+  if (id.startsWith("pp_")) id = id.slice(3)
+  return id === STRIPE_WEBHOOK_PATH.slice("/hooks/payment/".length)
+}
+
+/**
+ * Runs the guard for every URL of our provider on Medusa's payment webhook
+ * route, and passes other providers through unchanged. Registered once, on
+ * PAYMENT_WEBHOOK_MATCHER, so the guard never runs twice for one request.
+ */
+export async function stripeWebhookRouteGuard(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  if (!isStripeWebhookUrl(req.originalUrl ?? req.url)) return next()
+  return stripeWebhookGuard(req, res, next)
+}
+
 type Logger = {
   info(m: string): void
   warn(m: string): void
