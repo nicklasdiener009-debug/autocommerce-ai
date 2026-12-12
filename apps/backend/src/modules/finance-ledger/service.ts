@@ -527,7 +527,9 @@ class FinanceLedgerModuleService extends MedusaService({
         (o) => checkProviderRefunds(o.provider_refunds) === null
       )
         ? "not_run_no_source"
-        : input.orders.some((o) => checkProviderRefunds(o.provider_refunds) === null)
+        : input.orders.some(
+              (o) => checkProviderRefunds(o.provider_refunds) === null
+            )
           ? "partial"
           : "run",
       medusa: "read_only_reference",

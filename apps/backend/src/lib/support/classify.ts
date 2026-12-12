@@ -1918,7 +1918,8 @@ function contrastAfterPraise(text: string): boolean {
       if (praised && turn) {
         const rest = r.slice(turn.index + turn[0].length).trim()
         const words = rest.replace(/[^\p{L}\p{N}\s'-]/gu, " ").trim()
-        if (words && !positiveUnnegated(rest) && !neutralClause(rest)) return true
+        if (words && !positiveUnnegated(rest) && !neutralClause(rest))
+          return true
       }
       const praiseAt = POSITIVE.exec(r)
       if (praiseAt && turn && turn.index > praiseAt.index) {
@@ -2136,7 +2137,12 @@ const DIRECT_NEGATION =
 /** Hard-rule hits on one reading: a lexicon word not directly negated. */
 export function hardSignals(reading: string): SupportSignal[] {
   const out: SupportSignal[] = []
-  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY, ...HAZARD_FAMILY, ...FALL_FAMILY]) {
+  for (const [sig, re] of [
+    ...HARD_LEXICON,
+    ...HARM_FAMILY,
+    ...HAZARD_FAMILY,
+    ...FALL_FAMILY,
+  ]) {
     for (const m of reading.matchAll(re)) {
       const before = reading.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
       if (!DIRECT_NEGATION.test(before) || NOT_ONLY.test(before)) {

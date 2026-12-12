@@ -20,11 +20,17 @@ const safety = (text: string) =>
 
 describe("AG-010-32 fall and collapse family", () => {
   it.each([
-    ["en", "Cheers for the quick reply! The stool tipped and my uncle took a nasty fall."],
+    [
+      "en",
+      "Cheers for the quick reply! The stool tipped and my uncle took a nasty fall.",
+    ],
     ["en", "Lovely bench. The slats gave way when two of us sat down."],
     ["en", "Great bunk bed, thank you. The top rail collapsed last night."],
     ["nl", "Dank je! De kruk wiebelde en opa viel achterover."],
-    ["nl", "Mooie ladder. Mijn buurman is hard gevallen toen een sport bezweek."],
+    [
+      "nl",
+      "Mooie ladder. Mijn buurman is hard gevallen toen een sport bezweek.",
+    ],
     ["nl", "Top service. Het rek is ingestort met alle borden erop."],
     ["de", "Danke! Der Hocker kippte und mein Onkel ist hingefallen."],
     ["de", "Schöne Bank. Die Latte gab nach und mein Sohn ist gestürzt."],
@@ -49,12 +55,21 @@ describe("AG-010-32 fall and collapse family", () => {
 
 describe("AG-010-32 negation in the contrast and hard rules", () => {
   it.each([
-    ["en", "Great kettle. But I am not happy: the lid pops open when it boils."],
+    [
+      "en",
+      "Great kettle. But I am not happy: the lid pops open when it boils.",
+    ],
     ["nl", "Mooie lamp. Maar ik ben niet tevreden, de kap wordt heet."],
-    ["de", "Toller Mixer. Aber ich bin nicht zufrieden, der Deckel springt ab."],
-  ] as const)("a negated positive word does not switch the contrast rule off (%s)", (l, text) => {
-    expect(reasons(text, l)).not.toEqual([])
-  })
+    [
+      "de",
+      "Toller Mixer. Aber ich bin nicht zufrieden, der Deckel springt ab.",
+    ],
+  ] as const)(
+    "a negated positive word does not switch the contrast rule off (%s)",
+    (l, text) => {
+      expect(reasons(text, l)).not.toEqual([])
+    }
+  )
 
   it.each([
     "Not only shattered, the shards landed in the cot.",

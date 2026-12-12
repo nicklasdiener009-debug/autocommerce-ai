@@ -68,7 +68,9 @@ test.describe("admin control centre", () => {
       })
 
       await page.goto(`/app${path}`)
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible()
+      await expect(
+        page.getByRole("heading", { level: 1 }).first()
+      ).toBeVisible()
       await page.waitForLoadState("networkidle")
       await page.screenshot({
         path: info.outputPath(`${path.replace(/\//g, "_")}.png`),

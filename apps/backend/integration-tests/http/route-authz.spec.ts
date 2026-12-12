@@ -343,7 +343,11 @@ medusaIntegrationTestRunner({
         expect(DECISION.test(r.source)).toBe(false)
         const k = await call(r, basic.headers)
         // past the actor check: only the missing store scope stops it
-        expect([p, k.status, k.data?.code]).toEqual([p, 400, "store_scope_required"])
+        expect([p, k.status, k.data?.code]).toEqual([
+          p,
+          400,
+          "store_scope_required",
+        ])
       }
       for (const p of ["/review", "/approve", "/activate", "/resume"]) {
         const r = byPath(`/campaigns/authz_x${p}`)
