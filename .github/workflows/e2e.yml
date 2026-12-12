@@ -229,7 +229,7 @@ jobs:
           # Every secret a production boot requires (scripts/ops/preflight.py, medusa-config.ts).
           for name in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY E2E_ADMIN_PASSWORD \
             CHECKOUT_RETURN_SECRET LOG_HASH_SECRET PII_HASH_SECRET SUPPORT_EMAIL_HASH_KEY \
-            MARKETING_CONSENT_HASH_KEY; do
+            MARKETING_CONSENT_HASH_KEY ORDER_LINK_SECRET; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
