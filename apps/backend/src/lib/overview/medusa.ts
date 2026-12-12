@@ -1,9 +1,10 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { activeAlerts } from "../alerts/medusa"
 import { majorToMinor } from "../finance/medusa-facts"
 import { containerMonitoringPorts } from "../monitoring/medusa"
 import { monitoringReport } from "../monitoring/load"
+import { ttlMemo } from "./memo"
 import { GOVERNANCE_MODULE } from "../../modules/governance"
 import { OPS_EXCEPTION_MODULE } from "../../modules/ops-exception"
 import { STORE_LAUNCH_MODULE } from "../../modules/store-launch"
@@ -54,6 +55,11 @@ export function capturedMinor(
   return Number.isSafeInteger(sum) ? sum : null
 }
 
+/** L5: supplier findings per store, reused for at most 60 s (successes only). */
+export const SUPPLIER_MEMO_TTL_MS = 60_000
+const supplierMemo =
+  ttlMemo<{ code: string; severity: string }[]>(SUPPLIER_MEMO_TTL_MS)
+
 /** Read-only wiring over the module services and Medusa's order graph. */
 export function containerOverviewPorts(c: MedusaContainer): OverviewPorts {
   const exc = () => c.resolve<any>(OPS_EXCEPTION_MODULE)
@@ -61,15 +67,32 @@ export function containerOverviewPorts(c: MedusaContainer): OverviewPorts {
   const support = () => c.resolve<any>(SUPPORT_MODULE)
   return {
     now: () => new Date(),
-    listStores: async () =>
-      (await c.resolve<any>(STORE_LAUNCH_MODULE).listStores()).map(
-        (s: any) => ({
-          id: s.id,
-          sales_channel_id: s.sales_channel_id,
-          market: s.market,
-          currency: s.currency,
-        })
-      ),
+    listStores: async () => {
+      const profiles = (
+        await c.resolve<any>(STORE_LAUNCH_MODULE).listStores()
+      ).map((s: any) => ({
+        id: s.id,
+        sales_channel_id: s.sales_channel_id,
+        market: s.market,
+        currency: s.currency,
+        configured: true,
+      }))
+      // L4: a channel without a profile is listed as "unconfigured", not hidden.
+      const known = new Set(profiles.map((p: any) => p.sales_channel_id))
+      const channels = await c
+        .resolve<any>(Modules.SALES_CHANNEL)
+        .listSalesChannels({}, { select: ["id"], take: 200 })
+      const extra = (channels as { id: string }[])
+        .filter((ch) => !known.has(ch.id))
+        .map((ch) => ({
+          id: ch.id,
+          sales_channel_id: ch.id,
+          market: "unconfigured",
+          currency: "",
+          configured: false,
+        }))
+      return [...profiles, ...extra]
+    },
     alerts: () => activeAlerts(c),
     pauses: async () => (await gov().listPauses({ active_only: true })).current,
     async orders(store, since, cap) {
@@ -126,10 +149,12 @@ export function containerOverviewPorts(c: MedusaContainer): OverviewPorts {
       return support().countWindow(store.sales_channel_id, from, to)
     },
     async supplierFindings(store) {
-      const r = await monitoringReport(containerMonitoringPorts(c), {
-        store_id: store.id,
+      return supplierMemo.get(store.id, async () => {
+        const r = await monitoringReport(containerMonitoringPorts(c), {
+          store_id: store.id,
+        })
+        return r.findings.map((f) => ({ code: f.code, severity: f.severity }))
       })
-      return r.findings.map((f) => ({ code: f.code, severity: f.severity }))
     },
   }
 }

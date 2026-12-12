@@ -62,8 +62,9 @@ medusaIntegrationTestRunner({
       const r = await get()
       expect(r.status).toBe(200)
       const o = r.data.overview
-      expect(o.stores).toHaveLength(1)
-      for (const s of o.stores) {
+      const configured = o.stores.filter((s: any) => s.configured)
+      expect(configured).toHaveLength(1)
+      for (const s of configured) {
         expect(s.sales).toMatchObject({
           state: "ok",
           value: {
@@ -134,6 +135,23 @@ medusaIntegrationTestRunner({
       expect(s.sales.value.last_7_days.captured_minor).toBe(5000)
     })
 
+    it("lists a sales channel without a store profile as unconfigured (L4), no crash", async () => {
+      const ch = await container
+        .resolve<any>(Modules.SALES_CHANNEL)
+        .createSalesChannels([{ name: "Overview L4 Channel" }])
+      const r = await get()
+      expect(r.status).toBe(200)
+      const row = r.data.overview.stores.find(
+        (s: any) => s.store_id === (Array.isArray(ch) ? ch[0] : ch).id
+      )
+      expect(row).toMatchObject({ market: "unconfigured", configured: false })
+      expect(row.supplier_stock).toEqual({
+        state: "unavailable",
+        reason: "store_unconfigured",
+      })
+      expect(row.exceptions.state).toBe("ok")
+    })
+
     it("shows an active pause", async () => {
       await container
         .resolve<any>(GOVERNANCE_MODULE)
@@ -160,8 +178,9 @@ medusaIntegrationTestRunner({
           reason: "read_failed",
         })
         expect(JSON.stringify(r.data)).not.toContain("boom")
-        expect(r.data.overview.stores).toHaveLength(1)
-        expect(r.data.overview.stores[0].exceptions.state).toBe("ok")
+        const cfg = r.data.overview.stores.filter((s: any) => s.configured)
+        expect(cfg).toHaveLength(1)
+        expect(cfg[0].exceptions.state).toBe("ok")
       } finally {
         spy.mockRestore()
       }

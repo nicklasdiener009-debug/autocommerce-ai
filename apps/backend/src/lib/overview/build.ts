@@ -15,6 +15,8 @@ export type OverviewStore = {
   sales_channel_id: string
   market: string
   currency: string
+  /** false = a sales channel without a store_profile (L4). */
+  configured?: boolean
 }
 
 /** One order as the captured-payments tile needs it. `captured_minor` null = unreadable. */
@@ -193,20 +195,26 @@ export async function buildOverview(ports: OverviewPorts) {
               auto_handled_7d: Math.max(w.total - w.escalated, 0),
             }
           }),
-          tile(async () => {
-            const f = (await ports.supplierFindings(s)).filter(
-              (x) => x.code === "stock_stale" || x.code === "cost_stale"
-            )
-            return {
-              stock_stale: f.filter((x) => x.code === "stock_stale").length,
-              cost_stale: f.filter((x) => x.code === "cost_stale").length,
-            }
-          }),
+          s.configured === false
+            ? ({
+                state: "unavailable",
+                reason: "store_unconfigured",
+              } as Tile<never>)
+            : tile(async () => {
+                const f = (await ports.supplierFindings(s)).filter(
+                  (x) => x.code === "stock_stale" || x.code === "cost_stale"
+                )
+                return {
+                  stock_stale: f.filter((x) => x.code === "stock_stale").length,
+                  cost_stale: f.filter((x) => x.code === "cost_stale").length,
+                }
+              }),
         ])
       return {
         store_id: s.id,
         market: s.market,
         currency: s.currency,
+        configured: s.configured !== false,
         sales,
         exceptions,
         approvals,
