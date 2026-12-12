@@ -1,5 +1,8 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { buildMeasurement } from "../../../../../lib/analytics/read"
+import {
+  buildMeasurement,
+  cartCountsWiring,
+} from "../../../../../lib/analytics/read"
 import { parse } from "../../lifecycle/shared"
 import {
   analytics,
@@ -24,7 +27,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!body) return
   try {
     if (!(await requireStore(req, res, body.store_id))) return
-    const m = await buildMeasurement(source(req), body, new Date())
+    const m = await buildMeasurement(
+      source(req),
+      body,
+      new Date(),
+      await cartCountsWiring(req.scope, body.store_id)
+    )
     const row = await analytics(req).storeReport({
       store_id: m.store_id,
       market: m.market,
