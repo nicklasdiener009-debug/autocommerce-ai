@@ -148,7 +148,7 @@ export const nl: Dictionary = {
       price_changed:
         "Het totaal van je bestelling is gewijzigd. Controleer het nieuwe totaal en ga daarna opnieuw door naar betalen.",
       below_store_price:
-        "Een of meer producten in je winkelwagen kunnen niet tegen deze prijs worden verkocht. Verwijder de kortingscode en probeer het opnieuw.",
+        "Kortingscodes kunnen op dit moment niet in deze winkel worden gebruikt. Verwijder de code uit je winkelwagen en probeer het opnieuw.",
       generic: "Er is iets misgegaan. Probeer het opnieuw.",
       backend_unavailable:
         "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",

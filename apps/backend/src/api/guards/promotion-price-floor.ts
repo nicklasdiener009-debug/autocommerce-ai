@@ -4,69 +4,53 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { updateCartPromotionsWorkflow } from "@medusajs/medusa/core-flows"
-import {
-  BELOW_STORE_PRICE_CODE,
-  BELOW_STORE_PRICE_MESSAGE,
-  PRICE_FLOOR_CART_FIELDS,
-  evaluatePriceFloor,
-  loadPriceFloorInput,
-} from "../../lib/store-pricing/price-floor"
+import { STORE_LAUNCH_MODULE } from "../../modules/store-launch/setup"
+import type StoreLaunchModuleService from "../../modules/store-launch/service"
+import { BELOW_STORE_PRICE_CODE } from "../../lib/store-pricing/price-floor"
+
+export const STORE_PROMOTION_BLOCKED_MESSAGE =
+  "Promotion codes cannot be used in this shop right now"
+
+type Query = {
+  graph: (c: Record<string, unknown>) => Promise<{ data: any[] }>
+}
 
 /**
- * AG-007-20b: `POST /store/carts/:id/promotions` refuses early, with the same
- * 409 `below_store_price` that checkout start returns, when the promotion
- * would push a line below the store price floor. Medusa applies the codes
- * first, so after a successful apply the guard re-reads the cart, runs the
- * unchanged floor rule, and on a refusal removes the codes it just added.
+ * AG-007-20b (owner decision 2026-12-12): promotions are blocked on store
+ * carts for now. `POST /store/carts/:id/promotions` on a cart in a store's
+ * sales channel is refused before Medusa applies anything, with the same 409
+ * `below_store_price` as checkout start. Carts in other channels are
+ * untouched. Checkout start keeps its own floor check (AG-007-20).
  */
-export async function refuseBelowFloorPromotion(
+export async function refuseStoreCartPromotion(
   req: MedusaRequest,
   res: MedusaResponse,
   next: MedusaNextFunction
 ) {
-  const original = res.json.bind(res)
-  const codes = Array.isArray((req.body as any)?.promo_codes)
-    ? ((req.body as any).promo_codes as string[])
-    : []
-  res.json = ((body: unknown) => {
-    if (res.statusCode >= 400 || codes.length === 0) return original(body)
-    void (async () => {
-      try {
-        const query = req.scope.resolve(
-          ContainerRegistrationKeys.QUERY
-        ) as unknown as {
-          graph: (c: Record<string, unknown>) => Promise<{ data: any[] }>
-        }
-        const { data } = await query.graph({
-          entity: "cart",
-          fields: ["id", ...PRICE_FLOOR_CART_FIELDS],
-          filters: { id: req.params.id },
-        })
-        const cart = data[0]
-        const refusal = cart
-          ? evaluatePriceFloor(await loadPriceFloorInput(req.scope, cart))
-          : null
-        if (!refusal) return original(body)
-        await updateCartPromotionsWorkflow(req.scope).run({
-          input: {
-            cart_id: req.params.id,
-            promo_codes: codes,
-            action: "remove",
-          } as never,
-        })
-        res.status(409)
-        return original({
-          code: BELOW_STORE_PRICE_CODE,
-          message: BELOW_STORE_PRICE_MESSAGE,
-        })
-      } catch {
-        // Fail closed: the cart is still checked again at checkout start.
-        res.status(500)
-        return original({ code: "unexpected", message: "Unexpected error" })
-      }
-    })()
-    return res
-  }) as typeof res.json
+  try {
+    const query = req.scope.resolve(
+      ContainerRegistrationKeys.QUERY
+    ) as unknown as Query
+    const { data } = await query.graph({
+      entity: "cart",
+      fields: ["id", "sales_channel_id"],
+      filters: { id: req.params.id },
+    })
+    const channel: string | null = data[0]?.sales_channel_id ?? null
+    const stores = await req.scope
+      .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
+      .listStores()
+    if (channel && stores.some((s) => s.sales_channel_id === channel)) {
+      res.status(409).json({
+        code: BELOW_STORE_PRICE_CODE,
+        message: STORE_PROMOTION_BLOCKED_MESSAGE,
+      })
+      return
+    }
+  } catch {
+    // Fail closed.
+    res.status(500).json({ code: "unexpected", message: "Unexpected error" })
+    return
+  }
   next()
 }

@@ -14,6 +14,7 @@ import {
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   createPromotionsWorkflow,
+  updateCartPromotionsWorkflow,
   updateShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { applyTestEnv, FIXTURE_PORT, NL_ADDRESS, TEST_EMAIL } from "../helpers"
@@ -240,7 +241,7 @@ medusaIntegrationTestRunner({
           promo_codes: ["TENOFF"],
         }
       )
-      // AG-007-20b: refused at apply time, and the code is not left on the cart.
+      // AG-007-20b (owner decision): store carts take no promotions at all.
       expect(applied.status).toBe(409)
       expect(applied.data.code).toBe("below_store_price")
       const after = await api.get(`/store/carts/${cart.id}`, request(store.key))
@@ -252,6 +253,27 @@ medusaIntegrationTestRunner({
       expect(session.amount_total).toBe(
         Math.round((store.price + SHIPPING) * 100)
       )
+    })
+
+    it("still refuses at checkout start a store cart that got a promotion by another path", async () => {
+      const store = stores[0]
+      const cart = await readyCart(store.key)
+      await updateCartPromotionsWorkflow(container).run({
+        input: { cart_id: cart.id, promo_codes: ["TENOFF"] },
+      })
+      const refused = await start(store.key, cart.id)
+      expect(refused.status).toBe(409)
+      expect(refused.data.code).toBe("below_store_price")
+      expect(stripe.sessions.size).toBe(0)
+    })
+
+    it("lets a cart in a channel outside the stores take a promotion code", async () => {
+      const side = stores[1]
+      const cart = await readyCart(side.key)
+      const applied = await post(side.key, `/store/carts/${cart.id}/promotions`, {
+        promo_codes: ["TENOFF"],
+      })
+      expect(applied.status).toBe(200)
     })
 
     it("refuses a store product sold through a channel outside the stores", async () => {

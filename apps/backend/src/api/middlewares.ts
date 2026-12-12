@@ -40,7 +40,7 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
-import { refuseBelowFloorPromotion } from "./guards/promotion-price-floor"
+import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
@@ -353,12 +353,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
     },
-    // A promotion that would push a line below the store price is refused
-    // when applied, not only at checkout start (AG-007-20b).
+    // Promotions are blocked on store carts (owner decision 2026-12-12)
+    // before Medusa applies them (AG-007-20b).
     {
       method: ["POST"],
       matcher: "/store/carts/:id/promotions",
-      middlewares: [refuseBelowFloorPromotion],
+      middlewares: [refuseStoreCartPromotion],
     },
     // Line quantity 1 to 10.
     {
