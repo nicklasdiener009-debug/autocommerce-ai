@@ -93,6 +93,8 @@ export class StripeFixtureServer {
   readonly calls: FixtureCall[] = []
   /** Number of upcoming Checkout Session creates to reject with a 400. */
   failCreates = 0
+  /** Host of the hosted page URL handed out (the E2E runner sets checkout.stripe.com, which the storefront accepts). */
+  hostedHost = "checkout.stripe.fixture"
   /** Runs once before the next create answers (e.g. a racing cart edit). */
   beforeNextCreate: (() => Promise<void>) | null = null
   private readonly idempotent = new Map<string, string>()
@@ -283,7 +285,7 @@ export class StripeFixtureServer {
           cancel_url: p.cancel_url,
           expires_at: Number(p.expires_at),
           created: Math.floor(Date.now() / 1000),
-          url: `https://checkout.stripe.fixture/c/pay/${id}`,
+          url: `https://${this.hostedHost}/c/pay/${id}`,
           payment_intent: null,
         }
         this.sessions.set(id, session)
