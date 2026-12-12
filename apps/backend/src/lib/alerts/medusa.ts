@@ -30,6 +30,9 @@ export const STATE_KEY = "state"
 export const ACTIVE_KEY = "active"
 export const READYFAIL_KEY = "readyfail"
 export const JOB_WINDOW_MS = 60 * 60 * 1000
+export const JOB_FAILURE_CAP = 100
+/** Advisory-lock key of the alert pass (one pass at a time across processes). */
+export const ALERT_LOCK_KEY = 15023
 
 /** Narrow persistence port; the Medusa implementation is `pgAlertDb`. */
 export interface AlertDb {
@@ -42,6 +45,7 @@ export interface AlertDb {
 
 type Knex = {
   raw(sql: string, bindings?: unknown[]): Promise<{ rows: any[] }>
+  transaction?<T>(fn: (trx: Knex) => Promise<T>): Promise<T>
 }
 
 export function pgAlertDb(db: Knex): AlertDb {
@@ -61,6 +65,13 @@ export function pgAlertDb(db: Knex): AlertDb {
       )
     },
     async addJobFailure(job, at) {
+      // Bounded on write, so rows cannot pile up while ac-alerts is down:
+      // only the window and at most JOB_FAILURE_CAP newest rows per job.
+      await db.raw(
+        `delete from ops_job_failure where job = ? and (at < ? or id not in
+           (select id from ops_job_failure where job = ? order by at desc limit ?))`,
+        [job, new Date(at - JOB_WINDOW_MS).toISOString(), job, JOB_FAILURE_CAP - 1]
+      )
       await db.raw(
         `insert into ops_job_failure (id, job, at) values (?, ?, ?)`,
         [`opsjf_${randomUUID()}`, job, new Date(at).toISOString()]
@@ -78,8 +89,9 @@ export function pgAlertDb(db: Knex): AlertDb {
   }
 }
 
-const dbOf = (c: MedusaContainer) =>
-  pgAlertDb(c.resolve(ContainerRegistrationKeys.PG_CONNECTION) as unknown as Knex)
+const knexOf = (c: MedusaContainer) =>
+  c.resolve(ContainerRegistrationKeys.PG_CONNECTION) as unknown as Knex
+const dbOf = (c: MedusaContainer, k: Knex = knexOf(c)) => pgAlertDb(k)
 
 export class DbAlertStateStore implements AlertStateStore {
   constructor(private db: AlertDb) {}
@@ -117,8 +129,10 @@ export async function recordJobFailure(c: MedusaContainer, job: string) {
 
 const CASE_OPEN = ["new", "open", "escalated", "waiting_internal"] as const
 
-export async function collectSignals(c: MedusaContainer): Promise<Signals> {
-  const db = dbOf(c)
+export async function collectSignals(
+  c: MedusaContainer,
+  db: AlertDb = dbOf(c)
+): Promise<Signals> {
   const now = Date.now()
   const s: Signals = {}
 
@@ -197,9 +211,10 @@ export function containerMailer(c: MedusaContainer): OwnerMailer {
 
 export function containerSinks(
   c: MedusaContainer,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  db: AlertDb = dbOf(c)
 ): AlertSink[] {
-  const sinks: AlertSink[] = [new DbBannerSink(dbOf(c))]
+  const sinks: AlertSink[] = [new DbBannerSink(db)]
   if (env.OWNER_ALERT_EMAIL)
     sinks.push(
       new OwnerEmailSink({ to: env.OWNER_ALERT_EMAIL, send: containerMailer(c) })
@@ -212,16 +227,37 @@ export function containerSinks(
   return sinks
 }
 
+/**
+ * One pass at a time across processes: the whole pass runs in a transaction
+ * holding a Postgres advisory lock (pg_try_advisory_xact_lock). A second
+ * concurrent pass skips instead of reading stale state and firing twice.
+ */
 export async function runAlertPass(
   c: MedusaContainer,
   opts: { env?: Record<string, string | undefined>; now?: () => number } = {}
 ): Promise<RunResult> {
+  const knex = knexOf(c)
+  if (!knex.transaction) return runLockedPass(c, dbOf(c, knex), opts)
+  return knex.transaction(async (trx) => {
+    const got = await trx.raw(`select pg_try_advisory_xact_lock(?) as ok`, [
+      ALERT_LOCK_KEY,
+    ])
+    if (!got.rows[0]?.ok) return { fired: [], recovered: [], suppressed: 0 }
+    return runLockedPass(c, pgAlertDb(trx), opts)
+  })
+}
+
+async function runLockedPass(
+  c: MedusaContainer,
+  db: AlertDb,
+  opts: { env?: Record<string, string | undefined>; now?: () => number }
+): Promise<RunResult> {
   const logger = c.resolve(ContainerRegistrationKeys.LOGGER)
-  const signals = await collectSignals(c)
+  const signals = await collectSignals(c, db)
   const r = await runAlerts({
     signals,
-    sinks: containerSinks(c, opts.env),
-    store: new DbAlertStateStore(dbOf(c)),
+    sinks: containerSinks(c, opts.env, db),
+    store: new DbAlertStateStore(db),
     now: opts.now,
     onSinkError: (sink, e) =>
       logger.warn(

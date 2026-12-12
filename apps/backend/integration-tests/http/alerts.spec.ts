@@ -116,5 +116,28 @@ medusaIntegrationTestRunner({
       const st = await knex.raw(`select value from ops_alert_kv where id = 'state'`)
       expect(Object.keys(st.rows[0].value)).not.toContain("job_failures:ac-test-job")
     })
+
+    it("parallel failures and parallel passes alert once (AG-015-23)", async () => {
+      const knex = container.resolve<any>(ContainerRegistrationKeys.PG_CONNECTION)
+      resetOutbox()
+      await Promise.all(
+        Array.from({ length: 4 }, () => recordJobFailure(container, "ac-race-job"))
+      )
+      await Promise.all([acAlerts(container), acAlerts(container), acAlerts(container)])
+      const mails = alertMail().filter((m) => m.text?.includes("ac-race-job"))
+      expect(mails).toHaveLength(1)
+      expect((await banner()).filter((a) => a.key === "ac-race-job")).toHaveLength(1)
+      await knex.raw(`delete from ops_job_failure`)
+      await acAlerts(container)
+    })
+
+    it("job failure rows are bounded per job on write (AG-015-23)", async () => {
+      const knex = container.resolve<any>(ContainerRegistrationKeys.PG_CONNECTION)
+      await knex.raw(`delete from ops_job_failure`)
+      for (let i = 0; i < 130; i++) await recordJobFailure(container, "ac-flood-job")
+      const n = await knex.raw(`select count(*)::int as n from ops_job_failure where job = 'ac-flood-job'`)
+      expect(n.rows[0].n).toBeLessThanOrEqual(100)
+      await knex.raw(`delete from ops_job_failure`)
+    })
   },
 })

@@ -8,12 +8,12 @@ export default async function acAlerts(container: MedusaContainer) {
   try {
     await runAlertPass(container)
   } catch (e) {
-    await recordJobFailure(container, config.name)
     container.resolve(ContainerRegistrationKeys.LOGGER).error(
       formatLog("alerts", "pass.failed", {
         code: (e as { code?: string })?.code ?? "unknown",
       })
     )
+    await recordJobFailure(container, config.name)
   }
 }
 

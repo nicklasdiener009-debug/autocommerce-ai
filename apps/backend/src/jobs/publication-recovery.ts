@@ -15,11 +15,11 @@ export default async function publicationRecovery(container: MedusaContainer) {
     const counts = await recoverPublications(deps)
     if (counts.checked) deps.logger.info("publication.recovery", counts)
   } catch (e) {
-    await recordJobFailure(container, config.name)
     // The pending events could not be listed; the next run tries again.
     deps.logger.warn("publication.recovery_failed", {
       error: e instanceof Error ? e.name : "unknown",
     })
+    await recordJobFailure(container, config.name)
   }
 }
 

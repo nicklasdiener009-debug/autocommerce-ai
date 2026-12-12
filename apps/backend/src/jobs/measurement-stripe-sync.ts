@@ -1,3 +1,4 @@
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { runStripeSync } from "../lib/analytics/stripe"
 import { recordJobFailure } from "../lib/alerts/medusa"
@@ -13,6 +14,9 @@ export default async function measurementStripeSync(
   try {
     await runStripeSync(container)
   } catch (e) {
+    container.resolve(ContainerRegistrationKeys.LOGGER).error(
+      `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
+    )
     await recordJobFailure(container, config.name)
     throw e
   }

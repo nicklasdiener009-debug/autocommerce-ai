@@ -21,12 +21,12 @@ export default async function marketingOpsSync(container: MedusaContainer) {
       })
     )
   } catch (e) {
-    await recordJobFailure(container, config.name)
     logger.error(
       formatLog("marketing_ops", "sync.failed", {
         code: (e as { code?: string })?.code ?? "unknown",
       })
     )
+    await recordJobFailure(container, config.name)
   }
 }
 

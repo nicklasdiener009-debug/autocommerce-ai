@@ -35,11 +35,11 @@ export default async function validationExpiry(container: MedusaContainer) {
     next = r.next
     if (r.counts.checked) deps.logger.info("validation_expiry.sweep", r.counts)
   } catch (e) {
-    await recordJobFailure(container, config.name)
     // The links could not be listed; the next sweep starts at the same place.
     deps.logger.warn("validation_expiry.sweep_failed", {
       error: e instanceof Error ? e.name : "unknown",
     })
+    await recordJobFailure(container, config.name)
   }
 }
 

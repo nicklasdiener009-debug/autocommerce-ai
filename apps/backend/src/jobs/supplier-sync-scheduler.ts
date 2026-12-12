@@ -25,10 +25,10 @@ export default async function supplierSyncScheduler(
   } catch (e) {
     // Not wired yet (no registry): nothing to schedule, stay quiet.
     if (e instanceof PipelineNotWiredError) return
-    await recordJobFailure(container, config.name)
     deps.logger.warn("supplier_sync.tick_failed", {
       error: e instanceof Error ? e.name : "unknown",
     })
+    await recordJobFailure(container, config.name)
   }
 }
 

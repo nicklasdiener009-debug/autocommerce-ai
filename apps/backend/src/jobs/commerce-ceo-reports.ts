@@ -26,12 +26,12 @@ export default async function commerceCeoReports(container: MedusaContainer) {
       )
     }
   } catch (e) {
-    await recordJobFailure(container, config.name)
     logger.error(
       formatLog("commerce_ceo", "reports.failed", {
         error: e instanceof Error ? e.name : "unknown",
       })
     )
+    await recordJobFailure(container, config.name)
   }
 }
 
