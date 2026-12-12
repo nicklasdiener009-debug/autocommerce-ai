@@ -278,6 +278,17 @@ medusaIntegrationTestRunner({
           tokenHeader(o.token)
         )
         expect(ok2.data.invoices).toHaveLength(1)
+        // D1: an issued invoice stays listed if the seller env regresses.
+        process.env.LEGAL_SELLER_VAT_ID = ""
+        try {
+          const again = await api.get(
+            `/store/ac/orders/${o.ref}/invoices`,
+            tokenHeader(o.token)
+          )
+          expect(again.data.invoices).toHaveLength(1)
+        } finally {
+          process.env.LEGAL_SELLER_VAT_ID = vat
+        }
       })
     })
 

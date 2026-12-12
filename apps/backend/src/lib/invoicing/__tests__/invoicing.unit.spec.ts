@@ -436,6 +436,36 @@ describe("refunds over remaining rate groups (M2)", () => {
     expect(() => buildCreditNoteDocument(base, ref, 1, rem)).toThrow(/exceed/)
   })
 
+  it("partial credit notes of one rate sum to the invoice VAT (D2)", () => {
+    const inv = buildInvoiceDocument(
+      facts({
+        total_minor: 1000,
+        items: [
+          {
+            order_line_id: "l1",
+            title: "A",
+            variant_title: null,
+            quantity: 1,
+            unit_gross_minor: 1000,
+            gross_minor: 1000,
+            rate_bp: 2100,
+          },
+        ],
+        shipping: [],
+      }),
+      SELLER
+    )
+    expect(inv.vat_minor).toBe(174)
+    const credits: ReturnType<typeof buildCreditNoteDocument>[] = []
+    for (const amount of [1, 999]) {
+      const rem = remainingGroups(inv, credits)
+      credits.push(buildCreditNoteDocument(inv, ref, amount, rem))
+    }
+    expect(credits.reduce((s, c) => s - c.vat_minor, 0)).toBe(174)
+    expect(credits.reduce((s, c) => s - c.net_minor, 0)).toBe(826)
+    expect(remainingGroups(inv, credits)[0].vat_minor).toBe(0)
+  })
+
   it("randomised partial refunds stay within every group and add up", () => {
     const inv = mixed()
     let seed = 7

@@ -168,6 +168,11 @@ export async function ensureInvoice(
     throw new InvoiceError("not_paid", 409, "the order is not paid")
   if (typeof order.sales_channel_id !== "string")
     throw new InvoiceError("no_store", 409, "the order has no store")
+  const svc = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
+  const existing = (
+    await svc.listForOrder(order.sales_channel_id, order_id)
+  ).find((r) => r.series === "invoice")
+  if (existing) return { invoice: existing, created: false }
   const seller = sellerFromEnv()
   if (!seller.complete) {
     // A numbered invoice is immutable: never burn a number on placeholders.
@@ -177,11 +182,6 @@ export async function ensureInvoice(
       "LEGAL_SELLER_* is incomplete, no invoice is issued"
     )
   }
-  const svc = container.resolve<InvoicingModuleService>(INVOICING_MODULE)
-  const existing = (
-    await svc.listForOrder(order.sales_channel_id, order_id)
-  ).find((r) => r.series === "invoice")
-  if (existing) return { invoice: existing, created: false }
   const document = buildInvoiceDocument(orderFactsOf(order), seller)
   return svc.issueInvoice({
     store_id: order.sales_channel_id,

@@ -125,15 +125,17 @@ export function remainingGroups(
   priorCredits: InvoiceDocument[]
 ): VatGroup[] {
   return original.vat.map((g) => {
-    const credited = priorCredits
+    const prior = priorCredits
       .flatMap((c) => c.vat)
       .filter((x) => x.rate_bp === g.rate_bp)
-      .reduce((s, x) => s - x.gross_minor, 0)
-    const gross = g.gross_minor - credited
+    // Credit values are negative: remaining = original - credited.
+    const gross = g.gross_minor + prior.reduce((s, x) => s + x.gross_minor, 0)
+    const vat = g.vat_minor + prior.reduce((s, x) => s + x.vat_minor, 0)
     return {
       rate_bp: g.rate_bp,
       gross_minor: gross,
-      ...splitGross(gross, g.rate_bp),
+      net_minor: gross - vat,
+      vat_minor: vat,
     }
   })
 }

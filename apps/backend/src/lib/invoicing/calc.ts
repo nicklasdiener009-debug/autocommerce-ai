@@ -171,10 +171,14 @@ export function allocateRefund(
   )
   return remaining.map((g, i) => {
     const gross = first[i] + second[i]
+    // Taking a group's whole remainder takes its exact remaining VAT, so the
+    // credit notes of one rate sum to the invoice's VAT (no 1-cent drift).
     return {
       rate_bp: g.rate_bp,
       gross_minor: gross,
-      ...splitGross(gross, g.rate_bp),
+      ...(gross === g.gross_minor
+        ? { net_minor: g.net_minor, vat_minor: g.vat_minor }
+        : splitGross(gross, g.rate_bp)),
     }
   })
 }
