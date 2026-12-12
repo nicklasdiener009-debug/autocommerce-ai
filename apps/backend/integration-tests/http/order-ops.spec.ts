@@ -389,6 +389,67 @@ medusaIntegrationTestRunner({
         ).toBeNull()
       })
 
+      it("resumes a shipped order stuck in manual_intervention through the admin resume route (B115-03)", async () => {
+        container.register(
+          ROUTING_OFFERS_KEY,
+          asValue({ offersFor: async () => [] })
+        )
+        const order = await paidOrder()
+        await orderPlaced({
+          event: { data: { id: order.id } },
+          container,
+        } as any)
+        expect(await status(order.id)).toBe("ready_for_routing")
+        // Routing retries ran out before the operator shipped by hand.
+        const ops = container.resolve<OrderOpsModuleService>(ORDER_OPS_MODULE)
+        await ops.transition({
+          order_id: order.id,
+          expected_from: "ready_for_routing",
+          path: ["manual_intervention"],
+          actor: { type: "system", id: "order_ops" },
+          reason_code: "routing_blocked",
+        })
+        const orders = container.resolve(Modules.ORDER) as any
+        const {
+          items: [item],
+        } = (await orders.retrieveOrder(order.id, {
+          relations: ["items"],
+        })) as { items: { id: string }[] }
+        await orders.registerFulfillment({
+          order_id: order.id,
+          items: [{ id: item.id, quantity: 2 }],
+        })
+        await orders.registerShipment({
+          order_id: order.id,
+          items: [{ id: item.id, quantity: 2 }],
+        })
+        // The shipment event does not move a manual_intervention order.
+        await onManualShipment(orderOpsDeps(container), {
+          order_id: order.id,
+          fulfillment_id: "ful_manual_mi",
+        })
+        expect(await status(order.id)).toBe("manual_intervention")
+        // A straight move to in_fulfilment is refused (back to the recorded state only).
+        await expect(
+          ops.transition({
+            order_id: order.id,
+            expected_from: "manual_intervention",
+            path: ["in_fulfilment"],
+            actor: { type: "admin", id: "user_x" },
+            reason_code: "manual_fix",
+          })
+        ).rejects.toMatchObject({ status: 409 })
+        // The existing resume returns it to ready_for_routing; the advance sees the shipment.
+        const r = await post(`/${order.id}/resume`, { store_id: STORE_A })
+        expect(r.status).toBe(200)
+        expect(r.data.order_ops.status).toBe("fulfilled")
+        const { supplier_orders } = await soService().listScoped({
+          store_id: STORE_A,
+          order_id: order.id,
+        })
+        expect(supplier_orders).toHaveLength(0)
+      })
+
       it("handles duplicate order.placed deliveries once, ships, delivers and mails each notice once", async () => {
         const order = await paidOrder()
         // Duplicate webhook deliveries: the subscriber runs several times, concurrently.
