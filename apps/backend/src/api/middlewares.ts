@@ -6,6 +6,7 @@ import {
   type MedusaResponse,
 } from "@medusajs/framework/http"
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
+import { adminWriteAudit, liveAdminUser } from "./guards/admin-auth"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -170,6 +171,12 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
+    // user's token or session gets 403, and every write is audit-logged.
+    {
+      matcher: "/admin/*",
+      middlewares: [adminWriteAudit as never, liveAdminUser as never],
     },
     // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
     {
