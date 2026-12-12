@@ -8,9 +8,7 @@ export const PRIVACY_COMPLETE_RESOLUTIONS = {
   correction: ["corrected", "nothing_to_correct"],
 } as const
 export type PrivacyCompleteResolution =
-  | "contact_data_erased"
-  | "corrected"
-  | "nothing_to_correct"
+  "contact_data_erased" | "corrected" | "nothing_to_correct"
 
 export const NOTICE_ID = /^[A-Za-z0-9_-]{1,128}$/
 

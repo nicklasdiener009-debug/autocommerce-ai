@@ -212,19 +212,19 @@ describe("control centre requests match the wave 1 routes", () => {
       [reads.orderOps(S), orderOpsListQuery],
       ...R.ORDER_OPS_STATUS_FILTERS.map(
         (st) =>
-          [reads.orderOps(S, { status: st, limit: 100 }), orderOpsListQuery] as [
-            AcRequest,
-            Schema,
-          ]
+          [
+            reads.orderOps(S, { status: st, limit: 100 }),
+            orderOpsListQuery,
+          ] as [AcRequest, Schema]
       ),
       [reads.orderOpsStatus(S), orderOpsStoreQuery],
       [reads.privacyRequests(S), privacyListQuery],
       ...R.PRIVACY_STATUS_FILTERS.map(
         (st) =>
-          [reads.privacyRequests(S, { status: st, overdue: true }), privacyListQuery] as [
-            AcRequest,
-            Schema,
-          ]
+          [
+            reads.privacyRequests(S, { status: st, overdue: true }),
+            privacyListQuery,
+          ] as [AcRequest, Schema]
       ),
       [reads.supportQueue(S, { reason: "safety", limit: 50 }), queueQuery],
       [reads.supportQueue(S), queueQuery],

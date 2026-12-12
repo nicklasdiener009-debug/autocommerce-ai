@@ -104,11 +104,15 @@ describe("refund-split-v1 cumulative refunds (MP-2C-02)", () => {
   // shrank while the order refund grew would pay a line back less than
   // before. Largest remainder did this (Alabama paradox, seeded rng 31 found
   // l04 at 61888); highest averages cannot.
-  function walk(seed: number, orders: number, check: (
-    prev: ReturnType<typeof splitOrderRefund>,
-    cur: ReturnType<typeof splitOrderRefund>,
-    g: bigint
-  ) => void) {
+  function walk(
+    seed: number,
+    orders: number,
+    check: (
+      prev: ReturnType<typeof splitOrderRefund>,
+      cur: ReturnType<typeof splitOrderRefund>,
+      g: bigint
+    ) => void
+  ) {
     const r = rng(seed)
     for (let k = 0; k < orders; k++) {
       const { lines, sum } = scenario(r)

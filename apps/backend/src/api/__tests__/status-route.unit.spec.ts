@@ -310,7 +310,9 @@ describe("status: with an order", () => {
     const c = (x: number) => Math.round(x * 100)
     expect(c(o.subtotal) + c(o.shipping_total)).toBe(c(o.total))
     for (const x of [o.subtotal, o.shipping_total, o.tax_total, o.total])
-      expect(Number.isInteger(c(x)) && Math.abs(x * 100 - c(x)) < 1e-6).toBe(true)
+      expect(Number.isInteger(c(x)) && Math.abs(x * 100 - c(x)) < 1e-6).toBe(
+        true
+      )
     expect(c(o.tax_total)).toBeLessThan(c(o.total))
   })
 
@@ -326,7 +328,10 @@ describe("status: with an order", () => {
     // Subtotal is total - shipping (10.13 - 0.13), not item_total rounded
     // alone (10.01), so the three amounts add up to the cent (IR-W2-94 L1).
     expect([o.subtotal, o.shipping_total, o.tax_total, o.total]).toEqual([
-      10, 0.13, null, 10.13,
+      10,
+      0.13,
+      null,
+      10.13,
     ])
     expect(Math.round(o.subtotal * 100 + o.shipping_total * 100)).toBe(
       Math.round(o.total * 100)

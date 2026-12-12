@@ -39,18 +39,34 @@ function render(locale: "nl" | "de", quote: CheckoutQuote) {
 
 describe("buildCheckoutQuote", () => {
   it("adds the quoted option to the total when no method is stored", () => {
-    const q = buildCheckoutQuote(cart(), [{ id: "so_1", name: "x", amount: 4.95 }])
-    expect(q).toMatchObject({ state: "ready", shipping: 4.95, total: 24.95, free: false })
+    const q = buildCheckoutQuote(cart(), [
+      { id: "so_1", name: "x", amount: 4.95 },
+    ])
+    expect(q).toMatchObject({
+      state: "ready",
+      shipping: 4.95,
+      total: 24.95,
+      free: false,
+    })
   })
   it("treats a zero amount as free shipping", () => {
     const q = buildCheckoutQuote(cart({ total: eur(60) }), [
       { id: "so_1", name: "x", amount: 0 },
     ])
-    expect(q).toMatchObject({ state: "ready", shipping: 0, total: 60, free: true })
+    expect(q).toMatchObject({
+      state: "ready",
+      shipping: 0,
+      total: 60,
+      free: true,
+    })
   })
   it("uses the stored method's totals when present", () => {
     const q = buildCheckoutQuote(
-      cart({ hasShippingMethod: true, shippingTotal: eur(4.95), total: eur(24.95) }),
+      cart({
+        hasShippingMethod: true,
+        shippingTotal: eur(4.95),
+        total: eur(24.95),
+      }),
       null
     )
     expect(q).toMatchObject({ state: "ready", shipping: 4.95, total: 24.95 })
@@ -63,7 +79,9 @@ describe("buildCheckoutQuote", () => {
     expect(buildCheckoutQuote(cart(), options)).toEqual({ state: "pending" })
   })
   it("is pending when the cart total is unreadable", () => {
-    expect(buildCheckoutQuote(cart({ total: null }), [])).toEqual({ state: "pending" })
+    expect(buildCheckoutQuote(cart({ total: null }), [])).toEqual({
+      state: "pending",
+    })
   })
 })
 
@@ -71,30 +89,46 @@ describe("checkout order button summary", () => {
   it.each([
     ["nl", nl],
     ["de", de],
-  ] as const)("shows shipping and total before the button (%s)", (loc, dict) => {
-    const html = render(loc, buildCheckoutQuote(cart(), [{ id: "a", name: "x", amount: 4.95 }]))
-    expect(html).toContain(dict.checkout.totalInclShipping)
-    expect(html).toContain("checkout-final-shipping")
-    expect(html).toContain("checkout-final-total")
-    expect(html.indexOf("checkout-final-total")).toBeLessThan(html.indexOf("checkout-submit"))
-    expect(html).not.toMatch(/data-testid="checkout-submit"[^>]*disabled/)
-    expect(html).not.toMatch(/disabled=""[^>]*data-testid="checkout-submit"/)
-  })
+  ] as const)(
+    "shows shipping and total before the button (%s)",
+    (loc, dict) => {
+      const html = render(
+        loc,
+        buildCheckoutQuote(cart(), [{ id: "a", name: "x", amount: 4.95 }])
+      )
+      expect(html).toContain(dict.checkout.totalInclShipping)
+      expect(html).toContain("checkout-final-shipping")
+      expect(html).toContain("checkout-final-total")
+      expect(html.indexOf("checkout-final-total")).toBeLessThan(
+        html.indexOf("checkout-submit")
+      )
+      expect(html).not.toMatch(/data-testid="checkout-submit"[^>]*disabled/)
+      expect(html).not.toMatch(/disabled=""[^>]*data-testid="checkout-submit"/)
+    }
+  )
   it.each([
     ["nl", nl],
     ["de", de],
   ] as const)("labels free shipping (%s)", (loc, dict) => {
-    const html = render(loc, buildCheckoutQuote(cart({ total: eur(60) }), [{ id: "a", name: "x", amount: 0 }]))
+    const html = render(
+      loc,
+      buildCheckoutQuote(cart({ total: eur(60) }), [
+        { id: "a", name: "x", amount: 0 },
+      ])
+    )
     expect(html).toContain(dict.checkout.shippingFree)
   })
   it.each([
     ["nl", nl],
     ["de", de],
-  ] as const)("disables the button while the quote is pending (%s)", (loc, dict) => {
-    const html = render(loc, { state: "pending" })
-    expect(html).toContain(dict.checkout.shippingPending)
-    expect(html).not.toContain("checkout-final-total")
-    const btn = html.match(/<button[^>]*checkout-submit[^>]*>/)![0]
-    expect(btn).toContain("disabled")
-  })
+  ] as const)(
+    "disables the button while the quote is pending (%s)",
+    (loc, dict) => {
+      const html = render(loc, { state: "pending" })
+      expect(html).toContain(dict.checkout.shippingPending)
+      expect(html).not.toContain("checkout-final-total")
+      const btn = html.match(/<button[^>]*checkout-submit[^>]*>/)![0]
+      expect(btn).toContain("disabled")
+    }
+  )
 })

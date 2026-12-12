@@ -24,7 +24,10 @@ describe("highestAverages (MP-2C-02)", () => {
   }
   it("equals the cent-by-cent greedy (so it is house-monotone), stays within its weights", () => {
     let s = 7
-    const r = () => ((s = (s * 1103515245 + 12345) % 2147483648), s / 2147483648)
+    const r = () => (
+      (s = (s * 1103515245 + 12345) % 2147483648),
+      s / 2147483648
+    )
     for (let k = 0; k < 300; k++) {
       const w = Array.from({ length: 1 + Math.floor(r() * 6) }, () =>
         BigInt(Math.floor(r() * (r() < 0.2 ? 3 : 400)))

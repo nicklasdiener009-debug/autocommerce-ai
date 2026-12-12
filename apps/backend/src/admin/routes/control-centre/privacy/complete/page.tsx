@@ -23,10 +23,12 @@ type Row = { id: string; kind: string; status: string; due_at: string }
 
 function options(kind: string): readonly PrivacyCompleteResolution[] {
   return (
-    (PRIVACY_COMPLETE_RESOLUTIONS as Record<
-      string,
-      readonly PrivacyCompleteResolution[]
-    >)[kind] ?? []
+    (
+      PRIVACY_COMPLETE_RESOLUTIONS as Record<
+        string,
+        readonly PrivacyCompleteResolution[]
+      >
+    )[kind] ?? []
   )
 }
 

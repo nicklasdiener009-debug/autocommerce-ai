@@ -156,6 +156,8 @@ Add to `apps/backend/.env` (names in `.env.example`; never commit values):
 | `STOREFRONT_URL` | `http://localhost:8000`, used for the Stripe success and cancel URLs |
 | `STATUS_RATE_LIMIT` | Optional. Failed order status lookups per minute per client IP before `429` (default 30) |
 | `START_RATE_LIMIT` | Optional. Checkout start calls per minute per cart before `429` (default 10) |
+| `FEED_RATE_LIMIT` | Optional. Product feed (`/store/ac/feed`) requests per rate-limit window per client IP before `429` (default 20, fails closed) |
+| `FEED_STORE_RATE_LIMIT` | Optional. Product feed catalogue builds per rate-limit window per store, all IPs together (default 60, fails closed) |
 | `PAYMENT_UNRECONCILED_MINUTES` | Optional. Minutes after Stripe captured a payment with still no order before the status route answers `needs_attention` and logs `payment.unreconciled` (default 10) |
 
 ### Seed and reset

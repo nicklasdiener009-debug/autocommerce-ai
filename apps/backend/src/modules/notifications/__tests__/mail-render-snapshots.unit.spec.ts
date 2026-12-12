@@ -49,7 +49,8 @@ describe.each(locales)("customer lifecycle mails %s", (locale) => {
       opts
     )
     expect({ subject: m.subject, text: m.text }).toMatchSnapshot()
-    for (const part of [m.subject, m.text, m.html]) expect(part).not.toMatch(LEAK)
+    for (const part of [m.subject, m.text, m.html])
+      expect(part).not.toMatch(LEAK)
     expect(m.subject).toContain("#1042")
   })
 

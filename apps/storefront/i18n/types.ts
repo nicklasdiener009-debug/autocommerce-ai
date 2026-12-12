@@ -105,8 +105,6 @@ export interface Dictionary {
     submit: string
     submitting: string
     errorSummary: string
-    retryHint: string
-    retry: string
     backToStatus: string
     backToShop: string
     reasons: {
@@ -224,6 +222,8 @@ export interface Dictionary {
     submitting: string
     summary: string
     shippingMethod: string
+    retryHint: string
+    retry: string
     orderSummaryLegend: string
     shippingFree: string
     shippingPending: string
