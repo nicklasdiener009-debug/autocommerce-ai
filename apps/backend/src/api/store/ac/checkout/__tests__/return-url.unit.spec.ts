@@ -302,6 +302,83 @@ describe("resolveReturnBase", () => {
   })
 })
 
+describe("resolveReturnBase with a live key (B115-02)", () => {
+  // Fake live key, built by concatenation so no scanner sees a literal.
+  const LIVE = "sk_" + "live_" + "unit_fake"
+  const POLICY = {
+    AC_ALLOW_LIVE_PAYMENTS: "true",
+    AC_LIVE_PAYMENT_STORES: "acstore_1",
+    NODE_ENV: "production",
+    AC_ENVIRONMENT: "production",
+  }
+  const saved: Record<string, string | undefined> = {}
+  const setEnv = (vars: Record<string, string | undefined>) => {
+    for (const [k, v] of Object.entries(vars)) {
+      if (!(k in saved)) saved[k] = process.env[k]
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+      delete saved[k]
+    }
+  })
+
+  it("a listed store with the full policy gets its signed URL", async () => {
+    mockEnv.apiKey = LIVE
+    setEnv(POLICY)
+    const out = (await resolveReturnBase(
+      scope(),
+      { id: CART, sales_channel_id: "sc_1" },
+      log
+    )) as any
+    expect(out.return_base).toBe(STORE_URL)
+  })
+
+  it.each([
+    ["store not listed", { AC_LIVE_PAYMENT_STORES: "acstore_other" }],
+    ["flag off", { AC_ALLOW_LIVE_PAYMENTS: undefined }],
+    ["staging", { AC_ENVIRONMENT: "staging" }],
+  ])(
+    "refuses checkout start: %s (409, IDs only in the log)",
+    async (_n, over) => {
+      mockEnv.apiKey = LIVE
+      setEnv({ ...POLICY, ...over })
+      await expect(
+        resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+      ).rejects.toBeInstanceOf(StoreReturnUrlError)
+      const line = log.warn.mock.calls.flat().join("\n")
+      expect(line).toContain("start.live_payments_refused")
+      expect(line).not.toContain("unit_fake")
+    }
+  )
+
+  it("the demo store (no profile) never pays live", async () => {
+    mockEnv.apiKey = LIVE
+    setEnv(POLICY)
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: null }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+    profile = null
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+  })
+
+  it("a test key ignores the store list", async () => {
+    setEnv({ AC_LIVE_PAYMENT_STORES: undefined })
+    const out = (await resolveReturnBase(
+      scope(),
+      { id: CART, sales_channel_id: "sc_1" },
+      log
+    )) as any
+    expect(out.return_base).toBe(STORE_URL)
+  })
+})
+
 describe("start route", () => {
   it("passes the signed store URL to the new payment session", async () => {
     const r = await start()

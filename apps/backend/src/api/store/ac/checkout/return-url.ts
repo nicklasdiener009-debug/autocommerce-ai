@@ -10,6 +10,10 @@ import {
   type ReturnBaseData,
 } from "../../../../modules/stripe-checkout/return-url"
 import { stripeOptionsFromEnv } from "../../../../modules/stripe-checkout/client"
+import {
+  assertLivePaymentsForStore,
+  LivePaymentsStoreError,
+} from "../../../../modules/stripe-checkout/guard"
 import { formatLog } from "../../../../lib/log"
 
 /** 409 for a store whose return URL is not usable (contract section 7.2). */
@@ -33,17 +37,34 @@ export async function resolveReturnBase(
   cart: { id: string; sales_channel_id?: string | null },
   logger: { warn(m: string): void }
 ): Promise<ReturnBaseData | Record<string, never>> {
-  if (!cart.sales_channel_id) {
-    return {}
+  const stores = cart.sales_channel_id
+    ? scope.resolve<StoreLaunchModuleService | undefined>(STORE_LAUNCH_MODULE, {
+        allowUnregistered: true,
+      })
+    : undefined
+  const profile =
+    stores && cart.sales_channel_id
+      ? await stores.findStoreByChannel(cart.sales_channel_id)
+      : null
+  // B115-02: with a live Stripe key only stores on AC_LIVE_PAYMENT_STORES
+  // may start checkout; the demo store (no profile) never pays live.
+  try {
+    assertLivePaymentsForStore(
+      profile?.id ?? null,
+      stripeOptionsFromEnv().apiKey
+    )
+  } catch (e) {
+    if (e instanceof LivePaymentsStoreError) {
+      logger.warn(
+        formatLog("checkout", "start.live_payments_refused", {
+          cart_id: cart.id,
+          store_id: profile?.id,
+        })
+      )
+      throw new StoreReturnUrlError()
+    }
+    throw e
   }
-  const stores = scope.resolve<StoreLaunchModuleService | undefined>(
-    STORE_LAUNCH_MODULE,
-    { allowUnregistered: true }
-  )
-  if (!stores) {
-    return {}
-  }
-  const profile = await stores.findStoreByChannel(cart.sales_channel_id)
   if (!profile) {
     return {}
   }

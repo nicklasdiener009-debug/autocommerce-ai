@@ -29,7 +29,7 @@ import type {
   WebhookActionResult,
 } from "@medusajs/framework/types"
 import { createStripeClient, type StripeCheckoutOptions } from "./client"
-import { assertStripeTestKey } from "./guard"
+import { assertStripeKeyAllowed } from "./guard"
 import { toCents } from "./money"
 import { verifyStripeEvent, WORKER_TOLERANCE_SECONDS } from "./signature"
 import {
@@ -94,7 +94,7 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
   protected readonly stripe_: Stripe | null
 
   static validateOptions(options: Record<string, unknown>): void {
-    assertStripeTestKey(options.apiKey as string | undefined)
+    assertStripeKeyAllowed(options.apiKey as string | undefined)
     if (options.storefrontUrl !== undefined) {
       const url = new URL(String(options.storefrontUrl))
       if (url.protocol !== "https:" && url.protocol !== "http:") {
