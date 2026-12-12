@@ -275,8 +275,8 @@ def check_all(env: dict[str, str], owner_live: bool = False, staging: bool = Fal
     return rows
 
 
-def jobs_report(env: dict[str, str]) -> list[str]:
-    mode = env.get("MEDUSA_WORKER_MODE", "")
+def jobs_report(env: dict[str, str], staging: bool = False) -> list[str]:
+    mode = env.get("MEDUSA_WORKER_MODE", "") or ("worker" if staging else "")
     runs_jobs = mode in ("worker", "shared")
     out = []
     for name, cron, gate in JOBS:
@@ -315,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     for status, name, msg in rows:
         print(f"{status:5} {name}: {msg}")
     print("\nJobs that would run:")
-    print("\n".join(jobs_report(env)))
+    print("\n".join(jobs_report(env, a.staging)))
     blocks = sum(1 for r in rows if r[0] == "BLOCK")
     warns = sum(1 for r in rows if r[0] == "WARN")
     print(f"\n{blocks} BLOCK, {warns} WARN -> {'NOT READY' if blocks else 'no blockers'}")
