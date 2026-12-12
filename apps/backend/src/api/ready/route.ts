@@ -12,7 +12,7 @@ import { rateLimitRedis } from "../../lib/rate-limit/redis"
  * body names only the check and `ok`/`fail`/`skipped`: never hosts, error
  * messages or whether anything is paused. Failures are logged by reason code.
  */
-export const READY_PATH = "/ready"
+export { READY_PATH } from "./shared"
 export const CHECK_TIMEOUT_MS = 1500
 
 export type CheckResult = "ok" | "fail" | "skipped"
@@ -62,6 +62,43 @@ export async function evaluateReady(
   return { ready, body: { status: ready ? "ready" : "not_ready", checks } }
 }
 
+/** Result reuse window: probes inside it get the last answer. */
+export const RESULT_TTL_MS = 2000
+
+type Evaluated = Awaited<ReturnType<typeof evaluateReady>>
+let inflight: Promise<Evaluated> | null = null
+let last: { at: number; value: Evaluated } | null = null
+
+/**
+ * Single flight plus a short cache: at most one evaluation runs at a time and
+ * its answer is reused for RESULT_TTL_MS, so a burst of probes (or a hung
+ * query) cannot pile up Postgres or Redis work.
+ */
+export function evaluateReadyShared(
+  ports: ReadyPorts,
+  logger?: { warn?: (m: string) => void },
+  now: () => number = Date.now
+): Promise<Evaluated> {
+  if (last && now() - last.at < RESULT_TTL_MS) return Promise.resolve(last.value)
+  if (!inflight) {
+    inflight = evaluateReady(ports, logger)
+      .then((value) => {
+        last = { at: now(), value }
+        return value
+      })
+      .finally(() => {
+        inflight = null
+      })
+  }
+  return inflight
+}
+
+/** Test hook. */
+export function resetReadyCache() {
+  inflight = null
+  last = null
+}
+
 /** Overridable in unit tests; the app reads through the container. */
 export const portsOf = (req: MedusaRequest): ReadyPorts => {
   const scope = req.scope
@@ -94,7 +131,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   } catch {
     logger = undefined
   }
-  const { ready, body } = await evaluateReady(portsOf(req), logger)
+  const { ready, body } = await evaluateReadyShared(portsOf(req), logger)
   res.setHeader("cache-control", "no-store")
   res.status(ready ? 200 : 503).json(body)
 }

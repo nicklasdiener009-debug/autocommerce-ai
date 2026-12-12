@@ -1,4 +1,10 @@
-import { CHECK_TIMEOUT_MS, evaluateReady } from "../route"
+import {
+  CHECK_TIMEOUT_MS,
+  RESULT_TTL_MS,
+  evaluateReady,
+  evaluateReadyShared,
+  resetReadyCache,
+} from "../route"
 
 const ok = async () => undefined
 const bad = async () => {
@@ -45,5 +51,21 @@ describe("GET /ready evaluation (AG-015-21)", () => {
     jest.useRealTimers()
     expect(r.body.checks.database).toBe("fail")
     expect(r.ready).toBe(false)
+  })
+
+  it("shares one in-flight evaluation and caches the answer briefly", async () => {
+    resetReadyCache()
+    const database = jest.fn(ok)
+    const ports = { database, pauseState: ok }
+    let t = 1000
+    const [a, b] = await Promise.all([
+      evaluateReadyShared(ports, undefined, () => t),
+      evaluateReadyShared(ports, undefined, () => t),
+    ])
+    expect(a).toBe(b)
+    await evaluateReadyShared(ports, undefined, () => t + 1)
+    expect(database).toHaveBeenCalledTimes(1)
+    await evaluateReadyShared(ports, undefined, () => t + RESULT_TTL_MS + 1)
+    expect(database).toHaveBeenCalledTimes(2)
   })
 })
