@@ -41,6 +41,7 @@ import {
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
 import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
+import { orderMoneyLock } from "./guards/order-money-lock"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -291,6 +292,26 @@ export default defineMiddlewares({
       matcher,
       middlewares: [rejectMedusaProductImport],
     })),
+    // AG-015-12: one money or stock action per order at a time. Authenticated
+    // here as well, so no anonymous call can hold an order's lock.
+    {
+      method: ["POST"],
+      matcher: "/admin/orders/:id/cancel",
+      middlewares: [
+        authenticate("user", ["session", "bearer", "api-key"]),
+        orderMoneyLock("order"),
+      ],
+    },
+    ...["/admin/payments/:id/refund", "/admin/payments/:id/capture"].map(
+      (matcher) => ({
+        method: ["POST" as const],
+        matcher,
+        middlewares: [
+          authenticate("user", ["session", "bearer", "api-key"]),
+          orderMoneyLock("payment"),
+        ],
+      })
+    ),
     // Running or completing workflows by hand would bypass every guard above.
     {
       method: ["POST"],
