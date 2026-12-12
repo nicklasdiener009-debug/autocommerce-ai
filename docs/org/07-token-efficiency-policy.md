@@ -257,5 +257,6 @@ The ultimate objective is maximum verified engineering progress, intelligence an
 ## CI speed (AG-015-07)
 
 - Heavy workflows (`stack-ci.yml`, `e2e.yml`) no longer use workflow-level `paths:` filters, which leave required checks pending on docs-only PRs. A small `changes` job decides, and heavy jobs are skipped through `if:` so every check still reports.
+- Required checks (`stack`, `e2e`, `stripe-gate`, `backend-integration`) are `always()` aggregate jobs that end success or failure, never skipped; the real work runs in `stack-run`, `e2e-run`, `stripe-gate-run` and the shard jobs. The two `changes` jobs have distinct names.
 - Backend integration runs as a matrix (modules plus 4 HTTP shards, one fresh process each, to avoid the V8 heap OOM) with an aggregate job that keeps the required name `backend-integration`.
 - Dependency caching stays on via `setup-node` `cache: pnpm`.

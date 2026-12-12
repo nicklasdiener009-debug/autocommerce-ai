@@ -22,7 +22,7 @@ env:
 
 jobs:
   changes:
-    name: changes
+    name: changes (stack-ci)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -51,8 +51,8 @@ jobs:
             echo "::notice::Docs-only change: heavy jobs skipped (reported as skipped, not failed)."
           fi
 
-  stack:
-    name: stack
+  stack-run:
+    name: stack-run
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -81,3 +81,21 @@ jobs:
         run: pnpm build
       - name: Typecheck with generated Medusa types
         run: pnpm typecheck
+
+  # Required check `stack`: always reports success or failure, never skipped.
+  stack:
+    name: stack
+    needs: [changes, stack-run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the stack run (or a docs-only change)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          RUN: ${{ needs.stack-run.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ]; then echo "docs-only change: stack not needed"; exit 0; fi
+          [ "$RUN" = "success" ] || { echo "::error::stack-run result: $RUN"; exit 1; }

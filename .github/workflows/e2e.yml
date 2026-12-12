@@ -31,7 +31,7 @@ env:
 
 jobs:
   changes:
-    name: changes
+    name: changes (e2e)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -61,7 +61,7 @@ jobs:
           fi
 
   gate:
-    name: stripe-gate
+    name: stripe-gate-run
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -151,14 +151,16 @@ jobs:
     steps:
       - name: Require every shard to pass (or all skipped on docs-only changes)
         env:
+          CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           SHARDS: ${{ needs.backend-integration-shard.result }}
         run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
           if [ "$CODE" = "false" ] && [ "$SHARDS" = "skipped" ]; then echo "docs-only: skipped"; exit 0; fi
           [ "$SHARDS" = "success" ] || { echo "::error::shards result: $SHARDS"; exit 1; }
 
-  e2e:
-    name: e2e
+  e2e-run:
+    name: e2e-run
     needs: gate
     if: needs.gate.outputs.stripe == 'true'
     runs-on: ubuntu-latest
@@ -387,3 +389,45 @@ jobs:
             apps/storefront/e2e/report
             apps/storefront/e2e/results
             ${{ runner.temp }}/logs
+
+  # Required checks `stripe-gate` and `e2e`: always success or failure, never skipped.
+  stripe-gate:
+    name: stripe-gate
+    needs: [changes, gate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the Stripe gate (or a docs-only change)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          GATE: ${{ needs.gate.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ]; then echo "docs-only change: gate not needed"; exit 0; fi
+          [ "$GATE" = "success" ] || { echo "::error::stripe-gate-run result: $GATE"; exit 1; }
+
+  e2e:
+    name: e2e
+    needs: [changes, gate, e2e-run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the e2e run (or docs-only, or no Stripe key)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          GATE: ${{ needs.gate.result }}
+          STRIPE: ${{ needs.gate.outputs.stripe }}
+          RUN: ${{ needs.e2e-run.result }}
+        run: |
+          [ "$CHANGES" = "success" ] || { echo "::error::changes job result: $CHANGES"; exit 1; }
+          if [ "$CODE" = "false" ]; then echo "docs-only change: e2e not needed"; exit 0; fi
+          [ "$GATE" = "success" ] || { echo "::error::stripe-gate-run result: $GATE"; exit 1; }
+          if [ "$STRIPE" != "true" ]; then
+            echo "::warning title=e2e NOT RUN::No STRIPE_TEST_SECRET_KEY (fork or secret missing). Reported success only so the required check is not skipped; Playwright did not run."
+            exit 0
+          fi
+          [ "$RUN" = "success" ] || { echo "::error::e2e-run result: $RUN"; exit 1; }
