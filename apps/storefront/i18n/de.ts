@@ -81,6 +81,7 @@ export const de: Dictionary = {
     lineTotal: "Summe",
     quantityFor: "Menge für {title}",
     updateQuantity: "Menge aktualisieren",
+    updateQuantityFor: "Menge aktualisieren: {title}",
     remove: "Entfernen",
     removeItem: "{title} entfernen",
     summary: "Übersicht",

@@ -80,6 +80,7 @@ export const nl: Dictionary = {
     lineTotal: "Totaal",
     quantityFor: "Aantal voor {title}",
     updateQuantity: "Aantal bijwerken",
+    updateQuantityFor: "Aantal bijwerken: {title}",
     remove: "Verwijderen",
     removeItem: "{title} verwijderen",
     summary: "Overzicht",

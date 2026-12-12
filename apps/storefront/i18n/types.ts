@@ -75,6 +75,7 @@ export interface Dictionary {
     lineTotal: string
     quantityFor: string
     updateQuantity: string
+    updateQuantityFor: string
     remove: string
     removeItem: string
     summary: string
