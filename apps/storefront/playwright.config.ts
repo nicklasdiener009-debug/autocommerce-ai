@@ -42,11 +42,18 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
+      testIgnore: /admin-smoke\.spec\.ts/,
     },
     {
       name: "mobile",
       use: { ...devices["Pixel 7"] },
       testMatch: /storefront\.spec\.ts/,
+    },
+    {
+      // AG-015-34: Medusa admin UI on the backend port; needs the admin served.
+      name: "admin",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /admin-smoke\.spec\.ts/,
     },
   ],
 })
