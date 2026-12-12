@@ -10,7 +10,7 @@ Needs Docker with Compose v2 (daemon running), `curl`, `openssl`, free ports 800
 ```
 scripts/ops/staging_smoke.sh            # about 2.5 min warm, 6 min cold; removes everything afterwards
 scripts/ops/staging_smoke.sh --keep     # leave the stack running to click through it
-scripts/ops/staging_smoke.sh --skip-build   # reuse the :smoke images
+scripts/ops/staging_smoke.sh --skip-build   # reuse the backend :smoke image (storefront is always rebuilt: it bakes in the per-run key)
 ```
 Behind a TLS-intercepting proxy, pass its CA: `DOCKER_EXTRA_CA=/path/ca.pem scripts/ops/staging_smoke.sh`. Exit 0 and the last line `STAGING SMOKE OK` mean every check passed; any failure prints `FAIL` lines and exits 1. The stack runs as compose project `ac-smoke`, so it never touches a real `autocommerce-staging` project.
 

@@ -8,9 +8,10 @@
 #
 # Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build]
 #   --keep        leave the stack running afterwards (default: remove it, volumes too)
-#   --skip-build  reuse images autocommerce-{backend,storefront}:smoke
+#   --skip-build  reuse the backend image autocommerce-backend:smoke (the storefront is
+#                 always rebuilt: it bakes in the publishable key, which is new on every run)
 # Env: DOCKER_EXTRA_CA=/path/ca.pem   CA bundle for builds behind a TLS-intercepting proxy
-#      SMOKE_DIR=/path                work dir (default: mktemp, removed unless --keep)
+#      SMOKE_DIR=/path                work dir, must not exist yet (default: mktemp); removed unless --keep
 set -euo pipefail
 
 KEEP=0; SKIP_BUILD=0
@@ -23,7 +24,13 @@ for a in "$@"; do
 done
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SMOKE_DIR="${SMOKE_DIR:-$(mktemp -d /tmp/ac-staging-smoke.XXXXXX)}"
+# Only ever delete a directory this script created itself.
+if [ -n "${SMOKE_DIR:-}" ]; then
+  [ ! -e "$SMOKE_DIR" ] || { echo "SMOKE_DIR $SMOKE_DIR already exists; refusing to use or delete it" >&2; exit 2; }
+  mkdir -p "$SMOKE_DIR"
+else
+  SMOKE_DIR="$(mktemp -d /tmp/ac-staging-smoke.XXXXXX)"
+fi
 PROJECT=ac-smoke
 BACKEND_IMAGE=autocommerce-backend:smoke
 STOREFRONT_IMAGE=autocommerce-storefront:smoke
@@ -48,7 +55,7 @@ cleanup() {
     return
   fi
   dc --profile mail down -v --remove-orphans >/dev/null 2>&1 || true
-  rm -rf "$SMOKE_DIR" "$SMOKE_DIR.backend-build.log" "$SMOKE_DIR.storefront-build.log"
+  rm -rf "$SMOKE_DIR"
 }
 trap cleanup EXIT
 
@@ -66,8 +73,8 @@ step "1. Build images (from the clean checkout at $(git -C "$REPO" rev-parse --s
 SECRET_ARGS=()
 [ -n "${DOCKER_EXTRA_CA:-}" ] && SECRET_ARGS=(--secret "id=extra_ca,src=$DOCKER_EXTRA_CA")
 if [ "$SKIP_BUILD" = 0 ]; then
-  docker build "${SECRET_ARGS[@]}" -f "$REPO/apps/backend/Dockerfile" -t "$BACKEND_IMAGE" "$REPO" >"$SMOKE_DIR.backend-build.log" 2>&1 \
-    || die "backend image build failed (log: $SMOKE_DIR.backend-build.log)"
+  docker build ${SECRET_ARGS[@]+"${SECRET_ARGS[@]}"} -f "$REPO/apps/backend/Dockerfile" -t "$BACKEND_IMAGE" "$REPO" >"$SMOKE_DIR/backend-build.log" 2>&1 \
+    || die "backend image build failed (log: $SMOKE_DIR/backend-build.log)"
   ok "backend image built"
 else
   docker image inspect "$BACKEND_IMAGE" >/dev/null 2>&1 || die "--skip-build but $BACKEND_IMAGE does not exist"
@@ -112,16 +119,12 @@ grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q 'created={}' "$SMOKE_DIR/seed2.l
 
 step "4. Storefront image (Next.js inlines the key at build time)"
 sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK/" "$SMOKE_DIR/storefront.env"
-if [ "$SKIP_BUILD" = 0 ]; then
-  docker build "${SECRET_ARGS[@]}" -f "$REPO/apps/storefront/Dockerfile" \
-    --build-arg NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://backend:9000 \
-    --build-arg "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK" \
-    -t "$STOREFRONT_IMAGE" "$REPO" >"$SMOKE_DIR.storefront-build.log" 2>&1 \
-    || die "storefront image build failed (log: $SMOKE_DIR.storefront-build.log; next/font needs fonts.googleapis.com)"
-  ok "storefront production build"
-else
-  ok "storefront image reused"
-fi
+docker build ${SECRET_ARGS[@]+"${SECRET_ARGS[@]}"} -f "$REPO/apps/storefront/Dockerfile" \
+  --build-arg NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://backend:9000 \
+  --build-arg "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK" \
+  -t "$STOREFRONT_IMAGE" "$REPO" >"$SMOKE_DIR/storefront-build.log" 2>&1 \
+  || die "storefront image build failed (log: $SMOKE_DIR/storefront-build.log; next/font needs fonts.googleapis.com)"
+ok "storefront production build (key baked in)"
 
 step "5. Start the full stack (backend, worker, storefront, caddy, postgres, redis, mailpit)"
 # A pull can hit the Docker Hub rate limit; retry once.
@@ -143,9 +146,9 @@ curl -s --max-time 20 -H "x-publishable-api-key: $PK" "http://127.0.0.1:9000/sto
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
 [ "$(code http://127.0.0.1:8025/)" = 200 ] && ok "mail catcher UI 200" || bad "mail catcher UI"
 dc logs worker 2>&1 | grep -q "Server is ready" && ok "worker started (Server is ready, worker mode)" || bad "worker did not log ready"
-[ "$(dc ps --format '{{.Service}} {{.State}}' | grep -c running)" -ge 6 ] && ok "no container restarting or exited" || bad "container not running"
+[ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 7 ] && ok "all 7 containers running (incl. mailpit)" || bad "a container is not running"
 RESTARTS=$(for c in $(dc --profile mail ps -q); do docker inspect -f '{{.RestartCount}}' "$c"; done | awk '{s+=$1} END{print s+0}')
-[ "$RESTARTS" = 0 ] && ok "restart count 0" || bad "containers restarted $RESTARTS times"
+[ "$RESTARTS" = 0 ] && ok "restart count 0 (incl. mailpit)" || bad "containers restarted $RESTARTS times"
 
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
