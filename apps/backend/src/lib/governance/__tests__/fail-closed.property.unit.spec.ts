@@ -9,7 +9,7 @@ import {
   ACTIONS,
   ENV_NAMES,
   FINANCIAL,
-  badActorShape,
+  badActor,
   unknownEnv,
   type Action,
 } from "./fail-closed-fixtures"
@@ -103,7 +103,7 @@ describe("governance policy fails closed (B33)", () => {
     fc.assert(
       fc.property(
         action,
-        badActorShape,
+        badActor,
         fc.constantFrom<AcEnvironment>(...(ENV_NAMES as AcEnvironment[])),
         fc.constantFrom<"live" | "simulation">("live", "simulation"),
         (a, actor, environment, effect_mode) => {

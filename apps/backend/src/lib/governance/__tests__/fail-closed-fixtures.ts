@@ -169,8 +169,8 @@ export const badActorShape: fc.Arbitrary<unknown> = fc.oneof(
 
 /**
  * Adds ids outside the governance id alphabet (`ID` in rules.ts) or longer
- * than 128 characters. Only the service checks the alphabet (`prepare`);
- * the pure policy checks the shape alone.
+ * than 128 characters. Both the pure policy (`ACTOR_ID`) and the service
+ * (`prepare`) reject them.
  */
 export const badActor: fc.Arbitrary<unknown> = fc.oneof(
   badActorShape,

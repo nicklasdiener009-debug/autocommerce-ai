@@ -7,7 +7,11 @@ import {
 } from "../../lib/governance/catalogue"
 import { canonicalJson } from "../../lib/governance/canonical"
 import { GovernanceError } from "../../lib/governance/errors"
-import { PAUSE_SCOPES, type PauseScopeKind } from "../../lib/governance/policy"
+import {
+  ACTOR_ID,
+  PAUSE_SCOPES,
+  type PauseScopeKind,
+} from "../../lib/governance/policy"
 import type { GovernanceActor } from "../../lib/ops/governance-port"
 
 /**
@@ -15,7 +19,7 @@ import type { GovernanceActor } from "../../lib/ops/governance-port"
  * calls these before any write; routes validate their own bodies too.
  */
 
-export const ID = /^[A-Za-z0-9_.:-]{1,128}$/
+export const ID = ACTOR_ID
 export const CODE = /^[a-z][a-z0-9_]{0,63}$/
 /**
  * Decision reference in the decisions register's format (D-NNN,
