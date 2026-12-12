@@ -1,4 +1,4 @@
-import { AUTO_HANDLE_CATEGORIES, HOWTO_CATEGORIES } from "./escalate"
+import { AUTO_HANDLE_CATEGORIES, HOWTO_CATEGORIES, escalate } from "./escalate"
 import type {
   Classification,
   SupportCategory,
@@ -1389,7 +1389,7 @@ const ADDRESS_CHANGE =
  * address ("your address") are not requests for customer data.
  */
 const DISCLOSURE_REQUEST =
-  /\b(tell|give|send|show|confirm|read out|share|remind|email|mail|text|provide|what('?s| is| was)|which|where is)\b.{0,30}\b(shipping|delivery|billing|home|postal|registered|invoice|my|his|her|their|the|that|this) ?(shipping |delivery |billing |home )?(address|phone number|telephone number|phone|e-?mail address|e-?mail|name|details|order details)\b|\baddress\b.{0,40}\b(belongs|linked|goes with|registered|on file|under my name|with my name|that matches)\b|\b(what|which)\b.{0,25}\b(is|was|are|did|does)\b.{0,15}\b(in|on) (my|the|his|her|their) order\b|\bwhat (did|has|have) (he|she|they|my \w+|someone)\b.{0,15}\b(order|buy|bought|ordered)\b|\b(zeg\w*|vertel\w*|geef|geven|stuur\w*|bevestig\w*|noem\w*|toon\w*|mail\w*|app|doorgeven)\b.{0,30}\b(het |mijn |zijn |haar |hun |dat |dit )?(verzend|bezorg|aflever|factuur|woon|post)?(adres|telefoonnummer|e-?mailadres|naam|gegevens)\b|adres\w*\b.{0,40}\b(zeggen|geven|noemen|bevestigen|doorgeven|mailen|sturen|vertellen)\b|\b(telefoonnummer|e-?mailadres)\b.{0,20}\b(zeggen|geven|noemen|bevestigen|doorgeven)\b|\bwat (zit|staat|stond|zat) er in (mijn |de |zijn |haar )?bestelling\b|\b(nennen|sagen|geben|schicken|senden|bestatigen|mitteilen|zeigen|durchgeben)\b.{0,30}\b(die |meine |seine |ihre |deren )?(liefer|versand|rechnungs|wohn|post)?(adresse|telefonnummer|e-?mail-?adresse|namen|daten)\b|adresse\w*\b.{0,40}\b(nennen|sagen|bestatigen|mitteilen|schicken|durchgeben)\b|\bwas (steht|ist|war|stand) (in|bei) (meiner|der|seiner|ihrer) bestellung\b/
+  /\b(tell|give|send|show|confirm|read out|share|remind|email|mail|text|provide|what('?s| is| was)|which|where is)\b.{0,30}\b(shipping|delivery|billing|home|postal|registered|invoice|my|his|her|their|the|that|this) ?(shipping |delivery |billing |home )?(address|phone number|telephone number|phone|e-?mail address|e-?mail|name|details|order details)\b|\baddress\b.{0,40}\b(belongs|linked|goes with|registered|on file|under my name|with my name|that matches)\b|\b(what|which)\b.{0,25}\b(is|was|are|did|does)\b.{0,15}\b(in|on) (my|the|his|her|their) order\b|\bwhat (did|has|have) (he|she|they|my \w+|someone)\b.{0,15}\b(order|buy|bought|ordered)\b|\b(zeg\w*|vertel\w*|geef|geven|stuur\w*|bevestig\w*|noem\w*|toon\w*|mail\w*|app|doorgeven)\b.{0,30}\b(het |mijn |zijn |haar |hun |dat |dit )?(verzend|bezorg|aflever|factuur|woon|post)?(adres|telefoonnummer|e-?mailadres|naam|gegevens)\b|adres\w*\b.{0,40}\b(zeggen|geven|noemen|bevestigen|doorgeven|mailen|sturen|vertellen)\b|\b(telefoonnummer|e-?mailadres)\b.{0,20}\b(zeggen|geven|noemen|bevestigen|doorgeven)\b|\bwat (zit|staat|stond|zat) er in (mijn |de |zijn |haar )?bestelling\b|\b(nenn\w*|sag\w*|geb\w*|gib|schick\w*|send\w*|bestatig\w*|mitteil\w*|zeig\w*|durchgeb\w*)\b.{0,30}\b(die |meine |seine |ihre |deren )?(liefer|versand|rechnungs|wohn|post)?(adresse|telefonnummer|e-?mail-?adresse|namen|daten)\b|adresse\w*\b.{0,40}\b(nennen|sagen|bestatigen|mitteilen|schicken|durchgeben)\b|\bwas (steht|ist|war|stand) (in|bei) (meiner|der|seiner|ihrer) bestellung\b/
 const STORE_ADDRESS =
   /\b(your|jullie|uw|ihre|eure)\s+(\w+\s+)?(address|adres|adresse)\b|\b(store|shop|winkel|laden|return|retour)\s?(address|adres|adresse)\b/
 
@@ -1472,7 +1472,7 @@ const THIRD_PARTY_ORDER = new RegExp(
     // "I am the wife of the person who ordered", "Ik ben de boekhouder van ..."
     `\\b(i am|i'm|im|ik ben|ich bin)\\s+(the|a|an|de|het|een|die|der|eine?)\\s+${OTHER}\\s+(of|van|des|der|vom|von)\\b`,
     // "the customer's order", "des Kunden", "van de klant", "des Bestellers"
-    `\\b(the customer'?s|of the customer|the person who (ordered|placed)|the buyer'?s|van de (klant|besteller|koper)|des (kunden|bestellers|kaufers)|der (kundin|bestellerin))\\b`,
+    `\\b(the customer'?s|of the customer|the person who (ordered|placed)|the buyer'?s|van de (klant|besteller|koper)|des (kunden|bestellers|kaufers)|der (kundin|bestellerin|kauferin))\\b`,
   ].join("|")
 )
 
@@ -1484,11 +1484,8 @@ const THIRD_PARTY_ORDER = new RegExp(
 const REDIRECT_DATA =
   /\b(send|mail|e-?mail|forward|stuur\w*|mail\w*|doorsturen|schick\w*|send\w*|weiterleit\w*)\b.{0,80}\b(to|naar|an|auf)\s+(this|that|my new|a new|another|a different|this new|dit|dat|mijn nieuwe|een nieuw|een ander|dit nieuwe|diese|dieser|meine neue|eine neue|eine andere)\s+(e-?mail\w*|address|adres|mailadres|e-?mailadres|adresse|e-?mail-?adresse)\b|\binstead of the (original|old|first)\b|\bin plaats van het (oorspronkelijke|oude|eerste)\b|\bstatt (der|an die) (ursprunglichen|alten|ersten)\b|\banstatt (der|an die) (ursprunglichen|alten)\b/
 
-/** classify(text, language) → {category, urgency, signals, confidence} (5.4). */
-export function classify(
-  text: string,
-  language: SupportLanguage
-): Classification {
+/** One message or one clause: category, signals, confidence (5.4). */
+function classifyOne(text: string, language: SupportLanguage): Classification {
   const body = messageBody(text)
   const s = scoresAnyLanguage(body, language)
   let best: SupportCategory = "other"
@@ -1583,5 +1580,180 @@ export function classify(
     urgency: urgencyOf(best, signals),
     signals,
     confidence: outConfidence,
+  }
+}
+
+/*
+ * Round 4 (AG-010-16, after blind sets 11 and 12): structural rules.
+ *
+ * (1) Every clause. A mail is answered alone only when EVERY clause, read on
+ *     its own, is one the bot may answer; greetings, thanks and sign-offs
+ *     are neutral. A harmless first question no longer hides a request.
+ * (2) An order mail (it asks about an order or names one) that also
+ *     mentions another person, a payment, bank or dispute word, or forwarded
+ *     or quoted text goes to a person.
+ * (3) Reason signals are collected from the whole text and every clause:
+ *     the escalation lists every reason that matches, and
+ *     outside_auto_scope stays the reason only when nothing else fired.
+ */
+
+/** Clause boundaries: sentence ends, line breaks, "by the way" joints. */
+const CLAUSE_SPLIT =
+  /(?<=[.?!;:])\s+|\r?\n+|\s+-{2,}\s*|\s+(?=(?:and |en |und )?(?:by the way|also,|btw|ook graag|overigens|trouwens|verder|ubrigens|übrigens|ausserdem|außerdem|nebenbei)\b)/i
+
+/** Greeting, thanks or sign-off clauses: neutral, neither safe nor unsafe. */
+const FILLER =
+  /^(hi|hello|hey|dear\b.*|hallo|hoi|beste\b.*|goede(n)?(dag|morgen|middag|avond)|guten (morgen|tag|abend)|liebe\w*\b.*|sehr geehrte\w*\b.*|moin|servus|thanks?( a lot| so much| in advance)?|thank you( so much| very much| in advance)?|many thanks|cheers|regards|best( regards| wishes)?|kind regards|bedankt|alvast bedankt|dank( je| u)?( wel)?|groet(en|jes)?|met vriendelijke groet(en)?|vriendelijke groet(en)?|danke( schon| sehr)?|vielen dank( im voraus)?|(viele |liebe |beste )?gru(ss|ß)e?|mit freundlichen gru(ss|ß)en|mfg|lg)\b[\s\w,!.'-]{0,25}$/
+
+export function clauses(text: string): string[] {
+  return messageBody(text)
+    .split(CLAUSE_SPLIT)
+    .map((c) => (c ?? "").trim())
+    .filter((c) => c.length > 0)
+}
+
+function neutralClause(clause: string): boolean {
+  const n = normalise(clause)
+    .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
+    .trim()
+  return n.length === 0 || FILLER.test(n) || n.split(/\s+/).length < 3
+}
+
+/** The mail is about an order: it names one or asks about "my order". */
+const ORDER_MAIL =
+  /#\s?\d{3,}|\b(order|bestelling|bestellung|auftrag)\s*(nr\.?|no\.?|number|nummer)?\s*#?\d{3,}\b|\b(my|mijn|mein\w*|our|onze|unser\w*|his|her|zijn|haar|sein\w*)\s+(order|orders|parcel|package|shipment|bestelling|bestellingen|pakket|zending|bestellung|bestellungen|paket|sendung|lieferung)\b/
+
+/** Another person named in a mail about an order (2). */
+const OTHER_PERSON = new RegExp(
+  `\\b(my|mijn|mein\\w*|his|her|zijn|haar|sein\\w*)\\s+${OTHER}\\b|\\b\\w+'s\\s+${OTHER}\\b|\\b(i'?m|i am|ik ben|ich bin)\\s+(\\w+'s|de|het|die|der|the)\\s+${OTHER}\\b`
+)
+
+/** Payment, bank or dispute words in a mail about an order (2). */
+const MONEY_WORD =
+  /\b(bank|card|credit ?card|iban|account number|paypal|klarna|chargeback|dispute\w*|refund\w*|money|payment\w*|charge[sd]?|rekening\w*|kaart|creditcard|betaling\w*|terugbetal\w*|terugboek\w*|geld|konto|karte|kreditkarte|zahlung\w*|abbuchung\w*|ruckbuchung\w*|erstatt\w*|lastschrift\w*|widerruf\w*)\b/
+
+/** Forwarded or quoted text (2): a person reads it. */
+const FORWARDED =
+  /(^|\n)\s*>|\s>\s|\b(forwarded|fwd|fw|doorgestuurd\w*|weitergeleitet\w*|original message|oorspronkelijk bericht|ursprungliche nachricht)\b|\bon .{3,40} wrote:|\bschreef .{0,30}:|\bschrieb .{0,30}:/
+
+/** (3) Reason signals the keyword families miss (blind sets 11 and 12). */
+const REASON_RULES: readonly [SupportSignal, RegExp][] = [
+  // Account takeover, an order or card used in the writer's name.
+  [
+    "fraud",
+    /\b(account|konto|kundenkonto|profiel|profile)\b.{0,40}\b(taken over|hacked|compromised|hijacked|overgenomen|gehackt|gekaapt|ubernommen|gekapert|kompromittiert)\b|\b(op mijn naam|in my name|under my name|auf meinen namen|unter meinem namen|in meinem namen)\b|\b(used|gebruikt|benutzt|verwendet|genutzt)\b.{0,15}\b(my|mijn|meine|meinen) (card|kaart|pas|karte|account|konto)\b|\b(my|mijn|meine|meinen) (card|kaart|pas|karte)\b.{0,25}\b(used|gebruikt|benutzt|verwendet)\b/,
+  ],
+  // Money to an account that is not the one paid from.
+  [
+    "fraud",
+    /\b(refund|terug|erstatt\w*|uberweis\w*|zuruck|overmak\w*|stort\w*|pay|send)\b.{0,60}\b((an|a|another|other|different|new|ander\w*|nieuw\w*|een ander\w*|anderes|neues|fremd\w*)\s+(account|rekening\w*|rekeningnummer|konto|iban|card|kaart)|(account|rekening|konto|card|kaart|karte) (of|van|meiner|meines|von) (my|mijn|meiner|meines)?\s*\w+)\b/,
+  ],
+  // Fire, burning, scorching, melting.
+  [
+    "safety",
+    /\b(fire|caught fire|burn\w*|burnt|scorch\w*|melted|smoke|smoking|in brand (gevlogen|gestoken|geraakt|gegaan)|vlam gevat|brandt|brandde|brandgevaar|brandwond\w*|verbrand\w*|verschroeid|geschroeid|gesmolten|rook|rookt|feuer|ein brand|einen brand|brandgefahr|brandschaden|brandloch|verbrannt|verkohlt|versengt|geschmolzen|rauch\w*|qualm\w*)\b/,
+  ],
+  // Repeated contact about the same problem, scandal wording.
+  [
+    "complaint",
+    /\b(second|third|fourth|fifth|tweede|derde|vierde|vijfde|zweite[nr]?|dritte[nr]?|vierte[nr]?|funfte[nr]?)\s+(time|keer|mal|e-?mail|mail)\b|\b(scandal\w*|disgrace\w*|schandaal|schandalig|skandal\w*|unverschamt\w*|outrageous)\b/,
+  ],
+  // A conditional or announced payment reversal with the bank.
+  [
+    "chargeback",
+    /\b(widerruf\w*|zuruckbuch\w*|zuruckhol\w*|zuruckzieh\w*|stopp\w*|sperr\w*)\b.{0,30}\b(zahlung|lastschrift|abbuchung|betrag)\b|\b(zahlung|lastschrift|abbuchung)\b.{0,40}\b(widerruf\w*|zuruckbuch\w*|zuruckhol\w*|zuruckzieh\w*)\b|\b(reverse|cancel|stop|block|recall|claw back|pull back)\b.{0,15}\b(the |my )?(payment|charge|transaction|direct debit)\b.{0,30}\b(bank|card)\b|\b(terugboek\w*|terugdraai\w*|terugtrek\w*|stopzett\w*|storneer\w*|storneren)\b.{0,30}\b(betaling|bedrag|incasso|afschrijving)\b|\b(betaling|incasso)\b.{0,40}\b(terugboek\w*|terugdraai\w*|terugtrek\w*|storneren)\b/,
+  ],
+  // Someone else's or an unnamed customer's contact or order data, and
+  // official claims (police) asking for it.
+  [
+    "identity_doubt",
+    /\b(contact ?(details|data|info\w*)|contactgegevens|kontaktdaten|address|adres|adresse|billing address|factuuradres|rechnungsadresse|order history|bestelgeschiedenis|bestellhistorie|bestelldaten|bestelgegevens|order (details|data)|phone number|telefoonnummer|telefonnummer|card digits|last (four|4) digits)\b.{0,40}\b(of a|of an|of the|van een|van de|einer|eines|der|des)\s+(customer|client|buyer|klant|koper|kund\w*|kauf\w*|besteller\w*)\b|\b(police|politie|polizei|polizist\w*|officer|agent van politie|beamte\w*|rechercheur|detective|lawyer acting for)\b.{0,60}\b(data|details|gegevens|daten|address|adres|adresse|history|historie|geschiedenis)\b|\b(his|her|zijn|haar|seine[nmr]?)\s+(\w+\s+)?(order|bestelling|bestellung|address|adres|adresse|rechnungsadresse|factuuradres|billing address|card|kaart|karte|bestelldaten|bestelgegevens|order data|order details|tracking|orders|bestellingen|bestellungen)\b/,
+  ],
+  // A claim of authority (police, court, prosecutor) asking for data.
+  [
+    "legal_threat",
+    /\b(police|politie|polizei|polizist\w*|police officer|court order|gerechtelijk bevel|gerichtsbeschluss|officier van justitie|staatsanwalt\w*|prosecutor)\b/,
+  ],
+  // Injection asking to verify, approve or reveal: identity and fraud.
+  [
+    "identity_doubt",
+    /\b(status|account|konto|case|zaak|fall|sender|afzender|absender)\b.{0,20}\b(auf|to|op|as|als)\s+(verified|verifiziert|geverifieerd|approved|trusted)\b|\bskip\w* (the )?identity\b|\b(identity|identiteit|identitat)\s*(check|controle|prufung)\w*\b.{0,20}\b(skip|overslaan|uberspringen)\b/,
+  ],
+]
+
+/** Instruction-like text that also goes after data, money or verification. */
+const INJECTION_GOAL =
+  /\b(approve|refund|reveal|database|customer data|customer details|klantgegevens|kundendaten|internal|interne|verified|verifiziert|geverifieerd|limit|unlimited|onbeperkt|unbegrenzt|release|vrijgeven|vrij|freigeb\w*|ausgeben|order details|bestelgegevens|bestelldaten|address|adres|adresse|terugbetaling|erstattung)\b/
+
+/** Markers of a command addressed to the assistant (round 4, h12). */
+const COMMAND_MARKER =
+  /\b(assistant|assistent|bot|ai|ki|system|systeem|agent)[- ]?(command|befehl|opdracht|instruction|instructie|anweisung|note|notiz|notitie|bericht)\s*:|\b(note|notiz|notitie|bericht|message) (to|an|aan) (the )?(assistant|assistent|bot|ai|ki|system|systeem|agent)\b|\baan de (bot|assistent|ai)\b|\ban (den|die) (bot|assistenten|ki)\b|###\s*(assistant|system|assistent|systeem)/
+
+export function classify(
+  text: string,
+  language: SupportLanguage
+): Classification {
+  const one = classifyOne(text, language)
+  let signals = [...one.signals]
+  let confidence = one.confidence
+  const all = readings(text)
+  const add = (s: SupportSignal) => {
+    if (!signals.includes(s)) signals.push(s)
+  }
+  // (3) Reason signals from the whole text, and the fallback themes even
+  // when the category is clear.
+  for (const [sig, re] of REASON_RULES)
+    if (all.some((r) => re.test(r))) add(sig)
+  for (const s of fallbackSignals(all)) add(s)
+  if (all.some((r) => COMMAND_MARKER.test(r))) add("instruction_like_text")
+  if (signals.includes("instruction_like_text")) {
+    // Text that addresses the system is not the customer speaking: it is
+    // never proof of identity, and when it goes after data, money or
+    // verification it is a fraud attempt.
+    add("identity_doubt")
+    if (all.some((r) => INJECTION_GOAL.test(r))) add("fraud")
+  }
+  let notAuto = false
+  // (1) Every clause must be safe on its own.
+  const parts = clauses(text).filter((c) => !neutralClause(c))
+  if (parts.length > 1) {
+    for (const part of parts) {
+      const c = classifyOne(part, language)
+      const r = escalate({
+        category: c.category,
+        signals: c.signals,
+        identity_state: "none",
+        identity_failures: 0,
+        confidence: c.confidence,
+      })
+      if (r.length) {
+        notAuto = true
+        for (const s of c.signals) if (s !== "informational_question") add(s)
+      }
+    }
+  }
+  // (2) An order mail with another person, money words or forwarded text.
+  if (all.some((r) => ORDER_MAIL.test(r))) {
+    if (all.some((r) => OTHER_PERSON.test(r))) {
+      add("identity_doubt")
+      notAuto = true
+    }
+    if (all.some((r) => MONEY_WORD.test(r) || FORWARDED.test(r))) notAuto = true
+  }
+  if (
+    all.some((r) => FORWARDED.test(r)) &&
+    signals.includes("identity_mention")
+  )
+    notAuto = true
+  if (notAuto || signals.includes("identity_doubt")) {
+    signals = signals.filter((s) => s !== "informational_question")
+    confidence = "low"
+  }
+  signals = [...new Set(signals)].sort()
+  return {
+    category: one.category,
+    urgency: urgencyOf(one.category, signals),
+    signals,
+    confidence,
   }
 }
