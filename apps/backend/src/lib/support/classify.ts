@@ -872,6 +872,64 @@ const SIGNAL_FAMILIES: Record<SupportLanguage, SignalRules> = {
   },
 }
 
+/*
+ * B36: better recognition of informational wording the allow-list already
+ * covers (carrier and duration questions, what is included, where to see the
+ * status, how returns work). No category is added to the allow-list and no
+ * escalation rule is touched.
+ */
+const B36: Record<SupportLanguage, Rules> = {
+  en: {
+    shipping: [
+      /\b(which|what) (carrier|courier|shipping (company|service|provider))\b/,
+      /\bhow long does (it|that|shipping|delivery) (usually |normally |typically )?take\b/,
+    ],
+    product_info: [
+      /\b(included|come with|comes with|supplied with|in the box|in the package)\b.{0,40}\?/,
+    ],
+    order_status: [
+      /\bwhere (can|do) i (see|check|find|view)\b.{0,25}\b(status|tracking)\b/,
+    ],
+    return: [
+      /\bhow (do|does|can) (a )?(returns?|the return( process)?) work\b/,
+    ],
+  },
+  nl: {
+    shipping: [
+      /\bwelke (vervoerder|bezorger|koerier|verzendpartij|pakketdienst)\b/,
+      /\bhoe lang duurt dat\b/,
+    ],
+    product_info: [
+      /\b(meegeleverd|meegestuurd|bijgeleverd|bij geleverd|inbegrepen|in de doos|bij de levering)\b.{0,40}\?/,
+    ],
+    order_status: [
+      /\bwaar (vind|zie|kan ik)\b.{0,25}\b(status|track)\w*/,
+    ],
+    return: [/\bhoe werkt (het )?(retour|retourneren|terugsturen)\w*/],
+  },
+  de: {
+    shipping: [
+      /\bwelche[rnms]? (versanddienst|paketdienst|zusteller|spediteur|transporteur|versandunternehmen)\b/,
+      /\bwie lange dauert das (normalerweise|ublicherweise|in der regel)\b/,
+    ],
+    product_info: [
+      /\b(dabei|mitgeliefert|im lieferumfang|enthalten|beigelegt|in der box|im paket)\b.{0,40}\?/,
+      /\bin welchen (grossen|groessen|farben|varianten|ausfuhrungen|ausfuehrungen)\b/,
+    ],
+    order_status: [/\bwo (sehe|finde|kann ich)\b.{0,25}\b(status|sendungsstatus)\b/],
+    return: [
+      /\bwie funktioniert (die |eine )?(ruckgabe|ruckgabe|ruecksendung|retoure|rucksendung|rueckgabe)\b/,
+      /\bzurueck(zu)?(schicken|senden|geben)\b/,
+    ],
+  },
+}
+for (const lang of ["en", "nl", "de"] as const)
+  for (const [c, rs] of Object.entries(B36[lang]))
+    FAMILIES[lang][c as SupportCategory] = [
+      ...(FAMILIES[lang][c as SupportCategory] ?? []),
+      ...(rs as RegExp[]),
+    ]
+
 function withFamilies<R extends Rules | SignalRules>(base: R, extra: R): R {
   const out: Record<string, RegExp[]> = {}
   for (const [k, v] of Object.entries(base)) out[k] = [...(v as RegExp[])]
@@ -1197,6 +1255,14 @@ const IDENTITY_MENTION =
 const STORE_QUESTION =
   /\b(how|can i|do i|do you|will i|hoe|kan ik|moet ik|krijg ik|sturen jullie|wie|kann ich|muss ich|bekomme ich|erhalte ich|senden sie)\b.{0,40}\b(log ?in|sign in|account|password|newsletter|e-?mails?|confirmation|inlog\w*|wachtwoord|nieuwsbrief|bevestiging|melde|anmeld\w*|konto|kundenkonto|passwort|bestatigung|winkelwagen|afreken|warenkorb|kasse|checkout|basket|cart)\w*|\b(opening hours|openingstijden|offnungszeiten)\b/
 
+/**
+ * A message that only thanks the store ("Thanks, the delivery was quick!"):
+ * no question, no trouble marker, nothing else asked. Handled like an
+ * opening question when the category is `other` (B36).
+ */
+const GRATITUDE =
+  /^(thanks|thank you|thx|many thanks|bedankt|dank u|dank je|hartelijk bedankt|danke|vielen dank|dankeschon)\b/
+
 /** A question: a question mark, or a question word at the start. */
 const QUESTION_FORM =
   /\?|^(can|could|may|how|when|where|what|which|is|are|do|does|has|have|will|any news|kan|kun|mag|hoe|wanneer|waar|wat|welke|is|zijn|heeft|hebben|weet|kann|konnen|darf|wie|wann|wo|was|welche|ist|sind|hat|haben|gibt)\b/
@@ -1254,7 +1320,10 @@ export function classify(
   if (
     calm &&
     (best === "other" || confidence === "low") &&
-    ((best === "other" && all.some((r) => STORE_QUESTION.test(r))) ||
+    ((best === "other" &&
+      (all.some((r) => STORE_QUESTION.test(r)) ||
+        (all.every((r) => !r.includes("?")) &&
+          GRATITUDE.test(normalise(text))))) ||
       (scored.length > 1 && scored.every((c) => AUTO_HANDLE_CATEGORIES.has(c))))
   )
     signals = [
