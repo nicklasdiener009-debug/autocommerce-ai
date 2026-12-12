@@ -48,7 +48,7 @@ const store = {
   listRuns: jest.fn(),
   getRun: jest.fn(),
 }
-const logger = { warn: jest.fn() }
+const logger = { warn: jest.fn(), info: jest.fn() }
 const d = { ports: { registry, offers, links }, store, logger }
 const executeRun = jest.fn()
 const validateSupplierConnection = jest.fn()
@@ -84,13 +84,18 @@ const req = (over: Record<string, unknown> = {}) =>
     query: {},
     body: {},
     auth_context: { actor_type: "user", actor_id: "user_1" },
-    scope: { s: 1 },
+    scope: {
+      s: 1,
+      resolve: (k: string) => (k === "user" ? users : logger),
+    },
     ...over,
   }) as any
+const users = { listUsers: jest.fn() }
 const apiKey = { actor_type: "api-key", actor_id: "apk_1" }
 
 beforeEach(() => {
   jest.resetAllMocks()
+  users.listUsers.mockResolvedValue([{ id: "user_1" }])
   registry.secretStatus.mockResolvedValue({ api_key_ref: { set: true } })
 })
 
@@ -118,13 +123,13 @@ describe("helpers", () => {
       expect(intQuery(v, 20, 1, 100)).toBe(20)
   })
 
-  it("requireUser: API key and anonymous are 403", () => {
+  it("requireUser: API key and anonymous are 403", async () => {
     for (const auth_context of [apiKey, undefined, { actor_type: "user" }]) {
       const r = res()
-      expect(requireUser(req({ auth_context }), r)).toBeUndefined()
+      expect(await requireUser(req({ auth_context }), r)).toBeUndefined()
       expect(r.statusCode).toBe(403)
     }
-    expect(requireUser(req(), res())).toBe("user_1")
+    expect(await requireUser(req(), res())).toBe("user_1")
   })
 
   it("syncErrorStatus: not_found 404, invalid_ 400, else 409", () => {

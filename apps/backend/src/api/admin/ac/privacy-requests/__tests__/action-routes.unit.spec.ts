@@ -4,6 +4,7 @@ import {
   REJECT_REASONS,
   RESOLUTIONS,
 } from "../../../../../modules/privacy-request/rules"
+import { MARKETING_OPS_MODULE } from "../../../../../modules/marketing-ops"
 import { SUPPORT_MODULE, SupportError } from "../../../../../modules/support"
 import { EmailHashKeyMissing } from "../../../../../lib/support-intake/email"
 import {
@@ -43,8 +44,11 @@ const privacy = {
   recordVerification: jest.fn(),
   completeRequest: jest.fn(),
   exportContacts: jest.fn(),
+  exportRequests: jest.fn(),
+  erasureTargets: jest.fn(),
 }
-const support = { getCase: jest.fn() }
+const support = { getCase: jest.fn(), eraseRequester: jest.fn() }
+const marketing = { consentHistory: jest.fn() }
 const users = { listUsers: jest.fn() }
 const channels = { listSalesChannels: jest.fn() }
 const orderAccess = { resolveAccess: jest.fn() }
@@ -66,6 +70,7 @@ const req = (over: Record<string, unknown> = {}) =>
         ({
           [PRIVACY_REQUEST_MODULE]: privacy,
           [SUPPORT_MODULE]: support,
+          [MARKETING_OPS_MODULE]: marketing,
           user: users,
           sales_channel: channels,
           order_access: orderAccess,
@@ -255,10 +260,16 @@ describe("start, reject, complete", () => {
 
   it("complete without a corrected address never hashes; with one it passes the hash", async () => {
     privacy.completeRequest.mockResolvedValue({ id: "pr_1" })
+    privacy.erasureTargets.mockResolvedValue({ case_ids: ["c1"] })
+    support.eraseRequester.mockResolvedValue({ redacted: 2 })
     await complete(req({ body: { resolution: "contact_data_erased" } }), res())
+    // erasure targets are read under the request lock and redacted before
+    // and after completion (IR-W2-50 F2)
     expect(privacy.completeRequest.mock.calls[0][2]).toEqual({
       resolution: "contact_data_erased",
+      erasure: { case_ids: ["c1"], messages_redacted: 2 },
     })
+    expect(support.eraseRequester).toHaveBeenCalledTimes(2)
     expect(hashKey).not.toHaveBeenCalled()
     hashKey.mockReturnValue("k")
     await complete(
@@ -358,17 +369,23 @@ describe("verify", () => {
       id: "pr_1",
       status: "verified",
     })
+    // a secret API key may not verify (SEC-0915-23): 403, nothing recorded
     r = res()
     await verify(req({ body, auth_context: apiKey }), r)
+    expect(r.statusCode).toBe(403)
+    expect(privacy.recordVerification).toHaveBeenCalledTimes(1)
+    r = res()
+    await verify(req({ body }), r)
     expect(r.body.verified).toBe(true)
-    expect(privacy.recordVerification.mock.calls[1][3]).toEqual({
-      type: "system",
-      id: "api_key:apk_1",
-    })
+    expect(privacy.recordVerification.mock.calls[1][3]).toEqual(admin)
   })
 })
 
 describe("export", () => {
+  beforeEach(() => {
+    marketing.consentHistory.mockResolvedValue([])
+    privacy.exportRequests.mockResolvedValue([])
+  })
   const contacts = [{ case_id: "c1" }, { case_id: "c1" }, { case_id: "c2" }]
   it("returns only inbound messages of linked cases, once per case, and skips cases that vanished", async () => {
     privacy.exportContacts.mockResolvedValue({

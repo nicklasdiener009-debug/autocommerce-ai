@@ -25,6 +25,14 @@ jest.mock("../../../../../lib/launch/publish/medusa", () => ({
 jest.mock("../../../../../lib/launch/publish/state", () => ({
   liveStoreIds: (...a: unknown[]) => liveStoreIds(...a),
 }))
+const isPaused = jest.fn()
+jest.mock("../../../../../lib/ops/pause-guard", () => ({
+  ...jest.requireActual("../../../../../lib/ops/pause-guard"),
+  pauseCheck:
+    () =>
+    (...a: unknown[]) =>
+      isPaused(...a),
+}))
 jest.mock("../../../../../lib/launch/publish/publish", () => ({
   withProductLock: async (_l: unknown, id: string, fn: any) => {
     lockOrder.push(id)
@@ -48,7 +56,13 @@ const req = (over: Record<string, unknown> = {}) =>
     auth_context: { actor_type: "user", actor_id: "user_1" },
     scope: {
       resolve: (k: string) =>
-        k === "user" ? users : k === "query" ? query : undefined,
+        k === "user"
+          ? users
+          : k === "query"
+            ? query
+            : k === "logger"
+              ? { info: jest.fn() }
+              : undefined,
     },
     ...over,
   }) as any
@@ -292,6 +306,16 @@ describe("POST stores/:id/prices", () => {
     expect(renew).toHaveBeenCalledTimes(4) // 2 leases, before and after the check
     expect(setup.setStorePrices).toHaveBeenCalledWith("store_1", prices)
     expect(r.body).toEqual({ written: 3 })
+  })
+
+  it("409 paused and no write when governance pauses price.apply", async () => {
+    wire({ var_a: "prod_a", var_b: "prod_a", var_c: "prod_a" }, [[]])
+    isPaused.mockResolvedValue(true)
+    const r = res()
+    await pricesRoute(req({ body: { prices } }), r)
+    expect(r.statusCode).toBe(409)
+    expect(r.body.code).toBe("paused")
+    expect(setup.setStorePrices).not.toHaveBeenCalled()
   })
 
   it("409 price_approval_required when the product is linked to the store's channel", async () => {

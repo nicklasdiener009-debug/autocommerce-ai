@@ -3,7 +3,6 @@ const flows = {
   setAudienceFlow: jest.fn(),
   recordClaimFlow: jest.fn(),
   reconcileFlow: jest.fn(),
-  confirmFlow: jest.fn(),
   suppressFlow: jest.fn(),
   unsubscribeFlow: jest.fn(),
   attributionFlow: jest.fn(),
@@ -17,7 +16,6 @@ jest.mock("../../../../../workflows/marketing-ops/flows", () => ({
   setAudienceFlow: (...a: unknown[]) => flows.setAudienceFlow(...a),
   recordClaimFlow: (...a: unknown[]) => flows.recordClaimFlow(...a),
   reconcileFlow: (...a: unknown[]) => flows.reconcileFlow(...a),
-  confirmFlow: (...a: unknown[]) => flows.confirmFlow(...a),
   suppressFlow: (...a: unknown[]) => flows.suppressFlow(...a),
   unsubscribeFlow: (...a: unknown[]) => flows.unsubscribeFlow(...a),
   attributionFlow: (...a: unknown[]) => flows.attributionFlow(...a),
@@ -37,7 +35,6 @@ import {
   audienceBody,
   campaignBody,
   claimBody,
-  confirmBody,
   consentStatusBody,
   creativeBody,
   experimentBody,
@@ -59,7 +56,6 @@ import { POST as audience } from "../campaigns/[id]/audience/route"
 import { POST as claims } from "../campaigns/[id]/claims/route"
 import { POST as reconcile } from "../campaigns/[id]/reconcile/route"
 import { GET as getCampaign } from "../campaigns/[id]/route"
-import { POST as confirm } from "../consent/confirm/route"
 import { POST as unsubscribe } from "../consent/unsubscribe/route"
 import { POST as suppress } from "../suppressions/route"
 import { GET as attribution } from "../attribution/route"
@@ -255,14 +251,6 @@ describe("schemas", () => {
       expect(claimBody.safeParse({ order_id: "o", value_minor }).success).toBe(
         false
       )
-    expect(
-      confirmBody.safeParse({ subject_key: subject, token: "t".repeat(15) })
-        .success
-    ).toBe(false)
-    expect(
-      confirmBody.safeParse({ subject_key: subject, token: "t".repeat(16) })
-        .success
-    ).toBe(true)
     // exactly one of subject_key / address
     for (const [schema, extra] of [
       [unsubscribeBody, { source: "unsubscribe_link" }],
@@ -466,19 +454,6 @@ describe("campaign steps: who may do what", () => {
 })
 
 describe("consent and suppression", () => {
-  it("confirm is a signed-in admin's act (SEC-W2-02): API key gets 403 and no token is checked", async () => {
-    const body = { subject_key: subject, token: "t".repeat(20) }
-    let r = res()
-    await confirm(req({ body, auth_context: apiKey }), r)
-    expect(r.statusCode).toBe(403)
-    expect(flows.confirmFlow).not.toHaveBeenCalled()
-    flows.confirmFlow.mockResolvedValue({ confirmed: true })
-    r = res()
-    await confirm(req({ body }), r)
-    expect(r.body).toEqual({ confirmed: true })
-    expect(flows.confirmFlow.mock.calls[0][1]).toEqual(body)
-  })
-
   it("unsubscribe and suppress work for any actor (stopping is always allowed), exactly one identifier", async () => {
     flows.unsubscribeFlow.mockResolvedValue({ done: 1 })
     flows.suppressFlow.mockResolvedValue({ done: 2 })

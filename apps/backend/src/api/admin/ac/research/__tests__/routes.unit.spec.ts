@@ -45,17 +45,21 @@ const res = () => {
   r.send = (b: unknown) => ((r.body = b), r)
   return r
 }
+const users = { listUsers: jest.fn() }
 const req = (over: Record<string, unknown> = {}) =>
   ({
     params: {},
     query: {},
     body: {},
     auth_context: { actor_type: "user", actor_id: "user_1" },
-    scope: {},
+    scope: { resolve: () => users },
     ...over,
   }) as any
 const apiKey = { actor_type: "api-key", actor_id: "apk_1" }
-beforeEach(() => jest.resetAllMocks())
+beforeEach(() => {
+  jest.resetAllMocks()
+  users.listUsers.mockResolvedValue([{ id: "user_1" }])
+})
 
 describe("shared helpers", () => {
   it("intQuery falls back instead of clamping out-of-range input", () => {

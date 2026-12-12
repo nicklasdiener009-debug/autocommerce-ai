@@ -190,13 +190,13 @@ describe("confirmFlow", () => {
 
   it("steps the consent with the token and a simulated flag, without evidence", async () => {
     const { ctx, svc } = world({})
-    await confirmFlow(ctx, input)
+    await confirmFlow(ctx.container, ctx.store_id, input)
     expect(svc.consentStep).toHaveBeenCalledWith(
       "s1",
       input.subject_key,
       "marketing_email",
       { kind: "confirm", token: input.token },
-      ADMIN,
+      { type: "customer", id: "double_opt_in_link" },
       null,
       true
     )
@@ -205,7 +205,7 @@ describe("confirmFlow", () => {
   it("a bound live mailer is never honoured: confirmation stays simulated", async () => {
     const live = { kind: "live", send: jest.fn() }
     const { ctx, svc } = world({ extra: { [MARKETING_MAILER_KEY]: live } })
-    await confirmFlow(ctx, input)
+    await confirmFlow(ctx.container, ctx.store_id, input)
     expect(svc.consentStep.mock.calls[0][6]).toBe(true)
     expect(live.send).not.toHaveBeenCalled()
   })
@@ -218,7 +218,9 @@ describe("confirmFlow", () => {
         status: 403,
       })
     )
-    await expect(confirmFlow(ctx, input)).rejects.toMatchObject({
+    await expect(
+      confirmFlow(ctx.container, ctx.store_id, input)
+    ).rejects.toMatchObject({
       code: "invalid_token",
     })
   })
