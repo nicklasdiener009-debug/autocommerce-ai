@@ -1,4 +1,4 @@
-import { SHIPPING_RATES } from "../markets/shipping"
+import { SHIPPING_RATES, shippingPriceMinor } from "../markets/shipping"
 /**
  * Product feed for Google Merchant free listings (AG-013-16). Pure mapping
  * and serialisation: no I/O, no upload. Only published products that are
@@ -55,6 +55,19 @@ export type FeedItem = {
 export const FEED_SHIPPING_PRICE: Record<"NL" | "DE", string> = {
   NL: `${(SHIPPING_RATES.nl.amount_minor / 100).toFixed(2)} EUR`,
   DE: `${(SHIPPING_RATES.de.amount_minor / 100).toFixed(2)} EUR`,
+}
+
+/**
+ * The feed's shipping price for an item at `price` ("12.34 EUR"): "0.00 EUR"
+ * from the market's free-shipping threshold (D-045), otherwise the rate.
+ */
+export function feedShippingPrice(
+  market: "nl" | "de",
+  price: string
+): string {
+  const cents = Math.round(Number(price.split(" ")[0]) * 100)
+  const minor = shippingPriceMinor(market, cents)
+  return `${(minor / 100).toFixed(2)} EUR`
 }
 
 const MAX_TITLE = 150
@@ -130,8 +143,12 @@ export function buildFeed(
         ...(brand ? { brand } : {}),
         ...(GTIN.test(gtin) ? { gtin } : {}),
         shipping_country: store.market === "de" ? "DE" : "NL",
-        shipping_price:
-          FEED_SHIPPING_PRICE[store.market === "de" ? "DE" : "NL"],
+        // D-045: free from the threshold, as the checkout charges it (one
+        // item at its price; review IR-W2-77 M1).
+        shipping_price: feedShippingPrice(
+          store.market === "de" ? "de" : "nl",
+          price
+        ),
       })
     }
   }

@@ -1,6 +1,7 @@
 import {
   FEED_SHIPPING_PRICE,
   buildFeed,
+  feedShippingPrice,
   formatPrice,
   toTsv,
   toXml,
@@ -60,6 +61,18 @@ describe("product feed mapping", () => {
     expect(i.link).toContain("/de/products/")
     expect(i).not.toHaveProperty("gtin")
     expect(i).not.toHaveProperty("brand")
+  })
+  it("writes free shipping from the D-045 threshold (IR-W2-77 M1)", () => {
+    const at = (amount: number, market: "nl" | "de" = "nl") =>
+      buildFeed({ ...store, market }, [
+        product({ variants: [{ id: "v", sku: "S", amount }] }),
+      ])[0].shipping_price
+    expect(at(49.99)).toBe("4.95 EUR")
+    expect(at(50)).toBe("0.00 EUR")
+    expect(at(120)).toBe("0.00 EUR")
+    expect(at(49.99, "de")).toBe("5.95 EUR")
+    expect(at(50, "de")).toBe("0.00 EUR")
+    expect(feedShippingPrice("nl", "50.00 EUR")).toBe("0.00 EUR")
   })
   it.each([
     ["draft", { status: "draft" }],

@@ -112,7 +112,7 @@ export const de: Dictionary = {
     subtotal: "Zwischensumme",
     shipping: "Versand",
     shippingAtCheckout: "An der Kasse",
-    freeShippingHint: "Kostenloser Versand ab 50 €",
+    freeShippingHint: "Kostenloser Versand ab {amount} €",
     tax: "Enthaltene MwSt.",
     total: "Gesamtsumme",
     inclVatNote: "Preise inklusive MwSt. (Testkonfiguration).",
