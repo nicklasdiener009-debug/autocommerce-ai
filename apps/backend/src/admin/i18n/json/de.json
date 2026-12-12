@@ -59,7 +59,8 @@
       "loading": "Wird geladen…",
       "error": "Laden fehlgeschlagen ({{code}}): {{message}}",
       "empty": "Nichts anzuzeigen.",
-      "notAvailableYet": "Noch nicht verfügbar: diese Backend-Route ist noch nicht zusammengeführt."
+      "notAvailableYet": "Noch nicht verfügbar: diese Backend-Route ist noch nicht zusammengeführt.",
+      "retry": "Erneut versuchen"
     },
     "filters": {
       "all": "Alle",
@@ -259,7 +260,25 @@
       "needsScope": "Die Route existiert, lehnte diese Abfrage aber ab ({{code}}). Wählen Sie einen Shop oder prüfen Sie die Parameter.",
       "readOnly": "Nur lesend, bis eine eigene Ansicht für diesen Bereich gebaut ist; hier gibt es keine Bedienelemente.",
       "guess": "Prüfpfad ist eine Annahme, bis die Route vorliegt",
-      "unknown": "Unbekannter Bereich"
+      "unknown": "Unbekannter Bereich",
+      "technical": "Technische Details"
+    },
+    "enums": {
+      "open": "Offen",
+      "in_progress": "In Bearbeitung",
+      "waiting_approval": "Wartet auf Freigabe",
+      "resolved": "Gelöst",
+      "dismissed": "Verworfen",
+      "critical": "Kritisch",
+      "high": "Hoch",
+      "medium": "Mittel",
+      "low": "Niedrig",
+      "pending": "Ausstehend",
+      "approved": "Genehmigt",
+      "rejected": "Abgelehnt",
+      "revision_requested": "Überarbeitung angefordert",
+      "cancelled": "Storniert",
+      "expired": "Abgelaufen"
     }
   }
 }

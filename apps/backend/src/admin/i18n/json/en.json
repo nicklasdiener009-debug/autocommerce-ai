@@ -59,7 +59,8 @@
       "loading": "Loading…",
       "error": "Could not load ({{code}}): {{message}}",
       "empty": "Nothing to show.",
-      "notAvailableYet": "Not available yet: this backend route has not been merged."
+      "notAvailableYet": "Not available yet: this backend route has not been merged.",
+      "retry": "Try again"
     },
     "filters": {
       "all": "All",
@@ -259,7 +260,25 @@
       "needsScope": "The route exists but refused this read ({{code}}). Choose a store or check the route's parameters.",
       "readOnly": "Read-only until a dedicated view is built for this area; no controls are offered here.",
       "guess": "probe path is a guess until the route is pushed",
-      "unknown": "Unknown area"
+      "unknown": "Unknown area",
+      "technical": "Technical details"
+    },
+    "enums": {
+      "open": "Open",
+      "in_progress": "In progress",
+      "waiting_approval": "Waiting for approval",
+      "resolved": "Resolved",
+      "dismissed": "Dismissed",
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low",
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "revision_requested": "Revision requested",
+      "cancelled": "Cancelled",
+      "expired": "Expired"
     }
   }
 }
