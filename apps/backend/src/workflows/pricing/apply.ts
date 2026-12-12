@@ -70,8 +70,7 @@ const exception = (
   severity: "high",
   store_id: p.store_id,
   responsible_role: "pricing_admin",
-  recommended_action:
-    "check the store price and the pricing history; correct it with a new proposal",
+  recommended_action: "check_store_price_and_history_then_propose_correction",
   retry_eligible: false,
   approval_required: false,
   ...over,
@@ -122,8 +121,7 @@ async function record(
           verified_minor: verified,
           error_code: (e as { code?: string })?.code ?? "unknown",
         },
-        recommended_action:
-          "the price is written but not recorded; apply the proposal again to record it",
+        recommended_action: "apply_proposal_again_to_record_written_price",
       })
     )
     throw e
@@ -147,7 +145,7 @@ async function record(
           verified_minor: verified,
         },
         recommended_action:
-          "check the store price list; roll back or re-propose",
+          "check_store_price_list_then_roll_back_or_repropose",
       })
     )
   return result
