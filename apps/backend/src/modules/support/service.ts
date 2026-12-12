@@ -649,6 +649,46 @@ class SupportModuleService extends MedusaService({
     return { redacted: ids.length, message_ids: ids }
   }
 
+  /**
+   * Retention sweep (docs/operations/data-retention.md): replaces inbound
+   * customer text of resolved or closed cases not touched since `before` with
+   * REDACTED_BODY, across stores, and records one system event per case.
+   * Idempotent: already redacted bodies are skipped. Counts only.
+   */
+  @InjectTransactionManager()
+  async redactExpiredInbound(
+    before: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ cases: number; redacted: number }> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const rows: { id: string; store_id: string; case_id: string }[] =
+      await sql.execute(
+        `update "support_message" m set "body" = ?, "updated_at" = now()
+         from "support_case" c
+         where m."case_id" = c."id" and m."store_id" = c."store_id"
+           and m."direction" = 'inbound' and m."deleted_at" is null and c."deleted_at" is null
+           and m."body" <> ? and c."status" in ('resolved', 'closed') and c."updated_at" < ?
+         returning m."id", m."store_id", m."case_id"`,
+        [REDACTED_BODY, REDACTED_BODY, before]
+      )
+    const byCase = new Map<string, { store_id: string; ids: string[] }>()
+    for (const r of rows) {
+      const e = byCase.get(r.case_id) ?? { store_id: r.store_id, ids: [] }
+      e.ids.push(r.id)
+      byCase.set(r.case_id, e)
+    }
+    for (const [case_id, e] of byCase) {
+      await this.event(
+        sql,
+        { id: case_id, store_id: e.store_id },
+        "inbound_redacted",
+        { type: "system", id: "retention" },
+        { message_ids: e.ids, count: e.ids.length }
+      )
+    }
+    return { cases: byCase.size, redacted: rows.length }
+  }
+
   /** A case with its messages and history, oldest first; 404 outside the store. */
   @InjectManager()
   async getCase(

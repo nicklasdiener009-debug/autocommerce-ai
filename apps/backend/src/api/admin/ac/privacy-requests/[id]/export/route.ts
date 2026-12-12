@@ -1,6 +1,12 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { SUPPORT_MODULE, SupportError } from "../../../../../../modules/support"
 import type SupportModuleService from "../../../../../../modules/support/service"
+import { MARKETING_OPS_MODULE } from "../../../../../../modules/marketing-ops"
+import type MarketingOpsModuleService from "../../../../../../modules/marketing-ops/service"
+import {
+  consentHashKey,
+  subjectKey,
+} from "../../../../../../lib/marketing-ops/consent"
 import { notFound, parse } from "../../../lifecycle/shared"
 import {
   ORDER_PERSONAL_FIELDS,
@@ -18,7 +24,7 @@ import {
  * request for an in-progress (verified) request. It is returned to the admin
  * only: never stored, never e-mailed. Contents: the contact addresses this
  * module holds, the customer's own messages in the linked support cases,
- * and, for a verified order, the order id with the Medusa fields that hold
+ * the requester's privacy requests, marketing consent records, and, for a verified order, the order id with the Medusa fields that hold
  * personal data (values stay in Medusa under legal retention).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -54,6 +60,22 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         if (!(e instanceof SupportError && e.status === 404)) throw e
       }
     }
+    // Consent records hold only the store-scoped subject key, so the key is
+    // derived from each exported address. Without a configured hash key the
+    // export says so instead of silently omitting them.
+    const hashKey = consentHashKey()
+    const keys = hashKey
+      ? contacts
+          .filter((c) => c.email)
+          .map((c) => subjectKey(store, c.email as string, hashKey))
+      : []
+    const marketing =
+      req.scope.resolve<MarketingOpsModuleService>(MARKETING_OPS_MODULE)
+    const consent_records = await marketing.consentHistory(store, keys)
+    const privacy_requests = await privacy(req).exportRequests(
+      store,
+      contacts.map((c) => c.id)
+    )
     res.json({
       export: {
         request_id: request.id,
@@ -61,6 +83,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         store_id: store,
         contacts,
         support_cases: cases,
+        privacy_requests,
+        consent_records,
+        consent_records_note: hashKey
+          ? null
+          : "Consent records could not be matched: no consent hash key is configured.",
         order: request.order_id
           ? {
               order_id: request.order_id,

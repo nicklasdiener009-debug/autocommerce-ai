@@ -35,7 +35,7 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
   moduleModels: [IntakeContact, PrivacyRequest, PrivacyRequestEvent],
   testSuite: ({ service, MikroOrmWrapper }) => {
     const sql = (q: string, params: unknown[] = []) =>
-      MikroOrmWrapper.forkManager().execute(q, params)
+      MikroOrmWrapper.forkManager().execute(q, params) as Promise<any[]>
     let n = 0
     const contact = (store = "sc_a", hash = H1, email = "guest@example.test") =>
       service.recordContact(store, {
@@ -732,6 +732,74 @@ moduleIntegrationTestRunner<PrivacyRequestModuleService>({
         (e) => ["completed", "rejected"].includes(e.type)
       )
       expect(decided).toHaveLength(1)
+    })
+
+    describe("retention sweep and export listing", () => {
+      const pol = { contact_email_days: 365, privacy_details_days: 365 }
+      const old = (id: string, ts = "2020-01-01") =>
+        sql(`update "intake_contact" set "created_at" = ? where "id" = ?`, [
+          ts,
+          id,
+        ])
+
+      it("erases old contact addresses, keeps recent ones and ones with an open request", async () => {
+        const gone = await contact("sc_a", H1)
+        const recent = await contact("sc_a", H2)
+        const open = await request("access", "sc_a", H3)
+        await old(gone.id)
+        await old(open.contact_id)
+        const r = await service.purgeExpired(new Date(), pol)
+        expect(r.contacts_erased).toBe(1)
+        const rows = await sql(
+          `select "id", "email", "email_hash", "erased_at" from "intake_contact" where "id" in (?, ?, ?)`,
+          [gone.id, recent.id, open.contact_id]
+        )
+        const by = (id: string) => rows.find((x: any) => x.id === id)
+        expect(by(gone.id)).toMatchObject({ email: null, email_hash: null })
+        expect(by(gone.id).erased_at).not.toBeNull()
+        expect(by(recent.id).email).not.toBeNull()
+        expect(by(open.contact_id).email).not.toBeNull()
+        // idempotent
+        expect(
+          (await service.purgeExpired(new Date(), pol)).contacts_erased
+        ).toBe(0)
+      })
+
+      it("clears the details of long-decided requests only", async () => {
+        const c1 = await contact("sc_a", H1)
+        const done = await service.createRequest(
+          "sc_a",
+          { kind: "correction", contact_id: c1.id, details: "my name is X" },
+          system
+        )
+        await service.rejectRequest("sc_a", done.id, "duplicate", admin)
+        const c2 = await contact("sc_a", H2)
+        const live = await service.createRequest(
+          "sc_a",
+          { kind: "correction", contact_id: c2.id, details: "keep me" },
+          system
+        )
+        await sql(
+          `update "privacy_request" set "decided_at" = '2020-01-01' where "id" = ?`,
+          [done.id]
+        )
+        const r = await service.purgeExpired(new Date(), pol)
+        expect(r.privacy_details_cleared).toBeGreaterThanOrEqual(1)
+        const rows = await sql(
+          `select "id", "details" from "privacy_request" where "id" in (?, ?)`,
+          [done.id, live.id]
+        )
+        expect(rows.find((x: any) => x.id === done.id).details).toBeNull()
+        expect(rows.find((x: any) => x.id === live.id).details).toBe("keep me")
+      })
+
+      it("lists the requester's requests, scoped to the store", async () => {
+        const r = await request("access", "sc_a", H1)
+        const list = await service.exportRequests("sc_a", [r.contact_id])
+        expect(list.map((x) => x.id)).toEqual([r.id])
+        expect(await service.exportRequests("sc_b", [r.contact_id])).toEqual([])
+        expect(await service.exportRequests("sc_a", [])).toEqual([])
+      })
     })
   },
 })

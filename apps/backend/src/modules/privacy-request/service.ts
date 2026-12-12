@@ -800,6 +800,90 @@ class PrivacyRequestModuleService extends MedusaService({
     return toRequest(row)
   }
 
+  /**
+   * Retention sweep (docs/operations/data-retention.md): erases the reply
+   * address of contacts older than `contact_email_days` unless a request about
+   * the contact is still open, and clears the free text of requests decided
+   * more than `details_days` ago. Idempotent; works across stores (a system
+   * job). Returns counts only, never values.
+   */
+  @InjectTransactionManager()
+  async purgeExpired(
+    now: Date,
+    policy: { contact_email_days: number; privacy_details_days: number },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ contacts_erased: number; privacy_details_cleared: number }> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const day = 24 * 60 * 60 * 1000
+    const contactCut = new Date(now.getTime() - policy.contact_email_days * day)
+    const detailsCut = new Date(
+      now.getTime() - policy.privacy_details_days * day
+    )
+    const erased = await sql.execute(
+      `update "intake_contact" c set "email" = null, "email_hash" = null, "erased_at" = ?, "updated_at" = now()
+       where c."erased_at" is null and c."deleted_at" is null and c."created_at" < ?
+         and not exists (select 1 from "privacy_request" r
+           where r."contact_id" = c."id" and r."deleted_at" is null and r."status" not in ('completed', 'rejected'))
+       returning c."id"`,
+      [now, contactCut]
+    )
+    const cleared = await sql.execute(
+      `update "privacy_request" set "details" = null, "updated_at" = now()
+       where "details" is not null and "deleted_at" is null
+         and "status" in ('completed', 'rejected') and "decided_at" < ?
+       returning "id"`,
+      [detailsCut]
+    )
+    return {
+      contacts_erased: erased.length,
+      privacy_details_cleared: cleared.length,
+    }
+  }
+
+  /** Every request about the requester's contacts (export listing, part 2). */
+  @InjectManager()
+  async exportRequests(
+    store_id: string,
+    contact_ids: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    Array<
+      Pick<
+        RequestRow,
+        | "id"
+        | "kind"
+        | "status"
+        | "received_at"
+        | "due_at"
+        | "details"
+        | "resolution"
+        | "reject_reason"
+        | "decided_at"
+      >
+    >
+  > {
+    if (!contact_ids.length) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "privacy_request" where "store_id" = ? and "contact_id" in (?) and "deleted_at" is null order by "received_at" asc, "id" asc`,
+      [store_id, contact_ids]
+    )
+    return rows.map((r) => {
+      const x = toRequest(r)
+      return {
+        id: x.id,
+        kind: x.kind,
+        status: x.status,
+        received_at: x.received_at,
+        due_at: x.due_at,
+        details: x.details,
+        resolution: x.resolution,
+        reject_reason: x.reject_reason,
+        decided_at: x.decided_at,
+      }
+    })
+  }
+
   /** The request's own contact plus every contact of the store with its address hash. */
   private async requesterContacts(
     sql: Sql,
