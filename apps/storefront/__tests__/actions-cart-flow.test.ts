@@ -150,6 +150,24 @@ describe("addToCartAction", () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 
+  it("reports payment_pending when the cart's payment is being confirmed (B133-09)", async () => {
+    store.addLineItem.mockResolvedValue({
+      ok: false,
+      status: 409,
+      code: "payment_pending",
+    })
+    expect(
+      await addToCartAction(
+        { status: "idle" },
+        form({ variant_id: "variant_1", quantity: "1" })
+      )
+    ).toEqual({ status: "payment_pending" })
+    // The cart is kept: no new cart, no cookie change.
+    expect(store.createCart).not.toHaveBeenCalled()
+    expect(jar.set).not.toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   it("errors when no cart can be created", async () => {
     jar.values.clear()
     store.retrieveCart.mockResolvedValue({ status: "none" })
@@ -206,6 +224,29 @@ describe("updateLineAction and removeLineAction", () => {
     await expect(removeLineAction(form({ line_id: "item_1" }))).rejects.toThrow(
       "redirect /nl/cart?error=update"
     )
+  })
+
+  it("redirects to the payment-pending notice when an edit is refused while paying (B133-09)", async () => {
+    const pending = { ok: false, status: 409, code: "payment_pending" }
+    store.updateLineItem.mockResolvedValue(pending)
+    await expect(
+      updateLineAction(form({ line_id: "item_1", quantity: "3", locale: "de" }))
+    ).rejects.toThrow("redirect /de/cart?error=payment_pending")
+    store.deleteLineItem.mockResolvedValue(pending)
+    await expect(removeLineAction(form({ line_id: "item_1" }))).rejects.toThrow(
+      "redirect /nl/cart?error=payment_pending"
+    )
+    // Another 409 stays the generic update error.
+    store.deleteLineItem.mockResolvedValue({
+      ok: false,
+      status: 409,
+      code: "other",
+    })
+    await expect(removeLineAction(form({ line_id: "item_1" }))).rejects.toThrow(
+      "redirect /nl/cart?error=update"
+    )
+    expect(jar.delete).not.toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it("treats an unchanged over-limit quantity as success", async () => {
@@ -324,6 +365,16 @@ describe("startCheckoutAction steps", () => {
     store.listShippingOptions.mockResolvedValue([{ id: "so_1" }])
     store.addShippingMethod.mockResolvedValue({ ok: false })
     expect((await run()).formError).toBe("no_shipping_method")
+  })
+
+  it("shows payment_pending when the cart edits at checkout are refused while paying (B133-09)", async () => {
+    const pending = { ok: false, status: 409, code: "payment_pending" }
+    store.updateCartDetails.mockResolvedValue(pending)
+    expect((await run()).formError).toBe("payment_pending")
+    store.updateCartDetails.mockResolvedValue({ ok: true })
+    store.addShippingMethod.mockResolvedValue(pending)
+    expect((await run()).formError).toBe("payment_pending")
+    expect(store.startCheckout).not.toHaveBeenCalled()
   })
 
   it.each([

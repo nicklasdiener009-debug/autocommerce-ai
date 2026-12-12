@@ -49,7 +49,13 @@ async function Cart({
         dict={dict}
         cart={data.cart}
         notice={
-          data.stale ? "reset" : error === "update" ? "update_error" : null
+          data.stale
+            ? "reset"
+            : error === "update"
+              ? "update_error"
+              : error === "payment_pending"
+                ? "payment_pending"
+                : null
         }
         updateAction={updateLineAction}
         removeAction={removeLineAction}

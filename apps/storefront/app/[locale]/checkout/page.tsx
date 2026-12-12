@@ -41,7 +41,11 @@ async function Checkout({ locale }: { locale: Locale }) {
     return (
       <>
         {data.stale ? <ForgetStaleCart /> : null}
-        <CartNoticeMessage notice={data.stale ? "reset" : null} dict={dict} />
+        <CartNoticeMessage
+          notice={data.stale ? "reset" : null}
+          dict={dict}
+          locale={locale}
+        />
         <div data-testid="checkout-empty">
           <p>{dict.checkout.emptyCart}</p>
           <Link href={`/${locale}`} className="button">

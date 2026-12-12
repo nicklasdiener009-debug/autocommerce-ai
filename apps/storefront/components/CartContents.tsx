@@ -12,7 +12,7 @@ import styles from "./CartContents.module.css"
 
 type FormAction = (formData: FormData) => void | Promise<void>
 
-export type CartNotice = "reset" | "update_error" | null
+export type CartNotice = "reset" | "update_error" | "payment_pending" | null
 
 function show(money: Money | null, locale: Locale): string {
   return money
@@ -23,14 +23,29 @@ function show(money: Money | null, locale: Locale): string {
 export function CartNoticeMessage({
   notice,
   dict,
+  locale,
 }: {
   notice: CartNotice
   dict: Dictionary
+  locale: Locale
 }) {
   if (notice === "reset")
     return (
       <StatusMessage tone="warning" testId="cart-reset-notice">
         <p>{dict.cart.resetNotice}</p>
+      </StatusMessage>
+    )
+  // B133-09: the cart is kept; reloading shows it again (or the order once
+  // the payment is confirmed and the cart became an order).
+  if (notice === "payment_pending")
+    return (
+      <StatusMessage tone="warning" testId="cart-payment-pending">
+        <p>{dict.cart.paymentPending}</p>
+        <p>
+          <a href={`/${locale}/cart`} data-testid="cart-reload">
+            {dict.cart.reload}
+          </a>
+        </p>
       </StatusMessage>
     )
   if (notice === "update_error")
@@ -103,7 +118,7 @@ export function CartContents({
   if (!cart || cart.lines.length === 0) {
     return (
       <>
-        <CartNoticeMessage notice={notice} dict={dict} />
+        <CartNoticeMessage notice={notice} dict={dict} locale={locale} />
         <div className={styles.empty} data-testid="cart-empty">
           <p>{dict.cart.empty}</p>
           <Link href={`/${locale}`} className="button">
@@ -116,7 +131,7 @@ export function CartContents({
 
   return (
     <>
-      <CartNoticeMessage notice={notice} dict={dict} />
+      <CartNoticeMessage notice={notice} dict={dict} locale={locale} />
       <div className={styles.layout}>
         <ul
           className={styles.lines}

@@ -190,6 +190,8 @@ export const de: Dictionary = {
     addError:
       "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
     addUnavailable: "Dieses Produkt ist in diesem Shop nicht verfügbar.",
+    addPaymentPending:
+      "Deine Zahlung wird gerade bestätigt, deshalb kann dein Warenkorb jetzt nicht geändert werden. Dein Warenkorb bleibt erhalten.",
     quantityLimitReached:
       "Du kannst höchstens {max} Stück dieser Variante im Warenkorb haben.",
   },
@@ -220,6 +222,9 @@ export const de: Dictionary = {
       "Dein vorheriger Warenkorb ist nicht mehr verfügbar. Wir haben einen neuen, leeren Warenkorb für dich angelegt.",
     updateError:
       "Der Warenkorb konnte nicht aktualisiert werden. Bitte versuche es erneut.",
+    paymentPending:
+      "Deine Zahlung wird gerade bestätigt, deshalb kann dein Warenkorb jetzt nicht geändert werden. Dein Warenkorb bleibt erhalten; es wird nichts doppelt abgebucht. Bitte warte kurz und lade die Seite neu.",
+    reload: "Seite neu laden",
     maxQuantityHint: "Höchstens {max} pro Produkt.",
   },
   checkout: {
