@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import {
   SHIPMENT_STATUSES,
   SUPPLIER_ORDER_STATUSES,
@@ -24,7 +24,7 @@ export const supplierOrdersAdminRateLimit = rateLimit({
   name: "supplier_orders_admin_ip",
   limit: () => envInt("SUPPLIER_ORDERS_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/

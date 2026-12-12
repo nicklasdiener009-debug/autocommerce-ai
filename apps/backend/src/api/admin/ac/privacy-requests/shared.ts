@@ -12,7 +12,7 @@ import {
 import { ORDER_ACCESS_MODULE } from "../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../modules/order-access/service"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { PRIVACY_REQUEST_MODULE } from "../../../../modules/privacy-request"
 import {
   MAX_DETAILS_CHARS,
@@ -45,7 +45,7 @@ export const privacyAdminRateLimit = rateLimit({
   name: "privacy_admin_ip",
   limit: () => envInt("PRIVACY_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const privacy = (req: MedusaRequest) =>

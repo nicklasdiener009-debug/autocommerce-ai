@@ -40,7 +40,7 @@ import {
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
-import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -102,7 +102,7 @@ const monitoringAdminRateLimit = rateLimit({
   name: "monitoring_admin_ip",
   limit: () => envInt("MONITORING_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 /**

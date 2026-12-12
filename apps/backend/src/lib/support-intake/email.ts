@@ -1,9 +1,10 @@
 import { createHmac } from "node:crypto"
+import { canonicaliseEmail } from "../email/canonical"
 import { acEnvironment } from "../ops/governance-port"
 
 /**
  * Reply addresses of the storefront contact form (AG-010-02). The address is
- * normalised (trim, lowercase) and hashed with HMAC-SHA256 under
+ * normalised (canonicalised: trim, lowercase, NFKC, invisible characters stripped) and hashed with HMAC-SHA256 under
  * SUPPORT_EMAIL_HASH_KEY, so rate limits and privacy-request matching never
  * need the address itself, and the hash cannot be reversed with a public
  * address list. Outside development and test the key is required.
@@ -20,7 +21,7 @@ export class EmailHashKeyMissing extends Error {
 }
 
 export function normaliseEmail(email: string): string {
-  return email.trim().toLowerCase()
+  return canonicaliseEmail(email) ?? email.trim().toLowerCase()
 }
 
 /** The HMAC key; throws outside development/test when it is unset or short. */

@@ -7,7 +7,7 @@ import type {
   LaunchDeps,
   PublicationActor,
 } from "../../../../lib/launch/publish/ports"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { ValidationError } from "../../../../lib/validation/run/run"
 import { LifecycleError } from "../../../../modules/lifecycle"
 import { ProductValidationError } from "../../../../modules/product-validation"
@@ -27,14 +27,14 @@ export const storesAdminRateLimit = rateLimit({
   name: "stores_admin_ip",
   limit: () => envInt("STORES_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const launchAdminRateLimit = rateLimit({
   name: "launch_admin_ip",
   limit: () => envInt("LAUNCH_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const launchDeps = (req: MedusaRequest): LaunchDeps =>

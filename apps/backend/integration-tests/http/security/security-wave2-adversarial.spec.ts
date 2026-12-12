@@ -200,7 +200,7 @@ medusaIntegrationTestRunner({
       // SEC-0915-65 (Low): address twins (invisible character, look-alike
       // letter) each get their own address hash, so the per-address limit
       // that protects one inbox does not hold. See the pure suite.
-      it.failing(
+      it(
         "SEC-0915-65 address twins share the per-address contact limit",
         async () => {
           process.env.SUPPORT_CONTACT_EMAIL_RATE_LIMIT = "2"
@@ -229,7 +229,7 @@ medusaIntegrationTestRunner({
 
       if (HAS_POST_PURCHASE)
         // SEC-0915-67 (Low): admin limiters key on the raw IP, not the /64.
-        it.failing(
+        it(
           "SEC-0915-67 rotating IPv6 addresses inside one /64 does not reset an admin limit (post-purchase)",
           async () => {
             process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "3"

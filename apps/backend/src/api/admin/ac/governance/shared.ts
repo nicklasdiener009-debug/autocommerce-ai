@@ -3,7 +3,7 @@ import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { BUDGET_CATEGORIES } from "../../../../lib/governance/catalogue"
 import { GovernanceError } from "../../../../lib/governance/errors"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import type { GovernanceActor } from "../../../../lib/ops/governance-port"
 import { GOVERNANCE_MODULE } from "../../../../modules/governance"
 import type GovernanceModuleService from "../../../../modules/governance/service"
@@ -21,7 +21,7 @@ export const governanceAdminRateLimit = rateLimit({
   name: "governance_admin_ip",
   limit: () => envInt("GOVERNANCE_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/
