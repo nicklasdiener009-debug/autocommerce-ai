@@ -28,7 +28,7 @@ function paidOrder(over: Record<string, unknown> = {}) {
     email: "guest@example.com",
     locale: null,
     currency_code: "eur",
-    subtotal: { numeric: 20 },
+    item_total: { numeric: 20 },
     shipping_total: 4.95,
     tax_total: "3.47",
     total: { numeric: 24.95 },
@@ -144,6 +144,53 @@ describe("prepareOrderConfirmation", () => {
       },
     })
     expect(q.calls[0].filters).toEqual({ id: "order_1" })
+  })
+
+  it("MP-2C-04: subtotal is the VAT-inclusive item total, cent-rounded, so subtotal + shipping = total", async () => {
+    // Real paid NL order (Medusa 2.23): order.subtotal = items + shipping
+    // excl. VAT, unrounded. The mail must not show that number.
+    const q = fakeQuery({
+      order: [
+        paidOrder({
+          subtotal: 24.75206611570248,
+          item_total: { numeric: 25 },
+          shipping_total: 4.95,
+          tax_total: 5.1979338842975205,
+          total: "29.95",
+          items: [
+            {
+              title: "Mug",
+              variant_title: null,
+              quantity: 1,
+              unit_price: 25.000000000000004,
+              total: 24.999999999999996,
+            },
+          ],
+        }),
+      ],
+    })
+    const p: any = await prepareOrderConfirmation(q, "order_1")
+    expect(q.calls[0].fields).toContain("item_total")
+    expect(q.calls[0].fields).not.toContain("subtotal")
+    expect(p.data).toMatchObject({
+      subtotal: 25,
+      shipping_total: 4.95,
+      tax_total: 5.2,
+      total: 29.95,
+      items: [{ unit_price: 25, total: 25 }],
+    })
+    expect(
+      Math.round((p.data.subtotal + p.data.shipping_total) * 100)
+    ).toBe(Math.round(p.data.total * 100))
+  })
+
+  it("rounds half up to the cent", async () => {
+    const q = fakeQuery({
+      order: [paidOrder({ item_total: 10.005, tax_total: 1.004999 })],
+    })
+    const p: any = await prepareOrderConfirmation(q, "order_1")
+    expect(p.data.subtotal).toBe(10.01)
+    expect(p.data.tax_total).toBe(1)
   })
 
   it("defaults missing fields instead of sending garbage", async () => {
