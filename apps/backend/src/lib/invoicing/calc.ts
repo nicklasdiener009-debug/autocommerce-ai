@@ -5,6 +5,8 @@
  * this file: rates are basis points (21 % = 2100).
  */
 
+import { toCents } from "../../modules/stripe-checkout/money"
+
 export type InvoiceLine = {
   description: string
   quantity: number
@@ -44,11 +46,25 @@ export function exponentOf(currency: string): number {
   return e
 }
 
-/** Decimal major units (Medusa order fields) to integer minor units. */
+/**
+ * Decimal major units (Medusa order fields) to integer minor units, half up
+ * (away from zero) on the decimal digits, exactly as checkout and refunds
+ * count the captured money (stripe-checkout/money.ts toCents). B122-05: the
+ * earlier `Math.round(n * 100)` rounded ties in binary floating point, so
+ * 1.005 became 100 and -1.005 became -100 (not 101 / -101), and an invoice
+ * could then differ by a cent from the captured amount a refund is checked
+ * against.
+ */
 export function toMinor(major: unknown, currency = "EUR"): number {
-  const n = Number(major)
-  if (!Number.isFinite(n)) throw new Error("invoice: amount is not a number")
-  return Math.round(n * 10 ** exponentOf(currency))
+  if (exponentOf(currency) !== 2)
+    throw new Error(`invoice: currency ${currency} is not supported`)
+  if (major === null || major === undefined || major === "")
+    throw new Error("invoice: amount is not a number")
+  try {
+    return toCents(major as never)
+  } catch {
+    throw new Error("invoice: amount is not a number")
+  }
 }
 
 /** Percent from Medusa tax lines (e.g. 21 or 19.5) to basis points. */
