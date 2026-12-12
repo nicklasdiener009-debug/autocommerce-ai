@@ -451,7 +451,7 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     return out
   }
 
-  /** Highest daily budget in force at any moment of [start, end). */
+  /** Highest daily budget in force at any moment of [start, end). History is time-ordered (appended with now()); a clock going backwards breaks that. */
   private maxBudgetIn(c: StoredCampaign, start: number, end: number): number {
     let inForce = c.budget_history[0].daily_minor
     let max = 0
@@ -479,15 +479,15 @@ export class MockChannelAdapter implements MarketingChannelAdapter {
     const raw = {
       external_campaign_ref: c.ref,
       currency: c.budget.currency,
-      days: days.map((d) => ({
-        day: d.day,
+      days: days.map((d) => {
         // A day spends at most the highest budget in force during that day, not today's budget.
-        amount_minor: Math.min(
-          script.spend_per_day_minor ?? this.maxBudgetIn(c, d.end - DAY_MS, d.end),
-          this.maxBudgetIn(c, d.end - DAY_MS, d.end)
-        ),
-        final: d.end + this.spendDelayMs <= now,
-      })),
+        const cap = this.maxBudgetIn(c, d.end - DAY_MS, d.end)
+        return {
+          day: d.day,
+          amount_minor: Math.min(script.spend_per_day_minor ?? cap, cap),
+          final: d.end + this.spendDelayMs <= now,
+        }
+      }),
     }
     const p = parseProvider(providerSpendSchema, raw)
     const { to } = validRange(range)
