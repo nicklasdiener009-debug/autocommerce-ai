@@ -428,10 +428,11 @@ async function requirePublishable(
  */
 export async function publish(
   outer: LaunchDeps,
-  input: { package_id: string; approval_id: string },
+  input: { package_id: string; approval_id: string; store_id?: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
-  const pkg = await getPackage(outer, input.package_id)
+  // With store_id (the admin route, contract 12) another store's package is 404.
+  const pkg = await getPackage(outer, input.package_id, input.store_id)
   return withProductLock(outer.lock, pkg.product_id, async (lease) => {
     const deps = leased(outer, lease)
     const store = await deps.stores.getStore(pkg.store_id)
@@ -537,11 +538,16 @@ export async function unpublish(
  */
 export async function rollback(
   outer: LaunchDeps,
-  input: { event_id: string },
+  input: { event_id: string; store_id?: string },
   actor: PublicationActor
 ): Promise<PublicationOutcome> {
   const target = await outer.stores.getPublicationEvent(input.event_id)
-  if (!target) throw notFound("event")
+  // With store_id (the admin route, contract 12) another store's event is 404.
+  if (
+    !target ||
+    (input.store_id !== undefined && target.store_id !== input.store_id)
+  )
+    throw notFound("event")
   return withProductLock(outer.lock, target.product_id, async (lease) => {
     const deps = leased(outer, lease)
     const ev = await deps.stores.getPublicationEvent(input.event_id)
