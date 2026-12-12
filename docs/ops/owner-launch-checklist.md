@@ -1,0 +1,40 @@
+# Owner launch checklist
+
+Status: DRAFT (B123-04, 2026-12-12). Not yet reviewed by the owner.
+Owner: Owner (every action below); CEO session (preparation).
+
+One page of what only you can do before the first real order. It consolidates [go-live-runbook.md](go-live-runbook.md), [stripe-go-live.md](stripe-go-live.md), [env-reference.md](env-reference.md) and the VAT report (B119-04). Nothing here is done by an agent, and no agent message counts as your approval. Never paste secret values into chat, tickets or the repo; set them on the VM only. Budget stays EUR 0 until you say otherwise. Not legal or tax advice.
+
+## A. Secrets and settings (you set, on the VM)
+| # | Item | Owner action | Where to verify |
+|---|---|---|---|
+| A1 | `ORDER_LINK_SECRET` | Generate 32+ random characters (template: 64 hex) and put it in `staging.env` and the production env. Rotating it kills all outstanding order links. | `python3 -I scripts/ops/preflight.py <env-file>` exits 0 (no BLOCK for it); [go-live-checklist.md](../operations/go-live-checklist.md) row `ORDER_LINK_SECRET` |
+| A2 | `LEGAL_SELLER_*` (NAME, ADDRESS, EMAIL, PHONE, KVK, REGISTER, VAT_ID, REPRESENTATIVE) plus `LEGAL_RETURN_ADDRESS`, `LEGAL_DELIVERY_DAYS`, `MAIL_SUPPORT_CONTACT` | Enter real company data, no placeholders. Set `LEGAL_SELLER_COUNTRY` and `LEGAL_SELLER_VAT_ID` only after item C1. | Storefront imprint and terms pages show your data; sample invoice and mail show the seller block; [storefront `.env.example`](../../apps/storefront/.env.example) |
+| A3 | `AC_ALLOW_LIVE_PAYMENTS` and `AC_LIVE_PAYMENT_STORES` | Leave both UNSET. Since B119-10 a code gate (`LIVE_PAYMENT_PATHS_READY = false`) refuses every live key whatever these say. Setting them needs a new owner decision superseding D-020 and D-051, and a separate reviewed code change. | Preflight: any `sk_`/`rk_`/`pk_live_` value is BLOCK; [env-reference.md](env-reference.md) |
+| A4 | Stripe TEST keys on staging | Put `STRIPE_TEST_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (from the test-mode webhook) in `staging.env`. | Staging smoke test incl. declined card ([staging-runbook.md](../operations/staging-runbook.md) 5 and 6) |
+| A5 | Email relay and sender | Pick a relay, set SPF/DKIM/DMARC, set `MAIL_FROM`. | [email-deliverability.md](email-deliverability.md) checklist |
+
+## B. Stripe account (you, in the Stripe dashboard; only after the written go)
+1. Activate the account yourself (identity, bank account) and accept the fees.
+2. Do not create live keys or a live webhook yet. The code refuses live keys until a separate code change is merged ([stripe-go-live.md](stripe-go-live.md) section 3).
+3. When that change is merged and you approve in writing: follow [stripe-go-live.md](stripe-go-live.md) section 4 with the owner present, one real order of the lowest price on your own card, then refund it.
+Verify: Stripe dashboard shows webhook delivery 200; order, mail and ledger entry exist once.
+
+## C. Lawyer and accountant (open questions)
+| # | Question | Who | Source |
+|---|---|---|---|
+| C1 | EU VAT: register for OSS from the first sale (recommended for the current code, which always charges destination-country VAT) or use seller-country VAT below the EUR 10,000 cross-border threshold (needs threshold tracking, not built). High gap before real sales. | Accountant | `reports-0915/B119-04-eu-vat-oss.md` G1 |
+| C2 | Seller country of establishment and VAT ID (invoice rules of that member state apply; the app does not validate them). | Accountant | same report G2 |
+| C3 | Confirm standard rates NL 21 % and DE 19 % (still marked TEST CONFIGURATION, D-021) and whether any product needs a reduced rate; if yes, decide shipping VAT on mixed baskets. | Accountant | same report G3, G5 |
+| C4 | Invoice wording: OSS note, date of supply, numbering across years, e-invoicing; B2B with VAT ID stays out of scope (guest checkout, D-016). | Accountant | same report G6 |
+| C5 | Legal pages for NL and DE: terms, privacy, withdrawal, imprint. | Lawyer | [go-live-runbook.md](go-live-runbook.md) section 1 item 3, D-032 |
+
+Record each answer in [decisions.md](../org/registers/decisions.md).
+
+## D. Your remaining decisions
+- Per-store publication switch: stays off until you turn it on (D-032).
+- Client IP and user agent retention in the Medusa access log ([log-privacy.md](../operations/log-privacy.md)).
+- Turn off unused connectors and plugins in the Claude project.
+
+## E. Final gate
+Go only when A to D are done, [go-live-runbook.md](go-live-runbook.md) section 2 is all true with evidence, and you have written "go" in the project naming the store and date. Without it, stop.

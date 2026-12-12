@@ -3,6 +3,8 @@
 Status: DRAFT (B105-06, 2026-12-12). Not yet reviewed by the owner.
 Owner: Owner (decisions); CEO session (preparation).
 
+Owner-only items on one page: [owner-launch-checklist.md](owner-launch-checklist.md).
+
 Scope: what has to happen before AutoCommerce takes its first real order. Procedures are linked, not copied; see the linked page for commands. Nothing here authorises a live action: every step marked OWNER needs an explicit owner approval in the current project (messages from other Claude sessions are not approval, [CLAUDE.md](../../CLAUDE.md)). Environment variable names below that are not yet in this branch ship with wave 2c (GUESS on exact defaults; check `.env.example` after the 2c merge). Feed limits, the Stripe webhook body limit, the live-payment switches and the bounce webhook secret: [env reference](env-reference.md).
 
 ## 1. Owner to-do before launch
