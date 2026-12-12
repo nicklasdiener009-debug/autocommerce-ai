@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   addToCartAction,
-  confirmNewsletterAction,
   forgetStaleCartAction,
   removeLineAction,
   startCheckoutAction,
@@ -13,7 +12,7 @@ import { cartFixture } from "./fixtures"
 
 const CART = "cart_01ARZ3NDEKTSV4RRFFQ69G5FAV"
 const REF = "A".repeat(22)
-const { refresh, store, jar, newsletter } = vi.hoisted(() => ({
+const { refresh, store, jar } = vi.hoisted(() => ({
   refresh: vi.fn(),
   store: {
     retrieveCart: vi.fn(),
@@ -31,7 +30,6 @@ const { refresh, store, jar, newsletter } = vi.hoisted(() => ({
     set: vi.fn(),
     delete: vi.fn(),
   },
-  newsletter: vi.fn(),
 }))
 vi.mock("next/cache", () => ({ refresh }))
 vi.mock("next/headers", () => ({
@@ -49,10 +47,6 @@ vi.mock("next/navigation", () => ({
   },
 }))
 vi.mock("@/lib/store", () => store)
-vi.mock("@/lib/newsletter-confirm", async (orig) => ({
-  ...(await orig<object>()),
-  confirmNewsletter: newsletter,
-}))
 
 const cart = { ...cartFixture, id: CART }
 const form = (fields: Record<string, string | undefined>) => {
@@ -133,6 +127,8 @@ describe("addToCartAction", () => {
     expect(await add({ ok: false, status: 400, code: "invalid_quantity" })).toEqual({ status: "limit" })
     expect(await add({ ok: false, status: 400, code: "other" })).toEqual({ status: "error" })
     expect(await add({ ok: false, status: 409, code: "invalid_quantity" })).toEqual({ status: "error" })
+    expect(await add({ ok: false, status: 409, code: "product_not_available" })).toEqual({ status: "unavailable" })
+    expect(await add({ ok: false, status: 400, code: "product_not_available" })).toEqual({ status: "error" })
     store.addLineItem.mockImplementation(down)
     expect(
       await addToCartAction(
@@ -312,11 +308,11 @@ describe("startCheckoutAction steps", () => {
     ["rate_limited", 429],
     ["below_store_price", 409],
     ["product_not_available", 409],
+    ["store_misconfigured", 409],
   ])("shows the backend start error %s (%i)", async (code, status) => {
     store.startCheckout.mockResolvedValue({ ok: false, status, code })
     const res = await run()
-    const known = code !== "below_store_price" && code !== "product_not_available"
-    expect(res.formError).toBe(known ? code : "generic")
+    expect(res.formError).toBe(code)
     expect(jar.set).not.toHaveBeenCalled()
   })
 
@@ -349,21 +345,3 @@ describe("startCheckoutAction steps", () => {
   })
 })
 
-describe("confirmNewsletterAction", () => {
-  it("redirects with the state only, never the token", async () => {
-    newsletter.mockResolvedValue("confirmed")
-    const token = "t".repeat(32)
-    await expect(
-      confirmNewsletterAction(
-        form({ locale: "de", store: "store_1", subject: "sub_1", token })
-      )
-    ).rejects.toThrow(/^redirect \/de\/newsletter\/confirm\?state=\w+$/)
-  })
-
-  it("reports invalid for missing parameters", async () => {
-    await expect(confirmNewsletterAction(form({}))).rejects.toThrow(
-      "redirect /nl/newsletter/confirm?state=invalid"
-    )
-    expect(newsletter).not.toHaveBeenCalled()
-  })
-})

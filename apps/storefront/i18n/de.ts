@@ -91,6 +91,7 @@ export const de: Dictionary = {
     imageAlt: "Bild von {title}",
     addError:
       "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
+    addUnavailable: "Dieses Produkt ist in diesem Shop nicht verfügbar.",
     quantityLimitReached:
       "Du kannst höchstens {max} Stück dieser Variante im Warenkorb haben.",
   },
@@ -170,6 +171,10 @@ export const de: Dictionary = {
         "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
       store_not_active:
         "Dieser Shop nimmt im Moment keine Bestellungen an. Bitte versuche es später erneut.",
+      store_misconfigured:
+        "Dieser Shop kann im Moment keine Zahlungen annehmen. Bitte versuche es später erneut.",
+      product_not_available:
+        "Ein oder mehrere Produkte sind in diesem Shop nicht verfügbar. Bitte passe deinen Warenkorb an.",
       payment_pending:
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       price_changed:
