@@ -22,6 +22,15 @@ jest.mock("../../../../../modules/store-launch/setup", () => ({
 jest.mock("../../../../../lib/launch/publish/medusa", () => ({
   containerLaunchDeps: () => ({ stores, lock: {} }),
 }))
+const isPaused = jest.fn()
+jest.mock("../../../../../lib/ops/pause-guard", () => ({
+  ...jest.requireActual("../../../../../lib/ops/pause-guard"),
+  pauseCheck:
+    () =>
+    (...a: unknown[]) =>
+      isPaused(...a),
+}))
+const logger = { info: jest.fn() }
 jest.mock("../../../../../lib/launch/publish/state", () => ({
   liveStoreIds: (...a: unknown[]) => liveStoreIds(...a),
 }))
@@ -48,7 +57,13 @@ const req = (over: Record<string, unknown> = {}) =>
     auth_context: { actor_type: "user", actor_id: "user_1" },
     scope: {
       resolve: (k: string) =>
-        k === "user" ? users : k === "query" ? query : undefined,
+        k === "user"
+          ? users
+          : k === "query"
+            ? query
+            : k === "logger"
+              ? logger
+              : undefined,
     },
     ...over,
   }) as any
@@ -58,6 +73,7 @@ beforeEach(() => {
   jest.resetAllMocks()
   lockOrder.length = 0
   users.listUsers.mockResolvedValue([{ id: "user_1" }])
+  isPaused.mockResolvedValue(false)
 })
 
 describe("POST /admin/ac/stores", () => {
@@ -67,6 +83,29 @@ describe("POST /admin/ac/stores", () => {
     locales: ["nl"],
     storefront_url: "https://shop.example",
   }
+  it("API keys and deleted users get 403 before the body is read; the creation is logged with the user", async () => {
+    for (const auth_context of [apiKey, undefined]) {
+      const r = res()
+      await createStore(req({ body: ok, auth_context }), r)
+      expect(r.statusCode).toBe(403)
+    }
+    users.listUsers.mockResolvedValue([])
+    let r = res()
+    await createStore(req({ body: {} }), r)
+    expect(r.statusCode).toBe(403)
+    expect(setup.createStore).not.toHaveBeenCalled()
+    users.listUsers.mockResolvedValue([{ id: "user_1" }])
+    setup.createStore.mockResolvedValue({
+      store: { id: "store_9" },
+      created: true,
+    })
+    r = res()
+    await createStore(req({ body: ok }), r)
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringContaining("store=store_9 created=true actor=user_1")
+    )
+  })
+
   it("rejects bad bodies before touching the setup service", async () => {
     for (const body of [
       {},
@@ -275,6 +314,30 @@ describe("POST stores/:id/prices", () => {
       expect(r.statusCode).toBe(400)
     }
     expect(setup.setStorePrices).not.toHaveBeenCalled()
+  })
+
+  it("a governance pause on price.apply answers 409 paused, writes nothing and is checked under the locks", async () => {
+    wire({ var_a: "prod_a", var_b: "prod_a", var_c: "prod_a" }, [[]])
+    isPaused.mockResolvedValue(true)
+    const r = res()
+    await pricesRoute(req({ body: { prices } }), r)
+    expect(r.statusCode).toBe(409)
+    expect(r.body.code).toBe("paused")
+    expect(r.body.action).toBe("price.apply")
+    expect(isPaused).toHaveBeenCalledWith({
+      action: "price.apply",
+      store_id: "store_1",
+    })
+    expect(lockOrder).toEqual(["prod_a"])
+    expect(setup.setStorePrices).not.toHaveBeenCalled()
+  })
+
+  it("an unapproved price change is refused before the pause is even asked", async () => {
+    wire({ var_a: "prod_a", var_b: "prod_a", var_c: "prod_a" }, [["sc_1"]])
+    const r = res()
+    await pricesRoute(req({ body: { prices } }), r)
+    expect(r.body.code).toBe("price_approval_required")
+    expect(isPaused).not.toHaveBeenCalled()
   })
 
   it("404 on a bad store id before auth or body checks", async () => {
