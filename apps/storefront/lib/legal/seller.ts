@@ -12,6 +12,8 @@ export type Seller = {
   vatId: string
   representative: string
   returnAddress: string
+  /** Delivery time in working days (shipping page). */
+  deliveryDays: string
   /** True while at least one required field is still a placeholder. */
   incomplete: boolean
 }
@@ -28,9 +30,10 @@ const FIELDS = {
   vatId: "LEGAL_SELLER_VAT_ID",
   representative: "LEGAL_SELLER_REPRESENTATIVE",
   returnAddress: "LEGAL_RETURN_ADDRESS",
+  deliveryDays: "LEGAL_DELIVERY_DAYS",
 } as const
 
-const REQUIRED: (keyof typeof FIELDS)[] = ["name", "address", "email"]
+const REQUIRED: (keyof typeof FIELDS)[] = ["name", "address", "email", "deliveryDays"]
 
 // Control characters and angle brackets never belong in these values.
 function clean(value: string | undefined): string {

@@ -162,7 +162,7 @@ export function deDoc(slug: LegalSlug, s: Seller): LegalDoc {
             heading: "Versand",
             paragraphs: [
               "Wir liefern nur nach Deutschland. Versandkosten und Lieferzeit siehst du im Warenkorb, bevor du bestellst.",
-              "Lieferzeit: [einfügen] Werktage nach Zahlungseingang.",
+              `Lieferzeit: ${s.deliveryDays} Werktage nach Zahlungseingang.`,
             ],
           },
           {
@@ -191,6 +191,7 @@ export function deDoc(slug: LegalSlug, s: Seller): LegalDoc {
             items: [
               "ac_cart: merkt sich deinen Warenkorb (30 Tage).",
               "ac_locale: merkt sich deine Sprach- und Marktwahl.",
+              "ac_orders: merkt sich, welche Bestellungen du in diesem Browser aufgegeben hast.",
               "ac_order_…: zeigt dir den Status deiner eigenen Bestellung.",
             ],
           },

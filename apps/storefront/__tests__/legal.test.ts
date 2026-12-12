@@ -9,6 +9,7 @@ const full = readSeller({
   LEGAL_SELLER_NAME: "Test BV",
   LEGAL_SELLER_ADDRESS: "Teststraat 1, 1234 AB Teststad",
   LEGAL_SELLER_EMAIL: "info@example.invalid",
+  LEGAL_DELIVERY_DAYS: "2-4",
 })
 
 function text(locale: "nl" | "de", seller = full) {
@@ -38,6 +39,19 @@ describe("legal pages", () => {
     expect(text("nl", seller)).toContain(PLACEHOLDER)
     expect(readSeller({ LEGAL_SELLER_NAME: "a" }).incomplete).toBe(true)
     expect(full.incomplete).toBe(false)
+    // a missing delivery time alone keeps the draft banner on
+    const noDelivery = readSeller({
+      LEGAL_SELLER_NAME: "a",
+      LEGAL_SELLER_ADDRESS: "b",
+      LEGAL_SELLER_EMAIL: "c",
+    })
+    expect(noDelivery.incomplete).toBe(true)
+  })
+
+  it("lists the ac_orders cookie in both cookie lists", () => {
+    for (const locale of ["nl", "de"] as const) {
+      expect(text(locale)).toContain("ac_orders")
+    }
   })
 
   it("strips markup and control characters from seller values", () => {

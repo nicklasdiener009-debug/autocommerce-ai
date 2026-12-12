@@ -171,7 +171,7 @@ export function nlDoc(slug: LegalSlug, s: Seller): LegalDoc {
             heading: "Verzending",
             paragraphs: [
               "Wij bezorgen alleen in Nederland. Verzendkosten en levertijd zie je in de winkelwagen voordat je bestelt.",
-              "Levertijd: [invullen] werkdagen na ontvangst van de betaling.",
+              `Levertijd: ${s.deliveryDays} werkdagen na ontvangst van de betaling.`,
             ],
           },
           {
@@ -200,6 +200,7 @@ export function nlDoc(slug: LegalSlug, s: Seller): LegalDoc {
             items: [
               "ac_cart: onthoudt je winkelwagen (30 dagen).",
               "ac_locale: onthoudt je taal- en marktkeuze.",
+              "ac_orders: onthoudt welke bestellingen je in deze browser hebt geplaatst.",
               "ac_order_…: laat je de status van je eigen bestelling zien.",
             ],
           },
