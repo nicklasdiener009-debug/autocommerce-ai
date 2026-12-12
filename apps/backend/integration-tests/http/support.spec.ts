@@ -7,6 +7,8 @@ import {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
+import { SUPPORT_MODULE } from "../../src/modules/support"
+import SupportModuleService from "../../src/modules/support/service"
 import type OrderAccessModuleService from "../../src/modules/order-access/service"
 
 /**
@@ -254,8 +256,65 @@ medusaIntegrationTestRunner({
         body: "Where is my order? It has not arrived yet.",
       })
       expect(r.status).toBe(201)
-      expect(r.data.case.status).not.toBe("new")
-      expect(r.data.case.category).not.toBeNull()
+      expect(r.data.case).toMatchObject({
+        status: "open",
+        category: "delivery_delay",
+      })
+    })
+
+    it("classifier failure at intake: escalated manual_review, never auto-handled; drafts refused", async () => {
+      const spy = jest
+        .spyOn(SupportModuleService.prototype, "recordClassification")
+        .mockRejectedValue(new Error("boom"))
+      try {
+        const r = await post("/cases", {
+          language: "en",
+          channel: "email",
+          body: "Where is my order?",
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.case.status).toBe("escalated")
+        expect(r.data.case.escalation_reasons).toEqual(["manual_review"])
+        expect(r.data.case.category).toBeNull()
+        const d = await post(`/cases/${r.data.case.id}/drafts`)
+        expect(d.data.code).toBe("case_not_classified")
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it("classify and fallback both fail: 201 with the case, sweep escalates it later", async () => {
+      const c1 = jest
+        .spyOn(SupportModuleService.prototype, "recordClassification")
+        .mockRejectedValue(new Error("boom"))
+      const c2 = jest
+        .spyOn(SupportModuleService.prototype, "escalateCase")
+        .mockRejectedValue(new Error("boom"))
+      let id = ""
+      try {
+        const r = await post("/cases", {
+          language: "en",
+          channel: "email",
+          body: "Where is my order?",
+        })
+        expect(r.status).toBe(201)
+        expect(r.data.case.status).toBe("new")
+        id = r.data.case.id
+      } finally {
+        c1.mockRestore()
+        c2.mockRestore()
+      }
+      const svc = container.resolve<SupportModuleService>(SUPPORT_MODULE)
+      expect(
+        await svc.escalateStaleNewCases(-60_000, 100, {
+          type: "system",
+          id: "support_intake_sweep",
+        })
+      ).toBeGreaterThanOrEqual(1)
+      expect((await get(`/cases/${id}`)).data.case).toMatchObject({
+        status: "escalated",
+        escalation_reasons: ["manual_review"],
+      })
     })
 
     it("resolve and close: audited, idempotent, store scoped, 409 on invalid transition", async () => {

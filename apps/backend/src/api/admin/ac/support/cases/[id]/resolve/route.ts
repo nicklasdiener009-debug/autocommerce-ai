@@ -1,7 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { notFound, parse } from "../../../../lifecycle/shared"
 import {
-  actorOf,
   emptyBody,
   pathId,
   requireUser,

@@ -1026,6 +1026,36 @@ class SupportModuleService extends MedusaService({
     return toCase(rows[0])
   }
 
+  /**
+   * Intake safety net: escalates (`manual_review`) cases still in `new` after
+   * `olderThanMs`, across stores, at most `limit` per call. Returns how many
+   * were escalated. One failing case does not stop the others.
+   */
+  @InjectManager()
+  async escalateStaleNewCases(
+    olderThanMs: number,
+    limit: number,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows: { id: string; store_id: string }[] = await sql.execute(
+      `select "id", "store_id" from "support_case" where "status" = 'new' and "deleted_at" is null
+         and "created_at" < ? order by "created_at" limit ?`,
+      [new Date(Date.now() - olderThanMs), Math.min(Math.max(limit, 1), 500)]
+    )
+    let n = 0
+    for (const r of rows) {
+      try {
+        await this.escalateCase(r.store_id, r.id, ["manual_review"], actor)
+        n++
+      } catch {
+        // left in `new`; the next sweep tries again
+      }
+    }
+    return n
+  }
+
   // ----- drafts -----------------------------------------------------------------
 
   /** What the draft route needs: the case, rejected drafts, templates used. */
