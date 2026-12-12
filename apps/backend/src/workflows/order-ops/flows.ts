@@ -376,9 +376,24 @@ async function stepSubmission(
   if (live.some((s) => s.status === "awaiting_approval"))
     // Woken by the supplier-order events once an admin submits with the approval.
     return wait("supplier_order_awaiting_approval", null, false)
-  if (live.some((s) => s.status === "submission_uncertain"))
-    // The supplier flow opened supplier_submission_uncertain; reconciliation is an admin step (M3).
-    return bounded(row, "supplier_order_uncertain", LIMITS.uncertain)
+  const uncertain = live.find((s) => s.status === "submission_uncertain")
+  if (uncertain) {
+    // The supplier flow opened supplier_submission_uncertain (awaiting
+    // reconciliation, an admin step, M3); when the bounded polling ends the
+    // order-level exception says it stopped (B127-03).
+    const w = bounded(row, "supplier_order_uncertain", LIMITS.uncertain)
+    if (w.next_in_ms === null)
+      await exception(
+        deps,
+        row,
+        "supplier_submission_uncertain",
+        "supplier_order_uncertain_unresolved",
+        "high",
+        "reconcile_with_supplier",
+        { type: "supplier_order", id: uncertain.id }
+      )
+    return w
+  }
   const due = live
     .filter((s) => s.status === "submission_pending" && s.next_attempt_at)
     .map((s) => s.next_attempt_at!.getTime() - now)
@@ -388,11 +403,24 @@ async function stepSubmission(
       Math.max(Math.min(...due), 1_000),
       false
     )
-  return bounded(
+  const w = bounded(
     row,
     refusals[0] ? `submission_refused:${refusals[0]}` : "submission_pending",
     LIMITS.submission
   )
+  // Bounded retries ran out: the dead-letter must be visible (B127-03).
+  if (w.next_in_ms === null)
+    await exception(
+      deps,
+      row,
+      "supplier_submission_uncertain",
+      "supplier_submission_retries_exhausted",
+      "high",
+      "check_supplier_order_submission",
+      { type: "order", id: row.order_id },
+      { last_refusal: refusals[0] ?? null }
+    )
+  return w
 }
 
 async function stepFulfilment(
