@@ -80,6 +80,10 @@ const clean = (v: unknown): string =>
         .trim()
     : ""
 
+/** First `n` UTF-16 units, never ending in half a surrogate pair (B114-04). */
+const cap = (s: string, n: number): string =>
+  s.length > n ? s.slice(0, n).replace(/[\ud800-\udbff]$/, "") : s
+
 const httpsUrl = (v: unknown): string | null => {
   try {
     const u = new URL(clean(v))
@@ -118,10 +122,10 @@ export function buildFeed(
     if (!(p.sales_channels ?? []).some((c) => c?.id === store.sales_channel_id))
       continue
     const handle = clean(p.handle)
-    const title = clean(p.title).slice(0, MAX_TITLE)
+    const title = cap(clean(p.title), MAX_TITLE)
     const image = httpsUrl(p.thumbnail)
     if (!handle || !title || !image) continue
-    const description = (clean(p.description) || title).slice(0, MAX_DESC)
+    const description = cap(clean(p.description) || title, MAX_DESC)
     const brand = clean(p.metadata?.brand) || undefined
     for (const v of p.variants ?? []) {
       const price = formatPrice(v.amount)
