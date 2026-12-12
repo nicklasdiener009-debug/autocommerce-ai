@@ -99,7 +99,7 @@ describe("runPricingAlerts", () => {
     })
     t.pricing.snapshots = [snap("v_low")]
     t.prices.prices.set(`${S}|v_low|`, 1500)
-    expect(await runPricingAlerts(t.c)).toMatchObject({
+    expect(await runPricingAlerts(t.c, { now: NOW })).toMatchObject({
       raised: 1,
       exceptions: 0,
     })
