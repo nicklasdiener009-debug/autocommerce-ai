@@ -15,6 +15,11 @@ import { closeRateLimitRedis } from "../../../../../lib/rate-limit/redis"
 
 const KEY = "sk_test_unit_start_return"
 const mockEnv = { apiKey: KEY as string | undefined }
+// The paused/archived store check (AG-014-02) has its own unit test
+// (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
+jest.mock("../../../../../lib/checkout/store-active", () => ({
+  assertStoreActive: jest.fn(async () => undefined),
+}))
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
   stripeOptionsFromEnv: () => ({ apiKey: mockEnv.apiKey }),
   createStripeClient: () => ({
