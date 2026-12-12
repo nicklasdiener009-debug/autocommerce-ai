@@ -4,10 +4,13 @@ import StripeCheckoutProviderService from "../service"
 import { createStripeClient, stripeOptionsFromEnv } from "../client"
 import { checkoutPaidAtMs, createCheckoutSessionLookup } from "../public"
 import {
+  isPaymentNotConfiguredError,
   isPaymentPendingError,
+  PAYMENT_NOT_CONFIGURED_CODE,
   PAYMENT_PENDING_CODE,
   PAYMENT_PENDING_MESSAGE,
   paymentInFlight,
+  paymentNotConfiguredError,
   paymentPendingError,
 } from "../errors"
 
@@ -149,6 +152,12 @@ describe("provider options and configuration", () => {
     await expect(noUrl.initiatePayment(input)).rejects.toThrow(
       /STOREFRONT_URL missing/
     )
+    // F-04: both carry the code the start route answers with 503.
+    for (const p of [noKey, noUrl]) {
+      const err = await p.initiatePayment(input).catch((e) => e)
+      expect(err.code).toBe(PAYMENT_NOT_CONFIGURED_CODE)
+      expect(isPaymentNotConfiguredError(err)).toBe(true)
+    }
   })
 
   it("stripeOptionsFromEnv: fixture endpoint only in tests and on localhost", () => {
@@ -715,6 +724,42 @@ describe("payment pending helpers", () => {
     expect(isPaymentPendingError(new Error("other"))).toBe(false)
     expect(isPaymentPendingError(null)).toBe(false)
     expect(isPaymentPendingError(undefined)).toBe(false)
+  })
+
+  it("not configured: by code, by message after a rethrow, or Medusa's provider refusals", () => {
+    expect(isPaymentNotConfiguredError(paymentNotConfiguredError())).toBe(true)
+    expect(paymentNotConfiguredError().message).toBe(
+      "Stripe Checkout is not configured"
+    )
+    expect(paymentNotConfiguredError("X missing").message).toBe(
+      "Stripe Checkout is not configured (X missing)"
+    )
+    expect(
+      isPaymentNotConfiguredError({ code: PAYMENT_NOT_CONFIGURED_CODE })
+    ).toBe(true)
+    expect(
+      isPaymentNotConfiguredError(
+        new Error("Stripe Checkout is not configured (STOREFRONT_URL missing)")
+      )
+    ).toBe(true)
+    expect(
+      isPaymentNotConfiguredError(
+        new Error(
+          "Payment provider pp_stripe-checkout_stripe-checkout is not enabled in the cart's region reg_1."
+        )
+      )
+    ).toBe(true)
+    expect(
+      isPaymentNotConfiguredError(
+        new Error(
+          "\nUnable to retrieve the payment provider with id: pp_stripe-checkout_stripe-checkout\nPlease make sure..."
+        )
+      )
+    ).toBe(true)
+    expect(isPaymentNotConfiguredError(new Error("other"))).toBe(false)
+    expect(isPaymentNotConfiguredError({ message: 42 })).toBe(false)
+    expect(isPaymentNotConfiguredError(null)).toBe(false)
+    expect(isPaymentNotConfiguredError(undefined)).toBe(false)
   })
 
   it("paymentInFlight only for complete sessions not failed asynchronously", () => {

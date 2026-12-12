@@ -237,6 +237,7 @@ export interface Dictionary {
       product_not_available: string
       generic: string
       backend_unavailable: string
+      payment_unavailable: string
     }
   }
   payment: {

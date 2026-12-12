@@ -6,11 +6,24 @@ import { localeTag, type Locale } from "@/i18n/config"
 // backend URL and the publishable key never reach the browser bundle.
 
 export class BackendUnavailableError extends Error {
-  constructor(cause?: unknown) {
+  /**
+   * `code` from a 5xx `{ code, message }` body, when present: for example
+   * `payment_unavailable` from checkout start (F-04). Null on network errors.
+   */
+  readonly code: string | null
+
+  constructor(cause?: unknown, code: string | null = null) {
     super("backend unavailable")
     this.name = "BackendUnavailableError"
     this.cause = cause
+    this.code = code
   }
+}
+
+function bodyCode(data: unknown): string | null {
+  return data && typeof data === "object" && "code" in data
+    ? String((data as { code: unknown }).code)
+    : null
 }
 
 export interface StoreResponse<T> {
@@ -121,18 +134,16 @@ export async function storeFetch<T>(
   } catch (error) {
     throw new BackendUnavailableError(error)
   }
-  if (response.status >= 500) throw new BackendUnavailableError(response.status)
-
   let data: unknown = null
   try {
     data = await response.json()
   } catch {
     data = null
   }
-  const code =
-    !response.ok && data && typeof data === "object" && "code" in data
-      ? String((data as { code: unknown }).code)
-      : null
+  if (response.status >= 500) {
+    throw new BackendUnavailableError(response.status, bodyCode(data))
+  }
+  const code = response.ok ? null : bodyCode(data)
   return {
     ok: response.ok,
     status: response.status,

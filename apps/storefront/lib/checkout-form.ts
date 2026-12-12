@@ -126,6 +126,19 @@ export function mapBackendError(code: string | null | undefined): {
   return { formError: "generic" }
 }
 
+/**
+ * The message for an outage during checkout. Checkout start answers
+ * 503 `payment_unavailable` when payments cannot be taken (F-04): that gets
+ * its own message, every other outage the general "shop not reachable".
+ */
+export function unavailableFormError(
+  code: string | null | undefined
+): FormErrorKey {
+  return code === "payment_unavailable"
+    ? "payment_unavailable"
+    : "backend_unavailable"
+}
+
 export type CheckoutFormState = {
   values: Partial<CheckoutValues>
   fieldErrors: Partial<Record<CheckoutField, FieldErrorKey>>

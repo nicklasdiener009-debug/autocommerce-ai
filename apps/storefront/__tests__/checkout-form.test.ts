@@ -4,6 +4,7 @@ import {
   mapBackendError,
   normalisePostalCode,
   parseCheckoutForm,
+  unavailableFormError,
 } from "@/lib/checkout-form"
 import { de } from "@/i18n/de"
 import { nl } from "@/i18n/nl"
@@ -106,6 +107,20 @@ describe("backend error codes", () => {
       formError: "generic",
     })
     expect(mapBackendError(null)).toEqual({ formError: "generic" })
+  })
+
+  it("an outage with payment_unavailable says payment is not possible (F-04)", () => {
+    const key = unavailableFormError("payment_unavailable")
+    expect(key).toBe("payment_unavailable")
+    expect(nl.checkout.errors[key]).toBe(
+      "Betalen is op dit moment niet mogelijk. Probeer het later opnieuw."
+    )
+    expect(de.checkout.errors[key]).toBe(
+      "Bezahlen ist gerade nicht möglich. Bitte versuche es später erneut."
+    )
+    for (const other of ["unexpected", null, undefined]) {
+      expect(unavailableFormError(other)).toBe("backend_unavailable")
+    }
   })
 })
 

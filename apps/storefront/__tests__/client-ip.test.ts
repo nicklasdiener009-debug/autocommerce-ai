@@ -89,3 +89,41 @@ describe("storeFetch forwards the client IP", () => {
     for (const h of sent) expect(h.get("x-forwarded-for")).toBeNull()
   })
 })
+
+describe("storeFetch on a 5xx answer (F-04)", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const answer = (body: string, status: number) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(body, { status }))
+    )
+
+  it("raises BackendUnavailableError carrying the body's code", async () => {
+    answer(JSON.stringify({ code: "payment_unavailable", message: "x" }), 503)
+    await expect(
+      storeFetch("/store/ac/checkout/cart_1/start", { method: "POST" })
+    ).rejects.toMatchObject({
+      name: "BackendUnavailableError",
+      code: "payment_unavailable",
+      cause: 503,
+    })
+  })
+
+  it("without a JSON code the error has none", async () => {
+    answer("<html>bad gateway</html>", 502)
+    await expect(storeFetch("/store/products")).rejects.toMatchObject({
+      code: null,
+      cause: 502,
+    })
+  })
+
+  it("an error answer below 500 still returns its code", async () => {
+    answer(JSON.stringify({ code: "rate_limited" }), 429)
+    expect(await storeFetch("/store/products")).toEqual({
+      ok: false,
+      status: 429,
+      data: null,
+      code: "rate_limited",
+    })
+  })
+})

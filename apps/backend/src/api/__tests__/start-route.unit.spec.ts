@@ -7,7 +7,10 @@ import {
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
 import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
-import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
+import {
+  PAYMENT_PENDING_MESSAGE,
+  paymentNotConfiguredError,
+} from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 
 /**
@@ -1090,12 +1093,96 @@ describe("start: Stripe and workflow failures", () => {
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })
 
-  it("Stripe not configured while a Checkout Session exists: 500", async () => {
+  const unavailable = {
+    code: "payment_unavailable",
+    message: "Payment is not available right now; please try again later",
+  }
+
+  it("Stripe not configured while a Checkout Session exists: 503 payment_unavailable (F-04)", async () => {
     withStoredSession()
     mockStripe.configured = false
     const r = await start()
-    expect(r.code).toBe(500)
+    expect(r.code).toBe(503)
+    expect(r.body).toEqual(unavailable)
+    expect(logs()).toContain("start.failed reason=payment_not_configured")
     expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      "the provider's own error (by code)",
+      () => paymentNotConfiguredError("STRIPE_TEST_SECRET_KEY missing"),
+    ],
+    [
+      "the provider's error rethrown by message only",
+      () =>
+        new Error(
+          "Stripe Checkout is not configured (STRIPE_TEST_SECRET_KEY missing)"
+        ),
+    ],
+    [
+      "the provider not enabled in the region",
+      () =>
+        new Error(
+          `Payment provider ${PROVIDER} is not enabled in the cart's region reg_1.`
+        ),
+    ],
+    [
+      "the provider not registered",
+      () =>
+        new Error(
+          `\nUnable to retrieve the payment provider with id: ${PROVIDER}\nPlease make sure that the provider is registered`
+        ),
+    ],
+  ])("%s: 503 payment_unavailable, never bound (F-04)", async (_n, err) => {
+    mockFlows.createSessions.mockRejectedValue(err())
+    const r = await start()
+    expect(r.code).toBe(503)
+    expect(r.body).toEqual(unavailable)
+    expect(logs()).toContain("start.failed reason=payment_not_configured")
+    expect(logs()).not.toMatch(/STRIPE_TEST_SECRET_KEY|not enabled|registered/)
+    expect(world.orderAccess.setBinding).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("an unexpected error logs its name, type and code, never its message", async () => {
+    const key = "sk_" + "test_" + "x".repeat(24)
+    mockFlows.createSessions.mockRejectedValue(
+      Object.assign(new Error(`Invalid API Key provided: ${key}`), {
+        name: "StripeAuthenticationError",
+        type: "StripeAuthenticationError",
+        code: "api_key_invalid",
+      })
+    )
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(r.body.code).toBe("unexpected")
+    expect(logs()).toContain(
+      "start.failed reason=StripeAuthenticationError error_type=StripeAuthenticationError error_code=api_key_invalid"
+    )
+    expect(logs()).not.toContain(key)
+    expect(logs()).not.toContain("Invalid API Key")
+  })
+
+  it.each([
+    [
+      "a numeric code",
+      Object.assign(new Error("x"), { code: 23505 }),
+      "start.failed reason=Error error_code=23505",
+    ],
+    [
+      "unsafe name and code",
+      Object.assign(new Error("x"), { name: "Bad name!", code: { a: 1 } }),
+      "start.failed reason=unknown",
+    ],
+    ["a thrown null", null, "start.failed reason=unknown"],
+  ])("%s: 500, only safe identifiers logged", async (_n, thrown, line) => {
+    mockFlows.createSessions.mockRejectedValue(thrown)
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(logs()).toContain(line)
+    expect(logs()).not.toContain("error_type")
   })
 
   it.each([

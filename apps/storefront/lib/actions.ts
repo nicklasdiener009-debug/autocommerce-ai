@@ -13,6 +13,7 @@ import {
   isStripeCheckoutUrl,
   mapBackendError,
   parseCheckoutForm,
+  unavailableFormError,
   type CheckoutFormState,
 } from "./checkout-form"
 import {
@@ -239,7 +240,11 @@ export async function startCheckoutAction(
     store.set(ORDER_INDEX_COOKIE, index, orderCookieOptions())
   } catch (error) {
     if (error instanceof BackendUnavailableError) {
-      return { ...emptyCheckoutState, values, formError: "backend_unavailable" }
+      return {
+        ...emptyCheckoutState,
+        values,
+        formError: unavailableFormError(error.code),
+      }
     }
     throw error
   }

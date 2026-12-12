@@ -19,10 +19,15 @@ import type OrderAccessModuleService from "../../../../../../modules/order-acces
 import { toCents } from "../../../../../../modules/stripe-checkout/money"
 import { formatLog } from "../../../../../../lib/log"
 import {
+  isPaymentNotConfiguredError,
   isPaymentPendingError,
+  PAYMENT_NOT_CONFIGURED_CODE,
   PAYMENT_PENDING_CODE,
+  PAYMENT_UNAVAILABLE_CODE,
+  PAYMENT_UNAVAILABLE_MESSAGE,
   PAYMENT_PENDING_MESSAGE,
   paymentInFlight,
+  paymentNotConfiguredError,
   paymentPendingError,
 } from "../../../../../../modules/stripe-checkout/errors"
 import {
@@ -314,10 +319,7 @@ async function assertNoPaymentInFlight(
   }
   const stripe = createStripeClient(stripeOptionsFromEnv())
   if (!stripe) {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "Stripe Checkout is not configured"
-    )
+    throw paymentNotConfiguredError()
   }
   for (const id of ids) {
     const cs = await stripe.checkout.sessions.retrieve(id, {
@@ -357,6 +359,26 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
   await refreshCartItemsWorkflow(scope).run({
     input: { cart_id: cart.id, force_refresh: true },
   })
+}
+
+/**
+ * F-04: what start.failed may say about an unexpected error. Only its name and,
+ * when they look like short identifiers, Medusa's error type and a code (a
+ * Stripe or Postgres error code, for example); never the message, which may
+ * carry ids, payloads or key fragments. formatLog redacts anything else.
+ */
+function safeErrorFields(e: unknown): Record<string, unknown> {
+  const err = (e ?? {}) as { name?: unknown; type?: unknown; code?: unknown }
+  const ident = (v: unknown) =>
+    (typeof v === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(v)) ||
+    typeof v === "number"
+      ? v
+      : undefined
+  return {
+    reason: ident(err.name) ?? "unknown",
+    error_type: ident(err.type),
+    error_code: ident(err.code),
+  }
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -613,9 +635,21 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       })
       return
     }
-    logger.error(
-      formatLog("checkout", "start.failed", { reason: (e as Error)?.name })
-    )
+    if (isPaymentNotConfiguredError(e)) {
+      // F-04: a missing key or provider is an outage, not a bug. Only the
+      // reason code is logged, never the message (it may name config).
+      logger.error(
+        formatLog("checkout", "start.failed", {
+          reason: PAYMENT_NOT_CONFIGURED_CODE,
+        })
+      )
+      res.status(503).json({
+        code: PAYMENT_UNAVAILABLE_CODE,
+        message: PAYMENT_UNAVAILABLE_MESSAGE,
+      })
+      return
+    }
+    logger.error(formatLog("checkout", "start.failed", safeErrorFields(e)))
     res
       .status(500)
       .json({ code: "unexpected", message: "Checkout could not be started" })

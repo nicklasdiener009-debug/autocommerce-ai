@@ -38,7 +38,11 @@ import {
   type CheckoutOutcome,
 } from "./webhook"
 import { formatLog } from "./log"
-import { paymentInFlight, paymentPendingError } from "./errors"
+import {
+  paymentInFlight,
+  paymentNotConfiguredError,
+  paymentPendingError,
+} from "./errors"
 import {
   returnSigningKeys,
   signReturnBase,
@@ -115,10 +119,7 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
 
   protected client(): Stripe {
     if (!this.stripe_) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Stripe Checkout is not configured (STRIPE_TEST_SECRET_KEY missing)"
-      )
+      throw paymentNotConfiguredError("STRIPE_TEST_SECRET_KEY missing")
     }
     return this.stripe_
   }
@@ -134,10 +135,7 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
   protected storefrontUrl(): string {
     const url = this.options_.storefrontUrl
     if (!url) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Stripe Checkout is not configured (STOREFRONT_URL missing)"
-      )
+      throw paymentNotConfiguredError("STOREFRONT_URL missing")
     }
     return url.replace(/\/+$/, "")
   }

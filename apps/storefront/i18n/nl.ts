@@ -271,6 +271,8 @@ export const nl: Dictionary = {
       generic: "Er is iets misgegaan. Probeer het opnieuw.",
       backend_unavailable:
         "De winkel is op dit moment niet bereikbaar. Probeer het later opnieuw.",
+      payment_unavailable:
+        "Betalen is op dit moment niet mogelijk. Probeer het later opnieuw.",
     },
   },
   payment: {

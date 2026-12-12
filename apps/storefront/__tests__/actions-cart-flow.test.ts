@@ -368,6 +368,16 @@ describe("startCheckoutAction steps", () => {
     expect(res.values.email).toBe("buyer@example.com")
   })
 
+  it("shows payment_unavailable when start answers 503 payment_unavailable (F-04)", async () => {
+    store.startCheckout.mockRejectedValue(
+      new BackendUnavailableError(503, "payment_unavailable")
+    )
+    const res = await run()
+    expect(res.formError).toBe("payment_unavailable")
+    expect(res.values.email).toBe("buyer@example.com")
+    expect(jar.set).not.toHaveBeenCalled()
+  })
+
   it("rethrows unexpected errors", async () => {
     store.retrieveCart.mockRejectedValue(new Error("boom"))
     await expect(run()).rejects.toThrow("boom")

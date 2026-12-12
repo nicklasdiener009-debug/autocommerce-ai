@@ -276,6 +276,8 @@ export const de: Dictionary = {
       generic: "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
       backend_unavailable:
         "Der Shop ist gerade nicht erreichbar. Bitte versuche es später erneut.",
+      payment_unavailable:
+        "Bezahlen ist gerade nicht möglich. Bitte versuche es später erneut.",
     },
   },
   payment: {
