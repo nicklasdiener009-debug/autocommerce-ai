@@ -179,9 +179,9 @@ describe("prepareOrderConfirmation", () => {
       total: 29.95,
       items: [{ unit_price: 25, total: 25 }],
     })
-    expect(
-      Math.round((p.data.subtotal + p.data.shipping_total) * 100)
-    ).toBe(Math.round(p.data.total * 100))
+    expect(Math.round((p.data.subtotal + p.data.shipping_total) * 100)).toBe(
+      Math.round(p.data.total * 100)
+    )
   })
 
   it("IR-W2-94 L1: subtotal = total - shipping when Medusa gives fractional components", async () => {

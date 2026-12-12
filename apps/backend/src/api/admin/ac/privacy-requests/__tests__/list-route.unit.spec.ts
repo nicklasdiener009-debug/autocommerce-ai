@@ -14,7 +14,9 @@ function call(query: Record<string, unknown> = {}) {
   r.status = (c: number) => ((r.statusCode = c), r)
   r.json = (b: unknown) => ((r.body = b), r)
   const registry: Record<string, unknown> = {
-    [Modules.SALES_CHANNEL]: { listSalesChannels: async () => [{ id: "sc_a" }] },
+    [Modules.SALES_CHANNEL]: {
+      listSalesChannels: async () => [{ id: "sc_a" }],
+    },
     [PRIVACY_REQUEST_MODULE]: { listRequests },
   }
   const req = {

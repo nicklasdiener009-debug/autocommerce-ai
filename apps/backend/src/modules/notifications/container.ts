@@ -208,7 +208,10 @@ export async function prepareOrderConfirmation(
     // The mail shows the VAT-inclusive item total after discounts instead,
     // like the order-status route; all amounts are rounded to the cent.
     // total - shipping in cents, so the mail adds up (IR-W2-94 L1).
-    subtotal: Math.round(cents(num(order.total)) * 100 - cents(num(order.shipping_total)) * 100) / 100,
+    subtotal:
+      Math.round(
+        cents(num(order.total)) * 100 - cents(num(order.shipping_total)) * 100
+      ) / 100,
     shipping_total: cents(num(order.shipping_total)),
     tax_total: cents(num(order.tax_total)),
     total: cents(num(order.total)),
