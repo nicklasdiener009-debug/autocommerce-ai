@@ -562,6 +562,15 @@ medusaIntegrationTestRunner({
       }
     })
 
+    // The scripted governance is shared by every workflow that runs while a step
+    // is bound, and a paid order starts supplier-order work in the background
+    // (events). Steps therefore assert only on the calls of their own action
+    // (B-03 flaked when a supplier-order confirm landed first).
+    const callsOf = (action: string) =>
+      scripted.calls.filter((c: any) => c.action === action)
+    const refundConfirms = () =>
+      scripted.confirms.filter((c: any) => String(c.key).startsWith("refund:"))
+
     afterEach(async () => {
       container.register(GOVERNANCE_PORT_KEY, asValue(realGovernance))
       await apost("/admin/ac/governance/pauses/lift", {
@@ -644,7 +653,7 @@ medusaIntegrationTestRunner({
         })
         expect(ex.status).toBe(200)
         expect(ex.data).toMatchObject({ attempt: 1, outcome: "succeeded" })
-        expect(scripted.calls[0]).toMatchObject({
+        expect(callsOf("refund.execute")[0]).toMatchObject({
           action: "refund.execute",
           store_id: STORE_A,
           amount_minor: amount,
@@ -732,7 +741,7 @@ medusaIntegrationTestRunner({
           outcome: "uncertain",
           refund: { status: "submitted" },
         })
-        expect(scripted.confirms).toHaveLength(0)
+        expect(refundConfirms()).toHaveLength(0)
         const open = await exceptionsOf("payment_uncertain", STORE_A)
         expect(open.filter((e) => e.subject_id === id)).toHaveLength(1)
         expect(
@@ -756,7 +765,7 @@ medusaIntegrationTestRunner({
           refund: { status: "succeeded", provider_refund_id: "re_found_sim" },
         })
         expect(executor.creates).toHaveLength(1)
-        expect(scripted.confirms).toEqual([
+        expect(refundConfirms()).toEqual([
           {
             key: `refund:${id}:attempt:1`,
             status: "succeeded",
@@ -793,7 +802,7 @@ medusaIntegrationTestRunner({
           reason_code: "checked",
         })
         expect(auth.data.return_request.status).toBe("authorised")
-        expect(scripted.calls[scripted.calls.length - 1]).toMatchObject({
+        expect(callsOf("return.authorise").at(-1)).toMatchObject({
           action: "return.authorise",
           resource: { type: "return_request", id: r.id },
         })
@@ -1044,7 +1053,7 @@ medusaIntegrationTestRunner({
           verified_minor: 2700,
         })
         expect(await livePrice()).toBe(2700)
-        expect(scripted.calls[0]).toMatchObject({
+        expect(callsOf("price.apply")[0]).toMatchObject({
           action: "price.apply",
           store_id: priceStore,
           idempotency_key: `price.apply:${p.id}:1`,

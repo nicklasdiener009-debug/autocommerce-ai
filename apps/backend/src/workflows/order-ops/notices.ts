@@ -124,8 +124,7 @@ export async function sendNotice(
           reason_code: "governance_unavailable",
           evidence: { notice_kind: notice.kind, attempts: attempt },
           responsible_role: "operations",
-          recommended_action:
-            "Check the governance module, then requeue the notice (POST /admin/ac/order-ops/notices/:id/send).",
+          recommended_action: "check_governance_then_requeue_notice",
           retry_eligible: true,
           approval_required: false,
         })
@@ -217,8 +216,7 @@ export async function sendNotice(
         reason_code: "customer_notices_denied",
         evidence: { action: "customer_message.send", reason: why },
         responsible_role: "operations",
-        recommended_action:
-          "Customer fulfilment notices are denied by governance (customer_message.send). Raise its level or approve, then requeue the notices.",
+        recommended_action: "raise_notice_level_or_approve_then_requeue",
         retry_eligible: false,
         approval_required: false,
       })
