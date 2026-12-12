@@ -30,3 +30,6 @@ Free text that can carry customer data goes through `redactPersonalText` before 
 - The access-log patch is tested against the real `express` and `morgan` modules with the framework's JSON line shape (200, 401, 404, 500), not against a running Medusa server (no database in this session).
 - Query strings in the access-log `path` are not redacted; app routes put no personal data in URLs, but a client can.
 - Docker's own container logs and any proxy in front of Caddy are outside this repo.
+
+## Retention (AG-011-08, D-046)
+Access logs keep their (masked) IP and user agent fields for **14 days**, then are deleted. See the HTTP access log row in [data-retention.md](data-retention.md). Caddy enforces it itself (`roll_keep_for 336h`); the backend containers need the ops cron described there.
