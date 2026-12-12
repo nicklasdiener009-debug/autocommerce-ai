@@ -1,6 +1,6 @@
 import { Migration } from "@medusajs/framework/mikro-orm/migrations"
 
-export class Migration20261212090000 extends Migration {
+export class Migration20261212090500 extends Migration {
   override async up(): Promise<void> {
     this.addSql(
       `create table if not exists "retention_run" ("id" text not null, "mode" text check ("mode" in ('dry', 'on')) not null, "contacts_erased" integer not null default 0, "support_messages_redacted" integer not null default 0, "privacy_details_cleared" integer not null default 0, "failed_steps" integer not null default 0, "created_at" timestamptz not null default now(), "updated_at" timestamptz not null default now(), "deleted_at" timestamptz null, constraint "retention_run_pkey" primary key ("id"));`
