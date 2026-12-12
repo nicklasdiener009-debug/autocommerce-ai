@@ -176,12 +176,16 @@ medusaIntegrationTestRunner({
       return r.data
     }
 
+    // Launch by-id routes need the package's store scope (AG-015-08e).
+    const storeOfPackage = new Map<string, string>()
+
     async function buildPackage(store: Store) {
       const r = await post("/admin/ac/launch/packages", {
         link_id: good.link_id,
         store_id: store.id,
       })
       expect([r.status, r.data.code]).toEqual([201, undefined])
+      storeOfPackage.set(r.data.package.id, store.id)
       return r.data.package
     }
 
@@ -194,6 +198,7 @@ medusaIntegrationTestRunner({
         `/admin/ac/launch/packages/${package_id}/approvals`,
         {
           subject_type,
+          store_id: storeOfPackage.get(package_id),
           ...extra,
         }
       )
@@ -219,7 +224,7 @@ medusaIntegrationTestRunner({
       if (accept) {
         const accepted = await post(
           `/admin/ac/launch/packages/${pkg.id}/accept`,
-          { approval_id: launchApproval }
+          { approval_id: launchApproval, store_id: store.id }
         )
         expect([accepted.status, accepted.data.code]).toEqual([200, undefined])
       }
@@ -231,7 +236,11 @@ medusaIntegrationTestRunner({
     }
 
     const publishVia = (package_id: string, approval_id: string, h = admin) =>
-      post("/admin/ac/launch/publish", { package_id, approval_id }, h)
+      post(
+        "/admin/ac/launch/publish",
+        { package_id, approval_id, store_id: storeOfPackage.get(package_id) },
+        h
+      )
 
     /** What a shopper of the store sees: null when the product is not shown. */
     async function shopperPrice(store: Store, country: "nl" | "de") {

@@ -175,7 +175,20 @@ medusaIntegrationTestRunner({
     it("keeps unescalated cases out, counts unclassified ones, and filters by reason", async () => {
       const calm = await newCase("What does shipping to Belgium cost?")
       await post(`/cases/${calm}/classify`)
-      const fresh = await newCase("Not classified yet")
+      // Intake now classifies at once (AG-010-14), so an unclassified case
+      // (a classifier crash mid-way, or a row from before) is made directly.
+      const fresh = (
+        await container.resolve("support").createCase(
+          storeA,
+          {
+            language: "en",
+            channel: "email",
+            market: "nl",
+            body: "Not classified yet",
+          },
+          { type: "system", id: "spec" }
+        )
+      ).id as string
       const fraud = await newCase("This is a scam, I did not order this.")
       await post(`/cases/${fraud}/classify`)
       const all = await queue()
