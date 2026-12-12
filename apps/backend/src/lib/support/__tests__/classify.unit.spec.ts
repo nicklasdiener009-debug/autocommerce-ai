@@ -85,7 +85,9 @@ describe("classify", () => {
 
   it("uses the case language's rules first, other languages only when it finds nothing (AG-010-16)", () => {
     // Nothing in English: the German rules find the refund.
-    expect(classify("Ich möchte eine Erstattung.", "en").category).toBe("refund")
+    expect(classify("Ich möchte eine Erstattung.", "en").category).toBe(
+      "refund"
+    )
     // The case language wins when it finds a category.
     expect(classify("I want a refund.", "en").category).toBe("refund")
     expect(classify("hello", "en").category).toBe("other")
