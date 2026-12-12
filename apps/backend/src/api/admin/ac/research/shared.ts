@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { containerResearchDeps } from "../../../../lib/research/medusa"
@@ -63,12 +64,23 @@ export function actorOf(req: MedusaRequest): LifecycleActor {
 }
 
 /** Assumptions are operator-entered: only a signed-in admin user (403 otherwise). */
-export function requireUser(
+export async function requireUser(
   req: MedusaRequest,
   res: MedusaResponse
-): string | undefined {
+): Promise<string | undefined> {
   const a = authOf(req)
-  if (a?.actor_type === "user" && a.actor_id) return a.actor_id
+  // The user must still exist: a token that outlived its user gets 403
+  // (AG-015-08, as for launch, governance and support decisions).
+  if (
+    a?.actor_type === "user" &&
+    typeof a.actor_id === "string" &&
+    ID.test(a.actor_id)
+  ) {
+    const [user] = await req.scope
+      .resolve(Modules.USER)
+      .listUsers({ id: a.actor_id }, { take: 1 })
+    if (user) return user.id
+  }
   res.status(403).json({
     code: "forbidden",
     message: "an assumption needs a signed-in admin user",

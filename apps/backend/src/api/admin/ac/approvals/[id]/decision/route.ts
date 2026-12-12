@@ -20,10 +20,17 @@ type AuthedRequest = MedusaRequest & {
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const auth = (req as AuthedRequest).auth_context
+  // A token that outlived its user is refused before anything else
+  // (AG-015-08); decideApproval checks the user again in its transaction.
   if (
     auth?.actor_type !== "user" ||
     typeof auth.actor_id !== "string" ||
-    !ROUTE_ID.test(auth.actor_id)
+    !ROUTE_ID.test(auth.actor_id) ||
+    !(
+      await req.scope
+        .resolve(Modules.USER)
+        .listUsers({ id: auth.actor_id }, { take: 1 })
+    )[0]
   ) {
     res.status(403).json({
       code: "approval_forbidden",
@@ -33,10 +40,10 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   }
   const id = req.params.id ?? ""
   if (!ROUTE_ID.test(id)) return notFound(res, "approval")
-  const users = req.scope.resolve(Modules.USER)
   const body = parse(decisionBody, req.body, res)
   if (!body) return
   try {
+    const users = req.scope.resolve(Modules.USER)
     const approval = await lifecycle(req).decideApproval(id, body, auth, users)
     res.json({ approval })
   } catch (e) {

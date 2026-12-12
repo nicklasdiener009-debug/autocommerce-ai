@@ -1,0 +1,192 @@
+import { readdirSync, readFileSync, statSync } from "node:fs"
+import { join, relative, sep } from "node:path"
+import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { applyTestEnv, TEST_ENV } from "../helpers"
+
+/**
+ * Route authorization sweep (AG-015-08, commerce-operations.md 2.1, 2.2).
+ * Every custom route is found on disk, so a new route is covered without
+ * editing this file:
+ * - every /admin/ac route answers 401 without credentials;
+ * - every route that records a person's decision (its handler calls a
+ *   `requireUser` helper or the exceptions `decide`) answers 403 to a secret
+ *   API key and to the token of a user that no longer exists;
+ * - every /store/ac route refuses a request without a publishable key.
+ * Store isolation (another store's ids answer 404) is tested per area in
+ * finance-exceptions, governance, supplier-orders and support specs.
+ */
+
+applyTestEnv()
+for (const name of [
+  "CATALOGUE_IMPORT_RATE_LIMIT",
+  "FINANCE_ADMIN_RATE_LIMIT",
+  "EXCEPTIONS_ADMIN_RATE_LIMIT",
+  "GOVERNANCE_ADMIN_RATE_LIMIT",
+  "SUPPORT_ADMIN_RATE_LIMIT",
+  "SUPPLIER_ORDERS_ADMIN_RATE_LIMIT",
+  "SUPPLIER_ADMIN_RATE_LIMIT",
+  "LIFECYCLE_ADMIN_RATE_LIMIT",
+  "RESEARCH_ADMIN_RATE_LIMIT",
+  "VALIDATION_ADMIN_RATE_LIMIT",
+  "STORES_ADMIN_RATE_LIMIT",
+  "LAUNCH_ADMIN_RATE_LIMIT",
+  "MONITORING_ADMIN_RATE_LIMIT",
+  "MEASUREMENT_ADMIN_RATE_LIMIT",
+]) {
+  process.env[name] = "10000"
+}
+process.env.AC_ENVIRONMENT = "test"
+jest.setTimeout(300 * 1000)
+
+type Route = { method: string; path: string; source: string; file: string }
+
+const API_DIR = join(__dirname, "../../src/api")
+const METHOD =
+  /^export\s+(?:const|async\s+function|function)\s+(GET|POST|PUT|PATCH|DELETE)\b/gm
+/** A handler that records a person's decision (contract 2.1). */
+const DECISION = /\brequireUser\(|\bdecide\(req, res|approval_forbidden/
+
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) return routeFiles(p)
+    return name === "route.ts" ? [p] : []
+  })
+}
+
+function routes(area: "admin/ac" | "store/ac"): Route[] {
+  return routeFiles(join(API_DIR, area)).flatMap((file) => {
+    const source = readFileSync(file, "utf8")
+    const rel = relative(API_DIR, file).split(sep).slice(0, -1).join("/")
+    const path = `/${rel}`.replace(/\[[^\]]+\]/g, "authz_x")
+    return [...source.matchAll(METHOD)].map((m) => ({
+      method: m[1],
+      path,
+      source,
+      file: relative(API_DIR, file),
+    }))
+  })
+}
+
+const ADMIN = routes("admin/ac")
+const STORE = routes("store/ac")
+const DECISIONS = ADMIN.filter(
+  (r) => r.method !== "GET" && DECISION.test(r.source)
+)
+const label = (r: Route) => `${r.method} ${r.path}`
+
+medusaIntegrationTestRunner({
+  testSuite: ({ api, getContainer }) => {
+    let container: MedusaContainer
+    let basic: { headers: Record<string, string> }
+    let ghost: { headers: Record<string, string> }
+    const ok = { validateStatus: () => true }
+    const call = (r: Route, headers: Record<string, string> = {}) =>
+      api.request({
+        method: r.method,
+        url: r.path,
+        data: r.method === "GET" ? undefined : {},
+        headers,
+        ...ok,
+      })
+
+    async function token(email: string) {
+      const user = await container.resolve(Modules.USER).createUsers({ email })
+      const identity = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
+          provider_identities: [{ provider: "emailpass", entity_id: email }],
+          app_metadata: { user_id: user.id },
+        })
+      const jwt = generateJwtToken(
+        {
+          actor_id: user.id,
+          actor_type: "user",
+          auth_identity_id: identity.id,
+          app_metadata: { user_id: user.id },
+        },
+        { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+      )
+      return { user, headers: { authorization: `Bearer ${jwt}` } }
+    }
+
+    beforeAll(async () => {
+      container = getContainer()
+    })
+
+    beforeEach(async () => {
+      // The runner restores the database before each test: seed per test.
+      const a = await token(`authz-${Date.now()}@example.test`)
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "route-authz-test",
+        type: "secret",
+        created_by: a.user.id,
+      })
+      basic = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
+      const g = await token(`authz-ghost-${Date.now()}@example.test`)
+      await container.resolve(Modules.USER).deleteUsers([g.user.id])
+      ghost = g
+    })
+
+    it("finds the custom routes on disk", () => {
+      expect(ADMIN.length).toBeGreaterThan(90)
+      expect(STORE.length).toBeGreaterThanOrEqual(2)
+      expect(DECISIONS.length).toBeGreaterThan(30)
+    })
+
+    it("every admin route answers 401 without credentials", async () => {
+      const wrong: string[] = []
+      for (const r of ADMIN) {
+        const res = await call(r)
+        if (res.status !== 401) wrong.push(`${label(r)} -> ${res.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every admin route answers 401 to a bearer token with a bad signature", async () => {
+      const forged = generateJwtToken(
+        { actor_id: "user_forged", actor_type: "user", auth_identity_id: "x" },
+        { secret: "not-the-server-secret", expiresIn: "1d" }
+      )
+      const wrong: string[] = []
+      for (const r of ADMIN) {
+        const res = await call(r, { authorization: `Bearer ${forged}` })
+        if (res.status !== 401) wrong.push(`${label(r)} -> ${res.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every decision route answers 403 to a secret API key and to a deleted user", async () => {
+      const wrong: string[] = []
+      for (const r of DECISIONS) {
+        // A validation run may be started by an API key (requireRunner); only
+        // its user branch is checked, below.
+        const keyAllowed = /\brequireRunner\(/.test(r.source)
+        if (!keyAllowed) {
+          const k = await call(r, basic.headers)
+          if (k.status !== 403) wrong.push(`api key ${label(r)} -> ${k.status}`)
+        }
+        const g = await call(r, ghost.headers)
+        if (g.status !== 403) wrong.push(`ghost ${label(r)} -> ${g.status}`)
+      }
+      expect(wrong).toEqual([])
+    })
+
+    it("every store route refuses a request without a publishable key", async () => {
+      const wrong: string[] = []
+      for (const r of STORE) {
+        const res = await call(r)
+        if (res.status < 400 || res.status >= 500) {
+          wrong.push(`${label(r)} -> ${res.status}`)
+        }
+      }
+      expect(wrong).toEqual([])
+    })
+  },
+})

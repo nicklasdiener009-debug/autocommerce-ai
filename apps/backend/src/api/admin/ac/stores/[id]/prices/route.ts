@@ -46,9 +46,10 @@ const body = z.strictObject({
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const sid = req.params.id ?? ""
   if (!ROUTE_ID.test(sid)) return notFound(res, "store")
+  // Who may write before what is written (AG-015-08).
+  if (!(await requireUser(req, res))) return
   const input = parse(body, req.body, res)
   if (!input) return
-  if (!(await requireUser(req, res))) return
   try {
     const deps = launchDeps(req)
     const store = await deps.stores.getStore(sid)

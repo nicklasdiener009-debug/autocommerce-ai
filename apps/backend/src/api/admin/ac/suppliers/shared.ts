@@ -1,5 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { MedusaError } from "@medusajs/framework/utils"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
 import {
@@ -111,16 +111,27 @@ export async function publicSupplier(
  * user: an API-key actor (a job or agent) gets 403 (review AG8-25 / L2).
  * Returns the user ID recorded as the deciding actor.
  */
-export function requireUser(
+export async function requireUser(
   req: MedusaRequest,
   res: MedusaResponse
-): string | undefined {
+): Promise<string | undefined> {
   const auth = (
     req as MedusaRequest & {
       auth_context?: { actor_id?: string; actor_type?: string }
     }
   ).auth_context
-  if (auth?.actor_type === "user" && auth.actor_id) return auth.actor_id
+  // The user must still exist: a token that outlived its user gets 403
+  // (AG-015-08, as for launch, governance and support decisions).
+  if (
+    auth?.actor_type === "user" &&
+    typeof auth.actor_id === "string" &&
+    ROUTE_ID.test(auth.actor_id)
+  ) {
+    const [user] = await req.scope
+      .resolve(Modules.USER)
+      .listUsers({ id: auth.actor_id }, { take: 1 })
+    if (user) return user.id
+  }
   res.status(403).json({
     code: "forbidden",
     message: "this decision needs a signed-in admin user",
