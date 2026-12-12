@@ -123,10 +123,8 @@ const NOT_SWEPT: Record<string, string> = {
   "POST /admin/ac/marketing/suppressions":
     "adds a suppression (sends less, never more); agents may suppress",
   // Store registry (INT-W2-B): the report only reads (POST keeps the list of
-  // stores in the body); localisation lets a job record missing or
-  // machine_draft, and `reviewed` needs a live user checked in the handler.
-  "POST /admin/ac/store-registry/authz_x/localisation":
-    "a job may record missing or machine_draft; reviewed needs a live admin user (handler check)",
+  // stores in the body). Localisation now calls refuseDeletedUser, so the
+  // live-actor sweep covers it.
   "POST /admin/ac/store-registry/report":
     "read-only cross-store figures; POST only keeps the store list in the body",
   // Privacy requests (AG-010-02): start, export, complete, reject and verify
