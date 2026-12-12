@@ -19,11 +19,19 @@ export async function refuseDeletedUser(
     }
   ).auth_context
   if (auth?.actor_type !== "user") return true
+  // the middleware already looked the user up: do not query twice (IR-W2-66 L2)
+  const checked = req as MedusaRequest & { ac_live_user_id?: string }
+  if (checked.ac_live_user_id && checked.ac_live_user_id === auth.actor_id) {
+    return true
+  }
   if (typeof auth.actor_id === "string" && USER_ID.test(auth.actor_id)) {
     const [user] = await req.scope
       .resolve(Modules.USER)
       .listUsers({ id: auth.actor_id }, { take: 1 })
-    if (user) return true
+    if (user) {
+      checked.ac_live_user_id = auth.actor_id
+      return true
+    }
   }
   res
     .status(403)
@@ -48,6 +56,12 @@ export async function liveAdminActor(
   next: (err?: unknown) => void
 ): Promise<void> {
   try {
+    // Medusa's authenticate always sets auth_context; if it is missing the
+    // chain is broken, so fail closed (IR-W2-66 L1).
+    if (!(req as MedusaRequest & { auth_context?: unknown }).auth_context) {
+      res.status(401).json({ code: "unauthorized", message: "unauthorized" })
+      return
+    }
     if (await refuseDeletedUser(req, res)) next()
   } catch (e) {
     next(e)

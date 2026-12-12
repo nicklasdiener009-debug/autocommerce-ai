@@ -68,17 +68,16 @@ export type ReconOrderFacts = {
   provider_refunds?: ProviderRefundFact[] | null
 }
 
-/** Refuses malformed post-purchase refund facts (fail closed, money exact). */
+/**
+ * Malformed post-purchase refund facts mark only that order as not read
+ * (null, so its provider check is reported partial), never the whole store
+ * run (IR-W2-68 L1). Money exact: any doubt means not read.
+ */
 function checkProviderRefunds(
   list: ProviderRefundFact[] | null | undefined
 ): ProviderRefundFact[] | null {
   if (list === null || list === undefined) return null
-  if (!Array.isArray(list))
-    throw new FinanceError(
-      "invalid_request",
-      400,
-      "provider_refunds is invalid"
-    )
+  if (!Array.isArray(list)) return null
   for (const p of list) {
     const ok =
       typeof p?.refund_request_id === "string" &&
@@ -90,12 +89,7 @@ function checkProviderRefunds(
       /^[a-z]{3}$/.test(p.currency) &&
       Number.isSafeInteger(p.amount_minor) &&
       p.amount_minor > 0
-    if (!ok)
-      throw new FinanceError(
-        "invalid_request",
-        400,
-        "provider_refunds is invalid"
-      )
+    if (!ok) return null
   }
   return list
 }
@@ -530,10 +524,10 @@ class FinanceLedgerModuleService extends MedusaService({
           ? "partial"
           : "run",
       provider_refund_check: input.orders.every(
-        (o) => (o.provider_refunds ?? null) === null
+        (o) => checkProviderRefunds(o.provider_refunds) === null
       )
         ? "not_run_no_source"
-        : input.orders.some((o) => (o.provider_refunds ?? null) === null)
+        : input.orders.some((o) => checkProviderRefunds(o.provider_refunds) === null)
           ? "partial"
           : "run",
       medusa: "read_only_reference",

@@ -67,7 +67,7 @@ const METHOD =
 /** A handler that records a person's decision (contract 2.1). */
 // marketing routes pass `user: true` to their shared `run` (AG-015-27)
 const DECISION =
-  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden|\buser: true\b/
+  /\brequireUser\(|\brequireRunner\(|\bdecide\(req, res|approval_forbidden|run\(\s*req,\s*res,\s*\{\s*user: true/
 /** A handler that accepts an API key but refuses a deleted user. */
 // research routes keep their stricter requireActiveActor (AG-005-F4): same 403 for a deleted user
 const LIVE_ACTOR = /\b(refuseDeletedUser|requireActiveActor)\(/
