@@ -9,6 +9,7 @@ import {
   CcShell,
   DataTable,
   FreshnessNote,
+  humanise,
   Section,
 } from "../../components/ac-ui"
 
@@ -64,12 +65,12 @@ function Area({ areaKey }: { areaKey: string }) {
               </Text>
             ) : table ? (
               <DataTable
-                caption={table.key}
+                caption={humanise(table.key)}
                 rows={table.rows.map((r, i) => ({ ...r, __i: String(i) }))}
                 rowKey={(r) => r.__i}
                 columns={table.columns.map((c) => ({
                   key: c,
-                  header: c,
+                  header: humanise(c),
                   cell: (r: Record<string, string>) => <span>{r[c]}</span>,
                 }))}
               />
@@ -83,10 +84,15 @@ function Area({ areaKey }: { areaKey: string }) {
             </Text>
           </div>
         )}
-        <Text size="xsmall" className="font-mono text-ui-fg-muted">
-          GET {area.probe}
-          {area.source === "guess" ? ` (${t("acControl.wave2.guess")})` : ""}
-        </Text>
+        <details>
+          <summary className="txt-compact-xsmall cursor-pointer text-ui-fg-muted">
+            {t("acControl.wave2.technical")}
+          </summary>
+          <Text size="xsmall" className="font-mono text-ui-fg-muted">
+            GET {area.probe}
+            {area.source === "guess" ? ` (${t("acControl.wave2.guess")})` : ""}
+          </Text>
+        </details>
       </Section>
     </CcShell>
   )

@@ -59,7 +59,8 @@
       "loading": "Laden…",
       "error": "Laden mislukt ({{code}}): {{message}}",
       "empty": "Niets om te tonen.",
-      "notAvailableYet": "Nog niet beschikbaar: deze backendroute is nog niet samengevoegd."
+      "notAvailableYet": "Nog niet beschikbaar: deze backendroute is nog niet samengevoegd.",
+      "retry": "Opnieuw proberen"
     },
     "filters": {
       "all": "Alle",
@@ -259,7 +260,25 @@
       "needsScope": "De route bestaat maar weigerde deze opvraging ({{code}}). Kies een winkel of controleer de parameters.",
       "readOnly": "Alleen-lezen totdat er een eigen weergave voor dit gebied is; hier zijn geen bedieningselementen.",
       "guess": "testpad is een gok tot de route er is",
-      "unknown": "Onbekend gebied"
+      "unknown": "Onbekend gebied",
+      "technical": "Technische details"
+    },
+    "enums": {
+      "open": "Open",
+      "in_progress": "In behandeling",
+      "waiting_approval": "Wacht op goedkeuring",
+      "resolved": "Opgelost",
+      "dismissed": "Afgewezen",
+      "critical": "Kritiek",
+      "high": "Hoog",
+      "medium": "Gemiddeld",
+      "low": "Laag",
+      "pending": "In afwachting",
+      "approved": "Goedgekeurd",
+      "rejected": "Afgewezen",
+      "revision_requested": "Herziening gevraagd",
+      "cancelled": "Geannuleerd",
+      "expired": "Verlopen"
     }
   }
 }
