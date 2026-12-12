@@ -1,0 +1,10 @@
+# Add under `jobs:` in .github/workflows/ci.yml (lead only; AG-015-05b F7).
+# Digest of caddy:2 resolved 2026-12-12 from registry-1.docker.io; bump deliberately.
+  caddy-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Caddyfile.staging
+        env:
+          CADDY_IMAGE: caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+        run: scripts/ops/caddy_validate.sh
