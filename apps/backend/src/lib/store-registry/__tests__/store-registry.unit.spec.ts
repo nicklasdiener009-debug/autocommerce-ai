@@ -271,6 +271,36 @@ describe("provisioning plan", () => {
     })
   })
 
+  it("refuses a channel that other keys use or that is the default", () => {
+    const own: ProvisionSnapshot = {
+      ...empty,
+      channel: { id: "sc_1", is_disabled: false },
+      key: { id: "apk_1", revoked: false, channel_ids: ["sc_1"] },
+      channel_key_ids: ["apk_1"],
+      channel_is_default: false,
+    }
+    const codes = (snap: ProvisionSnapshot) =>
+      planProvisioning(spec, markets, snap).problems.map((p) => p.code)
+    expect(codes(own)).toEqual([])
+    expect(codes({ ...own, channel_key_ids: ["apk_1", "apk_other"] })).toEqual([
+      "channel_shared",
+    ])
+    expect(
+      codes({ ...own, key: null, channel_key_ids: ["apk_other"] })
+    ).toEqual(["channel_shared"])
+    expect(codes({ ...own, channel_is_default: true })).toEqual([
+      "channel_shared",
+    ])
+    // no channel yet: nothing to share
+    expect(
+      codes({
+        ...empty,
+        channel_key_ids: ["apk_other"],
+        channel_is_default: true,
+      })
+    ).toEqual([])
+  })
+
   it("reports every problem it finds", () => {
     const snap: ProvisionSnapshot = {
       ...empty,

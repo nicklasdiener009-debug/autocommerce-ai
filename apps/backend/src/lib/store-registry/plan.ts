@@ -29,6 +29,9 @@ export type PlanProblem = { code: string; message: string }
 /** Read-only facts the preview needs. Names and titles are the store_launch ones. */
 export type ProvisionSnapshot = {
   channel: { id: string; is_disabled: boolean } | null
+  /** Publishable keys linked to that channel (ids), and whether it is the Medusa store's default channel. */
+  channel_key_ids?: string[]
+  channel_is_default?: boolean
   /** The profile that already uses that channel, if any. */
   profile: {
     id: string
@@ -83,6 +86,18 @@ export function planProvisioning(
       code: "channel_disabled",
       message: "the sales channel with this name is disabled",
     })
+
+  if (snap.channel) {
+    const foreign = (snap.channel_key_ids ?? []).filter(
+      (k) => k !== snap.key?.id
+    )
+    if (foreign.length || snap.channel_is_default)
+      problems.push({
+        code: "channel_shared",
+        message:
+          "the sales channel with this name is used by other publishable keys or is the default channel",
+      })
+  }
 
   if (snap.key?.revoked)
     problems.push({

@@ -1,4 +1,5 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
+import { updateSalesChannelsWorkflow } from "@medusajs/medusa/core-flows"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { StoreProfile } from "../../lib/launch/types"
 import type { MarketDefinition } from "../../lib/markets"
@@ -18,6 +19,7 @@ import {
   type ProvisionSnapshot,
   type ProvisionSpec,
   type StoreFigure,
+  type StoreStatus,
 } from "../../lib/store-registry"
 import { STORE_LAUNCH_MODULE, storeSetup } from "../../modules/store-launch"
 import type StoreLaunchModuleService from "../../modules/store-launch/service"
@@ -92,12 +94,21 @@ export async function provisionSnapshot(
       { take: 2 }
     )
   let channelLocations: string[] = []
+  let channelKeyIds: string[] = []
+  let channelIsDefault = false
   if (channel) {
     const { data } = await query(c).graph({
       entity: "sales_channel",
-      fields: ["id", "stock_locations.id"],
+      fields: ["id", "stock_locations.id", "publishable_api_keys.id"],
       filters: { id: channel.id },
     })
+    channelKeyIds = ((data[0] as any)?.publishable_api_keys ?? [])
+      .map((k: any) => k?.id)
+      .filter(Boolean)
+    const stores = await c.resolve(Modules.STORE).listStores({}, { take: 10 })
+    channelIsDefault = stores.some(
+      (s: any) => s.default_sales_channel_id === channel.id
+    )
     channelLocations = ((data[0] as any)?.stock_locations ?? [])
       .map((l: any) => l?.id)
       .filter(Boolean)
@@ -109,6 +120,8 @@ export async function provisionSnapshot(
     channel: channel
       ? { id: channel.id, is_disabled: Boolean(channel.is_disabled) }
       : null,
+    channel_key_ids: channelKeyIds,
+    channel_is_default: channelIsDefault,
     profile: profile
       ? {
           id: profile.id,
@@ -191,6 +204,45 @@ export async function storeView(
   return { entry, profile }
 }
 
+/** Enables or disables the store's Medusa sales channel; idempotent. A disabled channel refuses new carts and checkout. */
+async function setChannelDisabled(
+  c: MedusaContainer,
+  sales_channel_id: string,
+  is_disabled: boolean
+) {
+  await updateSalesChannelsWorkflow(c).run({
+    input: { selector: { id: sales_channel_id }, update: { is_disabled } },
+  })
+}
+
+/**
+ * Plain status change (SEC-0915-46). The registry status is written first;
+ * pausing or archiving then disables the sales channel, and moving a paused
+ * store back to staging enables it again. A failing channel update surfaces
+ * as an error and leaves the registry status as written; repeating the same
+ * status skips the (already done) registry write and re-runs the channel update.
+ */
+export async function changeStoreStatus(
+  c: MedusaContainer,
+  store_id: string,
+  to: StoreStatus,
+  actor: RegistryActor,
+  expected_version?: number
+): Promise<RegistryEntry> {
+  const { entry: before, profile } = await storeView(c, store_id)
+  const repeat =
+    before.status === to &&
+    (to === "paused" || to === "archived" || to === "staging")
+  const entry = repeat
+    ? before
+    : await registry(c).changeStatus(store_id, to, actor, expected_version)
+  if (to === "paused" || to === "archived")
+    await setChannelDisabled(c, profile.sales_channel_id, true)
+  else if (to === "staging" && (repeat || before.status === "paused"))
+    await setChannelDisabled(c, profile.sales_channel_id, false)
+  return entry
+}
+
 export type ActivationResult =
   | { outcome: "activated"; entry: RegistryEntry; changed: boolean }
   | {
@@ -216,7 +268,7 @@ export async function activateStore(
     approval_id?: string
   }
 ): Promise<ActivationResult> {
-  const { entry } = await storeView(c, input.store_id)
+  const { entry, profile } = await storeView(c, input.store_id)
   const authorizeKey = `store.activate:${input.store_id}:${input.idempotency_key}`
   // A repeat of a finished activation returns it without asking governance
   // again, but only while the store is still active; a key whose attempt
@@ -234,7 +286,10 @@ export async function activateStore(
       "this idempotency key was already used; send a new one"
     )
   assertActivatable(entry.status)
-  const problems = await storeSetup(c).inspectStore(input.store_id)
+  // Pausing disabled the sales channel; recovery re-enables it below.
+  const problems = (await storeSetup(c).inspectStore(input.store_id)).filter(
+    (p) => !(entry.status === "paused" && p === "sales_channel_disabled")
+  )
   if (problems.length)
     throw new StoreRegistryError(
       "store_misconfigured",
@@ -277,14 +332,24 @@ export async function activateStore(
       policy_version: auth.policy_version,
     }
   let r: { entry: RegistryEntry; changed: boolean }
+  let reenabled = false
   try {
+    if (entry.status === "paused") {
+      await setChannelDisabled(c, profile.sales_channel_id, false)
+      reenabled = true
+    }
     r = await registry(c).activate(input.store_id, {
       actor: input.actor,
       authorization: auth,
       idempotency_key: authorizeKey,
     })
   } catch (e) {
-    // The change did not happen: burn the key, then release the reservation.
+    // The change did not happen: keep a paused store closed, burn the key,
+    // then release the reservation.
+    if (reenabled)
+      await setChannelDisabled(c, profile.sales_channel_id, true).catch(
+        () => undefined
+      )
     await registry(c)
       .recordActivationFailure(input.store_id, authorizeKey, input.actor)
       .catch(() => undefined)

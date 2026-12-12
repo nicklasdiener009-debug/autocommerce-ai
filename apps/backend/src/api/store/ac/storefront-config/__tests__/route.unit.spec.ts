@@ -104,4 +104,12 @@ describe("storefront config limiter", () => {
       } as any)
     ).toBe("string")
   })
+
+  it("keys IPv6 clients by their /64, so one prefix shares one counter", () => {
+    const at = (remoteAddress: string) =>
+      storefrontConfigKey({ headers: {}, socket: { remoteAddress } } as any)
+    expect(at("2001:db8:1:2::1")).toBe(at("2001:db8:1:2:ffff::9"))
+    expect(at("2001:db8:1:2::1")).not.toBe(at("2001:db8:1:3::1"))
+    expect(at("10.0.0.1")).toBe("10.0.0.1")
+  })
 })

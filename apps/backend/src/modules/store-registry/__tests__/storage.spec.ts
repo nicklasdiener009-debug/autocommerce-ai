@@ -4,6 +4,7 @@ import {
   type ProvisionSpec,
 } from "../../../lib/store-registry"
 import LocalisationStatus from "../models/localisation-status"
+import { EVENT_APPEND_ONLY_DOWN, EVENT_APPEND_ONLY_UP } from "../event-guard"
 import StoreRegistryEntry from "../models/store-registry-entry"
 import StoreRegistryEvent from "../models/store-registry-event"
 import StoreRegistryModuleService from "../service"
@@ -40,7 +41,7 @@ moduleIntegrationTestRunner<StoreRegistryModuleService>({
   moduleName: "store_registry",
   resolve: "./src/modules/store-registry",
   moduleModels: [StoreRegistryEntry, StoreRegistryEvent, LocalisationStatus],
-  testSuite: ({ service }) => {
+  testSuite: ({ service, MikroOrmWrapper }) => {
     const create = (
       store_id = "acstore_a",
       sales_channel_id = "sc_a",
@@ -321,6 +322,28 @@ moduleIntegrationTestRunner<StoreRegistryModuleService>({
           })
         ).count
       ).toBe(1)
+    })
+
+    it("the migration's triggers make store_registry_event append-only", async () => {
+      await create()
+      const sql = (q: string) => MikroOrmWrapper.forkManager().execute(q, [])
+      for (const q of EVENT_APPEND_ONLY_UP) await sql(q)
+      try {
+        const [{ count }] = await sql(
+          `select count(*)::int as count from "store_registry_event"`
+        )
+        expect(count).toBeGreaterThan(0)
+        await expect(
+          sql(`update "store_registry_event" set "actor_id" = 'x'`)
+        ).rejects.toThrow(/store_registry_event_append_only/)
+        await expect(sql(`delete from "store_registry_event"`)).rejects.toThrow(
+          /store_registry_event_append_only/
+        )
+        // Inserts still work: normal flows append.
+        await service.changeStatus("acstore_a", "staging", admin)
+      } finally {
+        for (const q of EVENT_APPEND_ONLY_DOWN) await sql(q)
+      }
     })
   },
 })

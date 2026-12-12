@@ -239,6 +239,17 @@ medusaIntegrationTestRunner({
         ])
       })
 
+      it("refuses to adopt a sales channel that other keys use or that is the default", async () => {
+        const res = await post(P, { spec: spec("AutoCommerce Demo") })
+        expect([res.status, res.data.code]).toEqual([
+          409,
+          "provisioning_invalid",
+        ])
+        expect(res.data.problems.map((p: any) => p.code)).toContain(
+          "channel_shared"
+        )
+      })
+
       it("adopts an existing store_profile made by store_launch", async () => {
         const { store } = await storeSetup(container).createStore({
           name: "Legacy store",
@@ -348,7 +359,7 @@ medusaIntegrationTestRunner({
         }
         container.register(GOVERNANCE_PORT_KEY, asValue(fake))
         try {
-          const { store } = await provision("Active store", {
+          const { store, profile } = await provision("Active store", {
             initial_status: "staging",
           })
           const id = store.store_id
@@ -374,6 +385,8 @@ medusaIntegrationTestRunner({
           expect((await get(`${P}/${id}`)).data.store.status).toBe("staging")
 
           decision = "allow"
+          const observed = (await get(`${P}/${id}`)).data.store.updated_at
+          expect(typeof observed).toBe("string")
           const ok1 = await post(`${P}/${id}/activate`, {
             idempotency_key: "act-a",
             approval_id: "gappr_fake",
@@ -411,8 +424,33 @@ medusaIntegrationTestRunner({
           expect(calls).toHaveLength(2)
           expect(confirms).toHaveLength(1)
 
+          // new carts with the store's own key work while it is active
+          const pk = (
+            await container
+              .resolve(Modules.API_KEY)
+              .retrieveApiKey(profile.publishable_key_id)
+          ).token
+          const region_id = Object.values(seed.region_ids)[0]
+          const newCart = () =>
+            api.post(
+              "/store/carts",
+              { region_id },
+              { ...ok, headers: { "x-publishable-api-key": pk } }
+            )
+          expect((await newCart()).status).toBe(200)
+
           const paused = await post(`${P}/${id}/status`, { to: "paused" })
           expect(paused.data.store.status).toBe("paused")
+          // pausing closes the sales channel: no new carts
+          const refused = await newCart()
+          expect(refused.status).toBeGreaterThanOrEqual(400)
+          expect(refused.data.cart).toBeUndefined()
+          // a repeat of the same status re-runs the disable and succeeds
+          const again = await post(`${P}/${id}/status`, { to: "paused" })
+          expect([again.status, again.data.store.status]).toEqual([
+            200,
+            "paused",
+          ])
           const recovered = await post(`${P}/${id}/activate`, {
             idempotency_key: "act-b",
           })
@@ -420,6 +458,8 @@ medusaIntegrationTestRunner({
             200,
             "active",
           ])
+          // recovery re-enables the channel: carts work again
+          expect((await newCart()).status).toBe(200)
           const events = (await get(`${P}/${id}/events`)).data.events
           expect(events[0]).toMatchObject({
             to_status: "active",

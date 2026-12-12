@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
 import { STORE_STATUSES } from "../../../../../../lib/store-registry"
-import { registry, storeView } from "../../../../../../workflows/store-registry"
+import { changeStoreStatus } from "../../../../../../workflows/store-registry"
 import { parse, pathId, requireUser, sendError } from "../../shared"
 
 const body = z.strictObject({
@@ -22,9 +22,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const b = parse(body, req.body, res)
   if (!b) return
   try {
-    await storeView(req.scope, id)
     res.json({
-      store: await registry(req.scope).changeStatus(
+      store: await changeStoreStatus(
+        req.scope,
         id,
         b.to,
         actor,
