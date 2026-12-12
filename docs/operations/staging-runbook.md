@@ -154,6 +154,8 @@ ssh -N -L 8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 -L 8025:127.0.0.1:8025 depl
 Then open `http://localhost:8000/nl`, `http://localhost:8000/de`, admin `http://localhost:9000/app`, mail `http://localhost:8025`. Stop any local dev stack on those ports first.
 
 ## 5. Smoke test after every deploy or update
+Local rehearsal of these checks (env preflight, migrations, health, seed, mocked-Stripe checkout; localhost only, no live keys): `python3 scripts/org/staging_rehearsal.py --out /tmp/ac-rehearsal.md` prints a PASS/FAIL table to that file. The go-live runbook (`docs/ops/go-live-runbook.md`, branch B105-06) should link here once merged.
+
 ```
 curl -s localhost:9000/health                                   # OK (on the VM)
 curl -s -H "x-publishable-api-key: $PK" localhost:9000/store/regions   # Nederland, Deutschland
