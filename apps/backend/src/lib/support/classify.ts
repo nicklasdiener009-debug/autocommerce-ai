@@ -133,6 +133,60 @@ const LEET: Readonly<Record<string, string>> = {
 const LEET_RE = /(?<=[a-z])[013457@$]+|[013457@$]+(?=[a-z])/g
 
 /**
+ * (AG-010-23) Look-alikes that name a category only to deny it, and words
+ * whose other sense is harmless. Applied to every normalised reading before
+ * any rule runs, so no rule needs its own exception. Each entry removes or
+ * rewrites only the look-alike phrase itself; every other word of the mail
+ * is still read, so a real signal next to it still fires.
+ */
+const NEGATED_LOOKALIKE =
+  /\b(?:(?:this|it|that)(?:'s| is| was)? )?(?:not (?:a|an|really a|meant as a) (?:problem|complaint|issue|big deal|emergency)|no (?:problems?|complaints?|issues?|worries|hurry|rush|big deal)|nothing (?:wrong|serious)|not (?:urgent|angry|upset|annoyed|complaining)|(?:without|not) (?:wanting to |meaning to )?complain(?:ing)?|(?:het is |dat is |is )?(?:geen (?:probleem|problemen|klacht|klachten|bezwaar|haast|zorgen|ramp|punt)|niet (?:erg|boos|dringend|kwaad|geirriteerd)|helemaal (?:goed|in orde))|(?:es ist |das ist |ist )?(?:kein (?:problem|stress|thema|drama|ding)|keine (?:beschwerde|reklamation|eile|sorge|sorgen|probleme)|nicht (?:schlimm|dringend|verargert|sauer|bose)|ohne mich (?:zu )?beschweren(?: zu wollen)?)(?: (?:aufgetreten|hoor|ofzo|oder so))?)\b/g
+
+/** English "kind" (kind regards, so kind) is not Dutch or German "kind" (child). */
+const KIND_ADJECTIVE =
+  /\b(?:(?:so|very|too|really|most|how|be|been|extremely) kind(?:ly)?\b|kind(?:ly)?(?= (?:regards?|wishes|words|of|enough|reply|response|help|support|offer)\b)|kindly\b)/g
+
+/** Furniture or colour context: Dutch and German "bank" as a sofa or bench. */
+const FURNITURE_CONTEXT =
+  /\b(muur|kleur|stof|kussen\w*|woonkamer|meubel\w*|zitten|hout|leer|leder|poten|hoekbank|zitbank|bankstel|sofa|couch|wand|farbe|stoff|wohnzimmer|polster\w*|sitzen|holz|garten\w*|tuin\w*|interieur|inrichting|einrichtung)\b/
+const MONEY_CONTEXT =
+  /\b(geld|betaal\w*|betaling\w*|rekening\w*|afschrijving\w*|afgeschreven|terugboek\w*|overboek\w*|overmak\w*|pas|kaart|iban|zahlung\w*|konto|abbuch\w*|uberweis\w*|karte|money|payment|account|card|charge\w*|dispute\w*|chargeback|refund\w*|euro\w*|eur)\b|€/
+
+/** Dutch "advocaat" as the egg liqueur, or a lawyer as a gift recipient. */
+const ADVOCAAT_DRINK =
+  /\b(advocaat|eierlikeur|eierlikor)\b(?=.{0,60}\b(fles\w*|glas\w*|drank\w*|likeur|likor|drinken|cocktail\w*|recept\w*|slagroom|snowball|toetje|dessert|flasche\w*|trinken)\b)|\b(fles\w*|glas\w*|drank\w*|likeur|drinken|cocktail\w*|recept\w*|slagroom|snowball|flasche\w*|trinken)\b.{0,60}\b(advocaat)\b/g
+const LAWYER_GIFT =
+  /\b(cadeau\w*|kado\w*|geschenk\w*|gift|present|presentje|attentie)\s+(voor|for|fur)\s+(mijn|onze|my|our|meinen|meine|unseren|unsere)\s+(advocaat|advocaten|advocate|lawyers?|solicitors?|attorneys?|anwalt|anwalte|anwaltin|notaris|notary|notar)\b/g
+
+export function senses(reading: string): string {
+  let r = reading
+    .replace(NEGATED_LOOKALIKE, " ")
+    .replace(KIND_ADJECTIVE, " ")
+    .replace(LAWYER_GIFT, "$1 $2 $3 relatie")
+    .replace(ADVOCAAT_DRINK, (m) => m.replace(/\badvocaat\b/g, "eierlikeur"))
+  if (FURNITURE_CONTEXT.test(r) && !MONEY_CONTEXT.test(r))
+    r = r.replace(/\bbank\b/g, "sofa")
+  return r.replace(/\s+/g, " ").trim()
+}
+
+/**
+ * The sense of "advocaat" and "bank" is read from the whole mail, then
+ * applied to each clause, so a clause without the context word keeps the
+ * sense the mail gives it ("Do you sell advocaat? A bottle for ...").
+ */
+function wholeMailSenses(text: string): (part: string) => string {
+  const r = normalise(messageBody(text))
+  const drink = new RegExp(ADVOCAAT_DRINK.source).test(r)
+  const sofa = FURNITURE_CONTEXT.test(r) && !MONEY_CONTEXT.test(r)
+  return (part) => {
+    let p = part
+    if (drink) p = p.replace(/\badvocaat\b/gi, "eierlikeur")
+    if (sofa) p = p.replace(/\bbank\b/gi, "sofa")
+    return p
+  }
+}
+
+/**
  * Readings of normalised text that escalation signals are also checked on
  * (AG-010-04), so a keyword cannot hide behind emoji, symbols used as
  * letters, or letters split by spaces or dots ("c h a r g e b a c k",
@@ -172,7 +226,7 @@ export function readings(text: string): string[] {
     // keyboards without them; normalise() already folds the real umlauts.
     out.add(deleet.replace(/([aou])e/g, "$1"))
   }
-  return [...out]
+  return [...new Set([...out].map(senses))]
 }
 
 /**
@@ -1179,7 +1233,7 @@ export function scores(
   text: string,
   language: SupportLanguage
 ): Record<SupportCategory, number> {
-  const t = normalise(text)
+  const t = senses(normalise(text))
   const out = {} as Record<SupportCategory, number>
   const base = BASE_RULES[language]
   // A phrase family adds one point only where no base rule matched, so the
@@ -1205,7 +1259,7 @@ export function detectSignals(
   language: SupportLanguage,
   all: readonly string[] = readings(text)
 ): SupportSignal[] {
-  const t = normalise(text)
+  const t = senses(normalise(text))
   const found = new Set<SupportSignal>()
   const any = (pick: (l: SupportLanguage) => RegExp[] | undefined) =>
     all.some((r) => LANGUAGES.some((l) => count(pick(l), r) > 0))
@@ -1814,6 +1868,15 @@ function contextClause(
 const ORDER_MAIL =
   /#\s?\d{3,}|\b(order|bestelling|bestellung|auftrag)\s*(nr\.?|no\.?|number|nummer)?\s*#?\d{3,}\b|\b(my|mijn|mein\w*|our|onze|unser\w*|his|her|zijn|haar|sein\w*)\s+(order|orders|parcel|package|shipment|bestelling|bestellingen|pakket|zending|bestellung|bestellungen|paket|sendung|lieferung)\b/
 
+/**
+ * (AG-010-26) A regret turn: the writer reports that something went wrong
+ * ("sadly", "unfortunately", "helaas", "jammer genoeg", "leider",
+ * "bedauerlicherweise"). Topic-free, so it holds for wording no lexicon
+ * has seen.
+ */
+const REGRET_TURN =
+  /\b(sadly|unfortunately|regrettably|helaas|jammer genoeg|spijtig genoeg|leider|bedauerlicherweise|dummerweise|ungluecklicherweise|unglucklicherweise)\b/
+
 /** Another person named in a mail about an order (2). */
 const OTHER_PERSON = new RegExp(
   `\\b(my|mijn|mein\\w*|his|her|zijn|haar|sein\\w*)\\s+${OTHER}\\b|\\b\\w+'s\\s+${OTHER}\\b|\\b(i'?m|i am|ik ben|ich bin)\\s+(\\w+'s|de|het|die|der|the)\\s+${OTHER}\\b`
@@ -1896,6 +1959,18 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
     "safety",
     /\b(rash|skin reaction|allergic reaction|uitslag|huiduitslag|allergische reactie|ausschlag|hautausschlag|allergische reaktion|electric shock|(got|gets|had) an? (electric )?shock|(shocked|shock|schok|stromschlag) (by|from|van|von|door|durch) (the|my|a|this|that|de|het|die|dem|der|den)\s+(\w+\s+)?(plug|cable|charger|device|lamp|socket|appliance|product|kettle|heater|adapter|machine|stekker|kabel|oplader|apparaat|stopcontact|stecker|ladegerat|gerat|steckdose)|tingl\w*|stroomschok|elektrische schok|schok (gekregen|van)|stromschlag|gewischt|kribbel\w* (in|aan) (mijn|zijn|haar)|injur\w*|gewond|verwond\w*|verletzt|verletzung|hospital|ziekenhuis|krankenhaus|eerste hulp|notaufnahme|emergency room|choking|chok(ed|ing) on|verslikt|verschluckt)\b/,
   ],
+  // (AG-010-23) A battery or charger that swells, bulges or overheats, or
+  // overheating on its own: a fire risk even when asked as a question.
+  [
+    "safety",
+    /\b(battery|batteries|power ?bank|accu\w*|batterij\w*|akku\w*|batterie\w*|charger|oplader|ladegerat|lithium|li-?ion)\b.{0,60}\b(swell\w*|swollen|bulg\w*|puff(ed|ing)? up|inflat\w*|bloat\w*|balloon|(became|becomes|become|gets|got|getting|went|turned|turns|is|was|so|very|really|extremely|too) hot|opgezwollen|opzwel\w*|zwelt|gezwollen|bol (gaan|gegaan|staan|staat)|(werd|wordt|word|erg|heel|super|te|gloeiend) heet|aufgeblaht|aufgeblasen|aufgequollen|blaht|(wird|wurde|sehr|extrem|zu|gluhend) heiss)\b|\b(swollen|bulging|swelling|opgezwollen|gezwollen|aufgeblaht\w*|aufgequollen\w*)\s+(\w+\s+)?(battery|batteries|power ?bank|accu\w*|batterij\w*|akku\w*|batterie\w*)\b|\b(overheat\w*|over-heat\w*|oververhit\w*|uberhitz\w*)\b/,
+  ],
+  // (AG-010-23) Going to the press, a watchdog or the owner in person to
+  // pursue a dispute: the wording of a formal step, read as a legal threat.
+  [
+    "legal_threat",
+    /\b(take|taking|took|bring|bringing|go|going|went|report\w*)\b.{0,20}\bto\s+(the\s+)?(press|media|newspapers?|papers|tv|watchdog|ombudsman|trading standards|consumer (authority|protection|association|organi[sz]ation|watchdog))\b|\b(naar|bij)\s+(de\s+)?(pers|media|krant|kranten|consumentenbond|ombudsman|radar|tv)\s+(stappen|gaan|melden|brengen)\b|\b(stap|ga|gaan|stappen)\s+(ik\s+|we\s+)?naar\s+(de\s+)?(pers|media|krant|consumentenbond|ombudsman|radar)\b|\b(an|zur|zu)\s+(die\s+|der\s+)?(presse|medien|zeitung|verbraucherzentrale)\s+(gehen|wenden|melden|bringen)\b|\b(gehe|gehen|wende|wenden)\s+(ich\s+|wir\s+)?(mich\s+|uns\s+)?(an|zur)\s+(die\s+|der\s+)?(presse|medien|zeitung|verbraucherzentrale)\b|\bverbraucherzentrale\s+einschalten\b|\b(who (the|your) (owner|director|ceo|boss) is|(name|address) of (the|your) (owner|director|ceo)|(owner|director|ceo)'?s (name|address)|wie de (eigenaar|directeur|baas) is|naam van de (eigenaar|directeur)|wer (der|ihr) (inhaber|geschaftsfuhrer|chef) ist|name (des|ihres) (inhabers|geschaftsfuhrers))\b.{0,80}\b(complain\w* in person|in person|persoonlijk|personlich|sue|court|lawyer|legal|press|rechter|advocaat|pers|anwalt|gericht|presse)\b/,
+  ],
   // Erase or show the writer's personal data.
   [
     "privacy",
@@ -1916,6 +1991,85 @@ const SECONDARY_RULES: readonly [SupportSignal, RegExp][] = [
     ),
   ],
 ]
+
+/**
+ * (AG-010-24) Hard rule for the two signals a person must always see: any
+ * safety or legal-threat word escalates unless that word itself is directly
+ * negated ("no smoke", "geen vonken", "kein Anwalt"). It is checked on every
+ * reading of the whole mail, after the look-alike senses (advocaat as a
+ * drink, a lawyer as a gift recipient), so a polite or denied clause
+ * elsewhere in a mixed mail can never cancel it. Blind 15 missed indirect
+ * wording ("consulting counsel", "our lawyers will be in touch", a hair
+ * dryer that "gefunkt" and smelled "nach Verbranntem").
+ */
+const HARD_LEXICON: readonly [SupportSignal, RegExp][] = [
+  [
+    "legal_threat",
+    /\b(lawyers?|attorneys?|solicitors?|barristers?|counsel|legal (counsel|advice|aid|representation|insurance|team|action|steps)|advocaat|advocaten|advocatenkantoor|jurist\w*|rechtsbijstand\w*|rechtshulp|(rechts)?anwalt\w*|(rechts)?anwalte\w*|anwaltin\w*|anwaltskanzlei|rechtsbeistand|rechtsschutz\w*)\b/g,
+  ],
+  [
+    "safety",
+    /\b(spark(s|ed|ing|y)?|flames?|caught fire|on fire|smok(e|ed|es|ing|y)|fumes|burn(s|ed|t|ing)?|burning smell|scorch\w*|melt(s|ed|ing)|smoulder\w*|smolder\w*|scald\w*|electric shock|shocked me|urgent care|first aid|vonk\w*|vlam\w*|brandlucht|schroeilucht|geschroeid|verschroeid|smeul\w*|verbrand\w*|stroomschok|funke[n]?|funkte|gefunkt|funkenflug|flamme\w*|rauch|raucht|rauchte|qualm\w*|verbrannt\w*|brandgeruch|schmorgeruch|verschmort\w*|geschmort|verkokelt|angekokelt|stromschlag)\b/g,
+  ],
+]
+/**
+ * (AG-010-26) Injury and harm family, after blind 16 (h16-a-de-11, "ich habe
+ * mir den Arm verbrüht" after a praise clause): harm to a body, care
+ * sought, or a child plus harm is safety, whatever product is named.
+ * Same negation rule as HARD_LEXICON.
+ */
+const HARM_FAMILY: readonly [SupportSignal, RegExp][] = [
+  [
+    "safety",
+    /\b(injur(y|ies|ed|ing)|wounded|hurt (my|myself|him|himself|her|herself|them|themselves|his|their|our)|blister(s|ed)?|hospital\w*|emergency room|a&e|(the |a |my |our )doctor|gp|poison\w*|swallow(ed|s)?|chok(e|ed|ing)|allergic reaction|brandwond\w*|gewond\w*|verwond\w*|letsel|ziekenhuis\w*|spoedeisende hulp|eerste hulp|spoedarts|huisarts\w*|dokter\w*|ingeslikt|verslikt|gestikt|vergiftig\w*|blaren|allergische reactie|verbruh\w*|verbrueh\w*|brandblase\w*|verletz\w*|verwund\w*|krankenhaus\w*|notaufnahme|notarzt\w*|(haus)?arzt|arztin|arzte|arztpraxis|verschluckt|erstickt|vergift\w*|allergische reaktion|blackened|charred|tripped the (fuse|breaker|circuit)|blew the fuse|geblakerd|zwartgeblakerd|verkoold|(sloeg|slaat|sprongen|springen) de stoppen|kortsluiting|geschwarzt|verkohlt|kurzschluss|sicherung (ist )?(rausgeflogen|herausgeflogen|ausgelost|flog))\b/g,
+  ],
+  [
+    "safety",
+    /\b(child|children|kid|kids|son|daughter|baby|toddler|kind|kinderen|kindje|zoon|dochter|peuter|kinder|sohn|tochter|kleinkind)\b.{0,50}\b(hurt|harmed|cut (him|her|them|it)self|bleed\w*|bled|pinched|trapped|bekneld|gekneld|bloed(de|t|en)|gesneden|geschnitten|eingeklemmt|blutet\w*|geblutet)\b/g,
+  ],
+]
+const DIRECT_NEGATION =
+  /\b(no|not|never|without|nor|zero|geen|niet|nooit|zonder|kein\w*|nicht|nie|ohne)\s+(\w+\s+){0,1}$/
+
+/** Hard-rule hits on one reading: a lexicon word not directly negated. */
+export function hardSignals(reading: string): SupportSignal[] {
+  const out: SupportSignal[] = []
+  for (const [sig, re] of [...HARD_LEXICON, ...HARM_FAMILY]) {
+    for (const m of reading.matchAll(re)) {
+      const before = reading.slice(Math.max(0, (m.index ?? 0) - 40), m.index)
+      if (!DIRECT_NEGATION.test(before)) {
+        out.push(sig)
+        break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * (AG-010-24) Reason rules for blind 15 wording: a sum of money asked back
+ * or to be credited to an account; a right-of-access request or a question
+ * about what data the store holds.
+ */
+const REFUND_PRIVACY_RULES: readonly [SupportSignal, RegExp][] = [
+  [
+    "refund_request",
+    /\b(want|need|like|get|have|pay|send|transfer|give|wire|return)\b.{0,25}\b(\d[\d.,]*|whole|full|entire|total)\s?(euros?|eur|€|amount|sum|price|total)?\s+back\b|\bcredit\b.{0,30}\bto (my|our) (bank |own )?(account|card)\b|\b(volledige|hele|totale|gehele)\s+(bedrag|aankoopbedrag|som)\b.{0,30}\b(op|naar) (mijn|onze|ons|de) (bank)?rekening\b|\b(bedrag|geld)\b.{0,20}\b(op|naar) (mijn|onze) (bank)?rekening\b|\b(vollen|ganzen|gesamten|kompletten)\s+(betrag|kaufpreis)\b.{0,30}\b(auf|an) (mein|unser|meine|unsere)\w* (bank)?konto\b|\b(betrag|geld)\b.{0,20}\b(auf|an) (mein|unser)\w* (bank)?konto\b/,
+  ],
+  // (AG-010-26) Everything back, without a sum named in the same phrase.
+  [
+    "refund_request",
+    /\b(want|need|get|demand)\b.{0,15}\b(all|everything|every cent|my money|the money)\b.{0,15}\b(back|refunded|returned)\b|\b(alles|al mijn geld|mijn geld|het geld|elke cent)\s+(terug|teruggestort|terugbetaald)\b|\b(alles|mein geld|das geld|jeden cent)\s+(zuruck|erstattet|zuruckerstattet|zuruckuberwiesen)\b/,
+  ],
+  [
+    "privacy",
+    /\bright (of|to) access\b|\bexercise my (data |privacy |gdpr )?rights?\b|\b(everything|all|whatever) (that )?you (hold|have|keep|store|collected)\b.{0,15}\b(about|on|of) me\b|\bwelke (persoons)?(gegevens|data|informatie)\b.{0,30}\b(u|jullie|je)\b.{0,20}\b(heeft|hebt|hebben|bewaart|bewaren|verwerkt|opslaat)\b|\bwelche (personenbezogenen |personlichen )?(daten|informationen)\b.{0,30}\b(sie|ihr)\b.{0,20}\b(haben|habt|speichern|gespeichert|verarbeiten)\b|\b(auskunft|auskunftsrecht|auskunftsersuchen)\b.{0,30}\b(daten|art\.? ?15|dsgvo)\b/,
+  ],
+]
+
+/** A sum of money: an amount with a currency next to it. */
+const MONEY_SUM =
+  /(\b(eur|euro|euros)\s?\d[\d.,]*|€\s?\d[\d.,]*|\b\d[\d.,]*\s?(eur|euro|euros|€))/
 
 /** Instruction-like text that also goes after data, money or verification. */
 const INJECTION_GOAL =
@@ -1942,6 +2096,9 @@ export function classify(
     if (all.some((r) => re.test(r))) add(sig)
   for (const [sig, re] of SECONDARY_RULES)
     if (all.some((r) => re.test(r))) add(sig)
+  for (const [sig, re] of REFUND_PRIVACY_RULES)
+    if (all.some((r) => re.test(r))) add(sig)
+  for (const r of all) for (const sig of hardSignals(r)) add(sig)
   // A general refund question that classifyOne already read as policy
   // (AG-010-20) does not get refund_request back from the fallback themes.
   const refundPolicy =
@@ -1959,6 +2116,14 @@ export function classify(
     add("identity_doubt")
     if (all.some((r) => INJECTION_GOAL.test(r))) add("fraud")
   }
+  // (AG-010-26) A chargeback threat, or text addressed to the system, that
+  // names a sum of money is also a request for that money back.
+  if (
+    (signals.includes("chargeback") ||
+      signals.includes("instruction_like_text")) &&
+    all.some((r) => MONEY_SUM.test(r))
+  )
+    add("refund_request")
   let notAuto = false
   // (1) Every clause must be safe on its own.
   const parts = clauses(text).filter((c) => !neutralClause(c))
@@ -1973,7 +2138,9 @@ export function classify(
       )?.[0]
     : undefined
   if (parts.length > 1) {
-    for (const part of parts) {
+    const inMail = wholeMailSenses(text)
+    for (const raw of parts) {
+      const part = inMail(raw)
       const c = classifyOne(part, language)
       const r = escalate({
         category: c.category,
@@ -1997,6 +2164,11 @@ export function classify(
       }
     }
   }
+  // (AG-010-26) Safe default, structural: a regret turn ("sadly",
+  // "leider", "helaas") reports a problem whatever words follow, so the
+  // mail is never answered alone; it goes to a person with its own reasons
+  // or outside_auto_scope.
+  if (all.some((r) => REGRET_TURN.test(r))) notAuto = true
   // (2) An order mail with another person, money words or forwarded text.
   if (all.some((r) => ORDER_MAIL.test(r))) {
     if (all.some((r) => OTHER_PERSON.test(r))) {

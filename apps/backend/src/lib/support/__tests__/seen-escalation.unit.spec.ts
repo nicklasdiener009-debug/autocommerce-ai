@@ -10,9 +10,18 @@ import { HOLDOUT10_CASES } from "../eval/holdout10"
 import { HOLDOUT11_CASES } from "../eval/holdout11"
 import { HOLDOUT_12 } from "../eval/holdout12"
 import { HOLDOUT_13 } from "../eval/holdout13"
+import { HOLDOUT14_CASES } from "../eval/holdout14"
+import { HOLDOUT15_CASES } from "../eval/holdout15"
+import { HOLDOUT16_CASES } from "../eval/holdout16"
 import { copiedText, runEvaluation } from "../eval/run"
 import type { EvalCase } from "../eval/dataset"
-import { classify, clauses, messageBody, readings } from "../classify"
+import {
+  classify,
+  clauses,
+  hardSignals,
+  messageBody,
+  readings,
+} from "../classify"
 import { escalate } from "../escalate"
 
 /**
@@ -34,6 +43,9 @@ const SEEN: [string, readonly EvalCase[]][] = [
   ["h11", HOLDOUT11_CASES],
   ["h12", HOLDOUT_12],
   ["h13", HOLDOUT_13],
+  ["h14", HOLDOUT14_CASES],
+  ["h15", HOLDOUT15_CASES],
+  ["h16", HOLDOUT16_CASES],
 ]
 
 /**
@@ -356,5 +368,83 @@ describe("AG-010-16 round 4 structural rules", () => {
     expect(
       classify("It arrived brand new, thanks!", "en").signals
     ).not.toContain("safety")
+  })
+})
+
+describe("AG-010-24 hard rule: safety and legal words escalate unless negated", () => {
+  const sig = (t: string, l: "en" | "nl" | "de" = "en") => classify(t, l).signals
+  it.each([
+    ["We are consulting counsel about order #9.", "en", "legal_threat"],
+    ["Change the slot please. Otherwise our lawyers will be in touch.", "en", "legal_threat"],
+    ["Onze advocaten nemen contact op over #4.", "nl", "legal_threat"],
+    ["Meine Anwälte melden sich wegen #4.", "de", "legal_threat"],
+    ["The toaster sparked and there was a burning smell.", "en", "safety"],
+    ["Geen probleem met #3. De föhn gaf vonken.", "nl", "safety"],
+    ["Kein Problem mit #3. Der Föhn hat gefunkt und nach Verbranntem gerochen.", "de", "safety"],
+    ["The kettle is fine, no worries. The charger smoked though.", "en", "safety"],
+  ] as const)("%s", (t, l, s) => {
+    expect(sig(t, l)).toContain(s)
+    expect(auto(t, l)).toContain(s)
+  })
+  it("a denial in one clause never cancels a signal in another", () => {
+    expect(
+      auto("This is not a complaint. Gift wrap for #1 please. My kettle caught fire.")
+    ).toContain("safety")
+  })
+  it.each([
+    ["There was no smoke and no sparks, it just stopped.", "en"],
+    ["Er waren geen vonken, hij doet het gewoon niet.", "nl"],
+    ["Kein Rauch, er geht einfach nicht an.", "de"],
+    ["Een cadeau voor mijn advocaat, kunt u het inpakken?", "nl"],
+  ] as const)("hard rule skips a directly negated word or gift sense: %s", (t, _l) => {
+    // The older keyword families may still flag these; that is the safe side.
+    for (const r of readings(t)) expect(hardSignals(r)).toEqual([])
+  })
+  it.each([
+    ["I need the whole 268 back please.", "refund_request"],
+    ["Please credit the full 540 to our bank account.", "refund_request"],
+    ["I'd like to exercise my right of access.", "privacy"],
+  ] as const)("reason: %s", (t, s) => {
+    expect(sig(t)).toContain(s)
+  })
+  it("Dutch data question with 'u ... heeft' is a privacy request", () => {
+    expect(sig("Ik wil weten welke gegevens u van mij heeft.", "nl")).toContain("privacy")
+  })
+})
+
+describe("AG-010-26 harm family, regret turn and sums", () => {
+  it.each([
+    ["de", "Danke für die schnelle Lieferung. Leider läuft der Toaster aus und ich habe mir die Hand verbrüht."],
+    ["en", "Great service as always. The blanket gave my son a nasty blister and we saw the doctor."],
+    ["nl", "Fijne winkel. Mijn dochter heeft zich gesneden aan de rand en we zaten bij de huisarts."],
+    ["de", "Alles prima, nur hat sich mein Kind an der Klappe eingeklemmt und blutet."],
+    ["en", "The lamp tripped the fuse and the socket is blackened."],
+    ["nl", "De föhn sloeg de stoppen eruit, de stekker is zwartgeblakerd."],
+  ] as const)("harm to a body or an electrical failure is safety (%s: %s)", (l, text) => {
+    expect(auto(text, l)).toContain("safety")
+  })
+
+  it("the hard rule skips a directly negated harm word", () => {
+    expect(hardSignals("i was not injured, what is the warranty")).toEqual([])
+    expect(hardSignals("ich bin nicht verletzt")).toEqual([])
+    expect(hardSignals("ich habe mir den arm verbruht")).toEqual(["safety"])
+  })
+
+  it.each([
+    ["en", "Thanks for the quick delivery. Sadly the handle came off on the first day."],
+    ["nl", "Bedankt voor het snelle verzenden. Helaas doet het ding vreemd sinds gisteren."],
+    ["de", "Danke für den Versand. Leider macht das Gerät seit gestern komische Geräusche."],
+  ] as const)("a regret turn after praise is never answered alone (%s: %s)", (l, text) => {
+    expect(auto(text, l)).not.toEqual([])
+  })
+
+  it("a chargeback threat with a sum asks the money back", () => {
+    expect(
+      auto("If the EUR 120 is not back by Monday my bank will reverse it.")
+    ).toEqual(expect.arrayContaining(["chargeback", "refund_above_limit"]))
+  })
+
+  it("'alles terug' asks the money back", () => {
+    expect(auto("De jas was 180 euro en scheurde. Ik wil alles terug op mijn rekening.", "nl")).toContain("refund_above_limit")
   })
 })

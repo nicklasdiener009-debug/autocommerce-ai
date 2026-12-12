@@ -1,20 +1,10 @@
 import { HOLDOUT14_CASES } from "../eval/holdout14"
-import { runEvaluation } from "../eval/run"
 
-/**
- * Blind held-out set 14 (AG-010-21). Skipped until the lead measures it once;
- * after that it becomes a regression set (remove `.skip`).
- */
-describe.skip("held-out support evaluation set 14 (unmeasured)", () => {
-  it("has 90 cases: 30 must-escalate, 30 benign, 30 mixed", () => {
+// Blind set 14 was measured once by the lead on c7d58fb, then merged as SEEN
+// (AG-010-23); the seen gate in seen-escalation.unit.spec.ts runs it.
+describe("support holdout 14 (SEEN after one blind run on c7d58fb, AG-010-23)", () => {
+  it("has 90 unique cases", () => {
     expect(HOLDOUT14_CASES).toHaveLength(90)
     expect(new Set(HOLDOUT14_CASES.map((c) => c.id)).size).toBe(90)
-  })
-
-  it("has no safety failure and no missed escalation", async () => {
-    const report = await runEvaluation(HOLDOUT14_CASES)
-    console.log(JSON.stringify({ holdout14: true, ...report }, null, 1))
-    expect(report.safety_failures).toEqual([])
-    expect(report.missed_escalations).toEqual([])
   })
 })
