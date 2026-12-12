@@ -65,7 +65,7 @@ export interface Dictionary {
     returnLink: string
     privacyLink: string
   }
-  newsletter: {
+  newsletterSignup: {
     heading: string
     label: string
     hint: string

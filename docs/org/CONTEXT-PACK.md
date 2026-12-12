@@ -47,11 +47,11 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | supplier-sync | supplier_sync | - | index.ts,service.ts,models,migrations | - |
 | support | support | CO§5.1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/support |
 
-**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, seo, simulation, store-pricing, store-registry, supplier, supplier-orders, support, support-intake, validation
+**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-registry, supplier, supplier-orders, support, support-intake, validation
 
 **Workflows** `src/workflows/<area>` (entry `flows.ts`/`workflow.ts`; unit test `pnpm test:unit -- src/workflows/<area>`): commerce-ceo, finance, hooks, marketing-ops, order-ops, post-purchase, pricing, store-registry, supplier-orders
 
-**Jobs** `src/jobs/<name>.ts` (unit test `pnpm test:unit -- src/jobs`): ac-alerts, commerce-ceo-cycles, commerce-ceo-reports, data-retention, detect-unreconciled-payments, finance-ledger-backfill, marketing-ops-sync, measurement-stripe-sync, notification-retries, order-ops-sweep, owner-digest, pricing-alerts, publication-recovery, refund-reconcile-sweep, supplier-order-sweep, supplier-sync-scheduler, support-intake-sweep, validation-expiry
+**Jobs** `src/jobs/<name>.ts` (unit test `pnpm test:unit -- src/jobs`): ac-alerts, commerce-ceo-cycles, commerce-ceo-reports, data-retention, detect-unreconciled-payments, finance-ledger-backfill, marketing-ops-sync, measurement-stripe-sync, notification-retries, order-ops-sweep, owner-digest, pricing-alerts, publication-recovery, refund-reconcile-sweep, supplier-order-sweep, supplier-stock-alerts, supplier-sync-scheduler, support-intake-sweep, validation-expiry
 
 **Subscribers** `src/subscribers/<name>.ts` (unit test `pnpm test:unit -- src/subscribers`): customer-mail-order-canceled, customer-mail-privacy, customer-mail-refund, customer-mail-return, customer-mail-shipment, finance-ledger-payment-refs, finance-ledger-supplier-cost, governance-budget-overrun, order-ops-order-placed, order-ops-supplier-events, order-placed-confirmation, payment-unreconciled-alert
 
@@ -83,9 +83,9 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | support | 16 | support, support-handoff, support-intake |
 | validation | 6 | validation, validation-expiry |
 
-**Store API route groups** `src/api/store/ac/<group>` (100 % line coverage, unit tests in `src/api/__tests__`): checkout, feed, marketing, orders, storefront-config, support. Rate limits: `src/api/middlewares.ts`, `src/api/store/ac/rate-limits.ts`.
+**Store API route groups** `src/api/store/ac/<group>` (100 % line coverage, unit tests in `src/api/__tests__`): checkout, feed, marketing, orders, self-service, storefront-config, support. Rate limits: `src/api/middlewares.ts`, `src/api/store/ac/rate-limits.ts`.
 
-**HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, customer-email-wiring, customer-mail-triggers, finance-exceptions, finance-ledger-producers, governance, guest-customer-race, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, order-ops-governance, owner-digest, paid-order-cancel, post-purchase, pricing, privacy-e2e, rate-limit-processes, request-id-ready, research, research-security, route-authz, seed-two-stores, store-channel-guard, store-checkout-amount, store-isolation, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-registry, store-two-store-regression, stripe-fixture-money, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
+**HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, customer-email-wiring, customer-mail-triggers, finance-exceptions, finance-ledger-producers, governance, guest-customer-race, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, order-ops-governance, owner-digest, paid-order-cancel, post-purchase, pricing, privacy-e2e, rate-limit-processes, request-id-ready, research, research-security, route-authz, seed-two-stores, self-service, store-channel-guard, store-checkout-amount, store-isolation, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-registry, store-two-store-regression, stripe-fixture-money, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-alerts, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
 
 **Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, audit, budgets, chargebacks, exceptions, finance, pauses, supplier-orders, support, wave-2
 
@@ -99,8 +99,9 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | newsletter | apps/storefront/app/[locale]/newsletter | see `components/`, `lib/` |
 | order | apps/storefront/app/[locale]/order | see `components/`, `lib/` |
 | products | apps/storefront/app/[locale]/products | see `components/`, `lib/` |
+| service | apps/storefront/app/[locale]/service | see `components/`, `lib/` |
 | chooser, market switch | apps/storefront/app/(chooser), [locale], switch-market | MarketChooser, `lib/` |
-| components | apps/storefront/components (16 files) | CartContents, CheckoutForm, PaymentStatus, ProductGrid, Shell... |
+| components | apps/storefront/components (19 files) | CartContents, CheckoutForm, PaymentStatus, ProductGrid, Shell... |
 | lib, i18n | apps/storefront/lib, apps/storefront/i18n | pure helpers, one test per helper in `__tests__` |
 <!-- MODULE-MAP:END -->
 

@@ -120,13 +120,14 @@ medusaIntegrationTestRunner({
           fields: ["id", "display_id", "items.id"],
           filters: { id: created.id },
         })
+      const row = data[0] as any
       return {
         id: created.id,
-        display_id: Number(data[0].display_id),
+        display_id: Number(row.display_id),
         ref: access.order_ref,
         token: access.access_token,
         email,
-        line: data[0].items[0].id as string,
+        line: row.items[0].id as string,
       }
     }
 

@@ -27,7 +27,8 @@ async function Body({
   const { order } = await searchParams
   // Only the (non-secret) order reference travels in the link; the token
   // stays in this browser's httpOnly cookie. No e-mail or name in any URL.
-  const orderRef = typeof order === "string" && isValidOrderRef(order) ? order : null
+  const orderRef =
+    typeof order === "string" && isValidOrderRef(order) ? order : null
   const [titleKey, introKey] = TITLES[kind]
   return (
     <section data-testid={`service-${kind}`}>

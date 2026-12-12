@@ -101,7 +101,9 @@ export function SelfServiceFormView({
       data-testid={`service-form-${kind}`}
     >
       <input type="hidden" name="locale" value={locale} />
-      {orderRef ? <input type="hidden" name="order_ref" value={orderRef} /> : null}
+      {orderRef ? (
+        <input type="hidden" name="order_ref" value={orderRef} />
+      ) : null}
 
       {state.outcome ? (
         <StatusMessage
@@ -114,7 +116,11 @@ export function SelfServiceFormView({
           </p>
         </StatusMessage>
       ) : errored.length > 0 ? (
-        <StatusMessage tone="error" testId="service-errors" focusRef={noticeRef}>
+        <StatusMessage
+          tone="error"
+          testId="service-errors"
+          focusRef={noticeRef}
+        >
           <p>{text.errorSummary}</p>
           <ul>
             {errored.map((field) => (
