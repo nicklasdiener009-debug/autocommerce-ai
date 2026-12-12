@@ -301,11 +301,13 @@
       "gross": "Bruto restitutie (EUR)",
       "sourceNote": "Bron",
       "record": "Restitutie vastleggen",
-      "refundNeeded": "Voer een order-id en een bedrag boven nul in met hooguit twee decimalen.",
+      "refundNeeded": "Vul een order-id in, een bedrag boven nul met hoogstens twee decimalen, en de tot nu toe vastgelegde terugbetaling (leeg of 0 als er geen is).",
       "splitResult": "Verdeeld met {{rule}}",
       "grossShare": "Brutoaandeel",
       "exclVat": "Zonder btw",
-      "vat": "Btw"
+      "vat": "Btw",
+      "previous": "Terugbetaling tot nu toe (EUR)",
+      "replayed": "Deze poging was al vastgelegd; er is niets nieuws opgeslagen."
     }
   }
 }

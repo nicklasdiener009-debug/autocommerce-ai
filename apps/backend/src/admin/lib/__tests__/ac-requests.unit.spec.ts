@@ -4,6 +4,7 @@ import type { AcRequest } from "../ac-api"
 import { WAVE2_AREAS } from "../ac-capability"
 import * as R from "../ac-requests"
 import { actions, pauseTargetError, queryKey, reads } from "../ac-requests"
+import { newRefundKey } from "../ac-chargebacks"
 // Backend schemas and lists: the control centre must send exactly what the
 // wave 1 routes accept (no fake controls, contract 2.1 and 12).
 import {
@@ -201,11 +202,19 @@ describe("control centre requests match the wave 1 routes", () => {
       [actions.generateReport(S, "de", "2026-12-12", "2026-12-12"), reportBody],
       ...SOURCE_NOTE_CODES.map(
         (c) =>
-          [actions.refundSplit(S, ID, "250", c), orderRefundBody] as [
-            AcRequest,
-            Schema,
-          ]
+          [
+            actions.refundSplit(S, ID, "250", c, newRefundKey()),
+            orderRefundBody,
+          ] as [AcRequest, Schema]
       ),
+      [
+        actions.refundSplit(S, ID, "250", "invoice", newRefundKey(), "0"),
+        orderRefundBody,
+      ],
+      [
+        actions.refundSplit(S, ID, "300", "invoice", newRefundKey(), "250"),
+        orderRefundBody,
+      ],
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
     ]

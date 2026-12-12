@@ -881,12 +881,12 @@ medusaIntegrationTestRunner({
                 },
               ],
       })
-      const order = await container.resolve(Modules.ORDER).createOrders({
+      const order = (await container.resolve(Modules.ORDER).createOrders({
         currency_code: "eur",
         sales_channel_id: storeC,
         region_id: seed.region_ids.nl,
         items: [line(1210, 21), line(500)],
-      } as any)
+      } as any)) as unknown as { id: string }
       const r = await post("/admin/ac/measurement/order-refunds", {
         store_id: storeC,
         order_id: order.id,

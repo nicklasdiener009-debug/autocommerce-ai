@@ -2,8 +2,10 @@ import {
   chargebackFlags,
   euroToMinor,
   minorNumber,
+  newRefundKey,
   normalizeRefundSplit,
   normalizeReport,
+  previousRefundMinor,
 } from "../ac-chargebacks"
 
 const body = {
@@ -126,6 +128,39 @@ describe("normalizeRefundSplit", () => {
       entries: [],
     })
     expect(v?.lines.map((l) => l.excl_vat_minor)).toEqual(["51", "156"])
+    expect(v?.replayed).toBe(false)
+    expect(
+      normalizeRefundSplit({
+        rule: "r",
+        gross_refund_minor: "1",
+        replayed: true,
+      })?.replayed
+    ).toBe(true)
     expect(normalizeRefundSplit({})).toBeUndefined()
+  })
+})
+
+describe("refund attempt inputs", () => {
+  const KEY = /^[A-Za-z0-9_:.-]{8,128}$/
+  it("makes a fresh, route-valid idempotency key per attempt", () => {
+    const a = newRefundKey()
+    const b = newRefundKey()
+    expect(a).toMatch(KEY)
+    expect(b).toMatch(KEY)
+    expect(a).not.toBe(b)
+    expect(newRefundKey(() => "a b/c{d}e")).toBe("refund:abcde")
+    expect(newRefundKey(() => "x".repeat(300))).toHaveLength(128)
+  })
+  it("reads the refund so far: empty or zero is none", () => {
+    expect(["", " ", "0", "0,00", "0.0"].map(previousRefundMinor)).toEqual([
+      "0",
+      "0",
+      "0",
+      "0",
+      "0",
+    ])
+    expect(previousRefundMinor("2,50")).toBe("250")
+    expect(previousRefundMinor("-1")).toBeNull()
+    expect(previousRefundMinor("1.005")).toBeNull()
   })
 })

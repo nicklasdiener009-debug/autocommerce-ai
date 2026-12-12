@@ -366,12 +366,19 @@ export const actions = {
     path: "/admin/ac/measurement/reports",
     body: { store_id, market, from, to },
   }),
-  /** Order refund VAT split `refund-split-v1` (4.7.1); the server does the split. */
+  /**
+   * Order refund VAT split `refund-split-v1` (4.7.1); the server does the
+   * split. `idempotency_key` is one per attempt (a resend replays it);
+   * `expected_previous_gross_minor` is the order's refund the admin saw
+   * ("0" for none), so a late resend never lowers a refund.
+   */
   refundSplit: (
     store_id: string,
     order_id: string,
     gross_refund_minor: string,
-    source_note_code: MeasurementNoteCode
+    source_note_code: MeasurementNoteCode,
+    idempotency_key: string,
+    expected_previous_gross_minor?: string
   ): AcRequest => ({
     method: "POST",
     path: "/admin/ac/measurement/order-refunds",
@@ -379,6 +386,10 @@ export const actions = {
       store_id,
       order_id: seg(order_id),
       gross_refund_minor,
+      idempotency_key,
+      ...(expected_previous_gross_minor === undefined
+        ? {}
+        : { expected_previous_gross_minor }),
       source_note_code,
     },
   }),

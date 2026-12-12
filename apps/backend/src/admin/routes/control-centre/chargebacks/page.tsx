@@ -5,8 +5,10 @@ import {
   chargebackFlags,
   euroToMinor,
   minorNumber,
+  newRefundKey,
   normalizeRefundSplit,
   normalizeReport,
+  previousRefundMinor,
 } from "../../../lib/ac-chargebacks"
 import { formatMinor } from "../../../lib/ac-format"
 import { normalizeRun } from "../../../lib/ac-overview"
@@ -80,12 +82,24 @@ const ChargebacksPage = () => {
   const [orderId, setOrderId] = useState("")
   const [gross, setGross] = useState("")
   const [note, setNote] = useState<MeasurementNoteCode | "">("invoice")
+  const [prev, setPrev] = useState("")
   const [split, setSplit] = useState<ReturnType<typeof normalizeRefundSplit>>()
+  // One key per attempt: a resend of the same inputs replays; any change
+  // or a recorded refund starts a new attempt.
+  const [refundKey, setRefundKey] = useState(() => newRefundKey())
+  const edit =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v)
+      setRefundKey(newRefundKey())
+    }
 
   const periodOk =
     DAY.test(fromDay) && DAY.test(toDay) && fromDay <= toDay && market !== ""
   const grossMinor = euroToMinor(gross)
-  const refundOk = ID.test(orderId) && grossMinor !== null && note !== ""
+  const prevMinor = previousRefundMinor(prev)
+  const refundOk =
+    ID.test(orderId) && grossMinor !== null && prevMinor !== null && note !== ""
   const flags = flagsRun ? chargebackFlags(flagsRun.discrepancies) : []
 
   return (
@@ -352,30 +366,56 @@ const ChargebacksPage = () => {
               <Field
                 label={t("acControl.chargebacks.orderId")}
                 value={orderId}
-                onChange={setOrderId}
+                onChange={edit(setOrderId)}
+              />
+              <Field
+                label={t("acControl.chargebacks.previous")}
+                value={prev}
+                onChange={edit(setPrev)}
               />
               <Field
                 label={t("acControl.chargebacks.gross")}
                 value={gross}
-                onChange={setGross}
+                onChange={edit(setGross)}
               />
               <LabeledSelect
                 label={t("acControl.chargebacks.sourceNote")}
                 value={note}
                 options={MEASUREMENT_NOTE_CODES}
-                onChange={setNote}
+                onChange={edit(setNote)}
               />
               <ConfirmButton
                 label={t("acControl.chargebacks.record")}
                 request={
-                  refundOk && grossMinor && note
-                    ? actions.refundSplit(storeId, orderId, grossMinor, note)
+                  refundOk && grossMinor && prevMinor && note
+                    ? actions.refundSplit(
+                        storeId,
+                        orderId,
+                        grossMinor,
+                        note,
+                        refundKey,
+                        prevMinor
+                      )
                     : null
                 }
                 disabledReason={t("acControl.chargebacks.refundNeeded")}
-                onDone={(d) => setSplit(normalizeRefundSplit(d))}
+                onDone={(d) => {
+                  const v = normalizeRefundSplit(d)
+                  setSplit(v)
+                  // The recorded refund is the next attempt's precondition.
+                  if (v) {
+                    setPrev(gross)
+                    setGross("")
+                  }
+                  setRefundKey(newRefundKey())
+                }}
               />
             </div>
+            {split?.replayed && (
+              <Text size="xsmall" className="text-ui-fg-muted">
+                {t("acControl.chargebacks.replayed")}
+              </Text>
+            )}
             {split && (
               <DataTable
                 caption={t("acControl.chargebacks.splitResult", {

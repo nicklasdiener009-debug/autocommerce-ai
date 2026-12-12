@@ -126,8 +126,29 @@ export function chargebackFlags<T extends { code: string }>(
   return discrepancies.filter((d) => wanted.includes(d.code))
 }
 
+/**
+ * A fresh idempotency key for one refund attempt (`A-Z a-z 0-9 _ : . -`,
+ * 8-128 characters, as the route requires). Kept while the inputs stay the
+ * same, so a resend of the same attempt is a replay, not a second refund.
+ */
+export function newRefundKey(
+  uuid: () => string = () =>
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`
+): string {
+  return `refund:${uuid().replace(/[^A-Za-z0-9_:.-]/g, "")}`.slice(0, 128)
+}
+
+/** Euro text for the "refund so far" field: "" or "0" means none ("0"). */
+export function previousRefundMinor(text: string): string | null {
+  const t = text.trim()
+  if (t === "" || /^0+(?:[.,]0{1,2})?$/.test(t)) return "0"
+  return euroToMinor(t)
+}
+
 export type RefundSplitView = {
   rule: string
+  replayed: boolean
   gross_refund_minor: string
   lines: {
     line_id: string
@@ -150,6 +171,7 @@ export function normalizeRefundSplit(
     return undefined
   return {
     rule: d.rule,
+    replayed: d.replayed === true,
     gross_refund_minor: d.gross_refund_minor,
     lines: list(d.lines).map((l) => ({
       line_id: String(l.line_id ?? ""),

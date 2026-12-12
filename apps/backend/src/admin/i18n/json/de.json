@@ -301,11 +301,13 @@
       "gross": "Brutto-Erstattung (EUR)",
       "sourceNote": "Quelle",
       "record": "Erstattung erfassen",
-      "refundNeeded": "Geben Sie eine Bestell-ID und einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
+      "refundNeeded": "Geben Sie eine Bestell-ID, einen Betrag über null mit höchstens zwei Dezimalstellen und die bisher erfasste Erstattung ein (leer oder 0, wenn keine).",
       "splitResult": "Aufgeteilt mit {{rule}}",
       "grossShare": "Bruttoanteil",
       "exclVat": "Ohne MwSt.",
-      "vat": "MwSt."
+      "vat": "MwSt.",
+      "previous": "Bisherige Erstattung (EUR)",
+      "replayed": "Dieser Versuch wurde bereits erfasst; es wurde nichts Neues gespeichert."
     }
   }
 }

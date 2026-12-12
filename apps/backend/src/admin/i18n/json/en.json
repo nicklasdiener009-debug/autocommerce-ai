@@ -301,11 +301,13 @@
       "gross": "Gross refund (EUR)",
       "sourceNote": "Source",
       "record": "Record refund",
-      "refundNeeded": "Enter an order id and an amount above zero with at most two decimals.",
+      "refundNeeded": "Enter an order id, an amount above zero with at most two decimals, and the refund recorded so far (empty or 0 for none).",
       "splitResult": "Split by {{rule}}",
       "grossShare": "Gross share",
       "exclVat": "Without VAT",
-      "vat": "VAT"
+      "vat": "VAT",
+      "previous": "Refund so far (EUR)",
+      "replayed": "This attempt was already recorded; nothing new was written."
     }
   }
 }
