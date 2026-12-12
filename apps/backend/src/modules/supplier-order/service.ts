@@ -10,6 +10,10 @@ import {
 import { assertEventSafe, type AcEvent } from "../../lib/ops/events"
 import type { Authorization } from "../../lib/ops/governance-port"
 import type { ExceptionKind } from "../../lib/ops/exception-port"
+import {
+  COST_OVER_AUTHORIZED,
+  costOverAuthorized,
+} from "../../lib/supplier-orders/money-guards"
 import type { RoutingResult } from "../../lib/order-ops/routing"
 import {
   SHIPMENT,
@@ -1220,6 +1224,18 @@ class SupplierOrderModuleService extends MedusaService({
             connector_kind: order.connector_kind,
           })
         )
+        // IR-W2-92 M2: the ack is recorded (the supplier did buy), but a cost
+        // above the governance-authorised amount opens an exception; the
+        // order-ops runner stops the order in manual_intervention.
+        if (
+          costOverAuthorized({
+            expected_cost_minor: order.expected_cost_minor,
+            confirmed_cost_minor: ack.confirmed_cost_minor,
+          })
+        )
+          exceptions.push(
+            exceptionFor(order, "price_changed", COST_OVER_AUTHORIZED)
+          )
         break
       }
       case "rejected":
@@ -1453,6 +1469,15 @@ class SupplierOrderModuleService extends MedusaService({
           reconciled: true,
         })
       )
+      if (
+        costOverAuthorized({
+          expected_cost_minor: order.expected_cost_minor,
+          confirmed_cost_minor: cost,
+        })
+      )
+        exceptions.push(
+          exceptionFor(order, "price_changed", COST_OVER_AUTHORIZED)
+        )
     } else if (r?.kind === "found" && r.snapshot.status === "rejected") {
       next = await transition(
         sql,

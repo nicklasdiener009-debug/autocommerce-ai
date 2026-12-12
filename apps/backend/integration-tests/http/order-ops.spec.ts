@@ -493,6 +493,53 @@ medusaIntegrationTestRunner({
         expect(fulfilmentMails()).toHaveLength(1)
       })
 
+      it("a supplier ack above the authorised cost is recorded, opens price_changed and stops the order once; resume accepts it (IR-W2-92 M2)", async () => {
+        class OverchargingConnector extends SimulationSupplierOrderConnector {
+          async createOrder(
+            ...a: Parameters<SimulationSupplierOrderConnector["createOrder"]>
+          ) {
+            const ack = await super.createOrder(...a)
+            return {
+              ...ack,
+              confirmed_cost_minor: ack.confirmed_cost_minor + 1,
+            }
+          }
+        }
+        connector = new OverchargingConnector()
+        bind()
+        const order = await paidOrder()
+        await orderPlaced({
+          event: { data: { id: order.id } },
+          container,
+        } as any)
+        expect(await status(order.id)).toBe("manual_intervention")
+        const { supplier_orders } = await soService().listScoped({
+          store_id: STORE_A,
+          order_id: order.id,
+        })
+        const so = supplier_orders[0]
+        expect(so.status).toBe("accepted")
+        expect(so.confirmed_cost_minor).toBe(so.expected_cost_minor + 1)
+        const opened = exceptions.opened.filter(
+          (e) => e.reason_code === "supplier_cost_over_authorized"
+        )
+        expect(opened).toHaveLength(1)
+        expect(opened[0]).toMatchObject({
+          kind: "price_changed",
+          severity: "high",
+          subject_id: so.id,
+        })
+        const h1 = (await get(`/${order.id}?store_id=${STORE_A}`)).data
+          .transitions as { reason_code: string; evidence_ref: string | null }[]
+        expect(
+          h1.filter((t) => t.reason_code === "supplier_cost_over_authorized")
+        ).toEqual([expect.objectContaining({ evidence_ref: so.id })])
+        // The admin reviewed the cost and resumes: no second stop.
+        const r = await post(`/${order.id}/resume`, { store_id: STORE_A })
+        expect(r.data.order_ops.status).toBe("fulfilled")
+        expect(connector.sendCount(so.idempotency_key)).toBe(1)
+      })
+
       it("stops at blocked_by_policy when governance denies the submission; resume needs the cause fixed", async () => {
         governance.decisions["supplier_order.submit"] = "deny"
         const order = await paidOrder()
@@ -647,6 +694,52 @@ medusaIntegrationTestRunner({
           "governance_denied",
         ])
         expect(await status(order.id)).toBe("cancellation_requested")
+      })
+
+      it("refuses to approve while a supplier order is accepted (409 supplier_order_live, no governance call); decline still works (IR-W2-92 M1)", async () => {
+        // The supplier accepts but nothing ships yet: order_ops in_fulfilment.
+        class NoShipConnector extends SimulationSupplierOrderConnector {
+          async getFulfilments() {
+            return []
+          }
+        }
+        connector = new NoShipConnector()
+        bind()
+        const order = await paidOrder()
+        await orderPlaced({
+          event: { data: { id: order.id } },
+          container,
+        } as any)
+        expect(await status(order.id)).toBe("in_fulfilment")
+        const row = await opsService().get(order.id, STORE_A)
+        await opsService().transition({
+          order_id: order.id,
+          store_id: STORE_A,
+          expected_from: row.status,
+          path: ["cancellation_requested"],
+          actor: sys,
+          reason_code: "customer_cancel:email:changed_mind",
+        })
+        const { supplier_orders } = await soService().listScoped({
+          store_id: STORE_A,
+          order_id: order.id,
+        })
+        expect(supplier_orders[0].status).toBe("accepted")
+        const calls = governance.calls.length
+        const r = await decide(order.id, { decision: "approve" })
+        expect([r.status, r.data.code]).toEqual([409, "supplier_order_live"])
+        expect(r.data).toMatchObject({
+          supplier_order_id: supplier_orders[0].id,
+          supplier_order_status: "accepted",
+        })
+        expect(governance.calls.length).toBe(calls)
+        expect(await status(order.id)).toBe("cancellation_requested")
+        // Declining still works: the order goes back to fulfilment.
+        const d = await decide(order.id, { decision: "decline" })
+        expect([d.status, d.data.order_ops.status]).toEqual([
+          200,
+          "in_fulfilment",
+        ])
       })
 
       it("decline returns the order to its recorded state; API key, unknown store and bad body are refused", async () => {

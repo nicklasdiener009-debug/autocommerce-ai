@@ -7,6 +7,11 @@ import type {
 import type { OrderOpsStatus } from "../../lib/order-ops/states"
 import type { Actor, OrderOpsRow } from "../../modules/order-ops/service"
 import type { SupplierOrderRow } from "../../modules/supplier-order/service"
+import {
+  COST_OVER_AUTHORIZED,
+  costOverAuthorized,
+  costToleranceMinor,
+} from "../../lib/supplier-orders/money-guards"
 import type { OrderOpsDeps } from "./deps"
 import { recoverExpiredNotices, sendDueNotices } from "./notices"
 import {
@@ -338,6 +343,39 @@ function stopFor(sos: SupplierOrderRow[]): Move | null {
     : null
 }
 
+/**
+ * IR-W2-92 M2: a supplier confirmed a cost above the governance-authorised
+ * amount (plus `SUPPLIER_COST_TOLERANCE_MINOR`) → manual_intervention, once
+ * per supplier order. The supplier flow opened the `price_changed`
+ * exception at the ack. An admin `resume` after reviewing the cost is the
+ * acceptance: a supplier order already stopped for this reason (transition
+ * with the same reason and evidence) does not stop the order again.
+ */
+async function costOverStop(
+  deps: OrderOpsDeps,
+  row: OrderOpsRow,
+  live: SupplierOrderRow[]
+): Promise<Move | null> {
+  const tolerance =
+    deps.config.supplier_cost_tolerance_minor ?? costToleranceMinor()
+  const over = live.filter((s) => costOverAuthorized(s, tolerance))
+  if (over.length === 0) return null
+  const { transitions } = await deps.store.history(row.order_id, row.store_id)
+  const stopped = new Set(
+    transitions
+      .filter(
+        (t) =>
+          t.to === "manual_intervention" &&
+          t.reason_code === COST_OVER_AUTHORIZED
+      )
+      .map((t) => t.evidence_ref)
+  )
+  const first = over.find((s) => !stopped.has(s.id))
+  return first
+    ? move(["manual_intervention"], COST_OVER_AUTHORIZED, first.id)
+    : null
+}
+
 const liveOnly = (sos: SupplierOrderRow[]) =>
   sos.filter((s) => !DEAD.has(s.status))
 
@@ -371,8 +409,11 @@ async function stepSubmission(
   const after = stopFor(sos)
   if (after) return after
   const live = liveOnly(sos)
-  if (live.length > 0 && live.every((s) => SO_ACCEPTED.has(s.status)))
+  if (live.length > 0 && live.every((s) => SO_ACCEPTED.has(s.status))) {
+    const over = await costOverStop(deps, row, live)
+    if (over) return over
     return move(["in_fulfilment"], "supplier_orders_accepted", live[0].id)
+  }
   if (live.some((s) => s.status === "awaiting_approval"))
     // Woken by the supplier-order events once an admin submits with the approval.
     return wait("supplier_order_awaiting_approval", null, false)
