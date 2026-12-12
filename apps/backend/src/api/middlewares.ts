@@ -125,6 +125,10 @@ import {
   SUPPORT_CONTACT_PATH,
 } from "./store/ac/support/shared"
 import { SELF_SERVICE_PATHS } from "./store/ac/self-service/shared"
+import {
+  STORE_READ_CACHE_PATHS,
+  storeReadCacheMiddleware,
+} from "./guards/store-read-cache"
 import { SELF_SERVICE_BODY_LIMIT } from "../lib/self-service"
 import {
   COMMERCE_CEO_PATH,
@@ -523,6 +527,14 @@ export default defineMiddlewares({
       matcher: "/store/*",
       middlewares: [capStorePagination],
     },
+    // Catalogue read cache (AG-015-46): anonymous product reads per store
+    // channel, key and locale, at most 30 s; after the pagination cap, so a
+    // refused page is never stored.
+    ...STORE_READ_CACHE_PATHS.map((matcher) => ({
+      method: ["GET" as const],
+      matcher,
+      middlewares: [storeReadCacheMiddleware],
+    })),
     {
       method: ["POST"],
       matcher: "/store/carts",
