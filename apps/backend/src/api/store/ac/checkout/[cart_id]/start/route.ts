@@ -58,6 +58,7 @@ import {
   sameAddress,
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
   checkLimit,
@@ -382,6 +383,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       cartLockKey(cartId),
       async () => {
         let cart = await loadCart(query, cartId)
+        // A cart opened before its store was paused or archived must not
+        // start checkout (AG-014-02).
+        if (cart && !cart.completed_at) {
+          await assertStoreActive(req.scope, cart.sales_channel_id)
+        }
         const { regionCountry, priceChanged } = await validateCart(
           query,
           cart,
