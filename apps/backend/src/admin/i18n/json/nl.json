@@ -84,6 +84,8 @@
     "overview": {
       "pauses": "Pauzes",
       "globalPaused": "Alles is gepauzeerd (globale pauze actief).",
+      "alerts": "Actieve meldingen",
+      "noAlerts": "Geen actieve meldingen.",
       "activePauses": "Actieve pauzes: {{count}}",
       "attention": "Vraagt aandacht",
       "globalOnly": "Globaal bereik: alleen goedkeuringen en budgetoverschrijdingen. Kies een winkel voor de rest.",

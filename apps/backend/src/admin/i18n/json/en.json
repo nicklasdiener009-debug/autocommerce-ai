@@ -84,6 +84,8 @@
     "overview": {
       "pauses": "Pauses",
       "globalPaused": "Everything is paused (global pause active).",
+      "alerts": "Active alerts",
+      "noAlerts": "No active alerts.",
       "activePauses": "Active pauses: {{count}}",
       "attention": "Needs attention",
       "globalOnly": "Global scope: only approvals and budget overruns are shown. Choose a store for the rest.",

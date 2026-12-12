@@ -33,6 +33,7 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import { ALERTS_PATH } from "./admin/ac/alerts/route"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
 import {
   LAUNCH_PATH,
@@ -253,6 +254,12 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${LAUNCH_PATH}/*`,
       middlewares: [launchAdminRateLimit],
+    },
+    // Active alerts for the control-centre banner (AG-015-21): admin-only read.
+    {
+      method: ["GET"],
+      matcher: ALERTS_PATH,
+      middlewares: [monitoringAdminRateLimit],
     },
     // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
     // read-only, one validation read per link and store, so limited.

@@ -84,6 +84,8 @@
     "overview": {
       "pauses": "Pausen",
       "globalPaused": "Alles ist pausiert (globale Pause aktiv).",
+      "alerts": "Aktive Warnungen",
+      "noAlerts": "Keine aktiven Warnungen.",
       "activePauses": "Aktive Pausen: {{count}}",
       "attention": "Braucht Aufmerksamkeit",
       "globalOnly": "Globaler Bereich: nur Freigaben und Budgetüberschreitungen. Wählen Sie einen Shop für den Rest.",
