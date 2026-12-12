@@ -119,8 +119,11 @@ describe("GET /admin/ac/catalogue-import/runs", () => {
     const takes: number[] = []
     for (const limit of ["5", "500", "0", "-3", "1.5", "abc"]) {
       await listRuns(req({ query: { limit } }), res())
-      const calls = runs.listCatalogueImportRuns.mock.calls
-      takes.push(calls[calls.length - 1][1].take)
+      takes.push(
+        runs.listCatalogueImportRuns.mock.calls[
+          runs.listCatalogueImportRuns.mock.calls.length - 1
+        ][1].take
+      )
     }
     expect(takes).toEqual([5, 100, 20, 20, 20, 20])
   })
