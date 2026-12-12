@@ -22,6 +22,18 @@ export const nl: Dictionary = {
   banner: {
     text: "Demowinkel: er worden geen echte bestellingen verwerkt en alleen testbetalingen geaccepteerd.",
   },
+  legal: {
+    imprint: "Bedrijfsgegevens",
+    privacy: "Privacyverklaring",
+    terms: "Algemene voorwaarden",
+    withdrawal: "Herroepingsrecht",
+    orderWithObligation: "Bestelling met betalingsverplichting",
+    imprintBody: "[PLACEHOLDER] Bedrijfsgegevens volgen voor de livegang.",
+    privacyBody: "[PLACEHOLDER] Privacyverklaring volgt voor de livegang.",
+    termsBody: "[PLACEHOLDER] Algemene voorwaarden volgen voor de livegang.",
+    withdrawalBody:
+      "[PLACEHOLDER] Tekst over het herroepingsrecht (14 dagen) volgt voor de livegang.",
+  },
   nav: {
     skipToContent: "Naar de inhoud",
     primary: "Hoofdmenu",
