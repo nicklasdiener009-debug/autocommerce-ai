@@ -229,12 +229,38 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
   }
 }
 
+/**
+ * `dispatchDeps` resolves four services; if any is missing (module not
+ * loaded, container broken) the entry points must still not throw into the
+ * order flow (AG-015-18). Logs a code only, then reports "busy" so the
+ * retry job or the detection job picks the work up later.
+ */
+function safeDispatchDeps(container: MedusaContainer): DispatchDeps | null {
+  try {
+    return dispatchDeps(container)
+  } catch {
+    try {
+      const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
+        error(m: string): void
+      }
+      logger.error(
+        formatLog("notifications", "notification.container_unavailable", {})
+      )
+    } catch {
+      // no logger either: nothing more can be said safely
+    }
+    return null
+  }
+}
+
 /** Entry point for the paid-order subscriber. Never throws. */
 export async function sendOrderConfirmation(
   container: MedusaContainer,
   orderId: string
 ) {
-  return enqueueAndAttempt(dispatchDeps(container), ORDER_CONFIRMATION, orderId)
+  const deps = safeDispatchDeps(container)
+  if (!deps) return "busy" as const
+  return enqueueAndAttempt(deps, ORDER_CONFIRMATION, orderId)
 }
 
 /**
@@ -249,7 +275,8 @@ export async function alertUnreconciled(
   if (!SESSION_ID.test(paymentSessionId)) {
     return "skipped" as const
   }
-  const deps = dispatchDeps(container)
+  const deps = safeDispatchDeps(container)
+  if (!deps) return "busy" as const
   const result = await enqueueAndAttempt(
     deps,
     OPS_PAYMENT_UNRECONCILED,
