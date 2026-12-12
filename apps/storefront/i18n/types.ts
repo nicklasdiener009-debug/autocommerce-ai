@@ -130,6 +130,7 @@ export interface Dictionary {
       payment_pending: string
       price_changed: string
       rate_limited: string
+      store_not_active: string
       generic: string
       backend_unavailable: string
     }

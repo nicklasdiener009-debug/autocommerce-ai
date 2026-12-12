@@ -106,6 +106,7 @@ export type CheckoutErrorCode =
   | "payment_pending"
   | "price_changed"
   | "rate_limited"
+  | "store_not_active"
 
 export interface CheckoutStartResponse {
   checkout_url: string
