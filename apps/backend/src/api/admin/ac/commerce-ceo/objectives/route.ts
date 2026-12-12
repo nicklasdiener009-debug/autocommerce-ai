@@ -2,7 +2,6 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import {
   ceo,
   objectivesQuery,
-  parse,
   requireUser,
   sendError,
   storeQuery,

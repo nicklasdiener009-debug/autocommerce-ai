@@ -4,7 +4,6 @@ import type {
   FieldGroup,
   FieldProvenance,
   QuarantineCode,
-  SupplierId,
 } from "../contract"
 import { supplierSourceId } from "../source-id"
 
