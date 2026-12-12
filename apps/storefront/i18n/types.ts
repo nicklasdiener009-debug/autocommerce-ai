@@ -163,6 +163,20 @@ export interface Dictionary {
     backToShop: string
     items: string
   }
+  newsletter: {
+    title: string
+    intro: string
+    confirm: string
+    successTitle: string
+    successText: string
+    invalidTitle: string
+    invalidText: string
+    rateLimitedTitle: string
+    rateLimitedText: string
+    unavailableTitle: string
+    unavailableText: string
+    backToShop: string
+  }
   countries: {
     nl: string
     de: string
