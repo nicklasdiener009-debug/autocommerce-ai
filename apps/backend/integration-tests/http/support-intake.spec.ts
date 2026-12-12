@@ -351,8 +351,8 @@ medusaIntegrationTestRunner({
       expect(
         new Date(req.due_at).getTime() - new Date(req.received_at).getTime()
       ).toBe(30 * 86_400_000)
-      // API keys cannot decide.
-      for (const p of ["start", "export", "complete", "reject"])
+      // API keys cannot decide or verify (SEC-0915-23).
+      for (const p of ["start", "export", "complete", "reject", "verify"])
         expect(
           (await apost(`/${req.id}/${p}`, {}, storeA, apiKey)).status
         ).toBe(403)
