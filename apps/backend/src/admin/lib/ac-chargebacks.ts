@@ -13,6 +13,40 @@ export function euroToMinor(text: string): string | null {
   return minor === "0" ? null : minor
 }
 
+/** Like `euroToMinor`, but "0" is allowed (a previous refund total can be 0). */
+export function euroToMinorOrZero(text: string): string | null {
+  if (/^0+(?:[.,]0{1,2})?$/.test(text.trim())) return "0"
+  return euroToMinor(text)
+}
+
+/**
+ * A new idempotency key for one refund form submit (4.7.1: 8-128 of
+ * A-Za-z0-9_:.-). The page keeps it while the form is unchanged, so a retry
+ * of the same submit reuses it and the server answers a replay.
+ */
+export function newRefundKey(random: () => string = defaultRandom): string {
+  return `refund:${random()}`.replace(/[^A-Za-z0-9_:.-]/g, "").slice(0, 128)
+}
+function defaultRandom(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
+  if (c?.randomUUID) return c.randomUUID()
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+}
+
+/** i18n key (under acControl.chargebacks.errors) for a refund split error code the route answers; undefined for others. */
+export const REFUND_ERROR_CODES = [
+  "idempotency_key_reused",
+  "refund_precondition_failed",
+  "order_not_found",
+  "order_not_measurable",
+  "refund_exceeds_lines",
+] as const
+export function refundErrorKey(code: string | undefined): string | undefined {
+  return code && (REFUND_ERROR_CODES as readonly string[]).includes(code)
+    ? `acControl.chargebacks.errors.${code}`
+    : undefined
+}
+
 /** A report amount (a string of an integer, possibly negative) as a safe integer, else null. */
 export function minorNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isSafeInteger(v) ? v : null
@@ -36,14 +70,27 @@ export type ReportView = {
   period_to?: string
   rule_version?: string
   chargebacks: ChargebackLine | null
+  /** Store lines (4.7.1); order-gross amounts are null when the backend could not read them. */
   store_totals: {
     revenue: string
+    orders_gross_minor: string | null
     chargebacks_net_minor: string
-    revenue_after_chargebacks: string
+    orders_gross_after_chargebacks_minor: string | null
+    flags: string[]
   } | null
-  counted: { provider_id: string; label: string; paid_orders: number }[]
+  counted: {
+    provider_id: string
+    label: string
+    paid_orders: number
+    captured_minor: string | null
+  }[]
   uncounted: { provider_id: string; uncounted_orders: number }[]
+  unreadable_capture_orders: number
 }
+
+/** An amount that may be null; undefined when it is neither null nor a readable amount. */
+const minorOrNull = (v: unknown): string | null | undefined =>
+  v === null ? null : minorNumber(v) === null ? undefined : String(v)
 
 const obj = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === "object" && !Array.isArray(v)
@@ -88,22 +135,31 @@ export function normalizeReport(data: unknown): ReportView | undefined {
       totals &&
       minorNumber(totals.revenue) !== null &&
       minorNumber(totals.chargebacks_net_minor) !== null &&
-      minorNumber(totals.revenue_after_chargebacks) !== null
+      minorOrNull(totals.orders_gross_minor) !== undefined &&
+      minorOrNull(totals.orders_gross_after_chargebacks_minor) !== undefined
         ? {
             revenue: String(totals.revenue),
+            orders_gross_minor: minorOrNull(totals.orders_gross_minor) ?? null,
             chargebacks_net_minor: String(totals.chargebacks_net_minor),
-            revenue_after_chargebacks: String(totals.revenue_after_chargebacks),
+            orders_gross_after_chargebacks_minor:
+              minorOrNull(totals.orders_gross_after_chargebacks_minor) ?? null,
+            flags: Array.isArray(totals.flags)
+              ? totals.flags.filter((f): f is string => typeof f === "string")
+              : [],
           }
         : null,
     counted: list(providers?.counted).map((c) => ({
       provider_id: String(c.provider_id ?? ""),
       label: String(c.label ?? ""),
       paid_orders: Number(c.paid_orders) || 0,
+      captured_minor: minorOrNull(c.captured_minor) ?? null,
     })),
     uncounted: list(providers?.unknown).map((u) => ({
       provider_id: String(u.provider_id ?? ""),
       uncounted_orders: Number(u.uncounted_orders) || 0,
     })),
+    unreadable_capture_orders:
+      Number(providers?.unreadable_capture_orders) || 0,
   }
 }
 
@@ -128,6 +184,9 @@ export function chargebackFlags<T extends { code: string }>(
 
 export type RefundSplitView = {
   rule: string
+  /** True when the server answered a replay of the same submit (nothing written again). */
+  replayed: boolean
+  /** The order's recorded refund after this submit: the next submit's expected previous total. */
   gross_refund_minor: string
   lines: {
     line_id: string
@@ -137,20 +196,18 @@ export type RefundSplitView = {
   }[]
 }
 
-/** Answer of POST /measurement/order-refunds; the split lines as the server computed them. */
+/** Answer of POST /measurement/order-refunds (201 with the split, or 200 replay without lines). */
 export function normalizeRefundSplit(
   data: unknown
 ): RefundSplitView | undefined {
   const d = obj(data)
-  if (
-    !d ||
-    typeof d.rule !== "string" ||
-    typeof d.gross_refund_minor !== "string"
-  )
+  const gross = d?.gross_refund_minor ?? obj(d?.refund)?.gross_refund_minor
+  if (!d || typeof d.rule !== "string" || typeof gross !== "string")
     return undefined
   return {
     rule: d.rule,
-    gross_refund_minor: d.gross_refund_minor,
+    replayed: d.replayed === true,
+    gross_refund_minor: gross,
     lines: list(d.lines).map((l) => ({
       line_id: String(l.line_id ?? ""),
       gross_minor: String(l.gross_minor ?? ""),

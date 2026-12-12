@@ -277,10 +277,10 @@
       "value": "Value",
       "orders": "Orders with chargebacks",
       "chargebacks": "Chargebacks (money out)",
-      "reversals": "Reversals (won disputes)",
+      "reversals": "Reversals (won disputes, chargeback_reversal entries)",
       "net": "Net chargebacks",
       "revenue": "Revenue",
-      "afterChargebacks": "Revenue after chargebacks",
+      "afterChargebacks": "Orders gross after chargebacks",
       "unconfirmed": "Entries not counted: not confirmed yet",
       "otherCurrency": "Entries not counted: not in EUR",
       "unreadable": "The report has no readable chargebacks line.",
@@ -305,7 +305,23 @@
       "splitResult": "Split by {{rule}}",
       "grossShare": "Gross share",
       "exclVat": "Without VAT",
-      "vat": "VAT"
+      "vat": "VAT",
+      "ordersGross": "Orders gross (captured money, shipping included)",
+      "notReadable": "not readable",
+      "exceedsGross": "Chargebacks exceed the orders' captured money in this period. Check the ledger and the reconciliation flags.",
+      "cohortNote": "Chargebacks count in the period the order was captured in, not the dispute date.",
+      "unreadableCaptures": "Orders not counted because the capture time cannot be read: {{count}}",
+      "captured": "Captured money",
+      "previous": "Refund recorded so far (EUR, optional)",
+      "previousNote": "Enter the order's refund as you last saw it (0 if none). If it changed in the meantime, the server refuses the new amount instead of overwriting it. After a success this field shows the new total.",
+      "replayed": "This submit was already recorded; nothing was written again.",
+      "errors": {
+        "idempotency_key_reused": "This submit was already used for a different amount. Change a field and send again.",
+        "refund_precondition_failed": "The order's recorded refund is not the amount you entered as recorded so far. Someone changed it in the meantime; check it and try again.",
+        "order_not_found": "This order was not found in the selected store.",
+        "order_not_measurable": "This order cannot be split: it is not in EUR, or a line has no readable total or VAT rate.",
+        "refund_exceeds_lines": "The refund is larger than the order's line totals (shipping is not a line)."
+      }
     }
   }
 }

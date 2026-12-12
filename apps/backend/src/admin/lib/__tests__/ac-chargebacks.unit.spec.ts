@@ -1,10 +1,17 @@
 import {
   chargebackFlags,
   euroToMinor,
+  euroToMinorOrZero,
   minorNumber,
+  newRefundKey,
   normalizeRefundSplit,
   normalizeReport,
+  REFUND_ERROR_CODES,
+  refundErrorKey,
 } from "../ac-chargebacks"
+import en from "../../i18n/json/en.json"
+import de from "../../i18n/json/de.json"
+import nl from "../../i18n/json/nl.json"
 
 const body = {
   chargebacks: {
@@ -19,8 +26,10 @@ const body = {
   },
   store_totals: {
     revenue: "50000",
+    orders_gross_minor: "52000",
     chargebacks_net_minor: "-2000",
-    revenue_after_chargebacks: "48000",
+    orders_gross_after_chargebacks_minor: "50000",
+    flags: [],
   },
   payment_providers: {
     counted: [
@@ -28,9 +37,11 @@ const body = {
         provider_id: "pp_stripe_checkout",
         label: "stripe_checkout",
         paid_orders: 4,
+        captured_minor: "52000",
       },
     ],
     unknown: [{ provider_id: "pp_paypal_x", uncounted_orders: 3 }],
+    unreadable_capture_orders: 1,
   },
 }
 
@@ -73,11 +84,61 @@ describe("normalizeReport", () => {
     })
     expect(v?.id).toBe("r1")
     expect(v?.chargebacks?.net_minor).toBe("-2000")
-    expect(v?.store_totals?.revenue_after_chargebacks).toBe("48000")
-    expect(v?.counted).toHaveLength(1)
+    expect(v?.store_totals).toEqual({
+      revenue: "50000",
+      orders_gross_minor: "52000",
+      chargebacks_net_minor: "-2000",
+      orders_gross_after_chargebacks_minor: "50000",
+      flags: [],
+    })
+    expect(v?.counted).toEqual([
+      {
+        provider_id: "pp_stripe_checkout",
+        label: "stripe_checkout",
+        paid_orders: 4,
+        captured_minor: "52000",
+      },
+    ])
+    expect(v?.unreadable_capture_orders).toBe(1)
     expect(v?.uncounted).toEqual([
       { provider_id: "pp_paypal_x", uncounted_orders: 3 },
     ])
+  })
+  it("keeps null order-gross amounts and the negative flag", () => {
+    const v = normalizeReport({
+      report: {
+        id: "r1",
+        body: {
+          ...body,
+          store_totals: {
+            ...body.store_totals,
+            orders_gross_minor: null,
+            orders_gross_after_chargebacks_minor: null,
+            flags: ["chargebacks_exceed_orders_gross", 7],
+          },
+        },
+      },
+    })
+    expect(v?.store_totals).toMatchObject({
+      orders_gross_minor: null,
+      orders_gross_after_chargebacks_minor: null,
+      flags: ["chargebacks_exceed_orders_gross"],
+    })
+    // The old field set is not read as the new one.
+    const old = normalizeReport({
+      report: {
+        id: "r1",
+        body: {
+          ...body,
+          store_totals: {
+            revenue: "1",
+            chargebacks_net_minor: "0",
+            orders_gross_minor: "x",
+          },
+        },
+      },
+    })
+    expect(old?.store_totals).toBeNull()
   })
   it("never invents a chargebacks line", () => {
     const v = normalizeReport({
@@ -126,6 +187,47 @@ describe("normalizeRefundSplit", () => {
       entries: [],
     })
     expect(v?.lines.map((l) => l.excl_vat_minor)).toEqual(["51", "156"])
+    expect(v?.replayed).toBe(false)
     expect(normalizeRefundSplit({})).toBeUndefined()
+  })
+  it("reads a replay: no lines, the stored total", () => {
+    expect(
+      normalizeRefundSplit({
+        rule: "refund-split-v1",
+        replayed: true,
+        refund: { gross_refund_minor: "250" },
+      })
+    ).toEqual({
+      rule: "refund-split-v1",
+      replayed: true,
+      gross_refund_minor: "250",
+      lines: [],
+    })
+  })
+})
+
+describe("refund form helpers", () => {
+  it("euroToMinorOrZero allows 0 for the previous total", () => {
+    expect(euroToMinorOrZero("0")).toBe("0")
+    expect(euroToMinorOrZero("0,00")).toBe("0")
+    expect(euroToMinorOrZero("2.50")).toBe("250")
+    expect(euroToMinorOrZero("-1")).toBeNull()
+  })
+  it("newRefundKey fits the route's key rule and differs per submit", () => {
+    const rule = /^[A-Za-z0-9_:.-]{8,128}$/
+    const a = newRefundKey()
+    const b = newRefundKey()
+    expect(a).toMatch(rule)
+    expect(a).not.toBe(b)
+    expect(newRefundKey(() => "x y/z")).toBe("refund:xyz")
+  })
+  it("maps every refund 409/400/404 code to a message in every language", () => {
+    for (const code of REFUND_ERROR_CODES) {
+      expect(refundErrorKey(code)).toBe(`acControl.chargebacks.errors.${code}`)
+      for (const dict of [en, de, nl] as any[])
+        expect(typeof dict.acControl.chargebacks.errors[code]).toBe("string")
+    }
+    expect(refundErrorKey("something_else")).toBeUndefined()
+    expect(refundErrorKey(undefined)).toBeUndefined()
   })
 })

@@ -4,9 +4,12 @@ import { useTranslation } from "react-i18next"
 import {
   chargebackFlags,
   euroToMinor,
+  euroToMinorOrZero,
   minorNumber,
+  newRefundKey,
   normalizeRefundSplit,
   normalizeReport,
+  refundErrorKey,
 } from "../../../lib/ac-chargebacks"
 import { formatMinor } from "../../../lib/ac-format"
 import { normalizeRun } from "../../../lib/ac-overview"
@@ -59,8 +62,10 @@ function Field({
   )
 }
 
-function Money({ minor }: { minor: string }) {
-  const { i18n } = useTranslation()
+function Money({ minor }: { minor: string | null }) {
+  const { t, i18n } = useTranslation()
+  if (minor === null)
+    return <span>{t("acControl.chargebacks.notReadable")}</span>
   return (
     <span className="tabular-nums">
       {formatMinor(minorNumber(minor), "eur", i18n.language)}
@@ -77,15 +82,35 @@ const ChargebacksPage = () => {
   const [toDay, setToDay] = useState("")
   const [report, setReport] = useState<ReturnType<typeof normalizeReport>>()
   const [flagsRun, setFlagsRun] = useState<ReturnType<typeof normalizeRun>>()
-  const [orderId, setOrderId] = useState("")
-  const [gross, setGross] = useState("")
-  const [note, setNote] = useState<MeasurementNoteCode | "">("invoice")
+  const [orderId, setOrderIdRaw] = useState("")
+  const [gross, setGrossRaw] = useState("")
+  const [previous, setPreviousRaw] = useState("")
+  const [note, setNoteRaw] = useState<MeasurementNoteCode | "">("invoice")
   const [split, setSplit] = useState<ReturnType<typeof normalizeRefundSplit>>()
+  // One idempotency key per submit: kept while the form is unchanged (a
+  // retry reuses it), renewed when any field changes or after a success.
+  const [refundKey, setRefundKey] = useState(() => newRefundKey())
+  const changed =
+    <V,>(set: (v: V) => void) =>
+    (v: V) => {
+      set(v)
+      setRefundKey(newRefundKey())
+    }
+  const setOrderId = changed(setOrderIdRaw)
+  const setGross = changed(setGrossRaw)
+  const setPrevious = changed(setPreviousRaw)
+  const setNote = changed(setNoteRaw)
 
   const periodOk =
     DAY.test(fromDay) && DAY.test(toDay) && fromDay <= toDay && market !== ""
   const grossMinor = euroToMinor(gross)
-  const refundOk = ID.test(orderId) && grossMinor !== null && note !== ""
+  // Optional: empty sends no precondition; otherwise it must be an amount (0 allowed).
+  const previousMinor = previous === "" ? null : euroToMinorOrZero(previous)
+  const refundOk =
+    ID.test(orderId) &&
+    grossMinor !== null &&
+    note !== "" &&
+    (previous === "" || previousMinor !== null)
   const flags = flagsRun ? chargebackFlags(flagsRun.discrepancies) : []
 
   return (
@@ -126,7 +151,8 @@ const ChargebacksPage = () => {
               />
             </div>
             <Text size="xsmall" className="text-ui-fg-muted">
-              {t("acControl.chargebacks.note")}
+              {t("acControl.chargebacks.note")}{" "}
+              {t("acControl.chargebacks.cohortNote")}
             </Text>
             {report && (
               <div className="flex flex-col gap-3">
@@ -173,9 +199,17 @@ const ChargebacksPage = () => {
                         money: true,
                       },
                       {
+                        k: "gross",
+                        label: t("acControl.chargebacks.ordersGross"),
+                        value: report.store_totals.orders_gross_minor,
+                        money: true,
+                      },
+                      {
                         k: "after",
                         label: t("acControl.chargebacks.afterChargebacks"),
-                        value: report.store_totals.revenue_after_chargebacks,
+                        value:
+                          report.store_totals
+                            .orders_gross_after_chargebacks_minor,
                         money: true,
                       },
                       {
@@ -217,6 +251,13 @@ const ChargebacksPage = () => {
                     {t("acControl.chargebacks.unreadable")}
                   </Text>
                 )}
+                {report.store_totals?.flags.includes(
+                  "chargebacks_exceed_orders_gross"
+                ) && (
+                  <Text size="small" weight="plus" role="alert">
+                    {t("acControl.chargebacks.exceedsGross")}
+                  </Text>
+                )}
               </div>
             )}
           </Section>
@@ -234,6 +275,13 @@ const ChargebacksPage = () => {
                     count: report.uncounted.length,
                   })}
                 </Text>
+                {report.unreadable_capture_orders > 0 && (
+                  <Text size="small" weight="plus" role="alert">
+                    {t("acControl.chargebacks.unreadableCaptures", {
+                      count: report.unreadable_capture_orders,
+                    })}
+                  </Text>
+                )}
                 {report.uncounted.length > 0 && (
                   <DataTable
                     caption={t("acControl.chargebacks.uncounted", {
@@ -283,6 +331,11 @@ const ChargebacksPage = () => {
                       cell: (r) => (
                         <span className="tabular-nums">{r.paid_orders}</span>
                       ),
+                    },
+                    {
+                      key: "c",
+                      header: t("acControl.chargebacks.captured"),
+                      cell: (r) => <Money minor={r.captured_minor} />,
                     },
                   ]}
                 />
@@ -359,6 +412,11 @@ const ChargebacksPage = () => {
                 value={gross}
                 onChange={setGross}
               />
+              <Field
+                label={t("acControl.chargebacks.previous")}
+                value={previous}
+                onChange={setPrevious}
+              />
               <LabeledSelect
                 label={t("acControl.chargebacks.sourceNote")}
                 value={note}
@@ -369,14 +427,41 @@ const ChargebacksPage = () => {
                 label={t("acControl.chargebacks.record")}
                 request={
                   refundOk && grossMinor && note
-                    ? actions.refundSplit(storeId, orderId, grossMinor, note)
+                    ? actions.refundSplit(
+                        storeId,
+                        orderId,
+                        grossMinor,
+                        note,
+                        refundKey,
+                        previousMinor
+                      )
                     : null
                 }
                 disabledReason={t("acControl.chargebacks.refundNeeded")}
-                onDone={(d) => setSplit(normalizeRefundSplit(d))}
+                errorText={(code) => {
+                  const key = refundErrorKey(code)
+                  return key ? t(key) : undefined
+                }}
+                onDone={(d) => {
+                  const v = normalizeRefundSplit(d)
+                  setSplit(v)
+                  // The recorded total is what the next submit expects.
+                  if (v) {
+                    setPreviousRaw(
+                      (Number(v.gross_refund_minor) / 100).toFixed(2)
+                    )
+                    setRefundKey(newRefundKey())
+                  }
+                }}
               />
             </div>
-            {split && (
+            <Text size="xsmall" className="text-ui-fg-muted">
+              {t("acControl.chargebacks.previousNote")}
+            </Text>
+            {split?.replayed && (
+              <Text size="small">{t("acControl.chargebacks.replayed")}</Text>
+            )}
+            {split && split.lines.length > 0 && (
               <DataTable
                 caption={t("acControl.chargebacks.splitResult", {
                   rule: split.rule,

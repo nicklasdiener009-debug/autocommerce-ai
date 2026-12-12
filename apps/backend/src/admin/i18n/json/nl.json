@@ -277,10 +277,10 @@
       "value": "Waarde",
       "orders": "Orders met terugboekingen",
       "chargebacks": "Terugboekingen (geld eruit)",
-      "reversals": "Terugdraaiingen (gewonnen geschillen)",
+      "reversals": "Teruggedraaide terugboekingen (chargeback_reversal-boekingen)",
       "net": "Netto terugboekingen",
       "revenue": "Omzet",
-      "afterChargebacks": "Omzet na terugboekingen",
+      "afterChargebacks": "Bestellingen bruto na terugboekingen",
       "unconfirmed": "Niet meegeteld: nog niet bevestigd",
       "otherCurrency": "Niet meegeteld: niet in EUR",
       "unreadable": "Het rapport heeft geen leesbare regel voor terugboekingen.",
@@ -305,7 +305,23 @@
       "splitResult": "Verdeeld met {{rule}}",
       "grossShare": "Brutoaandeel",
       "exclVat": "Zonder btw",
-      "vat": "Btw"
+      "vat": "Btw",
+      "ordersGross": "Bestellingen bruto (geïnd geld, inclusief verzending)",
+      "notReadable": "niet leesbaar",
+      "exceedsGross": "De terugboekingen zijn hoger dan het geïnde geld van de bestellingen in deze periode. Controleer het grootboek en de afstemmingsmeldingen.",
+      "cohortNote": "Terugboekingen tellen in de periode waarin de bestelling is betaald, niet op de datum van het geschil.",
+      "unreadableCaptures": "Niet meegetelde bestellingen omdat het betaalmoment niet leesbaar is: {{count}}",
+      "captured": "Geïnd geld",
+      "previous": "Tot nu toe vastgelegde terugbetaling (EUR, optioneel)",
+      "previousNote": "Vul de terugbetaling van de bestelling in zoals je die het laatst zag (0 als er geen is). Is die intussen veranderd, dan weigert de server het nieuwe bedrag in plaats van het te overschrijven. Na een succes toont dit veld het nieuwe totaal.",
+      "replayed": "Deze verzending was al vastgelegd; er is niets opnieuw geschreven.",
+      "errors": {
+        "idempotency_key_reused": "Deze verzending is al gebruikt voor een ander bedrag. Wijzig een veld en verstuur opnieuw.",
+        "refund_precondition_failed": "De vastgelegde terugbetaling van de bestelling is niet het bedrag dat je als tot nu toe vastgelegd invulde. Iemand heeft die intussen gewijzigd; controleer en probeer opnieuw.",
+        "order_not_found": "Deze bestelling is niet gevonden in de gekozen winkel.",
+        "order_not_measurable": "Deze bestelling kan niet worden verdeeld: ze is niet in EUR, of een regel heeft geen leesbaar bedrag of btw-tarief.",
+        "refund_exceeds_lines": "De terugbetaling is hoger dan het totaal van de bestelregels (verzending is geen regel)."
+      }
     }
   }
 }

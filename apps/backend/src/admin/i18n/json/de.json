@@ -277,10 +277,10 @@
       "value": "Wert",
       "orders": "Bestellungen mit Rückbuchungen",
       "chargebacks": "Rückbuchungen (Geld raus)",
-      "reversals": "Rücknahmen (gewonnene Streitfälle)",
+      "reversals": "Rückbuchungen zurückgewonnen (chargeback_reversal-Einträge)",
       "net": "Netto-Rückbuchungen",
       "revenue": "Umsatz",
-      "afterChargebacks": "Umsatz nach Rückbuchungen",
+      "afterChargebacks": "Bestellungen brutto nach Rückbuchungen",
       "unconfirmed": "Nicht gezählt: noch nicht bestätigt",
       "otherCurrency": "Nicht gezählt: nicht in EUR",
       "unreadable": "Der Bericht enthält keine lesbare Zeile für Rückbuchungen.",
@@ -305,7 +305,23 @@
       "splitResult": "Aufgeteilt mit {{rule}}",
       "grossShare": "Bruttoanteil",
       "exclVat": "Ohne MwSt.",
-      "vat": "MwSt."
+      "vat": "MwSt.",
+      "ordersGross": "Bestellungen brutto (eingezogenes Geld, inkl. Versand)",
+      "notReadable": "nicht lesbar",
+      "exceedsGross": "Die Rückbuchungen übersteigen das eingezogene Geld der Bestellungen in diesem Zeitraum. Prüfen Sie das Hauptbuch und die Abgleichsmeldungen.",
+      "cohortNote": "Rückbuchungen zählen im Zeitraum, in dem die Bestellung bezahlt wurde, nicht am Datum des Streitfalls.",
+      "unreadableCaptures": "Nicht gezählte Bestellungen, weil der Zahlungszeitpunkt nicht lesbar ist: {{count}}",
+      "captured": "Eingezogenes Geld",
+      "previous": "Bisher erfasste Erstattung (EUR, optional)",
+      "previousNote": "Geben Sie die Erstattung der Bestellung so ein, wie Sie sie zuletzt gesehen haben (0, wenn keine). Hat sie sich inzwischen geändert, lehnt der Server den neuen Betrag ab, statt ihn zu überschreiben. Nach einem Erfolg zeigt dieses Feld die neue Summe.",
+      "replayed": "Diese Übermittlung war bereits erfasst; es wurde nichts erneut geschrieben.",
+      "errors": {
+        "idempotency_key_reused": "Diese Übermittlung wurde bereits für einen anderen Betrag verwendet. Ändern Sie ein Feld und senden Sie erneut.",
+        "refund_precondition_failed": "Die erfasste Erstattung der Bestellung entspricht nicht dem eingegebenen bisherigen Betrag. Sie wurde inzwischen geändert; prüfen Sie sie und versuchen Sie es erneut.",
+        "order_not_found": "Diese Bestellung wurde im gewählten Shop nicht gefunden.",
+        "order_not_measurable": "Diese Bestellung kann nicht aufgeteilt werden: Sie ist nicht in EUR, oder eine Position hat keinen lesbaren Betrag oder Steuersatz.",
+        "refund_exceeds_lines": "Die Erstattung ist größer als die Summe der Bestellpositionen (Versand ist keine Position)."
+      }
     }
   }
 }

@@ -199,12 +199,16 @@ describe("control centre requests match the wave 1 routes", () => {
       ],
       [actions.generateReport(S, "nl", "2026-12-01", "2026-12-12"), reportBody],
       [actions.generateReport(S, "de", "2026-12-12", "2026-12-12"), reportBody],
+      [
+        actions.refundSplit(S, ID, "250", "invoice", "refund:no-precondition"),
+        orderRefundBody,
+      ],
       ...SOURCE_NOTE_CODES.map(
         (c) =>
-          [actions.refundSplit(S, ID, "250", c), orderRefundBody] as [
-            AcRequest,
-            Schema,
-          ]
+          [
+            actions.refundSplit(S, ID, "250", c, "refund:abc-123", "0"),
+            orderRefundBody,
+          ] as [AcRequest, Schema]
       ),
       [actions.approveDraft(S, ID, "msg_1"), emptyBody],
       [actions.rejectDraft(S, ID, "msg_1", "wrong_tone"), rejectBody],
