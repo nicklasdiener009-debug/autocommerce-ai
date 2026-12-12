@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import OrderAccessModuleService, {
   hashAccessToken,
+  newOrderRef,
+  ORDER_REF_PATTERN,
   tokenMatches,
 } from "../service"
 
@@ -207,5 +211,31 @@ describe("Stripe event claims", () => {
     await expect(svc.claimStripeEvent("evt_4", "t")).rejects.toBe(
       "not an error"
     )
+  })
+})
+
+describe("order number uniqueness (B132-03)", () => {
+  it("5000 generated order refs are distinct and match the public pattern", () => {
+    const refs = new Set(Array.from({ length: 5000 }, () => newOrderRef()))
+    expect(refs.size).toBe(5000)
+    for (const r of refs) expect(r).toMatch(ORDER_REF_PATTERN)
+  })
+
+  it("parallel creation for 200 carts gives 200 distinct refs; one cart keeps one ref", async () => {
+    const svc = fakeService()
+    const carts = Array.from({ length: 200 }, (_, i) => `cart_${i}`)
+    const out = await Promise.all(carts.map((c) => svc.ensureOrderRef(c)))
+    expect(new Set(out.map((o: any) => o.order_ref)).size).toBe(200)
+    const again = await svc.ensureOrderRef("cart_7")
+    expect(again.order_ref).toBe(out[7].order_ref)
+  })
+
+  it("the database enforces uniqueness of order_ref and cart_id", () => {
+    const src = readFileSync(
+      join(__dirname, "..", "models", "order-access.ts"),
+      "utf8"
+    )
+    expect(src).toMatch(/on:\s*\["order_ref"\],\s*unique:\s*true/)
+    expect(src).toMatch(/on:\s*\["cart_id"\],\s*unique:\s*true/)
   })
 })

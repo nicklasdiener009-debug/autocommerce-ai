@@ -223,3 +223,34 @@ describe("non-configured destination (current behaviour, see report G4)", () => 
     expect(d.vat[0].rate_bp).toBe(2100)
   })
 })
+
+describe("B132-03: DE reduced rate and business buyer with a VAT ID", () => {
+  it("DE 7 % book and 19 % item are split per rate; totals add up", () => {
+    const d = invoice(
+      order("de", [
+        { total: 10.7, rate: 7 },
+        { total: 29.99, rate: 19 },
+      ])
+    )
+    expect(d.vat).toEqual(
+      expect.arrayContaining([
+        { rate_bp: 700, net_minor: 1000, vat_minor: 70, gross_minor: 1070 },
+        { rate_bp: 1900, net_minor: 2520, vat_minor: 479, gross_minor: 2999 },
+      ])
+    )
+    expect(d.vat).toHaveLength(2)
+    expect(d.vat_minor).toBe(549)
+    expect(d.gross_minor).toBe(4069)
+  })
+
+  it("a VAT ID given by a business buyer is not used: destination VAT stays, the ID is not printed", () => {
+    const o = order("nl", [{ total: 24.2, rate: 21 }])
+    Object.assign(o.shipping_address, {
+      company: "Bedrijf B.V.",
+      metadata: { vat_id: "NL" + "999999999" + "B01" },
+    })
+    const d = invoice(o)
+    expect(d.vat_minor).toBe(420)
+    expect(JSON.stringify(d)).not.toContain("999999999")
+  })
+})

@@ -198,12 +198,18 @@ const query = {
   }),
 }
 
+/** Test seam: replaces the pass-through lock (B132-03 double submit). */
+let lockExecute: (k: string, fn: () => Promise<unknown>) => Promise<unknown> = (
+  _k,
+  fn
+) => fn()
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: (k: string, fn: () => Promise<unknown>) => lockExecute(k, fn),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
   }
@@ -249,6 +255,7 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
+  lockExecute = (_k, fn) => fn()
   query.graph.mockClear()
   cartReads = 0
   mockStripe.configured = true
@@ -1273,5 +1280,69 @@ describe("start: missing request context", () => {
     const r = res()
     await POST(q, r)
     expect(r.code).toBe(200)
+  })
+})
+
+describe("start: double submit (B132-03)", () => {
+  it("two concurrent starts under a per-cart lock create exactly one session", async () => {
+    // A real per-key mutex, like Medusa's locking module.
+    const tails = new Map<string, Promise<unknown>>()
+    lockExecute = (key, fn) => {
+      const run = (tails.get(key) ?? Promise.resolve()).then(fn, fn)
+      tails.set(key, run.catch(() => undefined))
+      return run as Promise<any>
+    }
+    const bare = validCart({ payment_collection: null })
+    let created = false
+    let collection = false
+    mockFlows.createCollection.mockImplementation(async () => {
+      collection = true
+      return {}
+    })
+    const empty = () =>
+      validCart({
+        payment_collection: {
+          id: "paycol_1",
+          amount: 12.95,
+          payment_sessions: [],
+        },
+      })
+    const withSession = () => {
+      const c = validCart({
+        payment_collection: {
+          id: "paycol_1",
+          amount: 12.95,
+          payment_sessions: [storedSession()],
+        },
+      })
+      world.record = {
+        binding_hash: bindingHash(c),
+        bound_session_id: "payses_old",
+      }
+      return c
+    }
+    mockFlows.createSessions.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 10)) // widen the race window
+      created = true
+      return {
+        result: {
+          id: "payses_old",
+          data: { checkout_url: "https://checkout.example/old" },
+        },
+      }
+    })
+    query.graph.mockImplementation(async (cfg: any) => {
+      if (cfg.entity === "cart") {
+        return {
+          data: [created ? withSession() : collection ? empty() : bare],
+        }
+      }
+      if (cfg.entity === "product_variant") return { data: world.variants }
+      return { data: [] }
+    })
+    const [a, b] = await Promise.all([start(), start()])
+    expect([a.code, b.code]).toEqual([200, 200])
+    expect(mockFlows.createSessions).toHaveBeenCalledTimes(1)
+    expect(a.body.order_ref).toBe(b.body.order_ref)
   })
 })
