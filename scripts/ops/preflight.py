@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("env_file")
     p.add_argument("--owner-approved-live", action="store_true",
-                   help="owner approved live Stripe keys: downgrade that BLOCK to WARN")
+                   help="kept for later; no effect while live payments are code-gated off (D-051)")
     a = p.parse_args(argv)
     path = Path(a.env_file)
     try:

@@ -231,6 +231,23 @@ describe("initiatePayment", () => {
     expect(fake.create).not.toHaveBeenCalled()
   })
 
+  it("B119-10 (IR-W2-101 I-1): client() re-checks the key before any Stripe call", () => {
+    const p = new StripeCheckoutProviderService(
+      { logger: logger() } as never,
+      {
+        apiKey: "sk_test_unit",
+        storefrontUrl: "https://shop.example/",
+      } as never
+    )
+    expect(() => (p as unknown as { client(): unknown }).client()).not.toThrow()
+    ;(p as unknown as { options_: Record<string, unknown> }).options_ = {
+      apiKey: "rk_" + "live_" + "unit_FAKE_VALUE",
+    }
+    expect(() => (p as unknown as { client(): unknown }).client()).toThrow(
+      /TEST mode only/
+    )
+  })
+
   it("creates a TEST-mode EUR session bound to session and amount", async () => {
     const fake = fakeStripe()
     const p = new TestProvider(fake)

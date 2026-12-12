@@ -114,6 +114,9 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
   }
 
   protected client(): Stripe {
+    // B119-10 (IR-W2-101 I-1): every Stripe call (create, retrieve, expire)
+    // goes through here, so the live policy is re-checked before each one.
+    assertStripeKeyAllowed(this.options_.apiKey, "STRIPE_TEST_SECRET_KEY")
     if (!this.stripe_) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
