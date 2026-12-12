@@ -504,7 +504,7 @@
     "launch": {
       "store": "Winkel",
       "products": "Producten in deze winkel",
-      "note": "Rijen komen uit de validatieruns, lanceerpakketten en publicatiegebeurtenissen van deze winkel. Goedkeuringen worden door een tweede ingelogde beheerder gegeven; deze pagina vraagt alleen aan.",
+      "note": "Rijen komen uit de validatieruns, lanceerpakketten en publicatiegebeurtenissen van deze winkel, plus beoordeelde producten die hier nog niet live zijn. Goedkeuringen worden door een tweede ingelogde beheerder gegeven; deze pagina vraagt alleen aan.",
       "switchOn": "Publiceren aan",
       "switchOff": "Publiceren uit",
       "restartRequired": "Herstart nodig",
@@ -567,7 +567,9 @@
         "run_expired": "Validatie is verlopen",
         "run_requires_owner_approval": "Validatie vraagt goedkeuring van de eigenaar",
         "store_required": "Kies een winkel"
-      }
+      },
+      "prevCandidates": "Eerdere producten",
+      "nextCandidates": "Volgende producten"
     }
   }
 }

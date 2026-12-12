@@ -589,6 +589,37 @@ class StoreLaunchModuleService extends MedusaService({
   }
 
   /**
+   * Which of these links the store publishes now: the newest applied event
+   * of each link in this store links the product. One query for the whole
+   * list; another store's events never count (AG-007-23).
+   */
+  @InjectManager()
+  async liveLinkIds(
+    store_id: string,
+    link_ids: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<Set<string>> {
+    requireId(store_id, "store_id")
+    const ids = [...new Set(link_ids.map((id) => requireId(id, "link_id")))]
+    if (!ids.length) return new Set()
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select distinct on ("link_id") "link_id", "after" from "publication_event"
+       where "store_id" = ? and "status" = 'applied' and "deleted_at" is null
+         and "link_id" in (${ids.map(() => "?").join(", ")})
+       order by "link_id", "finished_at" desc, "created_at" desc, "id" desc`,
+      [store_id, ...ids]
+    )
+    return new Set(
+      rows
+        .filter(
+          (r: Record<string, any>) => json(r.after)?.store?.linked === true
+        )
+        .map((r: Record<string, any>) => r.link_id as string)
+    )
+  }
+
+  /**
    * The latest `applied` event of the product in each store: what the
    * publication record says each store shows now.
    */

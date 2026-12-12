@@ -504,7 +504,7 @@
     "launch": {
       "store": "Shop",
       "products": "Produkte in diesem Shop",
-      "note": "Die Zeilen stammen aus den Validierungsläufen, Launch-Paketen und Veröffentlichungsereignissen dieses Shops. Freigaben entscheidet ein zweiter angemeldeter Admin; diese Seite fragt nur an.",
+      "note": "Die Zeilen stammen aus den Validierungsläufen, Launch-Paketen und Veröffentlichungsereignissen dieses Shops sowie bewerteten Produkten, die hier noch nicht live sind. Freigaben entscheidet ein zweiter angemeldeter Admin; diese Seite fragt nur an.",
       "switchOn": "Veröffentlichen an",
       "switchOff": "Veröffentlichen aus",
       "restartRequired": "Neustart nötig",
@@ -567,7 +567,9 @@
         "run_expired": "Validierung ist abgelaufen",
         "run_requires_owner_approval": "Validierung braucht eine Freigabe des Inhabers",
         "store_required": "Shop wählen"
-      }
+      },
+      "prevCandidates": "Frühere Produkte",
+      "nextCandidates": "Weitere Produkte"
     }
   }
 }
