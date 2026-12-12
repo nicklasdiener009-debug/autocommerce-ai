@@ -495,7 +495,7 @@ medusaIntegrationTestRunner({
             async (ev) => {
               const s = await startedCart("DEMO-MUG-STD", 2)
               const cs = stripe.mustGet(s.csId)
-              expect(cs.amount_total).toBe(2590)
+              expect(cs.amount_total).toBe(3085)
               expect(cs.currency).toBe("eur")
               // A browser redirect is no evidence: before the webhook it is pending.
               expect((await orderStatus(s.orderRef, s.token)).data).toEqual({
@@ -503,7 +503,7 @@ medusaIntegrationTestRunner({
               })
               expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
               ev(
-                `cart ${s.cartId}, fixture checkout session amount 2590 eur, state pending, no order yet`
+                `cart ${s.cartId}, fixture checkout session amount 3085 eur, state pending, no order yet`
               )
               const session = stripe.markPaid(s.csId)
               const { payload, header } = signedEvent(

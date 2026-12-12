@@ -211,7 +211,7 @@ medusaIntegrationTestRunner({
       expect(m.subject).toMatch(/^\[TEST\] Bevestiging van je bestelling #\d+$/)
       expect(m.text).toContain("Status: Betaald")
       expect(m.text).toMatch(/2 x €\s12,95 = €\s25,90/)
-      expect(m.text).toMatch(/Totaal: €\s25,90/)
+      expect(m.text).toMatch(/Totaal: €\s30,85/)
       // No address, no access token, no order_ref in the email.
       expect(m.text).not.toContain("Teststraat")
       expect(m.text).not.toContain(s.token)
