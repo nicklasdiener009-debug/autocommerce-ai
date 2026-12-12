@@ -68,7 +68,9 @@ function nl(
       },
       {
         heading: "Zo retourneer je",
-        paragraphs: [`Meld je retour eerst via ${s.email}. Stuur daarna de zaken naar: ${s.returnAddress}.`],
+        paragraphs: [
+          `Meld je retour eerst via ${s.email}. Stuur daarna de zaken naar: ${s.returnAddress}.`,
+        ],
         items: [
           "Vermeld je bestelnummer en welke artikelen je terugstuurt.",
           "Pak de artikelen goed in; bewaar je bewijs van verzending.",
@@ -148,7 +150,9 @@ function de(
       },
       {
         heading: "So sendest du zurück",
-        paragraphs: [`Melde die Rückgabe zuerst per E-Mail an ${s.email}. Sende die Ware danach an: ${s.returnAddress}.`],
+        paragraphs: [
+          `Melde die Rückgabe zuerst per E-Mail an ${s.email}. Sende die Ware danach an: ${s.returnAddress}.`,
+        ],
         items: [
           "Nenne deine Bestellnummer und welche Artikel du zurücksendest.",
           "Verpacke die Artikel sorgfältig und bewahre den Versandbeleg auf.",

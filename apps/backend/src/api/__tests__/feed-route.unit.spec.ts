@@ -83,11 +83,14 @@ const launch = {
       Object.values(world.stores).find((s) => s.sales_channel_id === ch) ?? null
   ),
 }
+const quietLogger = { warn: jest.fn(), error: jest.fn(), info: jest.fn() }
 const scope = {
   resolve: (k: string) => {
     if (k === ContainerRegistrationKeys.QUERY) return query
     if (k === Modules.PRICING) return pricing
     if (k === STORE_LAUNCH_MODULE) return launch
+    // IR-W2-97 F-1 per-store limiter logs through the container logger.
+    if (k === ContainerRegistrationKeys.LOGGER) return quietLogger
     throw new Error(`unexpected ${k}`)
   },
 }

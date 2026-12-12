@@ -96,7 +96,11 @@ describe("legal content facts", () => {
 
 describe("help pages (B119-05)", () => {
   const pages = ["faq", "returns"] as const
-  const body = (locale: "nl" | "de", slug: (typeof pages)[number], seller = full) =>
+  const body = (
+    locale: "nl" | "de",
+    slug: (typeof pages)[number],
+    seller = full
+  ) =>
     legalDoc(locale, slug, seller)
       .sections.flatMap((s) => [s.heading, ...s.paragraphs, ...(s.items ?? [])])
       .join("\n")
