@@ -3,12 +3,17 @@ import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
 import { agentActionsMap } from "./src/lib/governance/agents"
+import { assertPiiHashSecret } from "./src/lib/support/sender"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
 // Live-key guard (first-shopping-journey.md sections 1.4 and 9): Stripe TEST
 // mode only (D-020). A live key anywhere in the environment stops startup.
 assertNoLiveStripeKeys(process.env)
+
+// Personal-data hash key (support sender check, contract 5.4): production
+// refuses to start without a private PII_HASH_SECRET of 16+ characters.
+assertPiiHashSecret(process.env)
 
 // Medusa delays webhook processing by 5 s (race protection) and retries 3
 // times. Tests may shorten the delay; production keeps Medusa's default.

@@ -330,6 +330,62 @@ medusaIntegrationTestRunner({
       expect(again.data.case.identity_state).toBe("verified_order_token")
     })
 
+    it("sender check (5.4 amendment): a sender who is not the order's customer escalates", async () => {
+      const open = async (sender_email: string) => {
+        const r = await post("/cases", {
+          language: "en",
+          channel: "email",
+          body: "Where is my order?",
+          sender_email,
+        })
+        expect(r.status).toBe(201)
+        expect(JSON.stringify(r.data)).not.toContain(sender_email)
+        expect(r.data.case.sender_matches_order).toBeNull()
+        return r.data.case.id as string
+      }
+      const other = await open("someone.else@example.test")
+      const mismatch = await post(`/cases/${other}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(mismatch.data.verified).toBe(true)
+      expect(mismatch.data.case).toMatchObject({
+        status: "escalated",
+        sender_matches_order: false,
+      })
+      expect(mismatch.data.case.escalation_reasons).toEqual([
+        "identity_uncertain",
+      ])
+      expect(JSON.stringify(mismatch.data)).not.toContain("sender_email_hash")
+      // IR-W2-27 M3: a mismatch escalates but does not lock identity checks.
+      const retry = await post(`/cases/${other}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(retry.status).toBe(200)
+      expect(retry.data.case.sender_matches_order).toBe(false)
+
+      const same = await open("  Guest@Example.test ")
+      const match = await post(`/cases/${same}/identity`, {
+        order_ref: order.ref,
+        token: order.token,
+      })
+      expect(match.data.case).toMatchObject({ sender_matches_order: true })
+      expect(match.data.case.escalation_reasons).not.toContain(
+        "identity_uncertain"
+      )
+      expect(
+        (
+          await post("/cases", {
+            language: "en",
+            channel: "email",
+            body: "x",
+            sender_email: "not-an-address",
+          })
+        ).status
+      ).toBe(400)
+    })
+
     it("a valid token for another store's order never verifies; the third failure escalates", async () => {
       const id = await newCase("Where is my order?", storeB)
       for (let i = 1; i <= 3; i++) {
