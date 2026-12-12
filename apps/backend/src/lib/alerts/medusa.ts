@@ -66,7 +66,12 @@ export function pgAlertDb(db: Knex): AlertDb {
       await db.raw(
         `delete from ops_job_failure where job = ? and (at < ? or id not in
            (select id from ops_job_failure where job = ? order by at desc limit ?))`,
-        [job, new Date(at - JOB_WINDOW_MS).toISOString(), job, JOB_FAILURE_CAP - 1]
+        [
+          job,
+          new Date(at - JOB_WINDOW_MS).toISOString(),
+          job,
+          JOB_FAILURE_CAP - 1,
+        ]
       )
       await db.raw(
         `insert into ops_job_failure (id, job, at) values (?, ?, ?)`,

@@ -34,7 +34,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | order-ops | order_ops | CO§1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/order-ops |
 | post-purchase | post_purchase | CO§4.8 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/post-purchase |
 | pricing | ac_pricing | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/pricing |
-| privacy-request | privacy_request | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/privacy-request |
+| privacy-request | privacy_request | CO§15 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/privacy-request |
 | product-research | product_research | PL§2 | index.ts,service.ts,models,migrations | - |
 | product-validation | product_validation | PL§2 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/product-validation |
 | store-launch | store_launch | PL§7.2 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/store-launch |
@@ -83,7 +83,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 
 **Store API route groups** `src/api/store/ac/<group>` (100 % line coverage, unit tests in `src/api/__tests__`): checkout, orders, support. Rate limits: `src/api/middlewares.ts`, `src/api/store/ac/rate-limits.ts`.
 
-**HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, finance-exceptions, governance, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, post-purchase, pricing, rate-limit-processes, research, research-security, route-authz, store-channel-guard, store-checkout-amount, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-two-store-regression, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
+**HTTP specs** (`integration-tests/http`): alerts, catalogue-import, checkout, checkout-store-return, commerce-ceo, concurrency-load, finance-exceptions, governance, guest-customer-race, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, post-purchase, pricing, rate-limit-processes, research, research-security, route-authz, store-channel-guard, store-checkout-amount, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-two-store-regression, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
 
 **Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, budgets, exceptions, finance, pauses, supplier-orders, support, wave-2
 

@@ -14,9 +14,11 @@ export default async function measurementStripeSync(
   try {
     await runStripeSync(container)
   } catch (e) {
-    container.resolve(ContainerRegistrationKeys.LOGGER).error(
-      `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
-    )
+    container
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .error(
+        `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
+      )
     await recordJobFailure(container, config.name)
     throw e
   }

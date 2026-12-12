@@ -13,9 +13,11 @@ export default async function notificationRetries(container: MedusaContainer) {
   try {
     await runDueDispatches(dispatchDeps(container))
   } catch (e) {
-    container.resolve(ContainerRegistrationKeys.LOGGER).error(
-      `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
-    )
+    container
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .error(
+        `job.failed ${config.name} ${(e as { code?: string })?.code ?? "unknown"}`
+      )
     await recordJobFailure(container, config.name)
     throw e
   }

@@ -46,6 +46,7 @@ import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -127,6 +128,12 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
+    {
+      method: ["GET"],
+      matcher: READY_PATH,
+      middlewares: [readyRateLimit],
     },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.

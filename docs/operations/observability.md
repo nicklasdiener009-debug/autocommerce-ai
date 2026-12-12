@@ -58,7 +58,7 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 ## 2. Gaps
 | # | Gap | Impact | Proposed fix | Owner of the fix |
 |---|---|---|---|---|
-| G1 | `/health` is liveness only; no readiness check of Postgres and Redis | a backend that lost its database still reports healthy | add `GET /admin/ac/ops/ready` or a store-safe `/ready` that runs `select 1` and a Redis `PING` with short timeouts | backend package, PROMPT-015 later wave |
+| G1 | Closed on wave 2c: public `GET /ready` (AG-015-10) checks Postgres `select 1`, Redis `PING` and the event queue backlog with short timeouts; per-IP limit `READY_RATE_LIMIT` (default 60, fails open), single flight and a 2 s result cache (AG-015-21) | | | |
 | G2 | No external alert of any kind; a failure is seen only when someone looks | silent outages, silent backup failures | section 3 | owner decision for the channel |
 | G3 | App log lines do not carry `request_id`, and Medusa accepts any client `x-request-id` | cannot join an app event to its HTTP request except by time; a client can inject a misleading id | pass `req.requestId` into `formatLog` fields from routes; cap and pattern-check incoming ids or always generate | backend |
 | G4 | Production HTTP access log contains `client_ip` and `user_agent` | personal data in logs, against "no personal data in logs" ([security baseline](../security/security-baseline.md)) unless justified | **decided 2026-12-12: keep at most 14 days** (see [data-retention.md](data-retention.md)); enforce by log rotation/age on the VM; anonymising the fields is optional later | ops |
@@ -112,7 +112,7 @@ Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) 
 
 **State.** Alert state, the banner list, the readiness counter and job failures sit in Postgres (tables `ops_alert_kv` and `ops_job_failure`, ops-exception module; AG-015-23), so dedupe and the banner survive restarts and are shared between server and worker without Redis. Every scheduled job records a failure in its catch block through `recordJobFailure`; rows are pruned on write (one-hour window, at most 100 per job). The alert pass runs under a Postgres advisory lock, so concurrent passes in several processes alert once.
 
-**Open follow-ups.** Record job failures from the other jobs; a Redis cache module or a table for state; the `/ready` route (gap G1); the external outbound probe.
+**Open follow-ups.** Record job failures from the other jobs; a Redis cache module or a table for state; the external outbound probe.
 
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.

@@ -1,4 +1,4 @@
-import { GET } from "../route"
+import { GET, readinessShared, resetReadyCache } from "../route"
 
 function res() {
   const r: any = { headers: {} as Record<string, string> }
@@ -13,6 +13,7 @@ const req = (raw: () => Promise<unknown>) =>
 describe("GET /ready", () => {
   const url = process.env.REDIS_URL
   afterEach(() => {
+    resetReadyCache()
     if (url === undefined) delete process.env.REDIS_URL
     else process.env.REDIS_URL = url
   })
@@ -51,5 +52,40 @@ describe("GET /ready", () => {
     )
     expect(r.code).toBe(503)
     expect(r.body.checks.redis).toBe("fail")
+  })
+})
+
+describe("readinessShared (AG-015-21)", () => {
+  afterEach(() => resetReadyCache())
+  const ok = {
+    ready: true,
+    checks: { postgres: "ok", redis: "skipped", queue: "skipped" },
+  } as const
+
+  it("runs one evaluation for concurrent probes", async () => {
+    let calls = 0
+    let release!: () => void
+    const run = () => {
+      calls++
+      return new Promise<any>((r) => (release = () => r(ok)))
+    }
+    const a = readinessShared(run)
+    const b = readinessShared(run)
+    release()
+    expect(await a).toBe(await b)
+    expect(calls).toBe(1)
+  })
+
+  it("reuses the answer for 2 s, then evaluates again", async () => {
+    let t = 1_000
+    let calls = 0
+    const run = async () => (calls++, ok as any)
+    await readinessShared(run, () => t)
+    t += 1_999
+    await readinessShared(run, () => t)
+    expect(calls).toBe(1)
+    t += 1
+    await readinessShared(run, () => t)
+    expect(calls).toBe(2)
   })
 })
