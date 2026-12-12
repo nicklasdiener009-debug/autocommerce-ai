@@ -39,7 +39,7 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 | `LOG_HASH_SECRET` (branch) | hashes identifiers in logs | rotating breaks matching of old hashes |
 | `PII_HASH_SECRET` (branch) | keyed hash of sender e-mail | same warning |
 | `SUPPORT_EMAIL_HASH_KEY`, `MARKETING_CONSENT_HASH_KEY` | support and consent hashing | consent routes answer 503 without the key |
-| `ORDER_LINK_SECRET` (branch, AG-016-05) | signs order-status links in mails | 32+ chars; also needed in `staging.env` |
+| `ORDER_LINK_SECRET` (AG-016-05) | signs order-status links in mails | 32+ chars; also needed in `staging.env` |
 | `MAIL_TRANSPORT`, `MAIL_FROM`, `MAIL_SUPPORT_CONTACT` | mail | `noop` sends nothing; real mail needs `smtp` plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and TLS (`SMTP_SECURE` or `SMTP_REQUIRE_TLS`) |
 | `NOTIFY_OPERATOR_EMAIL` | operator alerts | |
 
@@ -53,7 +53,7 @@ Order and evidence: [activation-checklist step 4](activation-checklist.md#4-sche
 | `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` | store publishable key | |
 | `STOREFRONT_SITE_URL` | public https origin | search engines index only if this **and** the next one are set |
 | `STOREFRONT_INDEXING` | `1` to allow indexing | default off: site stays `noindex`, `robots.txt` disallows all. Turn on only after sections D and F |
-| `LEGAL_SELLER_*` (branch, legal pages 422a789) | seller name, address, contact, register and VAT number in the imprint and terms | real company data, no placeholders. Exact names: that branch's `.env.example` |
+| `LEGAL_SELLER_NAME`, `LEGAL_SELLER_ADDRESS`, `LEGAL_SELLER_EMAIL`, `LEGAL_SELLER_PHONE`, `LEGAL_SELLER_KVK`, `LEGAL_SELLER_REGISTER`, `LEGAL_SELLER_VAT_ID`, `LEGAL_SELLER_REPRESENTATIVE`, `LEGAL_RETURN_ADDRESS`, `LEGAL_DELIVERY_DAYS` (storefront, legal pages AG-013-19b) | seller name, address, contact, register and VAT number in the imprint and terms; return address; delivery time | real company data, no placeholders (`apps/storefront/.env.example`) |
 | `LEGAL_DELIVERY_DAYS` (branch) | delivery time shown in the terms | must match what the supplier can deliver |
 
 - [ ] Every variable above is set in the real environment file.
