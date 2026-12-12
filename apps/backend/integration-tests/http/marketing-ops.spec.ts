@@ -36,6 +36,7 @@ import {
 
 const subjectKey = (store: string, address: string) =>
   hmacKey(store, address, consentHashKey()!)
+import { setBootMailIsLiveForTest } from "../../src/lib/marketing-ops/mail-boot"
 import { MARKETING_OPS_MODULE } from "../../src/modules/marketing-ops"
 import marketingOpsSync from "../../src/jobs/marketing-ops-sync"
 import {
@@ -907,14 +908,13 @@ medusaIntegrationTestRunner({
 
     describe("consent and e-mail", () => {
       it("AG-013-20: with the live-send switch on, signup and confirm rows are real (simulated=false); off, simulated", async () => {
-        const saved = process.env.MAIL_TRANSPORT
         const rowsOf = (key: string) =>
           container
             .resolve<any>(MARKETING_OPS_MODULE)
             .consentStatuses(A, [key], "marketing_email", false)
         try {
-          // Switch on: the boot-time provider stays noop, so nothing leaves the process.
-          process.env.MAIL_TRANSPORT = "smtp"
+          // Boot snapshot says live: the boot-time provider stays noop, so nothing leaves the process.
+          setBootMailIsLiveForTest(true)
           const live = await post("/consent/signups", {
             address: "live-consent@example.test",
             source: "signup_form",
@@ -934,7 +934,7 @@ medusaIntegrationTestRunner({
             (await rowsOf(live.data.subject_key)).get(live.data.subject_key)
           ).toBe("confirmed")
           // Switch off: rows are simulated and invisible to live reads.
-          process.env.MAIL_TRANSPORT = "noop"
+          setBootMailIsLiveForTest(false)
           const sim = await post("/consent/signups", {
             address: "sim-consent@example.test",
             source: "signup_form",
@@ -953,8 +953,7 @@ medusaIntegrationTestRunner({
             (await rowsOf(sim.data.subject_key)).has(sim.data.subject_key)
           ).toBe(false)
         } finally {
-          if (saved === undefined) delete process.env.MAIL_TRANSPORT
-          else process.env.MAIL_TRANSPORT = saved
+          setBootMailIsLiveForTest(false)
         }
       })
       it("double opt-in, suppression and unsubscribe are checked before a mock send", async () => {

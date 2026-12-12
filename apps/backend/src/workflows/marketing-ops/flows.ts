@@ -72,7 +72,7 @@ import {
   MarketingOpsError,
 } from "../../modules/marketing-ops"
 import { pauseCheck } from "../../lib/ops/pause-guard"
-import { mailOptionsFromEnv } from "../../modules/notifications/providers/email/options"
+import { bootMailIsLive } from "../../lib/marketing-ops/mail-boot"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
 import type MarketingOpsModuleService from "../../modules/marketing-ops/service"
 import type { CampaignRow, PlanRow } from "../../modules/marketing-ops/service"
@@ -472,7 +472,7 @@ async function audiencePlan(ctx: FlowCtx, keys: string[]) {
     ctx.store_id,
     keys,
     "marketing_email",
-    resolveMailer(ctx.container).kind === "mock"
+    consentSimulated()
   )
   const suppressed = await svc.suppressedKeys(ctx.store_id, keys)
   return planAudience(
@@ -1499,26 +1499,14 @@ function hashKey(): string {
 }
 
 /**
- * Whether double opt-in mail really goes out for this store (AG-013-20): the
- * project's live-send switch is on (MAIL_TRANSPORT=smtp, the same switch the
- * order notices use) and customer messages are not paused. Signup and confirm
- * both derive `simulated` from this, so a request and its confirm always agree.
- * A pause-check error fails closed (simulated).
+ * The one `simulated` predicate for consent rows and consent reads
+ * (AG-013-20): rows are real only when the live-send switch, as the mail
+ * provider saw it at boot, is on. A customer-messages pause is not part of it:
+ * signup refuses under a pause before anything is written, and a pause must
+ * never turn a live deployment's reads into simulated ones. Confirm does not
+ * use it: the module confirms the request row it finds and copies its flag.
  */
-export async function consentMailIsLive(
-  container: Resolver,
-  store_id: string
-): Promise<boolean> {
-  if (mailOptionsFromEnv(process.env).transport !== "smtp") return false
-  try {
-    return !(await pauseCheck(container)({
-      action: CUSTOMER_MESSAGE_ACTION,
-      store_id,
-    }))
-  } catch {
-    return false
-  }
-}
+export const consentSimulated = (): boolean => !bootMailIsLive()
 
 /**
  * Signup with double opt-in. The address is turned into the store's subject
@@ -1557,7 +1545,7 @@ export async function signupFlow(
   const token = randomBytes(24).toString("base64url")
   const svc = ops(ctx.container)
   const mailer = resolveMailer(ctx.container)
-  const simulated = !(await consentMailIsLive(ctx.container, ctx.store_id))
+  const simulated = consentSimulated()
   const step = await svc.consentStep(
     ctx.store_id,
     key,
@@ -1611,7 +1599,8 @@ export async function confirmFlow(
     { kind: "confirm", token: input.token },
     { type: "customer", id: "double_opt_in_link" },
     null,
-    !(await consentMailIsLive(container, store_id))
+    // Ignored for a confirm: the module follows the request row's own flag.
+    true
   )
 }
 

@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { consentStatusBody, marketing, run } from "../../shared"
-import { resolveMailer } from "../../../../../../workflows/marketing-ops/sources"
+import { consentSimulated } from "../../../../../../workflows/marketing-ops/flows"
 
 /**
  * POST /admin/ac/marketing/consent/status {subject_keys}: consent status and
@@ -10,7 +10,7 @@ import { resolveMailer } from "../../../../../../workflows/marketing-ops/sources
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   await run(req, res, { body: consentStatusBody }, async (ctx, body) => {
     const svc = marketing(req)
-    const simulated = resolveMailer(req.scope).kind === "mock"
+    const simulated = consentSimulated()
     const statuses = await svc.consentStatuses(
       ctx.store_id,
       body.subject_keys,
