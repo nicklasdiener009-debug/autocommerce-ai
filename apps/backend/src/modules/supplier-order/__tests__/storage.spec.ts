@@ -784,6 +784,75 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
         })
       })
 
+      describe("claim conflicts the row lock cannot normally show (AG-015-11)", () => {
+        // The claim runs under a row lock, so a second claimant is turned away
+        // earlier. These two answers are the last line of defence if another
+        // writer got an active submission in between: they must read as a
+        // plain 409 claim_conflict and never create a second submission.
+        const claimThrough = (
+          id: string,
+          intercept: (q: string) => Promise<unknown[]> | null
+        ) =>
+          (service as any).claimSubmission_(
+            {
+              supplier_order_id: id,
+              store_id: "store_a",
+              worker_id: "worker_1",
+              actor: WORKER,
+            },
+            {
+              transactionManager: {
+                execute: (q: string, params: unknown[] = []) =>
+                  intercept(q) ?? sql(q, params),
+              },
+            }
+          )
+        const submissions = async (id: string) =>
+          (
+            await sql(
+              `select count(*)::int as n from "supplier_order_submission" where "supplier_order_id" = ?`,
+              [id]
+            )
+          )[0].n
+
+        it("a unique violation on the attempt number answers claim_conflict and stores nothing", async () => {
+          const so = await one()
+          const r = await claimThrough(so.id, (q) =>
+            q.includes('insert into "supplier_order_submission"')
+              ? Promise.reject(
+                  Object.assign(new Error("dup"), { code: "23505" })
+                )
+              : null
+          )
+          expect(r.error).toMatchObject({ code: "claim_conflict", status: 409 })
+          expect(await submissions(so.id)).toBe(0)
+        })
+
+        it("an insert that finds another active submission (no row returned) answers claim_conflict", async () => {
+          const so = await one()
+          const r = await claimThrough(so.id, (q) =>
+            q.includes('insert into "supplier_order_submission"')
+              ? Promise.resolve([])
+              : null
+          )
+          expect(r.error).toMatchObject({ code: "claim_conflict", status: 409 })
+          expect(await submissions(so.id)).toBe(0)
+        })
+
+        it("any other database error is not swallowed", async () => {
+          const so = await one()
+          await expect(
+            claimThrough(so.id, (q) =>
+              q.includes('insert into "supplier_order_submission"')
+                ? Promise.reject(
+                    Object.assign(new Error("disk"), { code: "53100" })
+                  )
+                : null
+            )
+          ).rejects.toThrow("disk")
+        })
+      })
+
       describe("crash safety", () => {
         it("a worker killed after `sent` never causes a second send", async () => {
           const so = await one()
