@@ -884,6 +884,29 @@ moduleIntegrationTestRunner<SupportModuleService>({
               (m) => m.body === "call 0612345678"
             )
           ).toBe(true)
+        // excluded case and dry mode: nothing to do / nothing changed
+        const again = await newCase()
+        await service.addInboundMessage(A, again.id, "call 0687654321", admin)
+        await sql(
+          `update "support_case" set "status" = 'closed', "updated_at" = '2020-01-01' where "id" = ?`,
+          [again.id]
+        )
+        expect(
+          await service.redactExpiredInbound(before, {
+            exclude_case_ids: [again.id],
+          })
+        ).toEqual({ cases: 0, redacted: 0 })
+        expect(
+          await service.redactExpiredInbound(before, { dry: true })
+        ).toEqual({ cases: 1, redacted: 2 })
+        expect(
+          (await service.getCase(A, again.id)).messages.some(
+            (m) => m.body === "call 0687654321"
+          )
+        ).toBe(true)
+        expect(
+          await service.redactExpiredInbound(before, { batch: 1 })
+        ).toEqual({ cases: 1, redacted: 2 })
         // idempotent
         expect(await service.redactExpiredInbound(before)).toEqual({
           cases: 0,

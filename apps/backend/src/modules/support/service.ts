@@ -652,24 +652,79 @@ class SupportModuleService extends MedusaService({
   /**
    * Retention sweep (docs/operations/data-retention.md): replaces inbound
    * customer text of resolved or closed cases not touched since `before` with
-   * REDACTED_BODY, across stores, and records one system event per case.
-   * Idempotent: already redacted bodies are skipped. Counts only.
+   * REDACTED_BODY, across stores, in batches of `batch` messages (one
+   * transaction and SKIP LOCKED per batch), and records one system event per
+   * case and batch. Cases in `exclude_case_ids` (an open privacy request) are
+   * kept. `dry` only counts. Idempotent. Counts only.
    */
-  @InjectTransactionManager()
   async redactExpiredInbound(
     before: Date,
+    opts: {
+      dry?: boolean
+      batch?: number
+      max_batches?: number
+      exclude_case_ids?: readonly string[]
+    } = {}
+  ): Promise<{ cases: number; redacted: number }> {
+    const batch = Math.min(Math.max(Math.trunc(opts.batch ?? 500), 1), 5000)
+    const exclude = [...(opts.exclude_case_ids ?? [])]
+    if (opts.dry) return this.countExpiredInbound(before, exclude)
+    const cases = new Set<string>()
+    let redacted = 0
+    for (let i = 0; i < (opts.max_batches ?? 200); i++) {
+      const r = await this.redactBatch(before, batch, exclude)
+      r.cases.forEach((c) => cases.add(c))
+      redacted += r.redacted
+      if (r.redacted < batch) break
+    }
+    return { cases: cases.size, redacted }
+  }
+
+  private static dueInbound = (
+    exclude: string[]
+  ) => `m."case_id" = c."id" and m."store_id" = c."store_id"
+    and m."direction" = 'inbound' and m."deleted_at" is null and c."deleted_at" is null
+    and m."body" <> ? and c."status" in ('resolved', 'closed') and c."updated_at" < ?${
+      exclude.length ? ` and c."id" not in (?)` : ""
+    }`
+
+  @InjectManager()
+  protected async countExpiredInbound(
+    before: Date,
+    exclude: string[],
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ cases: number; redacted: number }> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*)::int as n, count(distinct c."id")::int as cases from "support_message" m, "support_case" c
+       where ${SupportModuleService.dueInbound(exclude)}`,
+      [REDACTED_BODY, before, ...(exclude.length ? [exclude] : [])]
+    )
+    return { cases: Number(rows[0].cases), redacted: Number(rows[0].n) }
+  }
+
+  @InjectTransactionManager()
+  protected async redactBatch(
+    before: Date,
+    batch: number,
+    exclude: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ cases: string[]; redacted: number }> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const rows: { id: string; store_id: string; case_id: string }[] =
       await sql.execute(
-        `update "support_message" m set "body" = ?, "updated_at" = now()
-         from "support_case" c
-         where m."case_id" = c."id" and m."store_id" = c."store_id"
-           and m."direction" = 'inbound' and m."deleted_at" is null and c."deleted_at" is null
-           and m."body" <> ? and c."status" in ('resolved', 'closed') and c."updated_at" < ?
-         returning m."id", m."store_id", m."case_id"`,
-        [REDACTED_BODY, REDACTED_BODY, before]
+        `update "support_message" set "body" = ?, "updated_at" = now()
+         where "id" in (select m."id" from "support_message" m, "support_case" c
+           where ${SupportModuleService.dueInbound(exclude)}
+           order by m."created_at", m."id" limit ? for update of m skip locked)
+         returning "id", "store_id", "case_id"`,
+        [
+          REDACTED_BODY,
+          REDACTED_BODY,
+          before,
+          ...(exclude.length ? [exclude] : []),
+          batch,
+        ]
       )
     const byCase = new Map<string, { store_id: string; ids: string[] }>()
     for (const r of rows) {
@@ -686,7 +741,7 @@ class SupportModuleService extends MedusaService({
         { message_ids: e.ids, count: e.ids.length }
       )
     }
-    return { cases: byCase.size, redacted: rows.length }
+    return { cases: [...byCase.keys()], redacted: rows.length }
   }
 
   /** A case with its messages and history, oldest first; 404 outside the store. */

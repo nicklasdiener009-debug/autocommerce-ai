@@ -32,8 +32,26 @@ const ENV: Record<keyof RetentionPolicy, string> = {
   privacy_details_days: "RETENTION_PRIVACY_DETAILS_DAYS",
 }
 
-export function policyFromEnv(
+/** DATA_RETENTION: off (default), dry (count only, delete nothing) or on. */
+export type RetentionMode = "off" | "dry" | "on"
+
+export function retentionMode(
   env: Record<string, string | undefined> = process.env
+): RetentionMode {
+  const v = (env.DATA_RETENTION ?? "").trim().toLowerCase()
+  return v === "on" || v === "dry" ? v : "off"
+}
+
+/** Throws when a period is not a whole number of days of at least MIN_DAYS. */
+export function assertPolicy(p: Partial<Record<string, number>>): void {
+  for (const [k, v] of Object.entries(p))
+    if (!Number.isInteger(v) || (v as number) < MIN_DAYS)
+      throw new Error(`retention_policy_invalid:${k}`)
+}
+
+export function policyFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  warn: (variable: string) => void = () => {}
 ): RetentionPolicy {
   const out = { ...DEFAULT_POLICY }
   for (const k of Object.keys(ENV) as (keyof RetentionPolicy)[]) {
@@ -43,6 +61,7 @@ export function policyFromEnv(
     // Only a whole number of days between the floor and the default applies.
     if (Number.isInteger(n) && n >= MIN_DAYS && n <= DEFAULT_POLICY[k])
       out[k] = n
+    else warn(ENV[k])
   }
   return out
 }
