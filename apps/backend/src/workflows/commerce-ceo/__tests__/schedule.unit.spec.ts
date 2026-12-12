@@ -65,6 +65,27 @@ describe("scheduled business operations", () => {
     expect(runCycle.mock.calls[0][2]).toEqual(CYCLE_JOB_ACTOR)
   })
 
+  it("an early or late tick keeps its own slot key (clock skew, B120-03)", async () => {
+    runCycle.mockResolvedValue({})
+    const keys: string[] = []
+    for (const t of [
+      "2026-12-11T11:59:59.900Z", // fired 100 ms early
+      "2026-12-11T12:00:00.000Z",
+      "2026-12-11T12:00:02.500Z", // fired late / second instance
+      "2026-12-11T12:29:59.950Z", // next tick, early
+    ]) {
+      runCycle.mockClear()
+      await runScheduledCycles(container(["a"]) as never, new Date(t))
+      keys.push(runCycle.mock.calls[0][1].idempotency_key)
+    }
+    expect(keys).toEqual([
+      "sched:2026-12-11T12:00:00.000Z",
+      "sched:2026-12-11T12:00:00.000Z",
+      "sched:2026-12-11T12:00:00.000Z",
+      "sched:2026-12-11T12:30:00.000Z",
+    ])
+  })
+
   it("skips stores that no longer exist (review M1)", async () => {
     runCycle.mockResolvedValue({})
     const r = await runScheduledCycles(

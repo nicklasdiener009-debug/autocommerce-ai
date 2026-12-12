@@ -74,6 +74,23 @@ describe("owner digest assembly", () => {
     expect([w.from, w.to]).toEqual(["2026-12-07", "2026-12-13"])
   })
 
+  it("covers whole Amsterdam weeks across both DST changes (B120-03)", () => {
+    // Autumn: the week of 2026-10-25 has 169 hours.
+    const autumn = lastWeek(new Date("2026-10-26T06:00:00Z"))
+    expect([autumn.from, autumn.to]).toEqual(["2026-10-19", "2026-10-25"])
+    expect(autumn.start.toISOString()).toBe("2026-10-18T22:00:00.000Z")
+    expect(autumn.end.toISOString()).toBe("2026-10-25T23:00:00.000Z")
+    // Spring: the week of 2027-03-28 has 167 hours.
+    const spring = lastWeek(new Date("2027-03-29T06:00:00Z"))
+    expect([spring.from, spring.to]).toEqual(["2027-03-22", "2027-03-28"])
+    expect(spring.start.toISOString()).toBe("2027-03-21T23:00:00.000Z")
+    expect(spring.end.toISOString()).toBe("2027-03-28T22:00:00.000Z")
+    // A second run the same Monday (double fire, or a host in Amsterdam time
+    // where 06:00 local is 04:00Z) yields the same week, so the same key.
+    expect(lastWeek(new Date("2027-03-29T04:00:00Z")).from).toBe("2027-03-22")
+    expect(lastWeek(new Date("2027-03-29T23:59:00Z")).from).toBe("2027-03-22")
+  })
+
   it("uses the Amsterdam Monday even when UTC is still Sunday", () => {
     // Sun 22:30Z is already Monday 23:30 in Amsterdam: that Monday starts a new week.
     const w = lastWeek(new Date("2026-12-13T23:30:00Z"))

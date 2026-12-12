@@ -317,6 +317,69 @@ medusaIntegrationTestRunner({
       })
     })
 
+    it("sweep (B120-03): double run escalates once; a case intake moved on meanwhile is left alone", async () => {
+      const make = async () => {
+        const c1 = jest
+          .spyOn(SupportModuleService.prototype, "recordClassification")
+          .mockRejectedValue(new Error("boom"))
+        const c2 = jest
+          .spyOn(SupportModuleService.prototype, "escalateCase")
+          .mockRejectedValue(new Error("boom"))
+        try {
+          const r = await post("/cases", {
+            language: "en",
+            channel: "email",
+            body: "Where is my order?",
+          })
+          expect(r.data.case.status).toBe("new")
+          return r.data.case.id as string
+        } finally {
+          c1.mockRestore()
+          c2.mockRestore()
+        }
+      }
+      const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+      const events = async (id: string) =>
+        (
+          await pg.raw(
+            `select count(*)::int as n from "support_case_event" where "case_id" = ? and "type" = 'escalated'`,
+            [id]
+          )
+        ).rows[0].n as number
+      const svc = container.resolve<SupportModuleService>(SUPPORT_MODULE)
+      const actor = { type: "system", id: "support_intake_sweep" } as const
+      // Double run: the second sweep finds nothing left in `new`.
+      const a = await make()
+      await svc.escalateStaleNewCases(-60_000, 500, actor)
+      await svc.escalateStaleNewCases(-60_000, 500, actor)
+      expect((await get(`/cases/${a}`)).data.case.status).toBe("escalated")
+      expect(await events(a)).toBe(1)
+      // Race: intake classifies the case after the sweep read it as `new`.
+      const b = await make()
+      const proto = SupportModuleService.prototype as unknown as {
+        lockCase: (...args: unknown[]) => Promise<unknown>
+      }
+      const original = proto.lockCase
+      const spy = jest
+        .spyOn(proto, "lockCase")
+        .mockImplementation(async function (this: unknown, ...args) {
+          if (args[2] === b) {
+            await pg.raw(
+              `update "support_case" set "status" = 'open' where "id" = ?`,
+              [b]
+            )
+          }
+          return original.apply(this, args)
+        })
+      try {
+        await svc.escalateStaleNewCases(-60_000, 500, actor)
+      } finally {
+        spy.mockRestore()
+      }
+      expect((await get(`/cases/${b}`)).data.case.status).toBe("open")
+      expect(await events(b)).toBe(0)
+    })
+
     it("resolve and close: audited, idempotent, store scoped, 409 on invalid transition", async () => {
       const id = await newCase("Where is my order? It has not arrived yet.")
       expect((await post(`/cases/${id}/resolve`, {}, storeB)).status).toBe(404)

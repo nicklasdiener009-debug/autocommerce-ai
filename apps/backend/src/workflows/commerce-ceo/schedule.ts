@@ -57,8 +57,11 @@ export async function runScheduledCycles(
   now: Date
 ): Promise<ScheduleSummary> {
   const list = await stores(container)
+  // Nearest slot, not the slot we are in (B120-03): a tick that fires a few
+  // ms early (clock skew, timer drift) at 11:59:59.9 would otherwise take the
+  // 11:30 key, be deduplicated against the 11:30 cycle and lose the 12:00 one.
   const slot = new Date(
-    Math.floor(now.getTime() / CYCLE_SLOT_MS) * CYCLE_SLOT_MS
+    Math.round(now.getTime() / CYCLE_SLOT_MS) * CYCLE_SLOT_MS
   ).toISOString()
   const out: ScheduleSummary = { stores: list.length, ok: 0, failed: [] }
   for (const store_id of list) {
