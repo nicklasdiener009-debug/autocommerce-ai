@@ -22,6 +22,7 @@
     "research:report": "medusa exec ./src/scripts/research-report.ts",
     "validation:run": "medusa exec ./src/scripts/validation-run.ts",
     "validation:expire": "medusa exec ./src/scripts/validation-expire.ts",
+    "contract:update": "UPDATE_CONTRACT=1 TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --runInBand --forceExit --silent --testPathPattern store-contract",
     "accountant:export": "medusa exec ./src/scripts/accountant-export.ts",
     "measurement:stripe-sync": "medusa exec ./src/scripts/measurement-stripe-sync.ts",
     "db:reset": "sh ./scripts/db-reset.sh"
