@@ -10,7 +10,16 @@ import { DEFAULT_RULES } from "./rules"
 /** Repeat a still-failing alert at most this often (observability.md: 6 h). */
 export const REPEAT_MS = 6 * 60 * 60 * 1000
 
-export type AlertState = Record<string, { last_sent: number }>
+/**
+ * Per alert id: when it was last sent and, when some sink failed while
+ * another delivered (B140-05 G1), the alert time and the sinks still owed it.
+ * Those sinks are retried every pass with the same alert (same `at`, so the
+ * same mail idempotency key) until delivered, recovered or repeated.
+ */
+export type AlertState = Record<
+  string,
+  { last_sent: number; pending?: { at: string; sinks: string[] } }
+>
 
 export interface AlertStateStore {
   load(): Promise<AlertState>
@@ -33,6 +42,8 @@ export type RunResult = {
   fired: Alert[]
   recovered: Alert[]
   suppressed: number
+  /** Alerts re-delivered this pass to sinks that failed before. */
+  retried?: Alert[]
 }
 
 /**
@@ -57,14 +68,41 @@ export async function runAlerts(opts: {
     for (const c of r.evaluate(opts.signals)) current.set(cid(c), c)
 
   const toSend: Alert[] = []
+  const toRetry: { id: string; alert: Alert; sinks: string[] }[] = []
   let suppressed = 0
   for (const [id, c] of current) {
     const prev = state[id]
     if (!prev || now - prev.last_sent >= REPEAT_MS)
       toSend.push({ ...c, kind: "firing", at: iso })
-    else suppressed++
+    else {
+      suppressed++
+      if (prev.pending?.sinks.length)
+        toRetry.push({
+          id,
+          alert: { ...c, kind: "firing", at: prev.pending.at },
+          sinks: prev.pending.sinks,
+        })
+    }
   }
   const next: AlertState = { ...state }
+  const retried: Alert[] = []
+  for (const r of toRetry) {
+    const still: string[] = []
+    for (const sid of r.sinks) {
+      const s = opts.sinks.find((x) => x.id === sid)
+      if (!s) continue // sink no longer configured: nothing owed
+      try {
+        await s.deliver(r.alert)
+      } catch (e) {
+        opts.onSinkError?.(s.id, e)
+        still.push(sid)
+      }
+    }
+    if (still.length < r.sinks.length) retried.push(r.alert)
+    next[r.id] = still.length
+      ? { ...next[r.id], pending: { at: r.alert.at, sinks: still } }
+      : { last_sent: next[r.id].last_sent }
+  }
   for (const id of Object.keys(state)) {
     if (current.has(id)) continue
     const [rule, ...rest] = id.split(":")
@@ -83,18 +121,22 @@ export async function runAlerts(opts: {
   const recovered: Alert[] = []
   for (const a of toSend) {
     let ok = false
+    const failed: string[] = []
     for (const s of opts.sinks) {
       try {
         await s.deliver(a)
         ok = true
       } catch (e) {
         opts.onSinkError?.(s.id, e)
+        failed.push(s.id)
       }
     }
     if (!ok && opts.sinks.length > 0) continue
     const id = cid(a)
     if (a.kind === "firing") {
-      next[id] = { last_sent: now }
+      next[id] = failed.length
+        ? { last_sent: now, pending: { at: a.at, sinks: failed } }
+        : { last_sent: now }
       fired.push(a)
     } else {
       delete next[id]
@@ -102,5 +144,5 @@ export async function runAlerts(opts: {
     }
   }
   await opts.store.save(next)
-  return { fired, recovered, suppressed }
+  return { fired, recovered, suppressed, retried }
 }

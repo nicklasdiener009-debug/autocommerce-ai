@@ -125,6 +125,59 @@ describe("engine", () => {
       (await runAlerts({ signals: down, sinks: [again], store: store2 })).fired
     ).toHaveLength(1)
   })
+  // B140-05 gap G1: the banner always succeeds, so a failed owner e-mail
+  // used to be lost until the 6 h repeat. It is retried to that sink only,
+  // with the same alert (same `at`, so the same mail idempotency key).
+  it("retries only the failed sink on the next pass, same alert, until delivered", async () => {
+    const store = new MemoryAlertStateStore()
+    const banner = new Rec()
+    let fail = 2
+    const mails: Alert[] = []
+    const email: AlertSink = {
+      id: "owner_email",
+      deliver: async (a) => {
+        if (fail-- > 0) throw new Error("ac-mail:not_confirmed")
+        mails.push(a)
+      },
+    }
+    let t = 5_000_000
+    const run = () =>
+      runAlerts({ signals: down, sinks: [banner, email], store, now: () => t })
+    const r1 = await run()
+    expect(r1.fired).toHaveLength(1)
+    const at = r1.fired[0].at
+    t += 60_000
+    await run() // second e-mail failure
+    t += 60_000
+    const r3 = await run()
+    expect(mails).toHaveLength(1)
+    expect(mails[0].at).toBe(at)
+    expect(r3.retried).toHaveLength(1)
+    expect(banner.got).toHaveLength(1) // the banner is not re-delivered
+    t += 60_000
+    await run()
+    expect(mails).toHaveLength(1) // delivered: no further sends
+    expect((await store.load())["backend_down:ready"]?.pending).toBeUndefined()
+  })
+  it("a pending retry is dropped once the condition recovers", async () => {
+    const store = new MemoryAlertStateStore()
+    const banner = new Rec()
+    const mails: Alert[] = []
+    let fail = true
+    const email: AlertSink = {
+      id: "owner_email",
+      deliver: async (a) => {
+        if (fail) throw new Error("x")
+        mails.push(a)
+      },
+    }
+    await runAlerts({ signals: down, sinks: [banner, email], store })
+    fail = false
+    const r = await runAlerts({ signals: {}, sinks: [banner, email], store })
+    expect(r.recovered).toHaveLength(1)
+    expect(mails.map((a) => a.kind)).toEqual(["recovered"])
+    expect(await store.load()).toEqual({})
+  })
 })
 
 describe("sinks", () => {
