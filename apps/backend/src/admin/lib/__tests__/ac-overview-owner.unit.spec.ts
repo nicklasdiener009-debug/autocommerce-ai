@@ -60,3 +60,39 @@ describe("owner overview helpers", () => {
     ).toBe(false)
   })
 })
+
+describe("salesCapNote (B124-05)", () => {
+  const { salesCapNote } = jest.requireActual("../ac-overview")
+  const w = (o: Record<string, unknown> = {}) => ({
+    orders: 1,
+    captured_minor: 1,
+    unreadable_orders: 0,
+    ...o,
+  })
+  it("no note when the list was not capped", () => {
+    expect(salesCapNote({ capped: false, today: w(), last_7_days: w() })).toBe(
+      undefined
+    )
+  })
+  it("'counts' when both windows have exact counts", () => {
+    expect(
+      salesCapNote({
+        capped: true,
+        today: w({ complete: true }),
+        last_7_days: w({ orders_exact: true }),
+      })
+    ).toBe("counts")
+  })
+  it("'all' when a window count is a lower bound or the answer is older", () => {
+    expect(
+      salesCapNote({
+        capped: true,
+        today: w({ complete: true }),
+        last_7_days: w({ orders_exact: false }),
+      })
+    ).toBe("all")
+    expect(salesCapNote({ capped: true, today: w(), last_7_days: w() })).toBe(
+      "all"
+    )
+  })
+})
