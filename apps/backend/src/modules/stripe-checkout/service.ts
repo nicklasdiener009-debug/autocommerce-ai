@@ -29,7 +29,7 @@ import type {
   WebhookActionResult,
 } from "@medusajs/framework/types"
 import { createStripeClient, type StripeCheckoutOptions } from "./client"
-import { assertStripeTestKey } from "./guard"
+import { assertStripeKeyAllowed } from "./guard"
 import { toCents } from "./money"
 import { verifyStripeEvent, WORKER_TOLERANCE_SECONDS } from "./signature"
 import {
@@ -94,7 +94,7 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
   protected readonly stripe_: Stripe | null
 
   static validateOptions(options: Record<string, unknown>): void {
-    assertStripeTestKey(options.apiKey as string | undefined)
+    assertStripeKeyAllowed(options.apiKey as string | undefined)
     if (options.storefrontUrl !== undefined) {
       const url = new URL(String(options.storefrontUrl))
       if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -114,6 +114,9 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
   }
 
   protected client(): Stripe {
+    // B119-10 (IR-W2-101 I-1): every Stripe call (create, retrieve, expire)
+    // goes through here, so the live policy is re-checked before each one.
+    assertStripeKeyAllowed(this.options_.apiKey, "STRIPE_TEST_SECRET_KEY")
     if (!this.stripe_) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
@@ -198,7 +201,12 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     const base = input.returnTo.base
     const query = `ref=${encodeURIComponent(orderRef)}`
 
-    const session = await this.client().checkout.sessions.create(
+    // B119-10 (IR-W2-101 H1): re-check the key against the live policy
+    // BEFORE any Stripe call, so a live Checkout Session is never created
+    // while the payment paths are TEST-only (guard.ts LIVE_PAYMENT_PATHS_READY).
+    assertStripeKeyAllowed(this.options_.apiKey, "STRIPE_TEST_SECRET_KEY")
+    const client = this.client()
+    const session = await client.checkout.sessions.create(
       {
         mode: "payment",
         currency: "eur",
