@@ -50,7 +50,7 @@ export function parseJsonSafe(
 /** Checks the response media type (parameters such as charset ignored). */
 export function expectContentType(
   res: HttpResponse,
-  kind: "json" | "csv"
+  kind: "json" | "csv" | "xml"
 ): void {
   const type = (res.headers["content-type"] ?? "")
     .split(";")[0]
@@ -60,9 +60,13 @@ export function expectContentType(
     kind === "json"
       ? type === "application/json" ||
         /^application\/[a-z0-9.+-]+\+json$/.test(type)
-      : type === "text/csv" ||
-        type === "application/csv" ||
-        type === "text/plain"
+      : kind === "xml"
+        ? type === "application/xml" ||
+          type === "text/xml" ||
+          /^application\/[a-z0-9.+-]+\+xml$/.test(type)
+        : type === "text/csv" ||
+          type === "application/csv" ||
+          type === "text/plain"
   if (!ok) {
     throw new ConnectorError(
       "invalid_response",

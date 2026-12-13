@@ -105,7 +105,7 @@ export async function readFeedFile(
 
 export async function loadFeed(
   ctx: ConnectorContext,
-  kind: "csv" | "json",
+  kind: "csv" | "json" | "xml",
   env: Record<string, string | undefined>
 ): Promise<string> {
   const feed = ctx.supplier.feed

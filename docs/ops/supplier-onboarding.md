@@ -14,7 +14,9 @@ Use this for every supplier after the first. It links to the code and docs that 
 
 ## 2. Adapter (code)
 Read [supplier-connectors.md](../architecture/supplier-connectors.md) section 6 first.
-- [ ] Choose the integration type: `csv_feed`, `json_feed` or `rest_api` (`apps/backend/src/lib/supplier/contract.ts`, `IntegrationType`). If the supplier API is ordinary JSON or CSV, the adapter is configuration only (generic connector plus RecordMapper), as in `apps/backend/src/lib/supplier/connectors/examples/acme-test.ts`.
+- [ ] Choose the integration type: `csv_feed`, `json_feed`, `xml_feed` or `rest_api` (`apps/backend/src/lib/supplier/contract.ts`, `IntegrationType`). If the supplier sends ordinary JSON, CSV or XML, the adapter is configuration only (generic connector plus RecordMapper), as in `apps/backend/src/lib/supplier/connectors/examples/acme-test.ts` (REST) or `examples/generic-feed.ts` (CSV and XML).
+- [ ] Generic feed (B148-02): write the mapping `fields` as canonical field to column (CSV) or path (XML). Minimum: `external_product_id`, `external_variant_id`, `sku`, `title.de-DE` (base locale; `title.nl-NL` when supplied), `rrp` (selling price), `cost` + `cost_currency`, `quantity` and/or `stock_state`, `images`, `gtin` (EAN). Set `decimal_separator`, `cost_includes_vat` and `content_locale`. XML paths start at the root element (`@items: "catalog.product"`), `@name` reads an attribute and `#text` the text of an element that also has attributes; one `<product>` is read as a list of one. A quantity without a state word gives `in_stock` (> 0) or `out_of_stock` (0).
+- [ ] XML safety: the reader (`connectors/xml.ts`) refuses any DOCTYPE or ENTITY (no XXE, no entity expansion), unknown entities, bare `&`, more than 32 levels and malformed documents; the whole feed then fails with `parse_error`. Ask a supplier with DTD-based feeds for a plain export instead.
 - [ ] `SupplierConfig`: id matches `SUPPLIER_ID`, secrets only as `SUPPLIER_*` references (`SECRET_REF`), never a value in the repo or logs.
 - [ ] Capabilities declared honestly (`Capabilities`); a missing capability must make the feature refuse, not guess.
 - [ ] Order side (only if the supplier takes API orders): implement `SupplierOrderConnector` (`apps/backend/src/lib/supplier-orders/types.ts`): `createOrder` with the idempotency key, `getOrder`, `cancelOrder`, `getFulfilments`, `getTracking`, `requestReturn`, `getRefundInfo`. Unsupported methods set the capability to false. Register it in `supplier-orders/registry.ts`. Without a live connector the simulation connector is used and nothing real is ordered.
@@ -31,7 +33,8 @@ Read [supplier-connectors.md](../architecture/supplier-connectors.md) section 6 
 - [ ] Cost model complete per variant: supplier cost, supplier shipping and payment fee are mandatory; a missing mandatory component means unknown margin, never 0 ([FORMULAS.md](../../apps/backend/src/lib/pricing/FORMULAS.md)).
 - [ ] Contribution margin at least 20 % of the net price (D-030, `D030_MIN_CONTRIBUTION_MARGIN_BP`); 20 to 30 % passes with a warning. Missing cost counts as a breach (coordinator decision, B122-06).
 - [ ] Store price approved per product (owner rule P7, `below_store_price` at checkout start). Promotions stay refused in store carts (D-043).
-- [ ] Price alert thresholds set for supplier cost rises.
+- [ ] Price alert thresholds set for supplier cost rises (`price_alert_threshold_bp`, default in `sync/cost.ts`): a cost change above it is held as `pending_review` and the old cost stays until an operator accepts it, for every feed type.
+- [ ] Stock hold: a stock feed that zeroes most in-stock SKUs is held as `stock_mass_zero` (B130-08, sync stage, every feed type) until an operator releases it.
 
 ## 5. Test fixtures
 - [ ] Add sample feeds under `apps/backend/src/scripts/supplier-samples/` (synthetic data only, no real supplier content or personal data).
