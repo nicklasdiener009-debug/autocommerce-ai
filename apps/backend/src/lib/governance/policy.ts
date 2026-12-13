@@ -400,6 +400,9 @@ export function evaluate(input: EvaluationInput): Evaluation {
     }
     level = setting ? setting.level : entry.default_level
   }
+  // IR-W2-140 M2: an approval-gated action never runs without an approval
+  // unless the owner decided so (decision_ref on the setting).
+  if (entry.approval_gated && level > 3 && !setting?.decision_ref) level = 3
   // 6a
   const hasAmount = r.amount_minor !== undefined && r.amount_minor !== null
   const hasCurrency = typeof r.currency === "string"

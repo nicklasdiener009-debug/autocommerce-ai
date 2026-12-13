@@ -1180,7 +1180,7 @@ export async function screenOrderRisk(
     actor: input.actor,
   })
   // B135-03: a held order waits for an owner approval to release it
-  // (governance action order.risk_release, level 0). Requested here so the
+  // (governance action order.risk_release, level 3: owner approval). Requested here so the
   // approval is pending when the hold starts; a governance error never
   // lifts the hold (the release route can request it again).
   let approval_request_id: string | null = null

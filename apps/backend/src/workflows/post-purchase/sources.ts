@@ -291,6 +291,9 @@ export function resolveCardFingerprints(
 
 /** Velocity window of the default risk facts reader. */
 export const VELOCITY_WINDOW_MS = 24 * 60 * 60 * 1000
+/** IR-W2-140 M1: an earlier order counts as customer history only after this age. */
+export const ESTABLISHED_ORDER_AGE_MS = 24 * 60 * 60 * 1000
+const NOT_HISTORY_STATUSES = new Set(["canceled", "draft"])
 
 /**
  * Default risk facts from Medusa. The buyer's e-mail is used only inside
@@ -339,6 +342,12 @@ export function medusaRiskFacts(container: Resolver): RiskFactsSource {
           )
             pis.push(pi)
         }
+      // IR-W2-140 L2: several captured Stripe payments = ambiguous card,
+      // reported as unknown (info) instead of silently skipping the rule.
+      if (pis.length > 1) {
+        card_fingerprint_hash = null
+        card_orders_in_window = null
+      }
       if (pis.length === 1 && o.sales_channel_id && o.created_at) {
         const fp = await resolveCardFingerprints(container).fingerprint(pis[0])
         card_fingerprint_hash = null
@@ -383,21 +392,28 @@ export function medusaRiskFacts(container: Resolver): RiskFactsSource {
         ).length
       }
       // B135-03: earlier orders by the same buyer in the store (0 = new).
+      // IR-W2-140 M1: only established orders count as history: placed at
+      // least ESTABLISHED_ORDER_AGE_MS before this one and not cancelled or
+      // draft, so a cheap order placed minutes earlier does not make a
+      // fraudster an existing customer.
       let previous_orders: number | null = null
       if (typeof o.email === "string" && o.email && o.created_at) {
-        const created = new Date(o.created_at).getTime()
+        const cutoff =
+          new Date(o.created_at).getTime() - ESTABLISHED_ORDER_AGE_MS
         const earlier = await query.graph({
           entity: "order",
-          fields: ["id", "created_at"],
+          fields: ["id", "created_at", "status"],
           filters: {
             email: o.email,
             sales_channel_id: o.sales_channel_id,
-            created_at: { $lte: new Date(created) },
+            created_at: { $lte: new Date(cutoff) },
           },
         })
         previous_orders = earlier.data.filter(
           (r: any) =>
-            r.id !== o.id && new Date(r.created_at).getTime() <= created
+            r.id !== o.id &&
+            new Date(r.created_at).getTime() <= cutoff &&
+            !NOT_HISTORY_STATUSES.has(String(r.status ?? ""))
         ).length
       }
       let failed: number | null = 0
