@@ -63,6 +63,8 @@ export interface Dictionary {
     cancelLink: string
     returnLink: string
     privacyLink: string
+    /** B142-05: footer link to the seller's contact details (imprint page). */
+    contactLink: string
   }
   newsletterSignup: {
     heading: string

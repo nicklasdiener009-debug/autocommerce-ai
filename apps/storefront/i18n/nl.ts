@@ -64,6 +64,7 @@ export const nl: Dictionary = {
     cancelLink: "Bestelling annuleren",
     returnLink: "Bestelling retourneren",
     privacyLink: "Privacyverzoek",
+    contactLink: "Contact",
   },
   newsletterSignup: {
     heading: "Nieuwsbrief",

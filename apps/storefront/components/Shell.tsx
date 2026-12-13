@@ -124,6 +124,9 @@ export function SiteFooter({
           <Link href={legalHref(locale, "withdrawal")}>
             {dict.legal.withdrawal}
           </Link>{" "}
+          <Link href={legalHref(locale, "withdrawal-form")}>
+            {dict.legal.withdrawalFormLink}
+          </Link>{" "}
           <Link href={legalHref(locale, "shipping")}>
             {dict.legal.shipping}
           </Link>{" "}
@@ -145,6 +148,12 @@ export function SiteFooter({
             <li>
               <Link href={`/${locale}/service/privacy`}>
                 {dict.footer.privacyLink}
+              </Link>
+            </li>
+            <li>
+              {/* B142-05: the imprint holds the seller's address and e-mail. */}
+              <Link href={legalHref(locale, "imprint")}>
+                {dict.footer.contactLink}
               </Link>
             </li>
           </ul>
