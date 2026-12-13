@@ -670,6 +670,34 @@ describe("start: validation codes", () => {
     const r = await start()
     expect(r.body).toEqual({ code: "invalid_cart", message: "Nothing to pay" })
   })
+  it("a total with a fraction of a cent is refused before any session (B137-06)", async () => {
+    // a percentage or fixed promotion on tax-inclusive prices: 2631.042
+    setup([
+      validCart({
+        total: 26.31042,
+        payment_collection: { id: "p", amount: 26.31042, payment_sessions: [] },
+      }),
+    ])
+    const r = await start()
+    expect([r.code, r.body]).toEqual([
+      409,
+      {
+        code: "invalid_cart",
+        message: "The cart total cannot be charged in whole cents",
+      },
+    ])
+  })
+
+  it("BigNumber noise far below a cent is not a fraction", async () => {
+    setup([
+      validCart({
+        total: { value: "12.9500000000000000000015" },
+        payment_collection: { id: "p", amount: 12.95, payment_sessions: [] },
+      }),
+    ])
+    const r = await start()
+    expect(r.body?.code).not.toBe("invalid_cart")
+  })
 })
 
 describe("start: the line price must still be the current price", () => {

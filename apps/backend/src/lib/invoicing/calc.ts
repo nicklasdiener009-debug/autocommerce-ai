@@ -67,6 +67,48 @@ export function toMinor(major: unknown, currency = "EUR"): number {
   }
 }
 
+/**
+ * B137-06: line amounts (decimal major units, possibly with a fraction of a
+ * cent after a promotion is spread over the lines) to whole cents that add
+ * up exactly to `total_minor` (the amount charged). Each line is floored to
+ * the cent and the missing cents go to the largest remainders (ties: first
+ * line), so no line moves by a cent or more. Whole-cent lines are returned
+ * unchanged. Throws when the lines cannot reach the total (more than one
+ * cent per line apart): the caller refuses with totals_mismatch.
+ */
+export function centsToTotal(
+  amounts: unknown[],
+  total_minor: number
+): number[] {
+  const SCALE = 1_000_000n // micro-units of a cent
+  const exact = amounts.map((a) => {
+    const n = Number(a)
+    if (a === null || a === undefined || a === "" || !Number.isFinite(n))
+      throw new Error("invoice: amount is not a number")
+    const [i, f = ""] = Math.abs(n).toFixed(8).split(".")
+    const v = BigInt(i) * 100n * SCALE + BigInt(f.slice(0, 8).padEnd(8, "0"))
+    return n < 0 ? -v : v
+  })
+  const floor = exact.map((v) =>
+    v >= 0n ? v / SCALE : -((-v + SCALE - 1n) / SCALE)
+  )
+  const cents = floor.map((v) => Number(v))
+  let missing = total_minor - cents.reduce((a, b) => a + b, 0)
+  if (missing < 0 || missing > amounts.length)
+    throw new Error("invoice: lines do not reach the total")
+  const order = exact
+    .map((v, i) => ({ i, r: v - floor[i] * SCALE }))
+    .filter((x) => x.r > 0n)
+    .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r > b.r ? -1 : 1))
+  for (const { i } of order) {
+    if (missing === 0) break
+    cents[i] += 1
+    missing -= 1
+  }
+  if (missing !== 0) throw new Error("invoice: lines do not reach the total")
+  return cents
+}
+
 /** Percent from Medusa tax lines (e.g. 21 or 19.5) to basis points. */
 export function rateToBp(percent: unknown): number {
   const n = Number(percent)

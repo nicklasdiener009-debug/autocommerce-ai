@@ -7,7 +7,7 @@ import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import type PostPurchaseModuleService from "../../modules/post-purchase/service"
 import { isCapturedOrder } from "../../modules/notifications/container"
 import { emailLocale } from "../../modules/notifications/templates"
-import { rateToBp, toMinor } from "./calc"
+import { centsToTotal, rateToBp, toMinor } from "./calc"
 import {
   InvoiceError,
   buildCreditNoteDocument,
@@ -107,9 +107,28 @@ export function orderFactsOf(order: any): OrderFacts {
     )
   }
   const locale = emailLocale(order.locale, order.shipping_address?.country_code)
-  const items = (order.items ?? []).map((i: any) => {
+  const total_minor = toMinor(order.total, currency)
+  const rawItems: any[] = order.items ?? []
+  const rawShipping: any[] = order.shipping_methods ?? []
+  // B137-06: a promotion spread over the lines can leave fractions of a cent
+  // per line while the order total is whole cents; round the lines so they
+  // add up to the charged total exactly (largest remainder).
+  let cents: number[]
+  try {
+    cents = centsToTotal(
+      [...rawItems.map((i) => i.total), ...rawShipping.map((m) => m.total)],
+      total_minor
+    )
+  } catch {
+    throw new InvoiceError(
+      "totals_mismatch",
+      409,
+      "invoice lines do not add up to the order total"
+    )
+  }
+  const items = rawItems.map((i: any, n: number) => {
     const qty = Math.max(1, Math.round(Number(i.quantity) || 1))
-    const gross = toMinor(i.total, currency)
+    const gross = cents[n]
     return {
       order_line_id: typeof i.id === "string" ? i.id : undefined,
       title: String(i.title ?? ""),
@@ -120,12 +139,14 @@ export function orderFactsOf(order: any): OrderFacts {
       rate_bp: rateOf(i.tax_lines, `item ${i.title ?? ""}`),
     }
   })
-  const shipping = (order.shipping_methods ?? []).map((m: any) => ({
-    name: String(m.name ?? "Shipping"),
-    gross_minor: toMinor(m.total, currency),
-    rate_bp:
-      toMinor(m.total, currency) === 0 ? 0 : rateOf(m.tax_lines, "shipping"),
-  }))
+  const shipping = rawShipping.map((m: any, n: number) => {
+    const gross = cents[rawItems.length + n]
+    return {
+      name: String(m.name ?? "Shipping"),
+      gross_minor: gross,
+      rate_bp: gross === 0 ? 0 : rateOf(m.tax_lines, "shipping"),
+    }
+  })
   return {
     display_id: order.display_id,
     created_at: new Date(order.created_at).toISOString(),
@@ -136,7 +157,7 @@ export function orderFactsOf(order: any): OrderFacts {
         ? order.billing_address
         : order.shipping_address
     ),
-    total_minor: toMinor(order.total, currency),
+    total_minor,
     items,
     shipping,
   }
