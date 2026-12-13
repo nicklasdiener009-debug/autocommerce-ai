@@ -68,6 +68,10 @@ import {
 } from "./admin/ac/launch/shared"
 import { requestIdMiddleware } from "../lib/request-context"
 import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
+import {
+  refuseAdminPromotionWrites,
+  refuseCartPromoCodes,
+} from "./guards/promotions-flag"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
@@ -665,6 +669,24 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
     },
+    // B146-01 (D-043): promotions are off unless PROMOTIONS_ENABLED=true.
+    // Promo codes in a cart create/update body, and admin writes to
+    // promotions and campaigns, are refused.
+    ...["/store/carts", "/store/carts/:id"].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseCartPromoCodes],
+    })),
+    ...[
+      "/admin/promotions",
+      "/admin/promotions/*",
+      "/admin/campaigns",
+      "/admin/campaigns/*",
+    ].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [refuseAdminPromotionWrites],
+    })),
     // Promotions are blocked on store carts (owner decision 2026-12-12)
     // before Medusa applies them (AG-007-20b).
     {
