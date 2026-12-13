@@ -7,6 +7,7 @@ import {
   STORE_MAX_OFFSET,
   STORE_MAX_PAGE_LIMIT,
   storeCartCreateRateLimit,
+  storeFeedRateLimit,
   storePromotionRateLimit,
   validateCartCreateItems,
 } from "../public-abuse"
@@ -228,6 +229,18 @@ describe("public limiters", () => {
     expect((await run(authIpRateLimit, r("user"))).out.statusCode).toBe(429)
   })
 
+  it("counts product feed reads per IP (B156-02)", async () => {
+    process.env.STORE_FEED_RATE_LIMIT = "2"
+    const r = () => req({ socket: { remoteAddress: "192.0.2.88" } })
+    expect((await run(storeFeedRateLimit, r())).passed).toBe(true)
+    expect((await run(storeFeedRateLimit, r())).passed).toBe(true)
+    const third = await run(storeFeedRateLimit, r())
+    expect(third.passed).toBe(false)
+    expect(third.out.statusCode).toBe(429)
+    const other = req({ socket: { remoteAddress: "192.0.2.89" } })
+    expect((await run(storeFeedRateLimit, other)).passed).toBe(true)
+  })
+
   it("fails closed when Redis is down", async () => {
     process.env.REDIS_URL = "redis://127.0.0.1:1"
     const login = req({
@@ -235,7 +248,11 @@ describe("public limiters", () => {
       body: { email: "owner@x.test" },
     })
     expect(await runAuth(login, 200)).toBe(429)
-    for (const mw of [storeCartCreateRateLimit, authIpRateLimit]) {
+    for (const mw of [
+      storeCartCreateRateLimit,
+      storeFeedRateLimit,
+      authIpRateLimit,
+    ]) {
       const { passed, out } = await run(
         mw,
         req({ params: { actor_type: "user" } })

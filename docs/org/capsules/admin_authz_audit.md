@@ -15,6 +15,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Every /admin/ac route requires authentication; new routes must be covered by a middlewares.ts matcher.
 - Routes that record the actor use live-actor.ts: a deleted user token gets 403; API keys pass.
 - Audit rows are append-only and name the actor; never log secrets.
+- Admin GETs of customer personal data (SENSITIVE_READ_PATHS in src/api/admin/ac/audit.ts: privacy requests, exports, dispute evidence) write the same record as `admin.sensitive_read` (B156-02); a new GET route reading e-mail/addresses must be listed (sensitive-read-audit.unit.spec.ts).
 - Admin authz tests per route family: B122-04 (opus).
 
 ## Test commands

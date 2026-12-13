@@ -91,6 +91,18 @@ export const storeCartWriteRateLimit = rateLimit({
   key: (req) => clientIpKey(req),
 })
 
+/**
+ * Product feed reads per client IP (B156-02): one request builds the whole
+ * catalogue and price list of a store, and the publishable key that opens it
+ * is public. A merchant crawler needs a handful per window.
+ */
+export const storeFeedRateLimit = rateLimit({
+  name: "store_feed_ip",
+  limit: () => envInt("STORE_FEED_RATE_LIMIT", 30),
+  failMode: "closed",
+  key: (req) => clientIpKey(req),
+})
+
 /** Promotion code attempts per client IP: codes must not be guessable. */
 export const storePromotionRateLimit = rateLimit({
   name: "store_cart_promotion_ip",

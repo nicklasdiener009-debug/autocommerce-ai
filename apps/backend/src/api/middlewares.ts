@@ -6,7 +6,12 @@ import {
   type MedusaResponse,
 } from "@medusajs/framework/http"
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
-import { AUDITED_METHODS, adminMutationAudit } from "./admin/ac/audit"
+import {
+  AUDITED_METHODS,
+  SENSITIVE_READ_PATHS,
+  adminMutationAudit,
+  adminSensitiveReadAudit,
+} from "./admin/ac/audit"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -25,6 +30,7 @@ import {
   capStorePagination,
   storeCartCreateRateLimit,
   storeCartWriteRateLimit,
+  storeFeedRateLimit,
   storePromotionRateLimit,
   validateCartCreateItems,
 } from "./guards/public-abuse"
@@ -197,6 +203,12 @@ export default defineMiddlewares({
       matcher: ADMIN_AC_PATH,
       middlewares: [adminMutationAudit as never],
     },
+    // Audit record for admin reads of customer data (B156-02), same trail.
+    ...SENSITIVE_READ_PATHS.map((matcher) => ({
+      method: ["GET" as const],
+      matcher,
+      middlewares: [adminSensitiveReadAudit as never],
+    })),
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
     {
@@ -734,6 +746,15 @@ export default defineMiddlewares({
       method: ["GET", "POST"],
       matcher: `${PRIVACY_REQUESTS_PATH}/*`,
       middlewares: [privacyAdminRateLimit],
+    },
+    // Product feed (B156-02): whole catalogue per request, public key.
+    {
+      method: ["GET"],
+      // Same path as FEED_PATH (store/ac/feed/route.ts), kept literal so this
+      // file does not load the route module; route-inventory.unit.spec.ts
+      // proves the limiter matches the route.
+      matcher: "/store/ac/feed",
+      middlewares: [storeFeedRateLimit],
     },
     // Storefront contact form (AG-010-02): small JSON body; the route counts
     // per IP and per address hash itself.

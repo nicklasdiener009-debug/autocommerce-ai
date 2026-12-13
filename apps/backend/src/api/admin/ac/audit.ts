@@ -63,10 +63,44 @@ export function adminMutationAudit(
   res: MedusaResponse,
   next: MedusaNextFunction
 ): void {
+  if ((AUDITED_METHODS as readonly string[]).includes(req.method)) {
+    auditOnFinish(req, res, "admin.mutation")
+  }
+  next()
+}
+
+/**
+ * Admin reads that hand out customer personal data in bulk or as a dossier
+ * (B156-02): the same audit record as a mutation (log line + durable
+ * admin_audit row, method GET), so who looked at whose data is on file
+ * (GDPR accountability). Express path syntax, case-insensitive like the
+ * routes. Routes on unmerged branches are listed so they are covered on
+ * merge: owner CSV exports (B142-06) and the dispute evidence pack (B139-02).
+ * A new route that reads e-mail or addresses for many people goes here; the
+ * guard __tests__/sensitive-read-audit.unit.spec.ts enforces it.
+ */
+export const SENSITIVE_READ_PATHS = [
+  "/admin/ac/privacy-requests",
+  "/admin/ac/privacy-requests/*",
+  "/admin/ac/exports/*",
+  "/admin/ac/order-ops/:order_id/dispute-evidence",
+] as const
+
+export function adminSensitiveReadAudit(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+): void {
+  if (req.method === "GET") auditOnFinish(req, res, "admin.sensitive_read")
+  next()
+}
+
+function auditOnFinish(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  event: "admin.mutation" | "admin.sensitive_read"
+): void {
   try {
-    if (!(AUDITED_METHODS as readonly string[]).includes(req.method)) {
-      return next()
-    }
     const url = req.originalUrl ?? req.url ?? ""
     const auth = (
       req as MedusaRequest & {
@@ -87,7 +121,7 @@ export function adminMutationAudit(
         const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER) as {
           info(m: string): void
         }
-        logger.info(formatLog("admin", "admin.mutation", record))
+        logger.info(formatLog("admin", event, record))
       } catch {
         // an audit line must never affect the response
       }
@@ -96,7 +130,6 @@ export function adminMutationAudit(
   } catch {
     // never block the request
   }
-  next()
 }
 
 export type AuditRecord = {
