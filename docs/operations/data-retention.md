@@ -48,3 +48,9 @@ Known limits:
 - `src/jobs/__tests__/data-retention.unit.spec.ts`: off by default, dry and on, exclusions passed, audit row, step isolation, no values logged.
 - Module tests (Postgres): `privacy-request` (erases old contacts, keeps recent and open-request ones, clears decided details, export listing and store scope, idempotence), `support` (redacts only old resolved/closed cases, keeps notes, one event, idempotent), `marketing-ops` (consent history, store scope, no address).
 - `integration-tests/http/support-intake.spec.ts`: export includes privacy requests and consent records.
+
+## Admin dry-run and launch readiness (B139-04)
+- `GET /admin/ac/retention-report` lists the newest `retention_run` rows (counts only).
+- `POST /admin/ac/retention-report` runs one dry sweep now (forces `DATA_RETENTION=dry`, deletes nothing) and returns what would be anonymised or erased.
+- `GET /admin/ac/launch-readiness` returns read-only owner checks (order link secret, seller details, test-only Stripe keys, webhook secret, the Stripe webhook event list to confirm manually, mail transport, `SEO_TAGS`, retention mode and periods) with `nl` and `en` labels. It never returns a secret value.
+- The control-centre screen that renders these two endpoints is not built yet (follow-up).
