@@ -2,6 +2,7 @@ import { Badge, Text } from "@medusajs/ui"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTime, labelOf } from "../../../lib/ac-format"
+import { runbookHref } from "../../../lib/ac-runbook"
 import { useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
 import {
   actions,
@@ -162,7 +163,19 @@ const ExceptionsPage = () => {
                 {
                   key: "kind",
                   header: t("acControl.exceptions.kind"),
-                  cell: (r) => <EnumText value={r.kind} />,
+                  cell: (r) => (
+                    <span className="flex flex-col">
+                      <EnumText value={r.kind} />
+                      <a
+                        href={runbookHref(r.kind)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="txt-compact-xsmall text-ui-fg-interactive"
+                      >
+                        {t("acControl.exceptions.runbook")}
+                      </a>
+                    </span>
+                  ),
                 },
                 {
                   key: "status",
