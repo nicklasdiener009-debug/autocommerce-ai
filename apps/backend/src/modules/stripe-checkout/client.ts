@@ -7,6 +7,7 @@ import {
   stripeWebhookSecretPrevious,
 } from "./guard"
 import { assertReturnSecret } from "./return-url"
+import { STRIPE_MAX_NETWORK_RETRIES, STRIPE_TIMEOUT_MS } from "./timeouts"
 
 export type StripeEndpoint = {
   host: string
@@ -91,8 +92,11 @@ export function stripeOptionsFromEnv(
 
 const clients = new Map<string, Stripe>()
 
-/** Per-try timeout of every Stripe call (B135-06); a call may set a shorter or longer one itself. */
-export const STRIPE_TIMEOUT_MS = 20_000
+export {
+  STRIPE_CALL_BUDGET_MS,
+  STRIPE_MAX_NETWORK_RETRIES,
+  STRIPE_TIMEOUT_MS,
+} from "./timeouts"
 
 export function createStripeClient(
   options: StripeCheckoutOptions
@@ -105,7 +109,7 @@ export function createStripeClient(
   let client = clients.get(cacheKey)
   if (!client) {
     client = new Stripe(options.apiKey, {
-      maxNetworkRetries: 2,
+      maxNetworkRetries: STRIPE_MAX_NETWORK_RETRIES,
       // Default is 80 s per try: a hung Stripe call would hold a checkout request for minutes.
       timeout: STRIPE_TIMEOUT_MS,
       telemetry: false,
