@@ -12,6 +12,11 @@ import type {
   OfferStore,
   ProductOwnerLookup,
   SupplierLookup,
+  StockHoldInput,
+  StockHoldResolution,
+  StockHoldRow,
+  StockHoldStatus,
+  StockHoldStore,
   SupplierSettings,
   VariantLink,
   VariantLinkLookup,
@@ -355,5 +360,75 @@ export function cost(
     run_id: "ssrun_1",
     source_sequence: "1",
     ...over,
+  }
+}
+
+/** In-memory `StockHoldStore` with the module's rules (one active hold per supplier). */
+export class MemoryHolds implements StockHoldStore {
+  holds = new Map<string, StockHoldRow>()
+  failClose = false
+  private seq = 0
+
+  async getActiveHold(supplierId: string) {
+    const h = [...this.holds.values()].find(
+      (x) => x.supplier_id === supplierId && x.status !== "closed"
+    )
+    return h ? { ...h } : null
+  }
+  async openHold(input: StockHoldInput) {
+    const active = await this.getActiveHold(input.supplier_id)
+    if (active && active.fingerprint === input.fingerprint)
+      return { hold: active, created: false }
+    if (active) await this.closeHold(active.id, "superseded", input.run_id)
+    const hold: StockHoldRow = {
+      ...input,
+      id: `sshold_${++this.seq}`,
+      status: "open",
+      resolution: null,
+      acknowledged_at: null,
+      acknowledged_by: null,
+      closed_run_id: null,
+    }
+    this.holds.set(hold.id, hold)
+    return { hold: { ...hold }, created: true }
+  }
+  async closeHold(
+    id: string,
+    resolution: StockHoldResolution,
+    runId: string | null
+  ) {
+    if (this.failClose) throw new Error("close failed")
+    const h = this.holds.get(id)
+    if (!h || h.status === "closed") return
+    Object.assign(h, { status: "closed", resolution, closed_run_id: runId })
+  }
+  async getHold(id: string) {
+    const h = this.holds.get(id)
+    return h ? { ...h } : null
+  }
+  async acknowledgeHold(id: string, actor: string, at: string) {
+    const h = this.holds.get(id)
+    if (!h || h.status !== "open")
+      throw new SyncError("hold_not_open", "stock hold is not open")
+    Object.assign(h, {
+      status: "acknowledged",
+      acknowledged_at: at,
+      acknowledged_by: actor,
+    })
+    return { ...h }
+  }
+  async listHolds(f: {
+    supplier_id?: string
+    status?: StockHoldStatus
+    take: number
+  }) {
+    return [...this.holds.values()]
+      .filter(
+        (h) =>
+          (!f.supplier_id || h.supplier_id === f.supplier_id) &&
+          (!f.status || h.status === f.status)
+      )
+      .slice(0, f.take)
+      .map((h) => ({ ...h }))
   }
 }

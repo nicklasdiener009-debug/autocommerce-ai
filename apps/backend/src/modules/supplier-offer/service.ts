@@ -9,6 +9,7 @@ import {
 import SupplierOffer from "./models/supplier-offer"
 import SupplierCostHistory from "./models/supplier-cost-history"
 import SupplierPriceAlert from "./models/supplier-price-alert"
+import SupplierStockHold from "./models/supplier-stock-hold"
 
 type Row = Record<string, unknown>
 export type AckRows = {
@@ -35,9 +36,24 @@ export type AckRows = {
 export const ACK_CONFLICT = {
   alert_not_open: "alert_not_open",
   cost_changed: "cost_changed",
+  hold_not_open: "hold_not_open",
 } as const
 
-const LOCKABLE = new Set(["supplier_price_alert", "supplier_offer"])
+export type StockHoldCreate = {
+  supplier_id: string
+  fingerprint: string
+  run_id: string
+  previously_in_stock: number
+  would_zero: number
+  threshold_bp: number
+  min_skus: number
+}
+
+const LOCKABLE = new Set([
+  "supplier_price_alert",
+  "supplier_offer",
+  "supplier_stock_hold",
+])
 const ms = (v: unknown) =>
   v === null || v === undefined ? null : new Date(v as string).getTime()
 
@@ -81,6 +97,7 @@ class SupplierOfferModuleService extends MedusaService({
   SupplierOffer,
   SupplierCostHistory,
   SupplierPriceAlert,
+  SupplierStockHold,
 }) {
   @InjectManager()
   async commitOfferChanges(
@@ -197,6 +214,129 @@ class SupplierOfferModuleService extends MedusaService({
     }
     await this.updateSupplierPriceAlerts(
       [{ ...rows.alert, status: "acknowledged" }] as any,
+      sharedContext
+    )
+  }
+
+  /**
+   * Opens a stock hold (B130-08) in one transaction: the supplier's active
+   * hold is locked; one with the same fingerprint is returned as it is,
+   * any other is closed as `superseded`. The partial unique index keeps
+   * one active hold per supplier if two callers race.
+   */
+  @InjectManager()
+  async openStockHold(
+    input: StockHoldCreate,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ hold: Row; created: boolean }> {
+    return this.openStockHold_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async openStockHold_(
+    input: StockHoldCreate,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ hold: Row; created: boolean }> {
+    const em = sharedContext.transactionManager as any
+    const active: Row[] = await em
+      .getConnection()
+      .execute(
+        `select * from "supplier_stock_hold" where "supplier_id" = ? and "status" in ('open', 'acknowledged') and "deleted_at" is null for update`,
+        [input.supplier_id],
+        "all",
+        em.getTransactionContext()
+      )
+    const same = active.find((h) => h.fingerprint === input.fingerprint)
+    if (same) return { hold: same, created: false }
+    if (active.length) {
+      // Plain SQL so the close runs before the insert below (the ORM
+      // flushes inserts before updates, which would hit the partial
+      // unique index of active holds).
+      const ids = active.map((h) => h.id as string)
+      await em
+        .getConnection()
+        .execute(
+          `update "supplier_stock_hold" set "status" = 'closed', "resolution" = 'superseded', "closed_run_id" = ?, "updated_at" = now() where "id" in (${ids.map(() => "?").join(", ")})`,
+          [input.run_id, ...ids],
+          "run",
+          em.getTransactionContext()
+        )
+    }
+    const hold = await this.createSupplierStockHolds(
+      { ...input, status: "open" } as any,
+      sharedContext
+    )
+    return { hold: hold as unknown as Row, created: true }
+  }
+
+  /** Closes an active hold; a closed hold is left as it is. */
+  @InjectManager()
+  async closeStockHold(
+    id: string,
+    resolution: string,
+    runId: string | null,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    await this.closeStockHold_(id, resolution, runId, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async closeStockHold_(
+    id: string,
+    resolution: string,
+    runId: string | null,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const [hold] = await lockRows(
+      sharedContext.transactionManager,
+      "supplier_stock_hold",
+      [id]
+    )
+    if (!hold || hold.status === "closed") return
+    await this.updateSupplierStockHolds(
+      [{ id, status: "closed", resolution, closed_run_id: runId }] as any,
+      sharedContext
+    )
+  }
+
+  /** Admin acknowledgement: only an `open` hold, atomically. */
+  @InjectManager()
+  async acknowledgeStockHold(
+    id: string,
+    actor: string,
+    at: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    await this.acknowledgeStockHold_(id, actor, at, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async acknowledgeStockHold_(
+    id: string,
+    actor: string,
+    at: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<void> {
+    const [hold] = await lockRows(
+      sharedContext.transactionManager,
+      "supplier_stock_hold",
+      [id]
+    )
+    if (!hold || hold.status !== "open") {
+      throw new MedusaError(
+        MedusaError.Types.CONFLICT,
+        ACK_CONFLICT.hold_not_open
+      )
+    }
+    await this.updateSupplierStockHolds(
+      [
+        {
+          id,
+          status: "acknowledged",
+          acknowledged_at: at,
+          acknowledged_by: actor,
+        },
+      ] as any,
       sharedContext
     )
   }

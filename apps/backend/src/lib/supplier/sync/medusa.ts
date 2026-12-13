@@ -23,6 +23,8 @@ import {
   type InventoryVariant,
   type OfferRow,
   type OfferStore,
+  type StockHoldRow,
+  type StockHoldStore,
   type SupplierLookup,
   type VariantLinkLookup,
 } from "./ports"
@@ -213,6 +215,87 @@ export function offerStoreFromModule(
           toDates(a, ["acknowledged_at"])
         ),
       })
+    },
+  }
+}
+
+function holdFromDb(r: any): StockHoldRow {
+  return {
+    id: r.id,
+    supplier_id: r.supplier_id,
+    status: r.status,
+    resolution: r.resolution ?? null,
+    fingerprint: r.fingerprint,
+    run_id: r.run_id,
+    previously_in_stock: Number(r.previously_in_stock),
+    would_zero: Number(r.would_zero),
+    threshold_bp: Number(r.threshold_bp),
+    min_skus: Number(r.min_skus),
+    acknowledged_at: iso(r.acknowledged_at),
+    acknowledged_by: r.acknowledged_by ?? null,
+    closed_run_id: r.closed_run_id ?? null,
+  }
+}
+
+/** Held stock feeds of module `supplier_offer` as the `StockHoldStore` (B130-08). */
+export function stockHoldStoreFromModule(
+  svc: SupplierOfferModuleService
+): StockHoldStore {
+  const getActiveHold = async (supplierId: string) => {
+    const [row] = await svc.listSupplierStockHolds(
+      { supplier_id: supplierId, status: ["open", "acknowledged"] } as any,
+      { take: 1 } as any
+    )
+    return row ? holdFromDb(row) : null
+  }
+  const getHold = async (id: string) => {
+    const [row] = await svc.listSupplierStockHolds(
+      { id } as any,
+      { take: 1 } as any
+    )
+    return row ? holdFromDb(row) : null
+  }
+  return {
+    getActiveHold,
+    getHold,
+    async openHold(input) {
+      try {
+        const r = await svc.openStockHold(input)
+        return { hold: holdFromDb(r.hold), created: r.created }
+      } catch (e) {
+        // A concurrent opener won the partial unique index: use its hold.
+        if (!isUniqueViolation(e)) throw e
+        const active = await getActiveHold(input.supplier_id)
+        if (!active) throw e
+        return { hold: active, created: false }
+      }
+    },
+    async closeHold(id, resolution, runId) {
+      await svc.closeStockHold(id, resolution, runId)
+    },
+    async acknowledgeHold(id, actor, at) {
+      try {
+        await svc.acknowledgeStockHold(id, actor, new Date(at))
+      } catch (e) {
+        throw conflict(e) ?? e
+      }
+      const hold = await getHold(id)
+      if (!hold) throw new SyncError("hold_not_found", "stock hold not found")
+      return hold
+    },
+    async listHolds(f) {
+      const filter: Record<string, unknown> = {}
+      if (f.supplier_id) filter.supplier_id = f.supplier_id
+      if (f.status) filter.status = f.status
+      return (
+        await svc.listSupplierStockHolds(
+          filter as any,
+          {
+            take: f.take,
+            order: { created_at: "DESC" },
+          } as any
+        )
+      ).map(holdFromDb)
     },
   }
 }
@@ -594,7 +677,11 @@ export async function supplierSyncServices(
   )
   const deps = { store, suppliers, links, logger: overrides.logger }
   return {
-    stock: createStockSync({ ...deps, inventory }),
+    stock: createStockSync({
+      ...deps,
+      inventory,
+      holds: stockHoldStoreFromModule(container.resolve(SUPPLIER_OFFER_MODULE)),
+    }),
     cost: createCostSync({ ...deps, owners: inventory }),
   }
 }

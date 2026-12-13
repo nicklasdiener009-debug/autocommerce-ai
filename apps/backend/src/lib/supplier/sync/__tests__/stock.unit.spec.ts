@@ -3,6 +3,7 @@ import { SyncError, type SupplierSettings } from "../ports"
 import {
   FakeInventory,
   FakeLinks,
+  MemoryHolds,
   MemoryStore,
   NOW,
   stock,
@@ -22,6 +23,7 @@ function setup(s: SupplierSettings = supplier()) {
     store,
     links,
     inventory,
+    holds: new MemoryHolds(),
     suppliers: suppliers(s),
     now: () => NOW,
   })
@@ -423,6 +425,7 @@ describe("applyStock", () => {
         store: new MemoryStore(),
         links: new FakeLinks(),
         inventory: new FakeInventory(),
+        holds: new MemoryHolds(),
         suppliers: suppliers(null),
       }).applyStock(SUP, [stock("A")], {
         mode: "incremental",

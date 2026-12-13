@@ -29,6 +29,8 @@ export type SupplierSettings = {
     | "stock_max_age_minutes"
     | "cost_max_age_minutes"
     | "price_alert_threshold_bp"
+    | "stock_mass_zero_threshold_bp"
+    | "stock_mass_zero_min_skus"
   >
 }
 
@@ -269,7 +271,78 @@ export type ProductOwnerLookup = Pick<InventoryPort, "loadVariants">
 
 export type CostSyncDeps = SyncDeps & { owners: ProductOwnerLookup }
 
-export type StockSyncDeps = SyncDeps & { inventory: InventoryPort }
+/**
+ * A held stock feed (B130-08, `stock_mass_zero`): one sync would have set
+ * most of a supplier's in-stock SKUs to zero, so nothing was applied. Only
+ * counts and a fingerprint of the SKU set are stored (no feed, no PII).
+ * `open` waits for an admin; `acknowledged` lets the next feed with the same
+ * fingerprint apply; `closed` is final (`resolution` says why).
+ */
+export type StockHoldStatus = "open" | "acknowledged" | "closed"
+export type StockHoldResolution =
+  "applied_after_ack" | "applied_repeat_feed" | "superseded"
+
+export type StockHoldRow = {
+  id: string
+  supplier_id: string
+  status: StockHoldStatus
+  resolution: StockHoldResolution | null
+  /** sha256 (hex) of the sorted external variant ids the feed would zero. */
+  fingerprint: string
+  /** Run that opened the hold. */
+  run_id: string
+  previously_in_stock: number
+  would_zero: number
+  threshold_bp: number
+  min_skus: number
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+  closed_run_id: string | null
+}
+
+export type StockHoldInput = Pick<
+  StockHoldRow,
+  | "supplier_id"
+  | "fingerprint"
+  | "run_id"
+  | "previously_in_stock"
+  | "would_zero"
+  | "threshold_bp"
+  | "min_skus"
+>
+
+/** Persistence of held stock feeds (module `supplier_offer`). */
+export interface StockHoldStore {
+  /** The supplier's hold that is `open` or `acknowledged`, if any (at most one). */
+  getActiveHold(supplierId: SupplierId): Promise<StockHoldRow | null>
+  /**
+   * Opens a hold; any other active hold of the supplier is closed as
+   * `superseded` in the same transaction. Returns the active hold with the
+   * same fingerprint instead when one already exists (idempotent).
+   */
+  openHold(
+    input: StockHoldInput
+  ): Promise<{ hold: StockHoldRow; created: boolean }>
+  /** Closes an active hold; a hold already closed is left as it is. */
+  closeHold(
+    id: string,
+    resolution: StockHoldResolution,
+    runId: string | null
+  ): Promise<void>
+  getHold(id: string): Promise<StockHoldRow | null>
+  /** Throws `SyncError` `hold_not_open` unless the hold is `open`. */
+  acknowledgeHold(id: string, actor: string, at: string): Promise<StockHoldRow>
+  listHolds(filter: {
+    supplier_id?: SupplierId
+    status?: StockHoldStatus
+    take: number
+  }): Promise<StockHoldRow[]>
+}
+
+export type StockSyncDeps = SyncDeps & {
+  inventory: InventoryPort
+  holds: StockHoldStore
+}
 
 export { SUPPLIER_SOURCE_PREFIX, supplierSourceId } from "../source-id"
 import { supplierSourceId } from "../source-id"
@@ -297,3 +370,7 @@ export class SyncError extends Error {
 export const DEFAULT_STOCK_MAX_AGE_MINUTES = 1440
 export const DEFAULT_COST_MAX_AGE_MINUTES = 10080
 export const DEFAULT_PRICE_ALERT_THRESHOLD_BP = 1000
+/** B130-08: hold a stock feed that zeroes more than 80 % of in-stock SKUs... */
+export const DEFAULT_STOCK_MASS_ZERO_THRESHOLD_BP = 8000
+/** ...and at least this many of them (tiny catalogues are never held). */
+export const DEFAULT_STOCK_MASS_ZERO_MIN_SKUS = 10
