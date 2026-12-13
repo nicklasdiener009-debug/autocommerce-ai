@@ -187,6 +187,8 @@ export const nl: Dictionary = {
     imageAlt: "Afbeelding van {title}",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
     addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
+    addPaymentPending:
+      "Je betaling wordt nog bevestigd, daarom kan je winkelwagen nu niet worden gewijzigd. Je winkelwagen blijft bewaard.",
     quantityLimitReached:
       "Je kunt maximaal {max} stuks van deze variant in je winkelwagen hebben.",
   },
@@ -217,6 +219,9 @@ export const nl: Dictionary = {
       "Je vorige winkelwagen is niet meer beschikbaar. We zijn een nieuwe, lege winkelwagen voor je gestart.",
     updateError:
       "De winkelwagen kon niet worden bijgewerkt. Probeer het opnieuw.",
+    paymentPending:
+      "Je betaling wordt nog bevestigd, daarom kan je winkelwagen nu niet worden gewijzigd. Je winkelwagen blijft bewaard; er wordt niets dubbel afgeschreven. Wacht even en laad de pagina opnieuw.",
+    reload: "Pagina opnieuw laden",
     maxQuantityHint: "Maximaal {max} per product.",
   },
   checkout: {

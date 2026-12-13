@@ -442,3 +442,30 @@ describe("a11y follow-up (AG-013-06)", () => {
     expect(html).not.toContain('href="#checkout-address_1"')
   })
 })
+
+describe("cart edit refused while the payment is being confirmed (B133-09)", () => {
+  it.each([
+    ["nl", nl, /bevestigd/],
+    ["de", de, /bestätigt/],
+  ] as const)(
+    "%s: shows the message and a reload link, and keeps the cart",
+    (locale, dict, pattern) => {
+      const html = renderToStaticMarkup(
+        <CartContents
+          locale={locale}
+          dict={dict}
+          cart={toCartView(cartFixture)}
+          notice="payment_pending"
+          updateAction={async () => {}}
+          removeAction={async () => {}}
+        />
+      )
+      expect(html).toContain('data-testid="cart-payment-pending"')
+      expect(dict.cart.paymentPending).toMatch(pattern)
+      expect(html).toContain(`href="/${locale}/cart"`)
+      expect(html).toContain(dict.cart.reload)
+      // The cart lines are still shown under the notice.
+      expect(html).toContain('data-testid="cart-totals"')
+    }
+  )
+})

@@ -27,6 +27,7 @@ import {
   storePromotionRateLimit,
   validateCartCreateItems,
 } from "./guards/public-abuse"
+import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
 import {
   PAYMENT_WEBHOOK_MATCHER,
   STRIPE_WEBHOOK_BODY_LIMIT,
@@ -648,13 +649,6 @@ export default defineMiddlewares({
       matcher: "/store/carts",
       middlewares: [guestCustomerLock],
     },
-    // Parallel first use of one guest e-mail would make Medusa answer 400
-    // "customer already exists" (AG-007-21).
-    {
-      method: ["POST"],
-      matcher: "/store/carts/:id",
-      middlewares: [guestCustomerLock],
-    },
     {
       method: ["POST", "DELETE"],
       matcher: "/store/carts/:id/*",
@@ -694,6 +688,22 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id/complete",
       middlewares: [blockStorePaymentCreation],
+    },
+    // No cart edit while its Checkout Session can still be paid or is paid:
+    // an open session is expired first, a paid or processing one answers 409
+    // payment_pending (B114-08, B126-05).
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [refuseCartEditWhilePaying],
+    })),
+    // Parallel first use of one guest e-mail would make Medusa answer 400
+    // "customer already exists" (AG-007-21). Registered after the payment
+    // guard, so its Stripe calls never run under this lock (IR-W2-114 L2).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [guestCustomerLock],
     },
     // Only the checkout start route creates payment collections and sessions.
     {

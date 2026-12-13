@@ -95,6 +95,13 @@ export class StripeFixtureServer {
   failCreates = 0
   /** Runs once before the next create answers (e.g. a racing cart edit). */
   beforeNextCreate: (() => Promise<void>) | null = null
+  /** Runs once before the next session retrieve answers (e.g. slow Stripe). */
+  beforeNextRetrieve: (() => Promise<void>) | null = null
+  /**
+   * Runs once right after the next session retrieve has answered (e.g. the
+   * shopper paying between our read and our next step).
+   */
+  afterNextRetrieve: ((id: string) => void) | null = null
   private readonly idempotent = new Map<string, string>()
   private server?: http.Server
 
@@ -121,6 +128,8 @@ export class StripeFixtureServer {
     this.idempotent.clear()
     this.failCreates = 0
     this.beforeNextCreate = null
+    this.beforeNextRetrieve = null
+    this.afterNextRetrieve = null
   }
 
   /** Simulates the customer paying on the hosted page. */
@@ -312,7 +321,21 @@ export class StripeFixtureServer {
           return this.error(res, 404, "No such checkout.session")
         }
         if (req.method === "GET" && !m[2]) {
-          return this.send(res, 200, this.expand(session, expand))
+          if (this.beforeNextRetrieve) {
+            const hook = this.beforeNextRetrieve
+            this.beforeNextRetrieve = null
+            const answer = () =>
+              this.send(res, 200, this.expand(session, expand))
+            hook().then(answer, answer)
+            return
+          }
+          this.send(res, 200, this.expand(session, expand))
+          if (this.afterNextRetrieve) {
+            const hook = this.afterNextRetrieve
+            this.afterNextRetrieve = null
+            hook(session.id)
+          }
+          return
         }
         if (req.method === "POST" && m[2]) {
           if (session.status !== "open") {
