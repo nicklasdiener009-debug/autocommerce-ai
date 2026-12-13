@@ -12,6 +12,11 @@ import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
+import { isDisputeEventType } from "../../lib/disputes/dispute"
+import {
+  handleDisputeEvent,
+  medusaDisputeDeps,
+} from "../../workflows/disputes/handle"
 
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
@@ -140,6 +145,9 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  * 4b. a paid event whose cart no longer matches the binding stored at
  *    checkout start (AG6-03): logs `payment.binding_mismatch`, marks the
  *    cart needs_attention, emits `ac.payment.unreconciled`, 200, no order;
+ * 4c. a `charge.dispute.*` event (B139-01): booked in the ledger, an owner
+ *    exception opened, 200 (5xx on an infrastructure error so Stripe
+ *    redelivers); it never reaches Medusa's route and never refunds;
  * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
@@ -201,6 +209,23 @@ export async function stripeWebhookGuard(
       void release()
     }
   })
+
+  if (isDisputeEventType(event.type)) {
+    try {
+      const out = await handleDisputeEvent(
+        event as any,
+        medusaDisputeDeps(req.scope)
+      )
+      res.status(200).json({ received: true, handled: out.handled })
+    } catch {
+      log("error", "dispute.failed", {
+        event_id: event.id,
+        event_type: event.type,
+      })
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+    }
+    return
+  }
 
   const mapped = mapStripeEvent(event)
   const fields = {

@@ -136,7 +136,11 @@ function setup(
           ...opts.governance,
         }
   const exceptions = { open: jest.fn(async () => ({ id: "exc_1" })) }
-  const ledger = { record: jest.fn(async () => ({ entry: { id: "le_1" } })) }
+  const ledger = {
+    record: jest.fn(async () => ({ entry: { id: "le_1" } })),
+    // B139-01: the refund guard reads the order's chargebacks (none by default).
+    chargebackEntriesForOrders: jest.fn(async (): Promise<unknown[]> => []),
+  }
   const executor = {
     create: jest.fn(),
     lookup: jest.fn(),
@@ -260,6 +264,72 @@ describe("createRefund", () => {
 
 describe("executeRefund state and governance guards", () => {
   const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
+
+  const chargeback = (over: Record<string, unknown> = {}) => ({
+    id: "fe_cb",
+    store_id: STORE,
+    order_id: "order_1",
+    kind: "chargeback",
+    amount_minor: -1_000,
+    currency: "eur",
+    status: "confirmed",
+    corrects_entry_id: null,
+    ...over,
+  })
+
+  it("B139-01: an order with an open or lost dispute refuses a refund without an owner approval", async () => {
+    const s = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => [chargeback()]),
+      },
+    })
+    const e = await fail(executeRefund(s.container, base))
+    expect(e).toMatchObject({ code: "order_disputed", status: 409 })
+    expect(s.governance.authorize).not.toHaveBeenCalled()
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("B139-01: a won dispute (reversal) does not block", async () => {
+    const s = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => [
+          chargeback(),
+          chargeback({
+            id: "fe_rev",
+            kind: "chargeback_reversal",
+            amount_minor: 1_000,
+          }),
+        ]),
+      },
+    })
+    const e = await fail(executeRefund(s.container, base))
+    expect(e.code).not.toBe("order_disputed")
+  })
+
+  it("B139-01: an owner approval passes the dispute guard (governance still decides)", async () => {
+    const s = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => [chargeback()]),
+      },
+    })
+    const e = await fail(
+      executeRefund(s.container, { ...base, approval_id: "appr_1" })
+    )
+    expect(e.code).not.toBe("order_disputed")
+    expect(s.governance.authorize).toHaveBeenCalled()
+  })
+
+  it("B139-01: a ledger error fails closed (nothing is sent)", async () => {
+    const s = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => {
+          throw new Error("db down")
+        }),
+      },
+    })
+    await fail(executeRefund(s.container, base))
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
 
   it("denies when governance throws: nothing is sent and the deny is recorded", async () => {
     const s = setup({
