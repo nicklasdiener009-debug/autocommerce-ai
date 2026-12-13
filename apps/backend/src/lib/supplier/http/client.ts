@@ -24,7 +24,8 @@ import {
  * - every resolved address checked against private/reserved ranges, and the
  *   connection pinned to the checked address (no DNS rebinding window);
  * - redirects only to the same scheme, host and port, at most 3;
- * - connect and total timeouts, streamed size cap, no compression;
+ * - connect timeout, and one total timeout per attempt covering DNS and the
+ *   whole redirect chain (B137-01); streamed size cap, no compression;
  * - retries with full-jitter backoff for timeout/unavailable/rate_limited,
  *   honouring Retry-After up to 300 s; per-supplier token bucket;
  * - logs carry codes, host, status and counts only: never paths, queries,
@@ -233,6 +234,43 @@ export async function resolvePinned(
   return addresses[0]
 }
 
+/** Rejects with `timeout` after `ms`, or `unavailable` on abort; the inner promise is left to settle. */
+export function withDeadline<T>(
+  p: Promise<T>,
+  ms: number,
+  signal?: AbortSignal
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new ConnectorError("unavailable", "request aborted"))
+  }
+  return new Promise<T>((resolveP, rejectP) => {
+    const onAbort = () =>
+      done(() => rejectP(new ConnectorError("unavailable", "request aborted")))
+    const timer = setTimeout(
+      () =>
+        done(() =>
+          rejectP(
+            new ConnectorError("timeout", "host name resolution timed out")
+          )
+        ),
+      Math.max(1, ms)
+    )
+    let settled = false
+    function done(fn: () => void) {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onAbort)
+      fn()
+    }
+    signal?.addEventListener("abort", onAbort, { once: true })
+    p.then(
+      (v) => done(() => resolveP(v)),
+      (e) => done(() => rejectP(e))
+    )
+  })
+}
+
 /** A lookup that always answers with the pinned (already checked) address. */
 export function pinnedLookup(pinned: ResolvedAddress): LookupFunction {
   return ((
@@ -391,9 +429,13 @@ export function createSafeHttpClient(
     return (async () => {
       const { url, local } = target
       const host = url.hostname.replace(/^\[|\]$/g, "")
+      const startedAt = Date.now()
+      // B137-01: name resolution counts against the time budget and honours
+      // abort; a resolver that never answers must not hang the sync run.
       const pinned = local
         ? { address: "127.0.0.1", family: 4 }
-        : await resolvePinned(host, resolve)
+        : await withDeadline(resolvePinned(host, resolve), totalMs, opts.signal)
+      const remainingMs = Math.max(1, totalMs - (Date.now() - startedAt))
 
       return new Promise<Single>((resolveP, rejectP) => {
         let settled = false
@@ -600,7 +642,7 @@ export function createSafeHttpClient(
         })
         const totalTimer = setTimeout(
           () => fail(new ConnectorError("timeout", "request timed out")),
-          totalMs
+          remainingMs
         )
         req.on("error", (e) => fail(networkError(e)))
         if (opts.signal?.aborted) return onAbort()
@@ -624,11 +666,17 @@ export function createSafeHttpClient(
     maxBytes: number
   ): Promise<HttpResponse> {
     let target = checkTarget(req.url, allowList, env, supplierScope(allowList))
+    // B137-01: one time budget for the whole redirect chain, not per hop.
+    const deadline = Date.now() + totalMs
     for (let hop = 0; ; hop++) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        throw new ConnectorError("timeout", "request timed out")
+      }
       const r = await once(
         target,
         headers,
-        totalMs,
+        remaining,
         maxBytes,
         allowList === "image"
       )
