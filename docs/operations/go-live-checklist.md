@@ -85,6 +85,7 @@ None of these is granted today. Each needs your decision naming scope and date. 
 - [ ] **Store activation** (step 9): names store, markets, legal pages, currency and tax; only after A to D.
 
 ## F. Open items before switching on
+- Read [known-limitations.md](known-limitations.md): what the launch does not do and the workaround for each.
 - Support auto-handling and `SUPPORT_INTAKE_SWEEP` stay off (E).
 - Do not set `STOREFRONT_INDEXING=1` until D is done.
 - Backend `/store/products` reaches about 26 requests/s (Medusa hydration); a proxy cache versus more processes is undecided: [load-test-reads.md](load-test-reads.md).

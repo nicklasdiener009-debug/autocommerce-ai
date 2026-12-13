@@ -11,6 +11,7 @@ One page that maps every documentation directory. A test ([test_docs_index.py](.
 | You need | Go to |
 |---|---|
 | The owner's decisions (D-numbers) | [org/registers/decisions.md](org/registers/decisions.md) |
+| What the launch does not do (and the workaround) | [operations/known-limitations.md](operations/known-limitations.md) |
 | What the owner must do before the first real order | [operations/owner-launch-checklist.md](operations/owner-launch-checklist.md), then [operations/go-live-checklist.md](operations/go-live-checklist.md) |
 | Runbooks and incident handling | `operations/` table below, start with [incident-response.md](operations/incident-response.md) |
 | Security rules and reviews | [security/security-baseline.md](security/security-baseline.md), `security/reviews/`, [org/procedures/security.md](org/procedures/security.md) |
@@ -61,6 +62,7 @@ Other directories without a table: `org/reports/` (stage and worker reports per 
 | [operations/go-live-checklist.md](operations/go-live-checklist.md) | Go-live checklist (owner) |
 | [operations/incident-response.md](operations/incident-response.md) | Incident response |
 | [operations/launch-rehearsal.md](operations/launch-rehearsal.md) | Launch-day rehearsal on the staging stack (AG-015-39) |
+| [operations/known-limitations.md](operations/known-limitations.md) | Known limitations at launch |
 | [operations/load-test-reads.md](operations/load-test-reads.md) | Read-traffic load test (storefront and store API) |
 | [operations/log-privacy.md](operations/log-privacy.md) | Log privacy |
 | [operations/observability.md](operations/observability.md) | Observability |
