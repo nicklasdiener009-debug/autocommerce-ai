@@ -52,6 +52,8 @@ export const ATTESTATION_REASONS = {
 /** A run is always for one store (section 7.2). */
 export const runBody = z.strictObject({ link_id: id, store_id: id })
 export const eligibilityQuery = z.strictObject({ store_id: id.optional() })
+/** One run, optionally under a store scope (B134-01). */
+export const runQuery = z.strictObject({ store_id: id.optional() })
 export const runsQuery = z.strictObject({
   link_id: id.optional(),
   product_id: id.optional(),
