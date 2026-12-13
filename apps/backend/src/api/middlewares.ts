@@ -81,6 +81,7 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
@@ -197,6 +198,13 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // No supplier ids or internal ac_* metadata in any store response
+    // (B125-02). Registered before every other store middleware, so error
+    // bodies they write are filtered too.
+    {
+      matcher: "/store/*",
+      middlewares: [storeResponseFilter],
     },
     // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
     {
