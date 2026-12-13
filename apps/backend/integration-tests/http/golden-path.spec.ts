@@ -54,15 +54,20 @@ import { ORDER_CONFIRMATION } from "../../src/modules/notifications/templates"
  * (create, submit, ship, deliver) -> return (request, authorise, receive) ->
  * refund through the real Stripe executor -> return closed. Asserts the order
  * state, the finance ledger (capture, supplier cost, refund, each once), the
- * mails queued (order confirmation and refund, nl and de) and store isolation.
+ * invoice and credit note (once each), mails queued (order confirmation and refund, nl and de) and store isolation.
  *
- * Not covered here, on purpose: a customer invoice (no invoice module exists on
- * this base; the VAT invoice branches are not merged), and the real Stripe
- * hosted page (e2e.yml). Governance is a scripted allow port; the supplier is
- * the simulation connector; Stripe is the local fixture. No live service.
+ * Not covered here, on purpose: the real Stripe hosted page (e2e.yml).
+ * Governance is a scripted allow port; the supplier is the simulation
+ * connector; Stripe is the local fixture. No live service.
  */
 
 applyTestEnv()
+process.env.LEGAL_SELLER_NAME = "Example Handel B.V."
+process.env.LEGAL_SELLER_STREET = "Teststraat 1"
+process.env.LEGAL_SELLER_POSTAL_CODE = "1011 AA"
+process.env.LEGAL_SELLER_CITY = "Amsterdam"
+process.env.LEGAL_SELLER_COUNTRY = "NL"
+process.env.LEGAL_SELLER_VAT_ID = "NL000000000B01"
 process.env.MAIL_TRANSPORT = "memory"
 process.env.REFUND_RECONCILE_SETTLE_MS = "0"
 process.env.POST_PURCHASE_ADMIN_RATE_LIMIT = "10000"
@@ -334,6 +339,32 @@ medusaIntegrationTestRunner({
       )
       expect(mails(ORDER_CONFIRMATION, j.email)).toHaveLength(1)
 
+      // Invoice: issued once for the paid order, for the captured gross amount.
+      const invoicesOf = async () =>
+        (
+          await aget(
+            "/admin/ac/invoices",
+            `?store_id=${store.channel}&order_id=${orderId}`
+          )
+        ).data.invoices as {
+          kind: string
+          number: string
+          currency: string
+          gross_minor: number
+          original_invoice_id: string | null
+        }[]
+      const invoice = await waitFor(async () => {
+        const l = await invoicesOf()
+        return l.length ? l : null
+      })
+      expect(invoice).toHaveLength(1)
+      expect(invoice[0]).toMatchObject({
+        currency: "EUR",
+        gross_minor: captured,
+        original_invoice_id: null,
+      })
+      expect(invoice[0].number).toBeTruthy()
+
       // 4. Supplier order: order-ops places it by itself after payment (route,
       // create, submit); a manual create here would race it. Wait for it, then
       // the supplier ships and the parcel is delivered.
@@ -469,6 +500,17 @@ medusaIntegrationTestRunner({
       )
       expect(refunds).toHaveLength(1)
       expect(refunds[0].amount_minor).toBe(-refundAmount)
+
+      // Credit note for the refund, linked to the invoice, issued once.
+      const notes = await waitFor(async () => {
+        const l = await invoicesOf()
+        return l.length > 1 ? l : null
+      })
+      expect(notes).toHaveLength(2)
+      const credit = notes.find((n) => n.original_invoice_id !== null)!
+      expect(Math.abs(credit.gross_minor)).toBe(refundAmount)
+      expect(credit.number).not.toBe(invoice[0].number)
+      expect(await invoicesOf()).toHaveLength(2)
 
       // 8. Mail language follows the shipping country.
       expect(mails(ORDER_CONFIRMATION, j.email)[0].subject).toMatch(
