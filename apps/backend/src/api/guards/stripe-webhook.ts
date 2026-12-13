@@ -14,6 +14,7 @@ import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 import { isDisputeEventType } from "../../lib/disputes/dispute"
 import {
+  disputeHttpStatus,
   handleDisputeEvent,
   medusaDisputeDeps,
 } from "../../workflows/disputes/handle"
@@ -146,8 +147,9 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  *    checkout start (AG6-03): logs `payment.binding_mismatch`, marks the
  *    cart needs_attention, emits `ac.payment.unreconciled`, 200, no order;
  * 4c. a `charge.dispute.*` event (B139-01): booked in the ledger, an owner
- *    exception opened, 200 (5xx on an infrastructure error so Stripe
- *    redelivers); it never reaches Medusa's route and never refunds;
+ *    exception opened, 200 (5xx on an infrastructure error, and 503 for a
+ *    live-mode dispute while live payments are off, so Stripe redelivers);
+ *    it never reaches Medusa's route and never refunds;
  * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
@@ -216,6 +218,14 @@ export async function stripeWebhookGuard(
         event as any,
         medusaDisputeDeps(req.scope)
       )
+      if (disputeHttpStatus(out) !== 200) {
+        // IR-W2-152 M1: a live dispute stays with Stripe (redelivered), never
+        // acked and dropped while live payments are off.
+        res
+          .status(503)
+          .json({ code: "live_not_enabled", message: "Try again later" })
+        return
+      }
       res.status(200).json({ received: true, handled: out.handled })
     } catch {
       log("error", "dispute.failed", {

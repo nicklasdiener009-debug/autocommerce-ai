@@ -2,7 +2,11 @@ import { FinanceError } from "../../../lib/finance/errors"
 import type { EntryInput } from "../../../lib/finance/entries"
 import { orderDisputeState } from "../../../lib/disputes/dispute"
 import { RecordingExceptionPort } from "../../../lib/ops/exception-port"
-import { handleDisputeEvent, type DisputeDeps } from "../handle"
+import {
+  disputeHttpStatus,
+  handleDisputeEvent,
+  type DisputeDeps,
+} from "../handle"
 
 /** B139-01: dispute webhook handling with an in-memory ledger (idempotent per key, like the real one). */
 
@@ -253,6 +257,41 @@ describe("dispute webhooks", () => {
       ).toBe(false)
     expect(s.entries).toHaveLength(0)
     expect(s.exceptions.opened).toHaveLength(0)
+  })
+
+  it("IR-W2-152 M1: a live dispute is never acked and dropped: 503 so Stripe redelivers, nothing booked", async () => {
+    const s = setup()
+    const out = await handleDisputeEvent(
+      ev("charge.dispute.created", { livemode: true }),
+      s.deps
+    )
+    expect(out).toMatchObject({ handled: false, reason: "livemode" })
+    expect(disputeHttpStatus(out)).toBe(503)
+    const outEvent = await handleDisputeEvent(
+      { ...ev("charge.dispute.closed", { status: "lost" }), livemode: true },
+      s.deps
+    )
+    expect(disputeHttpStatus(outEvent)).toBe(503)
+    expect(s.entries).toHaveLength(0)
+    // Final outcomes stay 200 (no endless redelivery).
+    expect(
+      disputeHttpStatus(
+        await handleDisputeEvent(ev("charge.dispute.created"), s.deps)
+      )
+    ).toBe(200)
+    expect(
+      disputeHttpStatus(
+        await handleDisputeEvent(
+          ev("charge.dispute.created", { id: "x_1" }),
+          s.deps
+        )
+      )
+    ).toBe(200)
+    expect(
+      disputeHttpStatus(
+        await handleDisputeEvent(ev("charge.dispute.created"), setup(null).deps)
+      )
+    ).toBe(200)
   })
 
   it("a ledger outage throws so the webhook answers 5xx and Stripe redelivers", async () => {

@@ -58,6 +58,18 @@ export type DisputeOutcome =
   | { handled: true; dispute_id: string; order_id: string; entries: number }
   | { handled: false; reason: string; dispute_id?: string }
 
+/**
+ * HTTP status the webhook answers for a dispute outcome (IR-W2-152 M1).
+ * A live-mode dispute is not booked while live payments are off (B119-10):
+ * live charges are not in the ledger either (finance producers skip
+ * `stripe_live_mode`). It must not be acked and dropped, so it answers 503:
+ * the event claim is released and Stripe keeps redelivering (up to 3 days)
+ * until live Stripe is approved and this branch books it. Every other
+ * outcome is final for that event and answers 200.
+ */
+export const disputeHttpStatus = (out: DisputeOutcome): 200 | 503 =>
+  !out.handled && out.reason === "livemode" ? 503 : 200
+
 const MARKER_TYPE = "dispute.closed.marker"
 const markerId = (id: string) => `dispute_closed:${id}`
 
@@ -82,7 +94,7 @@ export async function handleDisputeEvent(
   const d = mapped.dispute
   if (d.livemode || event.livemode === true) {
     // TEST mode only until the owner approves live Stripe (B119-10 gate).
-    deps.log("warn", "dispute.ignored", {
+    deps.log("error", "dispute.live_not_enabled", {
       event_id: event.id,
       dispute_id: d.id,
       reason: "livemode",
