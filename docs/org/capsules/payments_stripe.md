@@ -1,0 +1,32 @@
+---
+name: payments_stripe
+description: Stripe payment provider (TEST mode only), webhook, refunds.
+---
+# Capsule: payments_stripe
+Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+
+## Entry points and key files
+- src/modules/stripe-checkout/{service,guard,refund,webhook,signature,money,client,return-url}.ts
+- src/api/guards/stripe-webhook.ts (raw body, size limit, path)
+- src/api/store/checkout, src/workflows/post-purchase/flows.ts (refund execute)
+- src/jobs/{detect-unreconciled-payments,refund-reconcile-sweep}.ts
+
+## Invariants
+- Live keys: backend refuses to start unless the secret is sk_test_ (guard.ts, D-020). Names the variable, never its value.
+- Refund: only with an allow Authorization; per-attempt idempotency key; unknown outcome is reconciled by lookup, never re-sent.
+- Webhook: verify signature before any parsing of effects; unknown event types ignored.
+- Never log customer data or card data. Fake keys in tests only by string concatenation.
+
+## Test commands
+- Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/stripe-checkout` (path under apps/backend)
+- Scope: src/modules/stripe-checkout src/api/guards/__tests__/stripe-webhook
+- Typecheck/lint: `cd apps/backend && pnpm typecheck && pnpm lint`; wrap noisy runs with `scripts/org/quiet.sh`.
+
+## Unmerged branches that change this module
+- Live-Stripe guard 13af225d (IR-101, B119-10 fix); B115-05 webhook body limit 80ca713e (IR-107); B123-05 webhook security (IR-113); B121-06 bounce (IR-117).
+
+## Gotchas
+- Webhook route uses a fixed raw-body path; changing middleware order breaks signature checks.
+
+## Update rule
+- Whoever changes this module updates this file and bumps Last verified to their head sha.
