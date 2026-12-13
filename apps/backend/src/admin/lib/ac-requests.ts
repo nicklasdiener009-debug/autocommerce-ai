@@ -334,6 +334,14 @@ export const reads = {
       ...page(f.limit, f.offset),
     },
   }),
+  launchReadiness: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/launch-readiness",
+  }),
+  retentionReport: (): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/retention-report",
+  }),
   pauses: (history = false): AcRequest => ({
     method: "GET",
     path: "/admin/ac/governance/pauses",
@@ -550,6 +558,11 @@ export const actions = {
     body: approval_id
       ? { store_id, decision, reason_code, approval_id }
       : { store_id, decision, reason_code },
+  }),
+  retentionDryRun: (): AcRequest => ({
+    method: "POST",
+    path: "/admin/ac/retention-report",
+    body: {},
   }),
   setPause: (
     scope: PauseScope,
