@@ -27,4 +27,4 @@ Static review of the indexes in the migrated local schema, plus EXPLAIN ANALYZE 
 ## Read-path protections added with this review (from B128-06)
 - `POST /store/carts`: per-IP limit, env `CART_CREATE_RATE_LIMIT` (default 60 per window).
 - Store product and variant reads: `limit` clamped to env `STORE_MAX_PAGE_SIZE` (default 100). Verified locally: `?limit=1000` returns 100.
-- Same routes: `Cache-Control: public, max-age=15, stale-while-revalidate=30` with `Vary: x-publishable-api-key, accept-language`; env `STORE_CATALOGUE_CACHE_SECONDS` (0 turns it off). Not sent with an Authorization header. Carts, orders and checkout never get it.
+- No `Cache-Control` header is set on these routes (B153-04): a shared cache keyed on the publishable key would serve one store's prices to another if `Vary` were ever dropped. Caching, if needed, is added deliberately at the CDN or in the app (store read cache).

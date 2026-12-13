@@ -26,7 +26,6 @@ import {
 import {
   cartCreateRateLimit,
   capCatalogueLimit,
-  catalogueCacheHeader,
 } from "./guards/store-read-limits"
 import {
   isAdminOrderCancelPath,
@@ -496,11 +495,7 @@ export default defineMiddlewares({
     ...STORE_PRICED_ROUTES.map((matcher) => ({
       method: ["GET" as const],
       matcher,
-      middlewares: [
-        capCatalogueLimit,
-        catalogueCacheHeader,
-        addStoreToPricingContext,
-      ],
+      middlewares: [capCatalogueLimit, addStoreToPricingContext],
     })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
