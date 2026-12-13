@@ -105,6 +105,8 @@ Stopping is always allowed, for anyone and any system. Only a signed-in admin us
 - **Live switches:** `AC_ENVIRONMENT=staging` stops all live effects at once; `MAIL_TRANSPORT=noop` stops mail; schedule switches back to `off`; lower the autonomy level; Stripe back to the test key and refund any live order by hand. The ledger is append-only: correct with reversing entries, never edits.
 - **Store:** pause it (a registry fact, nothing is deleted), handle open orders by hand and refund through the governed path.
 
+Adviser questions in one place: [accountant-list.md](accountant-list.md).
+
 ## Sign-off
 | Section | Done by | Date | Evidence link |
 |---|---|---|---|
