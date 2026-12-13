@@ -149,5 +149,73 @@ medusaIntegrationTestRunner({
         spy.mockRestore()
       }
     })
+
+    it("refuses weak passwords on register, accepts a strong one (B138-01)", async () => {
+      const weak = await api.post(
+        "/auth/user/emailpass/register",
+        { email: "newadmin@example.test", password: "hunter2" },
+        { ...ok }
+      )
+      expect(weak.status).toBe(400)
+      expect(weak.data.code).toBe("weak_password")
+      expect(JSON.stringify(weak.data)).not.toContain("hunter2")
+      const good = await api.post(
+        "/auth/user/emailpass/register",
+        { email: "newadmin@example.test", password: "k7#Qm2vL9pXz-long" },
+        { ...ok }
+      )
+      expect(good.status).toBe(200)
+      expect(typeof good.data.token).toBe("string")
+    })
+
+    it("logout ends the session cookie; session cookie is HttpOnly (B138-01)", async () => {
+      const user = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: "logout@example.test" })
+      const t = token(user.id)
+      const s = await api.post(
+        "/auth/session",
+        {},
+        { headers: bearer(t), ...ok }
+      )
+      const setCookie = String(s.headers["set-cookie"] ?? "")
+      expect(setCookie).toMatch(/HttpOnly/i)
+      const cookie = setCookie.split(";")[0]
+      expect(
+        (await api.get("/admin/users/me", { headers: { cookie }, ...ok }))
+          .status
+      ).toBe(200)
+      const out = await api.delete("/auth/session", {
+        headers: { cookie },
+        ...ok,
+      })
+      expect(out.status).toBe(200)
+      // The destroyed session no longer authenticates.
+      expect(
+        (await api.get("/admin/users/me", { headers: { cookie }, ...ok }))
+          .status
+      ).toBe(401)
+      // KNOWN LIMIT (documented in docs/security/admin-auth.md): a bearer JWT
+      // is stateless and stays valid until it expires (default 8 h).
+      expect(
+        (await api.get("/admin/users/me", { headers: bearer(t), ...ok })).status
+      ).toBe(200)
+    })
+
+    it("sends no CORS grant to a foreign origin, session cookie or not (CSRF, B138-01)", async () => {
+      const r = await api.post(
+        "/admin/products",
+        { title: "x" },
+        {
+          headers: {
+            origin: "https://evil.example",
+            "content-type": "text/plain",
+          },
+          ...ok,
+        }
+      )
+      expect([400, 401, 415]).toContain(r.status)
+      expect(r.headers["access-control-allow-origin"]).toBeUndefined()
+    })
   },
 })
