@@ -206,7 +206,7 @@ const BudgetsPage = () => {
               </div>
             }
           >
-            <Text size="xsmall" className="text-ui-fg-muted">
+            <Text size="xsmall" className="text-ui-fg-subtle">
               {t("acControl.budgets.settleNote")}
             </Text>
             <QueryState query={reservations} empty={rrows.length === 0}>

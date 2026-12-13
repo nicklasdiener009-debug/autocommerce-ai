@@ -67,6 +67,8 @@
       "severity": "Schweregrad"
     },
     "common": {
+      "jsonAria": "Details als JSON",
+      "disabledWhy": "Warum diese Aktion nicht verfügbar ist",
       "actions": "Aktionen",
       "created": "Erstellt",
       "id": "ID",
@@ -241,6 +243,7 @@
       "category": "Kategorie",
       "language": "Sprache",
       "identity": "Identität",
+      "openCase": "Fall {{id}} öffnen",
       "open": "Öffnen",
       "case": "Fall {{id}}",
       "sendNote": "Freigeben markiert einen Entwurf als freigegeben; Senden bleibt aus (customer_message.send steht auf Stufe 0).",

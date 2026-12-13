@@ -209,6 +209,9 @@ const SupportPage = () => {
                         size="small"
                         variant="transparent"
                         aria-pressed={selected === r.id}
+                        aria-label={t("acControl.support.openCase", {
+                          id: r.id,
+                        })}
                         onClick={() => setSelected(r.id)}
                       >
                         {t("acControl.support.open")}

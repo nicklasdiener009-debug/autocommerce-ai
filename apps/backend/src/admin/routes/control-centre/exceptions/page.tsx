@@ -126,7 +126,7 @@ const ExceptionsPage = () => {
             </div>
           }
         >
-          <Text size="xsmall" className="text-ui-fg-muted">
+          <Text size="xsmall" className="text-ui-fg-subtle">
             {t("acControl.exceptions.acknowledgeNote")}
           </Text>
           <QueryState query={q} empty={rows.length === 0}>

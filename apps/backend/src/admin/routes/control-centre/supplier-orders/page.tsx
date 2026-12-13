@@ -72,7 +72,7 @@ const SupplierOrdersPage = () => {
             />
           }
         >
-          <Text size="xsmall" className="text-ui-fg-muted">
+          <Text size="xsmall" className="text-ui-fg-subtle">
             {t("acControl.supplierOrders.reconcileNote")}
           </Text>
           <QueryState query={q} empty={rows.length === 0}>

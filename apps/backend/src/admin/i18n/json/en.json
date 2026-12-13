@@ -67,6 +67,8 @@
       "severity": "Severity"
     },
     "common": {
+      "jsonAria": "Details as JSON",
+      "disabledWhy": "Why this action is unavailable",
       "actions": "Actions",
       "created": "Created",
       "id": "ID",
@@ -241,6 +243,7 @@
       "category": "Category",
       "language": "Language",
       "identity": "Identity",
+      "openCase": "Open case {{id}}",
       "open": "Open",
       "case": "Case {{id}}",
       "sendNote": "Approving a draft marks it approved; sending stays disabled (customer_message.send is at level 0).",

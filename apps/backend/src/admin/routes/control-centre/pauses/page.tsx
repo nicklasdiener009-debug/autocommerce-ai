@@ -79,14 +79,14 @@ const PausesPage = () => {
             id={`${reasonId}-hint`}
             size="xsmall"
             className={
-              reason !== "" && !valid ? "text-ui-fg-error" : "text-ui-fg-muted"
+              reason !== "" && !valid ? "text-ui-fg-error" : "text-ui-fg-subtle"
             }
           >
             {t("acControl.pauses.reasonHint")}
           </Text>
         </div>
         {!storeId && (
-          <Text size="xsmall" className="text-ui-fg-muted">
+          <Text size="xsmall" className="text-ui-fg-subtle">
             {t("acControl.pauses.storeHint")}
           </Text>
         )}
@@ -133,7 +133,7 @@ const PausesPage = () => {
             })}
           </ul>
         </QueryState>
-        <Text size="xsmall" className="text-ui-fg-muted">
+        <Text size="xsmall" className="text-ui-fg-subtle">
           {t("acControl.pauses.note")}
         </Text>
       </Section>

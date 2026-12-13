@@ -78,12 +78,12 @@ function Area({ areaKey }: { areaKey: string }) {
                 {t("acControl.state.empty")}
               </Text>
             )}
-            <Text size="xsmall" className="text-ui-fg-muted">
+            <Text size="xsmall" className="text-ui-fg-subtle">
               {t("acControl.wave2.readOnly")}
             </Text>
           </div>
         )}
-        <Text size="xsmall" className="font-mono text-ui-fg-muted">
+        <Text size="xsmall" className="font-mono text-ui-fg-subtle">
           GET {area.probe}
           {area.source === "guess" ? ` (${t("acControl.wave2.guess")})` : ""}
         </Text>

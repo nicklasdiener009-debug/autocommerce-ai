@@ -153,7 +153,7 @@ export function FreshnessNote({ updatedAt }: { updatedAt: number }) {
   return (
     <Text
       size="xsmall"
-      className={f.stale ? "text-ui-fg-error" : "text-ui-fg-muted"}
+      className={f.stale ? "text-ui-fg-error" : "text-ui-fg-subtle"}
     >
       {f.stale
         ? t("acControl.freshness.stale", { seconds: f.seconds })
@@ -252,7 +252,12 @@ export function DataTable<R>({
   caption: string
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div
+      className="overflow-x-auto outline-none focus-visible:shadow-borders-focus"
+      tabIndex={0}
+      role="region"
+      aria-label={caption}
+    >
       <Table>
         <caption className="sr-only">{caption}</caption>
         <Table.Header>
@@ -303,6 +308,7 @@ export function ConfirmButton({
   const [open, setOpen] = useState(false)
   const [result, setResult] = useState<string | null>(null)
   const off = disabled || !request || action.isPending
+  const whyId = useId()
   return (
     <span className="inline-flex flex-col gap-1">
       <Prompt
@@ -315,7 +321,9 @@ export function ConfirmButton({
           variant={danger ? "danger" : "secondary"}
           disabled={off}
           title={disabled ? disabledReason : undefined}
-          aria-describedby={undefined}
+          aria-describedby={
+            disabled && disabledReason ? `${whyId}-why` : undefined
+          }
           onClick={() => setOpen(true)}
         >
           {label}
@@ -331,7 +339,8 @@ export function ConfirmButton({
           </Prompt.Header>
           <div className="px-6">
             <pre
-              className="txt-compact-xsmall max-h-64 overflow-auto rounded-md bg-ui-bg-subtle p-3 font-mono text-ui-fg-base"
+              tabIndex={0}
+              className="txt-compact-xsmall max-h-64 outline-none focus-visible:shadow-borders-focus overflow-auto rounded-md bg-ui-bg-subtle p-3 font-mono text-ui-fg-base"
               aria-label={t("acControl.confirm.requestAria")}
             >
               {request ? describeRequest(request) : ""}
@@ -363,6 +372,11 @@ export function ConfirmButton({
           </Prompt.Footer>
         </Prompt.Content>
       </Prompt>
+      {disabled && disabledReason && (
+        <span id={`${whyId}-why`} className="sr-only">
+          {disabledReason}
+        </span>
+      )}
       <span aria-live="polite" className="txt-compact-xsmall text-ui-fg-subtle">
         {result}
       </span>

@@ -99,7 +99,11 @@ function ApprovalCard({ a }: { a: Approval }) {
         <Text size="small" className="text-ui-fg-subtle">
           {t("acControl.approvals.params")}
         </Text>
-        <pre className="txt-compact-xsmall max-h-48 overflow-auto rounded-md bg-ui-bg-subtle p-2 font-mono">
+        <pre
+          tabIndex={0}
+          aria-label={t("acControl.common.jsonAria")}
+          className="txt-compact-xsmall max-h-48 overflow-auto focus-visible:shadow-borders-focus outline-none rounded-md bg-ui-bg-subtle p-2 font-mono"
+        >
           {prettyJson(a.params)}
         </pre>
       </div>
@@ -178,7 +182,7 @@ const ApprovalsPage = () => {
             />
           }
         >
-          <Text size="xsmall" className="text-ui-fg-muted">
+          <Text size="xsmall" className="text-ui-fg-subtle">
             {t("acControl.approvals.note")}
           </Text>
           <QueryState query={q} empty={rows.length === 0}>

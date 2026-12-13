@@ -91,7 +91,11 @@ function RunResult({ view }: { view: RunView }) {
           rule: view.run.rule_version ?? "",
         })}
       </Text>
-      <pre className="txt-compact-xsmall max-h-40 overflow-auto rounded-md bg-ui-bg-subtle p-2 font-mono">
+      <pre
+        tabIndex={0}
+        aria-label={t("acControl.common.jsonAria")}
+        className="txt-compact-xsmall max-h-40 overflow-auto focus-visible:shadow-borders-focus outline-none rounded-md bg-ui-bg-subtle p-2 font-mono"
+      >
         {prettyJson(view.run.summary)}
       </pre>
       <Text size="small">
@@ -247,13 +251,13 @@ const FinancePage = () => {
                 onDone={(d) => setLastRun(normalizeRun(d) ?? null)}
               />
             </div>
-            <Text size="xsmall" className="text-ui-fg-muted">
+            <Text size="xsmall" className="text-ui-fg-subtle">
               {t("acControl.finance.note")}
             </Text>
             {lastRun && <RunResult view={lastRun} />}
           </Section>
           <Section title={t("acControl.finance.runs")}>
-            <Text size="xsmall" className="text-ui-fg-muted">
+            <Text size="xsmall" className="text-ui-fg-subtle">
               {t("acControl.finance.runsNote")}
             </Text>
             <form
@@ -366,7 +370,7 @@ const FinancePage = () => {
                 ]}
               />
             </QueryState>
-            <Text size="xsmall" className="text-ui-fg-muted">
+            <Text size="xsmall" className="text-ui-fg-subtle">
               {t("acControl.finance.notAccounting")}
             </Text>
           </Section>

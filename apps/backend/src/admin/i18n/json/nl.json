@@ -67,6 +67,8 @@
       "severity": "Ernst"
     },
     "common": {
+      "jsonAria": "Details als JSON",
+      "disabledWhy": "Waarom deze actie niet beschikbaar is",
       "actions": "Acties",
       "created": "Aangemaakt",
       "id": "ID",
@@ -241,6 +243,7 @@
       "category": "Categorie",
       "language": "Taal",
       "identity": "Identiteit",
+      "openCase": "Dossier {{id}} openen",
       "open": "Openen",
       "case": "Case {{id}}",
       "sendNote": "Goedkeuren markeert een concept als goedgekeurd; verzenden blijft uit (customer_message.send staat op niveau 0).",

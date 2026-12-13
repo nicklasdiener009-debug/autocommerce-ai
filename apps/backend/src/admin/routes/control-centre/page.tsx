@@ -195,7 +195,7 @@ const OverviewPage = () => {
                 )}
               </div>
             </QueryState>
-            <Text size="xsmall" className="text-ui-fg-muted">
+            <Text size="xsmall" className="text-ui-fg-subtle">
               {t("acControl.overview.attentionNote")}
             </Text>
           </Section>
