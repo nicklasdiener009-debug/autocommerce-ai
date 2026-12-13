@@ -277,8 +277,16 @@ class FinanceLedgerModuleService extends MedusaService({
     const repeat = await this.byKey(sql, input?.idempotency_key)
     const existing = await this.correctionsOf(sql, target.id)
     if (repeat) {
-      // Compare with the request as it was first checked (before this correction counted).
-      const before = existing.filter((e) => e.id !== repeat.id)
+      // Compare with the request as it was first checked: only the
+      // corrections recorded before it (B114-02: later ones could make a
+      // valid retry look superseded or sign-flipping). Corrections of one
+      // entry are serialised by the row lock, so recorded_at orders them.
+      const before = existing.filter(
+        (e) =>
+          e.id !== repeat.id &&
+          new Date(e.recorded_at).getTime() <
+            new Date(repeat.recorded_at).getTime()
+      )
       if (!sameEntry(repeat, checkCorrection(target, before, input)))
         throw conflict()
       return { entry: repeat, created: false }
