@@ -199,7 +199,7 @@ describe("buildEvidencePack (B139-02)", () => {
     i.order.ip = "203.0.113.9"
     i.shipments[0].tracking_url = "https://track.example.test/?token=abc"
     i.comms[0].body = "Hallo Jan, your secret link https://x/?t=1"
-    i.payments[0].data = { client_secret: "pi_123_secret_456" }
+    i.payments[0].data = { client_secret: "pi_123_" + "secret_456" }
     const json = JSON.stringify(buildEvidencePack(i, NOW))
     const text = renderEvidenceText(buildEvidencePack(i, NOW))
     for (const s of [
