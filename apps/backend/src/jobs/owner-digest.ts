@@ -12,6 +12,8 @@ import { DIGEST_ENV, DIGEST_TEMPLATE } from "../lib/owner-digest/types"
  * module: in dev and test that is the mock outbox or the local mail catcher,
  * never a real relay. Language: OWNER_DIGEST_LANGUAGE=nl, default en. One mail per week (the week start is the idempotency key).
  */
+const SINGLE_ADDRESS = /^[^\s@<>,;"()]+@[^\s@<>,;"()]+\.[^\s@<>,;"()]+$/
+
 export default async function ownerDigest(
   container: MedusaContainer,
   env: Record<string, string | undefined> = process.env,
@@ -23,6 +25,13 @@ export default async function ownerDigest(
   if (!to) {
     // Switched on without an address is a misconfiguration: alert on it.
     logger.warn(formatLog("owner_digest", "no_recipient", {}))
+    await recordJobFailure(container, config.name)
+    return
+  }
+  // B151-03: exactly one plain address; a list, a display name or a typo is a
+  // misconfiguration (alert on it, never log the value).
+  if (!SINGLE_ADDRESS.test(to)) {
+    logger.warn(formatLog("owner_digest", "invalid_recipient", {}))
     await recordJobFailure(container, config.name)
     return
   }

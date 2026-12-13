@@ -82,7 +82,13 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    ("OWNER_DIGEST_SCHEDULE", "enum", False, ("off", "on"), "gates the weekly owner digest job"),
+    ("OWNER_DIGEST_EMAIL", "email", False, None, "weekly digest recipient (falls back to OWNER_ALERT_EMAIL)"),
+    ("OWNER_ALERT_EMAIL", "email", False, None, "owner alert recipient (SEV1/SEV2 mail, digest fallback)"),
 ]
+
+# one plain address, same rule as the digest job (jobs/owner-digest.ts)
+EMAIL_RE = re.compile(r"^[^\s@<>,;\"()]+@[^\s@<>,;\"()]+\.[^\s@<>,;\"()]+$")
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
 IGNORED = {
@@ -109,6 +115,7 @@ JOBS = [
     ("measurement-stripe-sync", "30 3 * * *", None),
     ("commerce-ceo-cycles", "*/30 * * * *", ("COMMERCE_CEO_SCHEDULE", "on")),
     ("commerce-ceo-reports", "15 0 * * *", ("COMMERCE_CEO_SCHEDULE", "on")),
+    ("owner-digest", "0 6 * * 1", ("OWNER_DIGEST_SCHEDULE", "on")),
 ]
 # switch variables that run a job only in mode "on" (dry = reports only)
 SWITCH_JOBS = [
@@ -219,6 +226,13 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
                 add("BLOCK", name, "must be an https:// URL")
             else:
                 add("OK", name, "https URL")
+        elif kind == "email":
+            if not EMAIL_RE.match(val):
+                add("BLOCK", name, "must be exactly one plain e-mail address")
+            elif re.search(r"@[^@]*(example\.|\.invalid$|\.test$|localhost)", val, re.I):
+                add("WARN", name, "placeholder domain: mail will not reach the owner")
+            else:
+                add("OK", name, "address set")
         elif kind == "number":
             ok = re.fullmatch(r"[0-9]+", val) is not None
             add("OK" if ok else "BLOCK", name, "number" if ok else "not a whole number")
@@ -247,6 +261,10 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
+    if env.get("OWNER_DIGEST_SCHEDULE") == "on" and not (
+        env.get("OWNER_DIGEST_EMAIL") or env.get("OWNER_ALERT_EMAIL")
+    ):
+        add("BLOCK", "OWNER_DIGEST_EMAIL", "digest is on but no recipient (OWNER_DIGEST_EMAIL or OWNER_ALERT_EMAIL)")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")

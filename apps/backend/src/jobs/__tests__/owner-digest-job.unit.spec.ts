@@ -158,4 +158,22 @@ describe("owner digest job", () => {
     expect(logs.join("\n")).toContain("failed")
     expect(logs.join("\n")).not.toContain("smtp down")
   })
+
+  it.each([
+    "owner@example.invalid, other@example.invalid",
+    "Owner <o@example.invalid>",
+    "not-an-address",
+    "o@localhost",
+  ])("refuses a malformed recipient %p: no send, failure recorded, value not logged", async (to) => {
+    await ownerDigest(
+      container,
+      { ...ON, OWNER_DIGEST_EMAIL: to },
+      new Date("2026-12-14T06:00:00Z")
+    )
+    expect(mockSend).not.toHaveBeenCalled()
+    expect(mockAssemble).not.toHaveBeenCalled()
+    expect(mockFailure).toHaveBeenCalledWith(container, "ac-owner-digest")
+    expect(logs.join("\n")).toContain("invalid_recipient")
+    expect(logs.join("\n")).not.toContain(to)
+  })
 })

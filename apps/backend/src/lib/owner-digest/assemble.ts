@@ -228,18 +228,28 @@ export async function assembleDigest(
     period: { from: week.from, to: week.to },
     generated_at: now.toISOString(),
     stores,
-    active_alerts: await attempt(
-      unavailable,
-      "alerts",
-      () => ports.alerts(),
-      []
-    ),
-    active_pauses: await attempt(
-      unavailable,
-      "pauses",
-      () => ports.pauses(),
-      []
-    ),
+    active_alerts: (
+      await attempt(unavailable, "alerts", () => ports.alerts(), [])
+    ).map((a) => ({
+      rule: scrubText(a.rule),
+      severity: scrubText(a.severity),
+      summary: scrubText(a.summary),
+    })),
+    active_pauses: (
+      await attempt(unavailable, "pauses", () => ports.pauses(), [])
+    ).map(scrubText),
     unavailable,
   }
+}
+
+/**
+ * B151-03: free text from other modules (alert summaries, pause targets) is the
+ * only non-numeric content of the digest. Defence in depth: e-mail addresses
+ * and digit runs of 7 or more (phone numbers, order numbers) never leave it.
+ */
+export function scrubText(v: unknown): string {
+  return String(v ?? "")
+    .replace(/[^\s@<>,;]+@[^\s@<>,;]+/g, "[removed]")
+    .replace(/\+?\d[\d ().-]{5,}\d/g, "[removed]")
+    .slice(0, 200)
 }

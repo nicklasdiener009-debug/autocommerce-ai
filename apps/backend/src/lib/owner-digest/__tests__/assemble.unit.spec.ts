@@ -202,3 +202,42 @@ describe("owner digest assembly", () => {
     ).toEqual({ escalated: 0, auto_handled: 0, open: 0 })
   })
 })
+
+describe("digest carries no personal data (B151-03)", () => {
+  it("scrubs e-mail addresses and long digit runs from free text, keeps counts", async () => {
+    const d = await assembleDigest(
+      ports({
+        alerts: async () => [
+          {
+            rule: "support_backlog",
+            severity: "SEV3",
+            summary: "Jan de Vries <jan@example.nl> called +31 6 12345678 about order 100234567",
+          },
+        ],
+        pauses: async () => ["store:anna.k@example.de"],
+      }),
+      NOW
+    )
+    const json = JSON.stringify(d)
+    expect(json).not.toMatch(/@/)
+    expect(json).not.toMatch(/\d{7,}/)
+    expect(d.active_alerts[0].summary).toContain("[removed]")
+    expect(d.active_pauses).toEqual(["[removed]"])
+    expect(d.stores[0].exceptions).toEqual({ open: 3, high_open: 1 })
+  })
+
+  it("the digest shape holds only counts, minor-unit totals and ids (no name/email/address keys)", async () => {
+    const d = await assembleDigest(ports(), NOW)
+    const keys = new Set<string>()
+    const walk = (v: unknown) => {
+      if (v && typeof v === "object")
+        for (const [k, x] of Object.entries(v)) {
+          keys.add(k)
+          walk(x)
+        }
+    }
+    walk(d)
+    for (const k of keys)
+      expect(k).not.toMatch(/name|e?mail|address|phone|customer|street|city|postal|ip$/i)
+  })
+})

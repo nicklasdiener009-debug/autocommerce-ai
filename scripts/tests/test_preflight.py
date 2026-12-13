@@ -92,6 +92,30 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(st["DATA_RETENTION"], "BLOCK")
         self.assertEqual(st["STORE_CORS"], "BLOCK")
 
+    def test_owner_digest_recipient(self):
+        """B151-03: the digest recipient is validated and required when the digest is on."""
+        def rows(**over):
+            env = good_env()
+            env.update(over)
+            return {n: (st, m) for st, n, m in pf.check_all(env)}
+
+        r = rows(OWNER_DIGEST_EMAIL="owner@shop.real")
+        self.assertEqual(r["OWNER_DIGEST_EMAIL"][0], "OK")
+        for bad in ("a@b.nl, c@d.nl", "Owner <o@shop.real>", "nope", "o@localhost"):
+            self.assertEqual(rows(OWNER_DIGEST_EMAIL=bad)["OWNER_DIGEST_EMAIL"][0], "BLOCK", bad)
+        self.assertEqual(rows(OWNER_ALERT_EMAIL="x@example.invalid")["OWNER_ALERT_EMAIL"][0], "WARN")
+        on = {"OWNER_DIGEST_SCHEDULE": "on", "OWNER_DIGEST_EMAIL": "", "OWNER_ALERT_EMAIL": ""}
+        self.assertEqual(rows(**on)["OWNER_DIGEST_EMAIL"][0], "BLOCK")
+        self.assertEqual(rows(OWNER_DIGEST_SCHEDULE="on", OWNER_DIGEST_EMAIL="", OWNER_ALERT_EMAIL="o@shop.real")
+                         .get("OWNER_DIGEST_EMAIL", ("OK",))[0], "OK")
+        self.assertEqual(rows(OWNER_DIGEST_SCHEDULE="maybe")["OWNER_DIGEST_SCHEDULE"][0], "BLOCK")
+
+    def test_owner_digest_job_listed(self):
+        env = good_env()
+        self.assertTrue(any("owner-digest" in l and l.lstrip().startswith("NO") for l in pf.jobs_report(env)))
+        env["OWNER_DIGEST_SCHEDULE"] = "on"
+        self.assertTrue(any("owner-digest" in l and l.lstrip().startswith("YES") for l in pf.jobs_report(env)))
+
     def test_jobs_report(self):
         env = good_env()
         out = "\n".join(pf.jobs_report(env))
