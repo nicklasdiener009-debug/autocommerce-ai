@@ -33,7 +33,7 @@ describe("cycle under clock skew", () => {
     const r = await runCycleSteps(planCycle(), LIMITS, STORE, START, d)
     expect(calls).toBe(1)
     expect(r).toMatchObject({ status: "limit_reached", stop_reason: "max_runtime" })
-    expect(r.log.at(-1)?.step).toBe(stepName(planCycle()[1]))
+    expect(r.log[r.log.length - 1]?.step).toBe(stepName(planCycle()[1]))
   })
 
   it("exactly at the limit stops; one millisecond before runs", async () => {
