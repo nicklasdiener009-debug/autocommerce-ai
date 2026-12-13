@@ -3,6 +3,11 @@ import { StatusMessage } from "@/components/StatusMessage"
 import { localeTag, type Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
 import type { OrderActions, OrderShipment } from "@/lib/medusa/types"
+import {
+  safeTrackingUrl,
+  shipmentProgress,
+  TIMELINE_STEPS,
+} from "@/lib/order-tracking"
 import styles from "./OrderFulfilment.module.css"
 
 function day(iso: string | null, locale: Locale): string | null {
@@ -15,10 +20,58 @@ function day(iso: string | null, locale: Locale): string | null {
       )
 }
 
+/** Status timeline for one parcel (B139-05): an ordered list, steps marked done or current. */
+function Timeline({
+  dict,
+  shipment,
+}: {
+  dict: Dictionary
+  shipment: OrderShipment
+}) {
+  const t = dict.orderStatus
+  const p = shipmentProgress(shipment)
+  return (
+    <ol
+      className={styles.timeline}
+      aria-label={t.timelineLabel}
+      data-testid="shipment-timeline"
+      data-reached={TIMELINE_STEPS[p.reached]}
+      data-problem={p.problem ? "true" : undefined}
+    >
+      {TIMELINE_STEPS.map((step, i) => {
+        const state =
+          i < p.reached || (i === p.reached && p.delivered)
+            ? "done"
+            : i === p.reached
+              ? "current"
+              : "todo"
+        return (
+          <li
+            key={step}
+            className={styles.step}
+            data-state={state}
+            aria-current={state === "current" ? "step" : undefined}
+          >
+            <span className={styles.dot} aria-hidden="true" />
+            <span>{t.timelineSteps[step]}</span>
+            {state === "todo" ? null : (
+              <span className="visually-hidden">
+                {" "}
+                ({state === "done" ? t.stepDone : t.stepCurrent})
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 /**
  * Shipments with tracking and the entry points to cancel or return (AG-016-05).
  * The backend decides what is offered (`actions`); this only shows it. Tracking
- * links arrive https-only and open without a referrer.
+ * links arrive https-only, open without a referrer, and lose any query
+ * parameter that may carry personal data (B139-05).
  */
 export function OrderFulfilment({
   locale,
@@ -50,6 +103,8 @@ export function OrderFulfilment({
             {shipments.map((s, index) => {
               const expected = day(s.estimated_delivery, locale)
               const delivered = day(s.delivered_at, locale)
+              const progress = shipmentProgress(s)
+              const trackingUrl = safeTrackingUrl(s.tracking_url)
               return (
                 <li
                   key={index}
@@ -57,6 +112,16 @@ export function OrderFulfilment({
                   data-testid="shipment"
                   data-status={s.status}
                 >
+                  <Timeline dict={dict} shipment={s} />
+                  {progress.delivered ? (
+                    <StatusMessage tone="success" testId="delivered-notice">
+                      <p>{t.deliveredNotice}</p>
+                    </StatusMessage>
+                  ) : progress.problem ? (
+                    <StatusMessage tone="warning" testId="delivery-problem">
+                      <p>{t.deliveryProblem}</p>
+                    </StatusMessage>
+                  ) : null}
                   <dl>
                     <div>
                       <dt>{t.parcel}</dt>
@@ -90,19 +155,20 @@ export function OrderFulfilment({
                       </div>
                     ) : null}
                   </dl>
-                  {s.tracking_url ? (
+                  {trackingUrl ? (
                     <a
-                      href={s.tracking_url}
+                      href={trackingUrl}
                       rel="noopener noreferrer nofollow"
                       referrerPolicy="no-referrer"
                       target="_blank"
-                      className="button button-secondary"
+                      className={`button button-secondary ${styles.track}`}
                       data-testid="track-parcel"
                     >
                       {t.trackParcel}
+                      {s.carrier ? ` (${s.carrier})` : null}
                       <span className="visually-hidden">
                         {" "}
-                        ({t.opensInNewTab})
+                        ({t.opensNewWindow})
                       </span>
                     </a>
                   ) : null}

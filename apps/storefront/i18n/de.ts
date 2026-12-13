@@ -337,7 +337,6 @@ export const de: Dictionary = {
     carrier: "Versanddienstleister",
     trackingNumber: "Sendungsnummer",
     trackParcel: "Sendung verfolgen",
-    opensInNewTab: "öffnet in einem neuen Tab",
     expectedDelivery: "Voraussichtliche Zustellung",
     deliveredOn: "Zugestellt am",
     shipmentStatus: {
@@ -349,6 +348,20 @@ export const de: Dictionary = {
       lost: "Paket verloren",
       returned_to_sender: "Zurück an den Absender",
     },
+    timelineLabel: "Fortschritt deiner Sendung",
+    timelineSteps: {
+      paid: "Bezahlt",
+      preparing: "Wird vorbereitet",
+      in_transit: "Unterwegs",
+      delivered: "Zugestellt",
+    },
+    stepDone: "erledigt",
+    stepCurrent: "aktueller Schritt",
+    deliveredNotice:
+      "Laut Versanddienstleister wurde dein Paket zugestellt. Nicht gefunden? Schau bei den Nachbarn oder im Briefkasten nach und melde dich sonst bei uns.",
+    deliveryProblem:
+      "Bei der Zustellung dieses Pakets ist etwas schiefgelaufen. Wir kümmern uns darum und melden uns bei dir. Du musst nichts tun.",
+    opensNewWindow: "öffnet in einem neuen Fenster",
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",
     returnCta: "Rücksendung beantragen",

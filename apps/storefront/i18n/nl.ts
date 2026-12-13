@@ -333,7 +333,6 @@ export const nl: Dictionary = {
     carrier: "Vervoerder",
     trackingNumber: "Trackingnummer",
     trackParcel: "Volg je pakket",
-    opensInNewTab: "opent in een nieuw tabblad",
     expectedDelivery: "Verwachte bezorging",
     deliveredOn: "Bezorgd op",
     shipmentStatus: {
@@ -345,6 +344,20 @@ export const nl: Dictionary = {
       lost: "Pakket kwijt",
       returned_to_sender: "Terug naar afzender",
     },
+    timelineLabel: "Voortgang van je pakket",
+    timelineSteps: {
+      paid: "Betaald",
+      preparing: "Wordt voorbereid",
+      in_transit: "Onderweg",
+      delivered: "Bezorgd",
+    },
+    stepDone: "afgerond",
+    stepCurrent: "huidige stap",
+    deliveredNotice:
+      "Volgens de vervoerder is je pakket bezorgd. Niet gevonden? Kijk bij de buren of in je brievenbus, en neem anders contact met ons op.",
+    deliveryProblem:
+      "Er is iets misgegaan met de levering van dit pakket. We kijken het na en laten je weten wat er gebeurt. Je hoeft niets te doen.",
+    opensNewWindow: "opent in een nieuw venster",
     requestsTitle: "Iets aanpassen?",
     cancelCta: "Annulering aanvragen",
     returnCta: "Retour aanvragen",

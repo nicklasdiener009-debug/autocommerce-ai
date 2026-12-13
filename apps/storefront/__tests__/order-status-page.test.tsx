@@ -252,9 +252,14 @@ describe.each([
     )
     expect(html).toContain('href="https://tracking.example/3S123"')
     expect(html).toContain("noopener noreferrer")
-    // The new-tab link says so to screen readers (B124-04).
-    expect(html).toContain(
-      `<span class="visually-hidden"> (${dict.orderStatus.opensInNewTab})</span>`
+    // Announce the new window exactly once on the tracking link.
+    const trackingLink = html
+      .split('data-testid="track-parcel"')[1]
+      ?.split("</a>")[0]
+    const notice = dict.orderStatus.opensNewWindow
+    expect(trackingLink?.split(notice)).toHaveLength(2)
+    expect(trackingLink).toContain(
+      `<span class="visually-hidden"> (${notice})</span>`
     )
     expect(text(html)).toContain("3S123")
     expect(text(html)).toContain(dict.orderStatus.shipmentStatus.in_transit)

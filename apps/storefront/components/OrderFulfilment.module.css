@@ -67,3 +67,61 @@
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+/* B139-05 tracking timeline: vertical on phones, horizontal from 40rem. */
+.timeline {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.step[data-state="done"],
+.step[data-state="current"] {
+  color: inherit;
+}
+
+.step[data-state="current"] {
+  font-weight: 600;
+}
+
+.dot {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+
+.step[data-state="done"] .dot {
+  background: currentColor;
+}
+
+.timeline[data-problem="true"] .step[data-state="current"] .dot {
+  border-style: dashed;
+}
+
+.track {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+@media (min-width: 40rem) {
+  .timeline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .track {
+    display: inline-block;
+    width: auto;
+  }
+}
