@@ -33,6 +33,7 @@ import {
   type ProviderLookup,
   type ProviderOutcome,
   type RefundReasonCode,
+  REVERSED_CODE,
 } from "../../lib/post-purchase/refunds"
 import {
   RETURN_REASON_CODES,
@@ -988,6 +989,161 @@ class PostPurchaseModuleService extends MedusaService({
       [`provider_found_a${input.found_attempt}`, ref, f.status, r.id]
     )
     return toRefund(rows[0])
+  }
+
+  /**
+   * B134-09: the refund request a Stripe refund belongs to, for a provider
+   * event (no store context). By the stored provider refund id first, else
+   * by the request id Stripe carries in the refund's metadata (an event that
+   * arrives before the create answer was recorded). Null when unknown.
+   */
+  @InjectManager()
+  async findRefundForProvider(
+    input: { provider_refund_id: string; refund_request_id?: string | null },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const ref = requireId(input.provider_refund_id, "provider_refund_id")
+    const byRef = await sql.execute(
+      `select * from "refund_request" where "provider_refund_id" = ? and "deleted_at" is null order by "created_at" asc limit 2`,
+      [ref]
+    )
+    if (byRef.length > 1)
+      throw invalidState("a provider refund is linked to two requests")
+    if (byRef[0]) return toRefund(byRef[0])
+    if (!input.refund_request_id) return null
+    const rows = await sql.execute(
+      `select * from "refund_request" where "id" = ? and "deleted_at" is null`,
+      [requireId(input.refund_request_id, "refund_request_id")]
+    )
+    return rows[0] ? toRefund(rows[0]) : null
+  }
+
+  /**
+   * B134-09: succeeded -> failed, only on the provider's word (Stripe
+   * `refund.failed`): the refund of the current attempt, recorded succeeded
+   * and booked, failed afterwards at the bank, so the customer got no money.
+   * Outside the generic state machine on purpose (succeeded stays terminal
+   * for every other caller). Idempotent: a repeat for the same provider
+   * refund returns the row unchanged. The ledger entry id is kept until the
+   * caller has written the reversing entry (`markRefundLedgerReversed`).
+   */
+  @InjectManager()
+  async reverseSucceededRefund(
+    input: {
+      refund_request_id: string
+      store_id: string
+      provider_refund_id: string
+      provider_status: "failed" | "canceled"
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ refund: RefundRow; changed: boolean }> {
+    return this.reverseSucceededRefund_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async reverseSucceededRefund_(
+    input: {
+      refund_request_id: string
+      store_id: string
+      provider_refund_id: string
+      provider_status: "failed" | "canceled"
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ refund: RefundRow; changed: boolean }> {
+    const actor = check(actorSchema, input.actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const ref = requireId(input.provider_refund_id, "provider_refund_id")
+    if (
+      input.provider_status !== "failed" &&
+      input.provider_status !== "canceled"
+    )
+      throw invalidState("only a failed provider refund reverses a refund")
+    const r = await this.lockRefund(
+      sql,
+      input.refund_request_id,
+      input.store_id
+    )
+    if (r.provider_refund_id !== ref)
+      throw invalidState("this provider refund is not the refund's current one")
+    if (r.status === "failed" && r.outcome_code === REVERSED_CODE)
+      return { refund: r, changed: false }
+    if (r.status !== "succeeded")
+      throw invalidState("only a succeeded refund is reversed")
+    const rows = await sql.execute(
+      `update "refund_request" set "status" = 'failed', "attempt_state" = 'failed', "outcome_code" = ?, "provider_status" = ?, "updated_at" = now() where "id" = ? and "status" = 'succeeded' returning *`,
+      [REVERSED_CODE, input.provider_status, r.id]
+    )
+    if (!rows[0]) throw invalidState("the refund changed; reload it")
+    await this.addTransition(sql, {
+      subject_type: "refund_request",
+      subject_id: r.id,
+      store_id: r.store_id,
+      from: "succeeded",
+      to: "failed",
+      actor,
+      reason_code: REVERSED_CODE,
+      evidence_ref: ref,
+    })
+    return { refund: toRefund(rows[0]), changed: true }
+  }
+
+  /** B134-09: drops the ledger link once its reversing entry is written (once). */
+  @InjectManager()
+  async markRefundLedgerReversed(
+    input: {
+      refund_request_id: string
+      store_id: string
+      ledger_entry_id: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow> {
+    return this.markRefundLedgerReversed_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async markRefundLedgerReversed_(
+    input: {
+      refund_request_id: string
+      store_id: string
+      ledger_entry_id: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const r = await this.lockRefund(
+      sql,
+      input.refund_request_id,
+      input.store_id
+    )
+    const entry = requireId(input.ledger_entry_id, "ledger_entry_id")
+    if (r.ledger_entry_id === null) return r
+    if (r.status !== "failed" || r.ledger_entry_id !== entry)
+      throw invalidState("the refund changed; reload it")
+    const rows = await sql.execute(
+      `update "refund_request" set "ledger_entry_id" = null, "updated_at" = now() where "id" = ? returning *`,
+      [r.id]
+    )
+    return toRefund(rows[0])
+  }
+
+  /**
+   * B134-09: how often the provider reversed this refund after it was
+   * booked. Each booking after a reversal needs its own ledger key.
+   */
+  @InjectManager()
+  async countProviderReversals(
+    refund_request_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*) as "n" from "post_purchase_transition" where "subject_type" = 'refund_request' and "subject_id" = ? and "from_status" = 'succeeded' and "to_status" = 'failed'`,
+      [requireId(refund_request_id, "refund_request_id")]
+    )
+    return int(rows[0]?.n ?? 0)
   }
 
   /**

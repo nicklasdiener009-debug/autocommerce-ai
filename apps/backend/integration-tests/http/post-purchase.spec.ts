@@ -6,7 +6,8 @@ import {
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { applyTestEnv, signedEvent, TEST_ENV } from "../helpers"
+import { STRIPE_WEBHOOK_PATH } from "../../src/api/guards/stripe-webhook"
 import {
   EXCEPTION_PORT_KEY,
   RecordingExceptionPort,
@@ -164,6 +165,8 @@ class FakeStripeRefunds {
   refunds: any[] = []
   creates: { key: string; amount: number }[] = []
   fail: StripeFail[] = []
+  /** Status of the next created refunds (B134-09: "pending" refunds). */
+  status = "succeeded"
   private byKey = new Map<string, any>()
   async create(params: any, opts: any) {
     const key = opts?.idempotencyKey as string
@@ -176,7 +179,7 @@ class FakeStripeRefunds {
         object: "refund",
         amount: params.amount,
         currency: "eur",
-        status: "succeeded",
+        status: this.status,
         payment_intent: params.payment_intent,
         metadata: { ...params.metadata },
       }
@@ -1388,6 +1391,7 @@ medusaIntegrationTestRunner({
         })
         expect(rec.data.refund.status).toBe("failed")
         const retry = await post(`/refunds/${id}/retry`, { store_id: STORE_A })
+        expect([retry.status, retry.data.code]).toEqual([200, undefined])
         expect(retry.data).toMatchObject({
           attempt: 2,
           outcome: "succeeded",
@@ -1481,6 +1485,225 @@ medusaIntegrationTestRunner({
         expect(ex.data.code).toBe("refund_exceeds_captured")
         expect(stripe.creates).toHaveLength(0)
         expect(await ledgerCount(order_id)).toBe(0)
+      })
+    })
+
+    describe("B134-09 Stripe refund.failed webhook", () => {
+      let stripe: FakeStripeRefunds
+      const ledger = () => container.resolve(FINANCE_LEDGER_MODULE) as any
+      const entries = async (order_id: string) =>
+        (await ledger().listEntries({ store_id: STORE_A, order_id })).entries
+      const net = async (order_id: string) =>
+        (await entries(order_id)).reduce(
+          (n: number, e: any) => n + Number(e.amount_minor),
+          0
+        )
+      const webhook = (payload: string, header: string) =>
+        api.post(STRIPE_WEBHOOK_PATH, payload, {
+          ...ok,
+          headers: {
+            "content-type": "application/json",
+            "stripe-signature": header,
+          },
+          transformRequest: [(d: unknown) => d],
+        })
+      /** A Stripe refund event for the fake's refund, as Stripe would send it. */
+      const refundEvent = (
+        type: string,
+        refund: any,
+        over: Record<string, unknown> = {},
+        opts: { id?: string } = {}
+      ) =>
+        signedEvent(
+          type,
+          {
+            ...refund,
+            status: "failed",
+            failure_reason: "expired_or_canceled_card",
+            ...over,
+          } as never,
+          opts
+        )
+      const refundOf = async (id: string) =>
+        (await get(`/refunds/${id}?store_id=${STORE_A}`)).data.refund
+      const failedExceptions = (id: string) =>
+        exceptions.opened.filter(
+          (e) => e.kind === "refund_failed" && e.subject_id === id
+        )
+
+      beforeEach(() => {
+        stripe = new FakeStripeRefunds()
+        container.register(
+          REFUND_EXECUTOR_KEY,
+          asValue(
+            createStripeRefundExecutor(
+              { STRIPE_TEST_SECRET_KEY: "sk_" + "test_b13409fake" },
+              { refunds: stripe as any }
+            )
+          )
+        )
+      })
+
+      it("a booked refund that Stripe fails later is reversed once: failed, critical exception, reversing ledger entry; replays and the sibling event change nothing", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 900))).data
+          .refund.id
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data.refund.status).toBe("succeeded")
+        const booked = ex.data.refund.ledger_entry_id
+        expect(booked).toMatch(/^fent_/)
+        expect(await net(order_id)).toBe(-900)
+
+        // The bank refused the refund: Stripe now shows it failed.
+        stripe.refunds[0].status = "failed"
+        const ev = refundEvent("refund.failed", stripe.refunds[0])
+        const res = await webhook(ev.payload, ev.header)
+        expect(res.status).toBe(200)
+        const r = await refundOf(id)
+        expect(r).toMatchObject({
+          status: "failed",
+          attempt_state: "failed",
+          outcome_code: "provider_refund_failed",
+          provider_status: "failed",
+          ledger_entry_id: null,
+        })
+        expect(
+          r.transitions.some(
+            (t: any) =>
+              t.from_status === "succeeded" &&
+              t.to_status === "failed" &&
+              t.reason_code === "provider_refund_failed"
+          )
+        ).toBe(true)
+        // Append-only: the entry stays, a correction brings it to zero.
+        const list = await entries(order_id)
+        expect(list).toHaveLength(2)
+        expect(list.find((e: any) => e.id === booked).amount_minor).toBe(-900)
+        expect(
+          list.find((e: any) => e.corrects_entry_id === booked).amount_minor
+        ).toBe(900)
+        expect(await net(order_id)).toBe(0)
+        expect(failedExceptions(id)).toEqual([
+          expect.objectContaining({
+            severity: "critical",
+            reason_code: "provider_refund_failed",
+          }),
+        ])
+
+        // Same event again (Stripe retry), then the sibling events in any order.
+        expect((await webhook(ev.payload, ev.header)).data).toMatchObject({
+          duplicate: true,
+        })
+        for (const type of ["charge.refund.updated", "refund.updated"]) {
+          const sib = refundEvent(type, stripe.refunds[0])
+          expect((await webhook(sib.payload, sib.header)).status).toBe(200)
+        }
+        expect(await entries(order_id)).toHaveLength(2)
+        expect(await net(order_id)).toBe(0)
+        expect(failedExceptions(id)).toHaveLength(1)
+        expect((await refundOf(id)).status).toBe("failed")
+
+        // The admin retries: a new attempt is booked under its own ledger key.
+        const retry = await post(`/refunds/${id}/retry`, { store_id: STORE_A })
+        expect([retry.status, retry.data.code]).toEqual([200, undefined])
+        expect(retry.data).toMatchObject({
+          attempt: 2,
+          refund: { status: "succeeded" },
+        })
+        expect(retry.data.refund.ledger_entry_id).toMatch(/^fent_/)
+        expect(retry.data.refund.ledger_entry_id).not.toBe(booked)
+        expect(await net(order_id)).toBe(-900)
+        // A late failure event of the FIRST refund changes nothing now.
+        const late = refundEvent("refund.failed", stripe.refunds[0])
+        expect((await webhook(late.payload, late.header)).status).toBe(200)
+        expect((await refundOf(id)).status).toBe("succeeded")
+        expect(await net(order_id)).toBe(-900)
+      })
+
+      it("a pending refund that fails is recorded failed, with no ledger entry", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 600))).data
+          .refund.id
+        stripe.status = "pending"
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data.refund.status).toBe("submitted")
+        const ev = refundEvent("charge.refund.updated", stripe.refunds[0])
+        expect((await webhook(ev.payload, ev.header)).status).toBe(200)
+        expect(await refundOf(id)).toMatchObject({
+          status: "failed",
+          outcome_code: "provider_failed",
+          ledger_entry_id: null,
+        })
+        expect(await entries(order_id)).toHaveLength(0)
+        expect(failedExceptions(id)).toHaveLength(1)
+      })
+
+      it("out of order: the failure arrives before the create answer was recorded; found by the refund's metadata", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 400))).data
+          .refund.id
+        stripe.status = "pending"
+        stripe.fail = [{ type: "StripeAPIError", created: true }]
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        expect(ex.data.refund).toMatchObject({
+          status: "submitted",
+          provider_refund_id: null,
+        })
+        const ev = refundEvent("refund.failed", stripe.refunds[0])
+        expect((await webhook(ev.payload, ev.header)).status).toBe(200)
+        expect(await refundOf(id)).toMatchObject({
+          status: "failed",
+          provider_refund_id: stripe.refunds[0].id,
+        })
+        expect(await entries(order_id)).toHaveLength(0)
+      })
+
+      it("a refund we do not know, and a refund update that is not a failure, are acknowledged and change nothing", async () => {
+        const stray = refundEvent("refund.failed", {
+          id: "re_unknown1",
+          object: "refund",
+          amount: 100,
+          currency: "eur",
+          metadata: {},
+        })
+        expect((await webhook(stray.payload, stray.header)).status).toBe(200)
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 300))).data
+          .refund.id
+        await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        const ok2 = refundEvent("refund.updated", stripe.refunds[0], {
+          status: "succeeded",
+        })
+        expect((await webhook(ok2.payload, ok2.header)).status).toBe(200)
+        expect((await refundOf(id)).status).toBe("succeeded")
+        expect(await net(order_id)).toBe(-300)
+      })
+
+      it("a ledger write failure answers 5xx; Stripe's redelivery finishes the reversal exactly once", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 500))).data
+          .refund.id
+        await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        const spy = jest
+          .spyOn(ledger(), "correct")
+          .mockRejectedValueOnce(new Error("db connection lost"))
+        const ev = refundEvent("refund.failed", stripe.refunds[0])
+        try {
+          expect((await webhook(ev.payload, ev.header)).status).toBe(500)
+        } finally {
+          spy.mockRestore()
+        }
+        // Already failed and reported; the entry is not reversed yet.
+        expect((await refundOf(id)).status).toBe("failed")
+        expect(failedExceptions(id)).toHaveLength(1)
+        expect(await net(order_id)).toBe(-500)
+        // Stripe redelivers the same event (the claim was released).
+        expect((await webhook(ev.payload, ev.header)).status).toBe(200)
+        expect(await net(order_id)).toBe(0)
+        expect((await refundOf(id)).ledger_entry_id).toBeNull()
+        expect((await webhook(ev.payload, ev.header)).data.duplicate).toBe(true)
+        expect(await entries(order_id)).toHaveLength(2)
+        expect(failedExceptions(id)).toHaveLength(1)
       })
     })
 

@@ -109,6 +109,8 @@ function setup(
       )) as any
       return { ...cur, governance_confirmed_at: new Date() }
     }),
+    // B134-09: no provider reversal so far (first booking keeps its key).
+    countProviderReversals: jest.fn(async () => 0),
     markRefundBooked: jest.fn(async () =>
       refundRow({ ledger_entry_id: "le_1" })
     ),
