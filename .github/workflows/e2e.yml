@@ -207,11 +207,12 @@ jobs:
       CATALOGUE_IMAGE_HOSTS: img.example.test
       E2E_IMAGE_HOST: img.example.test
       # Customer self-service journeys (AG-016-06): in-process order fixtures
-      # and a local mail catcher. Fixtures refuse to run when AC_ENVIRONMENT
-      # is production; this job is never production. Rate limits are raised
+      # and a local mail catcher. Fixtures and the catcher run only with
+      # AC_ENVIRONMENT=test (fixtures/guard.ts, IR-W2-83 M1); this job is never
+      # production. Rate limits are raised
       # because one run makes many requests from one IP.
       AC_E2E_FIXTURES: "1"
-      AC_ENVIRONMENT: development
+      AC_ENVIRONMENT: test
       SELF_SERVICE_IP_RATE_LIMIT: "10000"
       SELF_SERVICE_ORDER_RATE_LIMIT: "10000"
       SELF_SERVICE_PROOF_EMAIL_RATE_LIMIT: "10000"

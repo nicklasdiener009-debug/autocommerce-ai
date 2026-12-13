@@ -55,7 +55,7 @@ type SourceProduct = {
   description: string | null
   thumbnail: string | null
   shipping_profile?: { id: string } | null
-  sales_channels: { id: string }[]
+  sales_channels: { id: string; name: string }[]
   categories: { id: string }[]
   options: { title: string; values: { value: string }[] }[]
   variants: {
@@ -78,6 +78,7 @@ const PRODUCT_FIELDS = [
   "thumbnail",
   "shipping_profile.id",
   "sales_channels.id",
+  "sales_channels.name",
   "categories.id",
   "options.title",
   "options.values.value",
@@ -96,6 +97,9 @@ const PRODUCT_FIELDS = [
  * images, so a test can change images without touching the demo product.
  * It has no stock, so it is shown but cannot be bought.
  */
+/** The seeded general channel (same default as e2e/ci/publishable-key.mjs). */
+const DEMO_CHANNEL = process.env.E2E_SALES_CHANNEL ?? "AutoCommerce Demo"
+
 export async function cloneProduct(
   session: AdminSession,
   handle: string,
@@ -124,7 +128,12 @@ export async function cloneProduct(
       thumbnail: src.thumbnail,
       images: copy.images.map((url) => ({ url })),
       shipping_profile_id: src.shipping_profile?.id,
-      sales_channels: src.sales_channels.map(({ id }) => ({ id })),
+      // Only the general demo channel: a launched store's channel is managed by
+      // store publication and the backend refuses it (403
+      // store_channels_managed, AG-007-12); demo-mug is also sold by store B.
+      sales_channels: src.sales_channels
+        .filter(({ name }) => name === DEMO_CHANNEL)
+        .map(({ id }) => ({ id })),
       categories: src.categories.map(({ id }) => ({ id })),
       options: src.options.map((o) => ({
         title: o.title,
