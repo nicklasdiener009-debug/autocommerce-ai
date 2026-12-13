@@ -17,7 +17,7 @@ const error = jest.fn()
 const container = { resolve: () => ({ error }) } as any
 
 beforeEach(() => {
-  jest.clearAllMocks()
+  jest.resetAllMocks()
 })
 
 describe("invoice-order-placed", () => {
@@ -36,6 +36,7 @@ describe("invoice-order-placed", () => {
       event: { data: { id: "order_1" } },
       container,
     } as any)
+    expect(mocks.ensureInvoice).toHaveBeenCalledTimes(1)
     expect(mocks.ensureInvoice).toHaveBeenCalledWith(container, "order_1")
     expect(error).not.toHaveBeenCalled()
   })
@@ -46,22 +47,30 @@ describe("invoice-order-placed", () => {
       container,
     } as any)
     expect(error).not.toHaveBeenCalled()
-    mocks.ensureInvoice.mockRejectedValueOnce({ code: "seller_not_configured" })
+    mocks.ensureInvoice.mockRejectedValueOnce(
+      new InvoiceError("seller_not_configured", 409, "private seller detail")
+    )
     await invoiceOrderPlaced({
       event: { data: { id: "order_1" } },
       container,
     } as any)
-    mocks.ensureInvoice.mockRejectedValueOnce(new Error("boom"))
+    mocks.ensureInvoice.mockRejectedValueOnce(new Error("private order detail"))
     await invoiceOrderPlaced({
       event: { data: { id: "order_1" } },
       container,
     } as any)
-    expect(error).toHaveBeenCalledTimes(2)
-    expect(error.mock.calls[0][0]).toContain("seller_not_configured")
-    expect(error.mock.calls[1][0]).toContain("error")
+    expect(error.mock.calls).toEqual([
+      [
+        "[invoicing] invoice.failed order_id=order_1 code=seller_not_configured",
+      ],
+      ["[invoicing] invoice.failed order_id=order_1 code=error"],
+    ])
   })
   it("subscribes to order.placed", () => {
-    expect(placedConfig.event).toBe("order.placed")
+    expect(placedConfig).toEqual({
+      event: "order.placed",
+      context: { subscriberId: "ac-invoice-order-placed" },
+    })
   })
 })
 
@@ -71,28 +80,43 @@ describe("invoice-refund-succeeded", () => {
     await invoiceRefundSucceeded({ event: {}, container } as any)
     await invoiceRefundSucceeded(ev({ store_id: "s" }))
     await invoiceRefundSucceeded(ev({ refund_request_id: "r" }))
+    await invoiceRefundSucceeded(ev({ store_id: 7, refund_request_id: "r" }))
+    await invoiceRefundSucceeded(ev({ store_id: "s", refund_request_id: null }))
     expect(mocks.ensureCreditNote).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
   })
   it("issues the credit note", async () => {
     mocks.ensureCreditNote.mockResolvedValue({})
     await invoiceRefundSucceeded(ev({ store_id: "s", refund_request_id: "r" }))
+    expect(mocks.ensureCreditNote).toHaveBeenCalledTimes(1)
     expect(mocks.ensureCreditNote).toHaveBeenCalledWith(container, "s", "r")
+    expect(error).not.toHaveBeenCalled()
   })
-  it("logs a coded refusal without throwing, rethrows a transient failure", async () => {
+  it("logs a coded refusal without retrying or disclosing the message", async () => {
     mocks.ensureCreditNote.mockRejectedValueOnce(
-      new InvoiceError("not_paid", 409, "x")
+      new InvoiceError("not_paid", 409, "private refund detail")
     )
     await invoiceRefundSucceeded(ev({ store_id: "s", refund_request_id: "r" }))
-    expect(error).toHaveBeenCalledTimes(1)
-    mocks.ensureCreditNote.mockRejectedValueOnce(new Error("db down"))
+    expect(error.mock.calls).toEqual([
+      ["[invoicing] credit_note.failed refund_request_id=r code=not_paid"],
+    ])
+  })
+  it("rethrows the original transient failure for retry and logs only its category", async () => {
+    const failure = Object.assign(new Error("private database detail"), {
+      code: "ECONNRESET",
+    })
+    mocks.ensureCreditNote.mockRejectedValueOnce(failure)
     await expect(
       invoiceRefundSucceeded(ev({ store_id: "s", refund_request_id: "r" }))
-    ).rejects.toThrow("db down")
-    expect(error.mock.calls[1][0]).toContain("transient")
+    ).rejects.toBe(failure)
+    expect(error.mock.calls).toEqual([
+      ["[invoicing] credit_note.failed refund_request_id=r code=transient"],
+    ])
   })
   it("subscribes to the refund event", () => {
-    expect(refundConfig.context?.subscriberId).toBe(
-      "ac-invoice-refund-succeeded"
-    )
+    expect(refundConfig).toEqual({
+      event: "ac.refund.succeeded",
+      context: { subscriberId: "ac-invoice-refund-succeeded" },
+    })
   })
 })

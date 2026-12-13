@@ -5,12 +5,20 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
+import { CheckoutError } from "../store/ac/validation"
+import { assertCartInStoreMarket } from "../../lib/checkout/store-active"
 import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 import { resetMemoryRateLimits } from "../../lib/rate-limit"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
+import {
+  CART_LOCK_EXPIRE_SECONDS,
+  CART_LOCK_WAIT_SECONDS,
+  cartLockKey,
+} from "../../lib/checkout/constants"
+import { STRIPE_CALL_BUDGET_MS } from "../../modules/stripe-checkout/timeouts"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -208,12 +216,25 @@ const query = {
   }),
 }
 
+let lockSignal: AbortSignal | undefined
+let afterLockJob: (() => void) | undefined
+const lockCalls: { key: string; args?: Record<string, unknown> }[] = []
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (
+        k: string,
+        fn: (signal?: AbortSignal) => Promise<unknown>,
+        args?: Record<string, unknown>
+      ) => {
+        lockCalls.push({ key: k, args })
+        const result = await fn(lockSignal)
+        afterLockJob?.()
+        return result
+      },
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
   }
@@ -261,6 +282,8 @@ afterAll(async () => {
 beforeEach(() => {
   // B135-03 buyer e-mail velocity limiter is per process: every test starts at zero
   resetMemoryRateLimits()
+  lockSignal = undefined
+  afterLockJob = undefined
   query.graph.mockClear()
   cartReads = 0
   mockStripe.configured = true
@@ -281,7 +304,154 @@ beforeEach(() => {
   setup()
 })
 
+describe("start: confirmed cart lock loss", () => {
+  let controller: AbortController
+  beforeEach(() => {
+    controller = new AbortController()
+    lockSignal = controller.signal
+  })
+
+  async function expectClosed() {
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(r.body).toEqual({
+      code: "unexpected",
+      message: "Checkout could not be started",
+    })
+    expect(logs()).not.toContain("start.created")
+    expect(logs()).not.toContain("start.reused")
+    expect(logs()).not.toMatch(
+      /token_1|token_after_loss|checkout\.example|private_lease_detail/
+    )
+  }
+
+  it.each(["new", "reused"])(
+    "does not report a %s session when the provider rejects the completed callback",
+    async (kind) => {
+      if (kind === "reused") {
+        const cart = validCart({
+          payment_collection: {
+            id: "paycol_1",
+            amount: 12.95,
+            payment_sessions: [storedSession()],
+          },
+        })
+        setup([cart])
+        world.record = {
+          binding_hash: bindingHash(cart),
+          bound_session_id: "payses_old",
+        }
+      }
+      afterLockJob = () => {
+        controller.abort(new Error("private_lease_detail"))
+        controller.signal.throwIfAborted()
+      }
+      await expectClosed()
+      expect(world.orderAccess.rotateToken).toHaveBeenCalledTimes(1)
+      expect(mockFlows.createSessions).toHaveBeenCalledTimes(
+        kind === "new" ? 1 : 0
+      )
+    }
+  )
+
+  it("allows checkout with a live signal", async () => {
+    expect((await start()).code).toBe(200)
+  })
+
+  it("does not load a cart if the lease is already lost", async () => {
+    controller.abort()
+    await expectClosed()
+    expect(query.graph).not.toHaveBeenCalled()
+  })
+
+  it("does not allocate a reference after losing the lease on collection creation", async () => {
+    setup([validCart({ payment_collection: null }), validCart()])
+    mockFlows.createCollection.mockImplementationOnce(async () =>
+      controller.abort()
+    )
+    await expectClosed()
+    expect(world.orderAccess.ensureOrderRef).not.toHaveBeenCalled()
+  })
+
+  it("does not create sessions after losing the lease during reference allocation", async () => {
+    world.orderAccess.ensureOrderRef.mockImplementationOnce(async () => {
+      controller.abort()
+      return { order_ref: REF }
+    })
+    await expectClosed()
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("does not bind or delete a new session after losing the lease", async () => {
+    mockFlows.createSessions.mockImplementationOnce(async () => {
+      controller.abort()
+      return {
+        result: {
+          id: "payses_new",
+          data: { checkout_url: "https://checkout.example/new" },
+        },
+      }
+    })
+    await expectClosed()
+    expect(world.orderAccess.setBinding).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+  })
+
+  it("does not rotate a token after losing the lease during binding", async () => {
+    world.orderAccess.setBinding.mockImplementationOnce(async () =>
+      controller.abort()
+    )
+    await expectClosed()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("does not rotate a token on reuse after losing the lease during binding lookup", async () => {
+    const cart = validCart({
+      payment_collection: {
+        id: "paycol_1",
+        amount: 12.95,
+        payment_sessions: [storedSession()],
+      },
+    })
+    setup([cart])
+    world.orderAccess.findByCart.mockImplementationOnce(async () => {
+      controller.abort()
+      return { binding_hash: bindingHash(cart), bound_session_id: "payses_old" }
+    })
+    await expectClosed()
+    expect(world.orderAccess.findByCart).toHaveBeenCalledWith(CART)
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+  })
+
+  it("withholds the URL and token on lease loss during rotation", async () => {
+    world.orderAccess.rotateToken.mockImplementationOnce(async () => {
+      controller.abort()
+      return "token_after_loss"
+    })
+    await expectClosed()
+    expect(world.orderAccess.rotateToken).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("start: success paths", () => {
+  it("holds the cart lock with a lease longer than one whole Stripe call (B137-07)", async () => {
+    lockCalls.length = 0
+    const r = await start()
+    expect(r.code).toBe(200)
+    expect(lockCalls).toHaveLength(1)
+    expect(lockCalls[0].key).toBe(cartLockKey(CART))
+    expect(lockCalls[0].args).toEqual({
+      timeout: CART_LOCK_WAIT_SECONDS,
+      expire: CART_LOCK_EXPIRE_SECONDS,
+    })
+    expect(CART_LOCK_EXPIRE_SECONDS * 1000).toBeGreaterThan(
+      STRIPE_CALL_BUDGET_MS
+    )
+  })
+
   it("creates the payment collection, a session, binds it and rotates the token", async () => {
     const created = validCart()
     setup([validCart({ payment_collection: null }), created])
@@ -739,6 +909,19 @@ describe("start: the line price must still be the current price", () => {
     expect(mockFlows.deleteSessions.mock.invocationCallOrder[0]).toBeLessThan(
       mockFlows.refreshItems.mock.invocationCallOrder[0]
     )
+    expectNothingHandedOut()
+  })
+
+  it("does not refresh cart items after lease loss during session deletion", async () => {
+    const controller = new AbortController()
+    lockSignal = controller.signal
+    setup([withSession()], priced(14.95))
+    mockFlows.deleteSessions.mockImplementationOnce(async () =>
+      controller.abort()
+    )
+    expect((await start()).body.code).toBe("unexpected")
+    expect(mockFlows.deleteSessions).toHaveBeenCalledTimes(1)
+    expect(mockFlows.refreshItems).not.toHaveBeenCalled()
     expectNothingHandedOut()
   })
 
@@ -1265,6 +1448,39 @@ describe("start: Stripe and workflow failures", () => {
 })
 
 describe("start: rate limits", () => {
+  it("rejects off-market carts before consuming the buyer email quota", async () => {
+    const previousLimit = process.env.START_EMAIL_RATE_LIMIT
+    process.env.START_EMAIL_RATE_LIMIT = "2"
+    try {
+      const email = "market-check@example.test"
+      setup([validCart({ email })])
+      jest
+        .mocked(assertCartInStoreMarket)
+        .mockRejectedValueOnce(
+          new CheckoutError("unsupported_country", "Market not supported")
+        )
+      const rejected = await start()
+      expect(rejected.code).toBe(400)
+      expect(rejected.body.code).toBe("unsupported_country")
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+
+      expect((await start()).code).toBe(200)
+      expect((await start()).code).toBe(200)
+      setup([validCart({ email: email.toUpperCase() })])
+      const limited = await start()
+      expect(limited.code).toBe(429)
+      expect(limited.body.code).toBe("rate_limited")
+      expect(Number(limited.headers["Retry-After"])).toBeGreaterThan(0)
+      expect(mockFlows.createSessions).toHaveBeenCalledTimes(2)
+
+      setup([validCart({ email: "another-buyer@example.test" })])
+      expect((await start()).code).toBe(200)
+    } finally {
+      if (previousLimit === undefined) delete process.env.START_EMAIL_RATE_LIMIT
+      else process.env.START_EMAIL_RATE_LIMIT = previousLimit
+    }
+  })
+
   it("per cart: 429 with Retry-After once the limit is used", async () => {
     process.env.START_RATE_LIMIT = "1"
     try {

@@ -63,6 +63,8 @@ import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
   MARKET_LOCALE,
+  CART_LOCK_EXPIRE_SECONDS,
+  CART_LOCK_WAIT_SECONDS,
   STRIPE_CHECKOUT_PROVIDER_ID,
   cartLockKey,
 } from "../../../../../../lib/checkout/constants"
@@ -371,7 +373,12 @@ async function assertNoPaymentInFlight(
  * Checkout Sessions, or fails if one was just paid): a refresh alone keeps
  * them when the cart total happens to stay the same.
  */
-async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
+async function repriceCart(
+  scope: MedusaRequest["scope"],
+  cart: any,
+  assertHeld: () => void
+) {
+  assertHeld()
   const ids: string[] = (cart.payment_collection?.payment_sessions ?? []).map(
     (ps: any) => ps.id
   )
@@ -388,6 +395,7 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
       throw e
     }
   }
+  assertHeld()
   await refreshCartItemsWorkflow(scope).run({
     input: { cart_id: cart.id, force_refresh: true },
   })
@@ -431,7 +439,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     }
     const result = await locking.execute(
       cartLockKey(cartId),
-      async () => {
+      async (signal?: AbortSignal) => {
+        // Redis signals confirmed lease loss. Stop before the next write, even
+        // though cancellation cannot undo an operation already in flight.
+        const assertHeld = () => signal?.throwIfAborted()
+        assertHeld()
         let cart = await loadCart(query, cartId)
         // A cart opened before its store was paused or archived must not
         // start checkout (AG-014-02).
@@ -449,6 +461,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           cart.sales_channel_id,
           regionCountry
         )
+        assertHeld()
         // B135-03: velocity per buyer e-mail (hashed; the address is never
         // a limiter key or logged).
         {
@@ -483,7 +496,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         }
         const retrieved = await assertNoPaymentInFlight(cart)
         if (priceChanged) {
-          await repriceCart(req.scope, cart)
+          await repriceCart(req.scope, cart, assertHeld)
           logger.info(
             formatLog("checkout", "start.price_changed", { cart_id: cartId })
           )
@@ -549,6 +562,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         // Payment collection: create it, or bring its amount in line with the
         // cart (refresh deletes stale sessions, which expires their Checkout
         // Sessions).
+        assertHeld()
         if (!cart.payment_collection) {
           await createPaymentCollectionForCartWorkflow(req.scope).run({
             input: { cart_id: cartId },
@@ -569,6 +583,13 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         const currentHash = validatedHash
 
         // B-03: the token is rotated only after reuse or creation succeeded.
+        const rotateToken = async () => {
+          assertHeld()
+          const token = await orderAccess.rotateToken(cartId)
+          assertHeld()
+          return token
+        }
+        assertHeld()
         const access = await orderAccess.ensureOrderRef(cartId)
         const candidate = reuseCandidate(cart, totalCents, access.order_ref)
         let existing: any = null
@@ -611,23 +632,21 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           }
         }
         if (existing) {
-          logger.info(
-            formatLog("checkout", "start.reused", {
-              order_ref: access.order_ref,
-              payment_session_id: existing.id,
-            })
-          )
           await assertUnchanged()
+          const accessToken = await rotateToken()
           return {
+            event: "start.reused",
+            payment_session_id: existing.id,
             checkout_url: existing.data.checkout_url as string,
             order_ref: access.order_ref,
-            access_token: await orderAccess.rotateToken(cartId),
+            access_token: accessToken,
           }
         }
 
         // Creates a new Medusa payment session. Medusa first deletes the old
         // ones, which expires their Checkout Sessions (or refuses if one was
         // already paid: see the provider's expireOrRefuse).
+        assertHeld()
         const { result: session } = await createPaymentSessionsWorkflow(
           req.scope
         ).run({
@@ -653,21 +672,27 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         // Bound before the URL leaves the backend, so no webhook can come
         // first. If this fails, start fails, and the unbound session can
         // never complete an order (fail closed).
+        assertHeld()
         await orderAccess.setBinding(cartId, (session as any).id, currentHash)
+        assertHeld()
         await assertUnchanged()
-        logger.info(
-          formatLog("checkout", "start.created", {
-            order_ref: access.order_ref,
-            payment_session_id: (session as any).id,
-          })
-        )
+        const accessToken = await rotateToken()
         return {
+          event: "start.created",
+          payment_session_id: (session as any).id,
           checkout_url: url,
           order_ref: access.order_ref,
-          access_token: await orderAccess.rotateToken(cartId),
+          access_token: accessToken,
         }
       },
-      { timeout: 15 }
+      { timeout: CART_LOCK_WAIT_SECONDS, expire: CART_LOCK_EXPIRE_SECONDS }
+    )
+    // The provider can still reject the completed callback after lease loss.
+    logger.info(
+      formatLog("checkout", result.event, {
+        order_ref: result.order_ref,
+        payment_session_id: result.payment_session_id,
+      })
     )
     res.status(200).json({
       checkout_url: result.checkout_url,
