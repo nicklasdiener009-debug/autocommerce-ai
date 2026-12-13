@@ -1,0 +1,33 @@
+---
+name: supplier_orders
+description: Supplier order creation, trace, connector calls, manual intervention.
+---
+# Capsule: supplier_orders
+Last verified: ebc0161a (PR 120 head, branch claude/prompt-009-015-wave-2c; paths checked by scripts/org/check_capsules.py). Paths are under apps/backend/ unless they start with apps/.
+
+## Entry points and key files
+- src/modules/supplier-order/service.ts (createFromRouting, getSupplierOrder, listScoped, getTrace)
+- src/workflows/supplier-orders/{flows,steps,sources}.ts
+- src/jobs/supplier-order-sweep.ts
+- src/lib/supplier-orders, src/api/admin/ac/supplier-orders/**
+- src/lib/supplier/ (connectors, orchestrator)
+
+## Invariants
+- Idempotency key per order line set; duplicate event never creates a second supplier order.
+- Connector calls capped per supplier order, then manual intervention (contract 4.4).
+- Everything scoped by store_id; reads without store_id are refused.
+- Events ac.supplier_order.* are emitted from the service with the idempotency key.
+
+## Test commands
+- Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/supplier-order` (path under apps/backend)
+- Scope: src/modules/supplier-order src/workflows/supplier-orders
+- Typecheck/lint: `cd apps/backend && pnpm typecheck && pnpm lint`; wrap noisy runs with `scripts/org/quiet.sh`.
+
+## Unmerged branches that change this module
+- Supplier-cancel path 2ecfd92c (IR-92/99), B121-05 stack; B111-01 cancel path.
+
+## Gotchas
+- Cancelled lines feed order_ops and finance (cost reversal); change all three together.
+
+## Update rule
+- Whoever changes this module updates this file and bumps Last verified to their head sha.

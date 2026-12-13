@@ -239,6 +239,18 @@ def collect_markdown(root: Path) -> list[Path]:
     return files
 
 
+def check_capsules(root: Path) -> list[str]:
+    """Capsules must not list paths that do not exist (scripts/org/check_capsules.py)."""
+    if not (root / "docs/org/capsules").is_dir():
+        return []
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "org"))
+    try:
+        import check_capsules
+    finally:
+        sys.path.pop(0)
+    return [f"capsule: {p}" for p in check_capsules.check(root)]
+
+
 def run(root: Path, manifest_path: Path, only_existing: bool) -> list[str]:
     root = root.resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -251,6 +263,7 @@ def run(root: Path, manifest_path: Path, only_existing: bool) -> list[str]:
         problems += check_required(root, manifest)
     problems += check_duplicates(root, files, cache)
     problems += check_sections(root, manifest)
+    problems += check_capsules(root)
     return problems
 
 
