@@ -77,10 +77,9 @@ medusaIntegrationTestRunner({
       ],
     ])("products: %s", async (_name, url) => {
       const r = await get(url())
-      expect(r.status).toBeLessThan(500)
-      if (r.status === 200) {
-        expect(JSON.stringify(r.data)).not.toMatch(LEAK)
-      }
+      // IR-W2-118 L4: a non-200 would make the leak check vacuous.
+      expect(r.status).toBe(200)
+      expect(JSON.stringify(r.data)).not.toMatch(LEAK)
     })
 
     it("keeps public metadata", async () => {

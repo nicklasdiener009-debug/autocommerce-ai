@@ -189,3 +189,54 @@ describe("custom store route shapes", () => {
     ])
   })
 })
+
+describe("store response filter edge cases (IR-W2-118 L1, L2)", () => {
+  const { stripInternalStoreFields: strip } = jest.requireActual(
+    "../store-response-filter"
+  ) as typeof import("../store-response-filter")
+
+  it("drops a subtree past the depth limit instead of passing it through", () => {
+    let deep: any = { external_id: "sup:1", metadata: { ac_x: 1 } }
+    for (let i = 0; i < 40; i++) deep = { child: deep }
+    expect(JSON.stringify(strip(deep))).not.toMatch(/sup:1|ac_x/)
+  })
+
+  it("filters class instances and toJSON objects like JSON.stringify sees them", () => {
+    class Entity {
+      external_id = "sup:2"
+      metadata = { ac_import: { id: "SUP-2" }, brand: "Lumo" }
+      title = "Becher"
+    }
+    const withToJson = {
+      toJSON: () => ({ external_id: "sup:3", title: "Teller" }),
+    }
+    const out = JSON.stringify(
+      strip({ product: new Entity(), other: withToJson, at: new Date(0) })
+    )
+    expect(out).not.toMatch(/sup:2|sup:3|SUP-2|ac_import/)
+    expect(out).toContain("Lumo")
+    expect(out).toContain("Teller")
+    expect(out).toContain("1970-01-01T00:00:00.000Z")
+  })
+
+  it("filters an object whose toJSON returns itself (IR-W2-122 L1)", () => {
+    const self: any = { external_id: "sup:4", title: "Glas" }
+    self.toJSON = function () {
+      return this
+    }
+    const out = JSON.stringify(strip({ product: self }))
+    expect(out).not.toMatch(/sup:4/)
+    expect(out).toContain("Glas")
+  })
+
+  it("drops a legacy import handle from line-item snapshots (IR-W2-122 L2)", () => {
+    const out = strip({
+      items: [
+        { title: "Becher", product_handle: "imp-acme-feed-sup-77" },
+        { title: "Tasse", product_handle: "tasse-1a2b3c4d" },
+      ],
+    }) as any
+    expect(out.items[0].product_handle).toBeNull()
+    expect(out.items[1].product_handle).toBe("tasse-1a2b3c4d")
+  })
+})
