@@ -96,6 +96,20 @@
 	header >Cache-Control "no-store"
 }
 
+# Same, except the public catalogue reads (GET /store/products and
+# /store/products/:id). The backend read cache (AG-015-46) sets
+# "public, max-age=0, s-maxage=<ttl>" plus Vary on those, and "private,
+# no-store" for anything it did not store (bypass, error, cache off), so Caddy
+# must pass that header through untouched. Caddy has no response cache of its
+# own: s-maxage only matters to a CDN in front. Docs: docs/operations/load-test-reads.md.
+(uncached-except-catalogue) {
+	@notcatalogue not {
+		method GET HEAD
+		path /store/products /store/products/*
+	}
+	header @notcatalogue >Cache-Control "no-store"
+}
+
 # Storefront: http://localhost:8000 through the tunnel. Next.js sets the CSP,
 # frame and permissions headers itself (apps/storefront/next.config.ts), so
 # Caddy sends no second CSP (a duplicate would intersect with it). That CSP
@@ -123,7 +137,7 @@
 # own SAMEORIGIN (no script-src here: the admin SPA needs inline scripts).
 :9000 {
 	import common
-	import uncached
+	import uncached-except-catalogue
 	header Content-Security-Policy "frame-ancestors 'self'"
 	reverse_proxy backend:9000
 }

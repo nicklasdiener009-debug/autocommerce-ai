@@ -69,3 +69,9 @@ Storefront pages: about 7 times the throughput on the home page and about 17 tim
 
 ## Reproduce
 `python3 scripts/org/cloud_setup.py`, build both apps, `seed:demo`, start with `NODE_ENV=production`, then `npx autocannon@8 -c 50 -d 15 -H "x-publishable-api-key: <demo key>" <url>`. The demo publishable key is printed by the seed (public by design).
+
+## Store read cache and the proxy (AG-015-46)
+- The cache lives in the backend process (`apps/backend/src/lib/store-read-cache`, middleware `src/api/guards/store-read-cache.ts`). Env: `STORE_READ_CACHE_TTL_MS` (default 10000, max 30000, 0 = off). Reply header `x-ac-cache`: hit, miss, shared, bypass.
+- If Redis (the shared invalidation counter) cannot be read or bumped, the cache turns itself off and answers uncached until Redis is back. Followers of a failed leader compute their own answer.
+- `Caddyfile.staging` `:9000` imports `(uncached-except-catalogue)`: everything is `no-store` except GET/HEAD `/store/products` and `/store/products/*`, which keep the backend's `Cache-Control` (`public, max-age=0, s-maxage=<ttl>` plus `Vary`, or `private, no-store` when not stored). Caddy itself does not cache; `s-maxage` only helps a CDN. Never add a proxy cache that ignores `Vary` (publishable key, locale).
+- Check: `curl -si localhost:9000/store/products -H "x-publishable-api-key: <key>" | grep -i 'cache-control\\|x-ac-cache\\|vary'`.

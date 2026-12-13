@@ -111,9 +111,16 @@ export interface SupplierOrderConnector {
     external_order_ref?: string
     idempotency_key?: string
   }): Promise<SupplierOrderSnapshot | null>
-  cancelOrder(ref: {
-    external_order_ref: string
-  }): Promise<{ outcome: "cancelled" | "refused" | "unknown" }>
+  /**
+   * Must be idempotent per external_order_ref (IR-W2-99 L4): after a timeout
+   * the cancel path asks again. `refunded_minor` is the amount the supplier
+   * refunds when it says; without it the refund is booked `pending` at the
+   * confirmed cost until a supplier amount confirms it.
+   */
+  cancelOrder(ref: { external_order_ref: string }): Promise<{
+    outcome: "cancelled" | "refused" | "unknown"
+    refunded_minor?: number
+  }>
   getFulfilments(ref: {
     external_order_ref: string
   }): Promise<SupplierFulfilment[]>

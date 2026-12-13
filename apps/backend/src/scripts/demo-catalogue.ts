@@ -319,12 +319,14 @@ export const DEMO_PRODUCTS: DemoProduct[] = [
     de: {
       title: "Demo-Poster (Entwurf)",
       subtitle: "A2",
-      description: "Ein Entwurf, der im Shop nie sichtbar sein darf.",
+      description:
+        "Ein Entwurf, der im Shop nie sichtbar sein darf. Er dient nur dazu zu prüfen, dass Produkte im Status Entwurf ausgeblendet bleiben.",
     },
     nl: {
       title: "Demo-poster (concept)",
       subtitle: "A2",
-      description: "Een concept dat nooit zichtbaar mag zijn in de winkel.",
+      description:
+        "Een concept dat nooit zichtbaar mag zijn in de winkel. Het dient alleen om te controleren dat producten met de status concept verborgen blijven.",
     },
     ...single("DEMO-POSTER-STD", 11),
   },

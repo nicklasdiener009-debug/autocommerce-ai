@@ -11,6 +11,7 @@ import {
   ingestOrder,
   LIMITS,
   onBusinessEvent,
+  onManualShipment,
   runOrderOpsSweep,
 } from "../../../workflows/order-ops/flows"
 import OrderOps from "../models/order-ops"
@@ -430,6 +431,213 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       expect((await service.get("order_r2", STORE)).last_reason).toBe(
         "routing_refused:routing_input_invalid"
       )
+    })
+
+    it("moves a manually shipped order (no supplier order) to fulfilled once and never routes it again (B111-03)", async () => {
+      const shipped = new Map<string, { ordered: number; shipped: number }>()
+      deps = build({ manualShipment: async (id) => shipped.get(id) ?? null })
+      facts.set("order_m1", fact("order_m1"))
+      supplier.routing = "blocked"
+      await ingestOrder(deps, { order_id: "order_m1" })
+      expect(await statusOf("order_m1")).toBe("ready_for_routing")
+      expect(supplier.creates).toBe(1)
+
+      // Partial manual shipment: leaves routing, no second routing attempt.
+      shipped.set("order_m1", { ordered: 2, shipped: 1 })
+      expect(
+        (
+          await onManualShipment(deps, {
+            order_id: "order_m1",
+            fulfillment_id: "ful_1",
+          })
+        ).status
+      ).toBe("partially_fulfilled")
+      expect(supplier.creates).toBe(1)
+      // Replay of the same shipment event: duplicate, no change.
+      expect(
+        (
+          await onManualShipment(deps, {
+            order_id: "order_m1",
+            fulfillment_id: "ful_1",
+          })
+        ).status
+      ).toBe("duplicate")
+
+      shipped.set("order_m1", { ordered: 2, shipped: 2 })
+      expect(
+        (
+          await onManualShipment(deps, {
+            order_id: "order_m1",
+            fulfillment_id: "ful_2",
+          })
+        ).status
+      ).toBe("fulfilled")
+      const h = (await service.history("order_m1", STORE)).transitions
+      expect(
+        h.slice(-3).map((t) => [t.to, t.reason_code, t.evidence_ref])
+      ).toEqual([
+        ["in_fulfilment", "manual_partial_shipment", "medusa_shipment"],
+        ["partially_fulfilled", "manual_partial_shipment", "medusa_shipment"],
+        ["fulfilled", "manual_shipment", "medusa_shipment"],
+      ])
+
+      // Later advances: no supplier polling exceptions, no move, fulfilled stays.
+      now = new Date(now.getTime() + 60 * 86_400_000)
+      await dueNow("order_m1")
+      expect((await advanceOrder(deps, { order_id: "order_m1" })).status).toBe(
+        "fulfilled"
+      )
+      expect(
+        exceptions.filter(
+          (e) => e.kind === "tracking_missing" || e.kind === "shipment_delayed"
+        )
+      ).toEqual([])
+      expect(supplier.creates).toBe(1)
+      // Shipped is final for cancellation: a later cancel is refused with 409.
+      await expect(
+        service.transition({
+          order_id: "order_m1",
+          expected_from: "fulfilled",
+          path: ["cancellation_requested"],
+          actor: { type: "admin", id: "user_1" },
+          reason_code: "customer_cancel",
+        })
+      ).rejects.toMatchObject({ status: 409 })
+      expect(await statusOf("order_m1")).toBe("fulfilled")
+      expect(sends).toEqual([])
+    })
+
+    it("keeps an event's wake-up when a worker holding the lease releases with a backoff (IR-W2-97 M1)", async () => {
+      facts.set("order_w1", fact("order_w1"))
+      supplier.routing = "blocked"
+      await ingestOrder(deps, { order_id: "order_w1" })
+      // Storage level: event while A holds the lease, then A releases with a 6 h wait.
+      await service.acquire({
+        order_id: "order_w1",
+        owner: "A",
+        lease_ms: 60_000,
+      })
+      expect(
+        await service.scheduleFromEvent({
+          order_id: "order_w1",
+          event_id: "evt_w1",
+          consumer: "order_ops",
+        })
+      ).toEqual({ found: true, duplicate: false })
+      const later = new Date(Date.now() + 6 * 3_600_000)
+      const rel = await service.release({
+        order_id: "order_w1",
+        owner: "A",
+        wait: {
+          reason: "routing_blocked:out_of_stock",
+          next_attempt_at: later,
+          count: true,
+          status: "ready_for_routing",
+        },
+      })
+      expect(rel!.next_attempt_at!.getTime()).toBeLessThanOrEqual(Date.now())
+      expect(rel!.attempts).toBe(2)
+      // Without an event the backoff stands (the marker was cleared).
+      await service.acquire({
+        order_id: "order_w1",
+        owner: "B",
+        lease_ms: 60_000,
+      })
+      const rel2 = await service.release({
+        order_id: "order_w1",
+        owner: "B",
+        wait: {
+          reason: "routing_blocked:out_of_stock",
+          next_attempt_at: later,
+          count: false,
+          status: "ready_for_routing",
+        },
+      })
+      expect(rel2!.next_attempt_at!.getTime()).toBe(later.getTime())
+    })
+
+    it("does not lose a manual shipment that lands while routing holds the lease (IR-W2-97 M1)", async () => {
+      const shipped = new Map<string, { ordered: number; shipped: number }>()
+      let inner: unknown = null
+      deps = build({
+        manualShipment: async (id) => shipped.get(id) ?? null,
+      })
+      const base = deps
+      deps = {
+        ...base,
+        supplier: {
+          ...base.supplier,
+          // The operator ships, and the shipment event arrives, after the
+          // routing step read "not shipped" and while it holds the lease.
+          createForOrder: async (i) => {
+            const r = await base.supplier.createForOrder(i)
+            if (i.order_id === "order_w2" && inner === null) {
+              shipped.set("order_w2", { ordered: 2, shipped: 2 })
+              inner = await onManualShipment(base, {
+                order_id: "order_w2",
+                fulfillment_id: "ful_w2",
+              })
+            }
+            return r
+          },
+        },
+      }
+      facts.set("order_w2", fact("order_w2"))
+      supplier.routing = "blocked"
+      expect((await ingestOrder(deps, { order_id: "order_w2" })).status).toBe(
+        "ready_for_routing"
+      )
+      expect(inner).toMatchObject({ status: "busy" })
+      // Still due now (not pushed to the routing backoff): the sweep moves it.
+      const row = await service.get("order_w2", STORE)
+      expect(row.next_attempt_at!.getTime()).toBeLessThanOrEqual(Date.now())
+      const swept = await runOrderOpsSweep(deps, { limit: 50 })
+      expect(swept.advanced).toBeGreaterThanOrEqual(1)
+      expect(await statusOf("order_w2")).toBe("fulfilled")
+      expect(supplier.creates).toBe(1)
+    })
+
+    it("ships a manual order in one go straight from ready_for_routing, and ignores orders with supplier orders (B111-03)", async () => {
+      const shipped = new Map<string, { ordered: number; shipped: number }>()
+      deps = build({ manualShipment: async (id) => shipped.get(id) ?? null })
+      facts.set("order_m2", fact("order_m2"))
+      supplier.routing = "blocked"
+      await ingestOrder(deps, { order_id: "order_m2" })
+      shipped.set("order_m2", { ordered: 2, shipped: 2 })
+      expect(
+        (
+          await onManualShipment(deps, {
+            order_id: "order_m2",
+            fulfillment_id: "ful_3",
+          })
+        ).status
+      ).toBe("fulfilled")
+      // Not shipped yet: routing proceeds as before.
+      facts.set("order_m3", fact("order_m3"))
+      shipped.set("order_m3", { ordered: 2, shipped: 0 })
+      supplier.routing = "routed"
+      expect((await ingestOrder(deps, { order_id: "order_m3" })).status).toBe(
+        "in_fulfilment"
+      )
+      // Supplier-routed order with a Medusa shipment: supplier path still owns it.
+      shipped.set("order_m3", { ordered: 2, shipped: 2 })
+      expect(
+        (
+          await onManualShipment(deps, {
+            order_id: "order_m3",
+            fulfillment_id: "ful_4",
+          })
+        ).status
+      ).toBe("in_fulfilment")
+      // Unknown order: ignored.
+      expect(
+        (
+          await onManualShipment(deps, {
+            order_id: "order_none",
+            fulfillment_id: "ful_5",
+          })
+        ).status
+      ).toBe("ignored")
     })
 
     it("stops at blocked_by_policy on a governance deny and resumes only through an admin", async () => {

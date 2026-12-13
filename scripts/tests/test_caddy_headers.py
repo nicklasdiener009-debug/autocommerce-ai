@@ -26,7 +26,10 @@ class CaddyHeaders(unittest.TestCase):
 
     def test_api_admin_and_mail_are_uncached(self):
         self.assertIn("header >Cache-Control \"no-store\"", block("(uncached)"))
-        self.assertIn("import uncached", block(":9000"))
+        self.assertIn("import uncached-except-catalogue", block(":9000"))
+        ex = block("(uncached-except-catalogue)")  # AG-015-46: store read cache header passes
+        self.assertIn("path /store/products /store/products/*", ex)
+        self.assertIn("header @notcatalogue >Cache-Control \"no-store\"", ex)
         self.assertIn("import uncached", block(":8025"))
         self.assertNotIn("immutable", block(":9000"))
 

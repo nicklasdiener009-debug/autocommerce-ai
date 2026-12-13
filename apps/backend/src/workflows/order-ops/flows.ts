@@ -7,6 +7,11 @@ import type {
 import type { OrderOpsStatus } from "../../lib/order-ops/states"
 import type { Actor, OrderOpsRow } from "../../modules/order-ops/service"
 import type { SupplierOrderRow } from "../../modules/supplier-order/service"
+import {
+  COST_OVER_AUTHORIZED,
+  costOverAuthorized,
+  costToleranceMinor,
+} from "../../lib/supplier-orders/money-guards"
 import type { OrderOpsDeps } from "./deps"
 import { recoverExpiredNotices, sendDueNotices } from "./notices"
 import {
@@ -14,6 +19,7 @@ import {
   deriveNotices,
   fulfilmentPath,
   fulfilmentProgress,
+  type FulfilmentProgress,
   parcelDelayed,
   type TraceSupplierOrder,
 } from "./rules"
@@ -252,10 +258,53 @@ async function stepEligibility(
   return move(["ready_for_routing"], "eligible")
 }
 
+/**
+ * Manual fulfilment (B111-03, launch F-06): an order with no supplier order
+ * row in any status (rejected and cancelled ones count: such an order stays
+ * on the supplier path, conservative) that an operator shipped by hand in
+ * Medusa. Null when the order has supplier orders or the deployment reads
+ * no shipments. `sos` is the caller's list when it already has one.
+ */
+async function manualProgress(
+  deps: OrderOpsDeps,
+  row: OrderOpsRow,
+  sos?: SupplierOrderRow[]
+): Promise<FulfilmentProgress | null> {
+  if (!deps.manualShipment) return null
+  if ((sos ?? (await liveSupplierOrders(deps, row))).length > 0) return null
+  const m = await deps.manualShipment(row.order_id)
+  if (!m) return null
+  const ordered = Math.max(0, m.ordered)
+  const shipped = Math.min(ordered, Math.max(0, m.shipped))
+  return {
+    ordered,
+    shipped,
+    delivered: 0,
+    any_shipped: shipped > 0,
+    all_shipped: ordered > 0 && shipped >= ordered,
+    all_delivered: false,
+  }
+}
+
+/** Evidence of a manual move: Medusa's own shipment records (IR-W2-97 L2). */
+const MANUAL_EVIDENCE = "medusa_shipment"
+
+const manualReason = (path: OrderOpsStatus[]) =>
+  path.includes("fulfilled") ? "manual_shipment" : "manual_partial_shipment"
+
 async function stepRouting(
   deps: OrderOpsDeps,
   row: OrderOpsRow
 ): Promise<StepResult> {
+  // Shipped by hand before routing found a supplier: never route it again.
+  const manual = await manualProgress(deps, row)
+  if (manual?.any_shipped) {
+    const path: OrderOpsStatus[] = [
+      "in_fulfilment",
+      ...(fulfilmentPath("in_fulfilment", manual) ?? []),
+    ]
+    return move(path, manualReason(path), MANUAL_EVIDENCE)
+  }
   try {
     const r = await deps.supplier.createForOrder({
       order_id: row.order_id,
@@ -338,6 +387,39 @@ function stopFor(sos: SupplierOrderRow[]): Move | null {
     : null
 }
 
+/**
+ * IR-W2-92 M2: a supplier confirmed a cost above the governance-authorised
+ * amount (plus `SUPPLIER_COST_TOLERANCE_MINOR`) → manual_intervention, once
+ * per supplier order. The supplier flow opened the `price_changed`
+ * exception at the ack. An admin `resume` after reviewing the cost is the
+ * acceptance: a supplier order already stopped for this reason (transition
+ * with the same reason and evidence) does not stop the order again.
+ */
+async function costOverStop(
+  deps: OrderOpsDeps,
+  row: OrderOpsRow,
+  live: SupplierOrderRow[]
+): Promise<Move | null> {
+  const tolerance =
+    deps.config.supplier_cost_tolerance_minor ?? costToleranceMinor()
+  const over = live.filter((s) => costOverAuthorized(s, tolerance))
+  if (over.length === 0) return null
+  const { transitions } = await deps.store.history(row.order_id, row.store_id)
+  const stopped = new Set(
+    transitions
+      .filter(
+        (t) =>
+          t.to === "manual_intervention" &&
+          t.reason_code === COST_OVER_AUTHORIZED
+      )
+      .map((t) => t.evidence_ref)
+  )
+  const first = over.find((s) => !stopped.has(s.id))
+  return first
+    ? move(["manual_intervention"], COST_OVER_AUTHORIZED, first.id)
+    : null
+}
+
 const liveOnly = (sos: SupplierOrderRow[]) =>
   sos.filter((s) => !DEAD.has(s.status))
 
@@ -371,8 +453,11 @@ async function stepSubmission(
   const after = stopFor(sos)
   if (after) return after
   const live = liveOnly(sos)
-  if (live.length > 0 && live.every((s) => SO_ACCEPTED.has(s.status)))
+  if (live.length > 0 && live.every((s) => SO_ACCEPTED.has(s.status))) {
+    const over = await costOverStop(deps, row, live)
+    if (over) return over
     return move(["in_fulfilment"], "supplier_orders_accepted", live[0].id)
+  }
   if (live.some((s) => s.status === "awaiting_approval"))
     // Woken by the supplier-order events once an admin submits with the approval.
     return wait("supplier_order_awaiting_approval", null, false)
@@ -400,6 +485,15 @@ async function stepFulfilment(
   row: OrderOpsRow
 ): Promise<StepResult> {
   const sos = await liveSupplierOrders(deps, row)
+  const manual = await manualProgress(deps, row, sos)
+  if (manual) {
+    // Medusa's own fulfilments are the only evidence; no supplier to poll,
+    // so no tracking/overdue exceptions. Delivery is not tracked: a manual
+    // order stays fulfilled until an admin completes it.
+    const path = fulfilmentPath(row.status, manual)
+    if (path) return move(path, manualReason(path), MANUAL_EVIDENCE)
+    return wait("manual_fulfilment", null, false)
+  }
   for (const so of sos) {
     if (!SO_SYNCABLE.has(so.status) || !so.external_order_ref) continue
     try {
@@ -653,6 +747,29 @@ export async function onBusinessEvent(
   if (!r.found) return { status: "ignored", reason: "no_order_ops" }
   if (r.duplicate) return { status: "duplicate", reason: null }
   return advanceOrder(deps, { order_id })
+}
+
+/**
+ * Consumer of Medusa's `shipment.created` for order operations (B111-03):
+ * schedules the order once per fulfilment (processed-event marker
+ * `shipment.created:<fulfillment id>`), then advances it. The advance reads
+ * the shipped quantities from Medusa, so a replay, a lost lease or an
+ * out-of-order delivery changes nothing that state does not justify.
+ */
+export async function onManualShipment(
+  deps: OrderOpsDeps,
+  input: { order_id: string; fulfillment_id: string }
+): Promise<
+  AdvanceResult | { status: "ignored" | "duplicate"; reason: string | null }
+> {
+  const r = await deps.store.scheduleFromEvent({
+    order_id: input.order_id,
+    event_id: `shipment.created:${input.fulfillment_id}`,
+    consumer: CONSUMER,
+  })
+  if (!r.found) return { status: "ignored", reason: "no_order_ops" }
+  if (r.duplicate) return { status: "duplicate", reason: null }
+  return advanceOrder(deps, { order_id: input.order_id })
 }
 
 /** Discovery paging: missingOrderIds takes at most 500 ids; 20 pages cover 10,000 orders per window. */

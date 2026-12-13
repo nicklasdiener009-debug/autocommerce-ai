@@ -32,6 +32,10 @@ export async function startServerProcess(
         // No admin build in tests; the store API is all this server needs.
         DISABLE_MEDUSA_ADMIN: "true",
         TS_NODE_TRANSPILE_ONLY: "true",
+        // These specs check what the server computes, not the catalogue read
+        // cache (AG-015-46), which would hide another process's write for up
+        // to its TTL.
+        STORE_READ_CACHE_TTL_MS: "0",
         NODE_OPTIONS: "",
       },
       stdio: ["pipe", "pipe", "pipe"],

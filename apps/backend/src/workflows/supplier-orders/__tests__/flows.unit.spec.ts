@@ -716,6 +716,75 @@ describe("submit", () => {
     )
   })
 
+  it("B106-03 duplicate prevention: every attempt sends the one supplier key, governance gets a key per attempt", async () => {
+    let attempt = 0
+    const t = setup({
+      connector: connector({
+        createOrder: jest
+          .fn()
+          .mockRejectedValueOnce(
+            new SupplierOrderError(
+              "timeout_before_send",
+              "definitely_not_sent",
+              true
+            )
+          )
+          .mockResolvedValueOnce({
+            external_order_ref: "SUP-1",
+            confirmed_cost_minor: 1300,
+            currency: "eur",
+          }),
+      }),
+    })
+    const base = t.service.claimSubmission.getMockImplementation()!
+    t.service.claimSubmission.mockImplementation(async (i: any) => {
+      attempt += 1
+      const c: any = await base(i)
+      return {
+        ...c,
+        submission: {
+          id: `susub_${attempt}`,
+          attempt,
+          governance_key: `so:suord_1:attempt:${attempt}`,
+        },
+      }
+    })
+    expect((await submit(t.container)).outcome).toBe("not_sent")
+    expect((await submit(t.container)).outcome).toBe("accepted")
+    const keys = t.conn.createOrder.mock.calls.map(
+      (c: any) => c[1].idempotency_key
+    )
+    expect(keys).toEqual(["so:suord_1:v1", "so:suord_1:v1"])
+    expect(
+      t.governance.authorize.mock.calls.map((c: any) => c[0].idempotency_key)
+    ).toEqual(["so:suord_1:attempt:1", "so:suord_1:attempt:2"])
+    expect(
+      t.service.recordSubmissionOutcome.mock.calls.map(
+        (c: any) => c[0].submission_id
+      )
+    ).toEqual(["susub_1", "susub_2"])
+  })
+
+  it("B106-03 timeout: a connector that answers after the timeout is recorded once, as uncertain", async () => {
+    let resolveLate: (v: unknown) => void = () => undefined
+    const t = setup({
+      connector: connector({
+        createOrder: jest.fn(() => new Promise((r) => (resolveLate = r))),
+      }),
+    })
+    const r = await submit(t.container, { timeout_ms: 5 })
+    resolveLate({
+      external_order_ref: "SUP-LATE",
+      confirmed_cost_minor: 1300,
+      currency: "eur",
+    })
+    await new Promise((r) => setImmediate(r))
+    expect(r.outcome).toBe("uncertain")
+    expect(t.service.recordSubmissionOutcome).toHaveBeenCalledTimes(1)
+    expect(t.conn.createOrder).toHaveBeenCalledTimes(1)
+    expect(t.governance.confirm).toHaveBeenCalledTimes(1)
+  })
+
   it("an answer that was not applied is confirmed as uncertain", async () => {
     const t = setup({
       service: {
