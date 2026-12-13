@@ -5,7 +5,7 @@
  * this file: rates are basis points (21 % = 2100).
  */
 
-import { toCents } from "../../modules/stripe-checkout/money"
+import { toCents, toDecimalString } from "../../modules/stripe-checkout/money"
 
 export type InvoiceLine = {
   description: string
@@ -81,13 +81,19 @@ export function centsToTotal(
   total_minor: number
 ): number[] {
   const SCALE = 1_000_000n // micro-units of a cent
+  // B144-01: decimal digits, not float toFixed; 8 places (micro-cents),
+  // the 9th rounds half up so BigNumber noise below 1e-8 disappears.
   const exact = amounts.map((a) => {
-    const n = Number(a)
-    if (a === null || a === undefined || a === "" || !Number.isFinite(n))
-      throw new Error("invoice: amount is not a number")
-    const [i, f = ""] = Math.abs(n).toFixed(8).split(".")
-    const v = BigInt(i) * 100n * SCALE + BigInt(f.slice(0, 8).padEnd(8, "0"))
-    return n < 0 ? -v : v
+    const m = DECIMAL_RE.exec(decimalOf(a))
+    if (!m) throw new Error("invoice: amount is not a number")
+    const [, sign, i, f = ""] = m
+    const nine = (f + "000000000").slice(0, 9)
+    let v =
+      BigInt(i) * 100n * SCALE +
+      BigInt(nine.slice(0, 8)) +
+      (Number(nine[8]) >= 5 ? 1n : 0n)
+    if (sign === "-") v = -v
+    return v
   })
   const floor = exact.map((v) =>
     v >= 0n ? v / SCALE : -((-v + SCALE - 1n) / SCALE)
@@ -109,13 +115,65 @@ export function centsToTotal(
   return cents
 }
 
-/** Percent from Medusa tax lines (e.g. 21 or 19.5) to basis points. */
+const DECIMAL_RE = /^(-?)(\d+)(?:\.(\d+))?$/
+
+/** Exact decimal string of an amount-like value, or "" when it is not one. */
+function decimalOf(v: unknown): string {
+  if (v === null || v === undefined || v === "") return ""
+  if (typeof v === "object" && !("value" in v) && !("raw" in v)) {
+    const numeric = (v as { numeric?: unknown }).numeric
+    if (typeof numeric !== "number") return ""
+    v = numeric
+  }
+  try {
+    return toDecimalString(v as never)
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * Percent from Medusa tax lines (e.g. 21 or 19.5) to basis points, half up
+ * on the decimal digits (toCents: percent x 100). B144-01: was
+ * Math.round(n * 100), which rounds 1.005 % to 100 bp in binary floats.
+ */
 export function rateToBp(percent: unknown): number {
-  const n = Number(percent)
-  if (!Number.isFinite(n) || n < 0 || n > 100) {
+  const s = decimalOf(percent)
+  let bp: number
+  try {
+    if (!DECIMAL_RE.test(s)) throw new Error()
+    bp = toCents(s)
+  } catch {
     throw new Error("invoice: invalid VAT rate")
   }
-  return Math.round(n * 100)
+  if (bp < 0 || bp > 10000 || s.startsWith("-")) {
+    throw new Error("invoice: invalid VAT rate")
+  }
+  return bp
+}
+
+/**
+ * Integer a / b (b > 0) rounded half up, away from zero, in exact integer
+ * arithmetic (B144-01: replaces Math.round of a float quotient).
+ */
+export function divHalfUp(a: number, b: number): number {
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || b <= 0) {
+    throw new Error("invoice: divHalfUp needs integers and b > 0")
+  }
+  const A = BigInt(Math.abs(a))
+  const B = BigInt(b)
+  const q = (2n * A + B) / (2n * B)
+  return Number(a < 0 ? -q : q)
+}
+
+/** A line quantity: a positive whole number (number, string or Medusa BigNumber). */
+export function toQuantity(v: unknown): number {
+  const m = DECIMAL_RE.exec(decimalOf(v))
+  const n = m && !m[1] && !(m[3] ?? "").replace(/0+$/, "") ? Number(m[2]) : NaN
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new Error("invoice: invalid quantity")
+  }
+  return n
 }
 
 /** Splits a gross amount (may be negative) into net and VAT. */
