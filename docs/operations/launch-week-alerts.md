@@ -13,13 +13,13 @@ Dry run of the question "what must wake the owner in launch week, and does each 
 | 1 | `[stripe-webhook] payment.amount_mismatch`, `payment.binding_mismatch`, `payment.orphaned` | P1 money | yes | troubleshooting "Webhook delivery failure", "Payment pending too long" |
 | 2 | `[notifications] payment.unreconciled` (job and subscriber) | P1 money | yes (8 specs) | troubleshooting "Payment pending too long" |
 | 3 | `[notifications] detection.failed`, `detection.truncated` | P1 (the P1 detector itself is blind) | yes | observability only: **gap A1** |
-| 4 | `[stripe-webhook] webhook.rejected` burst (more than 5 in 15 min), `webhook.dedupe_unavailable`, `webhook.lookup_failed` | P2 | **none** (**gap A2**) | troubleshooting "Webhook delivery failure" |
-| 5 | `[checkout] start.failed`, `attention.emit_failed`, `attention.mark_failed` | P2 (customers cannot pay, or an attention flag is lost) | `start.failed` yes; attention lines **none** (**gap A3**) | observability inventory only: **gap A1** |
+| 4 | `[stripe-webhook] webhook.rejected` burst (more than 5 in 15 min), `webhook.dedupe_unavailable`, `webhook.lookup_failed` | P2 | **none** (untested at B125-05, fixed in B126-04) | troubleshooting "Webhook delivery failure" |
+| 5 | `[checkout] start.failed`, `attention.emit_failed`, `attention.mark_failed` | P2 (customers cannot pay, or an attention flag is lost) | `start.failed` yes; attention lines **none** (fixed in B126-04) | observability inventory only: **gap A1** |
 | 6 | `[order-status] stripe_unavailable` | P2 | yes | troubleshooting "Stripe unavailable" |
 | 7 | `[supplier_order] event.emit_failed`, `exception.open_failed` | P1 (a supplier problem may stay invisible) | yes | **gap A1** |
 | 8 | Open `ops_exception` of severity critical; kinds `payment_uncertain`, `supplier_submission_uncertain`, `refund_failed`, `reconciliation_discrepancy`, `budget_overrun` | P1 | yes (module specs) | incident-response sections 3-4 |
 | 9 | Other exception kinds (`supplier_rejected`, `no_eligible_supplier`, `inventory_shortage`, `price_changed`, `shipment_delayed`, `tracking_missing`, `cancellation_conflict`, `risk_review`, `governance_denied`, `operating_cycle_failed`) older than 24 h | P2 daily digest | yes | contract 4.6 |
-| 10 | `[supplier-sync] supplier_sync.run_abandoned`, `state_update_failed`, `supplier_http_failed`; `supplier.health` failing | P2 | `state_update_failed` yes; `run_abandoned`, `supplier_http_failed` **none** (**gap A2**) | **gap A1** |
+| 10 | `[supplier-sync] supplier_sync.run_abandoned`, `state_update_failed`, `supplier_http_failed`; `supplier.health` failing | P2 | `state_update_failed` yes; `run_abandoned`, `supplier_http_failed` **none** (untested at B125-05, fixed in B126-04) | **gap A1** |
 | 11 | `[finance_ledger] producer.record_failed`, `producer.read_failed`, `backfill.failed` | P2 (revenue not booked) | record/read yes; `backfill.failed` **none** | **gap A1** |
 | 12 | `[validation] validation_expiry.sweep_failed` | P3 | yes | none (low) |
 | 13 | `[commerce_ceo] reports.failed`, `cycles.failed`, `[marketing_ops]`/`[measurement-stripe] sync.failed`, `[pricing] alerts.failed` | P3 daily digest | `cycles.failed` **none**, rest yes | none (low) |
@@ -27,12 +27,11 @@ Dry run of the question "what must wake the owner in launch week, and does each 
 | 15 | `[support-intake] contact.hash_key_missing`, `[privacy-request] orphan_case_unflagged` | P2 (GDPR clock) | yes | none: **gap A1** |
 | 16 | Host signals: `/health` down, Postgres or Redis down, `BACKUP_FAILED`, disk over 85 % | P1/P2 | n/a (probe not written) | observability section 3, staging runbook 9, troubleshooting |
 
-## 2. Gaps found
-- **A1 (docs).** No single table maps log line to owner action. Section 3 below closes it; troubleshooting and incident-response should link here.
-- **A2 (tests).** No spec asserts `webhook.rejected`, `webhook.dedupe_unavailable`, `webhook.lookup_failed`, `supplier_sync.run_abandoned`, `supplier_http_failed`, `backfill.failed`, `cycles.failed`, `rate_limit.in_memory`. Adding them is backend work (apps/backend is out of this brief's docs scope), proposed as one small follow-up brief.
-- **A3 (tests).** `attention.emit_failed` and `attention.mark_failed` are untested.
-- **A4 (design).** Nothing reads these log lines yet: the probe in observability section 3 is still only a design (G2) and its rules cover items 1 to 3, 4 and 8 but not items 5 to 7, 10, 11, 14, 15. Add them as probe rules when the probe is written.
-- **A5 (blind spots, no signal at all).** Delivery failure of the operator notification itself (a P1 page that is never delivered is silent), and a stopped scheduler (no job ran for 15 min). The dead-man's switch covers the host but not a live host with a dead job runner; add "last run of `ac-detect-unreconciled-payments` older than 15 min" as a probe rule.
+## 2. Gaps found and status (B126-04)
+- **A1 (docs). Closed.** Section 3 maps each line to an owner action; troubleshooting and incident-response should link here.
+- **A2/A3 (tests). Closed.** Specs now assert event name and field names, and that no e-mail address leaks, for `webhook.rejected`, `webhook.dedupe_unavailable`, `webhook.lookup_failed`, `attention.mark_failed`, `attention.emit_failed`, `cycles.failed`, `backfill.failed`, `rate_limit.in_memory` (`apps/backend/src/lib/ops/__tests__/launch-alert-events.unit.spec.ts`), `supplier_sync.run_abandoned` (`schedule-metrics.unit.spec.ts`) and `supplier_http_failed` (`http.unit.spec.ts`).
+- **A4 (probe). Rules written, not deployed.** [scripts/ops/launch_probe.py](../../scripts/ops/launch_probe.py) is a pure, offline rule evaluator (health result, recent log lines, job ages in, fired rules out; test: `scripts/tests/test_launch_probe.py`). It sends nothing. Collecting the inputs on the VM and delivery stay open (G2, owner decision on the channel).
+- **A5 (blind spots). Narrowed.** An undelivered operator notification is already logged as `[notifications] notification.failed` and tested (`dispatch.unit.spec.ts`, gives up after MAX_ATTEMPTS); the probe now pages P1 on it. A stopped job runner is caught by the `stale_job:` rule (last run older than 15 min for `ac-detect-unreconciled-payments` and `ac-supplier-sync-scheduler`, 5 min for `ac-notification-retries`; a missing last-run value also fires). Still open: the VM must expose job last-run times (for example from `workflow_execution` or the scheduler log) to feed it.
 
 ## 3. Owner action per page
 | Signal | First action |
@@ -47,7 +46,8 @@ Dry run of the question "what must wake the owner in launch week, and does each 
 | GDPR lines (15) | Handle the request within the legal period; see the privacy runbook. |
 
 ## 4. Verdict
-For a first launch week the money and supplier paths are covered by tests and (for money) runbook text; the main risk is not a missing test but that **nothing watches these lines yet** (A4, A5). Recommended before launch: write the probe with the rules above (owner decision on the channel, G2), and add the A2/A3 specs.
+For a first launch week the money and supplier paths are covered by tests and (for money) runbook text; the main risk is not a missing test but that **nothing watches these lines yet** (A4). Recommended before launch: collect the probe inputs on the VM and choose the delivery channel (owner decision, G2).
 
 ## Change log
 - 2026-12-12 B125-05: created.
+- 2026-12-12 B126-04: specs for the untested events, offline probe rules, stale-job and undelivered-notification rules.

@@ -238,7 +238,19 @@ describe("abandoned runs", () => {
       started_at: new Date(h.clock.t).toISOString(),
     })
     h.lock.held.set("supplier-sync:acme-test:cost", "live-owner")
+    const warns: Array<[string, unknown]> = []
+    h.deps.logger = {
+      info: () => undefined,
+      warn: (c: string, f?: unknown) => void warns.push([c, f]),
+    } as typeof h.deps.logger
     const cleaned = await cleanupAbandoned(h.deps)
+    // Launch-week alert signal (B126-04): code plus ids only, nothing else.
+    expect(warns).toEqual([
+      [
+        "supplier_sync.run_abandoned",
+        { run_id: crashed.id, supplier_id: "acme-test" },
+      ],
+    ])
     expect(cleaned.map((r) => r.id)).toEqual([crashed.id])
     expect((await h.store.getRun(crashed.id))!).toMatchObject({
       status: "failed",

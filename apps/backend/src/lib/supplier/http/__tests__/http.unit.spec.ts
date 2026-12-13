@@ -553,6 +553,17 @@ describe("safe HTTP client against the controlled supplier server", () => {
       )
       .catch(() => {})
     const all = lines.join("\n")
+    // Launch-week alert signal (B126-04): the failure line names host and code only.
+    const failed = lines
+      .map((l) => JSON.parse(l))
+      // The recorder lets fields.code shadow the event name: the terminal
+      // failure is the one line with an attempt and no retry delay.
+      .filter((l) => l.attempt !== undefined && l.delay_ms === undefined)
+    expect(failed.length).toBeGreaterThan(0)
+    for (const f of failed)
+      expect(Object.keys(f).sort()).toEqual(
+        expect.arrayContaining(["attempt", "code", "host"])
+      )
     expect(lines.length).toBeGreaterThan(2)
     for (const s of ["zqy8", "QUERYVALUE", "/v1/products", "ACME-P1"])
       expect(all).not.toContain(s)
