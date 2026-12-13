@@ -1,4 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { ProductValidationError } from "../../../../../../modules/product-validation/errors"
 import { ROUTE_ID, notFound, parse } from "../../../lifecycle/shared"
 import { requireStoreScope, storeQuery } from "../../../launch/shared"
 import { deps, sendError } from "../../shared"
@@ -22,6 +23,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     if (run?.store_id !== store_id) return notFound(res, "validation run")
     res.json({ run })
   } catch (e) {
+    if (e instanceof ProductValidationError && e.code === "run_not_found")
+      return notFound(res, "validation run")
     sendError(res, e)
   }
 }

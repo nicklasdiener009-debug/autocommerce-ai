@@ -8,6 +8,10 @@ import {
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
+import {
+  PRODUCT_VALIDATION_MODULE,
+  type ProductValidationModuleService,
+} from "../../src/modules/product-validation"
 import { seedDemo } from "../../src/scripts/seed-demo"
 
 /**
@@ -174,6 +178,7 @@ medusaIntegrationTestRunner({
     let admin: Record<string, string>
     let A: Keys
     let B: Keys
+    let validationRunId: string
     const aIds: { table: string; id: string }[] = []
     const unseeded: Record<string, string> = {}
     const findings: string[] = []
@@ -296,6 +301,12 @@ medusaIntegrationTestRunner({
           return false
         case "json":
         case "jsonb":
+          // CampaignRow expects lists, even for an unsubmitted campaign.
+          if (table === "marketing_campaign") {
+            if (name === "budget_versions" || name === "attempts") return "[]"
+            if (name === "creative_ids")
+              return JSON.stringify([`${MARK}_${variant}_creative`])
+          }
           return JSON.stringify({ [MARK]: `${MARK}_${variant}_${table}` })
         case "timestamptz":
         case "timestamp":
@@ -489,6 +500,19 @@ medusaIntegrationTestRunner({
       A = await makeStore("Sweep A", "nl")
       B = await makeStore("Sweep B", "de")
       await seedStoreA()
+      // Generated rows can fail schema checks. Require one real validation
+      // run so a sweep of only missing ids cannot pass for this route.
+      const validation = container.resolve<ProductValidationModuleService>(
+        PRODUCT_VALIDATION_MODULE
+      )
+      const run = await validation.startRun({
+        link_id: `${MARK}_link`,
+        product_id: `${MARK}_product`,
+        store_id: A.channel,
+        rule_version: "validation-v1",
+      })
+      validationRunId = run.id
+      aIds.push({ table: "validation_run", id: run.id })
     })
 
     it("seeds store A rows in every store_id table it can generate", async () => {
@@ -496,6 +520,42 @@ medusaIntegrationTestRunner({
       const seededTables = new Set(aIds.map((r) => r.table))
       // most tables must seed, or the sweep proves little
       expect(seededTables.size).toBeGreaterThan(storeTables.length / 2)
+    })
+
+    it("shows a seeded campaign in its own attribution only", async () => {
+      const read = (store: Keys) =>
+        api.get("/admin/ac/marketing/attribution", {
+          ...ok,
+          headers: { ...admin, [STORE_HEADER]: store.channel },
+        })
+      const own = await read(A)
+      expect(own.status).toBe(200)
+      expect(own.data.attribution.campaigns).toContainEqual(
+        expect.objectContaining({ campaign_id: `${MARK}_c_marketing_campaign` })
+      )
+      const foreign = await read(B)
+      expect(foreign.status).toBe(200)
+      expect(leaks(foreign.data, [])).toBe(false)
+    })
+
+    it("serves a validation run to its store and hides it from the other store", async () => {
+      const read = (store: Keys) =>
+        api.get(`/admin/ac/validation/runs/${validationRunId}`, {
+          ...ok,
+          headers: admin,
+          params: { store_id: store.channel },
+        })
+      const own = await read(A)
+      expect(own.status).toBe(200)
+      expect(own.data.run).toMatchObject({
+        id: validationRunId,
+        store_id: A.channel,
+      })
+      const foreign = await read(B)
+      expect([foreign.status, foreign.data]).toEqual([
+        404,
+        { code: "not_found", message: "validation run not found" },
+      ])
     })
 
     it("no admin read, list, export or search under store B's keys shows store A's data", async () => {

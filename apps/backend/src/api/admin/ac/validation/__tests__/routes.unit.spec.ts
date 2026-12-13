@@ -245,7 +245,10 @@ describe("GET runs", () => {
     )
     r = res()
     await getRun(scoped(), r)
-    expect(r.statusCode).toBe(404)
+    expect([r.statusCode, r.body]).toEqual([
+      404,
+      { code: "not_found", message: "validation run not found" },
+    ])
   })
 
   it("get by id needs the store scope; another store's run is 404 (B122-04)", async () => {
@@ -262,8 +265,10 @@ describe("GET runs", () => {
       store.getRun.mockResolvedValueOnce({ id: "vr_1", store_id, results: [] })
       r = res()
       await getRun(req({ query: { store_id: "sc_a" } }), r)
-      expect(r.statusCode).toBe(404)
-      expect(r.body).not.toHaveProperty("run")
+      expect([r.statusCode, r.body]).toEqual([
+        404,
+        { code: "not_found", message: "validation run not found" },
+      ])
     }
   })
 
