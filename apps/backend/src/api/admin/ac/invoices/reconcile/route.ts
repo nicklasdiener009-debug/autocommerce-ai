@@ -17,9 +17,10 @@ const body = z.strictObject({ store_id: id, order_id: id })
  * idempotent). Needs a signed-in admin user.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  // Authenticate before validating: a bad caller learns nothing about the body.
+  if (!(await requireUser(req, res))) return
   const b = parse(body, req.body, res)
   if (!b) return
-  if (!(await requireUser(req, res))) return
   if (!(await requireStore(req, res, b.store_id))) return
   res.json(await ensureCreditNotesForOrder(req.scope, b.store_id, b.order_id))
 }

@@ -51,6 +51,9 @@ import {
  */
 
 applyTestEnv()
+// The catalogue read cache (AG-015-46) would serve a shopper price the launch
+// steps below have just changed: this spec reads prices after every step.
+process.env.STORE_READ_CACHE_TTL_MS = "0"
 process.env.SUPPLIER_ADMIN_RATE_LIMIT = "1000"
 process.env.VALIDATION_ADMIN_RATE_LIMIT = "1000"
 process.env.STORES_ADMIN_RATE_LIMIT = "1000"
