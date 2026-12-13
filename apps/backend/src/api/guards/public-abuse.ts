@@ -231,7 +231,9 @@ export async function authFailureLimit(
   }
   let logger = undefined as { warn(m: string): void } | undefined
   try {
-    logger = req.scope?.resolve(ContainerRegistrationKeys.LOGGER) as never
+    logger = req.scope?.resolve(ContainerRegistrationKeys.LOGGER) as {
+      warn(m: string): void
+    }
   } catch {
     logger = undefined
   }
