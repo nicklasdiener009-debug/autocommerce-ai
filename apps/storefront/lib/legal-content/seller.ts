@@ -33,10 +33,14 @@ const FIELDS = {
   deliveryDays: "LEGAL_DELIVERY_DAYS",
 } as const
 
+// KvK and VAT ID are required too (coordinator decision 2026-12-13, B142-05):
+// the imprint shows them, so a missing one keeps the "incomplete" note on.
 const REQUIRED: (keyof typeof FIELDS)[] = [
   "name",
   "address",
   "email",
+  "kvk",
+  "vatId",
   "deliveryDays",
 ]
 

@@ -13,6 +13,8 @@ const full = readSeller({
   LEGAL_SELLER_NAME: "Test BV",
   LEGAL_SELLER_ADDRESS: "Teststraat 1, 1234 AB Teststad",
   LEGAL_SELLER_EMAIL: "info@example.invalid",
+  LEGAL_SELLER_KVK: "00000000",
+  LEGAL_SELLER_VAT_ID: "NL000000000B01",
   LEGAL_DELIVERY_DAYS: "2-4",
 })
 
@@ -48,6 +50,21 @@ describe("legal pages", () => {
       LEGAL_SELLER_EMAIL: "c",
     })
     expect(noDelivery.incomplete).toBe(true)
+    // KvK and VAT ID are required (decision 2026-12-13): either missing
+    // keeps the incomplete note on although the imprint would render.
+    const base = {
+      LEGAL_SELLER_NAME: "a",
+      LEGAL_SELLER_ADDRESS: "b",
+      LEGAL_SELLER_EMAIL: "c",
+      LEGAL_SELLER_KVK: "1",
+      LEGAL_SELLER_VAT_ID: "2",
+      LEGAL_DELIVERY_DAYS: "2-4",
+    }
+    expect(readSeller(base).incomplete).toBe(false)
+    expect(readSeller({ ...base, LEGAL_SELLER_KVK: "" }).incomplete).toBe(true)
+    expect(readSeller({ ...base, LEGAL_SELLER_VAT_ID: " " }).incomplete).toBe(
+      true
+    )
   })
 
   it("lists the ac_orders cookie in both cookie lists", () => {
