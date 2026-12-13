@@ -66,6 +66,7 @@ import {
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
 import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
+import { isLockTimeout } from "../../../../../../lib/order-ops/order-lock"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
   checkLimit,
@@ -375,6 +376,9 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
   })
 }
 
+const CHECKOUT_BUSY_CODE = "checkout_busy"
+const CHECKOUT_BUSY_RETRY_AFTER_SECONDS = 15
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
   const query = req.scope.resolve(
@@ -626,6 +630,17 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       res.status(409).json({
         code: PAYMENT_PENDING_CODE,
         message: PAYMENT_PENDING_MESSAGE,
+      })
+      return
+    }
+    // B136-08: the cart lock is still held (another start, or the lease of a
+    // crashed process, at most 60 s). Nothing was done: a retryable 409.
+    if (isLockTimeout(e)) {
+      logger.warn(formatLog("checkout", "start.busy", { cart_id: cartId }))
+      res.setHeader("Retry-After", String(CHECKOUT_BUSY_RETRY_AFTER_SECONDS))
+      res.status(409).json({
+        code: CHECKOUT_BUSY_CODE,
+        message: "Checkout is busy for this cart; please try again shortly",
       })
       return
     }
