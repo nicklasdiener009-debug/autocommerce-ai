@@ -489,7 +489,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
 
     // 5b. stock_mass_zero guard (B130-08): a feed that would zero most of
     //     the supplier's in-stock SKUs writes nothing until an admin
-    //     acknowledges it or a later run repeats it.
+    //     acknowledges it (a repeat never applies by itself).
     const zeroIds = decisions
       .filter(
         (d) =>

@@ -21,7 +21,7 @@ const stockPages = (...pages: [string, number, string][][]) =>
   )
 
 describe("run status rules", () => {
-  it("a complete, clean stock run succeeds, applies per page and stores a checkpoint per page", async () => {
+  it("a complete, clean stock run succeeds, applies once after all pages (IR-W2-130 H1) and stores its checkpoint", async () => {
     const h = harness(undefined, {
       stock: {
         pages: stockPages(
@@ -46,9 +46,9 @@ describe("run status rules", () => {
       applied: 3,
       failed: 0,
     })
+    // One apply per run, so the stock_mass_zero guard sees every page.
     expect(h.stock.calls).toEqual([
-      { mode: "incremental", complete: false, n: 2 },
-      { mode: "incremental", complete: false, n: 1 },
+      { mode: "incremental", complete: false, n: 3 },
     ])
     expect(run.source_meta.pages).toBe(2)
     expect(run.source_meta.feed_sha256).toMatch(/^[0-9a-f]{64}$/)
@@ -178,7 +178,7 @@ describe("run status rules", () => {
     expect(r3.status).toBe("failed")
   })
 
-  it("an apply failure stops the run: partial after an applied page, failed otherwise", async () => {
+  it("a stock apply failure fails the run: the run is applied once, so nothing is applied", async () => {
     const h = harness(undefined, {
       stock: { pages: stockPages([["A", 5, "t1"]], [["B", 1, "t1"]]) },
     })
@@ -186,7 +186,7 @@ describe("run status rules", () => {
     let n = 0
     h.stock.applyStock = async (...a: Parameters<typeof orig>) => {
       n += 1
-      if (n === 2) throw new TypeError("boom")
+      if (n === 1) throw new TypeError("boom")
       return orig(...a)
     }
     const run = await executeRun(h.deps, {
@@ -194,8 +194,9 @@ describe("run status rules", () => {
       kind: "stock_only",
       trigger: "manual",
     })
-    expect(run.status).toBe("partial")
-    expect(run.counts.failed).toBe(1)
+    expect(n).toBe(1)
+    expect(run.status).toBe("failed")
+    expect(run.counts.failed).toBe(2)
     expect(run.error_summary.unexpected_typeerror).toBe(1)
   })
 
@@ -488,7 +489,7 @@ describe("locks", () => {
     expect(h.lock.held.size).toBe(0)
   })
 
-  it("a lost lease stops the run before the next page (partial, lock_lost)", async () => {
+  it("a lost lease stops a stock run before its single apply (failed, lock_lost, nothing written)", async () => {
     const h = harness(undefined, {
       stock: { pages: stockPages([["A", 1, "t1"]], [["B", 1, "t1"]]) },
     })
@@ -502,9 +503,9 @@ describe("locks", () => {
       kind: "stock_only",
       trigger: "manual",
     })
-    expect(r.status).toBe("partial")
+    expect(r.status).toBe("failed")
     expect(r.error_summary.lock_lost).toBe(1)
-    expect(h.stock.levels.has("B")).toBe(false)
+    expect(h.stock.calls).toHaveLength(0)
   })
 
   it("locking unavailable → 503, nothing recorded", async () => {
@@ -527,7 +528,7 @@ describe("locks", () => {
 })
 
 describe("recovery", () => {
-  it("resumes the last failed run from its stored checkpoint, with attempt + 1", async () => {
+  it("recovers a failed stock run with attempt + 1, refetching the whole feed (one apply per stock run, IR-W2-130 H1)", async () => {
     const h = harness(undefined, {
       stock: {
         pages: stockPages([["A", 1, "t1"]], [["B", 2, "t1"]], [["C", 3, "t1"]]),
@@ -555,8 +556,14 @@ describe("recovery", () => {
       recovers_run_id: failed.id,
       status: "succeeded",
     })
-    expect(h.connector.calls.map((c) => c.cursor)).toEqual(["2"])
-    expect(rec2.counts).toMatchObject({ fetched: 1, applied: 1 })
+    // A stock run stores no mid-run checkpoint (it applies once at the
+    // end), so recovery starts at the first page; A and B are unchanged.
+    expect(h.connector.calls.map((c) => c.cursor)).toEqual([
+      undefined,
+      "1",
+      "2",
+    ])
+    expect(rec2.counts).toMatchObject({ fetched: 3, applied: 1, unchanged: 2 })
     expect(h.stock.levels.get("C")!.qty).toBe(3)
     await expect(
       executeRun(h.deps, {
@@ -566,6 +573,36 @@ describe("recovery", () => {
         trigger: "manual",
       })
     ).rejects.toMatchObject({ code: "nothing_to_recover" })
+  })
+
+  it("resumes a failed per-page (cost) run from its stored checkpoint, with attempt + 1", async () => {
+    const h = harness(undefined, {
+      cost: {
+        pages: [
+          [rec(1, { id: "A", cost: 100 })],
+          [rec(2, { id: "B", cost: 200 })],
+          [rec(3, { id: "C", cost: 300 })],
+        ],
+        failAt: { at: 2, error: new ConnectorError("unavailable", "x") },
+      },
+    })
+    const failed = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "price_only",
+      trigger: "manual",
+    })
+    expect(failed.status).toBe("partial")
+    h.connector.feeds.cost!.failAt = undefined
+    h.connector.calls = []
+    const rec2 = await executeRun(h.deps, {
+      supplier_id: "acme-test",
+      kind: "recovery",
+      domain: "cost",
+      trigger: "manual",
+    })
+    expect(rec2).toMatchObject({ attempt: 2, status: "succeeded" })
+    expect(h.connector.calls.map((c) => c.cursor)).toEqual(["2"])
+    expect(rec2.counts).toMatchObject({ fetched: 1, applied: 1 })
   })
 
   it("restarts from the beginning when the failed run stored no checkpoint", async () => {

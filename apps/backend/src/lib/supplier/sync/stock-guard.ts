@@ -16,8 +16,9 @@ import {
  * the supplier's in-stock SKUs to zero, and at least a minimum number of
  * them (default 10), is not applied: the last known stock stays, a hold
  * (the `stock_mass_zero` alert) is opened, and the same feed applies only
- * after an admin acknowledges the hold or when a second, later run sends
- * the same zeroing set again. Pure helpers plus one gate per apply call.
+ * after an admin acknowledges the hold; a repeat of the feed never applies
+ * by itself (IR-W2-130 M1). The orchestrator applies a stock run once,
+ * after all pages, so the gate sees the whole run (IR-W2-130 H1).
  */
 
 /** In stock as last stored: `in_stock` with a positive quantity. */
@@ -83,17 +84,13 @@ export async function massZeroGate(
     if (isMassZero(zeroIds.length, previous, threshold_bp, min_skus)) {
       const fingerprint = holdFingerprint(zeroIds)
       if (active && active.fingerprint === fingerprint) {
+        // Only an admin acknowledgement releases a held feed (decision
+        // 00:03Z 13 Dec, IR-W2-130 M1): a supplier outage repeating the
+        // same zeros on later runs stays held.
         if (active.status === "acknowledged")
           return {
             hold: false,
             close: { id: active.id, resolution: "applied_after_ack" },
-          }
-        // A second, later run with the same zeroing set confirms the feed.
-        // A retry of the same run is not a second feed.
-        if (active.run_id !== opts.run_id)
-          return {
-            hold: false,
-            close: { id: active.id, resolution: "applied_repeat_feed" },
           }
         return { hold: true, hold_row: active, created: false }
       }

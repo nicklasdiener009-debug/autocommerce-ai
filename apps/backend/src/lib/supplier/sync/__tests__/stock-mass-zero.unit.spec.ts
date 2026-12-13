@@ -17,8 +17,8 @@ import {
  * B130-08 stock_mass_zero guard: a stock feed that would zero more than
  * the configured share (default 80 %, at least 10 SKUs) of the supplier's
  * in-stock SKUs is held: last known stock kept, a hold (alert) opened,
- * applied only after an admin acknowledgement or a second, later run with
- * the same zeroing set.
+ * applied only after an admin acknowledgement (a repeat never applies by
+ * itself, IR-W2-130 M1).
  */
 const ids = (n: number) =>
   Array.from({ length: n }, (_, i) => `V${String(i).padStart(3, "0")}`)
@@ -193,18 +193,24 @@ describe("stock_mass_zero guard (B130-08)", () => {
     })
   })
 
-  it("applies a second, later run with the same zeroing set (supplier really sold out)", async () => {
+  it("IR-W2-130 M1: later runs repeating the same zeroing set stay held until an admin acknowledges (supplier outage)", async () => {
     const t = await stocked(20)
     await t.run(t.zero(ids(20)), "r1")
-    const r = await t.run(t.zero(ids(20)), "r2")
+    for (const run of ["r2", "r3", "r4"]) {
+      const r = await t.run(t.zero(ids(20)), run)
+      expect(r.every((x) => x.outcome === "pending_review")).toBe(true)
+    }
+    expect(t.levels(ids(20)).every((l) => l === 5)).toBe(true)
+    const [hold] = [...t.holds.holds.values()]
+    expect(t.holds.holds.size).toBe(1)
+    expect(hold).toMatchObject({ status: "open", run_id: "r1" })
+    expect(
+      t.warns.filter(([c]) => c === "supplier_stock_mass_zero_held")
+    ).toHaveLength(1)
+    await t.sync.acknowledgeHold(hold.id, "user_1")
+    const r = await t.run(t.zero(ids(20)), "r5")
     expect(r.every((x) => x.outcome === "applied")).toBe(true)
     expect(t.levels(ids(20)).every((l) => l === 0)).toBe(true)
-    const [hold] = [...t.holds.holds.values()]
-    expect(hold).toMatchObject({
-      status: "closed",
-      resolution: "applied_repeat_feed",
-      closed_run_id: "r2",
-    })
   })
 
   it("is idempotent on double runs: a retried run stays held with one hold and one alert; re-running after apply changes nothing", async () => {
@@ -217,7 +223,8 @@ describe("stock_mass_zero guard (B130-08)", () => {
       t.warns.filter(([c]) => c === "supplier_stock_mass_zero_held")
     ).toHaveLength(1)
     expect(t.levels(ids(20)).every((l) => l === 5)).toBe(true)
-    // Confirmed by a later run, then the same run delivered twice more.
+    // Acknowledged and applied, then the same run delivered twice more.
+    await t.sync.acknowledgeHold([...t.holds.holds.values()][0].id, "user_1")
     await t.run(t.zero(ids(20)), "r2")
     const z = t.zero(ids(20))
     const r3 = await t.run(z, "r3")
@@ -271,6 +278,7 @@ describe("stock_mass_zero guard (B130-08)", () => {
   it("a failed hold close never fails the applied run", async () => {
     const t = await stocked(20)
     await t.run(t.zero(ids(20)), "r1")
+    await t.sync.acknowledgeHold([...t.holds.holds.values()][0].id, "user_1")
     t.holds.failClose = true
     const r = await t.run(t.zero(ids(20)), "r2")
     expect(r.every((x) => x.outcome === "applied")).toBe(true)
