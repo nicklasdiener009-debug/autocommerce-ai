@@ -134,3 +134,41 @@ describe("CartContents", () => {
     expect(dropped).toContain('aria-hidden="true"')
   })
 })
+
+describe("image loading (B137-04)", () => {
+  it("only the first grid image loads eagerly with high priority; the rest are lazy", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProductGrid, {
+        locale: "nl",
+        dict: nl,
+        products: [
+          remoteProduct(),
+          { ...remoteProduct(), id: "prod_2", handle: "mug-2" },
+          { ...remoteProduct(), id: "prod_3", handle: "mug-3" },
+        ],
+      })
+    )
+    const imgs = html.match(/<img[^>]*>/g) ?? []
+    expect(imgs).toHaveLength(3)
+    expect(imgs[0]).toContain('fetchPriority="high"')
+    expect(imgs[0]).not.toContain('loading="lazy"')
+    for (const img of imgs.slice(1)) {
+      expect(img).toContain('loading="lazy"')
+      expect(img).not.toContain("fetchPriority")
+    }
+  })
+
+  it("a non-priority catalogue image is lazy and has a fixed size", () => {
+    const html = renderToStaticMarkup(
+      createElement(CatalogueImage, {
+        src: "/demo/mug.svg",
+        alt: "",
+        size: 96,
+        sizes: "96px",
+      })
+    )
+    expect(html).toContain('loading="lazy"')
+    expect(html).toContain('width="96"')
+    expect(html).toContain('height="96"')
+  })
+})

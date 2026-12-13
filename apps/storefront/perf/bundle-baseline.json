@@ -1,0 +1,22 @@
+{
+  "unit": "bytes gzip, client JS without the nomodule polyfill",
+  "total": 182352,
+  "routes": {
+    "/_global-error/page": 137568,
+    "/_not-found/page": 137568,
+    "/(chooser)/page": 137568,
+    "/[locale]/cart/page": 159100,
+    "/[locale]/checkout/cancelled/page": 153150,
+    "/[locale]/checkout/page": 160568,
+    "/[locale]/checkout/return/page": 153933,
+    "/[locale]/legal/[page]/page": 153150,
+    "/[locale]/newsletter/confirm/page": 153150,
+    "/[locale]/order/[ref]/page": 153933,
+    "/[locale]/order/[ref]/request/[kind]/page": 153150,
+    "/[locale]/page": 158799,
+    "/[locale]/products/[handle]/page": 160188,
+    "/[locale]/service/cancel/page": 155514,
+    "/[locale]/service/privacy/page": 155514,
+    "/[locale]/service/return/page": 155514
+  }
+}

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start -p 8000",
     "lint": "eslint .",
+    "bundle-budget": "node scripts/bundle-budget.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",

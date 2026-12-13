@@ -93,6 +93,11 @@ jobs:
         run: pnpm test
       - name: Build (turbo; runs medusa build for the backend)
         run: pnpm build
+      # B137-04: storefront client JS must stay within +10% of the committed
+      # baseline (apps/storefront/perf/bundle-baseline.json). After an intended
+      # change: pnpm --filter @autocommerce/storefront bundle-budget --update.
+      - name: Storefront bundle budget
+        run: pnpm --filter @autocommerce/storefront bundle-budget
       - name: Typecheck with generated Medusa types
         run: pnpm typecheck
       # AG-015-31: db:generate for every custom module must create nothing
