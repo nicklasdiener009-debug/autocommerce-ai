@@ -123,6 +123,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 - `medusaIntegrationTestRunner` restores the database before each test: seed inside each test.
 - Local `tsc` shows a few errors in `integration-tests/` from stale generated `.medusa` types; CI typecheck is the judge.
 - Docs: `python3 scripts/check_docs.py`; scripts: `python3 -m unittest discover -s scripts/tests`.
+- Storefront colour contrast (WCAG AA): `python3 scripts/org/contrast_check.py` (token matrix plus every CSS rule's text/background; exit 1 on a failing pair).
 
 ## Git and CI gotchas
 - Push only `task/<ID>-<slug>` (workers) or `claude/*` (lead). Merge `origin/main` in, never rebase or force-push.
