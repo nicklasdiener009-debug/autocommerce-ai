@@ -202,7 +202,8 @@ medusaIntegrationTestRunner({
       const register = () =>
         api.post(
           "/auth/customer/emailpass/register",
-          { email: `r-${email}`, password: "pw-" + ipSeq },
+          // 12+ characters: the password policy (B138-01) answers 400 first.
+          { email: `r-${email}`, password: "Rk7-limit-probe-" + ipSeq },
           { ...ok, headers: { "x-forwarded-for": nextIp() } }
         )
       // The first creates the identity (not a failure); the second fails

@@ -160,6 +160,9 @@ const GLOBAL_READS = new Set([
   "/admin/ac/suppliers/quality",
   "/admin/ac/suppliers/research-export",
   "/admin/ac/suppliers/runs/[run_id]",
+  // Supplier feed holds (B130-08): one per supplier, no store_id column,
+  // counts only (supplier-stock-hold.ts); suppliers are platform-wide.
+  "/admin/ac/suppliers/stock-holds",
 ])
 
 medusaIntegrationTestRunner({
