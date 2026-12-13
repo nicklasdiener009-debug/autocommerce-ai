@@ -22,6 +22,7 @@ Owner: Nicklas Diener. CEO: the Claude session running each prompt thread (see 0
 | 05-model-routing.md | Model / effort / tool selection, Claude Code usage, cost rules |
 | 06-project-foundation-audit.md | PROMPT-001 repository and environment audit |
 | 07-token-efficiency-policy.md | Owner's permanent token and compute efficiency policy (D-023) |
+| AGENT-QUICKSTART.md | One-page worker start: setup, touched-spec commands, ledger report, pitfalls |
 | MIGRATION.md | Record of the PROMPT-001 migration from the project folder |
 | procedures/update-status.md | The UPDATE STATUS reconciliation procedure |
 | procedures/verification.md | Review, revision and acceptance workflow, completion gate |
