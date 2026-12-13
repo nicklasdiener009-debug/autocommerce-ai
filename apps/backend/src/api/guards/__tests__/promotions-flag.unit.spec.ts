@@ -58,6 +58,8 @@ describe("promotions are off unless PROMOTIONS_ENABLED=true (B146-01, D-043)", (
     expect(s).toMatch(/refuseCartPromoCodes/)
     expect(s).toMatch(/refuseAdminPromotionWrites/)
     for (const m of [
+      "/admin/draft-orders/:id/edit/promotions",
+      '"/admin/draft-orders"',
       "/admin/promotions",
       "/admin/campaigns",
       '"/store/carts"',

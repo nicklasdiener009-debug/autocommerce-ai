@@ -677,6 +677,19 @@ export default defineMiddlewares({
       matcher,
       middlewares: [refuseCartPromoCodes],
     })),
+    // Draft orders (admin-made carts): promo codes on create/update and the
+    // edit/promotions route follow the same switch. Order edits have no
+    // promotion route in Medusa 2.23.
+    ...["/admin/draft-orders", "/admin/draft-orders/:id"].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseCartPromoCodes],
+    })),
+    {
+      method: ["POST", "DELETE"],
+      matcher: "/admin/draft-orders/:id/edit/promotions",
+      middlewares: [refuseAdminPromotionWrites],
+    },
     ...[
       "/admin/promotions",
       "/admin/promotions/*",
