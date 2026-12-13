@@ -259,7 +259,11 @@ medusaIntegrationTestRunner({
         true,
         { actor_type: "user", actor_id: user_id }
       )
-      const on = await measure()
+      // The paid order reaches the report asynchronously (flaky in CI): wait.
+      const on = await waitFor(async () => {
+        const m = await measure()
+        return m.products?.length ? m : null
+      })
       const [p] = on.products
       const c = on.cart_counts.products[p.product_id]
       // The paid order's cart and the removed-line cart: two carts, once each.
