@@ -40,7 +40,7 @@ Backend unit, from `apps/backend`: `TEST_TYPE=unit NODE_OPTIONS=--experimental-v
 - Fake secrets in tests are built by concatenation (`"sk_" + "live_" + "x"`) so secret scanners and push protection stay quiet.
 - `scripts/ops/migration_check.py --db` needs Postgres (step 3); the static checks run without it.
 - Regenerate the module map last, after every other edit: `python3 scripts/org/module_map.py` (CI runs `--check`).
-- Review numbers have collided before (IR-W2-97 was used twice): take the next free one from `ls /mnt/project-files/reviews | sort`.
+- Review numbers have collided before (IR-W2-97 was used twice): claim one with `python3 scripts/org/next_ir.py --claim` (reads reviews/ and the ledger, creates the file atomically).
 - A shallow clone pushes thin packs only with `git -c push.negotiate=true push`.
 
 ## Pull requests
