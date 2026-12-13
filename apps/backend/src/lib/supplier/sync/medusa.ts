@@ -14,9 +14,10 @@ import { ACK_CONFLICT } from "../../../modules/supplier-offer/service"
 import { DEFAULT_TARGETS } from "../../../modules/catalogue-import/lib/state"
 import type { SafeLogger } from "../contract"
 import { createCostSync, type CostSyncService } from "./cost"
-import { createStockSync } from "./stock"
+import { createStockSync, targetLevel } from "./stock"
 import {
   SyncError,
+  ownedBySupplier,
   type AlertRow,
   type InventoryPort,
   type InventoryVariant,
@@ -305,18 +306,115 @@ export function medusaInventory(
         })
       }
       if (update.length) {
-        await updateInventoryLevelsWorkflow(container).run({
-          input: {
-            updates: update.map((w) => ({
-              location_id: locationId,
-              inventory_item_id: w.inventory_item_id,
-              stocked_quantity: w.quantity,
-            })),
-          },
-        })
+        await writeLevelsUnderLock(
+          container,
+          locationId,
+          update.map((w) => ({
+            inventory_item_id: w.inventory_item_id,
+            quantity: w.quantity,
+          }))
+        )
       }
     },
   }
+}
+
+/**
+ * B128-01: writes stocked levels under Medusa's per-inventory-item lock (the
+ * key `reserveInventoryStep` and `adjustInventoryLevelsStep` hold) and
+ * re-reads the reserved quantity inside it, so a reservation that a checkout
+ * took after the sync read its levels can never end up above stocked
+ * (AG8-21 clamp without the stale read). `onlyLower` skips any write that
+ * would raise the level (release reconciliation never adds stock).
+ * Returns the writes actually made.
+ */
+export async function writeLevelsUnderLock(
+  container: MedusaContainer,
+  locationId: string,
+  writes: { inventory_item_id: string; quantity: number }[],
+  opts: { onlyLower?: boolean } = {}
+): Promise<{ inventory_item_id: string; quantity: number }[]> {
+  if (!writes.length) return []
+  const keys = [...new Set(writes.map((w) => w.inventory_item_id))]
+  const inventory = container.resolve(Modules.INVENTORY)
+  const locking = container.resolve(Modules.LOCKING)
+  return await locking.execute(keys, async () => {
+    const levels = await inventory.listInventoryLevels(
+      { inventory_item_id: keys, location_id: locationId },
+      { take: null }
+    )
+    const now = new Map(
+      levels.map((l) => [
+        l.inventory_item_id,
+        {
+          stocked: Number(l.stocked_quantity),
+          reserved: Number(l.reserved_quantity ?? 0),
+        },
+      ])
+    )
+    const updates: { inventory_item_id: string; quantity: number }[] = []
+    for (const w of writes) {
+      const cur = now.get(w.inventory_item_id)
+      const quantity = Math.max(w.quantity, cur?.reserved ?? 0)
+      if (cur && quantity === cur.stocked) continue
+      if (opts.onlyLower && (!cur || quantity > cur.stocked)) continue
+      updates.push({ inventory_item_id: w.inventory_item_id, quantity })
+    }
+    if (updates.length) {
+      await updateInventoryLevelsWorkflow(container).run({
+        input: {
+          updates: updates.map((u) => ({
+            location_id: locationId,
+            inventory_item_id: u.inventory_item_id,
+            stocked_quantity: u.quantity,
+          })),
+        },
+      })
+    }
+    return updates
+  })
+}
+
+/**
+ * B128-01: after reservations are released (order cancelled), lowers the
+ * level of supplier-owned variants back to what the stored supplier stock
+ * asks for. The AG8-21 clamp raised stocked to the reserved quantity; without
+ * this the released units would stay sellable although the supplier has none
+ * (a phantom unit until a newer stock observation arrives). Only lowers,
+ * never below the remaining reservations. Returns the variant IDs changed.
+ */
+export async function reconcileReleasedStock(
+  container: MedusaContainer,
+  variantIds: string[]
+): Promise<string[]> {
+  const ids = [...new Set(variantIds.filter(Boolean))]
+  if (!ids.length) return []
+  const offers = await (
+    container.resolve(SUPPLIER_OFFER_MODULE) as SupplierOfferModuleService
+  ).listSupplierOffers({ variant_id: ids } as any, { take: null } as any)
+  if (!offers.length) return []
+  const locationId = await resolveStockLocationId(container)
+  const variants = await medusaInventory(container, locationId).loadVariants(
+    offers.map((o: any) => o.variant_id)
+  )
+  const writes: { inventory_item_id: string; quantity: number }[] = []
+  const variantOfItem = new Map<string, string>()
+  for (const o of offers as any[]) {
+    const v = variants.get(o.variant_id)
+    if (!v || !o.stock_state) continue
+    if (!ownedBySupplier(o.supplier_id, v.product_external_id)) continue
+    for (const item of v.items) {
+      if (item.level === null) continue
+      const target = targetLevel(o.stock_state, o.stock_quantity, item.level)
+      if (target === null || target >= item.level) continue
+      writes.push({ inventory_item_id: item.inventory_item_id, quantity: target })
+      variantOfItem.set(item.inventory_item_id, o.variant_id)
+    }
+  }
+  const done = await writeLevelsUnderLock(container, locationId, writes, {
+    onlyLower: true,
+  })
+  return [...new Set(done.map((d) => variantOfItem.get(d.inventory_item_id)!))]
 }
 
 /** Registry module key of AG-004-02 and identity module key of AG-004-04. */

@@ -7,7 +7,9 @@ import { applyTestEnv } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { runImport } from "../../src/modules/catalogue-import/lib/run"
 import {
+  medusaInventory,
   offerStoreFromModule,
+  reconcileReleasedStock,
   supplierSyncServices,
   type SupplierSyncServices,
 } from "../../src/lib/supplier/sync/medusa"
@@ -584,6 +586,120 @@ medusaIntegrationTestRunner({
       })
       expect(Number(l.stocked_quantity)).toBe(3)
       expect(Number(l.reserved_quantity)).toBe(3)
+    })
+
+    /** Inventory item of a variant and its level at the seed location. */
+    async function itemLevel(variantId: string) {
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "product_variant",
+        fields: ["inventory_items.inventory_item_id"],
+        filters: { id: variantId },
+      })
+      const item = (data[0] as any).inventory_items[0].inventory_item_id
+      const [l] = await container.resolve(Modules.INVENTORY).listInventoryLevels({
+        inventory_item_id: item,
+        location_id: seed.stock_location_id,
+      })
+      return {
+        item,
+        stocked: Number(l.stocked_quantity),
+        reserved: Number(l.reserved_quantity),
+      }
+    }
+
+    it("B128-01: a reservation taken between the sync's read and its write never leaves stocked below reserved", async () => {
+      const [, b] = [...variantOf.keys()]
+      const vid = variantOf.get(b)!
+      const inventory = container.resolve(Modules.INVENTORY)
+      const port = medusaInventory(container, seed.stock_location_id)
+      await port.setLevels([
+        { inventory_item_id: (await itemLevel(vid)).item, quantity: 4, create: false },
+      ])
+      // The sync reads the level: nothing reserved yet.
+      const read = (await port.loadVariants([vid])).get(vid)!.items[0]
+      expect(read.reserved).toBe(0)
+      // A checkout completes in between (Medusa reserves under the item lock).
+      const [r] = await inventory.createReservationItems([
+        {
+          inventory_item_id: read.inventory_item_id,
+          location_id: seed.stock_location_id,
+          quantity: 2,
+        },
+      ])
+      // The sync then writes what it planned from its read: supplier now 0.
+      await port.setLevels([
+        { inventory_item_id: read.inventory_item_id, quantity: 0, create: false },
+      ])
+      const after = await itemLevel(vid)
+      expect(after.reserved).toBe(2)
+      expect(after.stocked).toBe(2)
+      await inventory.deleteReservationItems([r.id])
+    })
+
+    /** Supplier in stock with 6, the given reservations, then out of stock (AG8-21 clamp). */
+    async function clampedWith(ext: string, quantities: number[]) {
+      const vid = variantOf.get(ext)!
+      await sync.stock.applyStock(SUP, [obs(ext, { quantity: 6 })], run)
+      const { item } = await itemLevel(vid)
+      const rows = await container.resolve(Modules.INVENTORY).createReservationItems(
+        quantities.map((quantity) => ({
+          inventory_item_id: item,
+          location_id: seed.stock_location_id,
+          quantity,
+        }))
+      )
+      await sync.stock.applyStock(
+        SUP,
+        [obs(ext, { stock_state: "out_of_stock", quantity: 0, source_sequence: "2" })],
+        run
+      )
+      return { vid, item, rows }
+    }
+
+    it("B128-01: releasing a clamped reservation leaves no phantom stock the supplier does not have", async () => {
+      const [a] = [...variantOf.keys()]
+      const inventory = container.resolve(Modules.INVENTORY)
+      const { vid, rows } = await clampedWith(a, [3])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 3, reserved: 3 })
+      // The order is cancelled: Medusa deletes its reservations.
+      await inventory.deleteReservationItems(rows.map((x) => x.id))
+      const released = await itemLevel(vid)
+      console.log(
+        `B128-01 evidence: after release stocked ${released.stocked} reserved ${released.reserved} (supplier out_of_stock)`
+      )
+      // The same supplier evidence again is not newer, so the sync alone
+      // never corrects the level: 3 phantom units stay sellable.
+      await sync.stock.applyStock(
+        SUP,
+        [obs(a, { stock_state: "out_of_stock", quantity: 0, source_sequence: "2" })],
+        run
+      )
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 3, reserved: 0 })
+      // The order.canceled reconciliation lowers it to the supplier's stock.
+      expect(await reconcileReleasedStock(container, [vid, seedVariantId])).toEqual([vid])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 0, reserved: 0 })
+      // Idempotent, and never touches a non-supplier variant.
+      expect(await reconcileReleasedStock(container, [vid, seedVariantId])).toEqual([])
+    })
+
+    it("B128-01: release reconciliation keeps units still reserved by other orders and never raises a level", async () => {
+      const [a] = [...variantOf.keys()]
+      const inventory = container.resolve(Modules.INVENTORY)
+      const { vid, rows } = await clampedWith(a, [2, 1])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 3, reserved: 3 })
+      await inventory.deleteReservationItems([rows[0].id])
+      expect(await reconcileReleasedStock(container, [vid])).toEqual([vid])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 1, reserved: 1 })
+      await inventory.deleteReservationItems([rows[1].id])
+      // Supplier back in stock: the sync raises the level, release never lowers it.
+      await sync.stock.applyStock(
+        SUP,
+        [obs(a, { stock_state: "in_stock", quantity: 9, source_sequence: "3" })],
+        run
+      )
+      expect(await reconcileReleasedStock(container, [vid])).toEqual([])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 9, reserved: 0 })
     })
 
     it("price-alert decisions are atomic on the real database (M3)", async () => {
