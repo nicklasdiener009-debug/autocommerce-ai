@@ -1,0 +1,48 @@
+{
+  "_comment": "Seed for scripts/org/pr_body.py (B143-03). The lead edits this file; briefs are matched to the ledger by id. owner_todos and conflicts are free text, no secrets.",
+  "docs": {
+    "title": "Docs and runbooks",
+    "briefs": ["B113-03", "B113-05", "B123-04", "B124-06", "B141-05"],
+    "owner_todos": ["Tick the matching items in docs/operations/go-live-checklist.md after reading."],
+    "conflicts": ["docs/operations/go-live-checklist.md is touched by several branches: merge docs last."]
+  },
+  "payments": {
+    "title": "Payments, refunds and disputes",
+    "briefs": ["B112-04", "B115-02", "B115-05", "B119-10", "B134-09", "B139-01"],
+    "owner_todos": [
+      "Stripe webhook endpoint must subscribe refund.failed, charge.refund.updated, charge.dispute.created, charge.dispute.updated, charge.dispute.closed.",
+      "Live Stripe stays off (D-051) until a decision of the owner supersedes it."
+    ],
+    "conflicts": ["apps/backend/src/api/guards/stripe-webhook.ts and workflows/post-purchase/flows.ts are shared by B115-05, B134-09 and B139-01."]
+  },
+  "order-ops": {
+    "title": "Order operations and supplier flow",
+    "briefs": ["B111-03", "B115-03", "B121-04", "B128-01", "B135-08"],
+    "owner_todos": [],
+    "conflicts": ["order-ops service and flows overlap with the payments group: merge payments first."]
+  },
+  "finance": {
+    "title": "Finance ledger, VAT and invoices",
+    "briefs": ["B114-02", "B123-02", "B132-02", "B119-04"],
+    "owner_todos": ["Accountant check of invoices and VAT handling (OSS) before go-live."],
+    "conflicts": []
+  },
+  "security": {
+    "title": "Security, authorisation and store isolation",
+    "briefs": ["B122-04", "B123-05", "B125-02", "B135-03"],
+    "owner_todos": [],
+    "conflicts": ["api/middlewares.ts is shared with payments (B115-05)."]
+  },
+  "jobs-gdpr": {
+    "title": "Jobs, retention and personal data",
+    "briefs": ["B120-03", "B120-04", "B109-02", "B106-09"],
+    "owner_todos": ["Retention periods per market: confirm with the lawyer (decision 19:48Z, G4)."],
+    "conflicts": []
+  },
+  "storefront": {
+    "title": "Storefront",
+    "briefs": ["B113-01", "B116-04", "B116-05", "B116-06", "B142-05"],
+    "owner_todos": ["German copy uses informal du (D-047): skim DE pages."],
+    "conflicts": []
+  }
+}

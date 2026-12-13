@@ -123,6 +123,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 - `medusaIntegrationTestRunner` restores the database before each test: seed inside each test.
 - Local `tsc` shows a few errors in `integration-tests/` from stale generated `.medusa` types; CI typecheck is the judge.
 - Docs: `python3 scripts/check_docs.py`; scripts: `python3 -m unittest discover -s scripts/tests`.
+- PR body for a batched PR: `python3 scripts/org/pr_body.py <group> --login L --name N --thread-url U` (groups in `docs/org/pr-groups.json`; reads the ledger; prints attribution, branches, IR verdicts, gates, owner to-dos, conflicts; read-only).
 
 ## Git and CI gotchas
 - Push only `task/<ID>-<slug>` (workers) or `claude/*` (lead). Merge `origin/main` in, never rebase or force-push.
