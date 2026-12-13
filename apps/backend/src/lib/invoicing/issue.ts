@@ -7,7 +7,7 @@ import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import type PostPurchaseModuleService from "../../modules/post-purchase/service"
 import { isCapturedOrder } from "../../modules/notifications/container"
 import { emailLocale } from "../../modules/notifications/templates"
-import { centsToTotal, rateToBp, toMinor } from "./calc"
+import { centsToTotal, divHalfUp, rateToBp, toMinor, toQuantity } from "./calc"
 import {
   InvoiceError,
   buildCreditNoteDocument,
@@ -127,14 +127,14 @@ export function orderFactsOf(order: any): OrderFacts {
     )
   }
   const items = rawItems.map((i: any, n: number) => {
-    const qty = Math.max(1, Math.round(Number(i.quantity) || 1))
+    const qty = toQuantity(i.quantity)
     const gross = cents[n]
     return {
       order_line_id: typeof i.id === "string" ? i.id : undefined,
       title: String(i.title ?? ""),
       variant_title: i.variant_title ? String(i.variant_title) : null,
       quantity: qty,
-      unit_gross_minor: Math.round(gross / qty),
+      unit_gross_minor: divHalfUp(gross, qty),
       gross_minor: gross,
       rate_bp: rateOf(i.tax_lines, `item ${i.title ?? ""}`),
     }

@@ -1,5 +1,6 @@
 import {
   allocateRefund,
+  divHalfUp,
   groupByRate,
   splitGross,
   totalsOf,
@@ -154,7 +155,7 @@ export function returnedByRate(
     const q = Math.min(r.quantity, l.quantity)
     out.push({
       rate_bp: l.rate_bp,
-      gross_minor: Math.round((l.gross_minor * q) / l.quantity),
+      gross_minor: divHalfUp(l.gross_minor * q, l.quantity),
     })
   }
   return out

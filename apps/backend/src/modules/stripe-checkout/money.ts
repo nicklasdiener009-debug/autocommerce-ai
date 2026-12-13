@@ -17,7 +17,8 @@ type AmountLike =
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/
 
-function toDecimalString(amount: AmountLike): string {
+/** Exact decimal string of a Medusa amount (no float rounding); exported for invoicing (B144-01). */
+export function toDecimalString(amount: AmountLike): string {
   if (typeof amount === "bigint") {
     return amount.toString()
   }

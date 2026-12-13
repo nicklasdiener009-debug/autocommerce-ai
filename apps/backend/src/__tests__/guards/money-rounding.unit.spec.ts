@@ -23,18 +23,6 @@ const ROOTS = [
 ]
 
 const ALLOWED: Record<string, { uses: number; why: string }> = {
-  "lib/invoicing/calc.ts": {
-    uses: 2,
-    why: "helper: the one place decimal amounts become minor units (toMinor)",
-  },
-  "lib/invoicing/document.ts": {
-    uses: 1,
-    why: "FINDING: proportional gross of a partial quantity; integer math with a remainder rule would be exact",
-  },
-  "lib/invoicing/issue.ts": {
-    uses: 2,
-    why: "FINDING: unit gross = gross / qty (quantity coercion + per-unit rounding); not trivial to fix without an invoice rule decision",
-  },
   "modules/catalogue-import/lib/plan.ts": {
     uses: 1,
     why: "display normalisation of supplier prices for diffing, never a ledger amount",
