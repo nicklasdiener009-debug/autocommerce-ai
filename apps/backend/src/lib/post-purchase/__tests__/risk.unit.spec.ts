@@ -189,3 +189,87 @@ describe("assessOrderRisk (risk-v1)", () => {
     )
   })
 })
+
+describe("B135-03 new-customer value and card velocity (risk-v2)", () => {
+  it("a new customer's order at or above the threshold always goes to review", () => {
+    const r = assessOrderRisk(
+      base({ previous_orders: 0, order_total_minor: 15_000 })
+    )
+    expect(RISK_RULE_VERSION).toBe("risk-v2")
+    expect(r.decision).toBe("risk_review")
+    expect(r.reasons).toContain("new_customer_high_value")
+    expect(
+      assessOrderRisk(base({ previous_orders: 0, order_total_minor: 14_999 }))
+        .decision
+    ).toBe("pass")
+    // A returning customer with the same order passes.
+    expect(
+      assessOrderRisk(base({ previous_orders: 1, order_total_minor: 15_000 }))
+        .decision
+    ).toBe("pass")
+  })
+
+  it("unknown history is a reason that weighs nothing; omitted facts are not evaluated", () => {
+    const r = assessOrderRisk(
+      base({ previous_orders: null, order_total_minor: 90_000 })
+    )
+    expect(r.reasons).toContain("customer_history_unknown")
+    expect(r.reasons).not.toContain("new_customer_high_value")
+    const old = assessOrderRisk(base())
+    expect(old.reasons).not.toContain("customer_history_unknown")
+    expect(old.reasons).not.toContain("card_velocity_unknown")
+  })
+
+  it("more orders with one card hash than the limit goes to review", () => {
+    const hash = "a".repeat(64)
+    expect(
+      assessOrderRisk(
+        base({ card_fingerprint_hash: hash, card_orders_in_window: 3 })
+      ).decision
+    ).toBe("pass")
+    const r = assessOrderRisk(
+      base({ card_fingerprint_hash: hash, card_orders_in_window: 4 })
+    )
+    expect(r.decision).toBe("risk_review")
+    expect(r.reasons).toContain("card_velocity_exceeded")
+    expect(
+      assessOrderRisk(
+        base({ card_fingerprint_hash: null, card_orders_in_window: null })
+      ).reasons
+    ).toContain("card_velocity_unknown")
+  })
+
+  it("thresholds are configurable and the card hash must be a hash, never a raw value", () => {
+    const rules = {
+      ...DEFAULT_RISK_RULES,
+      new_customer_high_value_minor: { eur: 5_000 },
+      card_velocity_max_orders: 1,
+    }
+    expect(
+      assessOrderRisk(
+        base({ previous_orders: 0, order_total_minor: 5_000 }),
+        rules
+      ).decision
+    ).toBe("risk_review")
+    expect(
+      assessOrderRisk(base({ card_orders_in_window: 2 }), rules).reasons
+    ).toContain("card_velocity_exceeded")
+    expect(() =>
+      assessOrderRisk(base({ card_fingerprint_hash: "fp_raw123" }))
+    ).toThrow(RiskInputError)
+    expect(() =>
+      assessOrderRisk(base(), {
+        ...DEFAULT_RISK_RULES,
+        card_velocity_max_orders: 0,
+      })
+    ).toThrow(RiskInputError)
+  })
+
+  it("the address mismatch flag stays a medium signal (not a hold on its own)", () => {
+    const r = assessOrderRisk(
+      base({ billing_country: "DE", shipping_country: "NL" })
+    )
+    expect(r.reasons).toContain("address_mismatch")
+    expect(r.decision).toBe("pass")
+  })
+})

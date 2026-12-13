@@ -5,6 +5,8 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
+import { CheckoutError } from "../store/ac/validation"
+import { assertCartInStoreMarket } from "../../lib/checkout/store-active"
 import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
@@ -250,6 +252,7 @@ beforeAll(() => {
   delete process.env.REDIS_URL
   process.env.START_RATE_LIMIT = "100000"
   process.env.START_IP_RATE_LIMIT = "100000"
+  process.env.START_EMAIL_RATE_LIMIT = "100000"
 })
 
 afterAll(async () => {
@@ -1262,6 +1265,37 @@ describe("start: Stripe and workflow failures", () => {
 })
 
 describe("start: rate limits", () => {
+  it("rejects off-market carts before consuming the buyer email quota", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "2"
+    try {
+      const email = "market-check@example.test"
+      setup([validCart({ email })])
+      jest
+        .mocked(assertCartInStoreMarket)
+        .mockRejectedValueOnce(
+          new CheckoutError("unsupported_country", "Market not supported")
+        )
+      const rejected = await start()
+      expect(rejected.code).toBe(400)
+      expect(rejected.body.code).toBe("unsupported_country")
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+
+      expect((await start()).code).toBe(200)
+      expect((await start()).code).toBe(200)
+      setup([validCart({ email: email.toUpperCase() })])
+      const limited = await start()
+      expect(limited.code).toBe(429)
+      expect(limited.body.code).toBe("rate_limited")
+      expect(Number(limited.headers["Retry-After"])).toBeGreaterThan(0)
+      expect(mockFlows.createSessions).toHaveBeenCalledTimes(2)
+
+      setup([validCart({ email: "another-buyer@example.test" })])
+      expect((await start()).code).toBe(200)
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
   it("per cart: 429 with Retry-After once the limit is used", async () => {
     process.env.START_RATE_LIMIT = "1"
     try {

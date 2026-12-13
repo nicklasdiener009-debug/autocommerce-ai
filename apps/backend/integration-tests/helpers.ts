@@ -25,6 +25,8 @@ export const TEST_ENV = {
   // its own low limits per test (AG-015-38).
   STORE_CART_CREATE_RATE_LIMIT: "100000",
   STORE_CART_WRITE_RATE_LIMIT: "100000",
+  // B135-03: suites reuse one buyer e-mail for many checkouts.
+  START_EMAIL_RATE_LIMIT: "100000",
   // Fresh rate limit counters per run (shared Redis, R-024).
   RATE_LIMIT_PREFIX: `ac:rl:test:${randomBytes(6).toString("hex")}`,
 }

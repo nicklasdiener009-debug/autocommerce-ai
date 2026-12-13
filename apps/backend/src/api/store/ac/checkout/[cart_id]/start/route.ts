@@ -64,7 +64,12 @@ import {
   emailSchema,
   sameAddress,
 } from "../../../validation"
-import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import {
+  buyerEmailKey,
+  startCartLimiter,
+  startEmailLimiter,
+  startIpLimiter,
+} from "../../../rate-limits"
 import {
   assertCartInStoreMarket,
   assertStoreActive,
@@ -378,6 +383,14 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
   })
 }
 
+/** Thrown inside the cart lock when the buyer's e-mail is over its start limit. */
+class BuyerVelocityError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super("buyer velocity")
+    this.name = "BuyerVelocityError"
+  }
+}
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
   const query = req.scope.resolve(
@@ -426,6 +439,16 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           cart.sales_channel_id,
           regionCountry
         )
+        // B135-03: velocity per buyer e-mail (hashed; the address is never
+        // a limiter key or logged).
+        {
+          const d = await checkLimit(
+            startEmailLimiter,
+            buyerEmailKey(cart.email),
+            logger
+          )
+          if (!d.allowed) throw new BuyerVelocityError(d.retryAfterSeconds)
+        }
         const locale = MARKET_LOCALE[regionCountry]
         // AG-007-05: the return URL comes from the cart's store profile,
         // chosen here on the server (never from the request).
@@ -615,6 +638,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       access_token: result.access_token,
     })
   } catch (e) {
+    if (e instanceof BuyerVelocityError) {
+      logger.warn(formatLog("checkout", "start.buyer_velocity", {}))
+      sendRateLimited(res, e.retryAfterSeconds)
+      return
+    }
     if (e instanceof CheckoutError) {
       res.status(e.status).json({ code: e.code, message: e.message })
       return

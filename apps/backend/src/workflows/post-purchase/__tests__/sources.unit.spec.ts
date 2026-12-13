@@ -8,6 +8,8 @@ import {
   resolveRefundExecutor,
   resolveRiskFacts,
   toOrderPaymentFacts,
+  CARD_FINGERPRINT_KEY,
+  cardFingerprintHash,
 } from "../sources"
 import { riskRulesFromEnv } from "../flows"
 
@@ -225,11 +227,157 @@ describe("medusa readers", () => {
         shipping_country: "nl",
         orders_in_window: 2,
         failed_payment_attempts: 2,
+        // B135-03: o_a is only 11 h older, so it is not yet customer
+        // history (IR-W2-140 M1); no Stripe payment -> card rule not
+        // evaluated (fields omitted).
+        previous_orders: 0,
       },
     })
     expect(JSON.stringify(r)).not.toContain("example.test")
     expect(q.calls[1].filters.email).toBe("buyer@example.test")
     expect(q.calls[1].filters.created_at.$gte).toEqual(
+      new Date("2026-12-10T12:00:00.000Z")
+    )
+  })
+
+  it("risk facts (B135-03): card fingerprint is hashed at once and counted per store", async () => {
+    const created = "2026-12-11T12:00:00.000Z"
+    const counted: any[] = []
+    const container = {
+      resolve: (k: string) => {
+        if (k === "query")
+          return {
+            graph: async (q: any) => ({
+              data: q.filters.id
+                ? [
+                    {
+                      id: "order_1",
+                      email: "buyer@example.test",
+                      created_at: created,
+                      currency_code: "eur",
+                      sales_channel_id: "sc_a",
+                      total: 200,
+                      payment_collections: [
+                        {
+                          payment_sessions: [],
+                          payments: [
+                            {
+                              provider_id: "pp_stripe-checkout_stripe-checkout",
+                              captured_at: created,
+                              data: { payment_intent_id: "pi_test_1" },
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ]
+                : [{ id: "order_1", created_at: created }],
+            }),
+          }
+        if (k === CARD_FINGERPRINT_KEY)
+          return {
+            fingerprint: async (pi: string) =>
+              pi === "pi_test_1" ? "fpRAW42" : null,
+          }
+        if (k === "post_purchase")
+          return {
+            countRecentCardOrders: async (i: any) => {
+              counted.push(i)
+              return 4
+            },
+          }
+        throw new Error(`unknown ${k}`)
+      },
+    }
+    const r = await medusaRiskFacts(container).read("order_1")
+    const h = cardFingerprintHash("fpRAW42")
+    expect(h).toMatch(/^[0-9a-f]{64}$/)
+    expect(r?.facts).toMatchObject({
+      previous_orders: 0,
+      card_fingerprint_hash: h,
+      card_orders_in_window: 5,
+    })
+    expect(JSON.stringify(r)).not.toContain("fpRAW42")
+    expect(counted[0]).toMatchObject({
+      store_id: "sc_a",
+      card_fingerprint_hash: h,
+      exclude_order_id: "order_1",
+    })
+  })
+
+  it("risk facts (IR-W2-140 M1/L2): only established orders are history; several card payments = unknown", async () => {
+    const created = "2026-12-11T12:00:00.000Z"
+    const pay = (pi: string) => ({
+      provider_id: "pp_stripe-checkout_stripe-checkout",
+      captured_at: created,
+      data: { payment_intent_id: pi },
+    })
+    const calls: any[] = []
+    const container = {
+      resolve: (k: string) => {
+        if (k === "query")
+          return {
+            graph: async (q: any) => {
+              calls.push(q)
+              return {
+                data: q.filters.id
+                  ? [
+                      {
+                        id: "order_1",
+                        email: "buyer@example.test",
+                        created_at: created,
+                        currency_code: "eur",
+                        sales_channel_id: "sc_a",
+                        total: 900,
+                        payment_collections: [
+                          {
+                            payment_sessions: [],
+                            payments: [pay("pi_test_1"), pay("pi_test_2")],
+                          },
+                        ],
+                      },
+                    ]
+                  : [
+                      // established: 3 days older, not cancelled -> counts
+                      {
+                        id: "o_old",
+                        created_at: "2026-12-08T12:00:00.000Z",
+                        status: "completed",
+                      },
+                      // cancelled -> never history
+                      {
+                        id: "o_cancelled",
+                        created_at: "2026-12-08T12:00:00.000Z",
+                        status: "canceled",
+                      },
+                      // a cheap order placed minutes before -> not history
+                      {
+                        id: "o_recent",
+                        created_at: "2026-12-11T11:55:00.000Z",
+                        status: "pending",
+                      },
+                      { id: "order_1", created_at: created, status: "pending" },
+                    ],
+              }
+            },
+          }
+        if (k === CARD_FINGERPRINT_KEY)
+          return {
+            fingerprint: async () => {
+              throw new Error("must not be read for an ambiguous card")
+            },
+          }
+        throw new Error(`unknown ${k}`)
+      },
+    }
+    const r = await medusaRiskFacts(container).read("order_1")
+    expect(r?.facts).toMatchObject({
+      previous_orders: 1,
+      card_fingerprint_hash: null,
+      card_orders_in_window: null,
+    })
+    const history = calls[calls.length - 1]
+    expect(history.filters.created_at.$lte).toEqual(
       new Date("2026-12-10T12:00:00.000Z")
     )
   })

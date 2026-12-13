@@ -578,6 +578,87 @@ medusaIntegrationTestRunner({
         }
       })
 
+      it("B135-03: a held order is released only through an approved order.risk_release approval", async () => {
+        const saved = process.env.POST_PURCHASE_RISK_RULES
+        process.env.POST_PURCHASE_RISK_RULES = JSON.stringify({
+          high_value_minor: { eur: 1 },
+          velocity_max_orders: 3,
+          failed_payments_max: 3,
+          review_score: 30,
+        })
+        governance.decisions["order.risk_release"] = "require_approval"
+        try {
+          const order = await paidOrder(STORE_A, true)
+          await orderPlaced({
+            event: { data: { id: order.id } },
+            container,
+          } as any)
+          await post(`/${order.id}/advance`, { store_id: STORE_A })
+          expect(await status(order.id)).toBe("risk_review")
+          // The hold requested the owner approval as the system actor.
+          const held = governance.of("order.risk_release")
+          expect(held).toHaveLength(1)
+          expect(held[0]).toMatchObject({
+            actor: { type: "system" },
+            resource: { type: "order", id: order.id },
+            effect_mode: "live",
+          })
+          const exc = exceptions.opened.find(
+            (e: any) => e.kind === "risk_review" && e.order_id === order.id
+          ) as any
+          expect(exc.evidence.approval_request_id).toBe("apr_fake_1")
+          // Without an approved approval nothing changes.
+          const refused = await post(`/${order.id}/risk-release`, {
+            store_id: STORE_A,
+          })
+          expect([refused.status, refused.data.code]).toEqual([
+            403,
+            "approval_required",
+          ])
+          expect(refused.data.approval_request_id).toBe("apr_fake_1")
+          expect(await status(order.id)).toBe("risk_review")
+          // Strict body and store isolation.
+          expect(
+            (
+              await post(`/${order.id}/risk-release`, {
+                store_id: STORE_A,
+                force: true,
+              })
+            ).status
+          ).toBe(400)
+          // Approved: the order leaves risk_review and continues.
+          governance.decisions["order.risk_release"] = "allow"
+          const ok = await post(`/${order.id}/risk-release`, {
+            store_id: STORE_A,
+            approval_id: "apr_fake_1",
+          })
+          expect(ok.status).toBe(200)
+          expect(ok.data.order_ops.status).not.toBe("risk_review")
+          const last = governance.of("order.risk_release").pop()!
+          expect(last).toMatchObject({
+            actor: { type: "admin" },
+            approval_id: "apr_fake_1",
+            params: { rule_version: "risk-v2" },
+          })
+          expect(last.params.assessment_id).toEqual(
+            held[0].params.assessment_id
+          )
+          // Not held any more: a second release is refused.
+          const again = await post(`/${order.id}/risk-release`, {
+            store_id: STORE_A,
+            approval_id: "apr_fake_1",
+          })
+          expect([again.status, again.data.code]).toEqual([
+            409,
+            "invalid_state",
+          ])
+        } finally {
+          delete governance.decisions["order.risk_release"]
+          if (saved === undefined) delete process.env.POST_PURCHASE_RISK_RULES
+          else process.env.POST_PURCHASE_RISK_RULES = saved
+        }
+      })
+
       it("waits for a verified payment and never routes before it", async () => {
         const order = await paidOrder(STORE_A, false)
         await orderPlaced({
