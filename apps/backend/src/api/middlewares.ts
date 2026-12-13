@@ -283,6 +283,12 @@ export default defineMiddlewares({
       matcher: `${EXCEPTIONS_PATH}/*`,
       middlewares: [exceptionsAdminRateLimit],
     },
+    // Owner CSV exports (B142-06): admin-only, shared exceptions limiter.
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/exports/*",
+      middlewares: [exceptionsAdminRateLimit],
+    },
     // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
     // shared limiter; decision routes check for a signed-in admin user.
     {
