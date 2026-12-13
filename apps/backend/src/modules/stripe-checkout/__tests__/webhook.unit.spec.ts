@@ -1,7 +1,9 @@
 import type Stripe from "stripe"
 import { amountMatches, checkoutOutcome, mapStripeEvent } from "../webhook"
 
-const base = {
+// Field names and value types are checked against the SDK (B149-02): a rename
+// or a type change in a Stripe upgrade fails `tsc` here, not in production.
+const fields = {
   id: "cs_test_1",
   object: "checkout.session",
   mode: "payment",
@@ -13,10 +15,11 @@ const base = {
   client_reference_id: "ref",
   metadata: { session_id: "payses_1", amount_cents: "2590", order_ref: "ref" },
   payment_intent: null,
-} as unknown as Stripe.Checkout.Session
+} satisfies Partial<Stripe.Checkout.Session>
+const base = fields as Partial<Stripe.Checkout.Session> as Stripe.Checkout.Session
 
 const ev = (
-  type: string,
+  type: Stripe.Event["type"],
   obj: Partial<Stripe.Checkout.Session> = {},
   extra: Record<string, unknown> = {}
 ) =>
