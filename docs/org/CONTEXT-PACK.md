@@ -36,8 +36,15 @@ Read this instead of exploring the repository. It covers what a worker needs for
 - `query.graph` from `sales_channel` to products returns empty; query `product_sales_channel`.
 - Spreading a Medusa service (`{...svc}`) loses its methods; use `Object.create(svc)`.
 
+## Agent coordination (ledger, capsules, A2A)
+- **A2A format.** Agent-to-agent messages are one `key=value` line (DONE, REV, FAIL, Q, ASSIGN, DEC); human-facing posts stay plain. Spec: `briefs-0915/COMMON-A2A.md` in the shared project folder.
+- **Ledger.** Append your DONE/REV/FAIL with `bash /mnt/project-files/state/ledger.sh append EV ID k=v ...`; read only `tail N` or `grep ID`, never the whole `ledger.jsonl`. The mount is noexec, so always call it through `bash`. Repo equivalent: `scripts/org/ledger.py` (B132-07).
+- **Capsules.** Read `docs/org/capsules/<module>.md` (max 60 lines: entry points, invariants, test commands, gotchas, last-verified sha) before opening module source; update it and bump the sha when you change the module. Index: `docs/org/capsules/README.md` (B132-07).
+- Cite code as `path:line@sha`, never paste it.
+
 ## Reporting
 Report once: branch, head SHA, base, gates with counts, what was simulated, interpretations, and open points. Mark nothing verified yourself; the lead and an independent reviewer do. Template: [completion-report.md](templates/completion-report.md).
 
 ## Change log
+- 2026-12-13 B136-09: added ledger, capsules and A2A section.
 - 2026-12-11 CEO (PROMPT-009..015): created on the owner's efficiency instruction.
