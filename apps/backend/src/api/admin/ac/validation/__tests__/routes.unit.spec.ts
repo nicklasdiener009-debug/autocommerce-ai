@@ -245,6 +245,29 @@ describe("GET runs", () => {
     await getRun(req(), r)
     expect(r.statusCode).toBe(404)
   })
+  it("get by id under a store scope: another store's or a storeless run is 404 (B134-01)", async () => {
+    store.getRun.mockResolvedValue({ id: "vr_1", store_id: "store_a" })
+    let r = res()
+    await getRun(req({ query: { store_id: "store_a" } }), r)
+    expect(r.body).toEqual({ run: { id: "vr_1", store_id: "store_a" } })
+    r = res()
+    await getRun(req({ query: { store_id: "store_b" } }), r)
+    expect([r.statusCode, r.body]).toEqual([
+      404,
+      { code: "not_found", message: "validation run not found" },
+    ])
+    store.getRun.mockResolvedValue({ id: "vr_2", store_id: null })
+    r = res()
+    await getRun(req({ query: { store_id: "store_b" } }), r)
+    expect(r.statusCode).toBe(404)
+    r = res()
+    await getRun(req({ query: { store_id: "a b" } }), r)
+    expect(r.statusCode).toBe(400)
+    r = res()
+    await getRun(req({ query: { other: "x" } }), r)
+    expect(r.statusCode).toBe(400)
+    store.getRun.mockReset()
+  })
 })
 
 describe("GET link eligibility", () => {
