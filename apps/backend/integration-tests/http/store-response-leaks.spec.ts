@@ -110,5 +110,16 @@ medusaIntegrationTestRunner({
       expect(r.status).toBe(200)
       expect(JSON.stringify(r.data)).not.toMatch(LEAK)
     })
+
+    it.each([
+      ["upper case", (q: string) => `/STORE/products/${productId}?${q}`],
+      ["mixed case", (q: string) => `/Store/Products/${productId}?${q}`],
+      ["trailing slash", (q: string) => `/store/products/${productId}/?${q}`],
+      ["double slash", (q: string) => `/store//products/${productId}?${q}`],
+      ["encoded s", (q: string) => `/%73tore/products/${productId}?${q}`],
+    ])("path variant %s is filtered or refused", async (_n, url) => {
+      const r = await get(url(`${region()}&fields=${ask}`))
+      expect(JSON.stringify(r.data ?? "")).not.toMatch(LEAK)
+    })
   },
 })
