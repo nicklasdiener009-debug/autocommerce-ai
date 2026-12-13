@@ -1705,6 +1705,139 @@ medusaIntegrationTestRunner({
         expect(await entries(order_id)).toHaveLength(2)
         expect(failedExceptions(id)).toHaveLength(1)
       })
+
+      // IR-W2-136 M1: the reversal must not depend on Stripe redelivering.
+      const reversedWithLedgerDown = async (amount: number) => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, amount))).data
+          .refund.id
+        const ex = await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        const booked = ex.data.refund.ledger_entry_id as string
+        const spy = jest
+          .spyOn(ledger(), "correct")
+          .mockRejectedValueOnce(new Error("db connection lost"))
+        stripe.refunds[0].status = "failed"
+        const ev = refundEvent("refund.failed", stripe.refunds[0])
+        try {
+          expect((await webhook(ev.payload, ev.header)).status).toBe(500)
+        } finally {
+          spy.mockRestore()
+        }
+        expect(await refundOf(id)).toMatchObject({
+          status: "failed",
+          ledger_entry_id: booked,
+        })
+        expect(await net(order_id)).toBe(-amount)
+        return { order_id, id, booked, ev }
+      }
+
+      it("IR-W2-136 M1: an admin retry before Stripe redelivers writes the pending reversal first; the new attempt is booked on its own entry", async () => {
+        const { order_id, id, booked, ev } = await reversedWithLedgerDown(700)
+        stripe.status = "succeeded"
+        const retry = await post(`/refunds/${id}/retry`, { store_id: STORE_A })
+        expect([retry.status, retry.data.code]).toEqual([200, undefined])
+        expect(retry.data.refund.status).toBe("succeeded")
+        expect(retry.data.refund.ledger_entry_id).toMatch(/^fent_/)
+        expect(retry.data.refund.ledger_entry_id).not.toBe(booked)
+        const list = await entries(order_id)
+        expect(list).toHaveLength(3)
+        expect(
+          list.find((e: any) => e.corrects_entry_id === booked).amount_minor
+        ).toBe(700)
+        expect(await net(order_id)).toBe(-700)
+        // Stripe's late redelivery of the first failure changes nothing.
+        expect((await webhook(ev.payload, ev.header)).status).toBe(200)
+        expect(await entries(order_id)).toHaveLength(3)
+        expect((await refundOf(id)).status).toBe("succeeded")
+      })
+
+      it("IR-W2-136 M1: a cancel before Stripe redelivers writes the pending reversal; the ledger nets to zero", async () => {
+        const { order_id, id, booked } = await reversedWithLedgerDown(650)
+        const c = await post(`/refunds/${id}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "customer_withdrew",
+        })
+        expect([c.status, c.data.code]).toEqual([200, undefined])
+        expect(c.data.refund).toMatchObject({
+          status: "cancelled",
+          ledger_entry_id: null,
+        })
+        const list = await entries(order_id)
+        expect(list).toHaveLength(2)
+        expect(
+          list.find((e: any) => e.corrects_entry_id === booked).amount_minor
+        ).toBe(650)
+        expect(await net(order_id)).toBe(0)
+      })
+
+      it("IR-W2-136 M1: the reconcile sweep lists a pending reversal and finishes it without any Stripe event", async () => {
+        const { order_id, id } = await reversedWithLedgerDown(450)
+        const svc = container.resolve(POST_PURCHASE_MODULE) as any
+        const listed = await svc.listRefundsToReconcile(100)
+        expect(listed.map((r: any) => r.id)).toContain(id)
+        const rec = await post(`/refunds/${id}/reconcile`, {
+          store_id: STORE_A,
+        })
+        expect(rec.status).toBe(200)
+        expect((await refundOf(id)).ledger_entry_id).toBeNull()
+        expect(await net(order_id)).toBe(0)
+        expect(
+          (await svc.listRefundsToReconcile(100)).map((r: any) => r.id)
+        ).not.toContain(id)
+        // A second reconcile is a no-op.
+        await post(`/refunds/${id}/reconcile`, { store_id: STORE_A })
+        expect(await entries(order_id)).toHaveLength(2)
+      })
+
+      it("IR-W2-136 M1: retry and cancel refuse while the reversal cannot be written", async () => {
+        const { id } = await reversedWithLedgerDown(350)
+        const svc = container.resolve(POST_PURCHASE_MODULE) as any
+        await expect(
+          svc.cancelRefund({
+            refund_request_id: id,
+            store_id: STORE_A,
+            reason_code: "customer_withdrew",
+            actor: { type: "admin", id: "user_test" },
+            checked_attempt: 1,
+          })
+        ).rejects.toMatchObject({ code: "ledger_reversal_pending" })
+      })
+
+      it("IR-W2-136 L1: a booking that loses the race with the reversal stays linked and is reversed by reconcile", async () => {
+        const { order_id } = await paidOrder(STORE_A, 50)
+        const id = (await post("/refunds", refundBody(order_id, 300))).data
+          .refund.id
+        await post(`/refunds/${id}/execute`, { store_id: STORE_A })
+        stripe.refunds[0].status = "failed"
+        const ev = refundEvent("refund.failed", stripe.refunds[0])
+        expect((await webhook(ev.payload, ev.header)).status).toBe(200)
+        expect(await net(order_id)).toBe(0)
+        // A stale booking (it read the row while still succeeded) lands now.
+        const late = await ledger().record({
+          store_id: STORE_A,
+          order_id,
+          refund_request_id: id,
+          kind: "customer_refund_ref",
+          amount_minor: -300,
+          currency: "eur",
+          status: "confirmed",
+          source: "stripe_test",
+          source_ref: `stripe_test:${stripe.refunds[0].id}`,
+          idempotency_key: `test-late-booking:${id}`,
+          occurred_at: new Date().toISOString(),
+          recorded_by: "post_purchase",
+        })
+        const svc = container.resolve(POST_PURCHASE_MODULE) as any
+        await svc.markRefundBooked({
+          refund_request_id: id,
+          store_id: STORE_A,
+          ledger_entry_id: late.entry.id,
+        })
+        expect(await net(order_id)).toBe(-300)
+        await post(`/refunds/${id}/reconcile`, { store_id: STORE_A })
+        expect(await net(order_id)).toBe(0)
+        expect((await refundOf(id)).ledger_entry_id).toBeNull()
+      })
     })
 
     describe("failure paths", () => {

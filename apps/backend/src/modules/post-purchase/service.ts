@@ -412,6 +412,24 @@ const PENDING = inList(PENDING_REFUND_STATUSES)
  *   module container): the workflow passes the Authorization and the
  *   provider answer in.
  */
+/**
+ * IR-W2-136 M1: a refund the provider reversed after it was booked keeps its
+ * ledger link until the reversing correction is written; retry and cancel
+ * wait for it, so the correction is never lost (the flows finish it first).
+ */
+function assertNoPendingReversal(r: RefundRow) {
+  if (
+    r.status === "failed" &&
+    r.outcome_code === REVERSED_CODE &&
+    r.ledger_entry_id !== null
+  )
+    throw new PostPurchaseError(
+      "ledger_reversal_pending",
+      409,
+      "the ledger reversal of this refund is not written yet; try again later"
+    )
+}
+
 class PostPurchaseModuleService extends MedusaService({
   RefundRequest,
   ReturnRequest,
@@ -703,6 +721,7 @@ class PostPurchaseModuleService extends MedusaService({
     if (r.status === "failed") {
       // failed -> approved is admin only (frozen machine); checked again here.
       requireAdmin(actor)
+      assertNoPendingReversal(r)
       if (!input.retry_payment)
         throw invalidState("a failed refund is resubmitted with payment facts")
       if (r.governance_key && !r.governance_confirmed_at)
@@ -899,7 +918,13 @@ class PostPurchaseModuleService extends MedusaService({
       input.refund_request_id,
       input.store_id
     )
-    if (r.status !== "succeeded")
+    // IR-W2-136 L1: a booking that lost the race with a provider reversal
+    // is still linked, so the reversal's sweep corrects it (never orphaned).
+    const reversedUnbooked =
+      r.status === "failed" &&
+      r.outcome_code === REVERSED_CODE &&
+      r.ledger_entry_id === null
+    if (r.status !== "succeeded" && !reversedUnbooked)
       throw invalidState("only a succeeded refund is booked")
     const entry = requireId(input.ledger_entry_id, "ledger_entry_id")
     if (r.ledger_entry_id && r.ledger_entry_id !== entry)
@@ -1208,6 +1233,7 @@ class PostPurchaseModuleService extends MedusaService({
       input.refund_request_id,
       input.store_id
     )
+    if (r.status === "failed") assertNoPendingReversal(r)
     if (r.status === "failed" && input.checked_attempt !== r.attempt)
       throw new PostPurchaseError(
         "provider_check_required",
@@ -1331,8 +1357,9 @@ class PostPurchaseModuleService extends MedusaService({
          "status" = 'submitted'
          or ("status" in ('succeeded', 'failed') and "governance_confirmed_at" is null)
          or ("status" = 'succeeded' and "ledger_entry_id" is null)
+         or ("status" = 'failed' and "outcome_code" = ? and "ledger_entry_id" is not null)
        ) order by "updated_at" asc, "id" asc limit ?`,
-      [page(limit, 25, 100)]
+      [REVERSED_CODE, page(limit, 25, 100)]
     )
     return rows.map(toRefund)
   }

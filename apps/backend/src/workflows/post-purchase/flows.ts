@@ -297,6 +297,8 @@ async function executeRefundLocked(
         403,
         "only an admin user may retry a refund"
       )
+    // IR-W2-136 M1: a provider reversal still owes its ledger correction.
+    refund = await finishProviderReversal(container, refund)
     refund = await confirmFinal(container, refund)
     retry_payment = singlePayment(facts, refund.payment_id)
     await assertEarlierAttemptsClear(container, refund)
@@ -494,7 +496,9 @@ export async function reconcileRefund(
     input.store_id
   )
   if (refund.status === "succeeded" || refund.status === "failed") {
-    let r = await confirmFinal(container, refund)
+    // IR-W2-136 M1: the sweep finishes a pending provider reversal itself.
+    let r = await finishProviderReversal(container, refund)
+    r = await confirmFinal(container, r)
     if (r.status === "succeeded") r = await book(container, r)
     return { refund: r, outcome: refund.status }
   }
@@ -916,6 +920,40 @@ const PROVIDER_ACTOR: Actor = { type: "system", id: "stripe_webhook" }
  * The failed request keeps its amount committed until an admin retries it
  * (new attempt, new keys) or cancels it.
  */
+/**
+ * IR-W2-136 M1: writes the reversing correction of a provider-reversed
+ * refund's booked ledger entry (append-only, idempotent key per entry) and
+ * drops the link. A no-op for any other row. Called by the webhook, the
+ * reconcile sweep (`listRefundsToReconcile` lists these rows), retry and
+ * cancel, so the correction never depends on Stripe redelivering the event.
+ * Throws when the ledger write fails.
+ */
+async function finishProviderReversal(
+  container: Resolver,
+  r: RefundRow
+): Promise<RefundRow> {
+  const entryId = r.ledger_entry_id
+  if (r.status !== "failed" || r.outcome_code !== REVERSED_CODE || !entryId)
+    return r
+  const ledger = container.resolve(FINANCE_LEDGER_MODULE) as LedgerCorrect
+  await ledger.correct({
+    store_id: r.store_id,
+    corrects_entry_id: entryId,
+    amount_minor: r.amount_minor,
+    currency: r.currency,
+    source: REFUND_LEDGER_SOURCE,
+    source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
+    idempotency_key: `${refundLedgerKey(r.store_id, r.id)}:reversal:${entryId}`,
+    occurred_at: new Date().toISOString(),
+    recorded_by: "post_purchase",
+  })
+  return postPurchase(container).markRefundLedgerReversed({
+    refund_request_id: r.id,
+    store_id: r.store_id,
+    ledger_entry_id: entryId,
+  })
+}
+
 export async function handleProviderRefundFailure(
   container: Resolver,
   f: ProviderRefundFailure
@@ -965,6 +1003,11 @@ export async function handleProviderRefundFailure(
   let current = r
   if (r.status === "succeeded") {
     if (r.provider_refund_id !== f.id) return ignore("not_linked")
+    if (f.amount_minor !== r.amount_minor || f.currency !== r.currency)
+      warn(container, "refund.provider_failure_amount_mismatch", {
+        refund_request_id: r.id,
+        provider_refund_id: f.id,
+      })
     current = (
       await service.reverseSucceededRefund({
         refund_request_id: r.id,
@@ -998,26 +1041,9 @@ export async function handleProviderRefundFailure(
   })
 
   const entryId = current.ledger_entry_id
-  if (entryId) {
-    // Throws on failure: the webhook answers 5xx and Stripe redelivers.
-    const ledger = container.resolve(FINANCE_LEDGER_MODULE) as LedgerCorrect
-    await ledger.correct({
-      store_id: current.store_id,
-      corrects_entry_id: entryId,
-      amount_minor: current.amount_minor,
-      currency: current.currency,
-      source: REFUND_LEDGER_SOURCE,
-      source_ref: refundLedgerSourceRef(f.id),
-      idempotency_key: `${refundLedgerKey(current.store_id, current.id)}:reversal:${entryId}`,
-      occurred_at: new Date().toISOString(),
-      recorded_by: "post_purchase",
-    })
-    current = await service.markRefundLedgerReversed({
-      refund_request_id: current.id,
-      store_id: current.store_id,
-      ledger_entry_id: entryId,
-    })
-  }
+  // Throws on failure: the webhook answers 5xx and Stripe redelivers; the
+  // reconcile sweep, a retry and a cancel also finish it (IR-W2-136 M1).
+  current = await finishProviderReversal(container, current)
   warn(container, "refund.provider_failed", {
     refund_request_id: current.id,
     provider_refund_id: f.id,
@@ -1050,6 +1076,8 @@ export async function cancelRefund(
     input.store_id
   )
   if (refund.status !== "failed") return service.cancelRefund(input)
+  // IR-W2-136 M1: write a pending provider reversal before the cancel.
+  await finishProviderReversal(container, refund)
   // Look up first (IR-W2-31 M2): a found refund must not be confirmed failed.
   const found = await checkAttempts(container, refund, "cancel")
   if (found) return resolveFoundSucceeded(container, refund, found, input.actor)
