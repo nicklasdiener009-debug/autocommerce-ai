@@ -112,6 +112,13 @@ export type DispatchDeps = {
     error(m: string): void
   }
   now?: () => number
+  /**
+   * Status of Medusa's notification record for a key (B140-05b G9): null when
+   * there is none. Before attempt n > 1 the record of attempt n - 1 is read:
+   * `success` means that sender crashed after the provider accepted the mail,
+   * so the row is marked sent and nothing is sent again.
+   */
+  lookup?(key: string): Promise<"success" | "failure" | "pending" | null>
 }
 
 export type AttemptResult =
@@ -202,6 +209,33 @@ export async function attemptDispatch(
       next_attempt_at: at.toISOString(),
     })
     return "retry"
+  }
+
+  if (attempt > 1 && deps.lookup) {
+    let prev: Awaited<ReturnType<NonNullable<DispatchDeps["lookup"]>>> = null
+    try {
+      prev = await deps.lookup(
+        idempotencyKey(row.template, row.subject_id, attempt - 1)
+      )
+    } catch {
+      prev = null // unknown: send (at-least-once), never block the mail
+    }
+    if (prev === "success") {
+      try {
+        if (!held(await deps.store.markSent(row.id, attempt, null)))
+          return "busy"
+      } catch {
+        log(deps, "error", "notification.store_unavailable", fields)
+        return "busy"
+      }
+      log(deps, "info", "notification.sent_previous_attempt", fields)
+      return "sent"
+    }
+    // A record still `pending` is a sender that died inside the provider
+    // call: the outcome is unknown. A customer mail is resent (at-least-once,
+    // a missing order mail is worse than a duplicate); it is logged.
+    if (prev === "pending")
+      log(deps, "warn", "notification.resend_after_unknown", fields)
   }
 
   try {

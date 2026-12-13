@@ -1,18 +1,19 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { recordJobFailure } from "../lib/alerts/medusa"
 import {
-  recoverMissedConfirmations,
+  recoverMissedMails,
   recoveryDeps,
 } from "../modules/notifications/recovery"
 
 /**
- * Writes the order confirmation dispatch row for paid orders whose
- * `order.placed` event was lost (B140-05 G2); ac-notification-retries then
- * sends it. Runs in the worker process.
+ * Writes the missing customer mail dispatch rows (order confirmation,
+ * shipped, cancelled, refund, return, privacy) for state whose event or emit
+ * was lost (B140-05 G2, B140-05b G4/G5); ac-notification-retries then sends
+ * them. Runs in the worker process.
  */
 export default async function notificationRecovery(container: MedusaContainer) {
   try {
-    await recoverMissedConfirmations(recoveryDeps(container))
+    await recoverMissedMails(recoveryDeps(container))
   } catch {
     // recoveryDeps could not resolve its services.
     await recordJobFailure(container, config.name)

@@ -10,6 +10,10 @@ import { DEFAULT_RULES } from "./rules"
 /** Repeat a still-failing alert at most this often (observability.md: 6 h). */
 export const REPEAT_MS = 6 * 60 * 60 * 1000
 
+/** Mail and webhook idempotency key of one alert delivery. */
+export const alertKey = (a: Alert) =>
+  `alert:${a.rule}:${a.key}:${a.kind}:${a.at}`
+
 /**
  * Per alert id: when it was last sent and, when some sink failed while
  * another delivered (B140-05 G1), the alert time and the sinks still owed it.
@@ -23,7 +27,18 @@ export type AlertState = Record<
 
 export interface AlertStateStore {
   load(): Promise<AlertState>
+  /** Saving the state also clears every recorded intent (same transaction). */
   save(state: AlertState): Promise<void>
+  /**
+   * Optional delivery intents (B140-05b G6): the alert time recorded, and
+   * committed outside the pass transaction, before an alert is delivered. A
+   * pass that crashes after delivery but before `save` leaves its intent, and
+   * the next pass reuses that time, so the same mail key, never a new mail.
+   */
+  intents?: {
+    load(): Promise<Record<string, string>>
+    save(id: string, at: string): Promise<void>
+  }
 }
 
 export class MemoryAlertStateStore implements AlertStateStore {
@@ -117,9 +132,18 @@ export async function runAlerts(opts: {
     })
   }
 
+  const intents = (await opts.store.intents?.load()) ?? {}
   const fired: Alert[] = []
   const recovered: Alert[] = []
   for (const a of toSend) {
+    if (opts.store.intents) {
+      const iid = `${cid(a)}:${a.kind}`
+      const prior = intents[iid]
+      // A prior intent younger than the repeat window is this same delivery,
+      // interrupted before its state was saved: reuse its time.
+      if (prior && now - Date.parse(prior) < REPEAT_MS) a.at = prior
+      else await opts.store.intents.save(iid, a.at)
+    }
     let ok = false
     const failed: string[] = []
     for (const s of opts.sinks) {

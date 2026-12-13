@@ -352,6 +352,21 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       }
       return { external_id: created.external_id ?? null }
     },
+    // B140-05b G9: Medusa's record of an earlier attempt key.
+    lookup: async (idempotency_key) => {
+      const [n] = await (
+        notifications as unknown as {
+          listNotifications(
+            f: Record<string, unknown>,
+            c?: Record<string, unknown>
+          ): Promise<{ status?: string }[]>
+        }
+      ).listNotifications({ idempotency_key }, { select: ["status"], take: 1 })
+      const st = n?.status
+      return st === "success" || st === "failure" || st === "pending"
+        ? st
+        : null
+    },
     logger,
   }
 }

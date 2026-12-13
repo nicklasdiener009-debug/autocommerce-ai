@@ -351,6 +351,61 @@ describe("notification dispatch", () => {
     expect(s.sends[0].idempotency_key).toBe("order-confirmation:order_1:2")
   })
 
+  // B140-05b G9: a sender that crashed after the provider accepted the mail
+  // but before markSent used to send it again under the next attempt key.
+  it("a crash after the provider sent is marked sent from the previous attempt's record, not re-sent", async () => {
+    const s = setup()
+    const looked: string[] = []
+    s.deps.lookup = async (key) => (looked.push(key), "success")
+    const { id } = await s.store.ensureDispatch("order-confirmation", "order_1")
+    await s.store.claim(id, 120) // attempt 1 sent, then the process died
+    s.clock.t += 121_000
+    expect(await runDueDispatches(s.deps)).toMatchObject({ sent: 1 })
+    expect(looked).toEqual(["order-confirmation:order_1:1"])
+    expect(s.sends).toHaveLength(0)
+    expect([...s.store.rows.values()][0].status).toBe("sent")
+    expect(s.logs.join("\n")).toContain("notification.sent_previous_attempt")
+  })
+  it("a previous attempt that failed or left no record is sent again", async () => {
+    for (const prev of ["failure", null] as const) {
+      const s = setup()
+      s.deps.lookup = async () => prev
+      const { id } = await s.store.ensureDispatch("order-confirmation", "o")
+      await s.store.claim(id, 120)
+      s.clock.t += 121_000
+      await runDueDispatches(s.deps)
+      expect(s.sends).toHaveLength(1)
+    }
+  })
+  it("a previous attempt with unknown outcome (pending) is resent, logged as at-least-once", async () => {
+    const s = setup()
+    s.deps.lookup = async () => "pending"
+    const { id } = await s.store.ensureDispatch("order-confirmation", "o")
+    await s.store.claim(id, 120)
+    s.clock.t += 121_000
+    await runDueDispatches(s.deps)
+    expect(s.sends).toHaveLength(1)
+    expect(s.logs.join("\n")).toContain("notification.resend_after_unknown")
+  })
+  it("a failing lookup does not block the send", async () => {
+    const s = setup()
+    s.deps.lookup = async () => {
+      throw new Error("db")
+    }
+    const { id } = await s.store.ensureDispatch("order-confirmation", "o")
+    await s.store.claim(id, 120)
+    s.clock.t += 121_000
+    await runDueDispatches(s.deps)
+    expect(s.sends).toHaveLength(1)
+  })
+  it("the first attempt never looks anything up", async () => {
+    const s = setup()
+    const lookup = jest.fn()
+    s.deps.lookup = lookup
+    await enqueueAndAttempt(s.deps, "order-confirmation", "o")
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
   it("a stale sender whose lease was taken over cannot overwrite the outcome", async () => {
     let release!: () => void
     const slow = new Promise<void>((r) => (release = r))

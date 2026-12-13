@@ -29,8 +29,11 @@ const paid = (id: string) => ({
 
 function container(pages: any[][], rows: string[]) {
   const graph = jest.fn(async (q: any) => ({
-    data: pages[q.pagination.skip / RECOVERY_PAGE] ?? [],
+    data: q.filters.created_at
+      ? (pages[q.pagination.skip / RECOVERY_PAGE] ?? [])
+      : [],
   }))
+  const pg = { raw: jest.fn(async () => ({ rows: [] })) }
   const created: string[] = []
   const store = {
     listNotificationDispatches: jest.fn(async (f: any) =>
@@ -48,11 +51,13 @@ function container(pages: any[][], rows: string[]) {
     resolve: (k: string) =>
       k === ContainerRegistrationKeys.QUERY
         ? { graph }
-        : k === AC_NOTIFICATIONS_MODULE
-          ? store
-          : logger,
+        : k === ContainerRegistrationKeys.PG_CONNECTION
+          ? pg
+          : k === AC_NOTIFICATIONS_MODULE
+            ? store
+            : logger,
   } as never
-  return { c, graph, created, logger }
+  return { c, graph, pg, created, logger }
 }
 
 describe("notification recovery job (B140-05 G2)", () => {
@@ -67,8 +72,11 @@ describe("notification recovery job (B140-05 G2)", () => {
     )
     const f = container([full, [paid("order_b"), paid("order_c")]], ["order_c"])
     await job(f.c)
-    expect(f.graph).toHaveBeenCalledTimes(2)
+    // 2 pages of placed orders + cancelled + shipped; 5 table sources
+    expect(f.graph).toHaveBeenCalledTimes(4)
+    expect(f.pg.raw).toHaveBeenCalledTimes(5)
     expect(f.created).toEqual(["order_a", "order_b"])
+    expect(f.logger.error).not.toHaveBeenCalled()
   })
   it("records a job failure when its services cannot be resolved", async () => {
     const bad = {

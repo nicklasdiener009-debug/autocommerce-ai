@@ -180,6 +180,70 @@ describe("engine", () => {
   })
 })
 
+// B140-05b G6: the alert pass runs in one transaction. A crash after a mail
+// was sent but before the state committed used to re-fire with a new `at`,
+// so a new mail key and a duplicate owner mail. The alert time is now
+// recorded as an intent outside the transaction before delivery and reused.
+describe("engine intents (B140-05b G6)", () => {
+  const down: Signals = { ready_consecutive_failures: 3 }
+  class IntentStore extends MemoryAlertStateStore {
+    saved: Record<string, string> = {}
+    async save(st: Parameters<MemoryAlertStateStore["save"]>[0]) {
+      await super.save(st)
+      this.saved = {} // same transaction as the state (contract)
+    }
+    intents = {
+      load: async () => ({ ...this.saved }),
+      save: async (id: string, at: string) => {
+        this.saved[id] = at
+      },
+    }
+  }
+  it("a pass that crashed before commit re-delivers with the same alert time", async () => {
+    const store = new IntentStore()
+    const got: Alert[] = []
+    const sink: AlertSink = {
+      id: "owner_email",
+      deliver: async (a) => void got.push(a),
+    }
+    let t = 9_000_000
+    const crashing = {
+      ...store,
+      load: () => store.load(),
+      intents: store.intents,
+      save: async () => {
+        throw new Error("crash before commit")
+      },
+    }
+    await expect(
+      runAlerts({ signals: down, sinks: [sink], store: crashing, now: () => t })
+    ).rejects.toThrow("crash")
+    t += 60_000
+    await runAlerts({ signals: down, sinks: [sink], store, now: () => t })
+    expect(got).toHaveLength(2)
+    expect(got[1].at).toBe(got[0].at) // same at -> same mail key -> no second mail
+  })
+  it("a committed pass clears the intent so a later re-fire gets a new time", async () => {
+    const store = new IntentStore()
+    const got: Alert[] = []
+    const sink: AlertSink = {
+      id: "owner_email",
+      deliver: async (a) => void got.push(a),
+    }
+    let t = 9_000_000
+    const run = (s: Signals) =>
+      runAlerts({ signals: s, sinks: [sink], store, now: () => t })
+    await run(down)
+    t += 60_000
+    await run({}) // recovered
+    t += 60_000
+    await run(down) // flaps back: a new firing, new time
+    expect(got.map((a) => a.kind)).toEqual(["firing", "recovered", "firing"])
+    expect(got[2].at).not.toBe(got[0].at)
+    expect((await store.load()).__intents__).toBeUndefined()
+  })
+})
+
 describe("sinks", () => {
   const alert = (severity: "SEV1" | "SEV3"): Alert => ({
     rule: "backend_down",
@@ -229,6 +293,11 @@ describe("sinks", () => {
       fetch,
     }).deliver(alert("SEV1"))
     expect(calls).toHaveLength(1)
+    // B140-05b G8: a stable key per alert, so a receiver can drop a retry.
+    const a = alert("SEV1")
+    expect(calls[0][1].headers["idempotency-key"]).toBe(
+      `alert:${a.rule}:${a.key}:${a.kind}:${a.at}`
+    )
     await expect(
       new WebhookSink({
         enabled: true,

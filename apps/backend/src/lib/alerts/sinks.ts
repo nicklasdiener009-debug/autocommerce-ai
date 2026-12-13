@@ -1,3 +1,4 @@
+import { alertKey } from "./engine"
 import type { Alert, AlertSink } from "./types"
 
 /** Banner sink: the admin control centre reads active() (newest first). */
@@ -50,7 +51,7 @@ export class OwnerEmailSink implements AlertSink {
         summary: a.summary,
         details: a.details,
       },
-      idempotency_key: `alert:${a.rule}:${a.key}:${a.kind}:${a.at}`,
+      idempotency_key: alertKey(a),
     })
   }
 }
@@ -76,7 +77,11 @@ export class WebhookSink implements AlertSink {
     const f = this.opts.fetch ?? (globalThis.fetch as any)
     const res = await f(this.opts.url!, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // Stable per delivery (B140-05b G8), so a receiver can drop a retry.
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": alertKey(a),
+      },
       body: JSON.stringify({
         kind: a.kind,
         rule: a.rule,
