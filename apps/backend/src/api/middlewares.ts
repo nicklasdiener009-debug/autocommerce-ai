@@ -71,7 +71,10 @@ import {
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
 import { requestIdMiddleware } from "../lib/request-context"
-import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
+import {
+  refuseStoreCartPromoCodesInBody,
+  refuseStoreCartPromotion,
+} from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
@@ -685,6 +688,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/promotions",
       middlewares: [refuseStoreCartPromotion],
     },
+    // B133-01: promo_codes in the create and update bodies would bypass it.
+    ...["/store/carts", "/store/carts/:id"].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseStoreCartPromoCodesInBody],
+    })),
     // Line quantity 1 to 10.
     {
       method: ["POST"],

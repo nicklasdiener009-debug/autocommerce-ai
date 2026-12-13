@@ -26,6 +26,7 @@ const mockEnv = {
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
 jest.mock("../../../../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
+  assertCartInStoreMarket: jest.fn(async () => undefined),
 }))
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
   stripeOptionsFromEnv: () => {
