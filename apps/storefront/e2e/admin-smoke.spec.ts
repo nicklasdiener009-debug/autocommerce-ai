@@ -65,13 +65,22 @@ test.describe("admin control centre", () => {
         if (wave2 && s === 404) return
         const entry = `${s} ${r.request().method()} ${new URL(r.url()).pathname}`
         if (wave2 && s === 400 && !path.endsWith("/stores")) {
-          // Only the "store_required" answer is expected; any other 400
-          // (bad query, schema drift) is a real failure.
+          // Only a missing-store answer is expected: `store_required`,
+          // `store_scope_required` (marketing: x-ac-store-id header) or the
+          // wave 2 schema answer `invalid_request` about `store_id`
+          // (post-purchase, order-ops, pricing, commerce-ceo; checked on a
+          // local backend, B145-02e). Any other 400 is a real failure.
           pending.push(
             r
               .json()
-              .then((b: { code?: unknown }) => {
-                if (b?.code !== "store_required") failed.push(entry)
+              .then((b: { code?: unknown; message?: unknown }) => {
+                const missingStore =
+                  b?.code === "store_required" ||
+                  b?.code === "store_scope_required" ||
+                  (b?.code === "invalid_request" &&
+                    typeof b.message === "string" &&
+                    b.message.startsWith("store_id:"))
+                if (!missingStore) failed.push(entry)
               })
               .catch(() => failed.push(entry))
           )
