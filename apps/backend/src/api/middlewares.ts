@@ -76,6 +76,7 @@ import {
   refuseStoreCartPromotion,
 } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
+import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
@@ -177,6 +178,16 @@ const paidCancelInsideLock = (
 ) =>
   req.method === "POST" && isAdminOrderCancelPath(req.originalUrl ?? req.path)
     ? refusePaidOrderCancel(req, res, next)
+    : next()
+
+/** B135-08 M1: lower supplier stock before the cancel releases reservations. */
+const stockReleaseInsideLock = (
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) =>
+  req.method === "POST" && isAdminOrderCancelPath(req.originalUrl ?? req.path)
+    ? preReleaseCancelStock(req, res, next)
     : next()
 
 export default defineMiddlewares({
@@ -548,7 +559,10 @@ export default defineMiddlewares({
         // refund_required and a cancellation_conflict exception (AG-015-F01,
         // commerce-operations.md 4.8 and 12), checked inside the lock.
         matcher === "/admin/orders/:id/*"
-          ? orderMoneyLock(target, [paidCancelInsideLock])
+          ? orderMoneyLock(target, [
+              paidCancelInsideLock,
+              stockReleaseInsideLock,
+            ])
           : matcher === "/admin/payments/:id/*"
             ? // IR-W2-131: no refund while a shipment_after_cancel exception is open.
               orderMoneyLock(target, [refuseHeldPaymentRefund])
