@@ -6,6 +6,7 @@ import type {
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
 import { liveAdminActor } from "../admin/ac/live-actor"
+import { passwordProblem } from "../../lib/auth/password-policy"
 
 /**
  * Admin auth hardening (B119-03, review IR-W2-105).
@@ -86,6 +87,33 @@ export function adminWriteAudit(
         })
       )
     })
+  }
+  next()
+}
+
+/**
+ * Password policy on the routes that set a password (B138-01): register
+ * (invite flow) and update (reset). Refuses with 400 and a code only; the
+ * password and the e-mail are never echoed or logged.
+ */
+export function passwordPolicy(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+): void {
+  const body = (req.body ?? {}) as { password?: unknown; email?: unknown }
+  const problem = passwordProblem(
+    body.password,
+    typeof body.email === "string" ? body.email : undefined
+  )
+  if (problem) {
+    res.status(400).json({
+      type: "invalid_data",
+      code: "weak_password",
+      reason: problem,
+      message: "Password does not meet the policy (12 to 128 characters)",
+    })
+    return
   }
   next()
 }

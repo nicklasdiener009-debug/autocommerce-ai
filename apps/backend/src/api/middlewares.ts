@@ -6,7 +6,11 @@ import {
   type MedusaResponse,
 } from "@medusajs/framework/http"
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
-import { adminWriteAudit, liveAdminUser } from "./guards/admin-auth"
+import {
+  adminWriteAudit,
+  liveAdminUser,
+  passwordPolicy,
+} from "./guards/admin-auth"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -565,6 +569,15 @@ export default defineMiddlewares({
       method: ["POST" as const],
       matcher,
       middlewares: [authIpRateLimit, authFailureLimit],
+    })),
+    // Password policy where a password is set (B138-01).
+    ...[
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/update",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [passwordPolicy as never],
     })),
     // No metadata in any store cart or line-item body.
     {
