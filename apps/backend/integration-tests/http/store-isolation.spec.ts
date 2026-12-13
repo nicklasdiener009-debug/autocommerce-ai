@@ -35,6 +35,8 @@ for (const k of [
   "SUPPORT",
   "SUPPLIER_ORDERS",
   "GOVERNANCE",
+  "MARKETING",
+  "PRIVACY",
 ])
   process.env[`${k}_ADMIN_RATE_LIMIT`] = "1000"
 jest.setTimeout(240 * 1000)
@@ -546,6 +548,108 @@ medusaIntegrationTestRunner({
       expect(evA.every((e: any) => e.store_id === A.store_id)).toBe(true)
     })
 
-    it.todo("campaigns: add once the PROMPT-013 wave 2 campaign module exists")
+    // B137-08 (IR-W2-139): read paths the generated sweep could not prove.
+    it("support queue: store A's escalated case and its text never show under store B", async () => {
+      const svc = container.resolve(SUPPORT_MODULE) as any
+      const actor = { type: "admin", id: "isolation_spec" }
+      const textA = "Isolatie A: mijn pakket kwam beschadigd aan"
+      const textB = "Isolation B: Paket kam beschaedigt an"
+      const a = await svc.createCase(
+        A.channel,
+        { language: "nl", channel: "email", body: textA },
+        actor
+      )
+      const b = await svc.createCase(
+        B.channel,
+        { language: "de", channel: "email", body: textB },
+        actor
+      )
+      for (const [s, c] of [
+        [A, a],
+        [B, b],
+      ] as const)
+        expect(
+          (
+            await post(
+              `/admin/ac/support/cases/${c.id}/escalate`,
+              { reasons: ["manual_review"] },
+              { "x-ac-store-id": s.channel }
+            )
+          ).status
+        ).toBe(200)
+      const Q = "/admin/ac/support/queue"
+      const qA = await get(Q, { "x-ac-store-id": A.channel })
+      const qB = await get(Q, { "x-ac-store-id": B.channel })
+      expect([qA.status, qB.status]).toEqual([200, 200])
+      // Positive control: each store sees its own case.
+      expect(ids(qA.data.queue)).toContain(a.id)
+      expect(ids(qB.data.queue)).toContain(b.id)
+      expect(ids(qB.data.queue)).not.toContain(a.id)
+      expect(ids(qA.data.queue)).not.toContain(b.id)
+      expect(JSON.stringify(qB.data)).not.toContain("Isolatie A")
+      expect(JSON.stringify(qA.data)).not.toContain("Isolation B")
+      expect(qB.data.queue.every((c: any) => c.store_id === B.channel)).toBe(
+        true
+      )
+    })
+
+    it("privacy requests: store A's request is absent from store B's list, 404 and unchangeable under B", async () => {
+      const P = "/admin/ac/privacy-requests"
+      const hA = { "x-ac-store-id": A.channel }
+      const hB = { "x-ac-store-id": B.channel }
+      const made = await post(
+        P,
+        {
+          kind: "access",
+          email: "isolation.privacy.a@example.test",
+          language: "nl",
+          details: "Isolatie A: stuur mij mijn gegevens",
+        },
+        hA
+      )
+      expect(made.status).toBe(201)
+      const aId = made.data.request.id as string
+      const listA = await get(P, hA)
+      const listB = await get(P, hB)
+      expect([listA.status, listB.status]).toEqual([200, 200])
+      expect(ids(listA.data.requests)).toContain(aId)
+      expect(ids(listB.data.requests)).not.toContain(aId)
+      expect(JSON.stringify(listB.data)).not.toContain("isolation.privacy.a")
+      expect((await get(`${P}/${aId}`, hB)).status).toBe(404)
+      expect((await get(`${P}/${aId}`, hA)).status).toBe(200)
+      expect([400, 404]).toContain(
+        (await post(`${P}/${aId}/reject`, { reason: "duplicate" }, hB)).status
+      )
+      expect((await get(`${P}/${aId}`, hA)).data.request.status).toBe(
+        made.data.request.status
+      )
+    })
+
+    it("marketing suppression and consent: a subject suppressed in store A is not suppressed in store B", async () => {
+      const key = `msub_${"b1".repeat(32)}`
+      const M = "/admin/ac/marketing"
+      const hA = { "x-ac-store-id": A.channel }
+      const hB = { "x-ac-store-id": B.channel }
+      const sup = await post(
+        `${M}/suppressions`,
+        { subject_key: key, reason: "legal_request" },
+        hA
+      )
+      expect(sup.status).toBe(201)
+      const status = async (h: Record<string, string>) => {
+        const r = await post(`${M}/consent/status`, { subject_keys: [key] }, h)
+        expect(r.status).toBe(200)
+        return r.data.subjects[0]
+      }
+      expect(await status(hA)).toMatchObject({
+        subject_key: key,
+        suppressed: true,
+      })
+      expect(await status(hB)).toEqual({
+        subject_key: key,
+        consent: null,
+        suppressed: false,
+      })
+    })
   },
 })
