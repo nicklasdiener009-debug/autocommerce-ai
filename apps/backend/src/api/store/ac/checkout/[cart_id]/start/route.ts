@@ -65,7 +65,10 @@ import {
   sameAddress,
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
-import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
+import {
+  assertCartInStoreMarket,
+  assertStoreActive,
+} from "../../../../../../lib/checkout/store-active"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
   checkLimit,
@@ -417,6 +420,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           cart,
           salesChannelIds,
           logger
+        )
+        await assertCartInStoreMarket(
+          req.scope,
+          cart.sales_channel_id,
+          regionCountry
         )
         const locale = MARKET_LOCALE[regionCountry]
         // AG-007-05: the return URL comes from the cart's store profile,
