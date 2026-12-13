@@ -16,7 +16,10 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
 import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
-import { toCents } from "../../../../../../modules/stripe-checkout/money"
+import {
+  fromCents,
+  toCents,
+} from "../../../../../../modules/stripe-checkout/money"
 import { formatLog } from "../../../../../../lib/log"
 import {
   isPaymentPendingError,
@@ -495,6 +498,30 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         const totalCents = toCents(cart.total)
         if (totalCents <= 0) {
           throw new CheckoutError("invalid_cart", "Nothing to pay")
+        }
+        // B137-06: a percentage promotion can leave a total with a fraction
+        // of a cent (e.g. 2631.042). Stripe would charge the rounded cents
+        // while Medusa records the fraction as paid and captured, so the
+        // ledger cannot book the capture and the invoice cannot add up.
+        // Refuse rather than charge an amount the order does not show.
+        // Medusa's BigNumber carries noise far below a cent (e.g.
+        // 2938.8900000000000000000015): only a residue of 1e-6 EUR or more counts.
+        if (
+          !MathBN.lt(
+            MathBN.abs(MathBN.sub(cart.total, fromCents(totalCents))),
+            "0.000001"
+          )
+        ) {
+          logger.warn(
+            formatLog("checkout", "start.fractional_cent_total", {
+              cart_id: cartId,
+            })
+          )
+          throw new CheckoutError(
+            "invalid_cart",
+            "The cart total cannot be charged in whole cents",
+            409
+          )
         }
 
         await assertUnchanged(cart)
