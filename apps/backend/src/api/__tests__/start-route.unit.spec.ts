@@ -10,6 +10,12 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
+import {
+  CART_LOCK_EXPIRE_SECONDS,
+  CART_LOCK_WAIT_SECONDS,
+  cartLockKey,
+} from "../../lib/checkout/constants"
+import { STRIPE_CALL_BUDGET_MS } from "../../modules/stripe-checkout/timeouts"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -206,12 +212,21 @@ const query = {
   }),
 }
 
+const lockCalls: { key: string; args?: Record<string, unknown> }[] = []
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (
+        k: string,
+        fn: () => Promise<unknown>,
+        args?: Record<string, unknown>
+      ) => {
+        lockCalls.push({ key: k, args })
+        return fn()
+      },
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
   }
@@ -278,6 +293,21 @@ beforeEach(() => {
 })
 
 describe("start: success paths", () => {
+  it("holds the cart lock with a lease longer than one whole Stripe call (B137-07)", async () => {
+    lockCalls.length = 0
+    const r = await start()
+    expect(r.code).toBe(200)
+    expect(lockCalls).toHaveLength(1)
+    expect(lockCalls[0].key).toBe(cartLockKey(CART))
+    expect(lockCalls[0].args).toEqual({
+      timeout: CART_LOCK_WAIT_SECONDS,
+      expire: CART_LOCK_EXPIRE_SECONDS,
+    })
+    expect(CART_LOCK_EXPIRE_SECONDS * 1000).toBeGreaterThan(
+      STRIPE_CALL_BUDGET_MS
+    )
+  })
+
   it("creates the payment collection, a session, binds it and rotates the token", async () => {
     const created = validCart()
     setup([validCart({ payment_collection: null }), created])

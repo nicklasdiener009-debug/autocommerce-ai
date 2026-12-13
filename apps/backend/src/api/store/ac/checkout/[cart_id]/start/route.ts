@@ -54,6 +54,8 @@ import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
   MARKET_LOCALE,
+  CART_LOCK_EXPIRE_SECONDS,
+  CART_LOCK_WAIT_SECONDS,
   STRIPE_CHECKOUT_PROVIDER_ID,
   cartLockKey,
 } from "../../../../../../lib/checkout/constants"
@@ -599,7 +601,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           access_token: await orderAccess.rotateToken(cartId),
         }
       },
-      { timeout: 15 }
+      { timeout: CART_LOCK_WAIT_SECONDS, expire: CART_LOCK_EXPIRE_SECONDS }
     )
     res.status(200).json({
       checkout_url: result.checkout_url,
