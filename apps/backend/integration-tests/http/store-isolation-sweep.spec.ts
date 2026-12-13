@@ -133,6 +133,35 @@ function scopeOf(r: Route): "path" | "header" | "query" | "global" {
 /** First path segment param that names the store (stores/[id], store-registry/[id]). */
 const STORE_PATH = /^\/admin\/ac\/(stores|store-registry)\/\[id\]/
 
+/**
+ * Owner-wide admin reads that take no store key by design (IR-W2-139 L1). A
+ * GET that `scopeOf` classes as global but is not listed here fails the
+ * sweep, so a new route that forgot its store scope is never skipped
+ * silently: give it a store scope, or add it here after review.
+ */
+const GLOBAL_READS = new Set([
+  "/admin/ac/alerts",
+  "/admin/ac/catalogue-import/runs",
+  "/admin/ac/catalogue-import/runs/[id]",
+  "/admin/ac/overview",
+  "/admin/ac/research/candidates",
+  "/admin/ac/research/candidates/[id]",
+  "/admin/ac/research/reports",
+  "/admin/ac/research/reports/[id]",
+  "/admin/ac/store-registry",
+  "/admin/ac/stores",
+  "/admin/ac/suppliers",
+  "/admin/ac/suppliers/[id]",
+  "/admin/ac/suppliers/[id]/metrics",
+  "/admin/ac/suppliers/[id]/runs",
+  "/admin/ac/suppliers/match-candidates",
+  "/admin/ac/suppliers/price-alerts",
+  "/admin/ac/suppliers/products/[link_id]",
+  "/admin/ac/suppliers/quality",
+  "/admin/ac/suppliers/research-export",
+  "/admin/ac/suppliers/runs/[run_id]",
+])
+
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
     let container: MedusaContainer
@@ -412,7 +441,12 @@ medusaIntegrationTestRunner({
     function leaks(body: unknown, echoed: string[]): boolean {
       let s = typeof body === "string" ? body : JSON.stringify(body ?? "")
       for (const e of echoed) s = s.split(e).join("")
-      return s.includes(MARK) || aKeyStrings().some((k) => s.includes(k))
+      return (
+        s.includes(MARK) ||
+        aKeyStrings().some((k) => s.includes(k)) ||
+        // A's row ids too, not only rows carrying the marker (IR-W2-139 L3)
+        aIds.some((r) => r.id.length >= 10 && s.includes(r.id))
+      )
     }
 
     function fill(
@@ -468,6 +502,10 @@ medusaIntegrationTestRunner({
       for (const r of routes) {
         if (scopeOf(r) === "global") {
           globalRoutes.add(`GET ${r.path}`)
+          if (!GLOBAL_READS.has(r.path))
+            findings.push(
+              `GET ${r.path} takes no store key and is not in GLOBAL_READS`
+            )
           continue
         }
         const hasId = /\[[a-z_]+\]/.test(r.path.replace(STORE_PATH, ""))
@@ -608,7 +646,14 @@ medusaIntegrationTestRunner({
               suspects.push(
                 `${method} ${r.path} [B pk] id=${id} -> ${res.status}`
               )
-            if (leaks(res.data, [id, `${MARK}.order@example.test`]))
+            if (
+              leaks(res.data, [
+                id,
+                `${MARK}.order@example.test`,
+                // echoed from the request body, not read from A
+                ...orderIds,
+              ])
+            )
               findings.push(
                 `${method} ${r.path} [B pk] id=${id} status=${res.status} shows A data`
               )
