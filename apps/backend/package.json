@@ -14,6 +14,7 @@
     "test:integration:http": "TEST_TYPE=integration:http NODE_OPTIONS=\"--experimental-vm-modules --max-old-space-size=4096\" jest --silent=false --maxWorkers=1 --workerIdleMemoryLimit=1536MB --forceExit --coverage",
     "test:integration:modules": "TEST_TYPE=integration:modules NODE_OPTIONS=--experimental-vm-modules jest --silent=false --runInBand --forceExit",
     "seed:demo": "medusa exec ./src/scripts/seed-demo.ts",
+    "cleanup:staging": "medusa exec ./src/scripts/cleanup-staging.ts",
     "catalogue:import": "medusa exec ./src/scripts/catalogue-import.ts",
     "supplier:sync": "medusa exec ./src/scripts/supplier-sync.ts",
     "lifecycle:backfill": "medusa exec ./src/scripts/lifecycle-backfill.ts",

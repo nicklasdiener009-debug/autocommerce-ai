@@ -1,5 +1,6 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { applyTestEnv } from "../helpers"
 import {
   seedDemo,
@@ -55,6 +56,54 @@ medusaIntegrationTestRunner({
       expect(first.store2!.sales_channel_id).not.toBe(first.sales_channel_id)
       expect(second.created).toEqual({})
       expect(second.store2!.publishable_key).toBe(first.store2!.publishable_key)
+    })
+
+    it("B137-05: a second run leaves no duplicate rows (counted in the database, not only the seed's counter)", async () => {
+      const pg = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      const dupes = async (sql: string) =>
+        (await pg.raw(sql)).rows.map((r: any) => r.k)
+      // Each natural key the seed matches on appears once.
+      expect(
+        await dupes(
+          `select handle as k from product where deleted_at is null group by handle having count(*) > 1`
+        )
+      ).toEqual([])
+      expect(
+        await dupes(
+          `select name as k from sales_channel where deleted_at is null group by name having count(*) > 1`
+        )
+      ).toEqual([])
+      expect(
+        await dupes(
+          `select title as k from api_key where deleted_at is null and revoked_at is null group by title having count(*) > 1`
+        )
+      ).toEqual([])
+      expect(
+        await dupes(
+          `select name as k from region where deleted_at is null group by name having count(*) > 1`
+        )
+      ).toEqual([])
+      expect(
+        await dupes(
+          `select name as k from store where deleted_at is null group by name having count(*) > 1`
+        )
+      ).toEqual([])
+      expect(
+        await dupes(
+          `select reference_id || '|' || locale_code as k from translation where deleted_at is null group by reference_id, locale_code having count(*) > 1`
+        )
+      ).toEqual([])
+      expect(
+        await dupes(
+          `select sku as k from product_variant where deleted_at is null and sku is not null group by sku having count(*) > 1`
+        )
+      ).toEqual([])
+      // A third run still creates nothing.
+      const third = await seedDemo(container, { secondStore: true })
+      expect(third.created).toEqual({})
+      expect(third.store2!.store_id).toBe(first.store2!.store_id)
     })
 
     it("each store's key returns its own products and prices", async () => {
