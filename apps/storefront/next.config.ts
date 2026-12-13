@@ -30,6 +30,8 @@ export function buildImageConfig(rawHosts: string | undefined) {
     hosts,
     images: {
       remotePatterns: toRemotePatterns(hosts),
+      // B146-04: remote catalogue images are served as AVIF, else WebP.
+      formats: ["image/avif", "image/webp"] as ("image/avif" | "image/webp")[],
       // Next.js docs (image.md): SVG is rejected by default, redirects are
       // followed up to 3 times without re-checking remotePatterns, the
       // response limit is 50 MB, and local IPs are refused by default
