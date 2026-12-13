@@ -67,6 +67,20 @@ export async function regionId(locale: Locale): Promise<string> {
   return region!.id
 }
 
+/**
+ * Products also sold by the second demo store (seed-demo STORE2_HANDLES) cost
+ * 10 % more there, and the price floor refuses a general-channel cart that
+ * undercuts any store (reason undercuts_store). Checkout journeys therefore
+ * use a product only the first store sells.
+ */
+const SECOND_STORE_HANDLES = [
+  "demo-mug",
+  "demo-t-shirt",
+  "demo-tote-bag",
+  "demo-notebook",
+  "demo-water-bottle",
+]
+
 export interface DemoProduct {
   handle: string
   title: string
@@ -100,6 +114,7 @@ export async function purchasableProduct(locale: Locale): Promise<DemoProduct> {
   const product = body.products.find(
     (p) =>
       p.handle.startsWith("demo-") &&
+      !SECOND_STORE_HANDLES.includes(p.handle) &&
       p.variants.length === 1 &&
       p.variants[0].calculated_price &&
       (p.variants[0].inventory_quantity ?? 0) > 0
