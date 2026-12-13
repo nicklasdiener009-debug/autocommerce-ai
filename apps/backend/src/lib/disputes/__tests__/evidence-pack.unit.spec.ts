@@ -403,7 +403,8 @@ describe("collectEvidenceInput", () => {
       },
     ])
     expect(i?.invoice).toBeUndefined()
-    expect(i?.terms).toBeUndefined()
+    // no checkout terms record on this order (placed before B138-03)
+    expect(i?.terms).toBeNull()
     expect(calls.shipments).toEqual([{ order_id: "order_1", store_id: "sc_a" }])
     expect(calls.events).toEqual([{ shipment_id: ["shpm_1"] }])
     expect((calls.dispatches[0] as any[])[0]).toEqual({ subject_id: "order_1" })
@@ -474,7 +475,7 @@ describe("GET /admin/ac/order-ops/:order_id/dispute-evidence", () => {
     expect(r.statusCode).toBe(200)
     expect(r.headers["cache-control"]).toBe("no-store")
     expect(r.body.schema).toBe("ac.dispute_evidence.v1")
-    expect(r.body.gaps).toEqual(["terms_acceptance:not_available"])
+    expect(r.body.gaps).toEqual(["terms_acceptance:missing"])
     expect(r.body.sections.invoice.data).toMatchObject({
       number: "NL-2026-000007",
       total: "45.99 EUR",
@@ -526,5 +527,72 @@ describe("GET /admin/ac/order-ops/:order_id/dispute-evidence", () => {
       r
     )
     expect([r.statusCode, r.body.code]).toEqual([404, "not_found"])
+  })
+})
+
+describe("terms acceptance record in the evidence pack (B145-03)", () => {
+  const terms = {
+    version: "2026-12",
+    accepted_at: "2026-12-01T08:59:30.000Z",
+    locale: "nl-NL",
+  }
+  it("reads the checkout record from order metadata: version, time, locale", async () => {
+    const { s } = scope([{ ...ORDER, metadata: { other: 1, ac_terms: terms } }])
+    const i = await collectEvidenceInput(s, "order_1", "sc_a", MODS)
+    expect(i?.terms).toEqual({ ...terms, method: "checkout_start" })
+    const p = buildEvidencePack(i!)
+    expect(p.sections.terms_acceptance).toEqual({
+      status: "ok",
+      data: {
+        version: "2026-12",
+        accepted_at: "2026-12-01T08:59:30.000Z",
+        method: "checkout_start",
+        locale: "nl-NL",
+      },
+    })
+    expect(p.gaps).not.toContain("terms_acceptance:missing")
+    expect(p.stripe_evidence.uncategorized_text).toContain(
+      "Terms 2026-12 accepted 2026-12-01T08:59:30.000Z (nl-NL)."
+    )
+    expect(renderEvidenceText(p)).toContain(
+      "version 2026-12 accepted 2026-12-01T08:59:30.000Z via checkout_start locale nl-NL"
+    )
+  })
+
+  it("a malformed or partial record is missing, never invented", async () => {
+    for (const ac_terms of [
+      { version: "2026-12" },
+      { version: "", accepted_at: terms.accepted_at },
+      { ...terms, accepted_at: "not a date" },
+      "2026-12",
+      null,
+    ]) {
+      const { s } = scope([{ ...ORDER, metadata: { ac_terms } }])
+      const i = await collectEvidenceInput(s, "order_1", "sc_a", MODS)
+      expect(i?.terms).toBeNull()
+      expect(buildEvidencePack(i!).gaps).toContain("terms_acceptance:missing")
+    }
+  })
+
+  it("an unversioned record is kept and flagged as a gap", async () => {
+    const { s } = scope([
+      {
+        ...ORDER,
+        metadata: { ac_terms: { ...terms, version: "unversioned" } },
+      },
+    ])
+    const p = buildEvidencePack(
+      (await collectEvidenceInput(s, "order_1", "sc_a", MODS))!
+    )
+    expect(p.sections.terms_acceptance.status).toBe("ok")
+    expect(p.gaps).toContain("terms_acceptance:unversioned")
+  })
+
+  it("an explicit terms fact from a later module still wins", async () => {
+    const { s } = scope([{ ...ORDER, metadata: { ac_terms: terms } }])
+    const i = await collectEvidenceInput(s, "order_1", "sc_a", MODS, {
+      terms: null,
+    })
+    expect(i?.terms).toBeNull()
   })
 })

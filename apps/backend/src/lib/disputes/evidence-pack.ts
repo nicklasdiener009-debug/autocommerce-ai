@@ -88,6 +88,8 @@ export type EvidenceTermsInput = {
   accepted_at: string | Date
   /** e.g. "checkout_checkbox"; free text, capped. */
   method?: string | null
+  /** Market locale the terms were shown in (B145-03), e.g. "nl-NL". */
+  locale?: string | null
 }
 
 export type EvidenceInput = {
@@ -321,7 +323,12 @@ export function buildEvidencePack(
       version: clean(input.terms.version, 64),
       accepted_at: iso(input.terms.accepted_at),
       method: clean(input.terms.method, 64) || null,
+      locale: clean(input.terms.locale, 16) || null,
     }
+    // B138-03 stamps "unversioned" when TERMS_VERSION is unset: the record
+    // is real, but which text was shown must be shown by hand.
+    if (termsData.version === "unversioned")
+      gaps.push("terms_acceptance:unversioned")
   }
 
   // Stripe evidence fields (text only; files are attached by hand).
@@ -367,7 +374,7 @@ export function buildEvidencePack(
         ? `Delivered ${deliveryData.delivered_at} (${deliveryData.carrier ?? "carrier"} ${deliveryData.tracking_number ?? ""}).`
         : "",
       termsData
-        ? `Terms ${termsData.version} accepted ${termsData.accepted_at}.`
+        ? `Terms ${termsData.version} accepted ${termsData.accepted_at}${termsData.locale ? ` (${termsData.locale})` : ""}.`
         : "",
     ]
       .filter(Boolean)
@@ -466,7 +473,7 @@ export function renderEvidenceText(pack: EvidencePack): string {
   const t = pack.sections.terms_acceptance.data
   if (t)
     L.push(
-      `  version ${t.version} accepted ${t.accepted_at} via ${t.method ?? "-"}`
+      `  version ${t.version} accepted ${t.accepted_at} via ${t.method ?? "-"} locale ${t.locale ?? "-"}`
     )
   L.push("")
   L.push("== Gaps (add by hand before submitting)")

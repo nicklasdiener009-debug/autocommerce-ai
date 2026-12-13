@@ -1,6 +1,7 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { majorToMinor } from "../finance/medusa-facts"
-import type { EvidenceInput } from "./evidence-pack"
+import { TERMS_METADATA_KEY } from "../checkout/terms-record"
+import type { EvidenceInput, EvidenceTermsInput } from "./evidence-pack"
 
 /**
  * Collects the evidence facts of one order (B139-02). Read-only. Returns
@@ -10,9 +11,10 @@ import type { EvidenceInput } from "./evidence-pack"
  * Sources: Medusa order + payments (query.graph), supplier_order shipments
  * and their status events, ac_notifications dispatch records (template,
  * status, sent_at only), and the invoicing module's first invoice (not
- * credit notes) when `modules.invoicing` is given. Terms acceptance has no
- * source on this branch: it stays undefined and the pack marks it
- * not_available.
+ * credit notes) when `modules.invoicing` is given. Terms acceptance comes
+ * from the order metadata record stamped at checkout start (B138-03,
+ * `ac_terms`: version, accepted_at, locale); an order without a valid record
+ * (placed before B138-03) is `missing` (B145-03).
  * `extra` lets a later dispute module (B139-01) add the dispute, invoice or
  * terms record without changing this file.
  */
@@ -31,6 +33,7 @@ export const ORDER_FIELDS = [
   "email",
   "total",
   "sales_channel_id",
+  "metadata",
   "shipping_address.first_name",
   "shipping_address.last_name",
   "shipping_address.address_1",
@@ -50,6 +53,28 @@ export const ORDER_FIELDS = [
 ]
 
 const minor = (v: unknown, cur: string) => majorToMinor(v, cur) ?? 0
+
+/**
+ * The checkout terms record of an order's metadata, or null when it is
+ * absent or malformed (never invented: version and a valid time required).
+ */
+export function termsFromMetadata(
+  metadata: unknown
+): EvidenceTermsInput | null {
+  const r = (metadata as Record<string, any> | null | undefined)?.[
+    TERMS_METADATA_KEY
+  ]
+  if (!r || typeof r !== "object") return null
+  const version = typeof r.version === "string" ? r.version : ""
+  const at = typeof r.accepted_at === "string" ? r.accepted_at : ""
+  if (!version || !at || Number.isNaN(Date.parse(at))) return null
+  return {
+    version,
+    accepted_at: at,
+    locale: typeof r.locale === "string" ? r.locale : null,
+    method: "checkout_start",
+  }
+}
 
 export async function collectEvidenceInput(
   scope: Scope,
@@ -178,6 +203,7 @@ export async function collectEvidenceInput(
       sent_at: d.sent_at,
     })),
     ...(invoice === undefined ? {} : { invoice }),
+    terms: termsFromMetadata(o.metadata),
     ...extra,
   }
 }
