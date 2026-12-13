@@ -75,7 +75,8 @@ describe("address validation", () => {
     expect(postalCodeValid("nl", "0111 AB")).toBe(false)
     expect(postalCodeValid("de", "10115")).toBe(true)
     expect(postalCodeValid("de", "1011")).toBe(false)
-    expect(postalCodeValid("fr", "75001")).toBe(false)
+    expect(postalCodeValid("fr", "75001")).toBe(true)
+    expect(postalCodeValid("at", "1010")).toBe(false)
   })
   it("billing must equal shipping", () => {
     expect(sameAddress(nl, { ...nl, city: "amsterdam " })).toBe(true)
