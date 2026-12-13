@@ -1260,6 +1260,76 @@ describe("start: Stripe and workflow failures", () => {
   })
 })
 
+// B141-04 compensation: a payment session this call created and never handed
+// out is deleted again (Medusa expires its Checkout Session), so no open
+// Stripe session is left behind when a later step fails.
+describe("start: compensation of a created payment session", () => {
+  const released = () =>
+    mockFlows.deleteSessions.mock.calls.map((c) => c[0].input.ids)
+
+  it("binding fails: the new session is deleted, 500, no token", async () => {
+    world.orderAccess.setBinding.mockRejectedValue(new Error("db down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(released()).toEqual([["payses_new"]])
+    expect(logs()).toContain("start.session_released")
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("the cart changed after the session was created: deleted, 400", async () => {
+    setup([validCart(), validCart({ email: "other@example.com" })])
+    const r = await start()
+    expect(r.code).toBe(400)
+    expect(released()).toEqual([["payses_new"]])
+  })
+
+  it("token rotation fails after binding: the session is deleted, 500", async () => {
+    world.orderAccess.rotateToken.mockRejectedValue(new Error("db down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(released()).toEqual([["payses_new"]])
+  })
+
+  it("a created session without a checkout URL is deleted", async () => {
+    mockFlows.createSessions.mockResolvedValue({
+      result: { id: "payses_new", data: {} },
+    })
+    expect((await start()).code).toBe(500)
+    expect(released()).toEqual([["payses_new"]])
+  })
+
+  it("a failing delete keeps the original answer and is logged", async () => {
+    world.orderAccess.setBinding.mockRejectedValue(new Error("db down"))
+    mockFlows.deleteSessions.mockRejectedValue(new Error("stripe down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(r.body.code).toBe("unexpected")
+    expect(logs()).toContain("start.session_release_failed")
+  })
+
+  it("success and reuse delete nothing", async () => {
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+  })
+
+  it("a reused session is never deleted when the cart changed before hand-out", async () => {
+    const cart = validCart({
+      payment_collection: {
+        id: "paycol_1",
+        amount: 12.95,
+        payment_sessions: [storedSession()],
+      },
+    })
+    setup([cart, validCart({ email: "other@example.com" })])
+    world.record = {
+      binding_hash: bindingHash(cart),
+      bound_session_id: "payses_old",
+    }
+    expect((await start()).code).toBe(400)
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+  })
+})
+
 describe("start: rate limits", () => {
   it("per cart: 429 with Retry-After once the limit is used", async () => {
     process.env.START_RATE_LIMIT = "1"
