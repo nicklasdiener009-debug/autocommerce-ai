@@ -68,6 +68,7 @@ import type {
   OutcomeRecord,
   PaymentFacts,
   RefundRow,
+  RiskRow,
 } from "../../modules/post-purchase/service"
 import { StripeRefundRefused } from "../../modules/stripe-checkout/refund"
 import type { ProviderRefundFailure } from "../../modules/stripe-checkout/refund-events"
@@ -1443,6 +1444,27 @@ export async function screenOrderRisk(
     result,
     actor: input.actor,
   })
+  // B135-03: a held order waits for an owner approval to release it
+  // (governance action order.risk_release, level 3: owner approval). Requested here so the
+  // approval is pending when the hold starts; a governance error never
+  // lifts the hold (the release route can request it again).
+  let approval_request_id: string | null = null
+  if (assessment.decision === "risk_review") {
+    try {
+      const a = await authorizeRiskRelease(container, {
+        assessment,
+        actor: SYSTEM_RISK_ACTOR,
+      })
+      if (a.decision === "require_approval")
+        approval_request_id = a.approval_request_id
+    } catch {
+      console.warn(
+        formatLog("post-purchase", "risk.approval_request_failed", {
+          order_id: input.order_id,
+        })
+      )
+    }
+  }
   if (assessment.decision === "risk_review" && !assessment.exception_id) {
     const exception_id = await openException(container, {
       kind: "risk_review",
@@ -1458,6 +1480,7 @@ export async function screenOrderRisk(
         rule_version: assessment.rule_version,
         score: assessment.score,
         reasons: assessment.reasons,
+        ...(approval_request_id ? { approval_request_id } : {}),
       },
       recommended_action: "review_order_risk",
     })
@@ -1469,6 +1492,72 @@ export async function screenOrderRisk(
       })
   }
   return { assessment, created }
+}
+
+const SYSTEM_RISK_ACTOR = { type: "system" as const, id: "risk_screening" }
+
+/**
+ * B135-03: governance check for releasing a risk hold. The approval binds
+ * the order, its total and the assessment's rule version and reasons, so an
+ * approval for one assessment cannot release another. `approval_id` is the
+ * owner's approved request when releasing.
+ */
+export async function authorizeRiskRelease(
+  container: Resolver,
+  input: {
+    assessment: Pick<
+      RiskRow,
+      "id" | "order_id" | "store_id" | "rule_version" | "reasons" | "facts"
+    >
+    actor: { type: "admin" | "system" | "agent"; id: string }
+    approval_id?: string
+  }
+): Promise<Authorization> {
+  const a = input.assessment
+  const facts = await orderFacts(container, a.order_id, a.store_id)
+  const total = (a.facts as { order_total_minor?: unknown }).order_total_minor
+  const currency = (a.facts as { currency?: unknown }).currency
+  return resolveGovernance(container).authorize({
+    actor: input.actor,
+    action: "order.risk_release",
+    store_id: a.store_id,
+    market: facts.market,
+    resource: { type: "order", id: a.order_id },
+    effect_mode: "live",
+    ...(typeof total === "number" && typeof currency === "string"
+      ? { amount_minor: total, currency }
+      : {}),
+    params: {
+      assessment_id: a.id,
+      rule_version: a.rule_version,
+      reasons: a.reasons,
+    },
+    risk: "high",
+    data_observed_at: new Date().toISOString(),
+    ...(input.approval_id ? { approval_id: input.approval_id } : {}),
+    idempotency_key: input.approval_id
+      ? `risk_release:${a.order_id}:${input.approval_id}`
+      : `risk_release:${a.order_id}:request:${Date.now()}`,
+  })
+}
+
+/** The newest risk assessment of an order, or 404. */
+export async function latestRiskAssessment(
+  container: Resolver,
+  input: { order_id: string; store_id: string }
+): Promise<RiskRow> {
+  const [row] = await postPurchase(container).listRiskResults({
+    store_id: input.store_id,
+    order_id: input.order_id,
+    limit: 1,
+  })
+  if (!row)
+    throw new PostPurchaseError(
+      "not_found",
+      404,
+      "no risk assessment for this order"
+    )
+  return row
 }
 
 // ----- supplier submission gate -------------------------------------------------------

@@ -2249,7 +2249,12 @@ medusaIntegrationTestRunner({
         expect(r.data.assessment).toMatchObject({
           order_id,
           decision: "risk_review",
-          reasons: ["address_mismatch", "high_value"],
+          // B135-03: a first order of this value is also new_customer_high_value.
+          reasons: [
+            "new_customer_high_value",
+            "address_mismatch",
+            "high_value",
+          ],
           facts: {
             order_total_minor: 90_000,
             billing_country: "BE",

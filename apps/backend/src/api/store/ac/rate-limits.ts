@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { createLimiter, envInt, windowSeconds } from "../../../lib/rate-limit"
 
 /**
@@ -37,6 +38,22 @@ export const startIpLimiter = createLimiter(() => ({
   failMode: "open",
 }))
 
+/**
+ * B135-03 velocity per buyer: checkout starts per e-mail (keyed by a hash,
+ * never the address) within up to one hour. A ceiling for card-testing and
+ * order flooding, far above a real buyer's retries. Fails open like the
+ * other start limits: the post-payment risk screening still applies.
+ */
+export const startEmailLimiter = createLimiter(() => ({
+  name: "start_email",
+  limit: envInt("START_EMAIL_RATE_LIMIT", 20),
+  windowSeconds: Math.min(
+    envInt("START_EMAIL_RATE_WINDOW_SECONDS", 3600),
+    3600
+  ),
+  failMode: "open",
+}))
+
 /** Failed double opt-in confirmations per client IP (SEC-0915-21). */
 export const consentConfirmFailIpLimiter = createLimiter(() => ({
   name: "consent_confirm_fail_ip",
@@ -44,3 +61,15 @@ export const consentConfirmFailIpLimiter = createLimiter(() => ({
   windowSeconds: windowSeconds(),
   failMode: "closed",
 }))
+
+/** One-way limiter key for a buyer e-mail (B135-03). */
+export function buyerEmailKey(email: unknown): string {
+  return createHash("sha256")
+    .update(
+      `ac-risk-email:v1:${String(email ?? "")
+        .trim()
+        .toLowerCase()}`,
+      "utf8"
+    )
+    .digest("hex")
+}
