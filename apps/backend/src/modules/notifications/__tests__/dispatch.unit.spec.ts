@@ -139,6 +139,7 @@ function setup(
     onPauseExpired?: DispatchDeps["onPauseExpired"]
     isHardBounced?: DispatchDeps["isHardBounced"]
     onHardBounced?: DispatchDeps["onHardBounced"]
+    onFailed?: DispatchDeps["onFailed"]
   } = {}
 ) {
   const clock = { t: 1_000_000 }
@@ -168,6 +169,7 @@ function setup(
     onPauseExpired: opts.onPauseExpired,
     isHardBounced: opts.isHardBounced,
     onHardBounced: opts.onHardBounced,
+    onFailed: opts.onFailed,
   }
   return { clock, store, logs, sends, deps }
 }
@@ -832,5 +834,77 @@ describe("hard bounce gate (B115-01)", () => {
     )
     expect(r).toBe("sent")
     expect(called).toBe(false)
+  })
+})
+
+describe("failed mail raises an owner exception (B127-06)", () => {
+  const boom = async () => {
+    throw new Error("ac-mail:ETIMEDOUT")
+  }
+  async function exhaust(s: ReturnType<typeof setup>) {
+    await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    for (let i = 1; i < MAX_ATTEMPTS; i++) {
+      s.clock.t += backoffSeconds(i) * 1000
+      await runDueDispatches(s.deps)
+    }
+  }
+  it("is called exactly once after the last retry, not on earlier attempts", async () => {
+    const calls: any[] = []
+    const s = setup({
+      send: boom,
+      onFailed: async (row, reason) => {
+        calls.push({ id: row.id, reason, status: row.status })
+      },
+    })
+    await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    expect(calls).toHaveLength(0)
+    for (let i = 1; i < MAX_ATTEMPTS; i++) {
+      s.clock.t += backoffSeconds(i) * 1000
+      await runDueDispatches(s.deps)
+    }
+    expect(calls).toHaveLength(1)
+    expect(calls[0].reason).toBe("ETIMEDOUT")
+    expect(s.sends).toHaveLength(MAX_ATTEMPTS)
+    // a later job run never re-sends nor re-reports
+    s.clock.t += 10_000_000
+    await runDueDispatches(s.deps)
+    expect(calls).toHaveLength(1)
+    expect(s.sends).toHaveLength(MAX_ATTEMPTS)
+  })
+  it("a permanent rejection reports at once", async () => {
+    let n = 0
+    const s = setup({
+      send: async () => {
+        throw new Error("ac-mail:smtp_5xx")
+      },
+      onFailed: async () => {
+        n++
+      },
+    })
+    expect(await enqueueAndAttempt(s.deps, "order-confirmation", "o2")).toBe(
+      "failed"
+    )
+    expect(n).toBe(1)
+  })
+  it("a throwing onFailed never breaks the dispatch outcome", async () => {
+    const s = setup({
+      send: boom,
+      onFailed: async () => {
+        throw new Error("port down")
+      },
+    })
+    await exhaust(s)
+    expect([...s.store.rows.values()][0].status).toBe("failed")
+    expect(s.logs.some((l) => l.includes("failed_exception_error"))).toBe(true)
+  })
+  it("a sent mail or a skip never reports", async () => {
+    let n = 0
+    const s = setup({
+      onFailed: async () => {
+        n++
+      },
+    })
+    await enqueueAndAttempt(s.deps, "order-confirmation", "o3")
+    expect(n).toBe(0)
   })
 })

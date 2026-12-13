@@ -5,6 +5,7 @@ import {
   dispatchDeps,
   pauseExpiredException,
   hardBouncedException,
+  mailFailedException,
   isCapturedOrder,
   messagePauseCheck,
   prepareOpsUnreconciled,
@@ -865,5 +866,28 @@ describe("hardBouncedException (IR-W2-102 M1)", () => {
       })
     )
     expect(exceptions.opened[1]).toMatchObject({ store_id: "global" })
+  })
+})
+
+describe("mailFailedException (B127-06)", () => {
+  it("opens one deduped exception with identifiers and reason only", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    const row = { id: "ndsp_9", template: ORDER_CONFIRMATION, subject_id: "order_9" }
+    await mailFailedException(c.container)(row, "ETIMEDOUT")
+    await mailFailedException(c.container)(row, "ETIMEDOUT")
+    expect(exceptions.opened[0]).toEqual(
+      expect.objectContaining({
+        dedupe_key: "notification-failed:ndsp_9",
+        reason_code: "customer_mail_failed",
+        order_id: "order_9",
+        evidence: {
+          dispatch_id: "ndsp_9",
+          template: ORDER_CONFIRMATION,
+          reason: "ETIMEDOUT",
+        },
+      })
+    )
+    expect(JSON.stringify(exceptions.opened[0])).not.toMatch(/@/)
   })
 })
