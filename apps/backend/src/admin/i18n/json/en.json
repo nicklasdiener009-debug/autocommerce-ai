@@ -151,6 +151,7 @@
       "resolve": "Resolve",
       "dismiss": "Dismiss",
       "severity": "Severity",
+      "runbook": "Runbook",
       "kind": "Kind",
       "subject": "Subject",
       "reason": "Reason → recommended",

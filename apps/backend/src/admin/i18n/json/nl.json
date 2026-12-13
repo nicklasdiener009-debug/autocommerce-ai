@@ -151,6 +151,7 @@
       "resolve": "Oplossen",
       "dismiss": "Afwijzen",
       "severity": "Ernst",
+      "runbook": "Handleiding",
       "kind": "Soort",
       "subject": "Onderwerp",
       "reason": "Reden → aanbevolen",
