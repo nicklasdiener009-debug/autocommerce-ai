@@ -10,10 +10,12 @@ import {
   medusaInventory,
   offerStoreFromModule,
   reconcileReleasedStock,
+  restoreReservedFloor,
   supplierSyncServices,
   type SupplierSyncServices,
 } from "../../src/lib/supplier/sync/medusa"
 import { updateInventoryLevelsWorkflow } from "@medusajs/medusa/core-flows"
+import sweep from "../../src/jobs/supplier-stock-release-sweep"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import type {
   SupplierSettings,
@@ -597,10 +599,12 @@ medusaIntegrationTestRunner({
         filters: { id: variantId },
       })
       const item = (data[0] as any).inventory_items[0].inventory_item_id
-      const [l] = await container.resolve(Modules.INVENTORY).listInventoryLevels({
-        inventory_item_id: item,
-        location_id: seed.stock_location_id,
-      })
+      const [l] = await container
+        .resolve(Modules.INVENTORY)
+        .listInventoryLevels({
+          inventory_item_id: item,
+          location_id: seed.stock_location_id,
+        })
       return {
         item,
         stocked: Number(l.stocked_quantity),
@@ -614,7 +618,11 @@ medusaIntegrationTestRunner({
       const inventory = container.resolve(Modules.INVENTORY)
       const port = medusaInventory(container, seed.stock_location_id)
       await port.setLevels([
-        { inventory_item_id: (await itemLevel(vid)).item, quantity: 4, create: false },
+        {
+          inventory_item_id: (await itemLevel(vid)).item,
+          quantity: 4,
+          create: false,
+        },
       ])
       // The sync reads the level: nothing reserved yet.
       const read = (await port.loadVariants([vid])).get(vid)!.items[0]
@@ -629,7 +637,11 @@ medusaIntegrationTestRunner({
       ])
       // The sync then writes what it planned from its read: supplier now 0.
       await port.setLevels([
-        { inventory_item_id: read.inventory_item_id, quantity: 0, create: false },
+        {
+          inventory_item_id: read.inventory_item_id,
+          quantity: 0,
+          create: false,
+        },
       ])
       const after = await itemLevel(vid)
       expect(after.reserved).toBe(2)
@@ -638,20 +650,33 @@ medusaIntegrationTestRunner({
     })
 
     /** Supplier in stock with 6, the given reservations, then out of stock (AG8-21 clamp). */
-    async function clampedWith(ext: string, quantities: number[]) {
+    async function clampedWith(
+      ext: string,
+      quantities: number[],
+      lineIds: string[] = []
+    ) {
       const vid = variantOf.get(ext)!
       await sync.stock.applyStock(SUP, [obs(ext, { quantity: 6 })], run)
       const { item } = await itemLevel(vid)
-      const rows = await container.resolve(Modules.INVENTORY).createReservationItems(
-        quantities.map((quantity) => ({
-          inventory_item_id: item,
-          location_id: seed.stock_location_id,
-          quantity,
-        }))
-      )
+      const rows = await container
+        .resolve(Modules.INVENTORY)
+        .createReservationItems(
+          quantities.map((quantity, i) => ({
+            inventory_item_id: item,
+            location_id: seed.stock_location_id,
+            quantity,
+            ...(lineIds[i] ? { line_item_id: lineIds[i] } : {}),
+          }))
+        )
       await sync.stock.applyStock(
         SUP,
-        [obs(ext, { stock_state: "out_of_stock", quantity: 0, source_sequence: "2" })],
+        [
+          obs(ext, {
+            stock_state: "out_of_stock",
+            quantity: 0,
+            source_sequence: "2",
+          }),
+        ],
         run
       )
       return { vid, item, rows }
@@ -672,15 +697,25 @@ medusaIntegrationTestRunner({
       // never corrects the level: 3 phantom units stay sellable.
       await sync.stock.applyStock(
         SUP,
-        [obs(a, { stock_state: "out_of_stock", quantity: 0, source_sequence: "2" })],
+        [
+          obs(a, {
+            stock_state: "out_of_stock",
+            quantity: 0,
+            source_sequence: "2",
+          }),
+        ],
         run
       )
       expect(await itemLevel(vid)).toMatchObject({ stocked: 3, reserved: 0 })
       // The order.canceled reconciliation lowers it to the supplier's stock.
-      expect(await reconcileReleasedStock(container, [vid, seedVariantId])).toEqual([vid])
+      expect(
+        await reconcileReleasedStock(container, [vid, seedVariantId])
+      ).toEqual([vid])
       expect(await itemLevel(vid)).toMatchObject({ stocked: 0, reserved: 0 })
       // Idempotent, and never touches a non-supplier variant.
-      expect(await reconcileReleasedStock(container, [vid, seedVariantId])).toEqual([])
+      expect(
+        await reconcileReleasedStock(container, [vid, seedVariantId])
+      ).toEqual([])
     })
 
     it("B128-01: release reconciliation keeps units still reserved by other orders and never raises a level", async () => {
@@ -695,11 +730,74 @@ medusaIntegrationTestRunner({
       // Supplier back in stock: the sync raises the level, release never lowers it.
       await sync.stock.applyStock(
         SUP,
-        [obs(a, { stock_state: "in_stock", quantity: 9, source_sequence: "3" })],
+        [
+          obs(a, {
+            stock_state: "in_stock",
+            quantity: 9,
+            source_sequence: "3",
+          }),
+        ],
         run
       )
       expect(await reconcileReleasedStock(container, [vid])).toEqual([])
       expect(await itemLevel(vid)).toMatchObject({ stocked: 9, reserved: 0 })
+    })
+
+    it("B135-08 M1: lowering BEFORE the release keeps the clamped units unsellable and ends exact", async () => {
+      const [a] = [...variantOf.keys()]
+      const inventory = container.resolve(Modules.INVENTORY)
+      const { vid, rows } = await clampedWith(
+        a,
+        [2, 1],
+        ["ordli_b13508_cancel", "ordli_b13508_other"]
+      )
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 3, reserved: 3 })
+      // Cancel path, before Medusa deletes the order's reservations.
+      expect(
+        await reconcileReleasedStock(container, [vid], {
+          releasing: ["ordli_b13508_cancel"],
+        })
+      ).toEqual([vid])
+      const during = await itemLevel(vid)
+      expect(during).toMatchObject({ stocked: 1, reserved: 3 })
+      // Nothing is sellable between the lowering and the release.
+      expect(during.stocked - during.reserved).toBeLessThanOrEqual(0)
+      await inventory.deleteReservationItems([rows[0].id])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 1, reserved: 1 })
+      // The order.canceled layer afterwards is a no-op (replay-safe).
+      expect(await reconcileReleasedStock(container, [vid])).toEqual([])
+      await inventory.deleteReservationItems([rows[1].id])
+    })
+
+    it("B135-08 M1: a refused cancel raises the level back to its reservations, never above", async () => {
+      const [a] = [...variantOf.keys()]
+      const inventory = container.resolve(Modules.INVENTORY)
+      const { vid, rows } = await clampedWith(a, [3], ["ordli_b13508_refused"])
+      await reconcileReleasedStock(container, [vid], {
+        releasing: ["ordli_b13508_refused"],
+      })
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 0, reserved: 3 })
+      // Medusa refused the cancel: reservations stay, restore the floor.
+      expect(await restoreReservedFloor(container, [vid])).toEqual([vid])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 3, reserved: 3 })
+      expect(await restoreReservedFloor(container, [vid])).toEqual([])
+      await inventory.deleteReservationItems(rows.map((x) => x.id))
+      // After a real release the floor restore never adds stock.
+      await reconcileReleasedStock(container, [vid])
+      expect(await restoreReservedFloor(container, [vid])).toEqual([])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 0, reserved: 0 })
+    })
+
+    it("B135-08 M2: the sweep job lowers phantom stock a missed release left behind", async () => {
+      const [a] = [...variantOf.keys()]
+      const inventory = container.resolve(Modules.INVENTORY)
+      const { vid, rows } = await clampedWith(a, [2])
+      // Released with no reconciliation (subscriber failed or event lost).
+      await inventory.deleteReservationItems(rows.map((x) => x.id))
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 2, reserved: 0 })
+      expect(await sweep(container)).toEqual({ lowered: 1, failed: 0 })
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 0, reserved: 0 })
+      expect(await sweep(container)).toEqual({ lowered: 0, failed: 0 })
     })
 
     it("price-alert decisions are atomic on the real database (M3)", async () => {
