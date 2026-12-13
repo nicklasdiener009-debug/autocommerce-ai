@@ -183,6 +183,18 @@ medusaIntegrationTestRunner({
     }
 
     /** Waits until the number of orders over the carts stops changing. */
+    // B126-02 alert rows (ops_alert_kv, prefix promo_overrun:) for one promotion.
+    async function overrunRows(promotionId: string): Promise<number> {
+      const pg = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      const r = await pg.raw(
+        `select count(*)::int as n from ops_alert_kv where id like 'promo_overrun:%' and value->>'promotion_id' = ?`,
+        [promotionId]
+      )
+      return Number(r.rows[0]?.n ?? 0)
+    }
+
     async function settledOrderCount(cartIds: string[], quietMs = 10_000) {
       let last = -1
       let since = Date.now()
@@ -496,7 +508,7 @@ medusaIntegrationTestRunner({
       expect([other.status, other.data?.code]).toEqual([200, undefined])
     })
 
-    it("promotion usage limit: parallel paid carts never use a promotion beyond its limit", async () => {
+    it("promotion usage limit (F1): parallel paid carts are honoured, the overrun stays bounded by the carts past the pre-payment check and is alerted", async () => {
       const { createPromotionsWorkflow } =
         await import("@medusajs/medusa/core-flows")
       const code = `RACE${Date.now()}`
@@ -564,7 +576,16 @@ medusaIntegrationTestRunner({
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
-      expect(Number(promotion.used ?? 0)).toBeLessThanOrEqual(2)
+      const used = Number(promotion.used ?? 0)
+      // B126-02 decision F1: a paid order is honoured even past the limit,
+      // but the pre-payment check in start keeps the overrun bounded: only
+      // carts that passed it before the limit filled can pay (here all of
+      // them started while `used` was still 0), never more.
+      expect(used).toBeLessThanOrEqual(sessions.length)
+      const overrun = Math.max(0, used - 2)
+      const alertRows = await overrunRows(promotion.id)
+      if (overrun > 0) expect(alertRows).toBeGreaterThanOrEqual(overrun)
+      else expect(alertRows).toBe(0)
 
       let discounted = 0
       let refused = 0
@@ -584,11 +605,77 @@ medusaIntegrationTestRunner({
           refused++
         }
       }
-      expect(discounted).toBeLessThanOrEqual(2)
-      expect(discounted).toBe(Number(promotion.used ?? 0))
+      expect(discounted).toBe(used)
       expect(discounted + refused).toBe(sessions.length)
       // The race is real: more carts paid than the limit allowed.
       expect(sessions.length).toBeGreaterThan(2)
+    })
+
+    it("promotion usage limit (F1): one cart after another never runs over; the next start is refused before payment", async () => {
+      const { createPromotionsWorkflow } =
+        await import("@medusajs/medusa/core-flows")
+      const code = `SEQ${Date.now()}`
+      await createPromotionsWorkflow(container).run({
+        input: {
+          promotionsData: [
+            {
+              code,
+              type: "standard",
+              status: "active",
+              limit: 2,
+              application_method: {
+                type: "percentage",
+                target_type: "order",
+                allocation: "across",
+                value: 10,
+                currency_code: "eur",
+              },
+            } as never,
+          ],
+        },
+      })
+      const outcomes: number[] = []
+      const paidCarts: string[] = []
+      for (let i = 0; i < 3; i++) {
+        const c = await readyCart(SKU, 1)
+        const applied = await post(`/store/carts/${c}/promotions`, {
+          promo_codes: [code],
+        })
+        if (applied.status !== 200) {
+          // Same guard as the parallel test: the demo channel may refuse.
+          expect(applied.data.code).toBe("below_store_price")
+          return
+        }
+        const res = await start(c)
+        outcomes.push(res.status)
+        if (res.status !== 200) {
+          expect(res.data.code).toBe("promotion_limit_reached")
+          continue
+        }
+        const cart = await sessionOf(c)
+        const csId = cart.payment_collection.payment_sessions[0].data
+          .checkout_session_id as string
+        const ev = signedEvent(
+          "checkout.session.completed",
+          stripe.markPaid(csId)
+        )
+        expect((await deliver(ev.payload, ev.header)).status).toBe(200)
+        await settledOrderCount([c])
+        paidCarts.push(c)
+      }
+      // With the limit used up, Medusa no longer applies the code to the
+      // third cart (it pays full price), or start refuses it before payment
+      // when the adjustment is still on the cart. Either way: no overrun.
+      expect(outcomes.slice(0, 2)).toEqual([200, 200])
+      if (outcomes[2] === 200) {
+        const third = await orderFor(paidCarts[2])
+        expect(Number(third?.discount_total ?? 0)).toBe(0)
+      }
+      const [promotion] = await container
+        .resolve(Modules.PROMOTION)
+        .listPromotions({ code })
+      expect(Number(promotion.used ?? 0)).toBe(2)
+      expect(await overrunRows(promotion.id)).toBe(0)
     })
 
     it("last units across carts of different sizes: reserved never exceeds stocked", async () => {
