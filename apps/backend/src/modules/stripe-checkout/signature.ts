@@ -45,3 +45,32 @@ export function verifyStripeEvent(
     throw new WebhookSignatureError("invalid signature")
   }
 }
+
+/**
+ * Rollover verification (secret rotation). Accepts the event when ANY of the
+ * given secrets verifies it: the current secret first, then the previous one.
+ * Blank and duplicate secrets are ignored; with no usable secret it fails
+ * closed, so an unsigned or wrongly signed event is never accepted.
+ */
+export function verifyStripeEventAny(
+  rawBody: Buffer | string | undefined,
+  signature: string | string[] | undefined,
+  secrets: Array<string | undefined>,
+  toleranceSeconds = INGRESS_TOLERANCE_SECONDS
+): Stripe.Event {
+  const usable = [
+    ...new Set(secrets.map((s) => (s ?? "").trim()).filter(Boolean)),
+  ]
+  if (usable.length === 0) {
+    throw new WebhookSignatureError("webhook secret not configured")
+  }
+  let last: WebhookSignatureError | undefined
+  for (const secret of usable) {
+    try {
+      return verifyStripeEvent(rawBody, signature, secret, toleranceSeconds)
+    } catch (e) {
+      last = e as WebhookSignatureError
+    }
+  }
+  throw last as WebhookSignatureError
+}

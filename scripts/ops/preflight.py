@@ -68,6 +68,7 @@ SPECS = [
     ("STRIPE_LIVE_SECRET_KEY", "livepolicy", False, None, "B132-08 live key name (only place a live key may go); code-gated off"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
     ("STRIPE_LIVE_WEBHOOK_SECRET", "livepolicy", False, None, "B132-08 live webhook secret; code-gated off"),
+    ("STRIPE_WEBHOOK_SECRET_PREVIOUS", "webhook", False, None, "rotation, verify-only, optional"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),
     ("CHECKOUT_RETURN_SECRET_PREVIOUS", "secret", False, None, "branch: rotation, optional"),
     ("ORDER_LINK_SECRET", "secret", True, None, "signs order-status links in mails"),
@@ -261,6 +262,8 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
+    if env.get("STRIPE_WEBHOOK_SECRET_PREVIOUS") and env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] == env.get("STRIPE_WEBHOOK_SECRET"):
+        add("WARN", "STRIPE_WEBHOOK_SECRET_PREVIOUS", "same value as STRIPE_WEBHOOK_SECRET: no rotation in progress, unset it")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")
