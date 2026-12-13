@@ -3,7 +3,7 @@
 Status: recorded, owner delegated routine decisions to the coordinator (2026-12-12)
 Owner: coordinator (project owner informed afterwards)
 
-Numbers D-060..D-071 are used because D-040..D-059 are reserved and partly taken on unmerged branches (D-043 kept as is). Renumber on merge if the register collides. Only D-043 and D-059 appear in main docs; the register itself ends at D-042.
+Numbers D-060..D-071 are used because D-040..D-059 are reserved and partly taken on unmerged branches (D-043 kept as is). Renumber on merge if the register collides. The register ([decisions.md](../org/registers/decisions.md)) ends at D-051 on the merged tree and does not yet hold D-060..D-071; the contract section 17 ([commerce-operations.md](../architecture/commerce-operations.md)) states each rule with the code that implements it.
 
 | ID | Decision | Rule |
 |---|---|---|
