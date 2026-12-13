@@ -19,6 +19,11 @@ Short per-module briefs (max 60 lines): entry points, key files, invariants, tes
 | [jobs_schedule](jobs_schedule.md) | Scheduled jobs: list, cadence, flags, idempotency. |
 | [admin_authz_audit](admin_authz_audit.md) | Admin route auth, actor recording, audit trail, governance. |
 | [store_api_guards](store_api_guards.md) | Public store API guards: money lock, abuse limits, channels, hardening. |
+| [fraud_risk](fraud_risk.md) | Post-payment risk screening, buyer velocity limit, owner-approved risk release (B135-03). |
+| [admin_audit_table](admin_audit_table.md) | Durable insert-only admin_audit table for /admin/ac mutations (B130-01). |
+| [stock_mass_zero](stock_mass_zero.md) | Supplier stock-feed hold when a sync would zero most in-stock SKUs (B130-08). |
+| [refund_failures](refund_failures.md) | Refund amount re-check and Stripe refund.failed reversal with ledger correction (B132-02, B134-09). |
+| [promo_overrun](promo_overrun.md) | Promotion usage-limit pre-check and honoured paid overrun alert (B126-02). |
 
 ## Update rule
 The worker that changes a module updates its capsule and bumps `Last verified` to its head sha in the same PR. Keep each file at 60 lines or fewer. Code refs only as `path:line@sha`, never pasted code.
