@@ -160,6 +160,11 @@ const GLOBAL_READS = new Set([
   "/admin/ac/suppliers/quality",
   "/admin/ac/suppliers/research-export",
   "/admin/ac/suppliers/runs/[run_id]",
+  // B153-01: stock-mass-zero holds (B130-08) are per supplier feed; the
+  // supplier_stock_hold table has no store_id (suppliers are owner-wide, like
+  // the supplier reads above). Admin-only; the acknowledge POST needs an
+  // existing admin user (awaited requireUser).
+  "/admin/ac/suppliers/stock-holds",
 ])
 
 medusaIntegrationTestRunner({
