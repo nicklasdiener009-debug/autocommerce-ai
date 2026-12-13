@@ -2,7 +2,16 @@ import Stripe from "stripe"
 import { randomBytes } from "node:crypto"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { asValue } from "@medusajs/framework/awilix"
 import type { FixtureSession } from "./fixtures/stripe-fixture-server"
+import {
+  COST_COMPONENT_KEYS,
+  type CostModel,
+} from "../src/lib/pricing/cost-model"
+import {
+  COST_SOURCE_KEY,
+  type CostSource,
+} from "../src/workflows/pricing/cost-source"
 
 /**
  * Test environment. Values are fixtures, not secrets: the fixture key only
@@ -100,3 +109,58 @@ export const NL_ADDRESS = {
 }
 
 export const TEST_EMAIL = "guest.tester@example.com"
+
+/**
+ * Margin floor fixture (B130-06). Checkout start refuses a store cart whose
+ * cost data is missing or below the 20 % floor. Suites that test other paths
+ * bind this cost source (FIXTURE: supplier cost 0, every cost-v1 component
+ * known, fee 0) so their store carts keep the floor; the floor itself is
+ * tested in store-price-floor.spec.ts and the unit specs.
+ */
+export function bindMarginFloorFixture(container: MedusaContainer) {
+  const source: CostSource = {
+    async derive(store, variant_id) {
+      return {
+        cost_observed_at: new Date(),
+        inputs: {
+          cost_model: {
+            version: "cost-v1",
+            variant_id,
+            store_id: store.id,
+            market: store.market,
+            currency: store.currency as "eur",
+            components: Object.fromEntries(
+              COST_COMPONENT_KEYS.map((k) => [
+                k,
+                {
+                  amount_minor: 0,
+                  currency: store.currency as "eur",
+                  class: "known" as const,
+                  source_ref: `fixture:${k}`,
+                },
+              ])
+            ) as CostModel["components"],
+          },
+          rule_set: {
+            version: "fixture-margin-floor",
+            min_contribution_margin_bp: 2000,
+            max_change_bp: 10000,
+            min_hours_between_changes: 0,
+            rounding: "none",
+          },
+          evidence: {
+            vat_bp: store.market === "de" ? 1900 : 2100,
+            vat_basis: "test_configuration",
+            fee_schedule: { fee_bp: 0, fee_fixed_minor: 0, class: "known" },
+            competitor: { status: "unavailable" },
+            demand: { status: "unavailable" },
+          },
+          exchange_rate: null,
+          exchange_rate_max_age_s: 86400,
+        },
+      }
+    },
+  }
+  container.register(COST_SOURCE_KEY, asValue(source))
+  return source
+}

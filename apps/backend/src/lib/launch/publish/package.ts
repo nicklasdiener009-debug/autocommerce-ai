@@ -96,11 +96,21 @@ type MarginPair = {
   variant_id: string
   market: Market
   status: string
+  reasons?: string[]
   calculation: { margin_bp: string | number } | null
 }
 
-/** Store prices with their margin; a price without a usable margin is left out. */
-function packagePrices(
+/** Pair reasons that mean the cost data is missing or unusable. */
+const COST_REASON =
+  /^(cost_|supplier_variant_missing$|shipping_cost_|payment_fee_)/
+
+/**
+ * Store prices with their margin; a price without a usable margin is left out.
+ * Margin floor (B130-06): below the floor (`MARGIN_FLOOR_BP`, 20 %) the
+ * product is not publishable; a missing cost is a breach too and is named
+ * `cost_data_missing` next to `margin_unknown`.
+ */
+export function packagePrices(
   inputs: ValidationInputs,
   store: StoreProfile,
   reasons: string[]
@@ -118,6 +128,8 @@ function packagePrices(
     const bp = pair?.calculation ? Number(pair.calculation.margin_bp) : NaN
     if (!Number.isInteger(bp)) {
       reasons.push("margin_unknown")
+      if (!pair || (pair.reasons ?? []).some((r) => COST_REASON.test(r)))
+        reasons.push("cost_data_missing")
       continue
     }
     // Each store price meets the margin rule by itself (D-032 item 1).

@@ -20,6 +20,7 @@ import {
   NL_ADDRESS,
   TEST_EMAIL,
   TEST_ENV,
+  bindMarginFloorFixture,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
@@ -194,6 +195,8 @@ medusaIntegrationTestRunner({
 
     beforeAll(async () => {
       container = getContainer()
+      // B130-06: store carts need cost data that keeps the margin floor.
+      bindMarginFloorFixture(container)
       seed = await seedDemo(container)
       demo = {
         channel: seed.sales_channel_id,
