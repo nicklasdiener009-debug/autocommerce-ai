@@ -1,6 +1,6 @@
 # PROMPT-007 several stores: final report
 
-Status: final draft, waiting for the owner's acceptance
+Status: accepted 2026-12-12 (owner: nobody waits for the owner; the coordinator decides). Open items on promotions and new channels are covered by D-043 (block promotions before launch).
 Owner: CEO (lead session, thread 3)
 
 Covers section 7.2 of [product-lifecycle.md](../../../architecture/product-lifecycle.md) (v1.9) under owner decision D-032, built to the [implementation plan](implementation-plan.md) in waves 0–4 plus one review-fix round.
