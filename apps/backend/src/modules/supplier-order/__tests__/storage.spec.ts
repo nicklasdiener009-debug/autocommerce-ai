@@ -1406,6 +1406,39 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
           expect(await status(so.id)).toBe("manual_intervention")
         })
 
+        it("a parcel for a supplier order being cancelled raises cancellation_conflict (B133-06)", async () => {
+          const fresh = async (order_id: string) => {
+            const so = (await create({ order_id })).supplier_orders[0]
+            await attempt(so.id, new SimulationSupplierOrderConnector())
+            return service.getSupplierOrder(so.id, "store_a")
+          }
+          for (const status of ["cancellation_requested", "cancelled"]) {
+            const so = await fresh(`order_${status}`)
+            await sql(
+              `update "supplier_order" set "status" = ? where "id" = ?`,
+              [status, so.id]
+            )
+            const s = await ship(so, [
+              { supplier_order_item_id: so.items[0].id, quantity: 1 },
+            ])
+            expect(s.created).toBe(true)
+            expect(s.order.status).toBe(status)
+            expect(s.exceptions).toEqual([
+              expect.objectContaining({
+                kind: "cancellation_conflict",
+                reason_code: "shipment_after_cancel",
+                supplier_order_id: so.id,
+              }),
+            ])
+          }
+          // An ordinary parcel raises nothing.
+          const ok = await fresh("order_plain")
+          const s = await ship(ok, [
+            { supplier_order_item_id: ok.items[0].id, quantity: 1 },
+          ])
+          expect(s.exceptions).toEqual([])
+        })
+
         it("records a shipment that arrives already delivered or lost", async () => {
           const so = await accepted()
           const s = await ship(

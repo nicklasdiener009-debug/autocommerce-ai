@@ -1933,6 +1933,14 @@ class SupplierOrderModuleService extends MedusaService({
       ),
     ]
     const exceptions: ExceptionRequest[] = []
+    // A parcel for a supplier order that is being or was cancelled (B133-06):
+    // the goods left anyway, and a cancelled supplier order no longer counts
+    // for fulfilment, so the shipment would vanish from the order's progress
+    // while the customer may be refunded. Never silent: an owner exception.
+    if (shipmentCancelConflict(order.status))
+      exceptions.push(
+        exceptionFor(next, "cancellation_conflict", "shipment_after_cancel")
+      )
     if (status === "delivered") {
       const d = await afterDelivered(sql, next, actor)
       next = d.order
@@ -2422,6 +2430,18 @@ function buildRequest(
       expected_cost_minor: i.expected_cost_minor,
     })),
   }
+}
+
+/**
+ * True when a parcel arrives for a supplier order in cancellation_requested
+ * or cancelled (B133-06). Such a supplier order cannot move to shipped, and a
+ * cancelled one is excluded from fulfilment progress, so the shipment needs
+ * an owner decision (refund vs. delivery).
+ */
+export function shipmentCancelConflict(
+  status: SupplierOrderRow["status"]
+): boolean {
+  return status === "cancellation_requested" || status === "cancelled"
 }
 
 function exceptionFor(
