@@ -448,7 +448,11 @@ medusaIntegrationTestRunner({
         )}`,
       }
       A = await makeStore("Sweep A", "nl")
-      B = await makeStore("Sweep B", "de")
+      // Three stores exist in every run; SWEEP_OTHER=third makes the third
+      // store the one whose keys probe store A (B150-01 onboarding rehearsal).
+      const second = await makeStore("Sweep B", "de")
+      const third = await makeStore("Sweep C", "nl")
+      B = process.env.SWEEP_OTHER === "third" ? third : second
       await seedStoreA()
     })
 
