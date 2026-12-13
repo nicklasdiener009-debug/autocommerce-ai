@@ -36,7 +36,7 @@
     "@medusajs/medusa": "2.23.1",
     "@medusajs/ui": "4.3.1",
     "@tanstack/react-query": "5.107.1",
-    "ioredis": "6.1.0",
+    "ioredis": "6.1.1",
     "nodemailer": "10.6.6",
     "pdfkit": "^0.16.0",
     "react-i18next": "18.0.1",
