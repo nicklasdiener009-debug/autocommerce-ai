@@ -8,6 +8,17 @@ Static checks (no database, run by CI through scripts/tests/test_migration_check
     timestamp can make one of them silently never run
   * every module with migrations has a .snapshot-*.json
 
+Safety checks (B143-04, static, part of the default run):
+  * destructive SQL in up() (DROP TABLE/COLUMN/SCHEMA, TRUNCATE, DELETE FROM,
+    ALTER COLUMN ... TYPE, RENAME) fails unless a guard comment
+    `// migration-safety: <reason>` stands within the 5 lines above it
+  * lock-heavy SQL in up() is listed as a warning (exit code unchanged):
+    CREATE INDEX without CONCURRENTLY on a table this migration did not create,
+    ADD COLUMN ... NOT NULL without DEFAULT, SET NOT NULL, ADD CONSTRAINT
+    without NOT VALID on an existing table. Medusa runs each migration in a
+    transaction, where CONCURRENTLY is impossible, so these are review items
+    (small tables today), see docs/ops/migrations.md
+
 Database checks (--db, needs Postgres, throwaway databases only):
   1. fresh: `medusa db:migrate` on an empty database applies everything
   2. snapshots: `medusa db:generate` finds no model/migration drift
@@ -388,6 +399,69 @@ def _base_migrations(root: str, ref: str) -> set[str] | None:
     return {ln for ln in res.stdout.splitlines() if re.search(r"/migrations/Migration\d{14}\.ts$", ln)}
 
 
+# ---------------------------------------------------------------- safety ----
+
+GUARD = "migration-safety:"
+DESTRUCTIVE = [
+    ("drop table", re.compile(r"\bdrop\s+table\b", re.I)),
+    ("drop column", re.compile(r"\bdrop\s+column\b", re.I)),
+    ("drop schema", re.compile(r"\bdrop\s+schema\b", re.I)),
+    # a TRUNCATE statement, not a "before truncate" trigger or a *_no_truncate name
+    ("truncate", re.compile(r"(?<![\w\"])(?<!before )(?<!after )truncate\s+(?:table\s+)?(?:only\s+)?\"?\w", re.I)),
+    ("delete from", re.compile(r"\bdelete\s+from\b", re.I)),
+    ("alter column type", re.compile(r"\balter\s+column\s+\"?\w+\"?\s+(set\s+data\s+)?type\b", re.I)),
+    ("rename", re.compile(r"\brename\s+(to|column)\b", re.I)),
+]
+CREATE_TABLE_RE = re.compile(r"create\s+table\s+(?:if\s+not\s+exists\s+)?\"?(\w+)\"?", re.I)
+CREATE_INDEX_RE = re.compile(
+    r"create\s+(?:unique\s+)?index\s+(concurrently\s+)?(?:if\s+not\s+exists\s+)?\"?\w+\"?\s+on\s+(?:only\s+)?\"?(\w+)\"?",
+    re.I,
+)
+ALTER_TABLE_RE = re.compile(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?\"?(\w+)\"?", re.I)
+
+
+def up_body(src: str) -> tuple[str, int]:
+    """Text of up() and the 1-based line where it starts ('' when absent)."""
+    m = re.search(r"\basync\s+up\s*\(", src)
+    if not m:
+        return "", 0
+    end = re.search(r"\basync\s+down\s*\(", src[m.end():])
+    body = src[m.start(): m.end() + end.start()] if end else src[m.start():]
+    return body, src[: m.start()].count("\n") + 1
+
+
+def safety_findings(root: str = ROOT) -> tuple[list[str], list[str]]:
+    """(problems, warnings) for the migrations' up() bodies."""
+    problems: list[str] = []
+    warnings: list[str] = []
+    for _mod, _ts, rel in migration_files(root):
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
+            src = fh.read()
+        body, first = up_body(src)
+        lines = body.split("\n")
+        created = {t.lower() for t in CREATE_TABLE_RE.findall(body)}
+        for i, line in enumerate(lines):
+            where = "%s:%d" % (rel, first + i)
+            code = line.split("//", 1)[0]
+            guarded = any(GUARD in prev for prev in lines[max(0, i - 5): i + 1])
+            for name, rx in DESTRUCTIVE:
+                if rx.search(code) and not guarded:
+                    problems.append("%s: destructive '%s' in up() without a '// %s' guard comment" % (where, name, GUARD))
+            for conc, table in CREATE_INDEX_RE.findall(code):
+                if not conc and table.lower() not in created:
+                    warnings.append("%s: CREATE INDEX on existing table %s without CONCURRENTLY (locks writes)" % (where, table))
+            at = ALTER_TABLE_RE.search(code)
+            if at and at.group(1).lower() not in created:
+                low = code.lower()
+                if re.search(r"add\s+column", low) and "not null" in low and "default" not in low:
+                    warnings.append("%s: ADD COLUMN NOT NULL without DEFAULT on existing table %s (fails on rows, rewrites)" % (where, at.group(1)))
+                if re.search(r"set\s+not\s+null", low):
+                    warnings.append("%s: SET NOT NULL on existing table %s (full scan under lock)" % (where, at.group(1)))
+                if re.search(r"add\s+constraint", low) and re.search(r"foreign\s+key|check\s*\(", low) and "not valid" not in low:
+                    warnings.append("%s: ADD CONSTRAINT without NOT VALID on existing table %s (validates under lock)" % (where, at.group(1)))
+    return problems, warnings
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", action="store_true", help="also run the database checks")
@@ -395,8 +469,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep-dbs", action="store_true")
     args = ap.parse_args(argv)
     problems = static_problems()
+    unsafe, warnings = safety_findings()
+    problems += unsafe
     for p in problems:
         print("FAIL:", p)
+    for w in warnings:
+        print("WARN:", w)
+    print("safety: %s, %d warning(s)" % ("FAIL" if unsafe else "ok", len(warnings)))
     print("static: %s (%d migration files)" % ("FAIL" if problems else "ok", len(migration_files())))
     rc = 1 if problems else 0
     if args.db:
