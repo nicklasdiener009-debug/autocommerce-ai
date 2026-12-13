@@ -12,7 +12,13 @@ import {
   WEBHOOK_PATH,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
-import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+import {
+  seedDemo,
+  type SeedResult,
+  LEGACY_SHIPPING_OPTION_NAME,
+  SHIPPING_OPTION_NAME,
+} from "../../src/scripts/seed-demo"
+import { shippingPriceMinor } from "../../src/lib/markets/shipping"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
 import { processPaymentWorkflow } from "@medusajs/medusa/core-flows"
 
@@ -34,6 +40,11 @@ beforeAll(async () => {
 afterAll(async () => {
   await stripe.stop()
 })
+
+// Carts here ship to NL: the Stripe amount is goods plus the seeded D-045
+// Standard shipping rate (free from the threshold), never a magic total.
+const withShipping = (goodsMinor: number) =>
+  goodsMinor + shippingPriceMinor("nl", goodsMinor)
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -195,9 +206,14 @@ medusaIntegrationTestRunner({
         ).toHaveLength(1)
         expect(
           await fulfillment.listShippingOptions({
-            name: "Demo shipping (test only)",
+            name: SHIPPING_OPTION_NAME,
           })
         ).toHaveLength(2)
+        expect(
+          await fulfillment.listShippingOptions({
+            name: LEGACY_SHIPPING_OPTION_NAME,
+          })
+        ).toHaveLength(0)
         const translation = container.resolve(Modules.TRANSLATION) as any
         const all = await translation.listTranslations({}, { take: null })
         const keysSeen = new Set(
@@ -225,10 +241,10 @@ medusaIntegrationTestRunner({
         expect(res.data.checkout_url).toBe(cs.url)
         expect(cs.metadata).toEqual({
           session_id: ps.id,
-          amount_cents: "2590",
+          amount_cents: String(withShipping(2590)),
           order_ref: res.data.order_ref,
         })
-        expect(cs.amount_total).toBe(2590)
+        expect(cs.amount_total).toBe(withShipping(2590))
         expect(cs.currency).toBe("eur")
         expect(cs.locale).toBe("nl")
         expect(cs.client_reference_id).toBe(res.data.order_ref)
@@ -243,7 +259,9 @@ medusaIntegrationTestRunner({
         const create = stripe.calls.find(
           (c) => c.path === "/v1/checkout/sessions"
         )
-        expect(create?.idempotencyKey).toBe(`ac-checkout:${ps.id}:2590`)
+        expect(create?.idempotencyKey).toBe(
+          `ac-checkout:${ps.id}:${withShipping(2590)}`
+        )
       })
     })
 
@@ -664,7 +682,7 @@ medusaIntegrationTestRunner({
           stripe.mustGet(
             (await currentSession(cartId)).data.checkout_session_id
           ).amount_total
-        ).toBe(2590 + 1700)
+        ).toBe(withShipping(2590 + 1700))
       })
 
       it("a failed start leaves the previous token valid (B-03)", async () => {
@@ -802,7 +820,7 @@ medusaIntegrationTestRunner({
         expect((await start(cartId)).status).toBe(200)
         const ps = await currentSession(cartId)
         expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
-          2990
+          withShipping(2990)
         )
       })
 
@@ -821,7 +839,7 @@ medusaIntegrationTestRunner({
         const ps = await currentSession(cartId)
         expect(ps.data.checkout_session_id).not.toBe(oldCs)
         expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
-          1990
+          withShipping(1990)
         )
       })
 
@@ -929,7 +947,7 @@ medusaIntegrationTestRunner({
         expect((await start(cartId)).status).toBe(200)
         const ps = await currentSession(cartId)
         expect(stripe.mustGet(ps.data.checkout_session_id).amount_total).toBe(
-          2590
+          withShipping(2590)
         )
       })
 
@@ -1079,7 +1097,7 @@ medusaIntegrationTestRunner({
         expect(st.status).toBe(200)
         expect(st.data.state).toBe("paid")
         const order = st.data.order
-        expect(order.total).toBe(25.9)
+        expect(order.total).toBe(withShipping(2590) / 100)
         expect(order.currency_code).toBe("eur")
         expect(order.email).toBe("g***@example.com")
         expect(order.items[0]).toMatchObject({
@@ -1139,9 +1157,14 @@ medusaIntegrationTestRunner({
         })
         expect((await deliver(forged.payload, forged.header)).status).toBe(400)
         expect((await deliver(good.payload)).status).toBe(400)
-        expect(
-          (await deliver(good.payload.replace("2590", "1"), good.header)).status
-        ).toBe(400)
+        // Tamper with the signed body (amount down to 1 cent) under the
+        // genuine header; the body must really differ, or this checks nothing.
+        const body = JSON.parse(good.payload)
+        expect(body.data.object.amount_total).toBe(withShipping(2590))
+        body.data.object.amount_total = 1
+        const tampered = JSON.stringify(body)
+        expect(tampered).not.toBe(good.payload)
+        expect((await deliver(tampered, good.header)).status).toBe(400)
         const old = signedEvent("checkout.session.completed", session, {
           timestamp: Math.floor(Date.now() / 1000) - 600,
         })
@@ -1180,7 +1203,7 @@ medusaIntegrationTestRunner({
         // livemode event
         const live = signedEvent("checkout.session.completed", {
           ...tampered,
-          amount_total: 2590,
+          amount_total: withShipping(2590),
           livemode: true,
         })
         expect((await deliver(live.payload, live.header)).status).toBe(200)
@@ -1365,7 +1388,7 @@ medusaIntegrationTestRunner({
           .run({
             input: {
               action: "captured",
-              data: { session_id: s.ps.id, amount: 25.9 },
+              data: { session_id: s.ps.id, amount: withShipping(2590) / 100 },
             } as any,
             throwOnError: false,
           })
