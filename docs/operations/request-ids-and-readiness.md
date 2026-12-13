@@ -36,3 +36,4 @@ Honest limits:
 - The queue check measures backlog, not worker liveness: a dead worker shows up only once the backlog passes the limit. A heartbeat is a follow-up.
 - The key `RedisEventBusService:events-queue:wait` is read from the code of `@medusajs/event-bus-redis` 2.23.1 (`new Queue("events-queue", { prefix: this.constructor.name })`), not the default `bull:` prefix. Re-check it on every Medusa upgrade (staging: `redis-cli keys 'RedisEventBusService:*'`).
 - Tests are unit tests with injected ports; no live Postgres/Redis run was done.
+- `GET /health/deep` (B138-03c): ok/fail for Postgres, Redis, migration tables (exist and hold rows) and Stripe key presence (never calls Stripe); 503 if any fails; rate limited like /ready.

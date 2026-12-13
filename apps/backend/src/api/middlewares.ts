@@ -184,6 +184,12 @@ export default defineMiddlewares({
       matcher: READY_PATH,
       middlewares: [readyRateLimit],
     },
+    // Deep health (B138-03c): public, same per-IP limit as /ready, fail open.
+    {
+      method: ["GET"],
+      matcher: "/health/deep",
+      middlewares: [readyRateLimit],
+    },
     // Actor before validation on every custom admin route (AG-015-27): a
     // deleted user's token gets 403 before any scope, query or body check.
     {

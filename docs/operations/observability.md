@@ -120,3 +120,4 @@ Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) 
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
 - 2026-12-12 AG-015-21: alerting module (rules, dedupe, sinks), job, banner route and control-centre section, section 4.
+- Preview all customer mails (nl, de) without sending: `python3 scripts/org/render_mails.py [OUT_DIR]` (default /tmp/ac-mail-preview, open index.html). Add new templates to `apps/backend/src/lib/email-preview/render-all.ts` (B138-03b).

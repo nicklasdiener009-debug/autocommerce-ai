@@ -65,6 +65,10 @@ import {
   sameAddress,
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import {
+  buildTermsRecord,
+  withTermsRecord,
+} from "../../../../../../lib/checkout/terms-record"
 import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
@@ -100,6 +104,7 @@ async function loadCart(query: Query, cartId: string) {
         "region.currency_code",
         "region.countries.iso_2",
         "total",
+        "metadata",
         "shipping_address.*",
         "billing_address.*",
         "items.id",
@@ -499,6 +504,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
 
         await assertUnchanged(cart)
         const currentHash = validatedHash
+
+        // B138-03a: record which terms version the customer accepted. Cart
+        // metadata is not part of the binding hash and is copied to the order.
+        await req.scope.resolve(Modules.CART).updateCarts(cartId, {
+          metadata: withTermsRecord(
+            cart.metadata,
+            buildTermsRecord(process.env, locale)
+          ),
+        })
 
         // B-03: the token is rotated only after reuse or creation succeeded.
         const access = await orderAccess.ensureOrderRef(cartId)
