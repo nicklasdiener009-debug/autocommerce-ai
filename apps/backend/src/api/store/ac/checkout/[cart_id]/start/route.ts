@@ -12,6 +12,7 @@ import {
   createPaymentSessionsWorkflow,
   deletePaymentSessionsWorkflow,
   refreshCartItemsWorkflow,
+  refreshCartShippingMethodsWorkflow,
   refreshPaymentCollectionForCartWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
@@ -50,6 +51,11 @@ import {
   evaluatePriceFloor,
   loadPriceFloorInput,
 } from "../../../../../../lib/store-pricing/price-floor"
+import {
+  SHIPPING_QUOTE_CART_FIELDS,
+  checkShippingQuote,
+} from "../../../../../../lib/checkout/shipping-quote"
+import { SHIPPING_REFUSAL } from "../../../../../../lib/markets/eu-shipping"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -120,6 +126,7 @@ async function loadCart(query: Query, cartId: string) {
         ...BINDING_CART_FIELDS,
         ...PRICING_CART_FIELDS,
         ...PRICE_FLOOR_CART_FIELDS,
+        ...SHIPPING_QUOTE_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -153,7 +160,12 @@ async function validateCart(
     cart.currency_code !== "eur" ||
     cart.region?.currency_code !== "eur"
   ) {
-    throw new CheckoutError("unsupported_country", "Market not supported")
+    throw new CheckoutError(
+      "unsupported_country",
+      "Market not supported",
+      400,
+      SHIPPING_REFUSAL
+    )
   }
   if (!cart.items?.length) {
     throw new CheckoutError("invalid_cart", "Cart is empty")
@@ -166,7 +178,12 @@ async function validateCart(
   }
   const shipping = addressProblem(cart.shipping_address, regionCountry)
   if (shipping) {
-    throw new CheckoutError(shipping.code, shipping.message)
+    throw new CheckoutError(
+      shipping.code,
+      shipping.message,
+      400,
+      shipping.code === "unsupported_country" ? SHIPPING_REFUSAL : undefined
+    )
   }
   const billing = addressProblem(cart.billing_address, regionCountry)
   if (billing) {
@@ -279,6 +296,13 @@ async function validateCart(
   ) {
     throw new CheckoutError("no_shipping_method", "Choose a shipping method")
   }
+  // B141-01: every shipping method adds to the total, so exactly one.
+  if (cart.shipping_methods.length !== 1) {
+    throw new CheckoutError(
+      "no_shipping_method",
+      "Choose exactly one shipping method"
+    )
+  }
   // The chosen option must serve the cart's country (its service zone), or a
   // changed address could keep a method that was valid for another country.
   const { data: options } = await query.graph({
@@ -300,7 +324,23 @@ async function validateCart(
   if (linePrices === "unpriced") {
     throw new CheckoutError("item_unavailable", "An item has no price")
   }
-  return { regionCountry, priceChanged: linePrices === "changed" }
+  // B141-01: the shipping method must carry the quote (eu-shipping.ts), so
+  // the total, the Stripe amount, the order and the ledger carry it too.
+  // Checked after the line prices: a repriced cart is requoted anyway.
+  const shippingQuote = checkShippingQuote(cart, regionCountry)
+  if (!shippingQuote.ok && shippingQuote.code === "unsupported_country") {
+    throw new CheckoutError(
+      "unsupported_country",
+      shippingQuote.message.en,
+      400,
+      shippingQuote.message
+    )
+  }
+  return {
+    regionCountry,
+    priceChanged: linePrices === "changed",
+    shippingQuote,
+  }
 }
 
 /**
@@ -354,6 +394,26 @@ async function assertNoPaymentInFlight(
  * them when the cart total happens to stay the same.
  */
 async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
+  await dropPaymentSessions(scope, cart)
+  await refreshCartItemsWorkflow(scope).run({
+    input: { cart_id: cart.id, force_refresh: true },
+  })
+}
+
+/**
+ * B141-01: brings the shipping method back to the quote (Medusa reprices it
+ * from the option's price rows with the cart's current item_total). The
+ * payment sessions go first, as for a line price change.
+ */
+async function requoteShipping(scope: MedusaRequest["scope"], cart: any) {
+  await dropPaymentSessions(scope, cart)
+  await refreshCartShippingMethodsWorkflow(scope).run({
+    input: { cart_id: cart.id },
+  })
+}
+
+/** Deletes the cart's payment sessions (expires their Checkout Sessions). */
+async function dropPaymentSessions(scope: MedusaRequest["scope"], cart: any) {
   const ids: string[] = (cart.payment_collection?.payment_sessions ?? []).map(
     (ps: any) => ps.id
   )
@@ -370,9 +430,6 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
       throw e
     }
   }
-  await refreshCartItemsWorkflow(scope).run({
-    input: { cart_id: cart.id, force_refresh: true },
-  })
 }
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
@@ -412,12 +469,8 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         if (cart && !cart.completed_at) {
           await assertStoreActive(req.scope, cart.sales_channel_id)
         }
-        const { regionCountry, priceChanged } = await validateCart(
-          query,
-          cart,
-          salesChannelIds,
-          logger
-        )
+        const { regionCountry, priceChanged, shippingQuote } =
+          await validateCart(query, cart, salesChannelIds, logger)
         const locale = MARKET_LOCALE[regionCountry]
         // AG-007-05: the return URL comes from the cart's store profile,
         // chosen here on the server (never from the request).
@@ -457,6 +510,36 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
               formatLog("checkout", "start.price_unstable", { cart_id: cartId })
             )
           }
+          throw new PriceChangedError()
+        }
+        if (!shippingQuote.ok) {
+          const fields = {
+            cart_id: cartId,
+            reason: shippingQuote.code,
+            ...("expected_minor" in shippingQuote
+              ? {
+                  expected_minor: shippingQuote.expected_minor,
+                  actual_minor: shippingQuote.actual_minor,
+                }
+              : {}),
+          }
+          await requoteShipping(req.scope, cart)
+          // Medusa's own repricing must now agree with the quote. If it does
+          // not, the option's price rows or tax rates disagree with
+          // eu-shipping.ts: refuse (fail closed) rather than charge another
+          // amount than quoted, and say so in the error log.
+          const again = await loadCart(query, cartId)
+          if (!checkShippingQuote(again, regionCountry).ok) {
+            logger.error(
+              formatLog("checkout", "start.shipping_quote_mismatch", fields)
+            )
+            throw new CheckoutError(
+              "shipping_unavailable",
+              "Shipping could not be priced; please try again later",
+              409
+            )
+          }
+          logger.info(formatLog("checkout", "start.shipping_requoted", fields))
           throw new PriceChangedError()
         }
         // AG-007-20: no promotion or non-store channel sells a store product
@@ -608,7 +691,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     })
   } catch (e) {
     if (e instanceof CheckoutError) {
-      res.status(e.status).json({ code: e.code, message: e.message })
+      res.status(e.status).json({
+        code: e.code,
+        message: e.message,
+        ...(e.messages ? { messages: e.messages } : {}),
+      })
       return
     }
     if (e instanceof StoreReturnUrlError) {

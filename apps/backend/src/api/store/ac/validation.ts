@@ -11,13 +11,16 @@ export type CheckoutErrorCode =
   | "item_unavailable"
   | "no_shipping_method"
   | "below_store_price"
+  | "shipping_unavailable"
 
 export class CheckoutError extends Error {
   constructor(
     public readonly code:
       CheckoutErrorCode | "payment_pending" | "store_not_active",
     message: string,
-    public readonly status = 400
+    public readonly status = 400,
+    /** Customer-facing text per language (B141-01: unsupported country). */
+    public readonly messages?: { en: string; nl: string; de: string }
   ) {
     super(message)
     this.name = "CheckoutError"

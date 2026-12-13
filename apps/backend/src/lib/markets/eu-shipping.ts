@@ -63,7 +63,8 @@ export type ShippingQuote =
       message: { en: string; nl: string; de: string }
     }
 
-const REFUSAL = {
+/** Refusal text for a country we do not ship to (also used by checkout start). */
+export const SHIPPING_REFUSAL = {
   en: "We cannot ship to this country yet.",
   nl: "Wij kunnen nog niet naar dit land verzenden.",
   de: "Wir liefern noch nicht in dieses Land.",
@@ -87,7 +88,7 @@ export function quoteShipping(
     ? EU_SHIPPING[code]
     : undefined
   if (!r || !r.enabled) {
-    return { ok: false, code: "unsupported_country", message: REFUSAL }
+    return { ok: false, code: "unsupported_country", message: SHIPPING_REFUSAL }
   }
   const price = order_value_minor >= r.free_from_minor ? 0 : r.amount_minor
   return {

@@ -168,6 +168,8 @@ export const de: Dictionary = {
         "Mindestens ein Produkt ist nicht mehr verfügbar. Bitte passe deinen Warenkorb an.",
       no_shipping_method:
         "Es ist keine Versandart verfügbar. Bitte versuche es später erneut.",
+      shipping_unavailable:
+        "Die Versandkosten konnten nicht berechnet werden. Bitte versuche es später erneut.",
       rate_limited:
         "Zu viele Versuche. Bitte warte eine Minute und versuche es erneut.",
       store_not_active:

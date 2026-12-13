@@ -103,6 +103,7 @@ export type CheckoutErrorCode =
   | "unsupported_country"
   | "item_unavailable"
   | "no_shipping_method"
+  | "shipping_unavailable"
   | "payment_pending"
   | "price_changed"
   | "below_store_price"
