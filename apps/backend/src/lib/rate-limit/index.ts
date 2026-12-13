@@ -65,6 +65,11 @@ function defaultStore(logger?: Logger): RateLimitStore {
 
 const memoryStore = new MemoryRateLimitStore()
 
+/** Test hook (B153-03): reset the in-process counters (no effect on Redis). */
+export function resetMemoryRateLimits(): void {
+  memoryStore.clear()
+}
+
 /** Reads a positive integer from env, else the default. */
 export function envInt(name: string, fallback: number): number {
   const raw = process.env[name]
