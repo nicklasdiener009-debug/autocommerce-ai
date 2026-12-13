@@ -153,6 +153,7 @@ function scope(withStores = true) {
     [Modules.LOCKING]: {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
     },
+    [Modules.CART]: { updateCarts: async () => undefined },
     [ORDER_ACCESS_MODULE]: {
       ensureOrderRef: async () => ({ order_ref: REF }),
       findByCart: async () => record,

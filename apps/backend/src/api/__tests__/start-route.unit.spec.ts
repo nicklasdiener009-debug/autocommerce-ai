@@ -206,6 +206,8 @@ const query = {
   }),
 }
 
+const cartUpdates: { id: string; data: any }[] = []
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
@@ -214,6 +216,11 @@ function req(cartId = CART, ip = "203.0.113.9") {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
+    [Modules.CART]: {
+      updateCarts: async (id: string, data: unknown) => {
+        cartUpdates.push({ id, data })
+      },
+    },
   }
   return {
     params: { cart_id: cartId },
@@ -257,6 +264,7 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
+  cartUpdates.length = 0
   query.graph.mockClear()
   cartReads = 0
   mockStripe.configured = true
@@ -283,6 +291,11 @@ describe("start: success paths", () => {
     setup([validCart({ payment_collection: null }), created])
     const r = await start()
     expect(r.code).toBe(200)
+    // B138-03a: terms acceptance recorded on the cart (copied to the order).
+    expect(cartUpdates[0]?.data.metadata.ac_terms).toMatchObject({
+      version: "unversioned",
+      locale: expect.any(String),
+    })
     expect(r.body).toEqual({
       checkout_url: "https://checkout.example/new",
       order_ref: REF,
