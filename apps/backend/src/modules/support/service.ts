@@ -1228,6 +1228,26 @@ class SupportModuleService extends MedusaService({
     return this.escalateCase_(store_id, case_id, reasons, actor, sharedContext)
   }
 
+  /**
+   * Sweep path (B120-03): escalates only while the case is still `new` under
+   * its row lock. Intake may classify the case between the sweep's read and
+   * this call; such a case is left alone. Returns whether it escalated.
+   */
+  @InjectTransactionManager()
+  protected async escalateIfNew_(
+    store_id: string,
+    case_id: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const a = requireActor(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (c.status !== "new") return false
+    await this.escalateLocked(sql, c, ["manual_review"], a)
+    return true
+  }
+
   @InjectTransactionManager()
   protected async escalateCase_(
     store_id: string,
@@ -1332,15 +1352,15 @@ class SupportModuleService extends MedusaService({
   ): Promise<number> {
     const sql = sharedContext.manager as unknown as Sql
     const rows: { id: string; store_id: string }[] = await sql.execute(
+      // Age on the database clock, like created_at (B120-03: no app/DB skew).
       `select "id", "store_id" from "support_case" where "status" = 'new' and "deleted_at" is null
-         and "created_at" < ? order by "created_at" limit ?`,
-      [new Date(Date.now() - olderThanMs), Math.min(Math.max(limit, 1), 500)]
+         and "created_at" < now() - (? * interval '1 millisecond') order by "created_at" limit ?`,
+      [Math.trunc(olderThanMs), Math.min(Math.max(limit, 1), 500)]
     )
     let n = 0
     for (const r of rows) {
       try {
-        await this.escalateCase(r.store_id, r.id, ["manual_review"], actor)
-        n++
+        if (await this.escalateIfNew_(r.store_id, r.id, actor)) n++
       } catch {
         // left in `new`; the next sweep tries again
       }
