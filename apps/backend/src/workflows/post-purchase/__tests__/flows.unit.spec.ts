@@ -606,6 +606,71 @@ describe("executeRefund submission and outcome", () => {
   })
 })
 
+describe("IR-W2-131 M2: refund held while shipment_after_cancel is open", () => {
+  const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
+  const exc = (status: string, reason_code = "shipment_after_cancel") => ({
+    id: "exc_9",
+    status,
+    reason_code,
+  })
+
+  it.each(["open", "in_progress", "waiting_approval"])(
+    "refuses with 409 refund_held and sends nothing while the exception is %s",
+    async (status) => {
+      const list = jest.fn(async () => ({ exceptions: [exc(status)] }))
+      const s = setup({ exceptions: { list } })
+      const e = (await fail(executeRefund(s.container, base))) as any
+      expect(e).toMatchObject({
+        code: "refund_held",
+        status: 409,
+        details: { exception_id: "exc_9" },
+      })
+      expect(list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          store_id: STORE,
+          order_id: "order_1",
+          kind: "cancellation_conflict",
+        })
+      )
+      expect(s.governance.authorize).not.toHaveBeenCalled()
+      expect(s.service.submitRefundForApproval).not.toHaveBeenCalled()
+      expect(s.executor.create).not.toHaveBeenCalled()
+    }
+  )
+
+  it("also holds a retry of a failed refund", async () => {
+    const list = jest.fn(async () => ({ exceptions: [exc("open")] }))
+    const s = setup({ exceptions: { list } })
+    const e = await fail(retryRefund(s.container, base))
+    expect(e).toMatchObject({ code: "refund_held", status: 409 })
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("sends once an admin resolved or dismissed it, and ignores other conflicts", async () => {
+    const list = jest.fn(async () => ({
+      exceptions: [
+        exc("resolved"),
+        exc("dismissed"),
+        exc("open", "paid_order_cancel"),
+      ],
+    }))
+    const s = setup({ exceptions: { list } })
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "timeout" })
+    s.service.recordRefundOutcome.mockResolvedValue(outcome())
+    await executeRefund(s.container, base)
+    expect(s.executor.create).toHaveBeenCalledTimes(1)
+  })
+
+  it("fails closed when the exception queue cannot be read", async () => {
+    const list = jest.fn(async () => {
+      throw new Error("db down")
+    })
+    const s = setup({ exceptions: { list } })
+    await expect(executeRefund(s.container, base)).rejects.toThrow("db down")
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+})
+
 describe("retry guard and reconcile", () => {
   const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
   const failedRow = refundRow({

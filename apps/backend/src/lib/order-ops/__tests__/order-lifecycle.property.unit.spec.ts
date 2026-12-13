@@ -261,6 +261,13 @@ function apply(w: World, e: Ev): void {
       if (!REFUND_REQUEST.canTransition(r.status, e.to)) break
       // A row that left the committed set comes back only within capacity
       // (failed -> approved retry excludes its own row; cancelled is terminal).
+      // IR-W2-131 L4: the model checks that capacity instead of assuming it.
+      if (
+        !COMMITTED_REFUND_STATUSES.includes(r.status) &&
+        COMMITTED_REFUND_STATUSES.includes(e.to) &&
+        committed(w) + r.amount > w.captured
+      )
+        break
       r.status = e.to
       break
     }

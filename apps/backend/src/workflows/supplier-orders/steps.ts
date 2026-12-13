@@ -83,6 +83,8 @@ const SEVERITY: Partial<Record<ExceptionKind, ExceptionSeverity>> = {
   supplier_submission_uncertain: "high",
   shipment_delayed: "medium",
   no_eligible_supplier: "medium",
+  // Goods and money may both be out (IR-W2-131 L1).
+  cancellation_conflict: "high",
 }
 
 const ACTION: Partial<Record<ExceptionKind, string>> = {
@@ -91,6 +93,7 @@ const ACTION: Partial<Record<ExceptionKind, string>> = {
   supplier_submission_uncertain: "confirm_with_supplier",
   shipment_delayed: "contact_supplier_or_carrier",
   no_eligible_supplier: "review_supplier_offers",
+  cancellation_conflict: "decide_refund_or_delivery",
 }
 
 /**

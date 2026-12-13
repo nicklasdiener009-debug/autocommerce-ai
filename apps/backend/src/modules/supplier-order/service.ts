@@ -1776,7 +1776,17 @@ class SupplierOrderModuleService extends MedusaService({
           created: false,
           order,
           events: [],
-          exceptions: [],
+          // IR-W2-131 M1: the exception opens after commit, so a crash or a
+          // failed port can lose it; a replay re-raises it (deduped while open).
+          exceptions: shipmentCancelConflict(order.status)
+            ? [
+                exceptionFor(
+                  order,
+                  "cancellation_conflict",
+                  "shipment_after_cancel"
+                ),
+              ]
+            : [],
         }
     }
     const carrier = input.carrier_code ?? null

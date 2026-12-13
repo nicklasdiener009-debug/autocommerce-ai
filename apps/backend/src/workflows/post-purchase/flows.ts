@@ -269,6 +269,55 @@ export async function executeRefund(
   }
 }
 
+/** Reason code of the B133-06 exception: a parcel shipped for a cancelled supplier order. */
+export const SHIPMENT_AFTER_CANCEL = "shipment_after_cancel"
+
+/**
+ * IR-W2-131 M2: while a `cancellation_conflict` / `shipment_after_cancel`
+ * exception is open on the order, the goods may be with the customer, so no
+ * refund for the order is sent until an admin resolves or dismisses it.
+ * Order-level (refund rows carry no lines). A port without `list` (test
+ * doubles) holds nothing; a read error propagates, so the gate fails closed.
+ */
+async function assertNoShipmentAfterCancelHold(
+  container: Resolver,
+  order_id: string,
+  store_id: string
+): Promise<void> {
+  const port = resolveExceptionPort(container) as
+    | (ExceptionPort & {
+        list?: (f: {
+          store_id: string
+          order_id: string
+          kind: ExceptionKind
+          limit: number
+        }) => Promise<{
+          exceptions: { id: string; status: string; reason_code: string }[]
+        }>
+      })
+    | null
+  if (!port || typeof port.list !== "function") return
+  const { exceptions } = await port.list({
+    store_id,
+    order_id,
+    kind: "cancellation_conflict",
+    limit: 200,
+  })
+  const open = exceptions.find(
+    (x) =>
+      x.reason_code === SHIPMENT_AFTER_CANCEL &&
+      x.status !== "resolved" &&
+      x.status !== "dismissed"
+  )
+  if (open)
+    throw new PostPurchaseError(
+      "refund_held",
+      409,
+      "a parcel shipped for a cancelled supplier order; resolve its cancellation_conflict exception before refunding",
+      { exception_id: open.id }
+    )
+}
+
 async function executeRefundLocked(
   container: Resolver,
   input: Parameters<typeof executeRefund>[1]
@@ -276,6 +325,11 @@ async function executeRefundLocked(
   const service = postPurchase(container)
   let refund: RefundRow = await service.getRefund(
     input.refund_request_id,
+    input.store_id
+  )
+  await assertNoShipmentAfterCancelHold(
+    container,
+    refund.order_id,
     input.store_id
   )
   let retry_payment: PaymentFacts | null = null
