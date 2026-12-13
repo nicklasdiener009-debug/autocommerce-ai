@@ -3,8 +3,9 @@
  * Pure values; the cleanup job reads them and the module methods enforce them.
  * Periods are in days and can be shortened (never lengthened past the legal
  * maximum) through environment variables. Orders, payments, refunds, invoices
- * and the finance ledger are NOT here: they are legal bookkeeping records
- * (NL: 7 years, DE: 10 years) and are never deleted by a job.
+ * and the finance ledger are legal bookkeeping records (NL: 7 years, DE: 10
+ * years) and are never deleted by a job; only the order e-mail address is
+ * anonymised after the fiscal period (G5, below).
  */
 export const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -70,8 +71,46 @@ export function policyFromEnv(
 export const cutoff = (now: Date, days: number): Date =>
   new Date(now.getTime() - days * DAY_MS)
 
+/**
+ * GDPR decision G5 (B124-07, docs/operations/data-retention.md "GDPR decisions G2 and G5"): the
+ * e-mail address on an order is kept for the fiscal retention period and
+ * anonymised by the retention job after it. Default 7 years (NL); the value
+ * is to be confirmed by the accountant (DE bookkeeping periods are longer).
+ * RETENTION_ORDER_EMAIL_YEARS may only lengthen it (up to MAX), never shorten.
+ */
+export const FISCAL_RETENTION_YEARS = 7
+export const MAX_FISCAL_RETENTION_YEARS = 30
+
+export function fiscalYearsFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  warn: (variable: string) => void = () => {}
+): number {
+  const raw = env.RETENTION_ORDER_EMAIL_YEARS
+  if (raw === undefined || raw === "") return FISCAL_RETENTION_YEARS
+  const n = Number(raw)
+  if (
+    Number.isInteger(n) &&
+    n >= FISCAL_RETENTION_YEARS &&
+    n <= MAX_FISCAL_RETENTION_YEARS
+  )
+    return n
+  warn("RETENTION_ORDER_EMAIL_YEARS")
+  return FISCAL_RETENTION_YEARS
+}
+
+/**
+ * Orders created and last changed before this instant are past the fiscal
+ * period. The period runs from the end of the calendar year of the order
+ * (NL/DE bookkeeping rule), so the cutoff is 1 January (UTC) of the year
+ * `years` before the current one: with 7 years, an order of any day in 2026
+ * becomes due on 1 January 2034.
+ */
+export const fiscalCutoff = (now: Date, years: number): Date =>
+  new Date(Date.UTC(now.getUTCFullYear() - years, 0, 1))
+
 export type RetentionCounts = {
   contacts_erased: number
   support_messages_redacted: number
   privacy_details_cleared: number
+  order_emails_anonymised: number
 }
