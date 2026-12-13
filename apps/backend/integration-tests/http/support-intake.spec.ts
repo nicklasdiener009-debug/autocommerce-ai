@@ -9,7 +9,7 @@ import {
   createApiKeysWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
 import type OrderAccessModuleService from "../../src/modules/order-access/service"
 import { SUPPORT_MODULE } from "../../src/modules/support"
@@ -139,11 +139,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
       const channels = await container
         .resolve(Modules.SALES_CHANNEL)
         .createSalesChannels([{ name: "Intake A" }, { name: "Intake B" }])

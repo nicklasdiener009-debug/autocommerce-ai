@@ -1,7 +1,6 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   ContainerRegistrationKeys,
-  generateJwtToken,
   Modules,
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
@@ -12,7 +11,7 @@ import {
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders, bearerHeaders } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import lifecycleBackfill from "../../src/scripts/lifecycle-backfill"
@@ -240,19 +239,7 @@ medusaIntegrationTestRunner({
         .resolve(Modules.USER)
         .createUsers({ email: "validation-routes@example.test" })
       userId = user.id
-      const bearer = (actor_id: string) => ({
-        headers: {
-          authorization: `Bearer ${generateJwtToken(
-            {
-              actor_id,
-              actor_type: "user",
-              auth_identity_id: "authid_test",
-              app_metadata: { user_id: actor_id },
-            },
-            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
-          )}`,
-        },
-      })
+      const bearer = (actor_id: string) => bearerHeaders(actor_id)
       admin = bearer(user.id)
       ghost = bearer("user_deleted")
       const key = await container.resolve(Modules.API_KEY).createApiKeys({
@@ -260,11 +247,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
 
       // Supplier feed through the real pipeline.
       await server.start()

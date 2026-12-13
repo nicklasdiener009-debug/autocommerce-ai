@@ -2,7 +2,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { asValue } from "@medusajs/framework/awilix"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import {
   SUPPLIER_PIPELINE_PORTS,
@@ -340,11 +340,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: userId,
       })
-      const basic = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      const basic = basicAuthHeaders(key.token)
       // The key is a valid admin credential: reads succeed.
       expect(
         (await api.get(`${BASE}/price-alerts`, { ...ok, ...basic })).status

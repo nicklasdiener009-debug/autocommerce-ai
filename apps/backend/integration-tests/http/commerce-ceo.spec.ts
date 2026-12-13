@@ -1,7 +1,7 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { GOVERNANCE_PORT_KEY } from "../../src/lib/ops/governance-port"
 import { EXCEPTION_PORT_KEY } from "../../src/lib/ops/exception-port"
 import type GovernanceModuleService from "../../src/modules/governance/service"
@@ -79,11 +79,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: a.user.id,
       })
-      basic = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      basic = basicAuthHeaders(key.token)
       const g = await token("commerce-ceo-ghost@example.test")
       await container.resolve(Modules.USER).deleteUsers([g.user.id])
       ghost = { headers: g.headers }

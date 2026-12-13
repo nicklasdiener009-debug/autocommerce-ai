@@ -7,7 +7,7 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { runImport } from "../../src/modules/catalogue-import/lib/run"
 import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
@@ -352,11 +352,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
     })
 
     const ROUTES: [string, string][] = [

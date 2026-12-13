@@ -9,7 +9,7 @@ import {
   createProductsWorkflow,
   linkProductsToSalesChannelWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { storeSetup } from "../../src/modules/store-launch/setup"
 
@@ -133,11 +133,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      actors["secret key"] = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${secret.token}:`).toString("base64")}`,
-        },
-      }
+      actors["secret key"] = basicAuthHeaders(secret.token)
       const created = await storeSetup(container).createStore({
         name: "Guard test store",
         market: "nl",

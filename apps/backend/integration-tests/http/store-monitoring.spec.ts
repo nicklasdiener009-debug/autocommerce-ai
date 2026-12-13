@@ -14,7 +14,7 @@ import {
   updateProductsWorkflow,
   updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { translateOptionTitles } from "../fixtures/option-titles"
 import { seedDemo } from "../../src/scripts/seed-demo"
@@ -138,11 +138,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      basic = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      basic = basicAuthHeaders(key.token)
 
       await server.start()
       server.requireHeader = { name: "X-Api-Key", value: "fixture-only-secret" }

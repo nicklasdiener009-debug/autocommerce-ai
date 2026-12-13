@@ -1,7 +1,16 @@
 import Stripe from "stripe"
 import { randomBytes } from "node:crypto"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+} from "@medusajs/framework/utils"
+import {
+  createApiKeysWorkflow,
+  createSalesChannelsWorkflow,
+  linkSalesChannelsToApiKeyWorkflow,
+  linkSalesChannelsToStockLocationWorkflow,
+} from "@medusajs/medusa/core-flows"
 import type { FixtureSession } from "./fixtures/stripe-fixture-server"
 
 /**
@@ -96,3 +105,62 @@ export const NL_ADDRESS = {
 }
 
 export const TEST_EMAIL = "guest.tester@example.com"
+
+/** Admin bearer header for a user id (shared builder, same JWT the specs signed inline). */
+export function bearerHeaders(actor_id: string, authIdentityId = "authid_test") {
+  return {
+    headers: {
+      authorization: `Bearer ${generateJwtToken(
+        {
+          actor_id,
+          actor_type: "user",
+          auth_identity_id: authIdentityId,
+          app_metadata: { user_id: actor_id },
+        },
+        { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+      )}`,
+    },
+  }
+}
+
+/** Basic auth header for a secret API key token. */
+export function basicAuthHeaders(token: string) {
+  return {
+    headers: {
+      authorization: `Basic ${Buffer.from(`${token}:`).toString("base64")}`,
+    },
+  }
+}
+
+/** Axios options for a storefront call with one publishable key. */
+export const storeRequest = (key: string) => ({
+  validateStatus: () => true,
+  headers: { "x-publishable-api-key": key },
+})
+
+/**
+ * A sales channel on the given stock location with its own publishable key
+ * (the store setup the multi-store specs repeated inline).
+ */
+export async function createStoreChannel(
+  container: MedusaContainer,
+  name: string,
+  stockLocationId: string
+) {
+  const { result: channels } = await createSalesChannelsWorkflow(
+    container
+  ).run({ input: { salesChannelsData: [{ name }] } })
+  const channel = channels[0].id
+  await linkSalesChannelsToStockLocationWorkflow(container).run({
+    input: { id: stockLocationId, add: [channel] },
+  })
+  const { result: keys } = await createApiKeysWorkflow(container).run({
+    input: {
+      api_keys: [{ title: name, type: "publishable", created_by: "" }],
+    },
+  })
+  await linkSalesChannelsToApiKeyWorkflow(container).run({
+    input: { id: keys[0].id, add: [channel] },
+  })
+  return { channel, key: keys[0].token, keyId: keys[0].id }
+}

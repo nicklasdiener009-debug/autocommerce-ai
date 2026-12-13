@@ -11,17 +11,7 @@ import {
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
 } from "@medusajs/medusa/core-flows"
-import {
-  applyTestEnv,
-  FIXTURE_PORT,
-  NL_ADDRESS,
-  ordersForCart,
-  signedEvent,
-  TEST_EMAIL,
-  TEST_ENV,
-  waitFor,
-  WEBHOOK_PATH,
-} from "../helpers"
+import { FIXTURE_PORT, NL_ADDRESS, TEST_EMAIL, TEST_ENV, WEBHOOK_PATH, applyTestEnv, basicAuthHeaders, ordersForCart, signedEvent, waitFor } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { dayOf } from "../../src/lib/analytics/read"
@@ -277,11 +267,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
 
       // A second store: its own sales channel on the same key and stock.
       const { result } = await createSalesChannelsWorkflow(container).run({

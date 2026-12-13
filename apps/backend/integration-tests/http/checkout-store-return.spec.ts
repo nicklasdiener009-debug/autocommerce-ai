@@ -2,11 +2,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
-  createApiKeysWorkflow,
-  createSalesChannelsWorkflow,
   linkProductsToSalesChannelWorkflow,
-  linkSalesChannelsToApiKeyWorkflow,
-  linkSalesChannelsToStockLocationWorkflow,
 } from "@medusajs/medusa/core-flows"
 import {
   applyTestEnv,
@@ -14,6 +10,8 @@ import {
   NL_ADDRESS,
   TEST_EMAIL,
   TEST_ENV,
+  createStoreChannel,
+  storeRequest,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
@@ -58,30 +56,17 @@ medusaIntegrationTestRunner({
     let bad: Store
     const logs: string[] = []
 
-    const request = (key: string) => ({
-      validateStatus: () => true,
-      headers: { "x-publishable-api-key": key },
-    })
+    const request = storeRequest
     const get = (key: string, path: string) => api.get(path, request(key))
     const post = (key: string, path: string, body: unknown = {}) =>
       api.post(path, body, request(key))
 
     async function createStore(name: string): Promise<Store> {
-      const { result: channels } = await createSalesChannelsWorkflow(
-        container
-      ).run({ input: { salesChannelsData: [{ name }] } })
-      const channel = channels[0].id
-      await linkSalesChannelsToStockLocationWorkflow(container).run({
-        input: { id: seed.stock_location_id, add: [channel] },
-      })
-      const { result: keys } = await createApiKeysWorkflow(container).run({
-        input: {
-          api_keys: [{ title: name, type: "publishable", created_by: "" }],
-        },
-      })
-      await linkSalesChannelsToApiKeyWorkflow(container).run({
-        input: { id: keys[0].id, add: [channel] },
-      })
+      const { channel, key, keyId } = await createStoreChannel(
+        container,
+        name,
+        seed.stock_location_id
+      )
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
       const { data } = await query.graph({
         entity: "product_variant",
@@ -91,7 +76,7 @@ medusaIntegrationTestRunner({
       await linkProductsToSalesChannelWorkflow(container).run({
         input: { id: channel, add: [data[0].product_id!] },
       })
-      return { channel, key: keys[0].token, keyId: keys[0].id }
+      return { channel, key, keyId }
     }
 
     async function addProfile(store: Store, storefront_url: string) {

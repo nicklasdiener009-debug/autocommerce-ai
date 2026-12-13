@@ -6,7 +6,7 @@ import {
   createApiKeysWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import {
   EXCEPTION_PORT_KEY,
   RecordingExceptionPort,
@@ -342,11 +342,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
       const [a, b] = await container
         .resolve(Modules.SALES_CHANNEL)
         .createSalesChannels([{ name: "Marketing A" }, { name: "Marketing B" }])

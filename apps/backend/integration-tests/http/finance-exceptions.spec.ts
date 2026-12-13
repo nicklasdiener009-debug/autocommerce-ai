@@ -1,11 +1,10 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   ContainerRegistrationKeys,
-  generateJwtToken,
   Modules,
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders, bearerHeaders } from "../helpers"
 import { OPS_EXCEPTION_MODULE } from "../../src/modules/ops-exception"
 import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
 
@@ -48,19 +47,7 @@ medusaIntegrationTestRunner({
         (await container
           .resolve(Modules.USER)
           .createUsers({ email: "finance-routes@example.test" }))
-      const bearer = (actor_id: string) => ({
-        headers: {
-          authorization: `Bearer ${generateJwtToken(
-            {
-              actor_id,
-              actor_type: "user",
-              auth_identity_id: "authid_test",
-              app_metadata: { user_id: actor_id },
-            },
-            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
-          )}`,
-        },
-      })
+      const bearer = (actor_id: string) => bearerHeaders(actor_id)
       admin = bearer(u.id)
       ghost = bearer("user_deleted")
       const key = await container.resolve(Modules.API_KEY).createApiKeys({
@@ -68,11 +55,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: u.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
     })
 
     /** A Medusa order of a store with a captured (and optionally refunded) system-provider payment. */

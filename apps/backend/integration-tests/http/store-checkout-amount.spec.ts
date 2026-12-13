@@ -7,12 +7,8 @@ import {
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import {
-  createApiKeysWorkflow,
   createPriceListsWorkflow,
-  createSalesChannelsWorkflow,
   linkProductsToSalesChannelWorkflow,
-  linkSalesChannelsToApiKeyWorkflow,
-  linkSalesChannelsToStockLocationWorkflow,
   updateShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import {
@@ -24,6 +20,8 @@ import {
   TEST_EMAIL,
   waitFor,
   WEBHOOK_PATH,
+  createStoreChannel,
+  storeRequest,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import {
@@ -74,10 +72,7 @@ medusaIntegrationTestRunner({
     let variantId: string
     const stores: Store[] = []
 
-    const request = (key: string) => ({
-      validateStatus: () => true,
-      headers: { "x-publishable-api-key": key },
-    })
+    const request = storeRequest
     const get = (key: string, path: string) => api.get(path, request(key))
     const post = (key: string, path: string, body: unknown = {}) =>
       api.post(path, body, request(key))
@@ -96,26 +91,16 @@ medusaIntegrationTestRunner({
       price: number,
       url: string
     ): Promise<Store> {
-      const { result: channels } = await createSalesChannelsWorkflow(
-        container
-      ).run({ input: { salesChannelsData: [{ name }] } })
-      const channel = channels[0].id
-      await linkSalesChannelsToStockLocationWorkflow(container).run({
-        input: { id: seed.stock_location_id, add: [channel] },
-      })
-      const { result: keys } = await createApiKeysWorkflow(container).run({
-        input: {
-          api_keys: [{ title: name, type: "publishable", created_by: "" }],
-        },
-      })
-      await linkSalesChannelsToApiKeyWorkflow(container).run({
-        input: { id: keys[0].id, add: [channel] },
-      })
+      const { channel, key, keyId } = await createStoreChannel(
+        container,
+        name,
+        seed.stock_location_id
+      )
       return {
         name,
         channel,
-        key: keys[0].token,
-        keyId: keys[0].id,
+        key,
+        keyId,
         price,
         url,
       }

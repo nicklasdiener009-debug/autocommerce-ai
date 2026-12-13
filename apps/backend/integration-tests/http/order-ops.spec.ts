@@ -1,8 +1,8 @@
 import { asValue } from "@medusajs/framework/awilix"
-import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import { Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { applyTestEnv, TEST_ENV, waitFor } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders, bearerHeaders, waitFor } from "../helpers"
 import {
   EXCEPTION_PORT_KEY,
   RecordingExceptionPort,
@@ -189,19 +189,7 @@ medusaIntegrationTestRunner({
       const user = await container
         .resolve(Modules.USER)
         .createUsers({ email: "order-ops@example.test" })
-      const bearer = (actor_id: string) => ({
-        headers: {
-          authorization: `Bearer ${generateJwtToken(
-            {
-              actor_id,
-              actor_type: "user",
-              auth_identity_id: "authid_test",
-              app_metadata: { user_id: actor_id },
-            },
-            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
-          )}`,
-        },
-      })
+      const bearer = (actor_id: string) => bearerHeaders(actor_id)
       admin = bearer(user.id)
       ghost = bearer("user_deleted")
       const key = await container.resolve(Modules.API_KEY).createApiKeys({
@@ -209,11 +197,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(key.token)
       const bus = container.resolve(Modules.EVENT_BUS) as any
       const original = bus.emit.bind(bus)
       bus.emit = async (msg: any, ...rest: unknown[]) => {

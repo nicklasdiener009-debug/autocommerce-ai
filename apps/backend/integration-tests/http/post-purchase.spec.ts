@@ -1,12 +1,11 @@
 import { asValue } from "@medusajs/framework/awilix"
 import {
   ContainerRegistrationKeys,
-  generateJwtToken,
   Modules,
 } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders, bearerHeaders } from "../helpers"
 import {
   EXCEPTION_PORT_KEY,
   RecordingExceptionPort,
@@ -210,19 +209,7 @@ medusaIntegrationTestRunner({
       const u =
         user ??
         (await users.createUsers({ email: "post-purchase@example.test" }))
-      const bearer = (actor_id: string) => ({
-        headers: {
-          authorization: `Bearer ${generateJwtToken(
-            {
-              actor_id,
-              actor_type: "user",
-              auth_identity_id: "authid_test",
-              app_metadata: { user_id: actor_id },
-            },
-            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
-          )}`,
-        },
-      })
+      const bearer = (actor_id: string) => bearerHeaders(actor_id)
       admin = bearer(u.id)
       adminId = u.id
       ghost = bearer("user_deleted")
@@ -231,11 +218,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: u.id,
       })
-      apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${k.token}:`).toString("base64")}`,
-        },
-      }
+      apiKey = basicAuthHeaders(k.token)
     })
 
     /** A Medusa order of a store with one line and a captured system-provider payment (major units). */

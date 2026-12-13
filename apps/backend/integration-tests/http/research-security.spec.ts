@@ -1,7 +1,7 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { PRODUCT_RESEARCH_MODULE } from "../../src/modules/product-research"
 
 /**
@@ -81,11 +81,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: "sec-test",
       })
-      const apiKey = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      const apiKey = basicAuthHeaders(key.token)
       const gen = await api.post(
         `${BASE}/candidates/generate`,
         {},

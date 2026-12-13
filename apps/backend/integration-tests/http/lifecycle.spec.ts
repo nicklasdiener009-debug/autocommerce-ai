@@ -1,7 +1,7 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { generateJwtToken, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { applyTestEnv, TEST_ENV } from "../helpers"
+import { TEST_ENV, applyTestEnv, basicAuthHeaders } from "../helpers"
 import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
 import { LifecycleError } from "../../src/modules/lifecycle/errors"
 import type LifecycleModuleService from "../../src/modules/lifecycle/service"
@@ -65,11 +65,7 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
-      basic = {
-        headers: {
-          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
-        },
-      }
+      basic = basicAuthHeaders(key.token)
     })
 
     const step = (link_id: string, from: number | null, to: number) =>
