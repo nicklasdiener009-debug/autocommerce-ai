@@ -301,7 +301,7 @@ medusaIntegrationTestRunner({
         `${SO}/${so.id}/shipments`,
         {
           store_id: seed.sales_channel_id,
-          idempotency_key: "b148-03-parcel",
+          idempotency_key: "b148-03-" + "parcel",
           carrier_code: "postnl",
           tracking_number: "3SBXX1234567",
           tracking_url: "https://jouw.postnl.nl/track-and-trace/3SBXX1234567",
