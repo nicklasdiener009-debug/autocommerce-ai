@@ -8,6 +8,8 @@ import {
   resolveRefundExecutor,
   resolveRiskFacts,
   toOrderPaymentFacts,
+  CARD_FINGERPRINT_KEY,
+  cardFingerprintHash,
 } from "../sources"
 import { riskRulesFromEnv } from "../flows"
 
@@ -225,6 +227,9 @@ describe("medusa readers", () => {
         shipping_country: "nl",
         orders_in_window: 2,
         failed_payment_attempts: 2,
+        // B135-03: one earlier order (o_a); no Stripe payment -> card rule
+        // not evaluated (fields omitted).
+        previous_orders: 1,
       },
     })
     expect(JSON.stringify(r)).not.toContain("example.test")
@@ -232,6 +237,71 @@ describe("medusa readers", () => {
     expect(q.calls[1].filters.created_at.$gte).toEqual(
       new Date("2026-12-10T12:00:00.000Z")
     )
+  })
+
+  it("risk facts (B135-03): card fingerprint is hashed at once and counted per store", async () => {
+    const created = "2026-12-11T12:00:00.000Z"
+    const counted: any[] = []
+    const container = {
+      resolve: (k: string) => {
+        if (k === "query")
+          return {
+            graph: async (q: any) => ({
+              data: q.filters.id
+                ? [
+                    {
+                      id: "order_1",
+                      email: "buyer@example.test",
+                      created_at: created,
+                      currency_code: "eur",
+                      sales_channel_id: "sc_a",
+                      total: 200,
+                      payment_collections: [
+                        {
+                          payment_sessions: [],
+                          payments: [
+                            {
+                              provider_id: "pp_stripe-checkout_stripe-checkout",
+                              captured_at: created,
+                              data: { payment_intent_id: "pi_test_1" },
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ]
+                : [{ id: "order_1", created_at: created }],
+            }),
+          }
+        if (k === CARD_FINGERPRINT_KEY)
+          return {
+            fingerprint: async (pi: string) =>
+              pi === "pi_test_1" ? "fpRAW42" : null,
+          }
+        if (k === "post_purchase")
+          return {
+            countRecentCardOrders: async (i: any) => {
+              counted.push(i)
+              return 4
+            },
+          }
+        throw new Error(`unknown ${k}`)
+      },
+    }
+    const r = await medusaRiskFacts(container).read("order_1")
+    const h = cardFingerprintHash("fpRAW42")
+    expect(h).toMatch(/^[0-9a-f]{64}$/)
+    expect(r?.facts).toMatchObject({
+      previous_orders: 0,
+      card_fingerprint_hash: h,
+      card_orders_in_window: 5,
+    })
+    expect(JSON.stringify(r)).not.toContain("fpRAW42")
+    expect(counted[0]).toMatchObject({
+      store_id: "sc_a",
+      card_fingerprint_hash: h,
+      exclude_order_id: "order_1",
+    })
   })
 
   it("risk facts: unknown velocity without e-mail, null for a missing order or unreadable total", async () => {

@@ -75,6 +75,14 @@ const entries: CatalogueEntry[] = [
     default_level: 3,
   },
   {
+    // B135-03: release an order held by risk screening; always an owner
+    // approval (level 0), never autonomous.
+    action: "order.risk_release",
+    category: "restricted",
+    effect: "internal",
+    default_level: 0,
+  },
+  {
     action: "return.authorise",
     category: "controlled",
     effect: "internal",

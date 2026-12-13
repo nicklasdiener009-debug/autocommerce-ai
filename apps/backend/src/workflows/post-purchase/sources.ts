@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import type { RiskFacts } from "../../lib/order-ops/risk"
@@ -8,6 +9,11 @@ import {
   type StripeRefundExecutor,
 } from "../../modules/stripe-checkout/refund"
 import { toCents } from "../../modules/stripe-checkout/money"
+import {
+  createStripeClient,
+  stripeOptionsFromEnv,
+} from "../../modules/stripe-checkout/client"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 
 /**
  * Facts the post-purchase workflows read in the app container
@@ -45,6 +51,7 @@ export interface RiskFactsSource {
 
 export const ORDER_PAYMENT_FACTS_KEY = "acPostPurchaseOrderFacts"
 export const RISK_FACTS_KEY = "acPostPurchaseRiskFacts"
+export const CARD_FINGERPRINT_KEY = "acRiskCardFingerprints"
 export const REFUND_EXECUTOR_KEY = "acPostPurchaseRefundExecutor"
 
 function tryResolve<T>(
@@ -229,6 +236,59 @@ export function medusaOrderPayments(
   }
 }
 
+/**
+ * B135-03: reads the card fingerprint Stripe reports for a PaymentIntent
+ * (null when unknown). The value is hashed at once and only the hash is
+ * stored; no card data is read or kept.
+ */
+export interface CardFingerprintReader {
+  fingerprint(payment_intent_id: string): Promise<string | null>
+}
+
+/** One-way hash of a card fingerprint for velocity counting (B135-03). */
+export function cardFingerprintHash(fingerprint: string): string {
+  return createHash("sha256")
+    .update(`ac-risk-card:v1:${fingerprint}`, "utf8")
+    .digest("hex")
+}
+
+/** Stripe TEST lookup; any failure is "unknown", never a guess. */
+export function stripeCardFingerprints(
+  env: Record<string, string | undefined> = process.env
+): CardFingerprintReader {
+  return {
+    async fingerprint(payment_intent_id) {
+      try {
+        const opts = stripeOptionsFromEnv(env)
+        if (!opts.apiKey) return null
+        const pi: any = await (
+          createStripeClient(opts) as any
+        ).paymentIntents.retrieve(payment_intent_id, {
+          expand: ["latest_charge"],
+        })
+        const fp = pi?.latest_charge?.payment_method_details?.card?.fingerprint
+        return typeof fp === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(fp)
+          ? fp
+          : null
+      } catch {
+        return null
+      }
+    },
+  }
+}
+
+export function resolveCardFingerprints(
+  container: Resolver
+): CardFingerprintReader {
+  return (
+    tryResolve<CardFingerprintReader>(
+      container,
+      CARD_FINGERPRINT_KEY,
+      hasFns("fingerprint")
+    ) ?? stripeCardFingerprints()
+  )
+}
+
 /** Velocity window of the default risk facts reader. */
 export const VELOCITY_WINDOW_MS = 24 * 60 * 60 * 1000
 
@@ -254,11 +314,57 @@ export function medusaRiskFacts(container: Resolver): RiskFactsSource {
           "billing_address.country_code",
           "shipping_address.country_code",
           "payment_collections.payment_sessions.status",
+          "payment_collections.payments.provider_id",
+          "payment_collections.payments.data",
+          "payment_collections.payments.captured_at",
         ],
         filters: { id: order_id },
       })
       const o = data[0]
       if (!o) return null
+      // B135-03: card velocity by fingerprint hash (Stripe payments only).
+      // Omitted (not evaluated) without a captured Stripe payment; null when
+      // Stripe could not tell (unknown).
+      let card_fingerprint_hash: string | null | undefined = undefined
+      let card_orders_in_window: number | null | undefined = undefined
+      const pis: string[] = []
+      for (const pc of o.payment_collections ?? [])
+        for (const p of pc?.payments ?? []) {
+          const pi = p?.data?.payment_intent_id
+          if (
+            p?.provider_id === STRIPE_CHECKOUT_PROVIDER_ID &&
+            p?.captured_at &&
+            typeof pi === "string" &&
+            /^pi_[A-Za-z0-9_]{1,250}$/.test(pi)
+          )
+            pis.push(pi)
+        }
+      if (pis.length === 1 && o.sales_channel_id && o.created_at) {
+        const fp = await resolveCardFingerprints(container).fingerprint(pis[0])
+        card_fingerprint_hash = null
+        card_orders_in_window = null
+        if (fp) {
+          card_fingerprint_hash = cardFingerprintHash(fp)
+          const others = await (
+            container.resolve(POST_PURCHASE_MODULE) as {
+              countRecentCardOrders(i: {
+                store_id: string
+                card_fingerprint_hash: string
+                since: Date
+                exclude_order_id: string
+              }): Promise<number>
+            }
+          ).countRecentCardOrders({
+            store_id: o.sales_channel_id,
+            card_fingerprint_hash,
+            since: new Date(
+              new Date(o.created_at).getTime() - VELOCITY_WINDOW_MS
+            ),
+            exclude_order_id: o.id,
+          })
+          card_orders_in_window = others + 1
+        }
+      }
       let orders_in_window: number | null = null
       if (typeof o.email === "string" && o.email && o.created_at) {
         const created = new Date(o.created_at).getTime()
@@ -274,6 +380,24 @@ export function medusaRiskFacts(container: Resolver): RiskFactsSource {
         })
         orders_in_window = recent.data.filter(
           (r: any) => new Date(r.created_at).getTime() <= created
+        ).length
+      }
+      // B135-03: earlier orders by the same buyer in the store (0 = new).
+      let previous_orders: number | null = null
+      if (typeof o.email === "string" && o.email && o.created_at) {
+        const created = new Date(o.created_at).getTime()
+        const earlier = await query.graph({
+          entity: "order",
+          fields: ["id", "created_at"],
+          filters: {
+            email: o.email,
+            sales_channel_id: o.sales_channel_id,
+            created_at: { $lte: new Date(created) },
+          },
+        })
+        previous_orders = earlier.data.filter(
+          (r: any) =>
+            r.id !== o.id && new Date(r.created_at).getTime() <= created
         ).length
       }
       let failed: number | null = 0
@@ -298,6 +422,10 @@ export function medusaRiskFacts(container: Resolver): RiskFactsSource {
           shipping_country: countryOf(o.shipping_address?.country_code),
           orders_in_window,
           failed_payment_attempts: failed,
+          previous_orders,
+          ...(card_orders_in_window !== undefined
+            ? { card_fingerprint_hash, card_orders_in_window }
+            : {}),
         },
       }
     },

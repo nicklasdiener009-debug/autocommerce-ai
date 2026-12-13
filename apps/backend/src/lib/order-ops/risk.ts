@@ -12,18 +12,23 @@ import { z } from "@medusajs/framework/zod"
  * guessed. A `risk_review` decision only routes the order to a human; it never
  * cancels or refuses anything on its own.
  */
-export const RISK_RULE_VERSION = "risk-v1"
+/** risk-v2 (B135-03): new-customer high value and card-fingerprint velocity. */
+export const RISK_RULE_VERSION = "risk-v2"
 
 export const RISK_REASON_CODES = [
   "address_mismatch",
   "velocity_exceeded",
   "high_value",
   "repeated_failed_payments",
+  "new_customer_high_value",
+  "card_velocity_exceeded",
   "billing_country_unknown",
   "shipping_country_unknown",
   "velocity_unknown",
   "failed_payments_unknown",
   "high_value_threshold_unknown",
+  "customer_history_unknown",
+  "card_velocity_unknown",
 ] as const
 export type RiskReasonCode = (typeof RISK_REASON_CODES)[number]
 
@@ -52,6 +57,22 @@ export const riskFactsSchema = z.strictObject({
   orders_in_window: count,
   /** Failed or cancelled payment attempts on this order. */
   failed_payment_attempts: count,
+  /**
+   * B135-03. Earlier orders by the same buyer in the store (any time), so 0
+   * means a new customer. Omitted = rule not evaluated; null = unknown.
+   */
+  previous_orders: count.optional(),
+  /**
+   * SHA-256 (hex) of the card fingerprint Stripe reports for the payment;
+   * never the fingerprint itself, never card data. Null when unknown.
+   */
+  card_fingerprint_hash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .optional(),
+  /** Orders paid with the same card hash in the velocity window, this one included. */
+  card_orders_in_window: count.optional(),
 })
 export type RiskFacts = z.input<typeof riskFactsSchema>
 type CheckedFacts = z.output<typeof riskFactsSchema>
@@ -68,6 +89,18 @@ export const riskRulesSchema = z.strictObject({
   failed_payments_max: z.number().int().min(1).max(1000),
   /** Score at or above which the order goes to `risk_review`. */
   review_score: z.number().int().min(1).max(100),
+  /**
+   * B135-03: a new customer's order at or above this total (per currency)
+   * fires `new_customer_high_value` (high: always review). Default eur 15000.
+   */
+  new_customer_high_value_minor: z
+    .record(
+      z.string().regex(/^[a-z]{3}$/),
+      z.number().int().positive().refine(Number.isSafeInteger)
+    )
+    .optional(),
+  /** More orders than this with one card in the window fires `card_velocity_exceeded`. Default 3. */
+  card_velocity_max_orders: z.number().int().min(1).max(1000).optional(),
 })
 export type RiskRules = z.infer<typeof riskRulesSchema>
 
@@ -78,6 +111,11 @@ export const DEFAULT_RISK_RULES: RiskRules = {
   review_score: 50,
 }
 
+export const DEFAULT_NEW_CUSTOMER_HIGH_VALUE_MINOR: Record<string, number> = {
+  eur: 15_000,
+}
+export const DEFAULT_CARD_VELOCITY_MAX_ORDERS = 3
+
 /** Weight per signal; a `high` signal sends the order to review on its own. */
 export const RISK_SIGNALS: Record<
   RiskReasonCode,
@@ -87,11 +125,15 @@ export const RISK_SIGNALS: Record<
   velocity_exceeded: { weight: 40, severity: "high" },
   high_value: { weight: 30, severity: "medium" },
   repeated_failed_payments: { weight: 40, severity: "high" },
+  new_customer_high_value: { weight: 50, severity: "high" },
+  card_velocity_exceeded: { weight: 40, severity: "high" },
   billing_country_unknown: { weight: 0, severity: "info" },
   shipping_country_unknown: { weight: 0, severity: "info" },
   velocity_unknown: { weight: 0, severity: "info" },
   failed_payments_unknown: { weight: 0, severity: "info" },
   high_value_threshold_unknown: { weight: 0, severity: "info" },
+  customer_history_unknown: { weight: 0, severity: "info" },
+  card_velocity_unknown: { weight: 0, severity: "info" },
 }
 
 export type RiskAssessmentResult = {
@@ -159,6 +201,28 @@ export function assessOrderRisk(
   else if (f.failed_payment_attempts >= r.failed_payments_max)
     reasons.push("repeated_failed_payments")
 
+  if (f.previous_orders !== undefined) {
+    const nc =
+      r.new_customer_high_value_minor ?? DEFAULT_NEW_CUSTOMER_HIGH_VALUE_MINOR
+    const ncThreshold = Object.prototype.hasOwnProperty.call(nc, f.currency)
+      ? nc[f.currency]
+      : undefined
+    if (f.previous_orders === null) reasons.push("customer_history_unknown")
+    else if (
+      f.previous_orders === 0 &&
+      ncThreshold !== undefined &&
+      f.order_total_minor >= ncThreshold
+    )
+      reasons.push("new_customer_high_value")
+  }
+  if (f.card_orders_in_window !== undefined) {
+    if (f.card_orders_in_window === null) reasons.push("card_velocity_unknown")
+    else if (
+      f.card_orders_in_window >
+      (r.card_velocity_max_orders ?? DEFAULT_CARD_VELOCITY_MAX_ORDERS)
+    )
+      reasons.push("card_velocity_exceeded")
+  }
   const score = Math.min(
     100,
     reasons.reduce((s, c) => s + RISK_SIGNALS[c].weight, 0)
