@@ -96,7 +96,11 @@ describe("legal content facts", () => {
 
 describe("help pages (B119-05)", () => {
   const pages = ["faq", "returns"] as const
-  const body = (locale: "nl" | "de", slug: (typeof pages)[number], seller = full) =>
+  const body = (
+    locale: "nl" | "de",
+    slug: (typeof pages)[number],
+    seller = full
+  ) =>
     legalDoc(locale, slug, seller)
       .sections.flatMap((s) => [s.heading, ...s.paragraphs, ...(s.items ?? [])])
       .join("\n")
@@ -125,6 +129,47 @@ describe("help pages (B119-05)", () => {
     const empty = readSeller({})
     expect(body("nl", "faq", empty)).toContain(PLACEHOLDER)
     expect(body("de", "faq", empty)).not.toMatch(/undefined|NaN|\bnull\b/)
+  })
+  it("FAQ covers every customer topic in both locales (B143-05)", () => {
+    const topics: Record<"nl" | "de", RegExp[]> = {
+      nl: [
+        /Levertijd/,
+        /Verzendkosten/,
+        /herroep/i,
+        /Terugbetaling/,
+        /Betalen/,
+        /Contact/,
+      ],
+      de: [
+        /Lieferzeit/,
+        /Versandkosten/,
+        /Widerruf/i,
+        /Erstattung/,
+        /Bezahlen/,
+        /Kontakt/,
+      ],
+    }
+    for (const l of ["nl", "de"] as const) {
+      const headings = legalDoc(l, "faq", full)
+        .sections.map((s) => s.heading)
+        .join("\n")
+      for (const re of topics[l]) expect(headings).toMatch(re)
+    }
+  })
+  it("refund timing and withdrawal period are identical in FAQ and returns (no new promises)", () => {
+    for (const l of ["nl", "de"] as const) {
+      const faq = body(l, "faq")
+      const ret = body(l, "returns")
+      expect(faq).toMatch(/14/)
+      expect(ret).toMatch(/14/)
+      expect(faq + ret).not.toMatch(/\b(?:7|10|30) (?:dagen|Tage)\b/)
+    }
+    expect(body("nl", "faq")).toMatch(
+      /binnen 14 dagen na ontvangst van je herroeping/
+    )
+    expect(body("de", "faq")).toMatch(
+      /spätestens 14 Tage nach Eingang deines Widerrufs/
+    )
   })
   it("state the 14 day period and address German readers with du", () => {
     expect(body("nl", "returns")).toMatch(/14 dagen/)

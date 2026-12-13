@@ -44,6 +44,12 @@ function nl(
           ],
         },
         {
+          heading: "Terugbetaling",
+          paragraphs: [
+            "Na een herroeping betalen wij binnen 14 dagen na ontvangst van je herroeping terug, met hetzelfde betaalmiddel. Wij mogen wachten tot we de zaken terug hebben of je bewijs van terugzending hebt gegeven. Details staan op de pagina Retourbeleid.",
+          ],
+        },
+        {
           heading: "Betalen",
           paragraphs: [
             "Je betaalt online bij het afrekenen met de betaalmethoden die daar worden getoond. De betaling verloopt via onze betaalpartner; wij zien of bewaren je betaalgegevens niet. Na de betaling krijg je een bevestiging per e-mail.",
@@ -68,7 +74,9 @@ function nl(
       },
       {
         heading: "Zo retourneer je",
-        paragraphs: [`Meld je retour eerst via ${s.email}. Stuur daarna de zaken naar: ${s.returnAddress}.`],
+        paragraphs: [
+          `Meld je retour eerst via ${s.email}. Stuur daarna de zaken naar: ${s.returnAddress}.`,
+        ],
         items: [
           "Vermeld je bestelnummer en welke artikelen je terugstuurt.",
           "Pak de artikelen goed in; bewaar je bewijs van verzending.",
@@ -124,6 +132,12 @@ function de(
           ],
         },
         {
+          heading: "Erstattung",
+          paragraphs: [
+            "Nach einem Widerruf erstatten wir spätestens 14 Tage nach Eingang deines Widerrufs mit demselben Zahlungsmittel. Wir können warten, bis wir die Ware zurückerhalten haben oder du einen Nachweis über die Rücksendung erbracht hast. Details stehen auf der Seite Rückgaberichtlinie.",
+          ],
+        },
+        {
           heading: "Bezahlen",
           paragraphs: [
             "Du bezahlst online an der Kasse mit den dort angezeigten Zahlungsarten. Die Zahlung läuft über unseren Zahlungspartner; wir sehen und speichern deine Zahlungsdaten nicht. Nach der Zahlung erhältst du eine Bestätigung per E-Mail.",
@@ -148,7 +162,9 @@ function de(
       },
       {
         heading: "So sendest du zurück",
-        paragraphs: [`Melde die Rückgabe zuerst per E-Mail an ${s.email}. Sende die Ware danach an: ${s.returnAddress}.`],
+        paragraphs: [
+          `Melde die Rückgabe zuerst per E-Mail an ${s.email}. Sende die Ware danach an: ${s.returnAddress}.`,
+        ],
         items: [
           "Nenne deine Bestellnummer und welche Artikel du zurücksendest.",
           "Verpacke die Artikel sorgfältig und bewahre den Versandbeleg auf.",
