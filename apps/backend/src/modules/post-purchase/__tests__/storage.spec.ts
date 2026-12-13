@@ -1265,6 +1265,51 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         expect(refund.amount_minor).toBe(3_300)
       })
 
+      it("B125-07: supplier-cancelled lines count as returned once the customer got the cancel refund", async () => {
+        const withCancelled = {
+          ...VALUE,
+          cancelled: [{ order_line_id: "line_2", quantity: 1 }],
+        }
+        const returnLine1 = async (o: string) => {
+          const { return_request: r } = await createReturn(o, {
+            lines: [{ order_line_id: "line_1", quantity: 2 }],
+            idempotency_key: `c-${o}`,
+          })
+          await receive(r.id)
+          return r
+        }
+        // No order_cancelled refund yet: the cancelled line is ignored, so
+        // returning line_1 is a partial withdrawal (no shipping).
+        const o1 = order()
+        const r1 = await returnLine1(o1)
+        expect(
+          (await failure(refundOf(o1, r1.id, 2_500, withCancelled))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: { lines_minor: 2_000, shipping_minor: 0, max_minor: 2_000 },
+        })
+        // The supplier cancelled line_2 and the customer got its 10.00 back:
+        // returning line_1 now completes the withdrawal, shipping included.
+        const o2 = order()
+        await create(o2, {
+          amount_minor: 1_000,
+          reason_code: "order_cancelled",
+        })
+        const r2 = await returnLine1(o2)
+        expect(
+          (await failure(refundOf(o2, r2.id, 2_501, withCancelled))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: {
+            lines_minor: 2_000,
+            shipping_minor: 500,
+            max_minor: 2_500,
+          },
+        })
+        const { refund } = await refundOf(o2, r2.id, 2_500, withCancelled)
+        expect(refund.amount_minor).toBe(2_500)
+      })
+
       it("IR-W2-109 L2: a return without the order's quantities is refused", async () => {
         expect(
           (await failure(createReturn(order(), { ordered: undefined }))).code
