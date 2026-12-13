@@ -1,0 +1,34 @@
+{
+  "de-DE": {
+    "Rückgabe": "Rücksendung",
+    "Retoure": "Rücksendung",
+    "Rückerstattung": "Erstattung",
+    "Rückzahlung": "Erstattung",
+    "Umsatzsteuer": "MwSt.",
+    "Mehrwertsteuer": "MwSt.",
+    "Rücksendeantrag": "Rücksendeanfrage"
+  },
+  "nl-NL": {
+    "Retourverzoek": "retouraanvraag",
+    "restitutie": "terugbetaling",
+    "teruggave": "terugbetaling",
+    "omzetbelasting": "btw",
+    "BTW": "btw"
+  },
+  "english": [
+    "Checkout",
+    "Order",
+    "Refund",
+    "Return",
+    "Tracking",
+    "Cart",
+    "Invoice",
+    "Login",
+    "Shipping",
+    "Support",
+    "Withdrawal",
+    "VAT",
+    "Cancel",
+    "Thank"
+  ]
+}

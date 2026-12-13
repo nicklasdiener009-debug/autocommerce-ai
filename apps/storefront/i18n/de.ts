@@ -384,7 +384,7 @@ export const de: Dictionary = {
         "Stornierungswunsch eingegangen. Wir melden uns per E-Mail.",
       received: "Antrag eingegangen. Wir melden uns per E-Mail.",
       under_review:
-        "Rücksendeantrag eingegangen. Wir prüfen ihn und melden uns per E-Mail.",
+        "Rücksendeanfrage eingegangen. Wir prüfen sie und melden uns per E-Mail.",
       not_found:
         "Wir konnten deine Bestellung mit dieser E-Mail-Adresse nicht finden. Prüfe die Adresse und versuche es erneut.",
       not_cancellable:

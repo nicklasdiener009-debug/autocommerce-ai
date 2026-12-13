@@ -380,7 +380,7 @@ export const nl: Dictionary = {
         "Annuleringsverzoek ontvangen. We laten het je per e-mail weten.",
       received: "Verzoek ontvangen. We laten het je per e-mail weten.",
       under_review:
-        "Retourverzoek ontvangen. We bekijken het en laten het je per e-mail weten.",
+        "Retouraanvraag ontvangen. We bekijken het en laten het je per e-mail weten.",
       not_found:
         "We konden je bestelling niet vinden met dit e-mailadres. Controleer het adres en probeer het opnieuw.",
       not_cancellable:

@@ -90,6 +90,27 @@ describe("nl/de e-mail copy", () => {
       expect(NL_FORMAL.test(v)).toBe(false)
   })
 
+  it("keeps to the nl/de glossary (docs/glossary-nl-de.md, B146-02)", () => {
+    const forbidden = JSON.parse(
+      readFileSync(
+        join(__dirname, "../../../../../../docs/glossary-forbidden.json"),
+        "utf8"
+      )
+    ) as Record<string, Record<string, string>>
+    const hits: string[] = []
+    for (const [locale, copy] of [
+      ["nl-NL", nl],
+      ["de-DE", de],
+    ] as const)
+      for (const [key, text] of Object.entries(copy))
+        for (const bad of Object.keys(forbidden[locale]))
+          if (new RegExp(`\\b${bad}`).test(text))
+            hits.push(
+              `${locale} ${key}: ${bad} (use ${forbidden[locale][bad]})`
+            )
+    expect(hits).toEqual([])
+  })
+
   it("de support draft templates use du", () => {
     const src = readFileSync(
       join(__dirname, "../../../lib/support/draft.ts"),
