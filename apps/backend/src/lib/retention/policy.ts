@@ -7,6 +7,8 @@
  * years) and are never deleted by a job; only the order e-mail address is
  * anonymised after the fiscal period (G5, below).
  */
+import { MARKETS, type Market } from "../validation/types"
+
 export const DAY_MS = 24 * 60 * 60 * 1000
 
 export type RetentionPolicy = {
@@ -74,11 +76,18 @@ export const cutoff = (now: Date, days: number): Date =>
 /**
  * GDPR decision G5 (B124-07, docs/operations/data-retention.md "GDPR decisions G2 and G5"): the
  * e-mail address on an order is kept for the fiscal retention period and
- * anonymised by the retention job after it. Default 7 years (NL); the value
- * is to be confirmed by the accountant (DE bookkeeping periods are longer).
+ * anonymised by the retention job after it. The period is set per market
+ * (coordinator decision 2026-12-12 23:36Z, B126-07): 10 years for every
+ * market until the accountant confirms otherwise (NL bookkeeping is 7, DE is
+ * 10; the longer one applies while unsure). The job runs over all orders, so
+ * it uses the longest period of any market (FISCAL_RETENTION_YEARS).
  * RETENTION_ORDER_EMAIL_YEARS may only lengthen it (up to MAX), never shorten.
  */
-export const FISCAL_RETENTION_YEARS = 7
+export const FISCAL_RETENTION_YEARS_BY_MARKET: Readonly<Record<Market, number>> =
+  { nl: 10, de: 10 }
+export const FISCAL_RETENTION_YEARS = Math.max(
+  ...MARKETS.map((m) => FISCAL_RETENTION_YEARS_BY_MARKET[m])
+)
 export const MAX_FISCAL_RETENTION_YEARS = 30
 
 export function fiscalYearsFromEnv(
@@ -102,8 +111,8 @@ export function fiscalYearsFromEnv(
  * Orders created and last changed before this instant are past the fiscal
  * period. The period runs from the end of the calendar year of the order
  * (NL/DE bookkeeping rule), so the cutoff is 1 January (UTC) of the year
- * `years` before the current one: with 7 years, an order of any day in 2026
- * becomes due on 1 January 2034.
+ * `years` before the current one: with 10 years, an order of any day in 2026
+ * becomes due on 1 January 2037.
  */
 export const fiscalCutoff = (now: Date, years: number): Date =>
   new Date(Date.UTC(now.getUTCFullYear() - years, 0, 1))
