@@ -99,13 +99,13 @@ export function launchReadiness(env: Env = process.env): Check[] {
       ["Mail transport", `Transport: ${t === "smtp" || t === "memory" ? t : "noop"}${mailStatus === "ok" ? "." : ": no real emails are sent."}`]
     )
   )
-  const seo = ["on", "1", "true"].includes((env.SEO_TAGS ?? "").trim().toLowerCase())
+  const seo = ["on", "1", "true"].includes((env.STOREFRONT_INDEXING ?? "").trim().toLowerCase())
   out.push(
     check(
       "seo_switch",
       "ok",
-      ["SEO-schakelaar (SEO_TAGS)", seo ? "Aan: zoekmachinetags worden geplaatst." : "Uit (standaard, vóór de lancering)."],
-      ["SEO switch (SEO_TAGS)", seo ? "On: search engine tags are rendered." : "Off (default, before launch)."]
+      ["SEO-schakelaar (STOREFRONT_INDEXING)", seo ? "Aan: zoekmachinetags worden geplaatst." : "Uit (standaard, vóór de lancering)."],
+      ["SEO switch (STOREFRONT_INDEXING)", seo ? "On: search engine tags are rendered." : "Off (default, before launch)."]
     )
   )
   const mode = retentionMode(env)

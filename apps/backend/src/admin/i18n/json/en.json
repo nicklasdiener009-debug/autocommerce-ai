@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce CEO",
       "chargebacks": "Chargebacks and refunds",
       "audit": "Audit log",
-      "launch": "Product launch"
+      "launch": "Product launch",
+      "launchReadiness": "Launch readiness"
     },
     "intro": {
       "overview": "Business state, freshness and labels at a glance.",
@@ -42,7 +43,8 @@
       "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split.",
       "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted.",
       "selfService": "Customer return and cancel requests waiting for an admin decision. Nothing is sent to the customer from here.",
-      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish."
+      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish.",
+      "launchReadiness": "Read-only checks of the settings that must be right before launch, and a dry run of the data retention sweep. Nothing is changed or deleted here."
     },
     "store": {
       "label": "Store",
@@ -533,6 +535,25 @@
       "acknowledge": "Acknowledge",
       "acknowledgedBy": "Acknowledged by {{actor}} on {{at}}"
     },
+    "readiness": {
+        "s": "Checks",
+        "ok": "OK",
+        "warn": "Warning",
+        "fail": "Missing",
+        "manual": "Confirm manually",
+        "ret": "Data retention",
+        "runs": "Recent runs",
+        "dry": "Run dry run now",
+        "dryDone": "Dry run: {{contacts}} contacts, {{messages}} support messages and {{details}} privacy texts would be anonymised.",
+        "noRuns": "No runs yet.",
+        "check": "Check",
+        "status": "Status",
+        "detail": "Detail",
+        "mode": "Mode",
+        "when": "Time",
+        "ready": "Ready: no missing settings.",
+        "notReady": "Not ready: {{n}} setting(s) missing."
+      },
     "launch": {
       "store": "Store",
       "products": "Products in this store",

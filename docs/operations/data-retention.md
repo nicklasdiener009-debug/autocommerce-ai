@@ -60,5 +60,5 @@ Known limits:
 ## Admin dry-run and launch readiness (B139-04)
 - `GET /admin/ac/retention-report` lists the newest `retention_run` rows (counts only).
 - `POST /admin/ac/retention-report` runs one dry sweep now (forces `DATA_RETENTION=dry`, deletes nothing) and returns what would be anonymised or erased.
-- `GET /admin/ac/launch-readiness` returns read-only owner checks (order link secret, seller details, test-only Stripe keys, webhook secret, the Stripe webhook event list to confirm manually, mail transport, `SEO_TAGS`, retention mode and periods) with `nl` and `en` labels. It never returns a secret value.
-- The control-centre screen that renders these two endpoints is not built yet (follow-up).
+- `GET /admin/ac/launch-readiness` returns read-only owner checks (order link secret, seller details, test-only Stripe keys, webhook secret, the Stripe webhook event list to confirm manually, mail transport, `STOREFRONT_INDEXING`, retention mode and periods) with `nl` and `en` labels. It never returns a secret value.
+- Control-centre screen: `Launch readiness` (`/control-centre/launch-readiness`) renders both endpoints.
