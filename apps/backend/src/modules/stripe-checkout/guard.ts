@@ -21,18 +21,34 @@
  * is false and the policy refuses every live key with reason
  * live_paths_not_ready, so no live Checkout Session can ever be created.
  * Flipping it needs those paths, their tests and a decision record (D-020).
+ *
+ * B132-08 (IR-W2-101 lows): a live secret key is read only from
+ * STRIPE_LIVE_SECRET_KEY; STRIPE_TEST_SECRET_KEY is strictly test whatever the
+ * policy (L8). Boot reports "live" only when that provider key is live (L6),
+ * and live mode also needs its own STRIPE_LIVE_WEBHOOK_SECRET, distinct from
+ * the test STRIPE_WEBHOOK_SECRET (L7). Checkout start checks both the
+ * request-time key and the key the provider was built with (A3).
  */
 import { formatLog } from "../../lib/log"
 
 /** Environment variables that could carry a Stripe secret key. */
 export const STRIPE_KEY_ENV_NAMES = [
   "STRIPE_TEST_SECRET_KEY",
+  "STRIPE_LIVE_SECRET_KEY",
   "STRIPE_SECRET_KEY",
   "STRIPE_API_KEY",
 ] as const
 
 export const LIVE_PAYMENTS_FLAG_ENV = "AC_ALLOW_LIVE_PAYMENTS"
 export const LIVE_PAYMENT_STORES_ENV = "AC_LIVE_PAYMENT_STORES"
+/** Strictly test (sk_test_/rk_test_); a live key here never boots (L8). */
+export const STRIPE_TEST_KEY_ENV = "STRIPE_TEST_SECRET_KEY"
+/** The only variable a live secret key is read from (L8). */
+export const STRIPE_LIVE_KEY_ENV = "STRIPE_LIVE_SECRET_KEY"
+/** Webhook signing secret used in test mode. */
+export const STRIPE_WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
+/** Webhook signing secret used in live mode only (L7). */
+export const STRIPE_LIVE_WEBHOOK_SECRET_ENV = "STRIPE_LIVE_WEBHOOK_SECRET"
 
 /**
  * Code gate (not configuration): false while any payment path is TEST-only.
@@ -41,6 +57,11 @@ export const LIVE_PAYMENT_STORES_ENV = "AC_LIVE_PAYMENT_STORES"
 export const LIVE_PAYMENT_PATHS_READY = false
 
 const LIVE_ANY = /^(sk|rk|pk)_live_/
+/**
+ * Unanchored scan for the boot and strict checks (IR-W2-101 info 11): a live
+ * key wrapped in quotes or embedded in a longer value is still found.
+ */
+const LIVE_ANY_EMBEDDED = /(?:^|[^A-Za-z0-9_])(sk|rk|pk)_live_/
 const LIVE_SECRET = /^(sk|rk)_live_/
 const TEST_SECRET = /^(sk|rk)_test_/
 const STORE_ID = /^acstore_[A-Za-z0-9]{1,64}$/
@@ -75,6 +96,11 @@ export class LiveStripeKeyError extends Error {
 /** True for any Stripe live key (secret, restricted or publishable). */
 export function isLiveStripeKey(value: unknown): boolean {
   return typeof value === "string" && LIVE_ANY.test(value.trim())
+}
+
+/** True when a live key appears anywhere in the value (boot scan). */
+export function containsLiveStripeKey(value: unknown): boolean {
+  return typeof value === "string" && LIVE_ANY_EMBEDDED.test(value)
 }
 
 /** True for a Stripe live secret or restricted key. */
@@ -188,9 +214,76 @@ export function assertNoLiveStripeKeys(env: Env = process.env): void {
   }
   // Defence in depth: a live key pasted into any other variable.
   for (const [name, value] of Object.entries(env)) {
-    if (isLiveStripeKey(value)) {
+    if (containsLiveStripeKey(value)) {
       throw new LiveStripeKeyError(name)
     }
+  }
+}
+
+/** Live-mode configuration error that is not about a key value (L7, L8). */
+export class LiveStripeConfigError extends Error {
+  constructor(name: string, reason: string) {
+    super(
+      `${name}: live Stripe configuration refused (${reason}); refusing to start.`
+    )
+    this.name = "LiveStripeConfigError"
+  }
+}
+
+/**
+ * The key the provider charges with (L8): STRIPE_LIVE_SECRET_KEY when set,
+ * else STRIPE_TEST_SECRET_KEY. Each variable is checked for its own mode:
+ * the test variable never carries a live key and the live variable never a
+ * test key, and a live key still needs the full policy.
+ */
+export function activeStripeKey(
+  env: Env = process.env,
+  pathsReady: boolean = LIVE_PAYMENT_PATHS_READY
+): {
+  name: string
+  key: string | undefined
+} {
+  const test = env[STRIPE_TEST_KEY_ENV] || undefined
+  assertStripeTestKey(test, STRIPE_TEST_KEY_ENV)
+  const live = env[STRIPE_LIVE_KEY_ENV] || undefined
+  if (live === undefined) {
+    return { name: STRIPE_TEST_KEY_ENV, key: test }
+  }
+  if (!isLiveStripeSecret(live)) {
+    throw new LiveStripeConfigError(STRIPE_LIVE_KEY_ENV, "not_a_live_secret")
+  }
+  assertStripeKeyAllowed(live, STRIPE_LIVE_KEY_ENV, env, pathsReady)
+  return { name: STRIPE_LIVE_KEY_ENV, key: live }
+}
+
+/**
+ * Webhook signing secret for the active mode (L7). With a live provider key
+ * only STRIPE_LIVE_WEBHOOK_SECRET counts; it never falls back to the test
+ * secret, so a live event can never be verified with a `stripe listen` secret.
+ */
+export function stripeWebhookSecret(
+  env: Env = process.env
+): string | undefined {
+  if (isLiveStripeSecret(env[STRIPE_LIVE_KEY_ENV])) {
+    return env[STRIPE_LIVE_WEBHOOK_SECRET_ENV] || undefined
+  }
+  return env[STRIPE_WEBHOOK_SECRET_ENV] || undefined
+}
+
+/** Boot check for live mode: its own, distinct webhook secret (L7). */
+function assertLiveWebhookSecret(env: Env): void {
+  const live = (env[STRIPE_LIVE_WEBHOOK_SECRET_ENV] ?? "").trim()
+  if (!live.startsWith("whsec_")) {
+    throw new LiveStripeConfigError(
+      STRIPE_LIVE_WEBHOOK_SECRET_ENV,
+      "live_webhook_secret_missing"
+    )
+  }
+  if (live === (env[STRIPE_WEBHOOK_SECRET_ENV] ?? "").trim()) {
+    throw new LiveStripeConfigError(
+      STRIPE_LIVE_WEBHOOK_SECRET_ENV,
+      "live_webhook_secret_same_as_test"
+    )
   }
 }
 
@@ -198,8 +291,10 @@ type BootLogger = { error(m: string): void; warn(m: string): void }
 
 /**
  * Boot guard (medusa-config.ts). Returns "test" when no live key is present.
- * A live key without the full policy stops startup with a loud error line;
- * an allowed live key starts in "live" mode with a loud warning line.
+ * A live key without the full policy stops startup with a loud error line.
+ * With the policy, boot is "live" only when the provider key
+ * (STRIPE_LIVE_SECRET_KEY) is a live secret and its own webhook secret is set
+ * (L6, L7); live keys in other variables are only reported as unused.
  */
 export function assertStripeKeysForBoot(
   env: Env = process.env,
@@ -207,13 +302,14 @@ export function assertStripeKeysForBoot(
   pathsReady: boolean = LIVE_PAYMENT_PATHS_READY
 ): "test" | "live" {
   const liveNames = Object.entries(env)
-    .filter(([, value]) => isLiveStripeKey(value))
+    .filter(([, value]) => containsLiveStripeKey(value))
     .map(([name]) => name)
     .sort()
   if (liveNames.length === 0) {
     for (const name of STRIPE_KEY_ENV_NAMES) {
       assertStripeKeyAllowed(env[name], name, env, pathsReady)
     }
+    activeStripeKey(env, pathsReady)
     return "test"
   }
   const decision = livePaymentsDecision(env, pathsReady)
@@ -226,12 +322,38 @@ export function assertStripeKeysForBoot(
     )
     throw new LiveStripeKeyError(liveNames[0], decision.reasons)
   }
+  // L8: even under the full policy the test variable is strictly test.
+  if (containsLiveStripeKey(env[STRIPE_TEST_KEY_ENV])) {
+    logger.error(
+      formatLog("stripe-guard", "boot.live_key_refused", {
+        variables: liveNames.join(":"),
+        reasons: "live_key_in_test_variable",
+      })
+    )
+    throw new LiveStripeKeyError(STRIPE_TEST_KEY_ENV, [
+      "live_key_in_test_variable",
+    ])
+  }
   for (const name of STRIPE_KEY_ENV_NAMES) {
     assertStripeKeyAllowed(env[name], name, env, pathsReady)
   }
+  const active = activeStripeKey(env, pathsReady)
+  const unused = liveNames.filter((n) => n !== STRIPE_LIVE_KEY_ENV)
+  if (unused.length) {
+    logger.warn(
+      formatLog("stripe-guard", "boot.live_keys_unused", {
+        variables: unused.join(":"),
+      })
+    )
+  }
+  if (!isLiveStripeSecret(active.key)) {
+    // L6: the provider charges with a test key, so payments are NOT live.
+    return "test"
+  }
+  assertLiveWebhookSecret(env)
   logger.warn(
     formatLog("stripe-guard", "boot.LIVE_PAYMENTS_ENABLED", {
-      variables: liveNames.join(":"),
+      variables: STRIPE_LIVE_KEY_ENV,
       stores: [...decision.stores].join(":"),
     })
   )
@@ -245,6 +367,18 @@ export class LivePaymentsStoreError extends Error {
     super("This store cannot take payments right now")
     this.name = "LivePaymentsStoreError"
   }
+}
+
+let providerKey: string | undefined
+
+/** Called by the provider with the key it was built with (A3). */
+export function recordProviderStripeKey(key: string | undefined): void {
+  providerKey = key
+}
+
+/** The key the provider was built with, if a provider exists (A3). */
+export function providerStripeKey(): string | undefined {
+  return providerKey
 }
 
 /**

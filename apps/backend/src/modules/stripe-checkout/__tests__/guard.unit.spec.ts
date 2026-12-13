@@ -4,10 +4,14 @@ import {
   assertStripeKeyAllowed,
   assertStripeKeysForBoot,
   assertStripeTestKey,
+  activeStripeKey,
+  containsLiveStripeKey,
   LIVE_PAYMENT_PATHS_READY,
+  LiveStripeConfigError,
   LivePaymentsStoreError,
   livePaymentsDecision,
   livePolicyDecision,
+  stripeWebhookSecret,
 } from "../guard"
 import { formatLog } from "../log"
 
@@ -17,6 +21,8 @@ const SK_LIVE = "sk" + L + "unit_FAKE_VALUE"
 const RK_LIVE = "rk" + L + "unit_FAKE_VALUE"
 const PK_LIVE = "pk" + L + "unit_FAKE_VALUE"
 const SK_TEST = "sk_test_unit"
+const WH_TEST = "whsec_" + "unit_test"
+const WH_LIVE = "whsec_" + "unit_live"
 
 /** Every condition of the live-payments policy satisfied. */
 const POLICY = {
@@ -315,8 +321,10 @@ describe("live-key guard: open code gate (B121-06, test-only seam)", () => {
       assertStripeKeysForBoot(
         {
           ...POLICY,
-          STRIPE_SECRET_KEY: SK_LIVE,
+          STRIPE_LIVE_SECRET_KEY: SK_LIVE,
           STRIPE_TEST_SECRET_KEY: SK_TEST,
+          STRIPE_WEBHOOK_SECRET: WH_TEST,
+          STRIPE_LIVE_WEBHOOK_SECRET: WH_LIVE,
         },
         log,
         true
@@ -326,7 +334,7 @@ describe("live-key guard: open code gate (B121-06, test-only seam)", () => {
     expect(log.warn).toHaveBeenCalledTimes(1)
     const line = log.warn.mock.calls[0][0] as string
     expect(line).toContain("boot.LIVE_PAYMENTS_ENABLED")
-    expect(line).toContain("STRIPE_SECRET_KEY")
+    expect(line).toContain("STRIPE_LIVE_SECRET_KEY")
     expect(line).not.toContain(SK_LIVE)
   })
   it("boot with an open gate still refuses a live publishable key in a secret variable", () => {
@@ -363,5 +371,135 @@ describe("default environment (process.env, no live keys in tests)", () => {
     expect(() => assertLivePaymentsForStore("acstore_01ABC", SK_LIVE)).toThrow(
       LivePaymentsStoreError
     )
+  })
+})
+
+describe("B132-08: IR-W2-101 lows (key naming, boot mode, webhook secret)", () => {
+  const OPEN = { ...POLICY, STRIPE_WEBHOOK_SECRET: WH_TEST }
+
+  it("L8: a live key under STRIPE_TEST_SECRET_KEY never boots, even with policy and open gate", () => {
+    const log = quiet()
+    expect(() =>
+      assertStripeKeysForBoot(
+        {
+          ...OPEN,
+          STRIPE_TEST_SECRET_KEY: SK_LIVE,
+          STRIPE_LIVE_WEBHOOK_SECRET: WH_LIVE,
+        },
+        log,
+        true
+      )
+    ).toThrow(/live_key_in_test_variable/)
+    const line = log.error.mock.calls.flat().join("\n")
+    expect(line).toContain("boot.live_key_refused")
+    expect(line).not.toContain("FAKE_VALUE")
+    expect(log.warn).not.toHaveBeenCalled()
+    // Request-time path too (stripeOptionsFromEnv reads activeStripeKey).
+    expect(() =>
+      activeStripeKey({ ...OPEN, STRIPE_TEST_SECRET_KEY: SK_LIVE }, true)
+    ).toThrow(/STRIPE_TEST_SECRET_KEY/)
+  })
+
+  it("L8: STRIPE_LIVE_SECRET_KEY must hold a live secret and is used only under the policy", () => {
+    expect(() => activeStripeKey({ STRIPE_LIVE_SECRET_KEY: SK_TEST })).toThrow(
+      LiveStripeConfigError
+    )
+    expect(() =>
+      activeStripeKey({ ...OPEN, STRIPE_LIVE_SECRET_KEY: PK_LIVE }, true)
+    ).toThrow(/not_a_live_secret/)
+    expect(() =>
+      assertStripeKeysForBoot({ STRIPE_LIVE_SECRET_KEY: SK_TEST }, quiet())
+    ).toThrow(/not_a_live_secret/)
+    // Gate closed (this build): refused whatever the policy says.
+    expect(() =>
+      activeStripeKey({ ...OPEN, STRIPE_LIVE_SECRET_KEY: SK_LIVE })
+    ).toThrow(/live_paths_not_ready/)
+    expect(
+      activeStripeKey(
+        {
+          ...OPEN,
+          STRIPE_LIVE_SECRET_KEY: SK_LIVE,
+          STRIPE_TEST_SECRET_KEY: SK_TEST,
+        },
+        true
+      )
+    ).toEqual({ name: "STRIPE_LIVE_SECRET_KEY", key: SK_LIVE })
+    expect(activeStripeKey({ STRIPE_TEST_SECRET_KEY: SK_TEST })).toEqual({
+      name: "STRIPE_TEST_SECRET_KEY",
+      key: SK_TEST,
+    })
+  })
+
+  it("L6: policy set but the provider key is test: boot is test, unused live keys get their own warning", () => {
+    for (const extra of [
+      { STRIPE_SECRET_KEY: SK_LIVE },
+      { STRIPE_PUBLISHABLE_KEY: PK_LIVE },
+    ]) {
+      const log = quiet()
+      expect(
+        assertStripeKeysForBoot(
+          { ...OPEN, STRIPE_TEST_SECRET_KEY: SK_TEST, ...extra },
+          log,
+          true
+        )
+      ).toBe("test")
+      const lines = log.warn.mock.calls.flat().join("\n")
+      expect(lines).toContain("boot.live_keys_unused")
+      expect(lines).not.toContain("LIVE_PAYMENTS_ENABLED")
+      expect(lines).not.toContain("FAKE_VALUE")
+    }
+  })
+
+  it("L7: live boot needs its own webhook secret, distinct from the test one", () => {
+    const base = { ...OPEN, STRIPE_LIVE_SECRET_KEY: SK_LIVE }
+    expect(() => assertStripeKeysForBoot(base, quiet(), true)).toThrow(
+      /live_webhook_secret_missing/
+    )
+    expect(() =>
+      assertStripeKeysForBoot(
+        { ...base, STRIPE_LIVE_WEBHOOK_SECRET: "not-a-secret" },
+        quiet(),
+        true
+      )
+    ).toThrow(/live_webhook_secret_missing/)
+    expect(() =>
+      assertStripeKeysForBoot(
+        { ...base, STRIPE_LIVE_WEBHOOK_SECRET: WH_TEST },
+        quiet(),
+        true
+      )
+    ).toThrow(/live_webhook_secret_same_as_test/)
+  })
+
+  it("L7: the webhook secret follows the provider key mode and never falls back", () => {
+    expect(stripeWebhookSecret({ STRIPE_WEBHOOK_SECRET: WH_TEST })).toBe(
+      WH_TEST
+    )
+    expect(
+      stripeWebhookSecret({
+        STRIPE_WEBHOOK_SECRET: WH_TEST,
+        STRIPE_LIVE_SECRET_KEY: SK_LIVE,
+      })
+    ).toBeUndefined()
+    expect(
+      stripeWebhookSecret({
+        STRIPE_WEBHOOK_SECRET: WH_TEST,
+        STRIPE_LIVE_SECRET_KEY: SK_LIVE,
+        STRIPE_LIVE_WEBHOOK_SECRET: WH_LIVE,
+      })
+    ).toBe(WH_LIVE)
+  })
+
+  it("info 11: the boot scan finds a live key wrapped in quotes or embedded in a value", () => {
+    expect(containsLiveStripeKey(`"${SK_LIVE}"`)).toBe(true)
+    expect(containsLiveStripeKey(`key=${PK_LIVE}`)).toBe(true)
+    expect(containsLiveStripeKey(`x${SK_LIVE}`)).toBe(false)
+    expect(containsLiveStripeKey(SK_TEST)).toBe(false)
+    const log = quiet()
+    expect(() =>
+      assertStripeKeysForBoot({ SOME_CONFIG: `"${PK_LIVE}"` }, log)
+    ).toThrow(/refusing to start/)
+    expect(log.error.mock.calls.flat().join("\n")).toContain("SOME_CONFIG")
+    expect(() => assertNoLiveStripeKeys({ X: ` ${SK_LIVE}` })).toThrow()
   })
 })

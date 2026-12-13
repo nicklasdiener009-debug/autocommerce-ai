@@ -98,8 +98,10 @@ export function hardBounceCheck(container: {
     }
     const store_id =
       (await stores.findStoreByChannel(sales_channel_id))?.id ??
-      // Same fallback as the pause check: a scope id may already be a store id.
-      (stores.getStore
+      // Same fallback as the pause check: a scope id may already be a store
+      // id. B132-08 (IR-W2-102 L4): a Medusa sales channel id (sc_...) is
+      // never a store id, so it is not looked up as one.
+      (stores.getStore && !sales_channel_id.startsWith("sc_")
         ? (await stores.getStore(sales_channel_id).catch(() => null))?.id
         : null) ??
       null

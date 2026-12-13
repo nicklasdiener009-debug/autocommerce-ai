@@ -12,6 +12,7 @@ import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
+import { stripeWebhookSecret } from "../../modules/stripe-checkout/guard"
 
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
@@ -60,7 +61,8 @@ export async function stripeWebhookGuard(
     event = verifyStripeEvent(
       (req as unknown as { rawBody?: Buffer }).rawBody,
       req.headers["stripe-signature"],
-      process.env.STRIPE_WEBHOOK_SECRET
+      // B132-08 (IR-W2-101 L7): the secret for the active key mode.
+      stripeWebhookSecret()
     )
   } catch {
     log("warn", "webhook.rejected", { reason: "invalid_signature" })

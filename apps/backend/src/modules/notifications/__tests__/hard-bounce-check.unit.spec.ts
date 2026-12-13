@@ -64,4 +64,12 @@ describe("hardBounceCheck (B115-01)", () => {
       await check(bad).run("a@example.com", { sales_channel_id: "st_9" })
     ).toBe(false)
   })
+  it("B132-08 L4: a sales channel id is never looked up as a store id", async () => {
+    const getStore = jest.fn(async (id: string) => ({ id }))
+    const s = store({ findStoreByChannel: async () => null, getStore })
+    expect(
+      await check(s).run("a@example.com", { sales_channel_id: "sc_1" })
+    ).toBe(false)
+    expect(getStore).not.toHaveBeenCalled()
+  })
 })

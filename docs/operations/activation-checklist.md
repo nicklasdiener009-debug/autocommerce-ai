@@ -18,7 +18,7 @@ Every switch between "test or simulation" and "live", in the order to flip them.
 - `AC_ENVIRONMENT` and `NODE_ENV` are set deliberately (step 2). An unknown value fails closed.
 
 ## 1. Stripe live keys (D-020 guard)
-- **What.** Replace `STRIPE_TEST_SECRET_KEY` usage with a live key.
+- **What.** Put the live key in `STRIPE_LIVE_SECRET_KEY` and its own webhook secret in `STRIPE_LIVE_WEBHOOK_SECRET` (B132-08). `STRIPE_TEST_SECRET_KEY` stays strictly test: a live key there never boots. Boot reports live only when `STRIPE_LIVE_SECRET_KEY` holds a live secret and the live webhook secret is set and differs from `STRIPE_WEBHOOK_SECRET`.
 - **Today.** The backend refuses to start with any live key (`sk_live_`, `rk_live_`, `pk_live_` in any variable). D-020 limits the system to Stripe TEST mode. The operator policy from B115-02 (`AC_ALLOW_LIVE_PAYMENTS=true`, `AC_LIVE_PAYMENT_STORES`, `NODE_ENV` and `AC_ENVIRONMENT` both `production`) is NOT enough on its own: the code gate `LIVE_PAYMENT_PATHS_READY` in `apps/backend/src/modules/stripe-checkout/guard.ts` is `false` because checkout, webhooks, refunds and analytics are still TEST-only (D-051). `scripts/ops/preflight.py` blocks every live key for the same reason. Test refunds run with governance `effect_mode` `simulation` and ledger source `stripe_test` (contract 13). Lifting the guard is a code change plus a new decision, not an env edit.
 - **Owner approval.** A new decision that supersedes D-020, naming the store, markets and date.
 - **Evidence before.** Full test-mode order cycle (pay, ship simulation, refund) with matching ledger rows; paid-order cancel refused with `refund_required`; webhook signing secret rotated for live; reconciliation run clean for 7 days.
