@@ -187,9 +187,12 @@ medusaIntegrationTestRunner({
           }
           expect(statuses[statuses.length - 1]).toBe(429)
           expect(limited.data).toEqual({
+            request_id: expect.any(String),
             code: "rate_limited",
             message: "Too many requests",
           })
+          // B138-04: error bodies carry the request id of the X-Request-Id header.
+          expect(limited.data.request_id).toBe(limited.headers["x-request-id"])
           expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0)
           const post = await importFeed(feedFor("limit-src"), { apply: true })
           expect(post.status).toBe(429)

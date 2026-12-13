@@ -10,6 +10,7 @@ import type {
   ExceptionPort,
   OpenExceptionInput,
 } from "../../lib/ops/exception-port"
+import { currentRequestId } from "../../lib/request-context"
 import OpsException from "./models/ops-exception"
 import OpsExceptionEvent from "./models/ops-exception-event"
 import OpsAlertKv from "./models/ops-alert-kv"
@@ -183,7 +184,7 @@ class OpsExceptionModuleService
     actor: Actor,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<{ id: string; created: boolean; exception: ExceptionRow }> {
-    const x = checkOpenInput(input)
+    const x = checkOpenInput(withRequestEvidence(input))
     const who = checkActor(actor)
     const sql = sharedContext.transactionManager as unknown as Sql
     for (let attempt = 0; attempt < OPEN_RACE_RETRIES; attempt++) {
@@ -507,3 +508,28 @@ class OpsExceptionModuleService
 }
 
 export default OpsExceptionModuleService
+
+/**
+ * B138-04: an exception opened while an HTTP request is handled records that
+ * request's id in its evidence (`request_id`), so the owner's exception links
+ * to the request's log lines. Outside a request (jobs, subscribers) nothing is
+ * added; an evidence that already names a request_id is kept as it is.
+ */
+export function withRequestEvidence(
+  input: OpenExceptionInput
+): OpenExceptionInput {
+  const id = currentRequestId()
+  const ev = (input as { evidence?: unknown })?.evidence
+  if (
+    !id ||
+    !ev ||
+    typeof ev !== "object" ||
+    Array.isArray(ev) ||
+    (ev as Record<string, unknown>).request_id !== undefined
+  )
+    return input
+  return {
+    ...input,
+    evidence: { ...(ev as Record<string, unknown>), request_id: id },
+  }
+}

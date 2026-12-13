@@ -37,6 +37,20 @@ medusaIntegrationTestRunner({
         expect(line).toContain("request_id=client-req-1234")
       })
 
+      it("B138-04: an error body carries the same request_id as the header; a success body does not", async () => {
+        const res = await api.post(
+          STRIPE_WEBHOOK_PATH,
+          { id: "evt_x", type: "x" },
+          { ...ok, headers: { "x-request-id": "client-req-5678" } }
+        )
+        expect(res.status).toBeGreaterThanOrEqual(400)
+        expect(res.data.request_id).toBe("client-req-5678")
+        expect(res.headers["x-request-id"]).toBe("client-req-5678")
+        const ready = await api.get("/ready", ok)
+        expect(ready.status).toBe(200)
+        expect(ready.data.request_id).toBeUndefined()
+      })
+
       it("replaces an unsafe client id with a generated one", async () => {
         const res = await api.get("/ready", {
           ...ok,

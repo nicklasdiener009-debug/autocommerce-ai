@@ -724,9 +724,12 @@ medusaIntegrationTestRunner({
         const over = await start(cartId)
         expect(over.status).toBe(429)
         expect(over.data).toEqual({
+          request_id: expect.any(String),
           code: "rate_limited",
           message: "Too many requests",
         })
+        // B138-04: error bodies carry the request id of the X-Request-Id header.
+        expect(over.data.request_id).toBe(over.headers["x-request-id"])
         const retryAfter = Number(over.headers["retry-after"])
         expect(retryAfter).toBeGreaterThanOrEqual(1)
         expect(retryAfter).toBeLessThanOrEqual(60)
@@ -811,7 +814,12 @@ medusaIntegrationTestRunner({
 
         const refused = await start(cartId)
         expect(refused.status).toBe(409)
-        expect(Object.keys(refused.data).sort()).toEqual(["code", "message"])
+        // B138-04: the request id is the only extra field on an error body.
+        expect(Object.keys(refused.data).sort()).toEqual([
+          "code",
+          "message",
+          "request_id",
+        ])
         expect(refused.data.code).toBe("price_changed")
         expect(refused.data.message).not.toMatch(/\d/)
         expect(sessionCreates()).toHaveLength(0)
@@ -1615,9 +1623,13 @@ medusaIntegrationTestRunner({
           await status("AAAAAAAAAAAAAAAAAAAAAA", s.token),
           await status("not-a-ref", s.token),
         ]
+        // B138-04: each response has its own request_id; everything else
+        // must be identical (no oracle).
+        const body = (d: any) => ({ ...d, request_id: undefined })
         for (const r of responses) {
           expect(r.status).toBe(404)
-          expect(r.data).toEqual(responses[0].data)
+          expect(body(r.data)).toEqual(body(responses[0].data))
+          expect(r.data.request_id).toBe(r.headers["x-request-id"])
         }
         expect((await status(s.orderRef, s.token)).data).toEqual({
           state: "pending",
