@@ -3,6 +3,7 @@ import { Modules } from "@medusajs/framework/utils"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { formatLog } from "../../../../../../lib/log"
 import {
+  ConsentRuleError,
   consentHashKey,
   subjectKey,
 } from "../../../../../../lib/marketing-ops/consent"
@@ -42,7 +43,15 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     if (!key) throw new Error("no key")
     subject = subjectKey(ctx.store, body.email, key)
-  } catch {
+  } catch (e) {
+    // B137-02: an address the canonical form refuses (another script) is
+    // the caller's error, not an outage.
+    if (e instanceof ConsentRuleError && e.code === "invalid_address") {
+      res
+        .status(400)
+        .json({ code: "invalid_request", message: "email is invalid" })
+      return
+    }
     ctx.logger.error(formatLog("self-service", "signup.unavailable", {}))
     res.status(503).json(UNAVAILABLE)
     return
