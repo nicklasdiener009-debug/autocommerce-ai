@@ -1,0 +1,147 @@
+{
+  "exceptions GET 200": {
+    "status": 200,
+    "body": {
+      "count": "number",
+      "exceptions": [
+        {
+          "created_at": "string",
+          "id": "string",
+          "kind": "string",
+          "order_id": "string",
+          "severity": "string",
+          "status": "string",
+          "store_id": "string",
+          "updated_at": "string"
+        }
+      ],
+      "limit": "number",
+      "offset": "number"
+    }
+  },
+  "exceptions GET 400 (no store)": {
+    "status": 400,
+    "body": {
+      "code": "string",
+      "message": "string"
+    }
+  },
+  "approvals GET 200": {
+    "status": 200,
+    "body": {
+      "approvals": [
+        {
+          "created_at": "string",
+          "decision": "string",
+          "expires_at": "string",
+          "id": "string",
+          "store_id": "string",
+          "subject_id": "string",
+          "subject_type": "string"
+        }
+      ],
+      "count": "number",
+      "limit": "number",
+      "offset": "number"
+    }
+  },
+  "support cases GET 200": {
+    "status": 200,
+    "body": {
+      "cases": [
+        {
+          "category": "string",
+          "created_at": "string",
+          "id": "string",
+          "language": "string",
+          "priority": "string",
+          "status": "string",
+          "store_id": "string"
+        }
+      ],
+      "count": "number",
+      "limit": "number",
+      "offset": "number"
+    }
+  },
+  "support queue GET 200": {
+    "status": 200,
+    "body": {
+      "awaiting_classification": "number",
+      "count": "number",
+      "limit": "number",
+      "offset": "number",
+      "queue": [
+        {
+          "assigned_to": "null",
+          "category": "string",
+          "channel": "string",
+          "created_at": "string",
+          "hidden_text_removed": "boolean",
+          "id": "string",
+          "identity_state": "string",
+          "language": "string",
+          "market": "string",
+          "priority": "string",
+          "reasons": ["string"],
+          "signals": ["empty"],
+          "status": "string",
+          "store_id": "string",
+          "text_excerpt": "string",
+          "text_truncated": "boolean",
+          "updated_at": "string",
+          "waiting_minutes": "number"
+        }
+      ]
+    }
+  },
+  "support queue GET 400 (no store header)": {
+    "status": 400,
+    "body": {
+      "code": "string",
+      "message": "string"
+    }
+  },
+  "finance entries GET 200": {
+    "status": 200,
+    "body": {
+      "count": "number",
+      "entries": [
+        {
+          "amount_minor": "number",
+          "created_at": "string",
+          "currency": "string",
+          "id": "string",
+          "kind": "string",
+          "status": "string",
+          "store_id": "string"
+        }
+      ],
+      "limit": "number",
+      "offset": "number"
+    }
+  },
+  "finance reconciliation run GET 200": {
+    "status": 200,
+    "body": {
+      "run": {
+        "discrepancies": [
+          {
+            "kind": "string",
+            "order_id": "string"
+          }
+        ],
+        "id": "string",
+        "rule_version": "string",
+        "store_id": "string"
+      }
+    }
+  },
+  "finance reconciliation run GET 404 (bad id)": {
+    "status": 404,
+    "body": {
+      "code": "string",
+      "message": "string"
+    }
+  }
+}
