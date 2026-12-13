@@ -1,8 +1,4 @@
-import {
-  capCatalogueLimit,
-  catalogueCacheHeader,
-  maxPageSize,
-} from "../guards/store-read-limits"
+import { capCatalogueLimit, maxPageSize } from "../guards/store-read-limits"
 
 const mkRes = () => {
   const headers: Record<string, string> = {}
@@ -17,7 +13,6 @@ const mkRes = () => {
 
 afterEach(() => {
   delete process.env.STORE_MAX_PAGE_SIZE
-  delete process.env.STORE_CATALOGUE_CACHE_SECONDS
 })
 
 describe("capCatalogueLimit", () => {
@@ -55,26 +50,17 @@ describe("capCatalogueLimit", () => {
   })
 })
 
-describe("catalogueCacheHeader", () => {
-  it("sets a short public cache with Vary on key and locale", () => {
-    const r = mkRes()
-    catalogueCacheHeader({ headers: {} } as any, r, jest.fn())
-    expect(r.headers["Cache-Control"]).toBe(
-      "public, max-age=15, stale-while-revalidate=30"
+describe("no catalogue Cache-Control (B153-04)", () => {
+  it("the guards expose no cache header and no route sets one", () => {
+    const { readFileSync } = require("node:fs")
+    const { join } = require("node:path")
+    const guards = readFileSync(
+      join(__dirname, "../guards/store-read-limits.ts"),
+      "utf8"
     )
-    expect(r.varied).toEqual(["x-publishable-api-key", "accept-language"])
-  })
-  it("sets nothing for authenticated requests or when disabled", () => {
-    const a = mkRes()
-    catalogueCacheHeader(
-      { headers: { authorization: "Bearer x" } } as any,
-      a,
-      jest.fn()
-    )
-    expect(a.headers["Cache-Control"]).toBeUndefined()
-    process.env.STORE_CATALOGUE_CACHE_SECONDS = "0"
-    const b = mkRes()
-    catalogueCacheHeader({ headers: {} } as any, b, jest.fn())
-    expect(b.headers["Cache-Control"]).toBeUndefined()
+    const mw = readFileSync(join(__dirname, "../middlewares.ts"), "utf8")
+    expect(guards).not.toMatch(/setHeader\(\s*"Cache-Control"/)
+    expect(guards).not.toMatch(/STORE_CATALOGUE_CACHE_SECONDS/)
+    expect(mw).not.toMatch(/catalogueCacheHeader|Cache-Control/)
   })
 })
