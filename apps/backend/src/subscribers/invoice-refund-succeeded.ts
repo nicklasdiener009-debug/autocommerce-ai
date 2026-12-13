@@ -23,14 +23,12 @@ export default async function invoiceRefundSucceeded({
     await ensureCreditNote(container, store_id, refund_request_id)
   } catch (e) {
     const code = e instanceof InvoiceError ? e.code : "transient"
-    container
-      .resolve(ContainerRegistrationKeys.LOGGER)
-      .error(
-        formatLog("invoicing", "credit_note.failed", {
-          refund_request_id,
-          code,
-        })
-      )
+    container.resolve(ContainerRegistrationKeys.LOGGER).error(
+      formatLog("invoicing", "credit_note.failed", {
+        refund_request_id,
+        code,
+      })
+    )
     if (!(e instanceof InvoiceError)) throw e
   }
 }

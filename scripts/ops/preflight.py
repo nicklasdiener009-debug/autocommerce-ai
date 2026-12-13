@@ -56,6 +56,7 @@ SPECS = [
     ("MEDUSA_WORKER_MODE", "enum", True, ("shared", "server", "worker"), "jobs only run in worker/shared"),
     ("NODE_ENV", "enum", True, ("production",), "must be production at go-live"),
     ("AC_ENVIRONMENT", "text", False, None, "label (staging/production)"),
+    ("STORE_READ_CACHE_TTL_MS", "text", False, None, "optional: store read cache TTL ms (default 10000)"),
     ("STRIPE_TEST_SECRET_KEY", "stripe", True, None, "Stripe secret key; mode checked"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),

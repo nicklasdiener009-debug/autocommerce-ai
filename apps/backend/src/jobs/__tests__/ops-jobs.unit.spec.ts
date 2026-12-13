@@ -227,9 +227,7 @@ describe("support-intake-sweep job", () => {
       id: "support_intake_sweep",
     })
     expect(STALE_NEW_MS).toBe(300000)
-    expect(logger.info).toHaveBeenCalledWith(
-      "support.intake_sweep escalated=3"
-    )
+    expect(logger.info).toHaveBeenCalledWith("support.intake_sweep escalated=3")
   })
   it("stays silent when nothing was escalated", async () => {
     escalate.mockResolvedValueOnce(0)

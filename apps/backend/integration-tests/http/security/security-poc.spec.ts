@@ -102,7 +102,11 @@ medusaIntegrationTestRunner({
           .approval_request_id
         const decided = await post(
           `/admin/ac/governance/approvals/${approvalId}/decide`,
-          { decision: "approved", reason_code: "within_policy", store_id: "store_sec" }
+          {
+            decision: "approved",
+            reason_code: "within_policy",
+            store_id: "store_sec",
+          }
         )
         // Before the fix: 200, and the follow-up authorize with approval_id was allow.
         if (decided.status === 200) {
@@ -133,7 +137,11 @@ medusaIntegrationTestRunner({
         )
         const r = await post(
           `/admin/ac/governance/approvals/${a.id}/decide`,
-          { decision: "approved", reason_code: "within_policy", store_id: "store_sec" },
+          {
+            decision: "approved",
+            reason_code: "within_policy",
+            store_id: "store_sec",
+          },
           admin2
         )
         expect(r.status).toBe(200)

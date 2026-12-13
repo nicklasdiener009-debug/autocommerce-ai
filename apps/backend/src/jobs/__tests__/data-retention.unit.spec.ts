@@ -96,7 +96,9 @@ describe("data retention job", () => {
   })
 
   it("a failing support redaction is counted, the audit row still written, and only the error name is logged", async () => {
-    support.redactExpiredInbound.mockRejectedValue(new Error("secret@example.test"))
+    support.redactExpiredInbound.mockRejectedValue(
+      new Error("secret@example.test")
+    )
     const counts = await runRetention(container, new Date(), ON)
     expect(counts?.contacts_erased).toBe(2)
     expect(counts?.support_messages_redacted).toBe(0)
