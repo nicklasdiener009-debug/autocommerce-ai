@@ -76,11 +76,11 @@ function mockOpenSession() {
     mode: "payment",
     currency: "eur",
     client_reference_id: REF,
-    amount_total: 1295,
+    amount_total: 1790,
     metadata: {
       session_id: "payses_old",
       order_ref: REF,
-      amount_cents: "1295",
+      amount_cents: "1790",
     },
     expires_at: Math.floor(Date.now() / 1000) + 3600,
   }
@@ -95,18 +95,28 @@ function cart(sessions: any[] = []): any {
     sales_channel_id: "sc_1",
     region_id: "reg_1",
     region: { currency_code: "eur", countries: [{ iso_2: "nl" }] },
-    total: 12.95,
-    tax_total: 2.25,
-    shipping_total: 0,
+    // B141-01: NL quote below EUR 50 = 4.95 shipping, 0.86 VAT inside.
+    item_total: 12.95,
+    total: 17.9,
+    tax_total: 3.11,
+    shipping_total: 4.95,
     shipping_address: { ...ADDRESS },
     billing_address: { ...ADDRESS },
     items: [
       { id: "item_1", quantity: 1, variant_id: "variant_1", unit_price: 12.95 },
     ],
-    shipping_methods: [{ id: "sm_1", shipping_option_id: "so_1", amount: 0 }],
+    shipping_methods: [
+      {
+        id: "sm_1",
+        shipping_option_id: "so_1",
+        amount: 4.95,
+        total: 4.95,
+        tax_total: 0.86,
+      },
+    ],
     payment_collection: {
       id: "paycol_1",
-      amount: 12.95,
+      amount: 17.9,
       payment_sessions: sessions,
     },
   }
@@ -325,12 +335,12 @@ describe("start route", () => {
     id: "payses_old",
     provider_id: "pp_stripe-checkout_stripe-checkout",
     status: "pending",
-    amount: 12.95,
+    amount: 17.9,
     data: {
       checkout_session_id: "cs_test_old",
       checkout_url: "https://checkout.example/old",
       order_ref: REF,
-      amount_cents: 1295,
+      amount_cents: 1790,
       ...data,
     },
   })

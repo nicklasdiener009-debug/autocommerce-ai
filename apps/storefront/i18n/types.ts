@@ -239,6 +239,7 @@ export interface Dictionary {
       unsupported_country: string
       item_unavailable: string
       no_shipping_method: string
+      shipping_unavailable: string
       payment_pending: string
       price_changed: string
       below_store_price: string

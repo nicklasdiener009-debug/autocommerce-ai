@@ -25,6 +25,7 @@ import {
   SHIPPING_TYPE_CODE,
   shippingOptionPrices,
 } from "../lib/markets/shipping"
+import { EU_SHIPPING } from "../lib/markets/eu-shipping"
 import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
 
 /**
@@ -51,8 +52,19 @@ export const STRIPE_PROVIDER = "pp_stripe-checkout_stripe-checkout"
 export const LOCALES = ["nl-NL", "de-DE"] as const
 
 export const MARKETS = [
-  { region: "Nederland", country: "nl", vat: 21, zone: "Nederland (test)" },
-  { region: "Deutschland", country: "de", vat: 19, zone: "Deutschland (test)" },
+  // B141-01: one VAT source for goods and shipping (eu-shipping.ts vat_bp).
+  {
+    region: "Nederland",
+    country: "nl",
+    vat: EU_SHIPPING.nl.vat_bp / 100,
+    zone: "Nederland (test)",
+  },
+  {
+    region: "Deutschland",
+    country: "de",
+    vat: EU_SHIPPING.de.vat_bp / 100,
+    zone: "Deutschland (test)",
+  },
 ] as const
 
 /**
