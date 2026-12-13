@@ -267,6 +267,12 @@ medusaIntegrationTestRunner({
           return false
         case "json":
         case "jsonb":
+          // CampaignRow expects lists, even for an unsubmitted campaign.
+          if (table === "marketing_campaign") {
+            if (name === "budget_versions" || name === "attempts") return "[]"
+            if (name === "creative_ids")
+              return JSON.stringify([`${MARK}_${variant}_creative`])
+          }
           return JSON.stringify({ [MARK]: `${MARK}_${variant}_${table}` })
         case "timestamptz":
         case "timestamp":
@@ -475,6 +481,22 @@ medusaIntegrationTestRunner({
       const seededTables = new Set(aIds.map((r) => r.table))
       // most tables must seed, or the sweep proves little
       expect(seededTables.size).toBeGreaterThan(storeTables.length / 2)
+    })
+
+    it("shows a seeded campaign in its own attribution only", async () => {
+      const read = (store: Keys) =>
+        api.get("/admin/ac/marketing/attribution", {
+          ...ok,
+          headers: { ...admin, [STORE_HEADER]: store.channel },
+        })
+      const own = await read(A)
+      expect(own.status).toBe(200)
+      expect(own.data.attribution.campaigns).toContainEqual(
+        expect.objectContaining({ campaign_id: `${MARK}_c_marketing_campaign` })
+      )
+      const foreign = await read(B)
+      expect(foreign.status).toBe(200)
+      expect(leaks(foreign.data, [])).toBe(false)
     })
 
     it("serves a validation run to its store and hides it from the other store", async () => {
