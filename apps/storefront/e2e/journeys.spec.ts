@@ -17,10 +17,11 @@ import { addProductFromCatalogue, openCart, productPath } from "./support/shop"
 import { HAS_STORE_B, STORE_B_URL, prepareStoreB } from "./support/store-b"
 import { T, tid } from "./support/testids"
 
+// Store B sells a second-store product (prepareStoreB), store A the checkout one.
 const STORES = [
-  { name: "A", url: STOREFRONT_URL, enabled: true },
-  { name: "B", url: STORE_B_URL, enabled: HAS_STORE_B },
-]
+  { name: "A", url: STOREFRONT_URL, enabled: true, pool: "first-store" },
+  { name: "B", url: STORE_B_URL, enabled: HAS_STORE_B, pool: "second-store" },
+] as const
 const LOCALES: Locale[] = ["nl", "de"]
 
 test.beforeAll(async () => {
@@ -45,7 +46,7 @@ for (const store of STORES) {
       test.skip(!store.enabled, "no E2E_STOREFRONT_B_URL / admin user")
       const { context, page } = await shopper(browser, store.url, locale)
       try {
-        const product = await addProductFromCatalogue(page, locale)
+        const product = await addProductFromCatalogue(page, locale, store.pool)
         await expect(page.locator("html")).toHaveAttribute(
           "lang",
           new RegExp(`^${locale}`)
@@ -80,7 +81,7 @@ for (const store of STORES) {
       test.skip(!store.enabled, "no E2E_STOREFRONT_B_URL / admin user")
       const { context, page } = await shopper(browser, store.url, locale)
       try {
-        await addProductFromCatalogue(page, locale)
+        await addProductFromCatalogue(page, locale, store.pool)
         await openCart(page)
         await tid(page, T.checkoutButton).click()
         await expect(page).toHaveURL(new RegExp(`/${locale}/checkout$`))

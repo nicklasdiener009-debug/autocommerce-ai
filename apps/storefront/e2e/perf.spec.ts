@@ -111,7 +111,10 @@ test("perf: checkout start (creates a Stripe test Checkout Session)", async () =
         `/store/ac/checkout/${id}/start`,
         {}
       )
-    expect(start.status, `checkout start against ${BACKEND_URL}`).toBe(200)
+    expect(
+      start.status,
+      `checkout start against ${BACKEND_URL}: ${JSON.stringify(start.body)}`
+    ).toBe(200)
     expect(start.body.checkout_url).toMatch(
       /^https:\/\/checkout\.stripe\.com\//
     )

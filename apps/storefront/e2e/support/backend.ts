@@ -90,8 +90,17 @@ export interface DemoProduct {
 /**
  * A seeded product that is purchasable in the region and has exactly one
  * variant in stock, so the product page needs no option choice.
+ *
+ * pool "first-store" (checkout journeys, perf) never returns a product another
+ * store sells. pool "second-store" is for the E2E store B (stores.spec,
+ * journeys via prepareStoreB): it gets a store price above base there, so it
+ * must never be the checkout product, or the demo channel undercuts store B
+ * and checkout start answers 409 below_store_price (B155-02).
  */
-export async function purchasableProduct(locale: Locale): Promise<DemoProduct> {
+export async function purchasableProduct(
+  locale: Locale,
+  pool: "first-store" | "second-store" = "first-store"
+): Promise<DemoProduct> {
   const rid = await regionId(locale)
   const fields =
     "id,handle,title,*variants,+variants.inventory_quantity,*variants.calculated_price"
@@ -114,12 +123,15 @@ export async function purchasableProduct(locale: Locale): Promise<DemoProduct> {
   const product = body.products.find(
     (p) =>
       p.handle.startsWith("demo-") &&
-      !SECOND_STORE_HANDLES.includes(p.handle) &&
+      SECOND_STORE_HANDLES.includes(p.handle) === (pool === "second-store") &&
       p.variants.length === 1 &&
       p.variants[0].calculated_price &&
       (p.variants[0].inventory_quantity ?? 0) > 0
   )
-  expect(product, "a single-variant, in-stock demo product exists").toBeTruthy()
+  expect(
+    product,
+    `a single-variant, in-stock demo product exists (${pool})`
+  ).toBeTruthy()
   return {
     handle: product!.handle,
     title: product!.title,

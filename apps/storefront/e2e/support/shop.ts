@@ -25,9 +25,10 @@ export async function chooseMarket(page: Page, locale: Locale) {
 /** Browses to a purchasable product from the catalogue and adds it. */
 export async function addProductFromCatalogue(
   page: Page,
-  locale: Locale
+  locale: Locale,
+  pool: "first-store" | "second-store" = "first-store"
 ): Promise<DemoProduct> {
-  const product = await purchasableProduct(locale)
+  const product = await purchasableProduct(locale, pool)
   await chooseMarket(page, locale)
   const card = tid(page, T.productCard).filter({ hasText: product.title })
   await expect(card.first(), `catalogue lists ${product.handle}`).toBeVisible()

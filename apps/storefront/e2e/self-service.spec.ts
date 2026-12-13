@@ -29,6 +29,21 @@ const CANCEL = "/store/ac/self-service/cancel-request"
 type Row = { [key: string]: unknown }
 const RETURN = "/store/ac/self-service/return-request"
 const LINES = "/store/ac/self-service/order-lines"
+
+// The order-lines answer also carries display fields (title, variant_title)
+// for the picker: check their types, then compare the unit counts exactly.
+const unitsOf = (lines: Row[]) =>
+  lines.map((l) => {
+    expect(typeof l.title, "line title").toBe("string")
+    expect(
+      l.variant_title === null || typeof l.variant_title === "string"
+    ).toBe(true)
+    return {
+      order_line_id: l.order_line_id,
+      quantity: l.quantity,
+      returnable_quantity: l.returnable_quantity,
+    }
+  })
 const PRIVACY = "/store/ac/self-service/privacy-request"
 
 let a: Admins
@@ -245,7 +260,7 @@ for (const locale of LOCALES) {
         await context.close()
       }
       const after = await customer.post(LINES, { order: proof(order) })
-      expect(after.body.lines).toEqual([
+      expect(unitsOf(after.body.lines)).toEqual([
         { order_line_id: first.id, quantity: 2, returnable_quantity: 1 },
         { order_line_id: second.id, quantity: 1, returnable_quantity: 1 },
       ])
@@ -272,7 +287,7 @@ for (const locale of LOCALES) {
       const [first, second] = order.lines
       const before = await customer.post(LINES, { order: proof(order) })
       expect(before.status).toBe(200)
-      expect(before.body.lines).toEqual([
+      expect(unitsOf(before.body.lines)).toEqual([
         { order_line_id: first.id, quantity: 2, returnable_quantity: 2 },
         { order_line_id: second.id, quantity: 1, returnable_quantity: 1 },
       ])
