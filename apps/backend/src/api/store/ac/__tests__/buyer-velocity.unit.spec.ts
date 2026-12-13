@@ -10,6 +10,14 @@ describe("buyer e-mail velocity key", () => {
     expect(buyerEmailKey("other@example.test")).not.toBe(k)
   })
 
+  it("groups missing and blank addresses under one anonymous key", () => {
+    const empty = buyerEmailKey("")
+    expect(buyerEmailKey(null)).toBe(empty)
+    expect(buyerEmailKey(undefined)).toBe(empty)
+    expect(buyerEmailKey("   ")).toBe(empty)
+    expect(buyerEmailKey("buyer@example.test")).not.toBe(empty)
+  })
+
   it("defaults to 20 starts per hour, configurable, capped at one hour", () => {
     const prev = { ...process.env }
     try {
