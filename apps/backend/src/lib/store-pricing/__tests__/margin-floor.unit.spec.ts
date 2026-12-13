@@ -6,6 +6,8 @@ import { PricingError } from "../../../modules/pricing/errors"
 import { marginAt, type ProposalInputs } from "../../../modules/pricing/rules"
 import {
   COST_SOURCE_KEY,
+  MedusaCostSource,
+  NO_STORE_REF,
   type CostSource,
 } from "../../../workflows/pricing/cost-source"
 import { checkCheckoutMarginFloor } from "../../../workflows/pricing/checkout-margin"
@@ -282,15 +284,8 @@ describe("checkCheckoutMarginFloor (B130-06, two stores)", () => {
     )
   })
 
-  it("checks nothing outside a store channel or on an empty cart", async () => {
+  it("checks nothing on an empty cart", async () => {
     const { container, port } = setup()
-    expect(
-      await checkCheckoutMarginFloor(
-        container,
-        { store: null, lines: [line(1)] },
-        NOW
-      )
-    ).toBeNull()
     expect(
       await checkCheckoutMarginFloor(
         container,
@@ -298,6 +293,125 @@ describe("checkCheckoutMarginFloor (B130-06, two stores)", () => {
         NOW
       )
     ).toBeNull()
+    expect(
+      await checkCheckoutMarginFloor(container, { store: null, lines: [] }, NOW)
+    ).toBeNull()
     expect(port.opened).toHaveLength(0)
+  })
+
+  // B140-08: the floor does not depend on the entry path.
+  it("refuses a non-store cart line that no store sells (no cost data)", async () => {
+    const { container, port } = setup()
+    // The real Medusa source refuses NO_STORE_REF before any read.
+    const medusa = new MedusaCostSource({
+      resolve: (k: string) => {
+        throw new Error(`no read expected: ${k}`)
+      },
+    })
+    const c = {
+      resolve: (k: string) =>
+        k === COST_SOURCE_KEY ? medusa : container.resolve(k),
+    }
+    for (const sellers of [new Map(), undefined])
+      expect(
+        await checkCheckoutMarginFloor(
+          c,
+          { store: null, lines: [line(FLOOR * 10)], sellers },
+          NOW
+        )
+      ).toMatchObject({
+        reason: "cost_data_missing",
+        code: "no_store_cost_data",
+        variant_id: "variant_1",
+        floor_bp: 2000,
+      })
+    // Without a store there is nothing to file the exception under.
+    expect(port.opened).toHaveLength(0)
+  })
+
+  it("judges an unsold non-store line on NO_STORE_REF (a bound test source answers it)", async () => {
+    const { container } = setup()
+    const seen: string[] = []
+    const reg = container as { resolve: (k: string) => unknown }
+    const spy: CostSource = {
+      async derive(store, variant_id) {
+        seen.push(store.id)
+        return { inputs: inputs(store.id, variant_id), cost_observed_at: NOW }
+      },
+    }
+    const c = {
+      resolve: (k: string) => (k === COST_SOURCE_KEY ? spy : reg.resolve(k)),
+    }
+    expect(
+      await checkCheckoutMarginFloor(
+        c,
+        { store: null, lines: [line(FLOOR)], sellers: new Map() },
+        NOW
+      )
+    ).toBeNull()
+    expect(
+      await checkCheckoutMarginFloor(
+        c,
+        { store: null, lines: [line(FLOOR - 1)], sellers: new Map() },
+        NOW
+      )
+    ).toMatchObject({ reason: "below_margin_floor" })
+    expect(seen).toEqual([NO_STORE_REF.id, NO_STORE_REF.id])
+  })
+
+  it("holds a non-store cart to the cost data of every store that sells the variant", async () => {
+    const { container, port } = setup()
+    const onlyA = new Map([["variant_1", [storeA]]])
+    const both = new Map([["variant_1", [storeA, storeB]]])
+    expect(
+      await checkCheckoutMarginFloor(
+        container,
+        { store: null, lines: [line(FLOOR)], sellers: onlyA },
+        NOW
+      )
+    ).toBeNull()
+    // At store A's floor price but below store B's: refused, filed under B.
+    expect(
+      await checkCheckoutMarginFloor(
+        container,
+        { store: null, lines: [line(FLOOR)], sellers: both },
+        NOW
+      )
+    ).toMatchObject({ reason: "below_margin_floor", variant_id: "variant_1" })
+    expect(port.opened).toHaveLength(1)
+    expect(port.opened[0]).toMatchObject({
+      store_id: "acstore_b",
+      dedupe_key:
+        "checkout_margin_floor:margin_below_minimum:acstore_b:variant_1",
+    })
+    // A promotion that takes a non-store line below store A's floor.
+    expect(
+      await checkCheckoutMarginFloor(
+        container,
+        {
+          store: null,
+          lines: [line(FLOOR, { adjustments: [1] })],
+          sellers: onlyA,
+        },
+        NOW
+      )
+    ).toMatchObject({ reason: "below_margin_floor" })
+  })
+
+  it("files draft-order breaches under their own dedupe key", async () => {
+    const { container, port } = setup()
+    expect(
+      await checkCheckoutMarginFloor(
+        container,
+        { store: storeB, lines: [line(FLOOR)] },
+        NOW,
+        "draft_order"
+      )
+    ).toMatchObject({ reason: "below_margin_floor" })
+    expect(port.opened[0]).toMatchObject({
+      store_id: "acstore_b",
+      dedupe_key:
+        "draft_order_margin_floor:margin_below_minimum:acstore_b:variant_1",
+    })
   })
 })
