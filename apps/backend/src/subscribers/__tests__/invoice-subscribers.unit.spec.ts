@@ -80,7 +80,7 @@ describe("invoice-refund-succeeded", () => {
   })
   it("logs a coded refusal without throwing, rethrows a transient failure", async () => {
     mocks.ensureCreditNote.mockRejectedValueOnce(
-      new InvoiceError("not_paid" as any, "x")
+      new InvoiceError("not_paid", 409, "x")
     )
     await invoiceRefundSucceeded(ev({ store_id: "s", refund_request_id: "r" }))
     expect(error).toHaveBeenCalledTimes(1)
