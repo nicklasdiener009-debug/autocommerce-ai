@@ -575,7 +575,9 @@ const SupportPage = () => {
                   size="small"
                   variant="secondary"
                   disabled={!win.hasPrev}
-                  onClick={() => setOffset(Math.max(0, offset - CASE_PAGE_SIZE))}
+                  onClick={() =>
+                    setOffset(Math.max(0, offset - CASE_PAGE_SIZE))
+                  }
                 >
                   {t("acControl.support.prev")}
                 </Button>

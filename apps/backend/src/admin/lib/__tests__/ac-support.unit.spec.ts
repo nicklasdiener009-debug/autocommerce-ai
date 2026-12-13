@@ -1,4 +1,9 @@
-import { canCheck, hasInjectionMarkers, pageWindow, waitingLabel } from "../ac-support"
+import {
+  canCheck,
+  hasInjectionMarkers,
+  pageWindow,
+  waitingLabel,
+} from "../ac-support"
 
 describe("support inbox helpers", () => {
   it("waitingLabel", () => {
@@ -24,12 +29,37 @@ describe("support inbox helpers", () => {
 
 describe("case list paging", () => {
   it("first, middle and last page", () => {
-    expect(pageWindow(0, 25, 60)).toEqual({ from: 1, to: 25, hasPrev: false, hasNext: true })
-    expect(pageWindow(25, 25, 60)).toEqual({ from: 26, to: 50, hasPrev: true, hasNext: true })
-    expect(pageWindow(50, 25, 60)).toEqual({ from: 51, to: 60, hasPrev: true, hasNext: false })
+    expect(pageWindow(0, 25, 60)).toEqual({
+      from: 1,
+      to: 25,
+      hasPrev: false,
+      hasNext: true,
+    })
+    expect(pageWindow(25, 25, 60)).toEqual({
+      from: 26,
+      to: 50,
+      hasPrev: true,
+      hasNext: true,
+    })
+    expect(pageWindow(50, 25, 60)).toEqual({
+      from: 51,
+      to: 60,
+      hasPrev: true,
+      hasNext: false,
+    })
   })
   it("empty and bad input", () => {
-    expect(pageWindow(0, 25, 0)).toEqual({ from: 0, to: 0, hasPrev: false, hasNext: false })
-    expect(pageWindow(NaN, 25, 5)).toEqual({ from: 1, to: 5, hasPrev: false, hasNext: false })
+    expect(pageWindow(0, 25, 0)).toEqual({
+      from: 0,
+      to: 0,
+      hasPrev: false,
+      hasNext: false,
+    })
+    expect(pageWindow(NaN, 25, 5)).toEqual({
+      from: 1,
+      to: 5,
+      hasPrev: false,
+      hasNext: false,
+    })
   })
 })

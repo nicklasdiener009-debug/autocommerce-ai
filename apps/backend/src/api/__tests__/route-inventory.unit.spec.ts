@@ -8,7 +8,8 @@ import { join, relative } from "path"
  * must be listed below by hand, so adding one fails this test until someone
  * decides how it is protected.
  */
-type AuthClass = "admin" | "public-probe" | "public-token" | "public-rate-limited"
+type AuthClass =
+  "admin" | "public-probe" | "public-token" | "public-rate-limited"
 
 const NON_ADMIN: Record<string, AuthClass> = {
   "ready/route.ts": "public-probe",
@@ -50,7 +51,9 @@ describe("route inventory", () => {
   })
 
   it("keeps every admin route under /admin/ac", () => {
-    expect(all.filter((r) => r.startsWith("admin/") && !r.startsWith("admin/ac/"))).toEqual([])
+    expect(
+      all.filter((r) => r.startsWith("admin/") && !r.startsWith("admin/ac/"))
+    ).toEqual([])
   })
 
   it("token routes check a token or `proven` in their source", () => {

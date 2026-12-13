@@ -6,7 +6,9 @@ const on = { MAINTENANCE_MODE: "1" }
 describe("maintenance mode", () => {
   it("passes when off", () => {
     expect(maintenanceResponse("/nl", null, {})).toBeNull()
-    expect(maintenanceResponse("/nl", null, { MAINTENANCE_MODE: "0" })).toBeNull()
+    expect(
+      maintenanceResponse("/nl", null, { MAINTENANCE_MODE: "0" })
+    ).toBeNull()
   })
 
   it("answers 503 with Retry-After, in nl and de", async () => {
@@ -19,7 +21,12 @@ describe("maintenance mode", () => {
   })
 
   it("never blocks health probes or static assets", () => {
-    for (const p of ["/health", "/healthz", "/api/health", "/_next/static/a.js"])
+    for (const p of [
+      "/health",
+      "/healthz",
+      "/api/health",
+      "/_next/static/a.js",
+    ])
       expect(maintenanceResponse(p, null, on)).toBeNull()
   })
 
@@ -27,7 +34,9 @@ describe("maintenance mode", () => {
     const env = { ...on, MAINTENANCE_BYPASS_IPS: "9.9.9.9, 8.8.8.8" }
     expect(maintenanceResponse("/nl", "1.1.1.1, 9.9.9.9", env)).toBeNull()
     // a spoofed first entry does not bypass
-    expect(maintenanceResponse("/nl", "9.9.9.9, 1.1.1.1", env)?.status).toBe(503)
+    expect(maintenanceResponse("/nl", "9.9.9.9, 1.1.1.1", env)?.status).toBe(
+      503
+    )
     expect(maintenanceResponse("/nl", null, env)?.status).toBe(503)
   })
 })

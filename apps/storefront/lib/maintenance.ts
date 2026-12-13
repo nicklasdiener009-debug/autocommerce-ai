@@ -17,7 +17,9 @@ const TEXT = {
   },
 } as const
 
-export function maintenanceOn(env: Record<string, string | undefined>): boolean {
+export function maintenanceOn(
+  env: Record<string, string | undefined>
+): boolean {
   return env.MAINTENANCE_MODE === "1"
 }
 
