@@ -110,6 +110,7 @@ export type CheckoutErrorCode =
   | "store_not_active"
   | "store_misconfigured"
   | "product_not_available"
+  | "checkout_busy"
 
 export interface CheckoutStartResponse {
   checkout_url: string

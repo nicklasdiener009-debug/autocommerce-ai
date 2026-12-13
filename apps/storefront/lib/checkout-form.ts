@@ -111,6 +111,7 @@ const KNOWN_CODES: readonly CheckoutErrorCode[] = [
   "store_not_active",
   "store_misconfigured",
   "product_not_available",
+  "checkout_busy",
 ]
 
 /** Map a backend `{ code }` to the message key and, if any, the field it marks. */

@@ -280,6 +280,8 @@ export const de: Dictionary = {
         "Dieser Shop kann im Moment keine Zahlungen annehmen. Bitte versuche es später erneut.",
       product_not_available:
         "Ein oder mehrere Produkte sind in diesem Shop nicht verfügbar. Bitte passe deinen Warenkorb an.",
+      checkout_busy:
+        "Deine Zahlung wird gerade schon gestartet. Bitte warte eine Minute und versuche es erneut; es wird nichts doppelt abgebucht.",
       payment_pending:
         "Deine Zahlung wird noch verarbeitet. Bitte warte einen Moment und prüfe deine Bestellung; es wird nichts doppelt abgebucht.",
       price_changed:

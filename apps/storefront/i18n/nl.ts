@@ -276,6 +276,8 @@ export const nl: Dictionary = {
         "Deze winkel kan op dit moment geen betalingen aannemen. Probeer het later opnieuw.",
       product_not_available:
         "Een of meer producten zijn niet beschikbaar in deze winkel. Pas je winkelwagen aan.",
+      checkout_busy:
+        "Je betaling wordt op dit moment al gestart. Wacht een minuut en probeer het opnieuw; er wordt niets dubbel afgeschreven.",
       payment_pending:
         "Je betaling wordt nog verwerkt. Wacht even en bekijk je bestelling; er wordt niets dubbel afgeschreven.",
       price_changed:

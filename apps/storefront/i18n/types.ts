@@ -240,6 +240,7 @@ export interface Dictionary {
       item_unavailable: string
       no_shipping_method: string
       payment_pending: string
+      checkout_busy: string
       price_changed: string
       below_store_price: string
       rate_limited: string

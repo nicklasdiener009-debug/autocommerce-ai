@@ -92,6 +92,8 @@ describe("backend error codes", () => {
       "store_misconfigured",
       "below_store_price",
       "product_not_available",
+      // B136-08: cart lock still held (a parallel start or a crashed one).
+      "checkout_busy",
     ]) {
       const { formError } = mapBackendError(code)
       expect(formError).toBe(code)
