@@ -3,7 +3,7 @@ name: notifications
 description: Customer and owner e-mail dispatch with retries and templates.
 ---
 # Capsule: notifications
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/notifications/{dispatch,service,container,customer-container,detection}.ts

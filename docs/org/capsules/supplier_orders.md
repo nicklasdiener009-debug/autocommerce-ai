@@ -3,13 +3,13 @@ name: supplier_orders
 description: Supplier order creation, trace, connector calls, manual intervention.
 ---
 # Capsule: supplier_orders
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/supplier-order/service.ts (createFromRouting, getSupplierOrder, listScoped, getTrace)
 - src/workflows/supplier-orders/{flows,steps,sources}.ts
 - src/jobs/supplier-order-sweep.ts
-- src/api/store/supplier-orders, src/api/admin/ac/supplier-orders/**
+- src/api/admin/ac/supplier-orders/**
 - src/lib/supplier/ (connectors, orchestrator)
 
 ## Invariants

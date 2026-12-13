@@ -3,12 +3,12 @@ name: support
 description: Support cases, inbound intake, internal notes, redaction, erasure, send security.
 ---
 # Capsule: support
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/support/service.ts (createCase, addInboundMessage, addInternalNote, redactInbound, eraseRequester)
 - src/api/admin/ac/support/{cases,queue,knowledge,analytics}
-- src/api/store/support, src/api/store/support-intake
+- src/api/store/ac/support, src/lib/support-intake
 - src/jobs/support-intake-sweep.ts
 
 ## Invariants

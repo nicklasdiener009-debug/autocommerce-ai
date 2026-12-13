@@ -3,12 +3,12 @@ name: retention_gdpr
 description: Data retention sweep and privacy requests (access, deletion, correction).
 ---
 # Capsule: retention_gdpr
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/jobs/data-retention.ts (daily 02:50, DATA_RETENTION=off|dry|on)
 - src/modules/privacy-request/{service,rules}.ts
-- src/api/admin/ac/privacy-requests/**, src/api/store/privacy, src/api/store/retention
+- src/api/admin/ac/privacy-requests/**, src/api/store/ac/self-service/privacy-request
 - src/subscribers/customer-mail-privacy.ts
 
 ## Invariants

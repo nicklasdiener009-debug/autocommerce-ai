@@ -3,7 +3,7 @@ name: admin_authz_audit
 description: Admin route auth, actor recording, audit trail, governance.
 ---
 # Capsule: admin_authz_audit
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/api/middlewares.ts (single wiring place for guards and body limits; ADMIN_AC_PATH authenticate)

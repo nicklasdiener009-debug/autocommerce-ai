@@ -3,12 +3,12 @@ name: payments_stripe
 description: Stripe payment provider (TEST mode only), webhook, refunds.
 ---
 # Capsule: payments_stripe
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/stripe-checkout/{service,guard,refund,webhook,signature,money,client,return-url}.ts
 - src/api/guards/stripe-webhook.ts (raw body, size limit, path)
-- src/api/store/checkout, src/workflows/post-purchase/flows.ts (refund execute)
+- src/api/store/ac/checkout, src/workflows/post-purchase/flows.ts (refund execute)
 - src/jobs/{detect-unreconciled-payments,refund-reconcile-sweep}.ts
 
 ## Invariants
@@ -19,7 +19,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/stripe-checkout` (path under apps/backend)
-- Scope: src/modules/stripe-checkout src/api/guards/__tests__/stripe-webhook
+- Scope: src/modules/stripe-checkout src/api/guards/__tests__/stripe-webhook.unit.spec.ts
 - Typecheck/lint: `cd apps/backend && pnpm typecheck && pnpm lint`; wrap noisy runs with `scripts/org/quiet.sh`.
 
 ## Unmerged branches that change this module

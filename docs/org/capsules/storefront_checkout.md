@@ -3,13 +3,13 @@ name: storefront_checkout
 description: Storefront (Next.js) checkout, order status page, order link, store API checkout routes.
 ---
 # Capsule: storefront_checkout
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - apps/storefront/ (Next.js app; checkout and order-status pages)
-- apps/backend/src/api/store/{checkout,order-status,order-link.ts,self-service}
+- apps/backend/src/api/store/ac/{checkout,orders,order-status.ts,self-service}
 - apps/backend/src/modules/order-access/ (guest access token)
-- apps/backend/src/lib/order-link (ORDER_LINK_SECRET)
+- apps/backend/src/lib/order-link.ts (ORDER_LINK_SECRET)
 
 ## Invariants
 - Guest checkout only (D-016).
@@ -19,7 +19,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand ` (path under apps/backend)
-- Scope: apps/storefront (pnpm --filter storefront test) and src/api/store/__tests__
+- Scope: apps/storefront (pnpm --filter storefront test) and src/api/store/ac/__tests__
 - Typecheck/lint: `cd apps/backend && pnpm typecheck && pnpm lint`; wrap noisy runs with `scripts/org/quiet.sh`.
 
 ## Unmerged branches that change this module

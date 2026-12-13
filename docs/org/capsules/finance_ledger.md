@@ -3,7 +3,7 @@ name: finance_ledger
 description: Append-only finance ledger, corrections, reconciliation runs, CSV export.
 ---
 # Capsule: finance_ledger
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: de2e7ad (megamerge, task/B143-01-megamerge). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/finance-ledger/service.ts (record, correct, progress, exportEntries, runReconciliation, chargebackEntriesForOrders)
