@@ -1033,6 +1033,31 @@ class PrivacyRequestModuleService extends MedusaService({
     )
   }
 
+  /** Newest retention runs for the admin report: counts only, never values. */
+  @InjectManager()
+  async recentRetentionRuns(
+    limit = 20,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    Array<{
+      id: string
+      mode: string
+      contacts_erased: number
+      support_messages_redacted: number
+      privacy_details_cleared: number
+      failed_steps: number
+      created_at: string
+    }>
+  > {
+    const n = Math.min(Math.max(Math.trunc(limit), 1), 100)
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "id", "mode", "contacts_erased", "support_messages_redacted", "privacy_details_cleared", "failed_steps", "created_at" from "retention_run" order by "created_at" desc limit ?`,
+      [n]
+    )
+    return rows.map((r: any) => ({ ...r, created_at: new Date(r.created_at).toISOString() }))
+  }
+
   /** Every request about the requester's contacts (export listing, part 2). */
   @InjectManager()
   async exportRequests(
