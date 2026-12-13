@@ -166,7 +166,13 @@ class AcEmailNotificationProviderService extends AbstractNotificationProviderSer
     }
 
     try {
-      const info = await this.transporter_.sendMail(message)
+      // B137-01: rendered mail never makes nodemailer read a file or fetch a
+      // URL (attachments, alternatives or raw given as path/href).
+      const info = await this.transporter_.sendMail({
+        ...message,
+        disableFileAccess: true,
+        disableUrlAccess: true,
+      })
       if (info.rejected?.length) {
         throw mailError("smtp_5xx")
       }
