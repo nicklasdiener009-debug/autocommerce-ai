@@ -77,6 +77,7 @@ import {
 } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { orderMoneyLock } from "./guards/order-money-lock"
+import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
@@ -548,7 +549,10 @@ export default defineMiddlewares({
         // commerce-operations.md 4.8 and 12), checked inside the lock.
         matcher === "/admin/orders/:id/*"
           ? orderMoneyLock(target, [paidCancelInsideLock])
-          : orderMoneyLock(target),
+          : matcher === "/admin/payments/:id/*"
+            ? // IR-W2-131: no refund while a shipment_after_cancel exception is open.
+              orderMoneyLock(target, [refuseHeldPaymentRefund])
+            : orderMoneyLock(target),
       ],
     })),
     // Running or completing workflows by hand would bypass every guard above.

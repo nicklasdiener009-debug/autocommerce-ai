@@ -17,6 +17,11 @@ import {
   riskRulesSchema,
   type RiskRules,
 } from "../../lib/order-ops/risk"
+import {
+  REFUND_HELD_CODE,
+  REFUND_HELD_MESSAGE,
+  shipmentAfterCancelHold,
+} from "../../lib/ops/shipment-after-cancel-hold"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
   ORDER_BUSY_CODE,
@@ -334,6 +339,18 @@ export async function executeRefund(
   }
 }
 
+/** IR-W2-131 M2: no refund while a shipment_after_cancel exception is open. */
+async function assertNoShipmentAfterCancelHold(
+  container: Resolver,
+  order_id: string
+): Promise<void> {
+  const exception_id = await shipmentAfterCancelHold(container, order_id)
+  if (exception_id)
+    throw new PostPurchaseError(REFUND_HELD_CODE, 409, REFUND_HELD_MESSAGE, {
+      exception_id,
+    })
+}
+
 async function executeRefundLocked(
   container: Resolver,
   input: Parameters<typeof executeRefund>[1]
@@ -343,6 +360,7 @@ async function executeRefundLocked(
     input.refund_request_id,
     input.store_id
   )
+  await assertNoShipmentAfterCancelHold(container, refund.order_id)
   let retry_payment: PaymentFacts | null = null
   // Fresh order facts for governance (market, data_observed_at) and a retry.
   const facts = await orderFacts(container, refund.order_id, input.store_id)
