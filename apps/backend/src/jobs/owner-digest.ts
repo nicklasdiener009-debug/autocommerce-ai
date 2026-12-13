@@ -10,7 +10,7 @@ import { DIGEST_ENV, DIGEST_TEMPLATE } from "../lib/owner-digest/types"
  * Weekly owner business digest (AG-015-32). Off unless OWNER_DIGEST_SCHEDULE=on.
  * Sent to OWNER_DIGEST_EMAIL (else OWNER_ALERT_EMAIL) through the notification
  * module: in dev and test that is the mock outbox or the local mail catcher,
- * never a real relay. One mail per week (the week start is the idempotency key).
+ * never a real relay. Language: OWNER_DIGEST_LANGUAGE=nl, default en. One mail per week (the week start is the idempotency key).
  */
 export default async function ownerDigest(
   container: MedusaContainer,
@@ -26,6 +26,8 @@ export default async function ownerDigest(
     await recordJobFailure(container, config.name)
     return
   }
+  // B148-04: text language of the mail, nl or en (default en).
+  const language = env.OWNER_DIGEST_LANGUAGE === "nl" ? "nl" : "en"
   try {
     const digest = await assembleDigest(containerPorts(container, now), now)
     // One send per week even with two workers: the lock serialises them and
@@ -38,7 +40,7 @@ export default async function ownerDigest(
         await containerMailer(container)({
           to,
           template: DIGEST_TEMPLATE,
-          data: digest as unknown as Record<string, unknown>,
+          data: { ...digest, language } as unknown as Record<string, unknown>,
           idempotency_key: `owner-digest:${digest.period.from}`,
         })
       },
