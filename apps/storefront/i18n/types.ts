@@ -289,6 +289,17 @@ export interface Dictionary {
     expectedDelivery: string
     deliveredOn: string
     shipmentStatus: Record<string, string>
+    /** B139-05 tracking timeline. */
+    timelineLabel: string
+    timelineSteps: Record<
+      "paid" | "preparing" | "in_transit" | "delivered",
+      string
+    >
+    stepDone: string
+    stepCurrent: string
+    deliveredNotice: string
+    deliveryProblem: string
+    opensNewWindow: string
     requestsTitle: string
     cancelCta: string
     returnCta: string
