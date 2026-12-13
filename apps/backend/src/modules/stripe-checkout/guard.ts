@@ -222,9 +222,12 @@ export function assertNoLiveStripeKeys(env: Env = process.env): void {
 
 /** Live-mode configuration error that is not about a key value (L7, L8). */
 export class LiveStripeConfigError extends Error {
-  constructor(name: string, reason: string) {
+  constructor(
+    readonly variable: string,
+    readonly reason: string
+  ) {
     super(
-      `${name}: live Stripe configuration refused (${reason}); refusing to start.`
+      `${variable}: live Stripe configuration refused (${reason}); refusing to start.`
     )
     this.name = "LiveStripeConfigError"
   }
@@ -290,6 +293,26 @@ function assertLiveWebhookSecret(env: Env): void {
 type BootLogger = { error(m: string): void; warn(m: string): void }
 
 /**
+ * IR-W2-133 L1: a refused live configuration stops boot with a log line too,
+ * like every other boot refusal (names only, never values).
+ */
+function loggedConfigCheck<T>(logger: BootLogger, check: () => T): T {
+  try {
+    return check()
+  } catch (e) {
+    if (e instanceof LiveStripeConfigError) {
+      logger.error(
+        formatLog("stripe-guard", "boot.live_config_refused", {
+          variables: e.variable,
+          reasons: e.reason,
+        })
+      )
+    }
+    throw e
+  }
+}
+
+/**
  * Boot guard (medusa-config.ts). Returns "test" when no live key is present.
  * A live key without the full policy stops startup with a loud error line.
  * With the policy, boot is "live" only when the provider key
@@ -309,7 +332,7 @@ export function assertStripeKeysForBoot(
     for (const name of STRIPE_KEY_ENV_NAMES) {
       assertStripeKeyAllowed(env[name], name, env, pathsReady)
     }
-    activeStripeKey(env, pathsReady)
+    loggedConfigCheck(logger, () => activeStripeKey(env, pathsReady))
     return "test"
   }
   const decision = livePaymentsDecision(env, pathsReady)
@@ -337,7 +360,9 @@ export function assertStripeKeysForBoot(
   for (const name of STRIPE_KEY_ENV_NAMES) {
     assertStripeKeyAllowed(env[name], name, env, pathsReady)
   }
-  const active = activeStripeKey(env, pathsReady)
+  const active = loggedConfigCheck(logger, () =>
+    activeStripeKey(env, pathsReady)
+  )
   const unused = liveNames.filter((n) => n !== STRIPE_LIVE_KEY_ENV)
   if (unused.length) {
     logger.warn(
@@ -350,7 +375,7 @@ export function assertStripeKeysForBoot(
     // L6: the provider charges with a test key, so payments are NOT live.
     return "test"
   }
-  assertLiveWebhookSecret(env)
+  loggedConfigCheck(logger, () => assertLiveWebhookSecret(env))
   logger.warn(
     formatLog("stripe-guard", "boot.LIVE_PAYMENTS_ENABLED", {
       variables: STRIPE_LIVE_KEY_ENV,

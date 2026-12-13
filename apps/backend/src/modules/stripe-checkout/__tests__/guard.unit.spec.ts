@@ -407,9 +407,17 @@ describe("B132-08: IR-W2-101 lows (key naming, boot mode, webhook secret)", () =
     expect(() =>
       activeStripeKey({ ...OPEN, STRIPE_LIVE_SECRET_KEY: PK_LIVE }, true)
     ).toThrow(/not_a_live_secret/)
+    const log = quiet()
     expect(() =>
-      assertStripeKeysForBoot({ STRIPE_LIVE_SECRET_KEY: SK_TEST }, quiet())
+      assertStripeKeysForBoot({ STRIPE_LIVE_SECRET_KEY: SK_TEST }, log)
     ).toThrow(/not_a_live_secret/)
+    // IR-W2-133 L1: the refusal is logged (name + reason, never the value).
+    expect(log.error).toHaveBeenCalledTimes(1)
+    const line = String(log.error.mock.calls[0][0])
+    expect(line).toContain("boot.live_config_refused")
+    expect(line).toContain("STRIPE_LIVE_SECRET_KEY")
+    expect(line).toContain("not_a_live_secret")
+    expect(line).not.toContain(SK_TEST)
     // Gate closed (this build): refused whatever the policy says.
     expect(() =>
       activeStripeKey({ ...OPEN, STRIPE_LIVE_SECRET_KEY: SK_LIVE })
