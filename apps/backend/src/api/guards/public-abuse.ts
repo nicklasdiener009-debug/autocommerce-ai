@@ -14,6 +14,7 @@ import {
   sendRateLimited,
   windowSeconds,
 } from "../../lib/rate-limit"
+import { formatLog } from "../../lib/log"
 import { MAX_LINE_QUANTITY } from "../store/ac/validation"
 
 /**
@@ -241,6 +242,16 @@ export async function authFailureLimit(
   for (const [limiter, key] of pairs) {
     const d = await peekLimit(limiter, key, logger)
     if (!d.allowed) {
+      // Owner-lockout signal (game-day 11): admin sign-in refused by the
+      // failure limiter. Limiter name and actor type only, never the account.
+      if (req.params?.actor_type === "user") {
+        logger?.warn(
+          formatLog("auth", "admin.lockout", {
+            limiter: limiter.options.name,
+            retry_after_s: Math.ceil(d.retryAfterSeconds),
+          })
+        )
+      }
       sendRateLimited(res, d.retryAfterSeconds)
       return
     }

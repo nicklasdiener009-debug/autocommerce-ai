@@ -182,6 +182,29 @@ describe("public limiters", () => {
     expect((await run(storePromotionRateLimit, r())).out.statusCode).toBe(429)
   })
 
+  it("logs admin.lockout when an admin sign-in is refused, never for customers or with the account (B143-02)", async () => {
+    process.env.AUTH_IDENTIFIER_IP_RATE_LIMIT = "1"
+    const warns: string[] = []
+    const mk = (actor: string, email: string) =>
+      req({
+        params: { actor_type: actor, auth_provider: "emailpass" },
+        body: { email, password: "x" },
+        socket: { remoteAddress: "192.0.2.90" },
+        scope: { resolve: () => ({ warn: (m: string) => warns.push(m) }) },
+      })
+    await runAuth(mk("user", "lock@x.test"), 401)
+    expect(await runAuth(mk("user", "lock@x.test"), 200)).toBe(429)
+    const line = warns.find((w) => w.includes("admin.lockout"))
+    expect(line).toMatch(
+      /^\[auth\] admin\.lockout limiter=auth_fail_identifier_ip retry_after_s=\d+$/
+    )
+    expect(line).not.toContain("lock@x.test")
+    warns.length = 0
+    await runAuth(mk("customer", "c@x.test"), 401)
+    expect(await runAuth(mk("customer", "c@x.test"), 200)).toBe(429)
+    expect(warns.some((w) => w.includes("admin.lockout"))).toBe(false)
+  })
+
   it("counts only failed logins, per account and IP and per account", async () => {
     process.env.AUTH_IDENTIFIER_IP_RATE_LIMIT = "2"
     process.env.AUTH_IDENTIFIER_RATE_LIMIT = "3"

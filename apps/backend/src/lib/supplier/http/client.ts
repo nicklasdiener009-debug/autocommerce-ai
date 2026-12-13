@@ -758,6 +758,14 @@ export function createSafeHttpClient(
           )
         } catch (e) {
           const err = networkError(e)
+          if (
+            err.code === "host_not_allowed" ||
+            err.code === "redirect_blocked"
+          ) {
+            // Alert signal (game-day 10): a private, reserved or unsafe
+            // target was refused. Host and reason code only.
+            logger.warn("ssrf.blocked", { host, code: err.code, attempt })
+          }
           if (opts.signal?.aborted || !err.retryable || attempt >= maxRetries) {
             logger.warn("supplier_http_failed", {
               host,

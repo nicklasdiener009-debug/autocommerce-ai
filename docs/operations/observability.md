@@ -29,9 +29,11 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 | `checkout` | `start.created`, `start.reused`, `start.not_reused`, `start.failed`, `start.cart_changed`, `start.price_changed`, `start.price_unstable`, `start.custom_price_refused`, `start.return_url_invalid`, `payment.binding_mismatch`, `attention.emit_failed`, `attention.mark_failed` | [checkout start route](../../apps/backend/src/api/store/ac/checkout/%5Bcart_id%5D/start/route.ts), [cart-binding.ts](../../apps/backend/src/lib/checkout/cart-binding.ts) |
 | `order-status` | `payment.unreconciled`, `stripe_unavailable` | [order status route](../../apps/backend/src/api/store/ac/orders/%5Border_ref%5D/status/route.ts) |
 | `notifications` | `payment.unreconciled`, `detection.failed`, `detection.truncated` | [notifications/container.ts](../../apps/backend/src/modules/notifications/container.ts), [detect-unreconciled-payments.ts](../../apps/backend/src/jobs/detect-unreconciled-payments.ts) |
+| `stripe-dispute` | `dispute.opened`, `dispute.recorded`, `dispute.ignored`, `dispute.order_unknown`, `dispute.ledger_conflict` | [disputes/handle.ts](../../apps/backend/src/workflows/disputes/handle.ts) |
+| `auth` | `admin.lockout` (admin sign-in refused by the failure limiter; limiter name and retry seconds only) | [public-abuse.ts](../../apps/backend/src/api/guards/public-abuse.ts) |
 | `rate-limit` | `rate_limit.in_memory`, `rate_limit.unavailable` | [rate-limit/index.ts](../../apps/backend/src/lib/rate-limit/index.ts) |
 | `supplier_order` | `event.emit_failed`, `exception.open_failed` | [supplier-orders/steps.ts](../../apps/backend/src/workflows/supplier-orders/steps.ts) |
-| `supplier-sync` | `supplier_sync.*` (`tick`, `run_finished`, `run_abandoned`, `state_update_failed`, ...), `supplier_http_response`, `supplier_http_failed`, `supplier_http_retry` through `safeLogger` | [orchestrator/run.ts](../../apps/backend/src/lib/supplier/orchestrator/run.ts), [schedule.ts](../../apps/backend/src/lib/supplier/orchestrator/schedule.ts), [http/client.ts](../../apps/backend/src/lib/supplier/http/client.ts) |
+| `supplier-sync` | `supplier_sync.*` (`tick`, `run_finished`, `run_abandoned`, `state_update_failed`, ...), `supplier_http_response`, `supplier_http_failed`, `supplier_http_retry`, `ssrf.blocked` (target refused as private, reserved or unsafe: host and reason code only) through `safeLogger` | [orchestrator/run.ts](../../apps/backend/src/lib/supplier/orchestrator/run.ts), [schedule.ts](../../apps/backend/src/lib/supplier/orchestrator/schedule.ts), [http/client.ts](../../apps/backend/src/lib/supplier/http/client.ts) |
 | `validation` | `validation_expiry.*` (`sweep`, `sweep_failed`, `check_failed`, per outcome) through `expiryLogger` | [expiry/medusa.ts](../../apps/backend/src/lib/validation/expiry/medusa.ts), [expiry/sweep.ts](../../apps/backend/src/lib/validation/expiry/sweep.ts) |
 
   Catalogue import ([run.ts](../../apps/backend/src/modules/catalogue-import/lib/run.ts)) and the CLI scripts in `src/scripts/` log plain strings without `formatLog`.
@@ -85,6 +87,9 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 | uncertain spend | any governance reservation in state `uncertain` | SEV2 |
 | stuck work | `workflow_execution` not done for more than 30 min (G7) | SEV3 |
 | disk | root filesystem over 85 % | SEV2 |
+| dispute opened | a new `[stripe-dispute] dispute.opened` line | SEV2 |
+| blocked outbound target | any `ssrf.blocked` line (`supplier_http` logger) | SEV2 |
+| admin lockout | any `[auth] admin.lockout` line | SEV3 (SEV2 if the owner reports it) |
 
 **Delivery.** A dead-man's switch: the probe pings a heartbeat URL when every rule passes and a `/fail` URL with the rule name when one fails; the service e-mails the owner when a ping fails or stops arriving (which also catches a dead VM). Candidate: Healthchecks.io, whose hosted "Hobbyist" plan is listed as free for 20 checks ([pricing](https://healthchecks.io/pricing), [Toolradar summary](https://toolradar.com/tools/healthchecks-io/pricing); not re-read from the official plan table on 2026-12-11, GUESS until the owner checks at sign-up). It is open source, so it can be self-hosted later. The owner chooses the channel (it needs an account and the owner's e-mail); alternatives are a self-hosted ntfy or a GitHub Actions cron once a public `/health` exists.
 

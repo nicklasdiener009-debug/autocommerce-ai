@@ -99,6 +99,25 @@ describe("dispute webhooks", () => {
     expect(orderDisputeState(s.entries).disputed).toBe(true)
   })
 
+  it("created logs dispute.opened with identifiers and amount only (B143-02)", async () => {
+    const s = setup()
+    const logs: [string, string, Record<string, unknown>][] = []
+    s.deps.log = (level: any, event: any, f: any) =>
+      void logs.push([level, event, f])
+    await handleDisputeEvent(ev("charge.dispute.created"), s.deps)
+    const opened = logs.find((l) => l[1] === "dispute.opened")
+    expect(opened?.[0]).toBe("warn")
+    expect(Object.keys(opened![2]).sort()).toEqual([
+      "amount_minor",
+      "dispute_id",
+      "event_id",
+      "order_id",
+    ])
+    logs.length = 0
+    await handleDisputeEvent(ev("charge.dispute.closed", { status: "won" }), s.deps)
+    expect(logs.some((l) => l[1] === "dispute.opened")).toBe(false)
+  })
+
   it("replay and duplicate updates change nothing", async () => {
     const s = setup()
     await handleDisputeEvent(ev("charge.dispute.created"), s.deps)

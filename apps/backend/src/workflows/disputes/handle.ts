@@ -144,6 +144,15 @@ export async function handleDisputeEvent(
 
   if (plan.exception) await deps.exceptions.open(plan.exception)
   if (plan.closes) await deps.closed.markClosed(d.id)
+  if (event.type === "charge.dispute.created") {
+    // Alert signal (game-day 4): a customer opened a dispute.
+    deps.log("warn", "dispute.opened", {
+      event_id: event.id,
+      dispute_id: d.id,
+      order_id: order.order_id,
+      amount_minor: d.amount_minor,
+    })
+  }
   deps.log(d.status === "lost" ? "error" : "warn", "dispute.recorded", {
     event_id: event.id,
     event_type: event.type,
