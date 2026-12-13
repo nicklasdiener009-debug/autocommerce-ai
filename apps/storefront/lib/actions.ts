@@ -59,7 +59,17 @@ async function currentCartId(): Promise<string | undefined> {
 }
 
 export type AddToCartState = {
-  status: "idle" | "added" | "error" | "limit" | "unavailable"
+  status:
+    "idle" | "added" | "error" | "limit" | "unavailable" | "payment_pending"
+}
+
+/**
+ * B133-09: the backend refuses a cart edit with 409 payment_pending while the
+ * cart's payment is being confirmed (B114-08, B126-05). The cart is kept.
+ */
+const PAYMENT_PENDING = "payment_pending" as const
+function isPaymentPending(res: { status?: number; code?: string | null }) {
+  return res.status === 409 && res.code === PAYMENT_PENDING
 }
 
 export async function addToCartAction(
@@ -88,6 +98,7 @@ export async function addToCartAction(
         return { status: "limit" }
       if (res.status === 409 && res.code === "product_not_available")
         return { status: "unavailable" }
+      if (isPaymentPending(res)) return { status: PAYMENT_PENDING }
       return { status: "error" }
     }
   } catch (error) {
@@ -105,9 +116,12 @@ export async function updateLineAction(formData: FormData): Promise<void> {
   const quantity = parseQuantity(requested)
   const cartId = await currentCartId()
   let ok = false
+  let pending = false
   if (cartId && lineId && quantity) {
     try {
-      ok = (await updateLineItem(cartId, lineId, quantity)).ok
+      const res = await updateLineItem(cartId, lineId, quantity)
+      ok = res.ok
+      pending = !ok && isPaymentPending(res)
     } catch (error) {
       if (!(error instanceof BackendUnavailableError)) throw error
     }
@@ -126,6 +140,7 @@ export async function updateLineAction(formData: FormData): Promise<void> {
       if (!(error instanceof BackendUnavailableError)) throw error
     }
   }
+  if (pending) redirect(`/${locale}/cart?error=${PAYMENT_PENDING}`)
   if (!ok) redirect(`/${locale}/cart?error=update`)
   refresh()
 }
@@ -135,13 +150,17 @@ export async function removeLineAction(formData: FormData): Promise<void> {
   const lineId = readId(formData, "line_id")
   const cartId = await currentCartId()
   let ok = false
+  let pending = false
   if (cartId && lineId) {
     try {
-      ok = (await deleteLineItem(cartId, lineId)).ok
+      const res = await deleteLineItem(cartId, lineId)
+      ok = res.ok
+      pending = !ok && isPaymentPending(res)
     } catch (error) {
       if (!(error instanceof BackendUnavailableError)) throw error
     }
   }
+  if (pending) redirect(`/${locale}/cart?error=${PAYMENT_PENDING}`)
   if (!ok) redirect(`/${locale}/cart?error=update`)
   refresh()
 }
@@ -212,7 +231,10 @@ export async function startCheckoutAction(
     const option = pickShippingOption(options)
     if (!option) return fail("no_shipping_method")
     const method = await addShippingMethod(cartId, option.id)
-    if (!method.ok) return fail("no_shipping_method")
+    if (!method.ok)
+      return fail(
+        isPaymentPending(method) ? PAYMENT_PENDING : "no_shipping_method"
+      )
 
     // Storing the address or shipping can change the total. The customer must
     // have seen the current one; the form value is used for nothing else.

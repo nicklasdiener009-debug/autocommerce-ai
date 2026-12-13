@@ -30,6 +30,7 @@ import {
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
 import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
+import { REFUND_LEDGER_SOURCE } from "../../src/lib/post-purchase/refunds"
 
 /**
  * Stripe money paths end to end without a Stripe key (AG-015-35).
@@ -82,6 +83,11 @@ class AllowGovernance implements GovernancePort {
     return false
   }
 }
+
+// Refund-side ledger entries only: the paid order also carries its
+// customer_capture_ref (F-03), which these refund checks must not count.
+const refundEntries = (entries: any[]) =>
+  entries.filter((e) => e.kind !== "customer_capture_ref")
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -330,18 +336,19 @@ medusaIntegrationTestRunner({
         store_id: store(),
         order_id,
       })
-      // The capture producer books customer_capture_ref when the order is
-      // placed; the refund adds exactly one customer_refund_ref.
-      expect(
-        all.filter((e: any) => e.kind === "customer_capture_ref")
-      ).toHaveLength(1)
+      // The ledger producer (F-03) books one customer_capture_ref for the
+      // paid order; the refund adds exactly one customer_refund_ref and
+      // nothing else.
+      const captures = all.filter((e: any) => e.kind === "customer_capture_ref")
+      expect(captures).toHaveLength(1)
+      expect(captures[0].amount_minor).toBeGreaterThan(0)
       const entries = all.filter((e: any) => e.kind !== "customer_capture_ref")
       expect(entries).toHaveLength(1)
       expect(entries[0]).toMatchObject({
         kind: "customer_refund_ref",
         amount_minor: -1_000,
         refund_request_id: id,
-        source: "stripe_test",
+        source: REFUND_LEDGER_SOURCE,
         source_ref: `stripe_test:${refund.id}`,
         status: "confirmed",
       })
@@ -355,9 +362,9 @@ medusaIntegrationTestRunner({
       expect(refundCalls("POST")).toHaveLength(1)
       expect(stripe.refunds.size).toBe(1)
       expect(
-        (
-          await ledger.listEntries({ store_id: store(), order_id })
-        ).entries.filter((e: any) => e.kind === "customer_refund_ref")
+        refundEntries(
+          (await ledger.listEntries({ store_id: store(), order_id })).entries
+        )
       ).toHaveLength(1)
     })
 
@@ -393,9 +400,9 @@ medusaIntegrationTestRunner({
       expect(refundCalls("POST")).toHaveLength(sent)
       const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
       expect(
-        (
-          await ledger.listEntries({ store_id: store(), order_id })
-        ).entries.filter((e: any) => e.kind === "customer_refund_ref")
+        refundEntries(
+          (await ledger.listEntries({ store_id: store(), order_id })).entries
+        )
       ).toHaveLength(1)
     })
 
@@ -413,9 +420,9 @@ medusaIntegrationTestRunner({
       expect(refundExceptions()).toEqual([["refund_failed", id]])
       const ledger = container.resolve(FINANCE_LEDGER_MODULE) as any
       expect(
-        (
-          await ledger.listEntries({ store_id: store(), order_id })
-        ).entries.filter((e: any) => e.kind === "customer_refund_ref")
+        refundEntries(
+          (await ledger.listEntries({ store_id: store(), order_id })).entries
+        )
       ).toHaveLength(0)
     })
   },

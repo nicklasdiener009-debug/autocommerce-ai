@@ -27,9 +27,12 @@ import {
   storePromotionRateLimit,
   validateCartCreateItems,
 } from "./guards/public-abuse"
+import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
 import {
+  PAYMENT_WEBHOOK_MATCHER,
+  STRIPE_WEBHOOK_BODY_LIMIT,
   STRIPE_WEBHOOK_PATH,
-  stripeWebhookGuard,
+  stripeWebhookRouteGuard,
 } from "./guards/stripe-webhook"
 import {
   BODY_LIMIT,
@@ -408,12 +411,26 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
-    // Stripe webhook: signature pre-check and event de-duplication.
+    // Stripe webhook body parser (B115-05): raw bytes for the signature and
+    // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
+    // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
+    // No middlewares here: the guard runs once, from the entry below.
     {
       method: ["POST"],
       matcher: STRIPE_WEBHOOK_PATH,
-      bodyParser: { preserveRawBody: true },
-      middlewares: [stripeWebhookGuard],
+      bodyParser: {
+        preserveRawBody: true,
+        sizeLimit: STRIPE_WEBHOOK_BODY_LIMIT,
+      },
+    },
+    // Stripe webhook guard on every URL Medusa resolves to our provider
+    // (B123-05): non-canonical spellings get 404, the canonical path gets the
+    // signature pre-check and event de-duplication. Core already preserves
+    // the raw body on this matcher.
+    {
+      method: ["POST"],
+      matcher: PAYMENT_WEBHOOK_MATCHER,
+      middlewares: [stripeWebhookRouteGuard],
     },
     // Product pages show the price of the key's store (product-lifecycle.md
     // 7.2). Medusa's own matchers, so these run after its setPricingContext.
@@ -632,13 +649,6 @@ export default defineMiddlewares({
       matcher: "/store/carts",
       middlewares: [guestCustomerLock],
     },
-    // Parallel first use of one guest e-mail would make Medusa answer 400
-    // "customer already exists" (AG-007-21).
-    {
-      method: ["POST"],
-      matcher: "/store/carts/:id",
-      middlewares: [guestCustomerLock],
-    },
     {
       method: ["POST", "DELETE"],
       matcher: "/store/carts/:id/*",
@@ -678,6 +688,22 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id/complete",
       middlewares: [blockStorePaymentCreation],
+    },
+    // No cart edit while its Checkout Session can still be paid or is paid:
+    // an open session is expired first, a paid or processing one answers 409
+    // payment_pending (B114-08, B126-05).
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [refuseCartEditWhilePaying],
+    })),
+    // Parallel first use of one guest e-mail would make Medusa answer 400
+    // "customer already exists" (AG-007-21). Registered after the payment
+    // guard, so its Stripe calls never run under this lock (IR-W2-114 L2).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [guestCustomerLock],
     },
     // Only the checkout start route creates payment collections and sessions.
     {

@@ -63,6 +63,8 @@ Custom route (the one checkout entry point, see section 9):
 
 Since PROMPT-003 start also binds the validated cart and rejects a cart that changed during start (`400 invalid_cart`), and the per-cart and per-IP limits are shared through Redis; see [checkout-hardening.md](checkout-hardening.md).
 
+Cart edits after checkout start (B114-08, B126-05): every store `POST`/`DELETE` on `/store/carts/:id` and `/store/carts/:id/*` (except `/complete`, always 404) first checks the cart's Stripe Checkout Sessions. A session that is still open is expired at Stripe before the edit runs, so the next start opens a new session even when the amount is unchanged. A session that is paid or processing (also when the shopper pays during the expire) refuses the edit with `409 { code: "payment_pending" }`; the storefront must show the same "payment is being confirmed" message as on start (storefront handling: open follow-up, IR-W2-114 L3). Without a Stripe key outside development and test the edit answers `503 { code: "payment_unavailable" }`.
+
 The storefront stores `access_token` in an httpOnly cookie `ac_order_<order_ref>` (path `/`, 30 days) and redirects the browser to `checkout_url`.
 
 ## 6. Stripe-hosted Checkout contract

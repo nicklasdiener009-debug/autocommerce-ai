@@ -170,6 +170,7 @@ export interface Dictionary {
     imageAlt: string
     addError: string
     addUnavailable: string
+    addPaymentPending: string
     quantityLimitReached: string
   }
   cart: {
@@ -197,6 +198,8 @@ export interface Dictionary {
     continueShopping: string
     resetNotice: string
     updateError: string
+    paymentPending: string
+    reload: string
     maxQuantityHint: string
   }
   checkout: {

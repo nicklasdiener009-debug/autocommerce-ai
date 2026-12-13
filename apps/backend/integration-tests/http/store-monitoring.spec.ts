@@ -322,14 +322,18 @@ medusaIntegrationTestRunner({
         },
       ])
       // A's run held the old price, so it no longer holds either.
-      expect(
-        body.findings
-          .filter((f: any) => f.store_id === a.id)
-          .map((f: any) => [f.code, f.reasons])
-      ).toEqual([
-        ["store_price_missing", ["store_price_missing"]],
-        ["validation_expired", ["prices_changed"]],
+      // The run reads as `run_expired` once the validation expiry check has
+      // marked it (it runs asynchronously), else as `prices_changed`.
+      const aFindings = body.findings.filter((f: any) => f.store_id === a.id)
+      expect(aFindings.map((f: any) => f.code)).toEqual([
+        "store_price_missing",
+        "validation_expired",
       ])
+      expect(aFindings[0].reasons).toEqual(["store_price_missing"])
+      expect(["prices_changed", "run_expired"]).toContainEqual(
+        aFindings[1].reasons[0]
+      )
+      expect(aFindings[1].reasons).toHaveLength(1)
       // Store B is untouched: nothing at all to report there.
       expect(body.findings.filter((f: any) => f.store_id === b.id)).toEqual([])
 
