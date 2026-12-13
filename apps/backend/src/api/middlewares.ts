@@ -19,6 +19,11 @@ import {
   validateLineQuantity,
 } from "./guards/store-hardening"
 import {
+  cartCreateRateLimit,
+  capCatalogueLimit,
+  catalogueCacheHeader,
+} from "./guards/store-read-limits"
+import {
   isAdminOrderCancelPath,
   refusePaidOrderCancel,
 } from "./guards/paid-order-cancel"
@@ -480,7 +485,11 @@ export default defineMiddlewares({
     ...STORE_PRICED_ROUTES.map((matcher) => ({
       method: ["GET" as const],
       matcher,
-      middlewares: [addStoreToPricingContext],
+      middlewares: [
+        capCatalogueLimit,
+        catalogueCacheHeader,
+        addStoreToPricingContext,
+      ],
     })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
@@ -669,7 +678,7 @@ export default defineMiddlewares({
     {
       method: ["POST"],
       matcher: "/store/carts",
-      middlewares: [requireKeyChannelOnCartCreate],
+      middlewares: [cartCreateRateLimit, requireKeyChannelOnCartCreate],
     },
     {
       method: ["POST"],
