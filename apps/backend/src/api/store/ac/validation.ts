@@ -61,14 +61,17 @@ export const REQUIRED_ADDRESS_FIELDS = [
   "country_code",
 ] as const
 
-/** NL: 1234 AB; DE: 5 digits. */
+/** NL: 1234 AB; DE, FR: 5 digits; BE: 4 digits (1000-9999). */
 export function postalCodeValid(country: string, postal: string): boolean {
   const p = postal.trim()
   if (country === "nl") {
     return /^[1-9][0-9]{3} ?[A-Za-z]{2}$/.test(p)
   }
-  if (country === "de") {
+  if (country === "de" || country === "fr") {
     return /^[0-9]{5}$/.test(p)
+  }
+  if (country === "be") {
+    return /^[1-9][0-9]{3}$/.test(p)
   }
   return false
 }

@@ -38,6 +38,7 @@ Every item in the last column is an owner or professional decision. None is deci
 - **Sales channel** `AutoCommerce Demo` decides which products the storefront's publishable key can see; both regions share it.
 - **Tax region** per country holds the test VAT rate; Medusa computes tax lines on the cart; the storefront only displays them.
 - **Shipping**: one stock location `Demo warehouse (virtual)`, one fulfilment set with service zones NL and DE, one shipping option per zone using the manual provider: flat rate NL EUR 4.95 and DE EUR 5.95 incl. VAT, free from EUR 50 order value (D-045; supersedes the EUR 0.00 demo rate of D-021).
+- **Shipping per EU country (B140-02)**: `apps/backend/src/lib/markets/eu-shipping.ts` holds rate, free-from threshold and VAT rate (basis points) for all 27 member states; `quoteShipping()` refuses unknown or not enabled countries with an en/nl/de message. Only NL and DE are `enabled` (D-045 numbers); other rows are proposals (GUESS) to confirm with the accountant before a market is switched on. Postcode checks exist for NL, DE, FR, BE; PO boxes (Postfach, Postbus, Packstation) pass as plain address lines (carrier rules are an owner item).
 - **Product availability**: published status + sales channel + price in the region + inventory level at the demo location.
 
 ## 4. Known limits of the price check
