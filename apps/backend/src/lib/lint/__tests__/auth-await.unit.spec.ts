@@ -71,7 +71,7 @@ export async function POST(req: any, res: any) {
     ).toEqual(["requireStoreScope:3", "requireUser:4"])
   })
 
-  it("accepts await, return, .then and awaited Promise.all; ignores sync helpers", () => {
+  it("accepts await, return, .then and awaited Promise.all (inline or via a const); ignores sync helpers", () => {
     expect(
       check(`import { requireUser, requireStoreScope, requireSync } from "../shared"
 export async function POST(req: any, res: any) {
@@ -79,10 +79,13 @@ export async function POST(req: any, res: any) {
   await Promise.all([requireStoreScope(req)])
   requireStoreScope(req).then(() => undefined)
   requireSync(req)
+  const checks = [requireStoreScope(req)]
+  const decided = await Promise.all(checks)
+  const floating = [requireStoreScope(req)]
   return requireUser(req, res)
 }
 export const GET = (req: any) => requireStoreScope(req)`)
-    ).toEqual([])
+    ).toEqual(["requireStoreScope:9"]) // only the array nobody awaits
   })
 
   it("follows a local async helper in the same file", () => {
@@ -97,5 +100,79 @@ export async function POST(req: any) { if (!assertAdmin(req)) return }`,
         ])
       ).map((h) => h.name)
     ).toEqual(["assertAdmin"])
+  })
+
+  describe("helpers reached through shared files (IR-W2-169 M1)", () => {
+    const finance = `export async function requireUser(req: any, res: any): Promise<string | undefined> {
+  return undefined
+}`
+    const run = (files: [string, string][]) =>
+      findUnawaitedAuthCalls(new Map(files)).map(
+        (h) => `${h.file}:${h.line}:${h.name}`
+      )
+    const refundRoute = `import { requireUser } from "../shared"
+export async function POST(req: any, res: any) {
+  const user = requireUser(req, res)
+  if (!user) return
+}`
+
+    it("a barrel re-export, as post-purchase/shared.ts does (planted violation)", () => {
+      expect(
+        run([
+          ["api/admin/ac/finance/shared.ts", finance],
+          [
+            "api/admin/ac/post-purchase/shared.ts",
+            `export { requireUser } from "../finance/shared"`,
+          ],
+          ["api/admin/ac/post-purchase/refunds/route.ts", refundRoute],
+        ])
+      ).toEqual(["api/admin/ac/post-purchase/refunds/route.ts:3:requireUser"])
+    })
+
+    it("a renamed re-export two levels deep, and export *", () => {
+      expect(
+        run([
+          ["api/a/finance.ts", finance],
+          [
+            "api/a/mid.ts",
+            `export { requireUser as requireAdmin } from "./finance"`,
+          ],
+          ["api/a/shared.ts", `export * from "./mid"`],
+          [
+            "api/a/b/route.ts",
+            `import { requireAdmin } from "../shared"
+export async function POST(req: any, res: any) { if (requireAdmin(req, res)) return }`,
+          ],
+        ])
+      ).toEqual(["api/a/b/route.ts:2:requireAdmin"])
+    })
+
+    it("import then export, a non-async wrapper, and a namespace import", () => {
+      expect(
+        run([
+          ["api/a/finance.ts", finance],
+          [
+            "api/a/shared.ts",
+            `import { requireUser } from "./finance"
+export { requireUser }
+export const requireDecider = (req: any, res: any) => requireUser(req, res)`,
+          ],
+          [
+            "api/a/b/route.ts",
+            `import * as shared from "../shared"
+import { requireDecider } from "../shared"
+export async function POST(req: any, res: any) {
+  if (!requireDecider(req, res)) return
+  const u = shared.requireUser(req, res)
+  await shared.requireUser(req, res)
+  return requireDecider(req, res)
+}`,
+          ],
+        ])
+      ).toEqual([
+        "api/a/b/route.ts:4:requireDecider",
+        "api/a/b/route.ts:5:requireUser",
+      ])
+    })
   })
 })
