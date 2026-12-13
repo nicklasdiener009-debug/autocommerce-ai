@@ -178,6 +178,8 @@ medusaIntegrationTestRunner({
     let admin: Record<string, string>
     let A: Keys
     let B: Keys
+    let second: Keys
+    let third: Keys
     let validationRunId: string
     const aIds: { table: string; id: string }[] = []
     const unseeded: Record<string, string> = {}
@@ -498,7 +500,16 @@ medusaIntegrationTestRunner({
         )}`,
       }
       A = await makeStore("Sweep A", "nl")
-      B = await makeStore("Sweep B", "de")
+      // Both peers exercise the controls. SWEEP_OTHER selects which peer
+      // also performs the full generated read and write sweep.
+      second = await makeStore("Sweep B", "de")
+      third = await makeStore("Sweep C", "nl")
+      for (const key of ["channel", "store_id", "profile", "pk"] as const) {
+        const ids = [A[key], second[key], third[key]]
+        expect(ids.every(Boolean)).toBe(true)
+        expect(new Set(ids).size).toBe(3)
+      }
+      B = process.env.SWEEP_OTHER === "third" ? third : second
       await seedStoreA()
       // Generated rows can fail schema checks. Require one real validation
       // run so a sweep of only missing ids cannot pass for this route.
@@ -533,12 +544,14 @@ medusaIntegrationTestRunner({
       expect(own.data.attribution.campaigns).toContainEqual(
         expect.objectContaining({ campaign_id: `${MARK}_c_marketing_campaign` })
       )
-      const foreign = await read(B)
-      expect(foreign.status).toBe(200)
-      expect(leaks(foreign.data, [])).toBe(false)
+      for (const peer of [second, third]) {
+        const foreign = await read(peer)
+        expect(foreign.status).toBe(200)
+        expect(leaks(foreign.data, [])).toBe(false)
+      }
     })
 
-    it("serves a validation run to its store and hides it from the other store", async () => {
+    it("serves a validation run to its store and hides it from both other stores", async () => {
       const read = (store: Keys) =>
         api.get(`/admin/ac/validation/runs/${validationRunId}`, {
           ...ok,
@@ -551,11 +564,13 @@ medusaIntegrationTestRunner({
         id: validationRunId,
         store_id: A.channel,
       })
-      const foreign = await read(B)
-      expect([foreign.status, foreign.data]).toEqual([
-        404,
-        { code: "not_found", message: "validation run not found" },
-      ])
+      for (const peer of [second, third]) {
+        const foreign = await read(peer)
+        expect([foreign.status, foreign.data]).toEqual([
+          404,
+          { code: "not_found", message: "validation run not found" },
+        ])
+      }
     })
 
     it("no admin read, list, export or search under store B's keys shows store A's data", async () => {
@@ -754,7 +769,8 @@ medusaIntegrationTestRunner({
       const canon = new Map<string, string>()
       for (const [n, k] of [
         ["A", A],
-        ["B", B],
+        ["B", second],
+        ["C", third],
       ] as const)
         for (const v of [k.channel, k.store_id, k.profile]) canon.set(v, n)
       const storeOf = (k: string) => canon.get(k) ?? k
