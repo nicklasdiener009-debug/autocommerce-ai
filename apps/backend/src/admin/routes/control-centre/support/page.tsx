@@ -3,7 +3,12 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTime } from "../../../lib/ac-format"
 import { useAcAction, useAcQuery, useStoreScope } from "../../../lib/ac-hooks"
-import { hasInjectionMarkers, waitingLabel } from "../../../lib/ac-support"
+import {
+  CASE_PAGE_SIZE,
+  hasInjectionMarkers,
+  pageWindow,
+  waitingLabel,
+} from "../../../lib/ac-support"
 import { pendingDrafts } from "../../../lib/ac-overview"
 import {
   actions,
@@ -459,13 +464,19 @@ const SupportPage = () => {
   const storeId = store && store !== GLOBAL_SCOPE ? store : null
   const [status, setStatus] = useState<(typeof CASE_STATUSES)[number] | "">("")
   const [selected, setSelected] = useState<string | null>(null)
+  const [offset, setOffset] = useState(0)
   const q = useAcQuery<{ cases: Case[]; count: number }>(
     storeId
-      ? reads.supportCases(storeId, { status: status || undefined, limit: 100 })
+      ? reads.supportCases(storeId, {
+          status: status || undefined,
+          limit: CASE_PAGE_SIZE,
+          offset,
+        })
       : null,
     { refetchMs: 60_000 }
   )
   const rows = q.data?.cases ?? []
+  const win = pageWindow(offset, CASE_PAGE_SIZE, q.data?.count ?? 0)
   return (
     <CcShell page="support">
       {!storeId ? (
@@ -481,7 +492,10 @@ const SupportPage = () => {
                 label={t("acControl.filters.status")}
                 value={status}
                 options={CASE_STATUSES}
-                onChange={setStatus}
+                onChange={(v) => {
+                  setStatus(v)
+                  setOffset(0)
+                }}
                 includeEmpty={t("acControl.filters.all")}
               />
             }
@@ -548,6 +562,33 @@ const SupportPage = () => {
                 ]}
               />
             </QueryState>
+            <div className="flex items-center justify-between px-6 py-3">
+              <Text size="small">
+                {t("acControl.support.range", {
+                  from: win.from,
+                  to: win.to,
+                  count: q.data?.count ?? 0,
+                })}
+              </Text>
+              <div className="flex gap-x-2">
+                <Button
+                  size="small"
+                  variant="secondary"
+                  disabled={!win.hasPrev}
+                  onClick={() => setOffset(Math.max(0, offset - CASE_PAGE_SIZE))}
+                >
+                  {t("acControl.support.prev")}
+                </Button>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  disabled={!win.hasNext}
+                  onClick={() => setOffset(offset + CASE_PAGE_SIZE)}
+                >
+                  {t("acControl.support.next")}
+                </Button>
+              </div>
+            </div>
           </Section>
         </>
       )}
