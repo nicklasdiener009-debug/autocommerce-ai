@@ -147,6 +147,11 @@ export class MemoryRateLimitStore implements RateLimitStore {
 
   constructor(private readonly now: () => number = Date.now) {}
 
+  /** Test hook (B153-03): forget every counter. */
+  clear(): void {
+    this.entries.clear()
+  }
+
   async increment(key: string, windowMs: number) {
     const t = this.now()
     let e = this.entries.get(key)

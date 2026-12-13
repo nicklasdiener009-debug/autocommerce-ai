@@ -9,6 +9,7 @@ import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
+import { resetMemoryRateLimits } from "../../lib/rate-limit"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
 
 /**
@@ -258,6 +259,8 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
+  // B135-03 buyer e-mail velocity limiter is per process: every test starts at zero
+  resetMemoryRateLimits()
   query.graph.mockClear()
   cartReads = 0
   mockStripe.configured = true

@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
+import { formatLog } from "../lib/log"
 import { PRIVACY_REQUEST_MODULE } from "../modules/privacy-request"
 import type PrivacyRequestModuleService from "../modules/privacy-request/service"
 import { SUPPORT_MODULE } from "../modules/support"
@@ -42,7 +43,7 @@ export async function runRetention(
     warn: (m: string) => void
   }
   const policy = policyFromEnv(env, (v) =>
-    logger.warn(`[retention] env_ignored variable=${v}`)
+    logger.warn(formatLog("retention", "env_ignored", { variable: v }))
   )
   const counts = {
     mode: mode as "dry" | "on",
@@ -62,7 +63,9 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      `[retention] privacy_purge_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "privacy_purge_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   try {
@@ -75,12 +78,14 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      `[retention] support_redact_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "support_redact_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   try {
     const years = fiscalYearsFromEnv(env, (v) =>
-      logger.warn(`[retention] env_ignored variable=${v}`)
+      logger.warn(formatLog("retention", "env_ignored", { variable: v }))
     )
     const orders = container.resolve<OrderEmailStore>(Modules.ORDER)
     const r = await anonymiseExpiredOrderEmails(
@@ -92,18 +97,29 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      `[retention] order_email_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "order_email_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   try {
     await privacy.recordRetentionRun({ ...counts, failed_steps: failed })
   } catch (e) {
     logger.warn(
-      `[retention] audit_row_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "audit_row_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   logger.info(
-    `[retention] sweep mode=${mode} contacts=${counts.contacts_erased} support_messages=${counts.support_messages_redacted} privacy_details=${counts.privacy_details_cleared} order_emails=${counts.order_emails_anonymised} failed_steps=${failed}`
+    formatLog("retention", "sweep", {
+      mode,
+      contacts: counts.contacts_erased,
+      support_messages: counts.support_messages_redacted,
+      privacy_details: counts.privacy_details_cleared,
+      order_emails: counts.order_emails_anonymised,
+      failed_steps: failed,
+    })
   )
   return counts
 }

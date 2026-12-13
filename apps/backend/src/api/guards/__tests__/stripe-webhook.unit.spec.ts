@@ -4,7 +4,7 @@
  */
 const mockVerify = jest.fn()
 jest.mock("../../../modules/stripe-checkout/signature", () => ({
-  verifyStripeEvent: (...a: unknown[]) => mockVerify(...a),
+  verifyStripeEventAny: (...a: unknown[]) => mockVerify(...a),
 }))
 const mockVerifyBinding = jest.fn()
 const mockFlag = jest.fn()
