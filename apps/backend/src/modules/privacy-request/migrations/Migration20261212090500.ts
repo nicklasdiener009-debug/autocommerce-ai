@@ -9,6 +9,7 @@ export class Migration20261212090500 extends Migration {
       `CREATE INDEX IF NOT EXISTS "IDX_retention_run_deleted_at" ON "retention_run" ("deleted_at") WHERE deleted_at IS NULL;`
     )
     // Indexes for the sweep predicates (support_case is another module's table).
+    // migration-safety: index on a pre-launch table (no production rows, migrations not released); CONCURRENTLY cannot run in Medusa's migration transaction
     this.addSql(
       `CREATE INDEX IF NOT EXISTS "IDX_intake_contact_created_at_live" ON "intake_contact" ("created_at") WHERE deleted_at IS NULL AND erased_at IS NULL;`
     )

@@ -448,10 +448,10 @@ def safety_findings(root: str = ROOT) -> tuple[list[str], list[str]]:
                 if rx.search(code) and not guarded:
                     problems.append("%s: destructive '%s' in up() without a '// %s' guard comment" % (where, name, GUARD))
             for conc, table in CREATE_INDEX_RE.findall(code):
-                if not conc and table.lower() not in created:
+                if not conc and table.lower() not in created and not guarded:
                     warnings.append("%s: CREATE INDEX on existing table %s without CONCURRENTLY (locks writes)" % (where, table))
             at = ALTER_TABLE_RE.search(code)
-            if at and at.group(1).lower() not in created:
+            if at and at.group(1).lower() not in created and not guarded:
                 low = code.lower()
                 if re.search(r"add\s+column", low) and "not null" in low and "default" not in low:
                     warnings.append("%s: ADD COLUMN NOT NULL without DEFAULT on existing table %s (fails on rows, rewrites)" % (where, at.group(1)))

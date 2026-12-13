@@ -117,6 +117,22 @@ class SafetyChecks(unittest.TestCase):
             self.assertIn("without NOT VALID", joined)
             self.assertNotIn("fresh", joined)
 
+    def test_guard_comment_silences_a_lock_warning(self):
+        with tempfile.TemporaryDirectory() as r:
+            up = "\n".join([
+                "// migration-safety: pre-launch table, no production rows",
+                'this.addSql(`create index if not exists "i2" on "old" (id);`)',
+                'this.addSql(`create index if not exists "i4" on "old" (x);`)',
+            ])
+            make(r, "a", "20261201000000", mig("20261201000000", up))
+            probs, warns = mc.safety_findings(r)
+            self.assertEqual(probs, [])
+            self.assertEqual(len(warns), 0, warns)
+
+    def test_real_migrations_have_no_unjustified_warnings(self):
+        probs, warns = mc.safety_findings()
+        self.assertEqual((probs, warns), ([], []))
+
 
 if __name__ == "__main__":
     unittest.main()

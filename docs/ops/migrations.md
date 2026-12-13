@@ -16,6 +16,8 @@ Topic: migration safety check (B143-04)
 
 Medusa runs each migration inside a transaction, where `CREATE INDEX CONCURRENTLY` is impossible. Before launch every table is small, so these locks last milliseconds. Once a table holds production volume, a change that would lock it for long should be split: create the index concurrently in a manual runbook step, or add the constraint `NOT VALID` and validate it separately.
 
-## State on PR 120 head 30e923ff
+## Justified lock-heavy statements (B147-04)
 
-0 unguarded destructive statements. 14 warnings, all on tables that are empty or small before launch: 10 `CREATE INDEX` (financial_entry, budget_reservation x2, ops_exception x2, order_ops, intake_contact, shipment, support_case x3) and 3 `ADD CONSTRAINT` without `NOT VALID` (financial_entry, ops_exception, refund_request). No action is needed before launch.
+A `// migration-safety: <reason>` comment within five lines above a lock-heavy statement records the decision and silences its warning, like it does for destructive SQL. The 14 statements found on PR 120 head 30e923ff (10 `CREATE INDEX` on financial_entry, budget_reservation, ops_exception, order_ops, intake_contact, shipment and support_case; 3 `ADD CONSTRAINT` without `NOT VALID` on financial_entry, ops_exception and refund_request, plus one more index on ops_exception) all touch tables created by earlier migrations of the same unreleased series: nothing is deployed live, staging holds demo rows only. Each now carries a guard comment; no SQL changed, so applied semantics are identical. A statement added after the first live deploy must not be guarded this way: use a manual `CREATE INDEX CONCURRENTLY` runbook step or `NOT VALID` plus a separate `VALIDATE CONSTRAINT`.
+
+State on this branch: 0 unguarded destructive statements, 0 warnings. `--db` run (fresh migrate, snapshot drift, down/up, upgrade from origin/main with 89 seeded tables): RESULT OK.
