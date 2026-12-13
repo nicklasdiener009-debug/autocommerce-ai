@@ -13,6 +13,7 @@ import { flagAttention } from "../../../../../../lib/checkout/cart-binding"
 import { maskEmail } from "../../../order-status"
 import {
   customerActions,
+  presentNativeFulfilments,
   presentShipments,
 } from "../../../../../../lib/order-status/view"
 import { SUPPLIER_ORDER_MODULE } from "../../../../../../modules/supplier-order"
@@ -110,6 +111,12 @@ async function loadOrder(query: Query, cartId: string) {
       "payment_collections.status",
       "payment_collections.payments.captured_at",
       "payment_collections.payments.provider_id",
+      "fulfillments.id",
+      "fulfillments.shipped_at",
+      "fulfillments.delivered_at",
+      "fulfillments.canceled_at",
+      "fulfillments.labels.tracking_number",
+      "fulfillments.labels.tracking_url",
     ],
     filters: { id: orderId },
   })
@@ -192,7 +199,12 @@ async function fulfilmentView(req: MedusaRequest, order: any, logger: any) {
       )
     }
   }
-  const shipments = presentShipments(rows)
+  const supplierShipments = presentShipments(rows)
+  // B150-05: fulfilments an admin created in Medusa itself, after the supplier ones.
+  const shipments = [
+    ...supplierShipments,
+    ...presentNativeFulfilments(order.fulfillments ?? [], supplierShipments),
+  ]
   return {
     shipments,
     actions: known

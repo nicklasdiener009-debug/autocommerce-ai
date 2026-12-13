@@ -245,6 +245,61 @@ describe("status: with an order", () => {
     })
   })
 
+  it("paid: a native Medusa fulfilment is listed after the supplier shipments, the order graph asks for it (B150-05)", async () => {
+    world.orderId = "order_1"
+    world.order = order({
+      id: "order_1",
+      sales_channel_id: "sc_a",
+      fulfillments: [
+        {
+          id: "ful_1",
+          shipped_at: "2026-12-10T10:00:00Z",
+          labels: [
+            {
+              tracking_number: "NAT-1",
+              tracking_url: "https://jouw.postnl.nl/track/NAT-1",
+            },
+          ],
+        },
+        {
+          id: "ful_2",
+          canceled_at: "2026-12-11T00:00:00Z",
+          shipped_at: "2026-12-10T10:00:00Z",
+        },
+      ],
+    })
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: {
+        listShipments: async () => [
+          {
+            carrier_code: "postnl",
+            tracking_number: "SUP-1",
+            status: "in_transit",
+          },
+        ],
+      },
+      [ORDER_OPS_MODULE]: { get: async () => ({ status: "in_fulfilment" }) },
+    }
+    const r = await status()
+    expect(r.body.shipments.map((x: any) => x.tracking_number)).toEqual([
+      "SUP-1",
+      "NAT-1",
+    ])
+    expect(r.body.shipments[1]).toMatchObject({
+      status: "in_transit",
+      tracking_url: "https://jouw.postnl.nl/track/NAT-1",
+    })
+    const orderCall = query.graph.mock.calls.find(
+      ([c]: any) => c.entity === "order"
+    )![0]
+    expect(orderCall.fields).toEqual(
+      expect.arrayContaining([
+        "fulfillments.shipped_at",
+        "fulfillments.labels.tracking_number",
+      ])
+    )
+  })
+
   it("paid: a failing shipment module still answers paid, with no requests offered", async () => {
     world.orderId = "order_1"
     world.order = order({ id: "order_1", sales_channel_id: "sc_a" })

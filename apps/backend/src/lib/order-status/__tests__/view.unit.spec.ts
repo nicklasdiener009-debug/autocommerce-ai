@@ -90,3 +90,111 @@ describe("customer view of an order", () => {
     ).toBe(true)
   })
 })
+
+describe("native Medusa fulfilments on the status page (B150-05)", () => {
+  const { presentNativeFulfilments } = require("../view")
+  const shipped = "2026-12-10T10:00:00.000Z"
+
+  it("shows a shipped fulfilment with its tracking number and an allow-listed URL", () => {
+    const out = presentNativeFulfilments([
+      {
+        id: "ful_1",
+        shipped_at: shipped,
+        labels: [
+          {
+            tracking_number: "3SABCD1234567",
+            tracking_url:
+              "https://jouw.postnl.nl/track-and-trace/3SABCD1234567",
+          },
+        ],
+      },
+    ])
+    expect(out).toEqual([
+      {
+        carrier: null,
+        tracking_number: "3SABCD1234567",
+        tracking_url: "https://jouw.postnl.nl/track-and-trace/3SABCD1234567",
+        status: "in_transit",
+        estimated_delivery: null,
+        delivered_at: null,
+      },
+    ])
+  })
+
+  it("status: delivered wins over shipped; a tracking number alone is pending", () => {
+    const out = presentNativeFulfilments([
+      {
+        id: "a",
+        shipped_at: shipped,
+        delivered_at: "2026-12-12T09:00:00Z",
+        labels: [],
+      },
+      { id: "b", labels: [{ tracking_number: "T-1" }] },
+    ])
+    expect(out.map((s: any) => s.status)).toEqual(["delivered", "pending"])
+    expect(out[0].delivered_at).toBe("2026-12-12T09:00:00.000Z")
+    expect(out[0].tracking_number).toBeNull()
+  })
+
+  it("hides cancelled and not-yet-shipped fulfilments without tracking", () => {
+    expect(
+      presentNativeFulfilments([
+        { id: "a", shipped_at: shipped, canceled_at: "2026-12-11T00:00:00Z" },
+        { id: "b", labels: [] },
+        { id: "c", labels: null },
+      ])
+    ).toEqual([])
+  })
+
+  it("drops a tracking URL that is not on the carrier allow-list (look-alike, http, credentials, unknown host)", () => {
+    for (const url of [
+      "https://jouw.postnl.nl.evil.example/x",
+      "http://jouw.postnl.nl/x",
+      "https://user:pw@jouw.postnl.nl/x",
+      "https://track.example.com/x",
+      "javascript:alert(1)",
+      "https://jouw.postnl.nl:8443/x",
+    ]) {
+      const [s] = presentNativeFulfilments([
+        {
+          shipped_at: shipped,
+          labels: [{ tracking_number: "N1", tracking_url: url }],
+        },
+      ])
+      expect(s.tracking_url).toBeNull()
+      expect(s.tracking_number).toBe("N1")
+    }
+  })
+
+  it("refuses a tracking number that does not look like one", () => {
+    const [s] = presentNativeFulfilments([
+      {
+        shipped_at: shipped,
+        labels: [{ tracking_number: "<script>x</script>" }],
+      },
+    ])
+    expect(s.tracking_number).toBeNull()
+  })
+
+  it("does not repeat a number already shown from a supplier shipment, and dedupes itself", () => {
+    const out = presentNativeFulfilments(
+      [
+        { shipped_at: shipped, labels: [{ tracking_number: "SUP1" }] },
+        { shipped_at: shipped, labels: [{ tracking_number: "NAT1" }] },
+        { shipped_at: shipped, labels: [{ tracking_number: "NAT1" }] },
+      ],
+      [{ tracking_number: "SUP1" }]
+    )
+    expect(out.map((s: any) => s.tracking_number)).toEqual(["NAT1"])
+  })
+
+  it("a delivered native fulfilment lets the customer start a return", () => {
+    const shipments = presentNativeFulfilments([
+      { shipped_at: shipped, delivered_at: "2026-12-12T09:00:00Z" },
+    ])
+    expect(customerActions("in_fulfilment", shipments)).toMatchObject({
+      can_cancel: false,
+      can_return: true,
+    })
+  })
+})
