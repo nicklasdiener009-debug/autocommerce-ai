@@ -962,6 +962,17 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
 
     describe("returns", () => {
       const NOW = new Date("2026-12-11T12:00:00Z")
+      const ORDERED = [
+        { order_line_id: "line_1", quantity: 2 },
+        { order_line_id: "line_2", quantity: 1 },
+      ]
+      const VALUE = {
+        ordered: [
+          { order_line_id: "line_1", quantity: 2, total_minor: 2_000 },
+          { order_line_id: "line_2", quantity: 1, total_minor: 1_000 },
+        ],
+        shipping_total_minor: 500,
+      }
       const createReturn = (
         order_id: string,
         over: Record<string, unknown> = {}
@@ -976,6 +987,7 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
           ],
           reason_code: "damaged",
           idempotency_key: `ret-${order_id}`,
+          ordered: ORDERED,
           policy: DEFAULT_RETURN_POLICY,
           policy_source: "default",
           evaluation: evaluateReturn(DEFAULT_RETURN_POLICY, {
@@ -1091,9 +1103,21 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         ).toBe("RMA-1")
         const rec = await advance("received", { evidence_ref: "scan:1" })
         expect(rec.received_at).toBeInstanceOf(Date)
+        // IR-W2-109 L2: a return-linked refund without the order's values is refused.
+        expect(
+          (
+            await failure(
+              create(o, {
+                return_request_id: r.id,
+                reason_code: "customer_return",
+              })
+            )
+          ).code
+        ).toBe("return_value_required")
         const { refund } = await create(o, {
           return_request_id: r.id,
           reason_code: "customer_return",
+          return_value: VALUE,
         })
         expect(refund.return_request_id).toBe(r.id)
         expect((await service.getReturn(r.id, STORE)).refund_request_id).toBe(
@@ -1115,6 +1139,136 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         const closed = await advance("closed")
         expect(closed.status).toBe("closed")
         expect(closed.closed_at).toBeInstanceOf(Date)
+      })
+
+      /** Authorise, RMA, in transit, received. */
+      const receive = async (id: string) => {
+        await service.decideReturn({
+          return_request_id: id,
+          store_id: STORE,
+          decision: "authorise",
+          reason_code: "ok",
+          authorization: ALLOW,
+          actor: ADMIN,
+        })
+        const go = (to: "in_transit" | "received", over = {}) =>
+          service.advanceReturn({
+            return_request_id: id,
+            store_id: STORE,
+            to,
+            reason_code: "update",
+            actor: ADMIN,
+            ...over,
+          } as never)
+        await go("in_transit", { supplier_return_ref: `RMA-${id}` })
+        await go("received", { evidence_ref: `scan:${id}` })
+      }
+      const refundOf = (
+        o: string,
+        return_request_id: string,
+        amount_minor: number,
+        return_value: unknown = VALUE
+      ) =>
+        create(o, {
+          return_request_id,
+          amount_minor,
+          reason_code: "customer_return",
+          return_value,
+        })
+
+      it("IR-W2-109 M1: shipping is refunded only once every return is back; a pending return does not complete the order", async () => {
+        const o = order()
+        const { return_request: r1 } = await createReturn(o, {
+          lines: [{ order_line_id: "line_1", quantity: 2 }],
+          idempotency_key: `r1-${o}`,
+        })
+        const { return_request: r2 } = await createReturn(o, {
+          lines: [{ order_line_id: "line_2", quantity: 1 }],
+          idempotency_key: `r2-${o}`,
+        })
+        await receive(r2.id)
+        // R1 is still requested (it may yet be rejected): no shipping on R2.
+        const e = await failure(refundOf(o, r2.id, 1_500))
+        expect(e).toMatchObject({
+          code: "refund_exceeds_return",
+          details: { lines_minor: 1_000, shipping_minor: 0, max_minor: 1_000 },
+        })
+        await refundOf(o, r2.id, 1_000)
+        // R1 comes back: it completes the withdrawal and gets the shipping once.
+        await receive(r1.id)
+        const { refund } = await refundOf(o, r1.id, 2_500)
+        expect(refund.amount_minor).toBe(2_500)
+      })
+
+      it("IR-W2-109 L1: a rejected earlier return does not shift the line base (no 1-cent drift)", async () => {
+        const o = order()
+        const value = {
+          ordered: [{ order_line_id: "line_3", quantity: 3, total_minor: 100 }],
+          shipping_total_minor: 0,
+        }
+        const ret = (k: string, quantity: number) =>
+          createReturn(o, {
+            lines: [{ order_line_id: "line_3", quantity }],
+            ordered: [{ order_line_id: "line_3", quantity: 3 }],
+            idempotency_key: `${k}-${o}`,
+          })
+        const { return_request: r1 } = await ret("r1", 1)
+        const { return_request: r2 } = await ret("r2", 1)
+        await receive(r2.id)
+        // Old base counted pending R1: 67 - 33 = 34. Now R2 is the first refunded unit: 33.
+        expect(
+          (await failure(refundOf(o, r2.id, 34, value))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: { max_minor: 33 },
+        })
+        await refundOf(o, r2.id, 33, value)
+        await service.decideReturn({
+          return_request_id: r1.id,
+          store_id: STORE,
+          decision: "reject",
+          reason_code: "not_returned",
+          authorization: null,
+          actor: ADMIN,
+        })
+        const { return_request: r3 } = await ret("r3", 2)
+        await receive(r3.id)
+        expect(
+          (await failure(refundOf(o, r3.id, 68, value))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: { max_minor: 67 },
+        })
+        // 33 + 67 = the line total exactly.
+        await refundOf(o, r3.id, 67, value)
+      })
+
+      it("IR-W2-109 L3: shipping refunds across the order never exceed the shipping paid (goodwill counted)", async () => {
+        const o = order()
+        // Goodwill refund of 2.00 (no return link) before the full return.
+        await create(o, { amount_minor: 200, reason_code: "goodwill" })
+        const { return_request: r } = await createReturn(o, {
+          idempotency_key: `full-${o}`,
+        })
+        await receive(r.id)
+        expect(
+          (await failure(refundOf(o, r.id, 3_500))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: {
+            lines_minor: 3_000,
+            shipping_minor: 300,
+            max_minor: 3_300,
+          },
+        })
+        const { refund } = await refundOf(o, r.id, 3_300)
+        expect(refund.amount_minor).toBe(3_300)
+      })
+
+      it("IR-W2-109 L2: a return without the order's quantities is refused", async () => {
+        expect(
+          (await failure(createReturn(order(), { ordered: undefined }))).code
+        ).toBe("ordered_required")
       })
 
       it("a return without a supplier RMA requirement goes in transit directly; withdrawal cancels", async () => {

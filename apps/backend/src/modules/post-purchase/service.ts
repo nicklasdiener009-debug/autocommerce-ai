@@ -36,8 +36,11 @@ import {
   REVERSED_CODE,
 } from "../../lib/post-purchase/refunds"
 import {
+  assertReturnable,
+  LIVE_RETURN_STATUSES,
   RETURN_REASON_CODES,
   returnPolicySchema,
+  returnRefundCap,
   type ReturnEvaluation,
   type ReturnPolicy,
   type ReturnReasonCode,
@@ -197,6 +200,25 @@ const createRefundSchema = z.strictObject({
   currency,
   reason_code: z.enum(REFUND_REASON_CODES),
   return_request_id: id.nullable().optional(),
+  /**
+   * B119-08 D1: the order's paid line and shipping totals, read by the flow
+   * from Medusa. With a return_request_id the amount is capped at the
+   * return's value (lines, plus shipping on the completing return).
+   */
+  return_value: z
+    .strictObject({
+      ordered: z
+        .array(
+          z.strictObject({
+            order_line_id: id,
+            quantity: z.number().int().min(0),
+            total_minor: minor.nullable(),
+          })
+        )
+        .max(500),
+      shipping_total_minor: minor.nullable(),
+    })
+    .optional(),
   idempotency_key: clientKey,
   actor: actorSchema,
 })
@@ -214,6 +236,16 @@ const createReturnSchema = z.strictObject({
     .regex(/^[a-z]{2}$/)
     .nullable(),
   lines: z.array(lineSchema).min(1).max(100),
+  /** B119-08 D2: the order's line quantities (Medusa); checked against live returns. */
+  ordered: z
+    .array(
+      z.strictObject({
+        order_line_id: id,
+        quantity: z.number().int().min(0),
+      })
+    )
+    .max(500)
+    .optional(),
   reason_code: z.enum(RETURN_REASON_CODES),
   idempotency_key: clientKey,
   policy: returnPolicySchema,
@@ -509,6 +541,32 @@ class PostPurchaseModuleService extends MedusaService({
         throw invalidState("a return is refunded only once it is received")
       if (ret[0].refund_request_id)
         throw invalidState("this return already has a refund request")
+      // IR-W2-109 L2: a return-linked refund is always capped; a caller
+      // that does not send the order's values is refused (fail closed).
+      if (!x.return_value)
+        throw new PostPurchaseError(
+          "return_value_required",
+          409,
+          "a refund linked to a return needs the order's line and shipping totals"
+        )
+      {
+        const r0 = toReturn(ret[0])
+        const earlier = await this.refundedReturnLines(sql, r0)
+        const cap = returnRefundCap({
+          other_refunds_minor: await this.committedMinor(sql, x.order_id, null),
+          ordered: x.return_value.ordered,
+          shipping_total_minor: x.return_value.shipping_total_minor,
+          earlier,
+          lines: r0.lines,
+        })
+        if (x.amount_minor > cap.max_minor)
+          throw new PostPurchaseError(
+            "refund_exceeds_return",
+            409,
+            "the amount is more than the returned lines (and, on a full return, the shipping) were paid",
+            cap
+          )
+      }
     }
     const committed = await this.committedMinor(sql, x.order_id, null)
     checkRefundAmount(
@@ -1414,6 +1472,29 @@ class PostPurchaseModuleService extends MedusaService({
       if (!same) throw conflict()
       return { return_request: e, created: false }
     }
+    // IR-W2-109 L2: the quantity check always runs (fail closed).
+    if (!x.ordered)
+      throw new PostPurchaseError(
+        "ordered_required",
+        409,
+        "a return needs the order's line quantities"
+      )
+    {
+      // One return decision per order at a time: concurrent returns of the
+      // same line cannot both pass the quantity check.
+      await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+        `pp_return:${x.order_id}`,
+      ])
+      const live = await sql.execute(
+        `select "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "deleted_at" is null and "status" in (${LIVE_RETURN_STATUSES.map(() => "?").join(", ")})`,
+        [x.order_id, x.store_id, ...LIVE_RETURN_STATUSES]
+      )
+      assertReturnable(
+        x.ordered,
+        live.map((r: any) => json(r.lines)),
+        lines
+      )
+    }
     const returnId = generateEntityId(undefined, "pprtn")
     await sql.execute(
       `insert into "return_request" ("id", "store_id", "order_id", "market", "status", "reason_code", "lines", "policy", "policy_source", "evaluation", "supplier_return_required", "supplier_requirements", "idempotency_key", "requested_by_type", "requested_by_id")
@@ -1827,6 +1908,28 @@ class PostPurchaseModuleService extends MedusaService({
     )
     if (!rows[0]) throw notFound("refund")
     return toRefund(rows[0])
+  }
+
+  /**
+   * Lines of the order's other returns that already have a linked refund
+   * (B119-08, IR-W2-109 M1/L1). Only those count as "earlier" for the cap:
+   * a linked refund needs the return `received`, so these goods are back,
+   * and the link is never removed, so the set only grows. Refunds are
+   * created one at a time under the order lock, so successive refunds of
+   * a line telescope to its total exactly and exactly one refund (the one
+   * that makes every unit back and refunded) gets the shipping. A return
+   * still pending (requested .. in_transit) can be rejected or cancelled,
+   * so it no longer completes the order or shifts the line base.
+   */
+  private async refundedReturnLines(
+    sql: Sql,
+    r: { id: string; order_id: string; store_id: string }
+  ): Promise<{ order_line_id: string; quantity: number }[][]> {
+    const rows = await sql.execute(
+      `select "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "id" <> ? and "deleted_at" is null and "refund_request_id" is not null order by "created_at", "id"`,
+      [r.order_id, r.store_id, r.id]
+    )
+    return rows.map((x: any) => json(x.lines))
   }
 
   private async lockReturn(

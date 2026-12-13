@@ -221,6 +221,19 @@ export async function createRefund(
     currency: input.currency,
     reason_code: input.reason_code,
     return_request_id: input.return_request_id ?? null,
+    // B119-08 D1: the module caps a return-linked refund at the return's value.
+    ...(input.return_request_id
+      ? {
+          return_value: {
+            ordered: facts.lines.map((l) => ({
+              order_line_id: l.order_line_id,
+              quantity: l.quantity,
+              total_minor: l.total_minor ?? null,
+            })),
+            shipping_total_minor: facts.shipping_total_minor ?? null,
+          },
+        }
+      : {}),
     idempotency_key: input.idempotency_key,
     actor: input.actor,
   })
@@ -1143,6 +1156,10 @@ export async function createReturn(
     order_id: input.order_id,
     market: facts.market,
     lines: input.lines,
+    ordered: facts.lines.map((l) => ({
+      order_line_id: l.order_line_id,
+      quantity: l.quantity,
+    })),
     reason_code: input.reason_code,
     idempotency_key: input.idempotency_key,
     policy,
