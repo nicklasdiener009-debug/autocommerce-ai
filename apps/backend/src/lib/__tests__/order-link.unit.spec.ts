@@ -74,3 +74,42 @@ describe("order link token", () => {
     expect(line).toContain(`order_ref=${REF}`)
   })
 })
+
+/** B134-05 (b): clock skew between issuer and verifier (frozen time, injected seconds). */
+describe("order link token under clock skew", () => {
+  const t = () => signOrderLink(REF, NOW, env(NEW))!
+
+  it("a verifier clock ahead by up to the TTL minus one second still accepts, then rejects at expiry", () => {
+    expect(verifyOrderLink(REF, t(), NOW + 3_600, env(NEW))).toBe(true)
+    expect(verifyOrderLink(REF, t(), NOW + LINK_TTL_SECONDS - 1, env(NEW))).toBe(true)
+    expect(verifyOrderLink(REF, t(), NOW + LINK_TTL_SECONDS, env(NEW))).toBe(false)
+  })
+
+  it("a verifier clock behind the issuer (even a day) accepts: expiry is absolute, not issue-relative", () => {
+    expect(verifyOrderLink(REF, t(), NOW - 86_400, env(NEW))).toBe(true)
+  })
+
+  it("a link issued by a clock one day ahead lives one day longer on a correct clock, never forever", () => {
+    const ahead = signOrderLink(REF, NOW + 86_400, env(NEW))!
+    expect(verifyOrderLink(REF, ahead, NOW + LINK_TTL_SECONDS, env(NEW))).toBe(true)
+    expect(verifyOrderLink(REF, ahead, NOW + 86_400 + LINK_TTL_SECONDS, env(NEW))).toBe(false)
+  })
+
+  it("fractional seconds floor on issue and compare exactly on verify", () => {
+    const tok = signOrderLink(REF, NOW + 0.9, env(NEW))!
+    const exp = NOW + LINK_TTL_SECONDS
+    expect(verifyOrderLink(REF, tok, exp - 0.001, env(NEW))).toBe(true)
+    expect(verifyOrderLink(REF, tok, exp, env(NEW))).toBe(false)
+  })
+
+  it("a non-finite or NaN clock never verifies a link", () => {
+    expect(verifyOrderLink(REF, t(), NaN, env(NEW))).toBe(false)
+    expect(verifyOrderLink(REF, t(), Infinity, env(NEW))).toBe(false)
+  })
+
+  it("a link survives a secret rotation until its own expiry", () => {
+    const old = signOrderLink(REF, NOW, env(OLD))!
+    expect(verifyOrderLink(REF, old, NOW + LINK_TTL_SECONDS - 1, env(NEW, OLD))).toBe(true)
+    expect(verifyOrderLink(REF, old, NOW + LINK_TTL_SECONDS, env(NEW, OLD))).toBe(false)
+  })
+})
