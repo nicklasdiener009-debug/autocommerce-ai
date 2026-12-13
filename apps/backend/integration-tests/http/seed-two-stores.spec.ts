@@ -35,7 +35,10 @@ medusaIntegrationTestRunner({
       return new Map<string, number[]>(
         res.data.products.map((p: any) => [
           p.handle,
-          p.variants.map((v: any) => v.calculated_price.calculated_amount),
+          // Variant order in the response is not specified: compare sorted.
+          p.variants
+            .map((v: any) => v.calculated_price.calculated_amount)
+            .sort((a: number, b: number) => a - b),
         ])
       )
     }
@@ -62,9 +65,13 @@ medusaIntegrationTestRunner({
       expect(one.size).toBeGreaterThan(two.size)
       for (const handle of STORE2_HANDLES) {
         const def = DEMO_PRODUCTS.find((p) => p.handle === handle)!
-        expect(one.get(handle)).toEqual(def.variants.map((v) => v.price))
+        expect(one.get(handle)).toEqual(
+          def.variants.map((v) => v.price).sort((a, b) => a - b)
+        )
         expect(two.get(handle)).toEqual(
-          def.variants.map((v) => store2PriceMinor(v.price) / 100)
+          def.variants
+            .map((v) => store2PriceMinor(v.price) / 100)
+            .sort((a, b) => a - b)
         )
       }
     })
