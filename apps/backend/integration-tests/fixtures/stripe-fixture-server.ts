@@ -95,6 +95,11 @@ export class StripeFixtureServer {
   failCreates = 0
   /** Runs once before the next create answers (e.g. a racing cart edit). */
   beforeNextCreate: (() => Promise<void>) | null = null
+  /**
+   * Runs once after the next refund is stored at the "bank", before the answer
+   * is sent (B136-08 chaos drill: the caller crashes after Stripe moved money).
+   */
+  afterNextRefundCreate: (() => Promise<void>) | null = null
   private readonly idempotent = new Map<string, string>()
   private server?: http.Server
 
@@ -121,6 +126,7 @@ export class StripeFixtureServer {
     this.idempotent.clear()
     this.failCreates = 0
     this.beforeNextCreate = null
+    this.afterNextRefundCreate = null
   }
 
   /** Simulates the customer paying on the hosted page. */
@@ -408,6 +414,15 @@ export class StripeFixtureServer {
     }
     this.refunds.set(refund.id, refund)
     if (idempotencyKey) this.refundIdempotent.set(idempotencyKey, refund.id)
+    if (this.afterNextRefundCreate) {
+      const hook = this.afterNextRefundCreate
+      this.afterNextRefundCreate = null
+      hook().then(
+        () => answer(200, refund),
+        () => answer(200, refund)
+      )
+      return
+    }
     return answer(200, refund)
   }
 

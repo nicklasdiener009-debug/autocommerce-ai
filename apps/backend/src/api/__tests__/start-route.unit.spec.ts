@@ -206,12 +206,16 @@ const query = {
   }),
 }
 
+/** B136-08: the cart lock stays held (another start or a crashed process). */
+let lockHeld = false
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (_k: string, fn: () => Promise<unknown>) =>
+        lockHeld ? Promise.reject(new Error("Timed-out acquiring lock.")) : fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
   }
@@ -1108,6 +1112,25 @@ describe("start: the line price must still be the current price", () => {
     } finally {
       query.graph.mockImplementation(plain)
     }
+  })
+})
+
+describe("start: cart lock still held (B136-08)", () => {
+  afterEach(() => {
+    lockHeld = false
+  })
+
+  it("answers a retryable 409 checkout_busy, not a 500, and does nothing", async () => {
+    setup([validCart()])
+    lockHeld = true
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("checkout_busy")
+    expect(r.headers["Retry-After"]).toBe("15")
+    expect(logs()).toContain("start.busy")
+    expect(logs()).not.toContain("start.failed")
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })
 })
 
