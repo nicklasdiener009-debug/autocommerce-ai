@@ -14,6 +14,8 @@ export type StripeCheckoutOptions = {
   apiKey?: string
   /** Webhook signing secret (whsec_...). */
   webhookSecret?: string
+  /** Previous webhook secret, accepted only for verification (rotation). */
+  webhookSecretPrevious?: string
   /**
    * Dedicated HMAC secret for store return URLs (AG-007-17). Falls back to
    * apiKey when unset.
@@ -69,6 +71,7 @@ export function stripeOptionsFromEnv(
   return {
     apiKey,
     webhookSecret: env.STRIPE_WEBHOOK_SECRET || undefined,
+    webhookSecretPrevious: env.STRIPE_WEBHOOK_SECRET_PREVIOUS || undefined,
     returnSecret,
     returnSecretPrevious,
     storefrontUrl: env.STOREFRONT_URL || undefined,

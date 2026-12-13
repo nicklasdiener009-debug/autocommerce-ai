@@ -31,7 +31,7 @@ import type {
 import { createStripeClient, type StripeCheckoutOptions } from "./client"
 import { assertStripeTestKey } from "./guard"
 import { toCents } from "./money"
-import { verifyStripeEvent, WORKER_TOLERANCE_SECONDS } from "./signature"
+import { verifyStripeEventAny, WORKER_TOLERANCE_SECONDS } from "./signature"
 import {
   checkoutOutcome,
   mapStripeEvent,
@@ -531,10 +531,10 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
   ): Promise<WebhookActionResult> {
     let event: Stripe.Event
     try {
-      event = verifyStripeEvent(
+      event = verifyStripeEventAny(
         payload.rawData as Buffer | string,
         (payload.headers ?? {})["stripe-signature"] as string | undefined,
-        this.options_.webhookSecret,
+        [this.options_.webhookSecret, this.options_.webhookSecretPrevious],
         WORKER_TOLERANCE_SECONDS
       )
     } catch {

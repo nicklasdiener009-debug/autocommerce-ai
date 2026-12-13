@@ -8,7 +8,7 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import type OrderAccessModuleService from "../../modules/order-access/service"
 import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
-import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
+import { verifyStripeEventAny } from "../../modules/stripe-checkout/signature"
 import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
@@ -57,10 +57,13 @@ export async function stripeWebhookGuard(
 
   let event
   try {
-    event = verifyStripeEvent(
+    event = verifyStripeEventAny(
       (req as unknown as { rawBody?: Buffer }).rawBody,
       req.headers["stripe-signature"],
-      process.env.STRIPE_WEBHOOK_SECRET
+      [
+        process.env.STRIPE_WEBHOOK_SECRET,
+        process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS,
+      ]
     )
   } catch {
     log("warn", "webhook.rejected", { reason: "invalid_signature" })
