@@ -1,5 +1,9 @@
 import Stripe from "stripe"
-import { verifyStripeEvent, WORKER_TOLERANCE_SECONDS } from "../signature"
+import {
+  WebhookSignatureError,
+  verifyStripeEvent,
+  WORKER_TOLERANCE_SECONDS,
+} from "../signature"
 import StripeCheckoutProviderService from "../service"
 
 const secret = "whsec_unit_test_fixture"
@@ -73,6 +77,7 @@ describe("verifyStripeEvent", () => {
     try {
       verifyStripeEvent(payload, "t=1,v1=bad", secret)
     } catch (e) {
+      expect(e).toBeInstanceOf(WebhookSignatureError)
       expect(String(e)).not.toContain("payses_")
     }
   })

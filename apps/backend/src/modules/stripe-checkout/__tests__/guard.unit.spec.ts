@@ -6,6 +6,7 @@ import {
   assertStripeTestKey,
   activeStripeKey,
   containsLiveStripeKey,
+  isLiveStripeKey,
   LIVE_PAYMENT_PATHS_READY,
   LiveStripeConfigError,
   LivePaymentsStoreError,
@@ -23,6 +24,21 @@ const PK_LIVE = "pk" + L + "unit_FAKE_VALUE"
 const SK_TEST = "sk_test_unit"
 const WH_TEST = "whsec_" + "unit_test"
 const WH_LIVE = "whsec_" + "unit_live"
+
+describe("isLiveStripeKey", () => {
+  it.each([SK_LIVE, RK_LIVE, PK_LIVE])(
+    "recognizes a padded live key",
+    (key) => {
+      expect(isLiveStripeKey(`  ${key}  `)).toBe(true)
+    }
+  )
+
+  it("distinguishes a key from embedded text, test values and non-strings", () => {
+    expect(isLiveStripeKey(`token=${SK_LIVE}`)).toBe(false)
+    expect(isLiveStripeKey(SK_TEST)).toBe(false)
+    expect(isLiveStripeKey(null)).toBe(false)
+  })
+})
 
 /** Every condition of the live-payments policy satisfied. */
 const POLICY = {

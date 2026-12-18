@@ -1,5 +1,10 @@
 import type Stripe from "stripe"
-import { amountMatches, checkoutOutcome, mapStripeEvent } from "../webhook"
+import {
+  HANDLED_EVENT_TYPES,
+  amountMatches,
+  checkoutOutcome,
+  mapStripeEvent,
+} from "../webhook"
 
 const base = {
   id: "cs_test_1",
@@ -84,6 +89,20 @@ describe("mapStripeEvent", () => {
     expect(mapStripeEvent(ev("checkout.session.expired")).action).toBe(
       "canceled"
     )
+  })
+
+  it("fails closed if a new event reaches the mapper before a handler exists", () => {
+    const allowed = jest
+      .spyOn(HANDLED_EVENT_TYPES, "includes")
+      .mockReturnValueOnce(true)
+    try {
+      expect(mapStripeEvent(ev("checkout.session.created"))).toEqual({
+        action: "not_supported",
+        reason: "unhandled_event_type",
+      })
+    } finally {
+      allowed.mockRestore()
+    }
   })
 
   it("other events, other objects and missing session IDs are not_supported", () => {

@@ -199,6 +199,19 @@ describe("data retention job", () => {
     expect(warned).not.toContain("a@b.test")
   })
 
+  it("records an anonymous order lookup failure without exposing the rejected value", async () => {
+    orders.listAndCountOrders.mockRejectedValueOnce("buyer@example.test")
+    const counts = await runRetention(container, new Date(), ON)
+    expect(counts?.order_emails_anonymised).toBe(0)
+    expect(orders.updateOrders).not.toHaveBeenCalled()
+    expect(privacy.recordRetentionRun).toHaveBeenCalledWith(
+      expect.objectContaining({ failed_steps: 1 })
+    )
+    expect(logger.warn.mock.calls).toEqual([
+      ["[retention] order_email_failed error=unknown"],
+    ])
+  })
+
   it("default export is a no-op without the switch", async () => {
     await expect(dataRetention(container)).resolves.toBeUndefined()
   })
