@@ -299,3 +299,57 @@ describe("reconciliation runs", () => {
     expect(other.statusCode).toBe(404)
   })
 })
+
+import { GET as zipGet } from "../accountant-export.zip/route"
+
+describe("GET accountant-export.zip", () => {
+  const ent = {
+    id: "e1",
+    store_id: "sc_a",
+    order_id: "o1",
+    supplier_order_id: null,
+    refund_request_id: null,
+    kind: "customer_capture_ref",
+    amount_minor: 100,
+    currency: "eur",
+    status: "confirmed",
+    source: "medusa",
+    source_ref: "r",
+    idempotency_key: "k",
+    corrects_entry_id: null,
+    occurred_at: new Date("2026-11-02T00:00:00Z"),
+    recorded_at: new Date("2026-11-02T00:00:00Z"),
+    recorded_by: "system",
+  }
+  const scope = (entries: unknown[]) => ({
+    resolve: (k: string) =>
+      k === FINANCE_LEDGER_MODULE
+        ? { exportEntries: async () => entries }
+        : undefined,
+  })
+  it("returns a no-store zip for a valid month", async () => {
+    const r = res()
+    await zipGet(
+      {
+        query: { store_id: "sc_a", month: "2026-11" },
+        scope: scope([ent]),
+      } as any,
+      r
+    )
+    expect(r.statusCode).toBe(200)
+    expect(r.headers["Content-Type"]).toBe("application/zip")
+    expect(r.headers["Cache-Control"]).toBe("no-store")
+    expect(Buffer.isBuffer(r.body)).toBe(true)
+  })
+  it("rejects a bad month and unknown params with 400", async () => {
+    for (const q of [
+      { store_id: "sc_a", month: "2026-13" },
+      { store_id: "sc_a" },
+      { store_id: "sc_a", month: "2026-11", x: "1" },
+    ]) {
+      const r = res()
+      await zipGet({ query: q, scope: scope([]) } as any, r)
+      expect(r.statusCode).toBe(400)
+    }
+  })
+})
